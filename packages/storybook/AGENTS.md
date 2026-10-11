@@ -22,7 +22,7 @@ PARITY_SOURCE_PATH=<path> bun run test:parity
 
 - `parity/<name>.stories.tsx` re-exports the Ren story file's meta and stories with `title: "Parity/<Name>"` and the component imported from `parity-source/<path>` (aliased to `$PARITY_SOURCE_PATH/packages/ui/src/<path>`). When a prop differs between the two, define that story in the parity file with the props.
 - Storybook loads parity stories, and Tailwind scans the sources, only when `PARITY_SOURCE_PATH` is set.
-- `test:parity` screenshots every parity story and its Ren story in dark and light and fails on any pixel difference. Diffs land in `test-results/`. Fix the difference, or record it as an approved deviation in `packages/ui/AGENTS.md`.
+- `test:parity` screenshots every parity story and its Ren story in dark and light and fails on any pixel difference. Diffs land in `test-results/`. Fix the difference, or record it as an approved deviation in `packages/ui/AGENTS.md` and leave that story out of the parity file.
 - Parity is local only: font rendering differs between macOS and Linux.
 
 ## Not adopted
