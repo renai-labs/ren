@@ -316,8 +316,7 @@ test.todo("two alarms that reconcile at once resend a queued prompt once and ope
     yield* Fiber.join(alarms)
     expect(cell.events.filter((event) => event === "open")).toHaveLength(1)
     expect(cell.events.filter((event) => event.startsWith("resend:"))).toEqual(["resend:first"])
-  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise),
-)
+  }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
 
 const opencode = testEffect(BrainTest.layer)
 
