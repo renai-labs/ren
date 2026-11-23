@@ -19,5 +19,6 @@ export const SessionHandler = HttpApiBuilder.group(Api, "session", (handlers) =>
         ),
       )
       .handle("session.archive", Primitive.archive(sessions.archive))
+      .handle("session.import", Primitive.update(sessions.import))
   }),
 )
