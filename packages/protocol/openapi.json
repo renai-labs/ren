@@ -315,8 +315,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The space’s ID or slug."
+              "type": "string"
             },
             "required": true
           }
@@ -2016,8 +2015,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The environment-template’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -2072,7 +2070,7 @@
             }
           }
         },
-        "description": "Return one environment-template by ID.",
+        "description": "Return one environment-template by ID or slug.",
         "summary": "Get environment-template"
       }
     },
@@ -2533,8 +2531,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The space-settings’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -2589,7 +2586,7 @@
             }
           }
         },
-        "description": "Return one space-settings by ID.",
+        "description": "Return one space-settings by ID or slug.",
         "summary": "Get space-settings"
       }
     },
@@ -2700,8 +2697,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The organization-settings’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -2756,7 +2752,7 @@
             }
           }
         },
-        "description": "Return one organization-settings by ID.",
+        "description": "Return one organization-settings by ID or slug.",
         "summary": "Get organization-settings"
       }
     },
@@ -3421,76 +3417,6 @@
         "summary": "Download a drive file"
       }
     },
-    "/icons": {
-      "post": {
-        "tags": ["icon"],
-        "operationId": "icon.upload",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "ResourceIcon.Upload",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ResourceIcon.Upload"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "UnavailableError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Crop a PNG, JPEG or WebP image of at most 512 KB to a 256×256 WebP and return its public URL. The same image gives the same URL.",
-        "summary": "Upload an icon",
-        "requestBody": {
-          "content": {
-            "application/octet-stream": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
     "/files": {
       "get": {
         "tags": ["files"],
@@ -3992,8 +3918,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The agent’s ID or slug."
+              "type": "string"
             },
             "required": true
           }
@@ -4500,8 +4425,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The app’s ID or slug."
+              "type": "string"
             },
             "required": true
           }
@@ -4822,74 +4746,6 @@
         }
       }
     },
-    "/apps/{idOrSlug}/skills": {
-      "get": {
-        "tags": ["app-skills"],
-        "operationId": "app-skills.get",
-        "parameters": [
-          {
-            "name": "idOrSlug",
-            "in": "path",
-            "schema": {
-              "type": "string"
-            },
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "An app’s skills with their instructions and files, by slug.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/App.Skills"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Return each skill of the app with its instructions and files. app.get and app.list leave these out, since they can be large.",
-        "summary": "Read an app’s skills"
-      }
-    },
     "/app-profiles": {
       "get": {
         "tags": ["app-profile"],
@@ -5070,8 +4926,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The app-profile’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -5126,7 +4981,7 @@
             }
           }
         },
-        "description": "Return one app-profile by ID.",
+        "description": "Return one app-profile by ID or slug.",
         "summary": "Get app-profile"
       }
     },
@@ -5768,15 +5623,11 @@
         "operationId": "app-registry.list",
         "parameters": [
           {
-            "name": "search",
+            "name": "query",
             "in": "query",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                }
-              ],
-              "description": "Words to find in any case: each must be part of the slug, the name or the description."
+              "type": "string",
+              "description": "Match the slug, name or description, ignoring case."
             },
             "required": false
           },
@@ -5872,8 +5723,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The app-registry’s ID or slug."
+              "type": "string"
             },
             "required": true
           }
@@ -6384,7 +6234,7 @@
                   "type": "string"
                 }
               ],
-              "description": "Words to find in any case: each must be part of the title or of a message from a person or an assistant."
+              "description": "Part of the title, or of the text of a message from a person or an assistant."
             },
             "required": false
           },
@@ -6600,8 +6450,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The session’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -6656,7 +6505,7 @@
             }
           }
         },
-        "description": "Return one session by ID.",
+        "description": "Return one session by ID or slug.",
         "summary": "Get session"
       }
     },
@@ -7229,7 +7078,7 @@
                   "type": "string"
                 }
               ],
-              "description": "Words to find in any case: each must be part of the title, the description or a label, or be the task’s number (`12`, `#12` or `ENG-12`)."
+              "description": "Part of the title."
             },
             "required": false
           },
@@ -7444,8 +7293,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The task’s ID or slug."
+              "type": "string"
             },
             "required": true
           }
@@ -9009,361 +8857,6 @@
         "summary": "Archive label"
       }
     },
-    "/views": {
-      "get": {
-        "tags": ["view"],
-        "operationId": "view.list",
-        "parameters": [
-          {
-            "name": "type",
-            "in": "query",
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/View.Type"
-                }
-              ],
-              "description": "Only views of this type. Without it, views of every type."
-            },
-            "required": false
-          },
-          {
-            "name": "spaceId",
-            "in": "query",
-            "schema": {
-              "anyOf": [
-                {
-                  "$ref": "#/components/schemas/Space.ID"
-                }
-              ],
-              "description": "The views of this space’s page. Without it, the views of the organization’s page. Both start with the system views."
-            },
-            "required": false
-          },
-          {
-            "name": "page",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
-            },
-            "required": false
-          },
-          {
-            "name": "pageSize",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
-            },
-            "required": false
-          }
-        ],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "View.Page",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/View.Page"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Return one page of the views that the caller can see.",
-        "summary": "List views"
-      },
-      "post": {
-        "tags": ["view"],
-        "operationId": "view.create",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "View.Info",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/View.Info"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Create one view.",
-        "summary": "Create view",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/View.CreateInput"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/views/{id}": {
-      "patch": {
-        "tags": ["view"],
-        "operationId": "view.update",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "$ref": "#/components/schemas/View.ID"
-            },
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "View.Info",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/View.Info"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Change one view.",
-        "summary": "Update view",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/View.UpdateInput"
-              }
-            }
-          },
-          "required": true
-        }
-      },
-      "delete": {
-        "tags": ["view"],
-        "operationId": "view.archive",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "$ref": "#/components/schemas/View.ID"
-            },
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "View.Info",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/View.Info"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Archive one view and return it. Archiving an archived view returns it unchanged.",
-        "summary": "Archive view"
-      }
-    },
     "/schedules": {
       "get": {
         "tags": ["schedule"],
@@ -9399,7 +8892,7 @@
                   "type": "string"
                 }
               ],
-              "description": "Words to find in any case: each must be part of the name or the message."
+              "description": "Part of the name or the message."
             },
             "required": false
           },
@@ -9562,8 +9055,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The schedule’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -9618,7 +9110,7 @@
             }
           }
         },
-        "description": "Return one schedule by ID.",
+        "description": "Return one schedule by ID or slug.",
         "summary": "Get schedule"
       }
     },
@@ -10321,8 +9813,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The webhook’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -10377,7 +9868,7 @@
             }
           }
         },
-        "description": "Return one webhook by ID.",
+        "description": "Return one webhook by ID or slug.",
         "summary": "Get webhook"
       }
     },
@@ -11257,8 +10748,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The artifact’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -11313,7 +10803,7 @@
             }
           }
         },
-        "description": "Return one artifact by ID.",
+        "description": "Return one artifact by ID or slug.",
         "summary": "Get artifact"
       }
     },
@@ -11524,12 +11014,7 @@
             "name": "search",
             "in": "query",
             "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                }
-              ],
-              "description": "Words to find in any case: each must be part of the label or the name."
+              "type": "string"
             },
             "required": false
           },
@@ -11692,8 +11177,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The credential’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -11748,7 +11232,7 @@
             }
           }
         },
-        "description": "Return one credential by ID.",
+        "description": "Return one credential by ID or slug.",
         "summary": "Get credential"
       }
     },
@@ -12317,8 +11801,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The oauth-session’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -12373,7 +11856,7 @@
             }
           }
         },
-        "description": "Return one oauth-session by ID.",
+        "description": "Return one oauth-session by ID or slug.",
         "summary": "Get oauth-session"
       }
     },
@@ -12541,8 +12024,7 @@
             "name": "idOrSlug",
             "in": "path",
             "schema": {
-              "type": "string",
-              "description": "The oauth-app’s ID."
+              "type": "string"
             },
             "required": true
           }
@@ -12597,7 +12079,7 @@
             }
           }
         },
-        "description": "Return one oauth-app by ID.",
+        "description": "Return one oauth-app by ID or slug.",
         "summary": "Get oauth-app"
       }
     },
@@ -12962,7 +12444,7 @@
             }
           }
         },
-        "description": "List the organization’s provider connections, with display data and usage meters.",
+        "description": "List the organization’s provider connections, with display data and each seat’s usage limits.",
         "summary": "List provider connections"
       }
     },
@@ -15204,173 +14686,6 @@
         "summary": "Open the billing portal"
       }
     },
-    "/onboarding": {
-      "get": {
-        "tags": ["onboarding"],
-        "operationId": "onboarding.get",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The caller’s onboarding checklists.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Onboarding.Info"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Return the organization’s checklist and the caller’s own one. Each lists every step in order, with the time it was first completed, and when the checklist was hidden.",
-        "summary": "Get the onboarding checklists"
-      }
-    },
-    "/onboarding/complete": {
-      "post": {
-        "tags": ["onboarding"],
-        "operationId": "onboarding.complete",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The caller’s onboarding checklists.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Onboarding.Info"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Mark one of the caller’s own steps done that Ren cannot see happen, such as starring Ren on GitHub or importing memory from another agent. Only those steps are accepted, and none pays a reward. Marking it again keeps the first time.",
-        "summary": "Mark a personal onboarding step done",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Onboarding.CompleteInput"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
-    "/onboarding/dismiss": {
-      "post": {
-        "tags": ["onboarding"],
-        "operationId": "onboarding.dismiss",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The caller’s onboarding checklists.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Onboarding.Info"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Hide the organization’s checklist for every member, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
-        "summary": "Hide an onboarding checklist",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Onboarding.DismissInput"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
     "/channel-installs": {
       "get": {
         "tags": ["channel-install"],
@@ -16217,7 +15532,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The part of the organization that a folder manages today: organization settings and memory, environment templates, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space.",
+            "description": "The part of the org spec that infra applies today: organization settings and memory, shared spaces with their agents, apps, schedules, channels and memory, and the channel and profile bindings of each space.",
             "content": {
               "application/json": {
                 "schema": {
@@ -16257,8 +15572,8 @@
             }
           }
         },
-        "description": "Return the organization settings and the shared spaces as a folder’s contents, with the resources that the folder should write and remove. A resource that changed in the folder and in Ren is a conflict. Needs an organization admin.",
-        "summary": "Pull the organization’s setup",
+        "description": "Return the organization settings and the shared spaces as an org spec, with the resources that the folder should write and remove. A resource that changed in the folder and in Ren is a conflict. Needs an organization admin.",
+        "summary": "Pull the org spec",
         "requestBody": {
           "content": {
             "application/json": {
@@ -16316,8 +15631,8 @@
             }
           }
         },
-        "description": "Return the changes that would make the organization match the folder, the problems that stop it, and the digest that apply needs.",
-        "summary": "Plan changes to the organization’s setup",
+        "description": "Return the changes that would make the organization match the spec, the problems that stop it, and the digest that apply needs.",
+        "summary": "Plan an org spec",
         "requestBody": {
           "content": {
             "application/json": {
@@ -16405,8 +15720,8 @@
             }
           }
         },
-        "description": "Plan the folder again and write its changes, when the digest matches. A conflict refuses the apply unless force is set. A failed write stops apply and names its change; the writes before it stay.",
-        "summary": "Apply the organization’s setup",
+        "description": "Plan the spec again and write its changes, when the digest matches. A conflict refuses the apply unless force is set. A failed write stops apply and names its change; the writes before it stay.",
+        "summary": "Apply an org spec",
         "requestBody": {
           "content": {
             "application/json": {
@@ -16792,17 +16107,6 @@
               }
             ]
           },
-          "icon": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A `ResourceIcon.Descriptor`, or a preset image older profiles keep inline as a data URL. Null: the default icon."
-          },
           "isSubagent": {
             "type": "boolean"
           },
@@ -16836,7 +16140,6 @@
           "ownerSpaceId",
           "name",
           "description",
-          "icon",
           "isSubagent",
           "settings",
           "canUpdate",
@@ -16924,19 +16227,6 @@
             "anyOf": [
               {
                 "type": "string"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "icon": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResourceIcon.Descriptor"
               },
               {
                 "type": "null"
@@ -17125,75 +16415,6 @@
         "required": ["name", "description", "slug", "ownerSpaceId"],
         "additionalProperties": false
       },
-      "App.Declaration": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "description": {
-            "type": "string",
-            "minLength": 1
-          },
-          "icon": {
-            "$ref": "#/components/schemas/Primitive.HttpsUrl"
-          },
-          "requiredCredentials": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Credential.Requirement"
-            }
-          },
-          "environment": {
-            "$ref": "#/components/schemas/Packages.Setup"
-          },
-          "skills": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Skill.Declaration"
-            }
-          },
-          "mcps": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Mcp.Declaration"
-            }
-          },
-          "dependsOn": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Primitive.Slug_1"
-            }
-          },
-          "webhooks": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Webhook.Preset"
-            },
-            "description": "Webhooks that a space can turn on. Each one reads its name, message and parser from here."
-          }
-        },
-        "required": ["name", "description"],
-        "additionalProperties": false
-      },
       "App.ID": {
         "type": "string",
         "pattern": "^app_"
@@ -17264,9 +16485,8 @@
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
             },
             "additionalProperties": {
-              "$ref": "#/components/schemas/Skill.Summary"
-            },
-            "description": "The app’s skills without their instructions and files. app-skills.get returns them."
+              "$ref": "#/components/schemas/Skill.Info"
+            }
           },
           "mcps": {
             "type": "object",
@@ -17364,18 +16584,6 @@
         },
         "required": ["items", "page", "pageSize", "total"],
         "additionalProperties": false
-      },
-      "App.Skills": {
-        "type": "object",
-        "propertyNames": {
-          "type": "string",
-          "maxLength": 64,
-          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-        },
-        "additionalProperties": {
-          "$ref": "#/components/schemas/Skill.Info"
-        },
-        "description": "An app’s skills with their instructions and files, by slug."
       },
       "App.TransferOwnershipInput": {
         "type": "object",
@@ -18701,11 +17909,6 @@
         "type": "string",
         "enum": ["session", "space"]
       },
-      "Brain.Scope_1": {
-        "type": "string",
-        "enum": ["session", "space"],
-        "description": "Without it, space."
-      },
       "Channel.Declaration": {
         "anyOf": [
           {
@@ -18724,7 +17927,7 @@
               },
               "fallback": {
                 "type": "boolean",
-                "description": "Run a sender that Ren cannot match to a space member as the mapping’s fallback user. Apply keeps that user while they can act in the mapping’s space, and otherwise, as for a new mapping, uses the person who applies the folder. On by default, off by default for a public GitHub repository."
+                "description": "Run a sender that Ren cannot match to a space member as the person who applies the spec. On by default, off by default for a public GitHub repository."
               },
               "triggers": {
                 "type": "object",
@@ -18765,7 +17968,7 @@
               },
               "fallback": {
                 "type": "boolean",
-                "description": "Run a sender that Ren cannot match to a space member as the mapping’s fallback user. Apply keeps that user while they can act in the mapping’s space, and otherwise, as for a new mapping, uses the person who applies the folder. On by default, off by default for a public GitHub repository."
+                "description": "Run a sender that Ren cannot match to a space member as the person who applies the spec. On by default, off by default for a public GitHub repository."
               },
               "triggers": {
                 "type": "object",
@@ -18791,7 +17994,7 @@
             "additionalProperties": false
           }
         ],
-        "description": "A channel that maps a place to a space. The folder maps the channels that a person installed in Ren."
+        "description": "A channel that maps a place to a space. The spec maps the channels that a person installed in Ren."
       },
       "Channel.Provider": {
         "type": "string",
@@ -20428,11 +19631,6 @@
         "type": "string",
         "minLength": 1
       },
-      "EnvironmentProvider.ID_1": {
-        "type": "string",
-        "minLength": 1,
-        "description": "Without it, the deployment’s brain provider."
-      },
       "EnvironmentProvider.Info": {
         "type": "object",
         "properties": {
@@ -21170,27 +20368,6 @@
             "minLength": 1,
             "description": "The slug of the organization."
           },
-          "profiles": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "maxLength": 32,
-                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-                "description": "Fixed at create. It names the profile’s servers (`<mcp>__<slug>`) and labels (`<KEY>__<SLUG>`)."
-              },
-              "additionalProperties": {
-                "$ref": "#/components/schemas/Infra.ProfileDeclaration"
-              }
-            },
-            "description": "For each app, its shared profiles by slug. Apply creates and changes them; it leaves a live profile that is not here as it is."
-          },
           "spaces": {
             "type": "object",
             "propertyNames": {
@@ -21224,7 +20401,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Where the folder declares it: org, environments/<name>, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file>, deploy.yaml/profiles/<app>/<profile> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>."
+            "description": "Where the spec declares it: org, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>."
           },
           "from": {
             "type": "string",
@@ -21318,7 +20495,6 @@
         "type": "string",
         "enum": [
           "organization",
-          "environment",
           "space",
           "agent",
           "membership",
@@ -21473,24 +20649,6 @@
         "required": ["path", "message"],
         "additionalProperties": false
       },
-      "Infra.ProfileDeclaration": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-            "minLength": 1,
-            "maxLength": 256
-          },
-          "allSpaces": {
-            "type": "boolean",
-            "description": "Share it with every space. Without it, the spaces that list it."
-          }
-        },
-        "required": ["name"],
-        "additionalProperties": false,
-        "description": "A shared profile of an app."
-      },
       "Infra.PullInput": {
         "type": "object",
         "properties": {
@@ -21538,27 +20696,6 @@
                 "minLength": 1,
                 "description": "The slug of the organization."
               },
-              "profiles": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "maxLength": 64,
-                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-                },
-                "additionalProperties": {
-                  "type": "object",
-                  "propertyNames": {
-                    "type": "string",
-                    "maxLength": 32,
-                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-                    "description": "Fixed at create. It names the profile’s servers (`<mcp>__<slug>`) and labels (`<KEY>__<SLUG>`)."
-                  },
-                  "additionalProperties": {
-                    "$ref": "#/components/schemas/Infra.ProfileDeclaration"
-                  }
-                },
-                "description": "For each app, its shared profiles by slug. Apply creates and changes them; it leaves a live profile that is not here as it is."
-              },
               "spaces": {
                 "type": "object",
                 "propertyNames": {
@@ -21571,7 +20708,7 @@
                 }
               }
             },
-            "required": ["organization", "profiles", "spaces"],
+            "required": ["organization", "spaces"],
             "additionalProperties": false
           },
           "spec": {
@@ -21582,20 +20719,6 @@
               },
               "memory": {
                 "$ref": "#/components/schemas/Memory.Files"
-              },
-              "environments": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string",
-                  "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-                  "minLength": 1,
-                  "maxLength": 256,
-                  "description": "The name of an environment template that environments.yaml declares."
-                },
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
-                },
-                "description": "The organization’s environment templates, by name."
               },
               "spaces": {
                 "type": "object",
@@ -21609,7 +20732,7 @@
                 }
               }
             },
-            "required": ["org", "environments", "spaces"],
+            "required": ["org", "spaces"],
             "additionalProperties": false
           },
           "lock": {
@@ -21639,7 +20762,7 @@
         },
         "required": ["bindings", "spec", "lock", "write", "remove", "conflicts"],
         "additionalProperties": false,
-        "description": "The part of the organization that a folder manages today: organization settings and memory, environment templates, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space."
+        "description": "The part of the org spec that infra applies today: organization settings and memory, shared spaces with their agents, apps, schedules, channels and memory, and the channel and profile bindings of each space."
       },
       "Infra.PulledApp": {
         "type": "object",
@@ -21658,6 +20781,17 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Credential.Requirement"
+            }
+          },
+          "skills": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Skill.Info"
             }
           },
           "mcps": {
@@ -21689,9 +20823,6 @@
             },
             "description": "Webhooks that a space can turn on. Each one reads its name, message and parser from here."
           },
-          "skills": {
-            "$ref": "#/components/schemas/App.Skills"
-          },
           "icon": {
             "type": "string"
           },
@@ -21699,7 +20830,7 @@
             "$ref": "#/components/schemas/Packages.Setup"
           }
         },
-        "required": ["name", "description", "mcps", "skills"],
+        "required": ["name", "description", "skills", "mcps"],
         "additionalProperties": false,
         "description": "An App.Declaration, as the live app has it."
       },
@@ -21786,15 +20917,6 @@
               }
             ]
           },
-          "brainScope": {
-            "$ref": "#/components/schemas/Brain.Scope_1"
-          },
-          "brain": {
-            "$ref": "#/components/schemas/Infra.SpaceBrain"
-          },
-          "hand": {
-            "$ref": "#/components/schemas/Infra.SpaceHand"
-          },
           "settings": {
             "$ref": "#/components/schemas/Settings.Info"
           },
@@ -21869,6 +20991,9 @@
       "Infra.SpaceBindings": {
         "type": "object",
         "properties": {
+          "timezone": {
+            "type": "string"
+          },
           "channels": {
             "type": "object",
             "propertyNames": {
@@ -21897,23 +21022,6 @@
         },
         "additionalProperties": false
       },
-      "Infra.SpaceBrain": {
-        "type": "object",
-        "properties": {
-          "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID_1"
-          },
-          "environment": {
-            "type": "string",
-            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-            "minLength": 1,
-            "maxLength": 256,
-            "description": "A template of the brain provider. Without it, Ren’s system image."
-          }
-        },
-        "additionalProperties": false,
-        "description": "Space.BrainMachine, with the template by name."
-      },
       "Infra.SpaceDeclaration": {
         "type": "object",
         "properties": {
@@ -21925,15 +21033,6 @@
           },
           "description": {
             "type": "string"
-          },
-          "brainScope": {
-            "$ref": "#/components/schemas/Brain.Scope_1"
-          },
-          "brain": {
-            "$ref": "#/components/schemas/Infra.SpaceBrain"
-          },
-          "hand": {
-            "$ref": "#/components/schemas/Infra.SpaceHand"
           },
           "renamedFrom": {
             "type": "array",
@@ -21983,7 +21082,80 @@
               "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
             },
             "additionalProperties": {
-              "$ref": "#/components/schemas/App.Declaration"
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "icon": {
+                  "$ref": "#/components/schemas/Primitive.HttpsUrl"
+                },
+                "requiredCredentials": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Credential.Requirement"
+                  }
+                },
+                "environment": {
+                  "$ref": "#/components/schemas/Packages.Setup"
+                },
+                "skills": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Skill.Declaration"
+                  }
+                },
+                "mcps": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Mcp.Declaration"
+                  }
+                },
+                "dependsOn": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Primitive.Slug_1"
+                  }
+                },
+                "webhooks": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/Webhook.Preset"
+                  },
+                  "description": "Webhooks that a space can turn on. Each one reads its name, message and parser from here."
+                },
+                "renamedFrom": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Primitive.Slug_1"
+                  },
+                  "description": "Earlier names. Apply renames the live row that has one of them, so its history stays."
+                }
+              },
+              "required": ["name", "description"],
+              "additionalProperties": false
             }
           },
           "schedules": {
@@ -22018,6 +21190,9 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/Channel.Declaration"
             }
+          },
+          "environment": {
+            "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
           },
           "memory": {
             "type": "object",
@@ -22081,51 +21256,6 @@
         "required": ["name"],
         "additionalProperties": false
       },
-      "Infra.SpaceHand": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "placement": {
-                "type": "string",
-                "enum": ["colocated"]
-              }
-            },
-            "required": ["placement"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "placement": {
-                "type": "string",
-                "enum": ["remote"]
-              },
-              "environment": {
-                "type": "string",
-                "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-                "minLength": 1,
-                "maxLength": 256,
-                "description": "The name of an environment template that environments.yaml declares."
-              }
-            },
-            "required": ["placement", "environment"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "placement": {
-                "type": "string",
-                "enum": ["none"]
-              }
-            },
-            "required": ["placement"],
-            "additionalProperties": false
-          }
-        ],
-        "description": "Without it, colocated."
-      },
       "Infra.Spec": {
         "type": "object",
         "properties": {
@@ -22141,20 +21271,6 @@
             "additionalProperties": {
               "type": "string"
             }
-          },
-          "environments": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-              "minLength": 1,
-              "maxLength": 256,
-              "description": "The name of an environment template that environments.yaml declares."
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
-            },
-            "description": "The organization’s environment templates, by name."
           },
           "spaces": {
             "type": "object",
@@ -22186,20 +21302,6 @@
             "additionalProperties": {
               "type": "string"
             }
-          },
-          "environments": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
-              "minLength": 1,
-              "maxLength": 256,
-              "description": "The name of an environment template that environments.yaml declares."
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
-            },
-            "description": "The organization’s environment templates, by name."
           },
           "spaces": {
             "type": "object",
@@ -24456,160 +23558,6 @@
         "type": "string",
         "enum": ["pending", "complete", "failed", "expired"]
       },
-      "Onboarding.Checklist": {
-        "type": "object",
-        "properties": {
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Onboarding.StepState"
-            },
-            "description": "Every step of the checklist, in order."
-          },
-          "dismissedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the checklist was hidden."
-          }
-        },
-        "required": ["steps", "dismissedAt"],
-        "additionalProperties": false,
-        "description": "The organization’s checklist. Hiding it hides it for every member."
-      },
-      "Onboarding.ChecklistKind": {
-        "type": "string",
-        "enum": ["organization", "personal"]
-      },
-      "Onboarding.Checklist_1": {
-        "type": "object",
-        "properties": {
-          "steps": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Onboarding.StepState"
-            },
-            "description": "Every step of the checklist, in order."
-          },
-          "dismissedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "When the checklist was hidden."
-          }
-        },
-        "required": ["steps", "dismissedAt"],
-        "additionalProperties": false,
-        "description": "The caller’s own checklist in the organization."
-      },
-      "Onboarding.CompleteInput": {
-        "type": "object",
-        "properties": {
-          "step": {
-            "$ref": "#/components/schemas/Onboarding.ReportedStep"
-          }
-        },
-        "required": ["step"],
-        "additionalProperties": false
-      },
-      "Onboarding.DismissInput": {
-        "type": "object",
-        "properties": {
-          "checklist": {
-            "$ref": "#/components/schemas/Onboarding.ChecklistKind"
-          }
-        },
-        "required": ["checklist"],
-        "additionalProperties": false
-      },
-      "Onboarding.Info": {
-        "type": "object",
-        "properties": {
-          "organization": {
-            "$ref": "#/components/schemas/Onboarding.Checklist"
-          },
-          "personal": {
-            "$ref": "#/components/schemas/Onboarding.Checklist_1"
-          }
-        },
-        "required": ["organization", "personal"],
-        "additionalProperties": false,
-        "description": "The caller’s onboarding checklists."
-      },
-      "Onboarding.OrganizationStep": {
-        "type": "string",
-        "enum": [
-          "slack.connected",
-          "github.connected",
-          "member.joined",
-          "artifact.created",
-          "schedule.created",
-          "webhook.created",
-          "factory.created",
-          "custom-app.created",
-          "iac.applied"
-        ],
-        "description": "An action that counts toward the organization’s onboarding, in the order the checklist shows it."
-      },
-      "Onboarding.PersonalStep": {
-        "type": "string",
-        "enum": [
-          "github.starred",
-          "gmail.connected",
-          "granola.connected",
-          "github.app.connected",
-          "drive.connected",
-          "apps.connected",
-          "memory.imported"
-        ],
-        "description": "An action that counts toward a person’s own onboarding in the organization, in checklist order."
-      },
-      "Onboarding.ReportedStep": {
-        "type": "string",
-        "enum": ["github.starred", "memory.imported"],
-        "description": "A personal step the app marks done when the person does it. It pays no reward."
-      },
-      "Onboarding.Step": {
-        "anyOf": [
-          {
-            "$ref": "#/components/schemas/Onboarding.OrganizationStep"
-          },
-          {
-            "$ref": "#/components/schemas/Onboarding.PersonalStep"
-          }
-        ]
-      },
-      "Onboarding.StepState": {
-        "type": "object",
-        "properties": {
-          "step": {
-            "$ref": "#/components/schemas/Onboarding.Step"
-          },
-          "completedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null while the step is not done."
-          }
-        },
-        "required": ["step", "completedAt"],
-        "additionalProperties": false
-      },
       "OrganizationInviteLink.CreateInput": {
         "type": "object",
         "properties": {
@@ -25469,14 +24417,14 @@
             "type": "boolean",
             "description": "True when the viewer connected it, or is an admin or owner: they can rename, reconnect and remove it."
           },
-          "meters": {
+          "limits": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RenInference.Meter"
+              "$ref": "#/components/schemas/RenInference.Window"
             }
           }
         },
-        "required": ["id", "label", "providerName", "iconUrl", "status", "canReconnect", "canManage", "meters"],
+        "required": ["id", "label", "providerName", "iconUrl", "status", "canReconnect", "canManage", "limits"],
         "additionalProperties": false,
         "description": "A model provider the organization connected, with display data from the Ren Inference Service."
       },
@@ -26198,43 +25146,6 @@
         "additionalProperties": false,
         "description": "The usage of one key in a period."
       },
-      "RenInference.Meter": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": ["Infinity", "-Infinity", "NaN"]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resetsAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["key", "title", "percent"],
-        "additionalProperties": false
-      },
       "RenInference.ModelUsage": {
         "type": "object",
         "properties": {
@@ -26324,20 +25235,43 @@
         "type": "string",
         "enum": ["ok", "warn", "error"]
       },
-      "ResourceIcon.Descriptor": {
-        "type": "string",
-        "maxLength": 2048
-      },
-      "ResourceIcon.Upload": {
+      "RenInference.Window": {
         "type": "object",
         "properties": {
-          "url": {
-            "type": "string",
-            "description": "Save it as the icon of a profile, an organization, a space or an agent."
+          "key": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resetsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
-        "required": ["url"],
-        "additionalProperties": false
+        "required": ["key", "title", "percent"],
+        "additionalProperties": false,
+        "description": "One usage window of a seat, such as its 5-hour or 7-day limit."
       },
       "Schedule.CreateInput": {
         "type": "object",
@@ -28841,67 +27775,6 @@
       "Skill.SourceDirectory": {
         "type": "string"
       },
-      "Skill.Summary": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["content"]
-              },
-              "description": {
-                "type": "string",
-                "minLength": 1
-              },
-              "requiredCredentials": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Credential.SkillRequirement"
-                }
-              }
-            },
-            "required": ["type", "description"],
-            "additionalProperties": false
-          },
-          {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "enum": ["upstream"]
-              },
-              "requiredCredentials": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Credential.SkillRequirement"
-                }
-              },
-              "upstream": {
-                "type": "object",
-                "properties": {
-                  "url": {
-                    "type": "string"
-                  },
-                  "ref": {
-                    "type": "string",
-                    "minLength": 1,
-                    "description": "A Git branch, tag or commit. Omission follows the default branch. A branch or the default branch is read again by the brain: its new commits change the skill without a new release or catalog fingerprint. Name a commit to fix the content."
-                  },
-                  "path": {
-                    "type": "string"
-                  }
-                },
-                "required": ["url", "path"],
-                "additionalProperties": false
-              }
-            },
-            "required": ["type", "upstream"],
-            "additionalProperties": false
-          }
-        ],
-        "description": "A skill without its content: a content skill has no instructions or files."
-      },
       "Skill.Upstream": {
         "type": "object",
         "properties": {
@@ -29152,17 +28025,6 @@
               }
             ]
           },
-          "icon": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "A `ResourceIcon.Descriptor`, or a preset image older profiles keep inline as a data URL. Null: the default icon."
-          },
           "brainScope": {
             "$ref": "#/components/schemas/Brain.Scope"
           },
@@ -29249,7 +28111,6 @@
           "slug",
           "name",
           "description",
-          "icon",
           "brainScope",
           "brain",
           "hand",
@@ -29364,19 +28225,6 @@
             "anyOf": [
               {
                 "type": "string"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "icon": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResourceIcon.Descriptor"
               },
               {
                 "type": "null"
@@ -31271,304 +30119,6 @@
         "type": "string",
         "enum": ["ren", "customer"]
       },
-      "View.CreateInput": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "$ref": "#/components/schemas/View.Type"
-          },
-          "spaceId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Space.ID"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Show the view on this space’s page. Without it, on the organization’s page."
-          },
-          "name": {
-            "$ref": "#/components/schemas/View.NameEncoded"
-          },
-          "shared": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Defaults to `false`: only you see the view."
-          },
-          "filters": {
-            "$ref": "#/components/schemas/View.Filters"
-          },
-          "display": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/View.Display"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["type", "name", "filters"],
-        "additionalProperties": false
-      },
-      "View.Display": {
-        "type": "object",
-        "properties": {
-          "layout": {
-            "type": "string",
-            "enum": ["list", "board"]
-          },
-          "groupBy": {
-            "type": "string",
-            "pattern": "^[a-z][a-zA-Z]{0,31}$"
-          },
-          "orderBy": {
-            "type": "string",
-            "pattern": "^[a-z][a-zA-Z]{0,31}$"
-          },
-          "direction": {
-            "type": "string",
-            "enum": ["asc", "desc"]
-          },
-          "showEmpty": {
-            "type": "boolean",
-            "description": "Show groups that have no items."
-          },
-          "properties": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "pattern": "^[a-z][a-zA-Z]{0,31}$"
-            },
-            "maxItems": 20,
-            "description": "The fields each item shows, in order."
-          }
-        },
-        "required": ["layout", "groupBy", "orderBy", "direction", "showEmpty", "properties"],
-        "additionalProperties": false
-      },
-      "View.Filters": {
-        "type": "object",
-        "patternProperties": {
-          "^[a-z][a-zA-Z]{0,31}$": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256
-            },
-            "maxItems": 100
-          }
-        },
-        "additionalProperties": false,
-        "maxProperties": 20,
-        "description": "The values each field must match, keyed by field. For tasks: `status`, `priority`, `agent`, `owner`, `label`, `space` and `review`. An item matches when each field has one of its values; `none` matches an empty field and `me` the person viewing."
-      },
-      "View.ID": {
-        "type": "string",
-        "pattern": "^vw_"
-      },
-      "View.Info": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "$ref": "#/components/schemas/View.ID"
-          },
-          "organizationId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Auth.OrganizationID"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null for a system view."
-          },
-          "ownerId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Auth.UserID"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The person who made the view. Null for a system view."
-          },
-          "spaceId": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Space.ID"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The space whose page shows the view. Null for the page of the whole organization."
-          },
-          "type": {
-            "$ref": "#/components/schemas/View.Type"
-          },
-          "name": {
-            "type": "string"
-          },
-          "shared": {
-            "type": "boolean",
-            "description": "Shown to everyone who sees the view’s page: the members of its space, or the whole organization. Otherwise only its owner sees it. Sharing a view shows no item a person could not already see."
-          },
-          "isSystem": {
-            "type": "boolean",
-            "description": "A view Ren gives every page, which nobody can change."
-          },
-          "filters": {
-            "$ref": "#/components/schemas/View.Filters"
-          },
-          "display": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/View.Display"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Null: the page keeps the layout the person last used."
-          },
-          "createdAt": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string"
-          },
-          "archivedAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "organizationId",
-          "ownerId",
-          "spaceId",
-          "type",
-          "name",
-          "shared",
-          "isSystem",
-          "filters",
-          "display",
-          "createdAt",
-          "updatedAt",
-          "archivedAt"
-        ],
-        "additionalProperties": false
-      },
-      "View.NameEncoded": {
-        "type": "string"
-      },
-      "View.Page": {
-        "type": "object",
-        "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/View.Info"
-            }
-          },
-          "page": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "pageSize": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          },
-          "total": {
-            "type": "integer",
-            "minimum": -9007199254740991,
-            "maximum": 9007199254740991
-          }
-        },
-        "required": ["items", "page", "pageSize", "total"],
-        "additionalProperties": false
-      },
-      "View.Type": {
-        "anyOf": [
-          {
-            "type": "string",
-            "enum": ["task"]
-          }
-        ],
-        "description": "What the view lists. `task`: tasks."
-      },
-      "View.UpdateInput": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/View.NameEncoded"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "shared": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "filters": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/View.Filters"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "display": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/View.Display"
-              },
-              {
-                "type": "null"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "additionalProperties": false
-      },
       "Webhook.CreateInput": {
         "type": "object",
         "properties": {
@@ -31641,9 +30191,6 @@
           },
           "title": {
             "$ref": "#/components/schemas/Webhook.Expression_5"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/Webhook.Mode"
           }
         },
         "required": ["message"],
@@ -31658,7 +30205,7 @@
             "$ref": "#/components/schemas/Webhook.CustomDeclaration"
           }
         ],
-        "description": "A webhook in webhooks.yaml. Its URL and signing secret stay live state."
+        "description": "A webhook in webhooks.yaml. Apply creates it listening; its mode, URL and signing secret stay live state."
       },
       "Webhook.Expression": {
         "type": "string",
@@ -32034,9 +30581,6 @@
           },
           "agent": {
             "$ref": "#/components/schemas/Agent.Name_2"
-          },
-          "mode": {
-            "$ref": "#/components/schemas/Webhook.Mode"
           }
         },
         "required": ["app", "preset"],
@@ -32851,9 +31395,6 @@
       "name": "drive"
     },
     {
-      "name": "icon"
-    },
-    {
       "name": "files"
     },
     {
@@ -32861,9 +31402,6 @@
     },
     {
       "name": "app"
-    },
-    {
-      "name": "app-skills"
     },
     {
       "name": "app-profile"
@@ -32905,9 +31443,6 @@
       "name": "label"
     },
     {
-      "name": "view"
-    },
-    {
       "name": "schedule"
     },
     {
@@ -32945,9 +31480,6 @@
     },
     {
       "name": "billing"
-    },
-    {
-      "name": "onboarding"
     },
     {
       "name": "channel-install"
