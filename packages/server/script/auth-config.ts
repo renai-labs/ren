@@ -28,6 +28,7 @@ export const auth = BetterAuth.make({
     forgetInferenceMember: () => Promise.resolve(),
     enrollInBilling: () => Promise.resolve(),
     recordMemberJoined: () => Promise.resolve(),
+    applyDefaultModel: () => Promise.resolve(),
   },
 })
 
