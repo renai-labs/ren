@@ -51,6 +51,7 @@ import { RenGateway } from "@ren/core/model-gateway/ren-gateway"
 import { Models } from "@ren/core/models"
 import { Onboarding } from "@ren/core/onboarding"
 import { OnboardingRewards } from "@ren/core/onboarding-rewards"
+import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { Retention } from "@ren/core/retention"
@@ -173,6 +174,7 @@ const artifactProvider = Layer.unwrap(
 const models = Layer.unwrap(
   Effect.map(RenGateway.configured, (isConfigured) =>
     Models.layer.pipe(
+      Layer.provideMerge(ProviderSettings.layer),
       Layer.provideMerge(ModelLists.layerJob),
       Layer.provideMerge(ModelLists.layer),
       Layer.provideMerge(ModelGateway.layer(isConfigured ? [RenGateway.gateway] : [])),
