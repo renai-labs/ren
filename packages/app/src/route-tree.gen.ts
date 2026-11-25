@@ -49,7 +49,6 @@ import { Route as AuthedShellSettingsAdminUsageRouteImport } from "./routes/_aut
 import { Route as AuthedShellSettingsChannelsIndexRouteImport } from "./routes/_authed/_shell/settings/channels/index"
 import { Route as AuthedShellSettingsChannelsProviderRouteImport } from "./routes/_authed/_shell/settings/channels/$provider"
 import { Route as AuthedShellSettingsProvidersIndexRouteImport } from "./routes/_authed/_shell/settings/providers/index"
-import { Route as AuthedShellSettingsProvidersConnectRouteImport } from "./routes/_authed/_shell/settings/providers/connect"
 import { Route as AuthedShellSettingsProvidersKeysRouteImport } from "./routes/_authed/_shell/settings/providers/keys"
 import { Route as AuthedShellSpacesSpaceIdIndexRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/index"
 import { Route as AuthedShellSpacesSpaceIdAppsRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/apps"
@@ -66,7 +65,7 @@ import { Route as AuthedShellSpacesSpaceIdRepositoriesRouteImport } from "./rout
 import { Route as AuthedShellSpacesSpaceIdSettingsRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/settings"
 import { Route as AuthedShellSpacesSpaceIdUsageRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/usage"
 import { Route as AuthedShellTasksTaskIdIndexRouteImport } from "./routes/_authed/_shell/tasks/$taskId/index"
-import { Route as AuthedShellSettingsProvidersIdModelsRouteImport } from "./routes/_authed/_shell/settings/providers/$id/models"
+import { Route as AuthedShellSettingsProvidersIdIndexRouteImport } from "./routes/_authed/_shell/settings/providers/$id/index"
 import { Route as AuthedShellSpacesSpaceIdAgentsIndexRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/agents/index"
 import { Route as AuthedShellSpacesSpaceIdAgentsNewRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/agents/new"
 import { Route as AuthedShellSpacesSpaceIdAutomationsIndexRouteImport } from "./routes/_authed/_shell/spaces/$spaceId/automations/index"
@@ -300,12 +299,6 @@ const AuthedShellSettingsProvidersIndexRoute =
     path: "/settings/providers/",
     getParentRoute: () => AuthedShellRoute,
   } as any)
-const AuthedShellSettingsProvidersConnectRoute =
-  AuthedShellSettingsProvidersConnectRouteImport.update({
-    id: "/settings/providers/connect",
-    path: "/settings/providers/connect",
-    getParentRoute: () => AuthedShellRoute,
-  } as any)
 const AuthedShellSettingsProvidersKeysRoute =
   AuthedShellSettingsProvidersKeysRouteImport.update({
     id: "/settings/providers/keys",
@@ -406,10 +399,10 @@ const AuthedShellTasksTaskIdIndexRoute =
       (d) => d.Route,
     ),
   )
-const AuthedShellSettingsProvidersIdModelsRoute =
-  AuthedShellSettingsProvidersIdModelsRouteImport.update({
-    id: "/settings/providers/$id/models",
-    path: "/settings/providers/$id/models",
+const AuthedShellSettingsProvidersIdIndexRoute =
+  AuthedShellSettingsProvidersIdIndexRouteImport.update({
+    id: "/settings/providers/$id/",
+    path: "/settings/providers/$id/",
     getParentRoute: () => AuthedShellRoute,
   } as any)
 const AuthedShellSpacesSpaceIdAgentsIndexRoute =
@@ -519,7 +512,6 @@ export interface FileRoutesByFullPath {
   "/settings/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/settings/usage": typeof AuthedShellSettingsAdminUsageRoute
   "/settings/channels/$provider": typeof AuthedShellSettingsChannelsProviderRoute
-  "/settings/providers/connect": typeof AuthedShellSettingsProvidersConnectRoute
   "/settings/providers/keys": typeof AuthedShellSettingsProvidersKeysRoute
   "/spaces/$spaceId/apps": typeof AuthedShellSpacesSpaceIdAppsRoute
   "/spaces/$spaceId/channels": typeof AuthedShellSpacesSpaceIdChannelsRoute
@@ -541,10 +533,10 @@ export interface FileRoutesByFullPath {
   "/settings/providers/": typeof AuthedShellSettingsProvidersIndexRoute
   "/spaces/$spaceId/": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/tasks/$taskId/": typeof AuthedShellTasksTaskIdIndexRoute
-  "/settings/providers/$id/models": typeof AuthedShellSettingsProvidersIdModelsRoute
   "/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/settings/providers/$id/": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/spaces/$spaceId/agents/": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/spaces/$spaceId/automations/": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
   "/spaces/$spaceId/drive/": typeof AuthedShellSpacesSpaceIdDriveIndexRoute
@@ -586,7 +578,6 @@ export interface FileRoutesByTo {
   "/settings/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/settings/usage": typeof AuthedShellSettingsAdminUsageRoute
   "/settings/channels/$provider": typeof AuthedShellSettingsChannelsProviderRoute
-  "/settings/providers/connect": typeof AuthedShellSettingsProvidersConnectRoute
   "/settings/providers/keys": typeof AuthedShellSettingsProvidersKeysRoute
   "/spaces/$spaceId/apps": typeof AuthedShellSpacesSpaceIdAppsRoute
   "/spaces/$spaceId/channels": typeof AuthedShellSpacesSpaceIdChannelsRoute
@@ -608,10 +599,10 @@ export interface FileRoutesByTo {
   "/settings/providers": typeof AuthedShellSettingsProvidersIndexRoute
   "/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/tasks/$taskId": typeof AuthedShellTasksTaskIdIndexRoute
-  "/settings/providers/$id/models": typeof AuthedShellSettingsProvidersIdModelsRoute
   "/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/settings/providers/$id": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/spaces/$spaceId/agents": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/spaces/$spaceId/automations": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
   "/spaces/$spaceId/drive": typeof AuthedShellSpacesSpaceIdDriveIndexRoute
@@ -658,7 +649,6 @@ export interface FileRoutesById {
   "/_authed/_shell/settings/_admin/permissions": typeof AuthedShellSettingsAdminPermissionsRoute
   "/_authed/_shell/settings/_admin/usage": typeof AuthedShellSettingsAdminUsageRoute
   "/_authed/_shell/settings/channels/$provider": typeof AuthedShellSettingsChannelsProviderRoute
-  "/_authed/_shell/settings/providers/connect": typeof AuthedShellSettingsProvidersConnectRoute
   "/_authed/_shell/settings/providers/keys": typeof AuthedShellSettingsProvidersKeysRoute
   "/_authed/_shell/spaces/$spaceId/apps": typeof AuthedShellSpacesSpaceIdAppsRoute
   "/_authed/_shell/spaces/$spaceId/channels": typeof AuthedShellSpacesSpaceIdChannelsRoute
@@ -680,10 +670,10 @@ export interface FileRoutesById {
   "/_authed/_shell/settings/providers/": typeof AuthedShellSettingsProvidersIndexRoute
   "/_authed/_shell/spaces/$spaceId/": typeof AuthedShellSpacesSpaceIdIndexRoute
   "/_authed/_shell/tasks/$taskId/": typeof AuthedShellTasksTaskIdIndexRoute
-  "/_authed/_shell/settings/providers/$id/models": typeof AuthedShellSettingsProvidersIdModelsRoute
   "/_authed/_shell/spaces/$spaceId/agents/new": typeof AuthedShellSpacesSpaceIdAgentsNewRoute
   "/_authed/_shell/spaces/$spaceId/automations/$slug": typeof AuthedShellSpacesSpaceIdAutomationsSlugRoute
   "/_authed/_shell/spaces/$spaceId/drive/artifacts": typeof AuthedShellSpacesSpaceIdDriveArtifactsRoute
+  "/_authed/_shell/settings/providers/$id/": typeof AuthedShellSettingsProvidersIdIndexRoute
   "/_authed/_shell/spaces/$spaceId/agents/": typeof AuthedShellSpacesSpaceIdAgentsIndexRoute
   "/_authed/_shell/spaces/$spaceId/automations/": typeof AuthedShellSpacesSpaceIdAutomationsIndexRoute
   "/_authed/_shell/spaces/$spaceId/drive/": typeof AuthedShellSpacesSpaceIdDriveIndexRoute
@@ -729,7 +719,6 @@ export interface FileRouteTypes {
     | "/settings/permissions"
     | "/settings/usage"
     | "/settings/channels/$provider"
-    | "/settings/providers/connect"
     | "/settings/providers/keys"
     | "/spaces/$spaceId/apps"
     | "/spaces/$spaceId/channels"
@@ -751,10 +740,10 @@ export interface FileRouteTypes {
     | "/settings/providers/"
     | "/spaces/$spaceId/"
     | "/tasks/$taskId/"
-    | "/settings/providers/$id/models"
     | "/spaces/$spaceId/agents/new"
     | "/spaces/$spaceId/automations/$slug"
     | "/spaces/$spaceId/drive/artifacts"
+    | "/settings/providers/$id/"
     | "/spaces/$spaceId/agents/"
     | "/spaces/$spaceId/automations/"
     | "/spaces/$spaceId/drive/"
@@ -796,7 +785,6 @@ export interface FileRouteTypes {
     | "/settings/permissions"
     | "/settings/usage"
     | "/settings/channels/$provider"
-    | "/settings/providers/connect"
     | "/settings/providers/keys"
     | "/spaces/$spaceId/apps"
     | "/spaces/$spaceId/channels"
@@ -818,10 +806,10 @@ export interface FileRouteTypes {
     | "/settings/providers"
     | "/spaces/$spaceId"
     | "/tasks/$taskId"
-    | "/settings/providers/$id/models"
     | "/spaces/$spaceId/agents/new"
     | "/spaces/$spaceId/automations/$slug"
     | "/spaces/$spaceId/drive/artifacts"
+    | "/settings/providers/$id"
     | "/spaces/$spaceId/agents"
     | "/spaces/$spaceId/automations"
     | "/spaces/$spaceId/drive"
@@ -867,7 +855,6 @@ export interface FileRouteTypes {
     | "/_authed/_shell/settings/_admin/permissions"
     | "/_authed/_shell/settings/_admin/usage"
     | "/_authed/_shell/settings/channels/$provider"
-    | "/_authed/_shell/settings/providers/connect"
     | "/_authed/_shell/settings/providers/keys"
     | "/_authed/_shell/spaces/$spaceId/apps"
     | "/_authed/_shell/spaces/$spaceId/channels"
@@ -889,10 +876,10 @@ export interface FileRouteTypes {
     | "/_authed/_shell/settings/providers/"
     | "/_authed/_shell/spaces/$spaceId/"
     | "/_authed/_shell/tasks/$taskId/"
-    | "/_authed/_shell/settings/providers/$id/models"
     | "/_authed/_shell/spaces/$spaceId/agents/new"
     | "/_authed/_shell/spaces/$spaceId/automations/$slug"
     | "/_authed/_shell/spaces/$spaceId/drive/artifacts"
+    | "/_authed/_shell/settings/providers/$id/"
     | "/_authed/_shell/spaces/$spaceId/agents/"
     | "/_authed/_shell/spaces/$spaceId/automations/"
     | "/_authed/_shell/spaces/$spaceId/drive/"
@@ -1197,13 +1184,6 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthedShellSettingsProvidersIndexRouteImport
       parentRoute: typeof AuthedShellRoute
     }
-    "/_authed/_shell/settings/providers/connect": {
-      id: "/_authed/_shell/settings/providers/connect"
-      path: "/settings/providers/connect"
-      fullPath: "/settings/providers/connect"
-      preLoaderRoute: typeof AuthedShellSettingsProvidersConnectRouteImport
-      parentRoute: typeof AuthedShellRoute
-    }
     "/_authed/_shell/settings/providers/keys": {
       id: "/_authed/_shell/settings/providers/keys"
       path: "/settings/providers/keys"
@@ -1316,11 +1296,11 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AuthedShellTasksTaskIdIndexRouteImport
       parentRoute: typeof AuthedShellRoute
     }
-    "/_authed/_shell/settings/providers/$id/models": {
-      id: "/_authed/_shell/settings/providers/$id/models"
-      path: "/settings/providers/$id/models"
-      fullPath: "/settings/providers/$id/models"
-      preLoaderRoute: typeof AuthedShellSettingsProvidersIdModelsRouteImport
+    "/_authed/_shell/settings/providers/$id/": {
+      id: "/_authed/_shell/settings/providers/$id/"
+      path: "/settings/providers/$id"
+      fullPath: "/settings/providers/$id/"
+      preLoaderRoute: typeof AuthedShellSettingsProvidersIdIndexRouteImport
       parentRoute: typeof AuthedShellRoute
     }
     "/_authed/_shell/spaces/$spaceId/agents/": {
@@ -1528,7 +1508,6 @@ interface AuthedShellRouteChildren {
   AuthedShellTasksIndexRoute: typeof AuthedShellTasksIndexRoute
   AuthedShellAutomationsSpaceIdSlugRoute: typeof AuthedShellAutomationsSpaceIdSlugRoute
   AuthedShellSettingsChannelsProviderRoute: typeof AuthedShellSettingsChannelsProviderRoute
-  AuthedShellSettingsProvidersConnectRoute: typeof AuthedShellSettingsProvidersConnectRoute
   AuthedShellSettingsProvidersKeysRoute: typeof AuthedShellSettingsProvidersKeysRoute
   AuthedShellAppsAppIdIndexRoute: typeof AuthedShellAppsAppIdIndexRoute
   AuthedShellMarketplaceAppIdIndexRoute: typeof AuthedShellMarketplaceAppIdIndexRoute
@@ -1536,7 +1515,7 @@ interface AuthedShellRouteChildren {
   AuthedShellSettingsChannelsIndexRoute: typeof AuthedShellSettingsChannelsIndexRoute
   AuthedShellSettingsProvidersIndexRoute: typeof AuthedShellSettingsProvidersIndexRoute
   AuthedShellTasksTaskIdIndexRoute: typeof AuthedShellTasksTaskIdIndexRoute
-  AuthedShellSettingsProvidersIdModelsRoute: typeof AuthedShellSettingsProvidersIdModelsRoute
+  AuthedShellSettingsProvidersIdIndexRoute: typeof AuthedShellSettingsProvidersIdIndexRoute
 }
 
 const AuthedShellRouteChildren: AuthedShellRouteChildren = {
@@ -1561,8 +1540,6 @@ const AuthedShellRouteChildren: AuthedShellRouteChildren = {
     AuthedShellAutomationsSpaceIdSlugRoute,
   AuthedShellSettingsChannelsProviderRoute:
     AuthedShellSettingsChannelsProviderRoute,
-  AuthedShellSettingsProvidersConnectRoute:
-    AuthedShellSettingsProvidersConnectRoute,
   AuthedShellSettingsProvidersKeysRoute: AuthedShellSettingsProvidersKeysRoute,
   AuthedShellAppsAppIdIndexRoute: AuthedShellAppsAppIdIndexRoute,
   AuthedShellMarketplaceAppIdIndexRoute: AuthedShellMarketplaceAppIdIndexRoute,
@@ -1572,8 +1549,8 @@ const AuthedShellRouteChildren: AuthedShellRouteChildren = {
   AuthedShellSettingsProvidersIndexRoute:
     AuthedShellSettingsProvidersIndexRoute,
   AuthedShellTasksTaskIdIndexRoute: AuthedShellTasksTaskIdIndexRoute,
-  AuthedShellSettingsProvidersIdModelsRoute:
-    AuthedShellSettingsProvidersIdModelsRoute,
+  AuthedShellSettingsProvidersIdIndexRoute:
+    AuthedShellSettingsProvidersIdIndexRoute,
 }
 
 const AuthedShellRouteWithChildren = AuthedShellRoute._addFileChildren(
