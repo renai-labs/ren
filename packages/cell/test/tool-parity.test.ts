@@ -265,7 +265,7 @@ test.each<[string, Parity]>([
     "J20 a command that exits with code 3 gives its output and the exit code",
     {
       steps: tools(sh("echo out; echo err >&2; exit 3")),
-      shows: ["out", "err", "Exited with code 3"],
+      shows: ["out", "err", "Exit code: 3"],
     },
   ],
   [
@@ -321,7 +321,7 @@ test.each<[string, Parity]>([
         call("read", { path: "a.txt", offset: 50 }),
         call("read", { path: "a.txt", offset: 3, limit: 2 }),
       ),
-      shows: ["lines 1-10", "out of range", "Continue reading with offset: 5"],
+      shows: ["lines 1-10", "is past the end", "Continue reading with offset: 5"],
     },
   ],
   [
@@ -512,7 +512,7 @@ it.live("J23 a shell timeout says so, and the command and its child stop on the 
         RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60 & echo $! > ${dir}/child; wait`, { timeout: 100 }),
       ),
     )
-    expect(RemoteHost.lastToolResult(answer)).toContain("Command exceeded timeout of 100 ms")
+    expect(RemoteHost.lastToolResult(answer)).toContain("Command timed out after 0.1 seconds")
     const pids = yield* Effect.forEach(["main", "child"], (name) => Pid.read(join(dir, name)))
     expect(yield* Effect.forEach(pids, (pid) => RemoteHost.stops(pid, 30))).toEqual([true, true])
   }),
