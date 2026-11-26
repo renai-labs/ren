@@ -181,6 +181,7 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
     <InputGroupButton
       size="sm"
       disabled={props.disabled}
+      data-composer-part="model"
       title={props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`}
       aria-label={`Choose model, ${props.picker.current.name}${props.picker.listed ? "" : ", not available"}`}
       aria-haspopup="dialog"
@@ -190,8 +191,8 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
     >
       {/* oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer. */}
       <span className="flex min-w-0 items-center whitespace-nowrap">
-        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
-        <span aria-hidden className="mx-1 text-muted-foreground/40">
+        <bdi data-model-part="vendor" className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
+        <span aria-hidden data-model-part="vendor" className="mx-1 text-muted-foreground/40">
           /
         </span>
         <bdi className="min-w-0 truncate text-foreground/90">
@@ -213,7 +214,9 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
     <DropdownMenu>
       <DropdownMenuTrigger
         disabled={props.disabled}
-        render={<InputGroupButton size="sm" aria-label="Choose effort" className={chipClass} />}
+        render={
+          <InputGroupButton data-composer-part="effort" size="sm" aria-label="Choose effort" className={chipClass} />
+        }
       >
         <span className="truncate">{variant ? ModelChoice.effortLabel(variant) : "Default"}</span>
         <IconChevronDown className="-mr-1 -ml-0.5" />
@@ -596,7 +599,7 @@ export function ModelPicker(props: {
   if (props.loading)
     return (
       <Loading label="Loading models" className="ml-auto">
-        <InputGroupButton disabled>
+        <InputGroupButton data-composer-part="model" disabled>
           Choose model
           <IconChevronDown />
         </InputGroupButton>
@@ -604,7 +607,7 @@ export function ModelPicker(props: {
     )
   if (!picker) return null
   return (
-    <span className="ml-auto flex min-w-0 items-center gap-0.5">
+    <span data-slot="model-picker" className="ml-auto flex min-w-0 items-center gap-0.5">
       <ModelChip picker={picker} disabled={props.disabled} onOpen={() => setOpen(true)} />
       <EffortChip picker={picker} disabled={props.disabled} />
       <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />
