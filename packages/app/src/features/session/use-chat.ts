@@ -540,7 +540,13 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
     setDraft: store.set,
     files: { sessionId: chat.root, spaceId: chat.spaceId, update: store.update },
     suggest: suggestions.suggest,
-    model: pickModel(chat.models, [draft.model, chat.chatModel, chat.fallbackModel]),
+    // oxlint-disable-next-line ren/no-comments -- Providers F5: a chat whose model left the list keeps it; the composer shows it (marked) instead of another model.
+    model:
+      !draft.model &&
+      chat.chatModel &&
+      !chat.models.some((each) => each.id === chat.chatModel?.id && each.providerID === chat.chatModel.providerID)
+        ? chat.chatModel
+        : pickModel(chat.models, [draft.model, chat.chatModel, chat.fallbackModel]),
     send: (options: { readonly alternative: boolean }) => {
       const current = store.get()
       if (Composer.isShell(current)) {
