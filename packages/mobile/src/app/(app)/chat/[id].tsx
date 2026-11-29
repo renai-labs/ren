@@ -292,6 +292,10 @@ function Chat(props: { readonly id: Session.ID }) {
           working={view.working}
           statuses={ChatState.pendingStatuses(view.state, view.viewed)}
           modelNames={new Map(models.models.map((each) => [each.id, each.name]))}
+          providerNames={
+            new Map(models.models.flatMap((each) => (each.providerName ? [[each.providerID, each.providerName]] : [])))
+          }
+          model={models.model}
           more={ChatState.more(view.state, id)}
           loadingHistory={ChatState.loadingHistory(view.state, id)}
           onLoadMore={() => attempt(loadMore, "Couldn’t load earlier messages.")}

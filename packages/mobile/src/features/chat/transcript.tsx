@@ -13,6 +13,7 @@ import {
 import { Channel } from "@ren/schema/channel"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
+import type { SessionModel } from "@ren/schema/session/model"
 import { type Ref, useImperativeHandle, useRef, useState } from "react"
 import { ActivityIndicator, View } from "react-native"
 import { Appear } from "#components/appear"
@@ -31,6 +32,8 @@ interface Context {
   readonly turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
   readonly statuses: ReadonlyMap<string, ChatState.PendingStatus>
   readonly modelNames: ReadonlyMap<string, string>
+  readonly providerNames: ReadonlyMap<string, string>
+  readonly model: SessionModel.Ref | undefined
   readonly activeTurn: string | undefined
   readonly fold: boolean
   readonly foldMessages: boolean
@@ -87,7 +90,9 @@ function SystemRow(props: { readonly row: TimelineRow.Row; readonly context: Con
           code: row.code,
           resetsAt: row.resetsAt,
           assistants,
+          model: context.model,
           modelNames: context.modelNames,
+          providerNames: context.providerNames,
           admin: false,
         })}
         text={row.text}
@@ -95,7 +100,8 @@ function SystemRow(props: { readonly row: TimelineRow.Row; readonly context: Con
       />
     )
   if (row._tag === "Retry") {
-    const retrying = context.activeTurn === row.userMessageID ? TurnProblems.retrying(assistants) : undefined
+    const retrying =
+      context.activeTurn === row.userMessageID ? TurnProblems.retrying(assistants, context.providerNames) : undefined
     return retrying ? <TurnRetrying retrying={retrying} handlers={handlers} /> : null
   }
   if (row._tag === "TurnDivider") return <Separator>Interrupted</Separator>
@@ -207,6 +213,8 @@ function Transcript(props: {
   readonly working: boolean
   readonly statuses: ReadonlyMap<string, ChatState.PendingStatus>
   readonly modelNames: ReadonlyMap<string, string>
+  readonly providerNames: ReadonlyMap<string, string>
+  readonly model: SessionModel.Ref | undefined
   readonly more: boolean
   readonly loadingHistory: boolean
   readonly onLoadMore: () => void
@@ -241,6 +249,8 @@ function Transcript(props: {
     turns,
     statuses: props.statuses,
     modelNames: props.modelNames,
+    providerNames: props.providerNames,
+    model: props.model,
     activeTurn,
     fold: props.fold,
     foldMessages: props.foldMessages,
