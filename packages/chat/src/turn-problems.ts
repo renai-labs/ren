@@ -194,15 +194,15 @@ export function of(input: {
   readonly timeZone?: string | undefined
 }): Problem {
   const last = input.assistants.at(-1)?.model ?? input.model
-  const provider = providerLabel(last?.providerID ?? "the model provider", input.providerNames)
+  const provider = last ? providerLabel(last.providerID, input.providerNames) : undefined
   const context: Context = {
     resetsAt: input.resetsAt,
     timeZone: input.timeZone,
-    provider,
+    provider: provider ?? "The model provider",
     model: last ? (input.modelNames.get(last.id) ?? last.id) : "This model",
     midTurn: input.assistants.some((message) => message.content.some((content) => content.type === "tool")),
     admin: input.admin,
-    elsewhere: `pick a model from ${provider === "The model provider" ? "another provider" : `a provider other than ${provider}`}`,
+    elsewhere: provider ? `pick a model from a provider other than ${provider}` : "pick a model from another provider",
   }
   return input.code
     ? byCode[input.code](context)
