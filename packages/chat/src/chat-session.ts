@@ -5,7 +5,7 @@ import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Permission } from "@ren/schema/permission"
 import { Session } from "@ren/schema/session"
-import type { SessionEvent } from "@ren/schema/session/event"
+import { SessionEvent } from "@ren/schema/session/event"
 import type { SessionInbox } from "@ren/schema/session/inbox"
 import { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
@@ -67,6 +67,9 @@ const prepareEveryMs = 5 * 60_000
 
 // oxlint-disable-next-line ren/no-comments -- The sandbox provider's proxy answers 502 or 504 when it cannot reach the sandbox, for example after the sandbox was killed (E123).
 const gateway = new Set([502, 504])
+
+// oxlint-disable-next-line ren/no-comments -- The connection's own frames (connected, heartbeat, ended) and the brain's (models changed) are not chat events.
+const isEvent = (frame: SessionEvent.Frame): frame is SessionEvent.Event => SessionEvent.types.has(frame.type)
 
 const httpErrorOf = (error: unknown) =>
   error instanceof ClientError && HttpClientError.isHttpClientError(error.cause)
@@ -564,8 +567,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       const commands = yield* SubscriptionRef.modify(state, (current) => {
         const result = frames.reduce<Reducer.Result>(
           (accumulated, frame) => {
-            if (frame.type === "server.heartbeat" || frame.type === "stream.ended" || frame.type === "models.changed")
-              return accumulated
+            if (frame.type !== "server.connected" && !isEvent(frame)) return accumulated
             const next =
               frame.type === "server.connected"
                 ? Reducer.connected(accumulated.state)
@@ -580,16 +582,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       if (frames.some((frame) => frame.type === "models.changed"))
         yield* SubscriptionRef.update(modelsRevision, (n) => n + 1)
       yield* Effect.forEach(commands, execute, { discard: true })
-      yield* PubSub.publishAll(
-        events,
-        frames.filter(
-          (frame): frame is SessionEvent.Event =>
-            frame.type !== "server.connected" &&
-            frame.type !== "server.heartbeat" &&
-            frame.type !== "stream.ended" &&
-            frame.type !== "models.changed",
-        ),
-      )
+      yield* PubSub.publishAll(events, frames.filter(isEvent))
     })
 
   const connection: Connection.Connection = yield* Connection.make({
