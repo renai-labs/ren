@@ -73,6 +73,8 @@ export type WriteResultUpload = {
 
 export type DriveLink = { url: string; expiresAt: string }
 
+export type ResourceIconUpload = { url: string }
+
 export type FileSystemEntryType = "file" | "directory"
 
 export type FileSystemAction = "upload" | "write" | "remove"
@@ -308,6 +310,21 @@ export type SessionUsageSource = "provider" | "billed"
 
 export type PullRequestState = "open" | "draft" | "merged" | "closed"
 
+export type ViewID = string
+
+export type ViewType = "task"
+
+export type ViewFilters = { [x: string]: Array<string> }
+
+export type ViewDisplay = {
+  layout: "list" | "board"
+  groupBy: string
+  orderBy: string
+  direction: "asc" | "desc"
+  showEmpty: boolean
+  properties: Array<string>
+}
+
 export type ScheduleID = string
 
 export type ScheduleOnce = { at: string }
@@ -469,6 +486,26 @@ export type BillingLink = { url: string }
 
 export type BillingCheckout = { checkoutUrl: string }
 
+export type OnboardingOrganizationStep =
+  | "slack.connected"
+  | "github.connected"
+  | "member.joined"
+  | "artifact.created"
+  | "schedule.created"
+  | "webhook.created"
+  | "factory.created"
+  | "custom-app.created"
+  | "iac.applied"
+
+export type OnboardingPersonalStep =
+  | "github.starred"
+  | "gmail.connected"
+  | "granola.connected"
+  | "github.app.connected"
+  | "drive.connected"
+  | "apps.connected"
+  | "memory.imported"
+
 export type ChannelInstallID = string
 
 export type ChannelMappingID = string
@@ -479,9 +516,16 @@ export type GitHostKind = "github"
 
 export type AuthSignInProvider = "google" | "github" | "slack"
 
+export type InfraProfileDeclaration = { name: string; allSpaces?: boolean }
+
 export type ChannelTarget = { kind: "slack"; channelId: string } | { kind: "github"; repository: string }
 
 export type MemoryFiles = { [x: string]: string }
+
+export type InfraSpaceHand =
+  | { placement: "colocated" }
+  | { placement: "remote"; environment: string }
+  | { placement: "none" }
 
 export type AgentName = string
 
@@ -489,6 +533,7 @@ export type InfraLock = { organization: string; resources: { [x: string]: string
 
 export type InfraKind =
   | "organization"
+  | "environment"
   | "space"
   | "agent"
   | "membership"
@@ -922,6 +967,22 @@ export type SessionUsageInfo = {
 
 export type PullRequestInfo = { url: string; number: number; title: string | null; state: PullRequestState | null }
 
+export type ViewInfo = {
+  id: ViewID
+  organizationId: AuthOrganizationID | null
+  ownerId: AuthUserID | null
+  spaceId: SpaceID | null
+  type: ViewType
+  name: string
+  shared: boolean
+  isSystem: boolean
+  filters: ViewFilters
+  display: ViewDisplay | null
+  createdAt: string
+  updatedAt: string
+  archivedAt: string | null
+}
+
 export type ScheduleWhen = { cron: string; timeZone: string; until?: string } | ScheduleOnce
 
 export type ScheduleLastRun = { id: ScheduleRunID; scheduledAt: string; status: ScheduleRunStatus }
@@ -1167,6 +1228,8 @@ export type BillingInvoice = {
   issuedAt: string
 }
 
+export type OnboardingStep = OnboardingOrganizationStep | OnboardingPersonalStep
+
 export type ChannelInstallInfo = {
   id: ChannelInstallID
   provider: ChannelProvider
@@ -1191,6 +1254,8 @@ export type InfraPulledBindings = {
   profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
 }
 
+export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
+
 export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
 
 export type InfraPulledSchedule = {
@@ -1203,7 +1268,12 @@ export type InfraPulledSchedule = {
   enabled?: boolean
 }
 
-export type WebhookPresetDeclaration = { app: PrimitiveSlug; preset: PrimitiveSlug; agent?: AgentName }
+export type WebhookPresetDeclaration = {
+  app: PrimitiveSlug
+  preset: PrimitiveSlug
+  agent?: AgentName
+  mode?: WebhookMode
+}
 
 export type ChannelDeclaration =
   | {
@@ -1281,6 +1351,14 @@ export type EnvironmentTemplateInfo = {
   createdAt: string
   updatedAt: string
   archivedAt: string | null
+}
+
+export type EnvironmentTemplateDeclaration = {
+  description?: string
+  provider: EnvironmentProviderID
+  config: JsonValue
+  sessionsPerEnvironment?: number
+  networking?: EnvironmentTemplateNetworking
 }
 
 export type PermissionRuleList = Array<PermissionRule>
@@ -1362,6 +1440,7 @@ export type WebhookCustomDeclaration = {
   eventId?: WebhookExpression
   threadKey?: WebhookExpression
   title?: WebhookExpression
+  mode?: WebhookMode
 }
 
 export type CredentialOwner =
@@ -1504,6 +1583,8 @@ export type TaskEventData =
   | TaskEventParentChanged
   | TaskEventArchived
 
+export type ViewPage = { items: Array<ViewInfo>; page: number; pageSize: number; total: number }
+
 export type ScheduleInfo = {
   id: ScheduleID
   spaceId: SpaceID
@@ -1584,6 +1665,8 @@ export type LimitsInfo = { limits: Array<LimitsLimit>; credit: LimitsCredit | nu
 
 export type BillingInvoicePage = { invoices: Array<BillingInvoice>; nextPage: number | null }
 
+export type OnboardingStepState = { step: OnboardingStep; completedAt: string | null }
+
 export type ChannelInstallPage = { items: Array<ChannelInstallInfo>; page: number; pageSize: number; total: number }
 
 export type ChannelMappingInfo = {
@@ -1646,6 +1729,14 @@ export type SettingsInfo = {
   permissions?: PermissionRuleList
   references?: ReferenceList
 }
+
+export type SkillSummary =
+  | { type: "content"; description: string; requiredCredentials?: Array<CredentialSkillRequirement> }
+  | {
+      type: "upstream"
+      requiredCredentials?: Array<CredentialSkillRequirement>
+      upstream: { url: string; ref?: string; path: string }
+    }
 
 export type SkillContent = {
   type: "content"
@@ -1777,6 +1868,8 @@ export type ProviderInfo = {
   canManage: boolean
 }
 
+export type OnboardingChecklist = { steps: Array<OnboardingStepState>; dismissedAt: string | null }
+
 export type ChannelMappingPage = { items: Array<ChannelMappingInfo>; page: number; pageSize: number; total: number }
 
 export type ChannelPlaceInfo = {
@@ -1801,6 +1894,7 @@ export type SpaceInfo = {
   slug: PrimitiveSlug
   name: string
   description: string | null
+  icon: string | null
   brainScope: BrainScope
   brain: SpaceBrainMachine
   hand: SpaceHand
@@ -1835,6 +1929,7 @@ export type AgentInfo = {
   ownerSpaceId: SpaceID | null
   name: string
   description: string | null
+  icon: string | null
   isSubagent: boolean
   settings: SettingsInfo
   canUpdate: boolean
@@ -1908,11 +2003,15 @@ export type TaskActivityInfo =
 
 export type ProviderPage = { providers: Array<ProviderInfo> }
 
+export type OnboardingInfo = { organization: OnboardingChecklist; personal: OnboardingChecklist }
+
 export type ChannelPlacePage = { items: Array<ChannelPlaceInfo>; page: number; pageSize: number; total: number }
 
 export type SpacePage = { items: Array<SpaceInfo>; page: number; pageSize: number; total: number }
 
 export type AgentPage = { items: Array<AgentInfo>; page: number; pageSize: number; total: number }
+
+export type AppSkills = { [x: PrimitiveSlug]: SkillInfo }
 
 export type AppInfo = {
   id: AppID
@@ -1924,7 +2023,7 @@ export type AppInfo = {
   icon: string | null
   requiredCredentials?: Array<CredentialRequirement>
   environment?: PackagesSetup
-  skills: { [x: PrimitiveSlug]: SkillInfo }
+  skills: { [x: PrimitiveSlug]: SkillSummary }
   mcps: { [x: PrimitiveSlug]: McpInfo }
   dependsOn?: Array<PrimitiveSlug>
   webhooks?: { [x: PrimitiveSlug]: WebhookPreset }
@@ -1934,37 +2033,23 @@ export type AppInfo = {
   archivedAt: string | null
 }
 
-export type InfraPulledApp = {
-  name: string
-  description: string
-  requiredCredentials?: Array<CredentialRequirement>
-  skills: { [x: PrimitiveSlug]: SkillInfo }
-  mcps: { [x: PrimitiveSlug]: McpInfo }
-  dependsOn?: Array<PrimitiveSlug>
-  webhooks?: { [x: PrimitiveSlug]: WebhookPreset }
-  icon?: string
-  environment?: PackagesSetup
-}
-
 export type SessionMessageContent = SessionMessageText | SessionMessageReasoning | SessionMessageTool
 
 export type TaskActivityPage = { items: Array<TaskActivityInfo>; page: number; pageSize: number; total: number }
 
-export type AppPage = { items: Array<AppInfo>; page: number; pageSize: number; total: number }
-
-export type InfraPulledSpace = {
+export type InfraPulledApp = {
   name: string
-  description?: string | null
-  settings: SettingsInfo
-  factory?: InfraFactoryDeclaration
-  agents: { [x: AgentName]: AgentDeclaration }
-  apps: { [x: PrimitiveSlug]: InfraPulledApp }
-  schedules: { [x: PrimitiveSlug]: InfraPulledSchedule }
-  webhooks: { [x: PrimitiveSlug]: WebhookDeclaration }
-  channels: { [x: PrimitiveSlug]: ChannelDeclaration }
-  memory?: MemoryFiles
-  uses: InfraUses
+  description: string
+  requiredCredentials?: Array<CredentialRequirement>
+  mcps: { [x: PrimitiveSlug]: McpInfo }
+  dependsOn?: Array<PrimitiveSlug>
+  webhooks?: { [x: PrimitiveSlug]: WebhookPreset }
+  skills: AppSkills
+  icon?: string
+  environment?: PackagesSetup
 }
+
+export type AppPage = { items: Array<AppInfo>; page: number; pageSize: number; total: number }
 
 export type SessionMessageAssistant = {
   id: SessionMessageID
@@ -1981,17 +2066,21 @@ export type SessionMessageAssistant = {
   retry?: SessionMessageRetry
 }
 
-export type InfraPulled = {
-  bindings: { organization: string; spaces: { [x: PrimitiveSlug]: InfraPulledBindings } }
-  spec: {
-    org: OrganizationSettingsUpdateInput2
-    memory?: MemoryFiles
-    spaces: { [x: PrimitiveSlug]: InfraPulledSpace }
-  }
-  lock: InfraLock
-  write: Array<string>
-  remove: Array<string>
-  conflicts: Array<InfraChange>
+export type InfraPulledSpace = {
+  name: string
+  description?: string | null
+  brainScope?: BrainScope
+  brain?: InfraSpaceBrain
+  hand?: InfraSpaceHand
+  settings: SettingsInfo
+  factory?: InfraFactoryDeclaration
+  agents: { [x: AgentName]: AgentDeclaration }
+  apps: { [x: PrimitiveSlug]: InfraPulledApp }
+  schedules: { [x: PrimitiveSlug]: InfraPulledSchedule }
+  webhooks: { [x: PrimitiveSlug]: WebhookDeclaration }
+  channels: { [x: PrimitiveSlug]: ChannelDeclaration }
+  memory?: MemoryFiles
+  uses: InfraUses
 }
 
 export type SessionMessageInfo =
@@ -2005,6 +2094,24 @@ export type SessionMessageInfo =
   | SessionMessageAssistant
   | SessionMessageCompaction
   | SessionMessageIdle
+
+export type InfraPulled = {
+  bindings: {
+    organization: string
+    profiles: { [x: PrimitiveSlug]: { [x: AppProfileSlug]: InfraProfileDeclaration } }
+    spaces: { [x: PrimitiveSlug]: InfraPulledBindings }
+  }
+  spec: {
+    org: OrganizationSettingsUpdateInput2
+    memory?: MemoryFiles
+    environments: { [x: string]: EnvironmentTemplateDeclaration }
+    spaces: { [x: PrimitiveSlug]: InfraPulledSpace }
+  }
+  lock: InfraLock
+  write: Array<string>
+  remove: Array<string>
+  conflicts: Array<InfraChange>
+}
 
 export type SessionMessagePage = { items: Array<SessionMessageInfo>; cursor: { previous?: string; next?: string } }
 
@@ -2121,6 +2228,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2148,6 +2256,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2175,6 +2284,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2185,6 +2295,34 @@ export type SpaceUpdateInput = {
         )
       | null
   }["description"]
+  readonly icon?: {
+    readonly factory?: {
+      readonly maxHandoffs?: number
+      readonly agents: ReadonlyArray<{
+        readonly agentId: string
+        readonly maxRuns?: number
+        readonly finish?: true
+        readonly to?: ReadonlyArray<{
+          readonly agentId: string
+          readonly max?: number
+          readonly else?: string
+          readonly start?: "new" | "continue"
+        }>
+      }>
+    } | null
+    readonly name?: string | null
+    readonly description?: string | null | null
+    readonly icon?: string | null | null
+    readonly brainScope?: ("session" | "space") | null
+    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+    readonly hand?:
+      | (
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly environmentTemplateId: string }
+          | { readonly placement: "none" }
+        )
+      | null
+  }["icon"]
   readonly brainScope?: {
     readonly factory?: {
       readonly maxHandoffs?: number
@@ -2202,6 +2340,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2229,6 +2368,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2256,6 +2396,7 @@ export type SpaceUpdateInput = {
     } | null
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly brainScope?: ("session" | "space") | null
     readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
     readonly hand?:
@@ -2818,6 +2959,10 @@ export type DriveDownloadInput = {
 
 export type DriveDownloadOutput = DriveLink
 
+export type IconUploadInput = { readonly payload: Blob | Uint8Array }
+
+export type IconUploadOutput = ResourceIconUpload
+
 export type FilesListInput = {
   readonly source: {
     readonly source: "drive" | "memory"
@@ -3080,6 +3225,7 @@ export type AgentUpdateInput = {
   readonly name?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly isSubagent?: boolean | null
     readonly settings?: {
       readonly instructions?: string
@@ -3109,6 +3255,7 @@ export type AgentUpdateInput = {
   readonly description?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly isSubagent?: boolean | null
     readonly settings?: {
       readonly instructions?: string
@@ -3135,9 +3282,40 @@ export type AgentUpdateInput = {
       }>
     } | null
   }["description"]
+  readonly icon?: {
+    readonly name?: string | null
+    readonly description?: string | null | null
+    readonly icon?: string | null | null
+    readonly isSubagent?: boolean | null
+    readonly settings?: {
+      readonly instructions?: string
+      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+      readonly defaultModels?: {
+        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+        readonly decisions?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+        readonly realtime?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      }
+      readonly steps?: number
+      readonly permissions?: ReadonlyArray<{
+        readonly action: string
+        readonly resource: string
+        readonly effect: "ask" | "deny"
+      }>
+      readonly references?: ReadonlyArray<{
+        readonly alias: string
+        readonly repository: string
+        readonly branch?: string
+        readonly description: string
+      }>
+    } | null
+  }["icon"]
   readonly isSubagent?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly isSubagent?: boolean | null
     readonly settings?: {
       readonly instructions?: string
@@ -3167,6 +3345,7 @@ export type AgentUpdateInput = {
   readonly settings?: {
     readonly name?: string | null
     readonly description?: string | null | null
+    readonly icon?: string | null | null
     readonly isSubagent?: boolean | null
     readonly settings?: {
       readonly instructions?: string
@@ -7075,6 +7254,10 @@ export type AppTransferOwnershipInput = {
 
 export type AppTransferOwnershipOutput = AppInfo
 
+export type AppSkillsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+
+export type AppSkillsGetOutput = AppSkills
+
 export type AppProfileListInput = {
   readonly appId?: {
     readonly appId?: string | undefined
@@ -7236,36 +7419,36 @@ export type AppProfileReachAppRequestConnectInput = { readonly app: { readonly a
 export type AppProfileReachAppRequestConnectOutput = AppProfileConnect
 
 export type AppRegistryListInput = {
-  readonly query?: {
-    readonly query?: string | undefined
+  readonly search?: {
+    readonly search?: string | undefined
     readonly category?: string | undefined
     readonly slugs?: ReadonlyArray<string> | undefined
     readonly page: number
     readonly pageSize: number
-  }["query"]
+  }["search"]
   readonly category?: {
-    readonly query?: string | undefined
+    readonly search?: string | undefined
     readonly category?: string | undefined
     readonly slugs?: ReadonlyArray<string> | undefined
     readonly page: number
     readonly pageSize: number
   }["category"]
   readonly slugs?: {
-    readonly query?: string | undefined
+    readonly search?: string | undefined
     readonly category?: string | undefined
     readonly slugs?: ReadonlyArray<string> | undefined
     readonly page: number
     readonly pageSize: number
   }["slugs"]
   readonly page: {
-    readonly query?: string | undefined
+    readonly search?: string | undefined
     readonly category?: string | undefined
     readonly slugs?: ReadonlyArray<string> | undefined
     readonly page: number
     readonly pageSize: number
   }["page"]
   readonly pageSize: {
-    readonly query?: string | undefined
+    readonly search?: string | undefined
     readonly category?: string | undefined
     readonly slugs?: ReadonlyArray<string> | undefined
     readonly page: number
@@ -8285,6 +8468,192 @@ export type LabelUpdateOutput = LabelInfo
 export type LabelArchiveInput = { readonly id: { readonly id: string }["id"] }
 
 export type LabelArchiveOutput = LabelInfo
+
+export type ViewListInput = {
+  readonly type?: {
+    readonly type?: "task" | undefined
+    readonly spaceId?: string | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["type"]
+  readonly spaceId?: {
+    readonly type?: "task" | undefined
+    readonly spaceId?: string | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["spaceId"]
+  readonly page: {
+    readonly type?: "task" | undefined
+    readonly spaceId?: string | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["page"]
+  readonly pageSize: {
+    readonly type?: "task" | undefined
+    readonly spaceId?: string | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["pageSize"]
+}
+
+export type ViewListOutput = ViewPage
+
+export type ViewCreateInput = {
+  readonly type: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["type"]
+  readonly spaceId?: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["spaceId"]
+  readonly name: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["name"]
+  readonly shared?: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["shared"]
+  readonly filters: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["filters"]
+  readonly display?: {
+    readonly type: "task"
+    readonly spaceId?: string | null
+    readonly name: string
+    readonly shared?: boolean | null
+    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["display"]
+}
+
+export type ViewCreateOutput = ViewInfo
+
+export type ViewUpdateInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly name?: {
+    readonly name?: string | null
+    readonly shared?: boolean | null
+    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["name"]
+  readonly shared?: {
+    readonly name?: string | null
+    readonly shared?: boolean | null
+    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["shared"]
+  readonly filters?: {
+    readonly name?: string | null
+    readonly shared?: boolean | null
+    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["filters"]
+  readonly display?: {
+    readonly name?: string | null
+    readonly shared?: boolean | null
+    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
+    readonly display?: {
+      readonly layout: "list" | "board"
+      readonly groupBy: string
+      readonly orderBy: string
+      readonly direction: "asc" | "desc"
+      readonly showEmpty: boolean
+      readonly properties: ReadonlyArray<string>
+    } | null | null
+  }["display"]
+}
+
+export type ViewUpdateOutput = ViewInfo
+
+export type ViewArchiveInput = { readonly id: { readonly id: string }["id"] }
+
+export type ViewArchiveOutput = ViewInfo
 
 export type ScheduleListInput = {
   readonly spaceId?: {
@@ -9689,6 +10058,18 @@ export type BillingCancelOutput = void
 
 export type BillingPortalOutput = BillingLink
 
+export type OnboardingGetOutput = OnboardingInfo
+
+export type OnboardingCompleteInput = { readonly step: { readonly step: "github.starred" | "memory.imported" }["step"] }
+
+export type OnboardingCompleteOutput = OnboardingInfo
+
+export type OnboardingDismissInput = {
+  readonly checklist: { readonly checklist: "organization" | "personal" }["checklist"]
+}
+
+export type OnboardingDismissOutput = OnboardingInfo
+
 export type ChannelInstallListInput = {
   readonly page: { readonly page: number; readonly pageSize: number }["page"]
   readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
@@ -9858,10 +10239,32 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -10121,7 +10524,6 @@ export type InfraPullInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -10137,7 +10539,12 @@ export type InfraPullInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -10159,6 +10566,7 @@ export type InfraPullInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -10176,20 +10584,6 @@ export type InfraPullInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -10213,9 +10607,11 @@ export type InfraPullInput = {
     } | null
     readonly bindings?: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -10256,10 +10652,32 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -10519,7 +10937,6 @@ export type InfraPullInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -10535,7 +10952,12 @@ export type InfraPullInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -10557,6 +10979,7 @@ export type InfraPullInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -10574,20 +10997,6 @@ export type InfraPullInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -10611,9 +11020,11 @@ export type InfraPullInput = {
     } | null
     readonly bindings?: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -10654,10 +11065,32 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -10917,7 +11350,6 @@ export type InfraPullInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -10933,7 +11365,12 @@ export type InfraPullInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -10955,6 +11392,7 @@ export type InfraPullInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -10972,20 +11410,6 @@ export type InfraPullInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -11009,9 +11433,11 @@ export type InfraPullInput = {
     } | null
     readonly bindings?: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -11057,10 +11483,32 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -11320,7 +11768,6 @@ export type InfraPlanInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -11336,7 +11783,12 @@ export type InfraPlanInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -11358,6 +11810,7 @@ export type InfraPlanInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -11375,20 +11828,6 @@ export type InfraPlanInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -11412,9 +11851,11 @@ export type InfraPlanInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -11455,10 +11896,32 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -11718,7 +12181,6 @@ export type InfraPlanInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -11734,7 +12196,12 @@ export type InfraPlanInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -11756,6 +12223,7 @@ export type InfraPlanInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -11773,20 +12241,6 @@ export type InfraPlanInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -11810,9 +12264,11 @@ export type InfraPlanInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -11853,10 +12309,32 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -12116,7 +12594,6 @@ export type InfraPlanInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -12132,7 +12609,12 @@ export type InfraPlanInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -12154,6 +12636,7 @@ export type InfraPlanInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -12171,20 +12654,6 @@ export type InfraPlanInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -12208,9 +12677,11 @@ export type InfraPlanInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -12256,10 +12727,32 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -12519,7 +13012,6 @@ export type InfraApplyInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -12535,7 +13027,12 @@ export type InfraApplyInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -12557,6 +13054,7 @@ export type InfraApplyInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -12574,20 +13072,6 @@ export type InfraApplyInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -12611,9 +13095,11 @@ export type InfraApplyInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -12656,10 +13142,32 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -12919,7 +13427,6 @@ export type InfraApplyInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -12935,7 +13442,12 @@ export type InfraApplyInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -12957,6 +13469,7 @@ export type InfraApplyInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -12974,20 +13487,6 @@ export type InfraApplyInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -13011,9 +13510,11 @@ export type InfraApplyInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -13056,10 +13557,32 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -13319,7 +13842,6 @@ export type InfraApplyInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -13335,7 +13857,12 @@ export type InfraApplyInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -13357,6 +13884,7 @@ export type InfraApplyInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -13374,20 +13902,6 @@ export type InfraApplyInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -13411,9 +13925,11 @@ export type InfraApplyInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -13456,10 +13972,32 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -13719,7 +14257,6 @@ export type InfraApplyInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -13735,7 +14272,12 @@ export type InfraApplyInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -13757,6 +14299,7 @@ export type InfraApplyInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -13774,20 +14317,6 @@ export type InfraApplyInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -13811,9 +14340,11 @@ export type InfraApplyInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
@@ -13856,10 +14387,32 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
+      readonly environments?: {
+        readonly [x: string]: {
+          readonly description?: string
+          readonly provider: string
+          readonly config: JsonValue
+          readonly sessionsPerEnvironment?: number
+          readonly networking?:
+            | { readonly type: "unrestricted" }
+            | {
+                readonly type: "limited"
+                readonly allowPackageManagers: boolean
+                readonly allowMcpServers: boolean
+                readonly allowedHosts: ReadonlyArray<string>
+              }
+        }
+      }
       readonly spaces: {
         readonly [x: string]: {
           readonly name: string
           readonly description?: string
+          readonly brainScope?: "session" | "space"
+          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly hand?:
+            | { readonly placement: "colocated" }
+            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
             readonly instructions?: string
@@ -14119,7 +14672,6 @@ export type InfraApplyInput = {
                   readonly setup: string
                 }
               }
-              readonly renamedFrom?: ReadonlyArray<string>
             }
           }
           readonly schedules?: {
@@ -14135,7 +14687,12 @@ export type InfraApplyInput = {
           }
           readonly webhooks?: {
             readonly [x: string]:
-              | { readonly app: string; readonly preset: string; readonly agent?: string }
+              | {
+                  readonly app: string
+                  readonly preset: string
+                  readonly agent?: string
+                  readonly mode?: "listening" | "live"
+                }
               | {
                   readonly name?: string
                   readonly agent?: string
@@ -14157,6 +14714,7 @@ export type InfraApplyInput = {
                   readonly eventId?: string
                   readonly threadKey?: string
                   readonly title?: string
+                  readonly mode?: "listening" | "live"
                 }
           }
           readonly channels?: {
@@ -14174,20 +14732,6 @@ export type InfraApplyInput = {
                   readonly agent?: string
                   readonly fallback?: boolean
                   readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly environment?: {
-            readonly description?: string
-            readonly provider: string
-            readonly config: JsonValue
-            readonly sessionsPerEnvironment?: number
-            readonly networking?:
-              | { readonly type: "unrestricted" }
-              | {
-                  readonly type: "limited"
-                  readonly allowPackageManagers: boolean
-                  readonly allowMcpServers: boolean
-                  readonly allowedHosts: ReadonlyArray<string>
                 }
           }
           readonly memory?: { readonly [x: string]: string }
@@ -14211,9 +14755,11 @@ export type InfraApplyInput = {
     }
     readonly bindings: {
       readonly organization: string
+      readonly profiles?: {
+        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+      }
       readonly spaces?: {
         readonly [x: string]: {
-          readonly timezone?: string
           readonly channels?: {
             readonly [x: string]:
               | { readonly kind: "slack"; readonly channelId: string }
