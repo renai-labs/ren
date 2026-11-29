@@ -11,7 +11,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot } from "@ren/ui/input-otp"
 import { Spinner } from "@ren/ui/spinner"
 import { GitHubMark, GoogleMark, SlackMark } from "../icons/brands.js"
-import { destinationHref, type Destination } from "../lib/auth.js"
+import { destinationHref, type Client, type Destination } from "../lib/auth.js"
 import { RouterContext } from "../lib/router-context.js"
 import { Platform } from "../platform/platform.js"
 
@@ -173,7 +173,7 @@ export function GoogleButton(props: { destination: Destination; before?: () => P
       className="h-10 w-full"
       onClick={() =>
         void Promise.resolve(props.before?.()).then(() =>
-          auth.signIn.social({ provider: "google", callbackURL: afterAuth, newUserCallbackURL: afterAuth }),
+          signInSocial({ auth, platform, provider: "google", afterAuth }),
         )
       }
     >
@@ -181,6 +181,21 @@ export function GoogleButton(props: { destination: Destination; before?: () => P
       Continue with {AuthForm.providerTitle("google")}
     </Button>
   )
+}
+
+// oxlint-disable-next-line ren/no-comments -- The provider sends the browser back to the domain's root, which the CDN serves as the app only when the signed-in cookie is set (infra/aws/app-function.js). Set it before leaving: on the way back the landing page would load instead of the app, so nothing would set it.
+function signInSocial(options: {
+  auth: Client
+  platform: Platform.Info
+  provider: "google" | "github" | "slack"
+  afterAuth: string
+}) {
+  options.platform.markSignedIn?.(true)
+  return options.auth.signIn.social({
+    provider: options.provider,
+    callbackURL: options.afterAuth,
+    newUserCallbackURL: options.afterAuth,
+  })
 }
 
 const socialIcons = { github: GitHubMark, slack: SlackMark } as const
@@ -204,9 +219,7 @@ export function SocialButton(props: { provider: "github" | "slack"; destination:
       type="button"
       variant="secondary"
       className="h-10 w-full"
-      onClick={() =>
-        void auth.signIn.social({ provider: props.provider, callbackURL: afterAuth, newUserCallbackURL: afterAuth })
-      }
+      onClick={() => void signInSocial({ auth, platform, provider: props.provider, afterAuth })}
     >
       <Icon data-icon="inline-start" />
       Continue with {AuthForm.providerTitle(props.provider)}

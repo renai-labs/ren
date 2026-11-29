@@ -59,4 +59,5 @@ test("continues with Google and comes back to the app", async ({ page }) => {
   await page.getByRole("button", { name: "Continue with Google" }).click()
   const google = new URL((await request).url())
   expect(google.searchParams.get("redirect_uri")).toBe(`${serverURL}/auth/callback/google`)
+  expect(await page.context().cookies()).toContainEqual(expect.objectContaining({ name: "ren_signed_in", value: "1" }))
 })
