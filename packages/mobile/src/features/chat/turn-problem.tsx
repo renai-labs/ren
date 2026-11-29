@@ -14,6 +14,7 @@ import { Text } from "#components/text"
 const labels: Partial<Record<TurnProblems.Action, string>> = {
   try: "Try again",
   continue: "Continue",
+  ren: "Use Ren model",
   new: "New chat",
   stop: "Stop",
 }
@@ -31,6 +32,7 @@ function Problem(props: {
   const handlers: Partial<Record<TurnProblems.Action, (() => void) | undefined>> = {
     try: props.handlers.onTryAgain,
     continue: props.handlers.onContinue,
+    ren: props.handlers.onUseRenModel,
     stop: props.handlers.onStop,
     new: () => router.navigate("/"),
   }

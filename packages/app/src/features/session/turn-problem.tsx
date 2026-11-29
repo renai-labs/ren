@@ -12,6 +12,7 @@ const labels: Record<TurnProblems.Action, string> = {
   try: "Try again",
   continue: "Continue",
   model: "Change model",
+  ren: "Use Ren model",
   billing: "Add credits",
   providers: "Providers",
   new: "New chat",
@@ -46,6 +47,7 @@ function ActionButton(props: { action: TurnProblems.Action; primary: boolean; ha
     try: props.handlers.onTryAgain,
     continue: props.handlers.onContinue,
     model: props.handlers.onChangeModel,
+    ren: props.handlers.onUseRenModel,
     stop: props.handlers.onStop,
   }[props.action]
   if (!handler) return null

@@ -1,7 +1,8 @@
 import { useRef, useState, type ReactNode } from "react"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
 import { IconCube, IconGhostFilled, IconLayoutSidebarRight, IconRestore } from "@tabler/icons-react"
-import { Composer, Mentions } from "@ren/chat"
+import { Composer, Mentions, ModelChoice } from "@ren/chat"
+import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertAction, AlertDescription } from "@ren/ui/alert"
 import { Badge } from "@ren/ui/badge"
 import { Breadcrumb } from "../../components/breadcrumb.js"
@@ -23,6 +24,7 @@ import { PromptInput } from "./prompt-input.js"
 import { useChatKeys } from "./use-chat-keys.js"
 import { ModelPicker } from "../../components/model-picker.js"
 import { useCanAdminister } from "../../lib/use-organization.js"
+import { RouterContext } from "../../lib/router-context.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
 import { ChatWorkspace } from "../../lib/chat-workspace.js"
 import { Preference } from "../../lib/preference.js"
@@ -37,6 +39,19 @@ const route = getRouteApi("/_authed/_shell/sessions/$sessionId/")
 
 type Chat = ReturnType<typeof useChat>
 
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the chat's model, with the organization's Ren credit left. The credit is the limit banner's read, which refreshes after each turn.
+function useRenOffer(chat: Chat) {
+  const { api } = RouterContext.useRouterContext()
+  const credit = useQuery({ ...api.limits.get.queryOptions({ id: chat.root }), enabled: !chat.child }).data?.renCredit
+  const model = ModelChoice.renCounterpart(chat.models, chat.chatModel)
+  const usable = model && !chat.child && chat.canChooseModel ? model : undefined
+  return {
+    credit,
+    modelName: model?.name,
+    use: usable && (() => chat.chooseModel(ModelChoice.choose(usable, undefined))),
+  }
+}
+
 function ChatThread(props: { chat: Chat; dock?: ReactNode }) {
   const chat = props.chat
   const terminal = useTerminalShells(chat.root)
@@ -45,6 +60,7 @@ function ChatThread(props: { chat: Chat; dock?: ReactNode }) {
     chat.activity.every((item) => item.type === "shell" && terminal.has({ id: item.id, command: item.label }))
   const keys = useChatKeys()
   const admin = useCanAdminister()
+  const ren = useRenOffer(chat)
   const find = useFind({
     messages: chat.messages,
     rows: chat.rows,
@@ -90,6 +106,9 @@ function ChatThread(props: { chat: Chat; dock?: ReactNode }) {
           new Map(chat.models.flatMap((each) => (each.providerName ? [[each.providerID, each.providerName]] : [])))
         }
         admin={admin}
+        renCredit={ren.credit}
+        renModel={ren.modelName}
+        onUseRenModel={ren.use}
         onTryAgain={chat.child ? undefined : chat.resend}
         onContinue={chat.child ? undefined : () => chat.resend("Continue.")}
         onConnected={chat.connected}

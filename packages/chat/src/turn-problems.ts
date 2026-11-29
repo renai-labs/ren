@@ -5,12 +5,14 @@ import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import { DateTime } from "effect"
 
-export type Action = "try" | "continue" | "model" | "billing" | "providers" | "new" | "stop"
+export type Action = "try" | "continue" | "model" | "ren" | "billing" | "providers" | "new" | "stop"
 
 export interface Handlers {
   readonly onTryAgain?: (() => void) | undefined
   readonly onContinue?: (() => void) | undefined
   readonly onChangeModel?: (() => void) | undefined
+  // oxlint-disable-next-line ren/no-comments -- Picks Ren's listing of the chat's model (`ModelChoice.renCounterpart`).
+  readonly onUseRenModel?: (() => void) | undefined
   readonly onStop?: (() => void) | undefined
 }
 
@@ -38,34 +40,25 @@ interface Context {
   readonly model: string
   readonly midTurn: boolean
   readonly admin: boolean
-  readonly elsewhere: string
+  readonly onRen: boolean
+  readonly renCredit: number
+  readonly renModel: string | undefined
 }
 
-const outOfCredits = (input: Context): Problem => {
-  if (input.midTurn)
-    return {
-      title: "Ren ran out of credits partway through.",
-      fix: input.admin
-        ? "Add credits, then hit Continue to pick up where Ren left off."
-        : "Ask an admin to add credits, then hit Continue to pick up where Ren left off.",
-      actions: input.admin ? ["continue", "billing", "model"] : ["continue", "model"],
-    }
-  return {
-    title: "You’re out of Ren credits.",
-    fix: input.admin
-      ? "Add credits, or connect a provider of your own in Providers. Then try again."
-      : "Ask an admin to add credits, or pick another model.",
-    actions: input.admin ? ["billing", "model", "providers"] : ["model"],
-  }
-}
+const clock = (timeZone: string | undefined) =>
+  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })
 
-const resetFormat = (timeZone: string | undefined) =>
+const weekdayClock = (timeZone: string | undefined) =>
   new Intl.DateTimeFormat("en-GB", { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone })
 
 const nextReset = (input: Context) =>
-  input.resetsAt ? resetFormat(input.timeZone).format(new Date(input.resetsAt)).replace(",", "") : undefined
+  input.resetsAt ? weekdayClock(input.timeZone).format(new Date(input.resetsAt)).replace(",", "") : undefined
 
-const askAdmin = (
+// oxlint-disable-next-line ren/no-comments -- The free cap resets at 00:00 UTC, shown in the person's time.
+const freeReset = (input: Context) => clock(input.timeZone).format(Date.UTC(2026, 0, 1))
+
+// oxlint-disable-next-line ren/no-comments -- A card that only an admin can act on: the admin goes to Providers, a member asks an admin.
+const inProviders = (
   input: Context,
   title: string,
   fix: { readonly admin: string; readonly member: string },
@@ -75,110 +68,158 @@ const askAdmin = (
   actions: input.admin ? ["providers", "model"] : ["model"],
 })
 
-const providerDown = (input: Context): Problem => ({
-  title: `${input.provider} didn’t respond.`,
-  fix: `Try again, or ${input.elsewhere}.`,
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: what a card about the organization's own provider offers: Ren's models while Ren credit is left (by name when Ren has the same model), else credits to an admin.
+const renOffer = (input: Context): { readonly text: string; readonly actions: ReadonlyArray<Action> } | undefined => {
+  if (input.onRen) return
+  if (input.renCredit > 0) {
+    const credit = `You have $${(input.renCredit / 1_000_000).toFixed(2)} of Ren credit.`
+    return input.renModel
+      ? { text: `${credit} Please use Ren / ${input.renModel} to keep going.`, actions: ["ren"] }
+      : { text: `${credit} Please pick a Ren model to keep going.`, actions: [] }
+  }
+  if (input.admin) return { text: "Please add Ren credits to use Ren models instead.", actions: ["billing"] }
+  return
+}
+
+const offeringRen = (input: Context, problem: Problem): Problem => {
+  const offer = renOffer(input)
+  if (!offer) return problem
+  return {
+    title: problem.title,
+    fix: `${problem.fix} ${offer.text}`,
+    actions: [...problem.actions.filter((action) => action !== "model"), ...offer.actions, "model"],
+  }
+}
+
+const checkInProviders = (input: Context, title: string, what: "it" | "them", before = ""): Problem => ({
+  title,
+  fix: `${before}${input.admin ? `Please check ${what} in Providers.` : `Please ask an admin to check ${what} in Providers.`}`,
+  actions: input.admin ? ["providers", "model"] : ["model"],
+})
+
+const tryAgain = (title: string): Problem => ({
+  title,
+  fix: "Please try again in a moment.",
   actions: ["try", "model"],
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4, D2: the error's code alone decides the card. The harness adapter names the code from the gateway's refusal or the vendor's answer.
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4, D2: the error's code alone decides the card. Each names who must act: the organization's Ren credit (1), its provider's limit or credits (2), its provider connection (3), the provider (4), Ren's models (5), Ren itself (6), or the request (7).
 const byCode: Readonly<Record<SessionError.Code, (input: Context) => Problem>> = {
-  out_of_credits: outOfCredits,
-  free_limit: () => ({
-    title: "Free models: today’s 100 requests are used.",
-    fix: "They reset at 00:00 UTC.",
-    actions: ["model"],
+  out_of_credits: (input) => {
+    const title = input.midTurn ? "Your Ren credits ran out partway through." : "Your Ren credits have run out."
+    if (input.admin)
+      return input.midTurn
+        ? { title, fix: "Please add credits, then hit Continue.", actions: ["continue", "billing", "model"] }
+        : { title, fix: "Please add credits to keep using Ren models.", actions: ["billing", "model"] }
+    return input.midTurn
+      ? { title, fix: "Please ask an admin to add Ren credits, then hit Continue.", actions: ["continue", "model"] }
+      : { title, fix: "Please ask an admin to add Ren credits.", actions: ["model"] }
+  },
+  free_limit: (input) => ({
+    title: `Today’s 100 free requests are used. They reset at ${freeReset(input)}.`,
+    fix: input.admin ? "Please add Ren credits to use paid Ren models now." : "Please pick another model for now.",
+    actions: input.admin ? ["billing", "model"] : ["model"],
   }),
-  provider_not_connected: (input) =>
-    askAdmin(input, `${input.provider} is not connected.`, {
-      admin: "Connect it in Providers, or pick another model.",
-      member: "Ask an admin to connect it, or pick another model.",
-    }),
-  model_off: (input) =>
-    askAdmin(input, `${input.model} is switched off for this organization.`, {
-      admin: "Switch it on in Providers, or pick another model.",
-      member: "Ask an admin to switch it on, or pick another model.",
-    }),
-  model_unavailable: (input) =>
-    askAdmin(input, `${input.model} isn’t available anymore.`, {
-      admin: `Check ${input.provider} in Providers, or pick another model.`,
-      member: "Pick another model, or ask an admin.",
-    }),
-  // oxlint-disable-next-line ren/no-comments -- Providers F9: one card for every case where no seat can serve (full, signed out, both), for everyone: the seats are a pool.
   subscription_limit: (input) => {
     const reset = nextReset(input)
-    return {
-      title: `All ${input.provider} subscriptions that serve ${input.model} are at their limit.`,
-      fix: `${reset ? `The next resets ${reset}. ` : ""}Check your subscriptions in Providers, or pick another model.`,
-      actions: ["providers", "model"],
-    }
+    return offeringRen(
+      input,
+      checkInProviders(
+        input,
+        `Your ${input.provider} subscriptions that serve ${input.model} are at their limit.`,
+        "them",
+        reset ? `The next resets ${reset}. ` : "",
+      ),
+    )
   },
-  seat_unavailable: (input) => ({
-    title: `No ${input.provider} subscription can serve this now.`,
-    fix: "Try again, or pick another model.",
-    actions: ["try", "model"],
-  }),
-  subscription_unsupported: (input) => ({
-    title: `${input.provider} subscriptions can’t serve this request.`,
-    fix: "Pick another model to keep going.",
-    actions: ["model"],
-  }),
-  inference_unavailable: () => ({ title: "Model access is not available now.", fix: "Try again.", actions: ["try"] }),
-  upstream_unfunded: (input) => ({
-    title: `${input.provider} models are down on our side.`,
-    fix: `We’re on it. In the meantime, ${input.elsewhere}.`,
-    actions: ["model"],
-  }),
-  upstream_down: providerDown,
-  rate_limited: (input) => ({
-    title: `${input.provider} is getting too many requests.`,
-    fix: `Wait a minute and try again, or ${input.elsewhere}.`,
-    actions: ["try", "model"],
-  }),
+  provider_credits: (input) =>
+    offeringRen(input, checkInProviders(input, `Your ${input.provider} account has run out of credits.`, "it")),
   usage_limit: (input) => {
     const reset = nextReset(input)
-    return {
-      title: `You’ve hit your ${input.provider} usage limit.`,
-      fix: `${reset ? `It resets ${reset}.` : "It resets soon."} To keep going now, ${input.elsewhere}.`,
-      actions: ["model", "try"],
-    }
+    return offeringRen(
+      input,
+      checkInProviders(
+        input,
+        `You’ve hit your ${input.provider} usage limit.`,
+        "it",
+        reset ? `It resets ${reset}. ` : "",
+      ),
+    )
   },
-  plan_excluded: (input) => ({
-    title: `${input.model} isn’t included in your ${input.provider} plan.`,
-    fix: "Pick another model to keep going, or upgrade your plan.",
-    actions: ["model"],
-  }),
+  plan_excluded: (input) =>
+    offeringRen(input, {
+      title: `${input.model} isn’t included in your ${input.provider} plan.`,
+      fix: "Please pick another model.",
+      actions: ["model"],
+    }),
+  provider_not_connected: (input) =>
+    inProviders(input, `${input.provider} isn’t connected or is switched off.`, {
+      admin: "Please check it in Providers, or pick another model.",
+      member: "Please ask an admin to check it in Providers, or pick another model.",
+    }),
+  model_off: (input) =>
+    inProviders(input, `${input.model} is switched off.`, {
+      admin: "Please switch it on in Providers, or pick another model.",
+      member: "Please ask an admin to switch it on, or pick another model.",
+    }),
+  model_unavailable: (input) =>
+    inProviders(input, `${input.model} isn’t available anymore.`, {
+      admin: `Please check ${input.provider} in Providers, or pick another model.`,
+      member: "Please pick another model, or ask an admin.",
+    }),
+  auth_lost: (input) =>
+    inProviders(input, `Your ${input.provider} key was rejected.`, {
+      admin: "Please fix it in Providers, or pick another model.",
+      member: "Please ask an admin to fix it in Providers, or pick another model.",
+    }),
+  subscription_signed_out: (input) =>
+    inProviders(input, `Your ${input.provider} subscription needs a new sign-in.`, {
+      admin: "Please sign in again in Providers, or pick another model.",
+      member: "Please ask an admin to sign in again in Providers, or pick another model.",
+    }),
+  provider_blocked: (input) =>
+    inProviders(input, `${input.provider} blocked this organization’s account.`, {
+      admin: "Please check it in Providers, or pick another model.",
+      member: "Please ask an admin to check it in Providers, or pick another model.",
+    }),
   no_access: (input) => ({
     title: `Your ${input.provider} account doesn’t have access to ${input.model}.`,
-    fix: "Pick another model to keep going.",
+    fix: "Please pick another model.",
     actions: ["model"],
   }),
   subscription_inactive: (input) => ({
     title: `Your ${input.provider} subscription isn’t active.`,
-    fix: `Renew it, or ${input.elsewhere}.`,
-    actions: ["model", "try"],
+    fix: "Please renew it, or pick another model.",
+    actions: ["model"],
+  }),
+  provider_down: (input) => offeringRen(input, tryAgain(`${input.provider} is having problems right now.`)),
+  rate_limited: (input) => offeringRen(input, tryAgain(`${input.provider} is getting too many requests.`)),
+  seat_unavailable: (input) =>
+    offeringRen(input, tryAgain(`No ${input.provider} subscription can serve this right now.`)),
+  ren_models_down: () => ({
+    title: "Ren models aren’t working right now.",
+    fix: "We’re on it. Please pick a model from your own providers meanwhile.",
+    actions: ["model"],
+  }),
+  ren_unreachable: () => ({
+    title: "Ren can’t reach models right now.",
+    fix: "We’re on it. Please try again in a moment.",
+    actions: ["try"],
   }),
   context_too_long: (input) => ({
     title: `This chat is too long for ${input.model}.`,
-    fix: "Start a new chat, or pick a model that can handle more.",
+    fix: "Please start a new chat, or pick a model that can handle more.",
     actions: ["new", "model"],
   }),
-  auth_lost: (input) =>
-    input.admin
-      ? {
-          title: `Ren lost access to your ${input.provider} account.`,
-          fix: "Reconnect it in Providers, then try again.",
-          actions: ["providers", "try"],
-        }
-      : {
-          title: `Ren lost access to the ${input.provider} account.`,
-          fix: "Ask an admin to reconnect it, or pick another model.",
-          actions: ["model"],
-        },
   content_blocked: (input) => ({
     title: `${input.provider} blocked this message.`,
-    fix: "Try rewording it.",
+    fix: "Please reword your message.",
     actions: ["try"],
+  }),
+  subscription_unsupported: (input) => ({
+    title: `${input.provider} subscriptions can’t serve this request.`,
+    fix: "Please pick another model.",
+    actions: ["model"],
   }),
 }
 
@@ -192,21 +233,25 @@ export function of(input: {
   readonly providerNames?: ReadonlyMap<string, string> | undefined
   readonly admin: boolean
   readonly timeZone?: string | undefined
+  // oxlint-disable-next-line ren/no-comments -- The organization's Ren credit left (`Limits.Info.renCredit`), and the name of Ren's listing of the chat's model.
+  readonly renCredit?: number | null | undefined
+  readonly renModel?: string | undefined
 }): Problem {
   const last = input.assistants.at(-1)?.model ?? input.model
-  const provider = last ? providerLabel(last.providerID, input.providerNames) : undefined
   const context: Context = {
     resetsAt: input.resetsAt,
     timeZone: input.timeZone,
-    provider: provider ?? "The model provider",
+    provider: last ? providerLabel(last.providerID, input.providerNames) : "The model provider",
     model: last ? (input.modelNames.get(last.id) ?? last.id) : "This model",
     midTurn: input.assistants.some((message) => message.content.some((content) => content.type === "tool")),
     admin: input.admin,
-    elsewhere: provider ? `pick a model from a provider other than ${provider}` : "pick a model from another provider",
+    onRen: last?.providerID === "ren",
+    renCredit: input.renCredit ?? 0,
+    renModel: input.renModel,
   }
   return input.code
     ? byCode[input.code](context)
-    : { title: "Ren couldn’t finish that reply.", fix: "Try again.", actions: ["try"] }
+    : { title: "Ren couldn’t finish that reply.", fix: "Please try again.", actions: ["try"] }
 }
 
 export function retrying(
@@ -216,7 +261,8 @@ export function retrying(
   const last = assistants.at(-1)
   const retry = last?.retry
   if (!last || !retry) return
-  const provider = providerLabel(last.model.providerID, providerNames)
+  // oxlint-disable-next-line ren/no-comments -- Every call reaches its model through Ren's gateway: when the gateway is out of reach, Ren is the one not responding.
+  const provider = retry.error.code === "ren_unreachable" ? "Ren" : providerLabel(last.model.providerID, providerNames)
   const busy = retry.error.code === "rate_limited"
   return {
     title: busy ? `${provider} is busy right now.` : `${provider} isn’t responding.`,

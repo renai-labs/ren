@@ -233,23 +233,26 @@ export type SessionMessageToolFileContent = { type: "file"; uri: string; mime: s
 export type SessionErrorCode =
   | "out_of_credits"
   | "free_limit"
+  | "subscription_limit"
+  | "provider_credits"
+  | "usage_limit"
+  | "plan_excluded"
   | "provider_not_connected"
   | "model_off"
   | "model_unavailable"
-  | "subscription_limit"
-  | "seat_unavailable"
-  | "subscription_unsupported"
-  | "inference_unavailable"
-  | "upstream_unfunded"
-  | "upstream_down"
-  | "rate_limited"
-  | "usage_limit"
-  | "plan_excluded"
+  | "auth_lost"
+  | "subscription_signed_out"
+  | "provider_blocked"
   | "no_access"
   | "subscription_inactive"
+  | "provider_down"
+  | "rate_limited"
+  | "seat_unavailable"
+  | "ren_models_down"
+  | "ren_unreachable"
   | "context_too_long"
-  | "auth_lost"
   | "content_blocked"
+  | "subscription_unsupported"
 
 export type SessionMessageTokenUsage = {
   input: number
@@ -1661,7 +1664,7 @@ export type RenInferenceHarnessPlan = {
 
 export type ProviderModelList = { canManage: boolean; models: Array<ProviderModel> }
 
-export type LimitsInfo = { limits: Array<LimitsLimit>; credit: LimitsCredit | null }
+export type LimitsInfo = { limits: Array<LimitsLimit>; credit: LimitsCredit | null; renCredit: number | null }
 
 export type BillingInvoicePage = { invoices: Array<BillingInvoice>; nextPage: number | null }
 

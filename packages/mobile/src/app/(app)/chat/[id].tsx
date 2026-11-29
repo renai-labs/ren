@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard"
 import { useAtomRefresh } from "@effect/atom-react"
-import { ChatState, Composer, SessionLive, SessionTitle } from "@ren/chat"
+import { ChatState, Composer, ModelChoice, SessionLive, SessionTitle } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
@@ -203,6 +203,14 @@ function ChatComposer(props: {
   )
 }
 
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the chat's model, with the organization's Ren credit left.
+function useRenOffer(id: Session.ID, models: ReturnType<typeof useSessionModel>) {
+  const credit = useQuery(Api.query.limits.get.queryOptions({ id })).data?.renCredit
+  const model = ModelChoice.renCounterpart(models.models, models.model)
+  const usable = model && models.choosable ? model : undefined
+  return { credit, modelName: model?.name, use: usable && (() => models.choose(ModelChoice.choose(usable, undefined))) }
+}
+
 function Chat(props: { readonly id: Session.ID }) {
   const id = props.id
   const queryClient = useQueryClient()
@@ -215,6 +223,7 @@ function Chat(props: { readonly id: Session.ID }) {
   const [foldMessages] = Preferences.usePreference(Preferences.foldMessages)
   const view = ChatReact.useView(id, undefined, detail)
   const models = useSessionModel(id, view.state.info[id])
+  const ren = useRenOffer(id, models)
   const reopen = useAtomRefresh(ChatReact.useAtoms().session(id))
   const loadMore = ChatReact.useAction(id, (opened) => opened.loadMore(id))
   const prompt = ChatReact.usePrompt(id)
@@ -296,6 +305,9 @@ function Chat(props: { readonly id: Session.ID }) {
             new Map(models.models.flatMap((each) => (each.providerName ? [[each.providerID, each.providerName]] : [])))
           }
           model={models.model}
+          renCredit={ren.credit}
+          renModel={ren.modelName}
+          onUseRenModel={ren.use}
           more={ChatState.more(view.state, id)}
           loadingHistory={ChatState.loadingHistory(view.state, id)}
           onLoadMore={() => attempt(loadMore, "Couldn’t load earlier messages.")}

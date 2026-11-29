@@ -173,6 +173,8 @@ describe("Limits.get (Providers §9.3)", () => {
         expect(yield* get(found.actor, found.sessionId)).toEqual({
           limits: [window("5h", "5-hour limit", 12), window("7d", "7-day limit", 81)],
           credit: null,
+          // oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card on another provider's model offers Ren's models with this.
+          renCredit: 500_000,
         })
       }),
     ),
@@ -195,12 +197,14 @@ describe("Limits.get (Providers §9.3)", () => {
             resetsAt: DateTime.makeUnsafe("2026-12-01T00:00:00.000Z"),
             availableMicroUsd: 500_000,
           },
+          renCredit: 500_000,
         })
 
         yield* found.use("ren", "vendor/free")
         expect(yield* get(found.actor, found.sessionId)).toEqual({
           limits: [{ _tag: "free", key: "free", percent: 76, resetsAt: tomorrow, used: 76, limit: 100 }],
           credit: null,
+          renCredit: 500_000,
         })
       }),
     ),
