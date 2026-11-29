@@ -227,12 +227,12 @@ function useSessionModel(id: Session.ID, info: SessionInfo.Info | undefined) {
   const models = AsyncResult.isSuccess(live) ? live.value : catalog
   const [saved, setSaved] = Preferences.usePreference(Preferences.model)
   const [picked, setPicked] = useState<SessionModel.Ref>()
-  const shown = ModelChoice.forChat(models, { picked, saved, chat: info?.model })
-  const model = shown.model
+  const model = ModelChoice.forChat(models, { picked, chat: info?.model, fallback: saved })
   return {
     models,
     model,
-    selection: model && !shown.gone ? { model } : {},
+    // oxlint-disable-next-line ren/no-comments -- A model that left the list is not sent: the chat keeps it, and its turn stops with `model_unavailable`.
+    selection: model && ModelChoice.chip(models, model)?.listed ? { model } : {},
     choosable: info?.capabilities.model !== false,
     choose: (next: SessionModel.Ref) => {
       setPicked(next)
@@ -253,9 +253,9 @@ function ModelPicker(props: {
     setOpen(next)
     props.onOpenChange?.(next)
   }
-  const shown = ModelChoice.shown(props.models, props.value)
+  const shown = ModelChoice.chip(props.models, props.value)
   if (!shown) return null
-  const current = shown.current
+  const current = shown.model
   const listed = shown.listed
   const variant = props.value?.variant ?? current.variants.at(0)?.id
   const effort = variant && current.variants.length > 1 ? ModelChoice.effortLabel(variant) : undefined

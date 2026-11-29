@@ -5,6 +5,7 @@ import {
   ChatState,
   ClientCommand,
   Composer,
+  ModelChoice,
   SessionLive,
   SessionTasks,
   SessionTitle,
@@ -25,7 +26,6 @@ import { toast } from "@ren/ui/sonner"
 import { Preference } from "../../lib/preference.js"
 import type { PromptInputBoot } from "./prompt-input.js"
 import { quoteOf } from "./use-chat-quote.js"
-import { pickChatModel } from "../../components/model-picker.js"
 import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useModels } from "../../lib/use-models.js"
@@ -540,7 +540,11 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
     setDraft: store.set,
     files: { sessionId: chat.root, spaceId: chat.spaceId, update: store.update },
     suggest: suggestions.suggest,
-    model: pickChatModel(chat.models, draft.model, chat.chatModel, chat.fallbackModel),
+    model: ModelChoice.forChat(chat.models, {
+      picked: draft.model,
+      chat: chat.chatModel,
+      fallback: chat.fallbackModel,
+    }),
     send: (options: { readonly alternative: boolean }) => {
       const current = store.get()
       if (Composer.isShell(current)) {

@@ -24,16 +24,35 @@ describe("ModelChoice", () => {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers F5: the composer keeps a chat's model that left the list until the person picks another.
+// oxlint-disable-next-line ren/no-comments -- Providers N6: a model starts at the vendor's default effort.
+describe("ModelChoice.choose", () => {
+  const opus: SessionModel.Choice = {
+    id: "claude-opus-4-7",
+    providerID: "anthropic",
+    name: "Opus 4.7",
+    variants: [{ id: "medium" }, { id: "xhigh" }],
+    defaultEffort: "xhigh",
+  }
+  test("a model starts at the vendor's default effort, unless an effort it has is asked for", () => {
+    expect(ModelChoice.choose(opus, undefined).variant).toBe("xhigh")
+    expect(ModelChoice.choose(opus, "medium").variant).toBe("medium")
+    expect(ModelChoice.choose(opus, "low").variant).toBe("xhigh")
+  })
+})
+
+// oxlint-disable-next-line ren/no-comments -- Providers F5: the composer shows the chat's own model, and keeps it when it left the list until the person picks another.
 describe("ModelChoice.forChat", () => {
-  const models = [choice("groq", "llama")]
-  test("a chat whose model left the list shows it as gone; a pick replaces it", () => {
-    const chat = { id: "old", providerID: "groq" }
-    expect(ModelChoice.forChat(models, { picked: undefined, saved: undefined, chat })).toEqual({
-      model: chat,
-      gone: true,
-    })
-    const picked = { id: "llama", providerID: "groq" }
-    expect(ModelChoice.forChat(models, { picked, saved: undefined, chat })).toEqual({ model: picked, gone: false })
+  const llama = { id: "llama", providerID: "groq" }
+  const qwen = { id: "qwen", providerID: "groq" }
+  const models = [choice("groq", "llama"), choice("groq", "qwen")]
+  test("an open chat shows its own model, not the person's last pick elsewhere", () => {
+    expect(ModelChoice.forChat(models, { picked: undefined, chat: qwen, fallback: llama })).toEqual(qwen)
+  })
+
+  test("a chat whose model left the list keeps it until the person picks another", () => {
+    const gone = { id: "old", providerID: "groq" }
+    expect(ModelChoice.forChat(models, { picked: undefined, chat: gone, fallback: llama })).toEqual(gone)
+    expect(ModelChoice.chip(models, gone)?.listed).toBe(false)
+    expect(ModelChoice.forChat(models, { picked: llama, chat: gone, fallback: undefined })).toEqual(llama)
   })
 })

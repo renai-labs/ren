@@ -1,11 +1,11 @@
 import { Preference } from "../../lib/preference.js"
 import { PromptInput } from "./prompt-input.js"
 import { Logomark } from "../../icons/logomark.js"
-import { ModelPicker, pickModel } from "../../components/model-picker.js"
+import { ModelPicker } from "../../components/model-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
 import { useState } from "react"
-import { Composer } from "@ren/chat"
+import { Composer, ModelChoice } from "@ren/chat"
 import { useMutation } from "@tanstack/react-query"
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router"
 import { Session } from "@ren/schema/session"
@@ -50,7 +50,7 @@ export function HomePage(props: {
   const history = Drafts.useHistory()
   const writeDraft = Drafts.useWrite()
   const models = useModels(sessionId, spaceId)
-  const model = pickModel(models.models, [(sent ?? draft).model, models.fallback])
+  const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
   const prepare = useMutation(api.chat.prepare.mutationOptions())
   const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
   const create = useMutation(api.session.create.mutationOptions())
