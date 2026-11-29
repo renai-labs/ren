@@ -23,7 +23,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Li
 
 const notFound = new Primitive.NotFound({ message: "Session not found." })
 
-const none: Limits.Info = { limits: [], credit: null }
+const none: Limits.Info = { limits: [], credit: null, renCredit: null }
 
 const decodeModel = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ id: Schema.String, providerID: Schema.String })),
@@ -174,9 +174,11 @@ export const layer = Layer.effect(
           }),
           [],
         )
+        const ren = yield* credit(actor.organizationId)
         return {
           limits: yield* limitsOf(found, owned.provider.name),
-          credit: owned.provider.payer === "ren" && !model.free ? yield* credit(actor.organizationId) : null,
+          credit: owned.provider.payer === "ren" && !model.free ? ren : null,
+          renCredit: ren?.availableMicroUsd ?? null,
         }
       }),
     })

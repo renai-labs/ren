@@ -62,6 +62,15 @@ export const forChat = (
   return pick(models, [input.picked, input.chat, input.fallback])
 }
 
+const dotless = (id: string) => id.replaceAll(".", "-").toLowerCase()
+
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: Ren's listing of a model another provider serves: the vendor's id under Ren (`ren` + `anthropic/claude-opus-5.5` for Anthropic's `claude-opus-5-5`, `openai/gpt-oss-20b` for Groq's).
+export const renCounterpart = (models: ReadonlyArray<Choice>, value: SessionModel.Ref | undefined) => {
+  if (!value || value.providerID === "ren") return
+  const ids = new Set([value.id, `${value.providerID}/${value.id}`].map(dotless))
+  return models.find((model) => model.providerID === "ren" && ids.has(dotless(model.id)))
+}
+
 // oxlint-disable-next-line ren/no-comments -- What a model chip shows: the listed model, else a stand-in named by its id and marked as not listed.
 export const chip = (models: ReadonlyArray<Choice>, value: SessionModel.Ref | undefined) => {
   if (!value) return

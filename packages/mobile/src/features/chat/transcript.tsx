@@ -34,6 +34,9 @@ interface Context {
   readonly modelNames: ReadonlyMap<string, string>
   readonly providerNames: ReadonlyMap<string, string>
   readonly model: SessionModel.Ref | undefined
+  readonly renCredit: number | null | undefined
+  readonly renModel: string | undefined
+  readonly onUseRenModel: (() => void) | undefined
   readonly activeTurn: string | undefined
   readonly fold: boolean
   readonly foldMessages: boolean
@@ -81,6 +84,7 @@ function SystemRow(props: { readonly row: TimelineRow.Row; readonly context: Con
   const handlers: TurnProblems.Handlers = {
     ...(user?.type === "user" && { onTryAgain: () => context.onResend(user.text) }),
     onContinue: () => context.onResend("Continue."),
+    onUseRenModel: context.onUseRenModel,
     onStop: context.onStop,
   }
   if (row._tag === "Error")
@@ -94,6 +98,8 @@ function SystemRow(props: { readonly row: TimelineRow.Row; readonly context: Con
           modelNames: context.modelNames,
           providerNames: context.providerNames,
           admin: false,
+          renCredit: context.renCredit,
+          renModel: context.renModel,
         })}
         text={row.text}
         handlers={handlers}
@@ -215,6 +221,9 @@ function Transcript(props: {
   readonly modelNames: ReadonlyMap<string, string>
   readonly providerNames: ReadonlyMap<string, string>
   readonly model: SessionModel.Ref | undefined
+  readonly renCredit: number | null | undefined
+  readonly renModel: string | undefined
+  readonly onUseRenModel: (() => void) | undefined
   readonly more: boolean
   readonly loadingHistory: boolean
   readonly onLoadMore: () => void
@@ -251,6 +260,9 @@ function Transcript(props: {
     modelNames: props.modelNames,
     providerNames: props.providerNames,
     model: props.model,
+    renCredit: props.renCredit,
+    renModel: props.renModel,
+    onUseRenModel: props.onUseRenModel,
     activeTurn,
     fold: props.fold,
     foldMessages: props.foldMessages,
