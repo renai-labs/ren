@@ -71,7 +71,7 @@ function FileDiffView({
     <figure data-slot="file-diff" className={cn("overflow-hidden rounded-lg border bg-background", className)}>
       <figcaption className="flex h-9 items-center gap-2 border-b px-3 text-xs">
         <FileIcon name={name} />
-        <span className="shrink-0 font-medium">{title ?? name}</span>
+        <span className="min-w-0 truncate font-medium">{title ?? name}</span>
         {folder ? <span className="min-w-0 truncate text-muted-foreground">{folder}</span> : null}
         {status && status !== "modified" ? (
           <span className="shrink-0 text-muted-foreground">{statusLabels[status]}</span>

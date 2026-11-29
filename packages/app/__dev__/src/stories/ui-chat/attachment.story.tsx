@@ -51,7 +51,18 @@ export default story({
       "done",
     ),
     size: control.select("Size", ["default", "sm", "xs"], "sm"),
-    orientation: control.select("Orientation", ["horizontal", "vertical"], "horizontal"),
+    orientation: control.select(
+      "Orientation",
+      [
+        "horizontal",
+        {
+          value: "vertical",
+          label: "Vertical",
+          note: "The actions float over the media's top right corner: on a file icon they crowd the icon. Not used in the app.",
+        },
+      ],
+      "horizontal",
+    ),
     media: control.select(
       "Media (AttachmentMedia)",
       [
