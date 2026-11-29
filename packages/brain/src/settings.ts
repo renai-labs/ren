@@ -127,16 +127,10 @@ export const resolve = (
     return Object.keys(defaults).length ? { defaultModels: defaults } : {}
   }
   // oxlint-disable-next-line ren/no-comments -- Providers F5: a chat keeps the model it picked while the list does not have it; its turns stop with `model_unavailable`, and it works again when the model is back. A layer's model must be listed.
-  const model = Option.orElse(
-    Option.map(chat.model, (picked) => Option.getOrElse(available(lookup, picked), () => picked)),
-    () =>
-      own
-        .toReversed()
-        .reduce<Option.Option<Session.Model>>(
-          (found, settings) => (Option.isSome(found) ? found : available(lookup, settings.model)),
-          Option.none(),
-        ),
-  )
+  const model = Option.match(chat.model, {
+    onSome: (picked) => Option.orElse(available(lookup, picked), () => Option.some(picked)),
+    onNone: () => Array.findFirst(own.toReversed(), (settings) => available(lookup, settings.model)),
+  })
   if (Option.isNone(model)) return Result.fail(new Unconfigured({ message: "No available model is set." }))
   const instructions = (all: ReadonlyArray<Settings.Info>) =>
     all.flatMap((settings) => (settings.instructions?.trim() ? [settings.instructions] : []))
