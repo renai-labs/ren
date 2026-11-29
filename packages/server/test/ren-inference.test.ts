@@ -26,6 +26,8 @@ const connection = () => ({
   providerName: "Provider",
   iconUrl: "https://inference.test/icon.svg",
   status: { label: "Active", tone: "ok" },
+  availability: "ready",
+  availableAt: null,
   canReconnect: true,
   connectedBy,
   limits: [],

@@ -384,6 +384,8 @@ export type RenInferenceSignIn = { id: string; url: string; expiresAt: string; p
 
 export type RenInferenceTone = "ok" | "warn" | "error"
 
+export type RenInferenceAvailability = "ready" | "limited" | "needs_sign_in" | "blocked"
+
 export type RenInferenceWindow = { key: string; title: string; percent: number | null; resetsAt?: string | null }
 
 export type RenInferenceKeyStatus = "active" | "revoke_pending" | "revoked" | "expired"
@@ -1041,6 +1043,8 @@ export type RenInferenceConnection = {
   providerId?: string
   iconUrl: string
   status: { label: string; tone: RenInferenceTone }
+  availability: RenInferenceAvailability
+  availableAt: string | null
   plan?: string
   canReconnect: boolean
   canManage: boolean

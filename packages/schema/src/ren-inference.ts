@@ -18,6 +18,13 @@ export const Window = Schema.Struct({
 export const Tone = Schema.Literals(["ok", "warn", "error"]).annotate({ identifier: "RenInference.Tone" })
 export type Tone = typeof Tone.Type
 
+export const Availability = Schema.Literals(["ready", "limited", "needs_sign_in", "blocked"]).annotate({
+  identifier: "RenInference.Availability",
+  description:
+    "Whether chats can use the seat now. `limited` serves again at `availableAt`; `needs_sign_in` and `blocked` need a person.",
+})
+export type Availability = typeof Availability.Type
+
 export interface Connection extends Schema.Schema.Type<typeof Connection> {}
 export const Connection = Schema.Struct({
   id: Schema.String,
@@ -28,6 +35,8 @@ export const Connection = Schema.Struct({
   }),
   iconUrl: Schema.String,
   status: Schema.Struct({ label: Schema.String, tone: Tone }),
+  availability: Availability,
+  availableAt: Schema.NullOr(Schema.String),
   plan: Schema.optionalKey(Schema.String),
   canReconnect: Schema.Boolean,
   canManage: Schema.Boolean.annotate({

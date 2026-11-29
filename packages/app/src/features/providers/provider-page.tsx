@@ -411,21 +411,29 @@ function ChatsUse(props: { provider: ProviderInfo }) {
   const { api } = RouterContext.useRouterContext()
   const update = useMutation(api.provider.update.mutationOptions())
   const provider = props.provider
-  // oxlint-disable-next-line ren/no-comments -- F12: a seat that needs a new sign-in (or is blocked) cannot serve; one at its limit still counts, it serves again at its reset.
-  const usable = provider.seats.filter((seat) => seat.status.tone !== "error")
-  const resets = usable
-    .flatMap((seat) => seat.limits.flatMap((window) => (window.resetsAt ? [window.resetsAt] : [])))
-    .reduce<string | undefined>((soonest, at) => (soonest === undefined || at < soonest ? at : soonest), undefined)
-  const full = usable.length > 0 && usable.every((seat) => seat.status.tone === "warn")
+  // oxlint-disable-next-line ren/no-comments -- F12: a seat at its limit still counts, it serves again at its reset; one that needs a new sign-in or is blocked does not.
+  const usable = provider.seats.filter((seat) => seat.availability === "ready" || seat.availability === "limited")
+  const full = usable.length > 0 && usable.every((seat) => seat.availability === "limited")
+  const freeAgain = usable.reduce<string | undefined>(
+    (soonest, seat) => (seat.availableAt && (!soonest || seat.availableAt < soonest) ? seat.availableAt : soonest),
+    undefined,
+  )
   const ready: Record<Method, boolean> = { subscription: usable.length > 0, key: provider.key !== null }
   const seatsSummary = () => {
     if (provider.seats.length === 0) return "None connected"
     if (usable.length < provider.seats.length) return `${usable.length} of ${provider.seats.length} ready`
     if (full)
-      return `${provider.seats.length} connected · at its limit${resets ? ` until ${formatWeekdayTime(resets)}` : ""}`
+      return `${usable.length} connected · at its limit${freeAgain ? ` until ${formatWeekdayTime(freeAgain)}` : ""}`
     return `${provider.seats.length} connected`
   }
-  const signedOut = provider.seats.filter((seat) => seat.status.tone === "error").map((seat) => seat.label)
+  const problem: Partial<Record<string, string>> = {
+    needs_sign_in: "needs a new sign-in",
+    blocked: `is blocked by ${provider.name}`,
+  }
+  const unusable = provider.seats.flatMap((seat) => {
+    const why = problem[seat.availability]
+    return why ? [`${seat.label} ${why}`] : []
+  })
   const options = [
     {
       value: "subscription" as const,
@@ -475,8 +483,8 @@ function ChatsUse(props: { provider: ProviderInfo }) {
       {ready[active] ? null : (
         <Alert>
           <AlertDescription>
-            {active === "subscription" && signedOut.length > 0
-              ? `Chats can’t use ${provider.name} now: ${signedOut.join(", ")} ${signedOut.length === 1 ? "needs" : "need"} a new sign-in.`
+            {active === "subscription" && unusable.length > 0
+              ? `Chats can’t use ${provider.name} now: ${unusable.join(", ")}.`
               : `Chats can’t use ${provider.name} yet: ${active === "key" ? "add a key" : "connect a subscription"}, or switch to the other once it is connected.`}
           </AlertDescription>
         </Alert>
