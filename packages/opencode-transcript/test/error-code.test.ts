@@ -59,9 +59,7 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
       type: "provider.internal",
       message: "Inference is temporarily unavailable. (inference_unavailable)",
     })
-    expect(Option.map(error, (found) => [found?.code, found?.retry])).toEqual(
-      Option.some(["inference_unavailable", true]),
-    )
+    expect(Option.map(error, (found) => [found?.code, found?.retry])).toEqual(Option.some(["ren_unreachable", true]))
   })
 
   test("a vendor's own answer is named by what it says, else by its kind", () => {
@@ -73,8 +71,31 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
       Option.some("context_too_long"),
     )
     expect(code("provider.auth", "invalid x-api-key")).toEqual(Option.some("auth_lost"))
-    expect(code("provider.transport", "socket hang up")).toEqual(Option.some("upstream_down"))
+    expect(code("provider.transport", "socket hang up")).toEqual(Option.some("ren_unreachable"))
     expect(code("compaction.failed", "the summary did not fit")).toEqual(Option.some("context_too_long"))
     expect(code("unknown", "something else")).toEqual(Option.some(undefined))
+  })
+
+  // oxlint-disable-next-line ren/no-comments -- E2E 29 Nov: these named the wrong party. A brain reaches every model through Ren's gateway, so a lost connection is Ren's.
+  test("a failure names who must act: the organization's provider, the provider, Ren's models or Ren", () => {
+    const code = (type: string, message: string) => Option.map(failed({ type, message }), (error) => error?.code)
+    expect(
+      code("provider.quota", "You exceeded your current quota, please check your plan and billing details."),
+    ).toEqual(Option.some("provider_credits"))
+    expect(code("provider.invalid-request", "Your credit balance is too low to access the Anthropic API.")).toEqual(
+      Option.some("provider_credits"),
+    )
+    expect(code("provider.unknown", "APIConnectionError: GroqException - Response payload is not completed")).toEqual(
+      Option.some("provider_down"),
+    )
+    expect(code("provider.auth", "Ren upstream service unavailable. (ren_upstream_unavailable)")).toEqual(
+      Option.some("ren_models_down"),
+    )
+    expect(code("provider.auth", "The provider blocked this account. (provider_blocked)")).toEqual(
+      Option.some("provider_blocked"),
+    )
+    expect(code("unknown", "The Anthropic subscriptions need a new sign-in. (subscription_signed_out)")).toEqual(
+      Option.some("subscription_signed_out"),
+    )
   })
 })

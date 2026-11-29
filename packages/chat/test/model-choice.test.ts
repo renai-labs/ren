@@ -56,3 +56,22 @@ describe("ModelChoice.forChat", () => {
     expect(ModelChoice.forChat(models, { picked: llama, chat: gone, fallback: undefined })).toEqual(llama)
   })
 })
+
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the same model.
+describe("ModelChoice.renCounterpart", () => {
+  const models = [
+    choice("ren", "anthropic/claude-opus-5.5"),
+    choice("ren", "openai/gpt-oss-20b"),
+    choice("anthropic", "claude-opus-5-5"),
+  ]
+  test("Ren's listing is the vendor's id under Ren, dots and dashes alike", () => {
+    expect(ModelChoice.renCounterpart(models, { providerID: "anthropic", id: "claude-opus-5-5" })?.id).toBe(
+      "anthropic/claude-opus-5.5",
+    )
+    expect(ModelChoice.renCounterpart(models, { providerID: "groq", id: "openai/gpt-oss-20b" })?.id).toBe(
+      "openai/gpt-oss-20b",
+    )
+    expect(ModelChoice.renCounterpart(models, { providerID: "ren", id: "openai/gpt-oss-20b" })).toBeUndefined()
+    expect(ModelChoice.renCounterpart(models, { providerID: "groq", id: "llama" })).toBeUndefined()
+  })
+})

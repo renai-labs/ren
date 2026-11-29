@@ -2,27 +2,30 @@ export * as SessionError from "./error.js"
 
 import { Schema } from "effect"
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: what went wrong, in Ren's words. The harness adapter names it from the gateway's refusal or the vendor's answer; a client decides its card by this code alone.
+// oxlint-disable-next-line ren/no-comments -- Providers §9.4: what went wrong, in Ren's words, by who must act: the organization's Ren credit, its provider's limit or credits, its provider connection, the provider, Ren's models, Ren itself, or the request. The harness adapter names it from the gateway's refusal or the vendor's answer; a client decides its card by this code alone.
 export const Code = Schema.Literals([
   "out_of_credits",
   "free_limit",
+  "subscription_limit",
+  "provider_credits",
+  "usage_limit",
+  "plan_excluded",
   "provider_not_connected",
   "model_off",
   "model_unavailable",
-  "subscription_limit",
-  "seat_unavailable",
-  "subscription_unsupported",
-  "inference_unavailable",
-  "upstream_unfunded",
-  "upstream_down",
-  "rate_limited",
-  "usage_limit",
-  "plan_excluded",
+  "auth_lost",
+  "subscription_signed_out",
+  "provider_blocked",
   "no_access",
   "subscription_inactive",
+  "provider_down",
+  "rate_limited",
+  "seat_unavailable",
+  "ren_models_down",
+  "ren_unreachable",
   "context_too_long",
-  "auth_lost",
   "content_blocked",
+  "subscription_unsupported",
 ]).annotate({ identifier: "SessionError.Code" })
 export type Code = typeof Code.Type
 
