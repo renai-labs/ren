@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { IconCheck, IconChevronDown, IconChevronRight } from "@tabler/icons-react"
+import { ModelChoice } from "@ren/chat"
 import type { SessionModel as ModelSetting } from "@ren/client"
 import type { SessionModel } from "@ren/schema/session/model"
 import {
@@ -36,49 +37,6 @@ export const modelSetting = (model: SessionModel.Ref): ModelSetting => ({
 })
 
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
-
-const effortOrder = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]
-
-const effortRank = (id: string) => {
-  const index = effortOrder.indexOf(id)
-  return index === -1 ? effortOrder.length : index
-}
-
-const effortLabel = (id: string) => (id === "xhigh" ? "Extra high" : capitalize(id))
-
-const effortsOf = (model: Choice) =>
-  model.variants.map((each) => each.id).toSorted((a, b) => effortRank(a) - effortRank(b))
-
-// oxlint-disable-next-line ren/no-comments -- The effort a model starts at: the one already chosen, else the vendor's default, else medium.
-function defaultEffort(model: Choice, variant: string | undefined) {
-  const efforts = effortsOf(model)
-  if (variant && efforts.includes(variant)) return variant
-  if (model.defaultEffort && efforts.includes(model.defaultEffort)) return model.defaultEffort
-  if (efforts.includes("medium")) return "medium"
-  return efforts[0]
-}
-
-export function pickModel(
-  models: ReadonlyArray<Choice>,
-  picks: ReadonlyArray<SessionModel.Ref | null | undefined>,
-): SessionModel.Ref | undefined {
-  const found = picks.find((pick) => pick && models.some((model) => modelKey(model) === modelKey(pick)))
-  const choice = found ? models.find((model) => modelKey(model) === modelKey(found)) : models.at(0)
-  if (!choice) return undefined
-  const variant = found?.variant ?? defaultEffort(choice, undefined)
-  return { id: choice.id, providerID: choice.providerID, ...(variant && { variant }) }
-}
-
-// oxlint-disable-next-line ren/no-comments -- Providers F5: a chat whose model left the list keeps it; the composer shows it (marked) until the person picks another.
-export function pickChatModel(
-  models: ReadonlyArray<Choice>,
-  draft: SessionModel.Ref | undefined,
-  chat: SessionModel.Ref | undefined,
-  fallback: SessionModel.Ref | undefined,
-): SessionModel.Ref | undefined {
-  if (!draft && chat && !models.some((model) => modelKey(model) === modelKey(chat))) return chat
-  return pickModel(models, [draft, chat, fallback])
-}
 
 const providerOf = (model: Choice) => model.providerName ?? capitalize(model.providerID)
 
@@ -188,8 +146,8 @@ function Highlight(props: { text: string; query: string }) {
 
 interface Picker {
   readonly current: Choice
-  // oxlint-disable-next-line ren/no-comments -- Providers F5: the chat's model is not in the list now; the chip stays, marked, and the chat keeps it.
-  readonly available: boolean
+  // oxlint-disable-next-line ren/no-comments -- Providers F5: false when the chat's model left the list; the chip stays, marked, and the chat keeps it.
+  readonly listed: boolean
   readonly variant: string | undefined
   readonly isCurrent: (model: Choice) => boolean
   readonly variantOf: (model: Choice) => string | undefined
@@ -203,34 +161,22 @@ const usePicker = (
 ): Picker | undefined => {
   const recent = Preference.usePreference(ChatPreferences.modelRecent)
   const setPreference = Preference.useSetPreference()
-  // oxlint-disable-next-line ren/no-comments -- The models this picker has seen, so a model that leaves the list keeps its name and provider on the chip.
-  const [seen, setSeen] = useState<ReadonlyMap<string, Choice>>(() => new Map())
-  const [seenFrom, setSeenFrom] = useState(models)
-  if (seenFrom !== models) {
-    setSeenFrom(models)
-    setSeen(new Map([...seen, ...models.map((model) => [modelKey(model), model] as const)]))
-  }
-  const key = value ? modelKey(value) : undefined
-  const listed = models.find((model) => modelKey(model) === key)
-  const current =
-    listed ??
-    (key && seen.get(key)) ??
-    (value && { id: value.id, providerID: value.providerID, name: value.id, variants: [] })
-  if (!current) return undefined
-  const variant = value?.variant ?? current.variants.at(0)?.id
+  const shown = ModelChoice.chip(models, value)
+  if (!shown) return undefined
+  const key = modelKey(shown.model)
+  const variant = value?.variant ?? shown.model.variants.at(0)?.id
   return {
-    current,
-    available: listed !== undefined,
+    current: shown.model,
+    listed: shown.listed,
     variant,
     isCurrent: (model) => modelKey(model) === key,
-    variantOf: (model) => (modelKey(model) === key ? variant : defaultEffort(model, undefined)),
+    variantOf: (model) => (modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, undefined)),
     pick: (model, next) => {
-      const chosen = next ?? defaultEffort(model, modelKey(model) === key ? variant : undefined)
       setPreference(
         ChatPreferences.modelRecent,
         [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
       )
-      onChange({ id: model.id, providerID: model.providerID, ...(chosen && { variant: chosen }) })
+      onChange(ModelChoice.choose(model, next ?? (modelKey(model) === key ? variant : undefined)))
     },
   }
 }
@@ -243,8 +189,8 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
     <InputGroupButton
       size="sm"
       disabled={props.disabled}
-      title={props.picker.available ? providerLabel(current) : `${current.name} isn’t available anymore`}
-      aria-label={`Choose model, ${props.picker.current.name}${props.picker.available ? "" : ", not available"}`}
+      title={props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`}
+      aria-label={`Choose model, ${props.picker.current.name}${props.picker.listed ? "" : ", not available"}`}
       aria-haspopup="dialog"
       className={cn(chipClass, "max-w-72 shrink")}
       onMouseDown={(event) => event.preventDefault()}
@@ -260,7 +206,7 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
           {current.name}
           {current.free ? " · Free" : ""}
         </bdi>
-        {props.picker.available ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
+        {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
       </span>
       <IconChevronDown className="-mr-1 -ml-0.5" />
     </InputGroupButton>
@@ -268,7 +214,7 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
 }
 
 function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
-  const efforts = effortsOf(props.picker.current)
+  const efforts = ModelChoice.efforts(props.picker.current)
   const variant = props.picker.variant
   if (efforts.length === 0) return null
   return (
@@ -277,7 +223,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
         disabled={props.disabled}
         render={<InputGroupButton size="sm" aria-label="Choose effort" className={chipClass} />}
       >
-        <span className="truncate">{variant ? effortLabel(variant) : "Default"}</span>
+        <span className="truncate">{variant ? ModelChoice.effortLabel(variant) : "Default"}</span>
         <IconChevronDown className="-mr-1 -ml-0.5" />
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="start" className="w-auto min-w-36">
@@ -287,7 +233,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
         >
           {efforts.map((effort) => (
             <DropdownMenuRadioItem key={effort} value={effort} closeOnClick>
-              {effortLabel(effort)}
+              {ModelChoice.effortLabel(effort)}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
@@ -347,7 +293,7 @@ function Flyout(props: {
   onEnter: () => void
   onLeave: () => void
 }) {
-  const efforts = effortsOf(props.row.model)
+  const efforts = ModelChoice.efforts(props.row.model)
   return (
     <Popover open>
       <PopoverContent
@@ -365,7 +311,7 @@ function Flyout(props: {
       >
         {efforts.map((effort) => (
           <FlyoutItem key={effort} checked={props.staged === effort} onClick={() => props.onPick(effort)}>
-            {effortLabel(effort)}
+            {ModelChoice.effortLabel(effort)}
             {props.staged === effort ? <IconCheck className="size-3.5" /> : null}
           </FlyoutItem>
         ))}
@@ -421,7 +367,7 @@ function ModelRow(props: {
       </span>
       {props.active && props.effort ? (
         <span className="flex max-w-30 shrink-0 items-center gap-1 text-foreground/85">
-          <span className="truncate">{effortLabel(props.effort)}</span>
+          <span className="truncate">{ModelChoice.effortLabel(props.effort)}</span>
           <IconChevronRight className="size-3 text-muted-foreground/70" />
         </span>
       ) : null}
@@ -498,7 +444,7 @@ function ModelDialog(props: {
     reveal(next)
   }
   const step = (direction: 1 | -1) => {
-    const efforts = current ? effortsOf(current.model) : []
+    const efforts = current ? ModelChoice.efforts(current.model) : []
     if (!current || efforts.length === 0) return false
     const index = efforts.indexOf(effortOf(current.model) ?? "")
     const next = efforts.at((index + direction + efforts.length) % efforts.length)
