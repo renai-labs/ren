@@ -109,6 +109,10 @@ export interface TranscriptProps {
   readonly onContinue?: (() => void) | undefined
   readonly onConnected?: ((app: string) => void) | undefined
   readonly onChangeModel?: (() => void) | undefined
+  // oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the chat's model, with the organization's Ren credit left.
+  readonly renCredit?: number | null | undefined
+  readonly renModel?: string | undefined
+  readonly onUseRenModel?: (() => void) | undefined
   readonly onStop?: (() => void) | undefined
   readonly background?: { readonly blocking: boolean; readonly onMove: () => void } | undefined
 }
@@ -150,6 +154,8 @@ function ErrorRow(props: { row: Extract<TimelineRow.Row, { _tag: "Error" }>; con
         modelNames: props.context.modelNames,
         providerNames: props.context.providerNames,
         admin: props.context.admin,
+        renCredit: props.context.renCredit,
+        renModel: props.context.renModel,
       })}
       text={row.text}
       handlers={props.context.handlers(row.userMessageID)}
@@ -240,6 +246,8 @@ interface Context {
   readonly modelNames: ReadonlyMap<string, string>
   readonly providerNames: ReadonlyMap<string, string>
   readonly model: SessionModel.Ref | undefined
+  readonly renCredit: number | null | undefined
+  readonly renModel: string | undefined
   readonly byId: ReadonlyMap<string, SessionMessage.Info>
   readonly turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
   readonly activeMessageID: string | undefined
@@ -707,12 +715,15 @@ function contextOf(props: TranscriptProps, byId: ReadonlyMap<string, SessionMess
         onTryAgain: tryAgain && text ? () => tryAgain(text) : undefined,
         onContinue: props.onContinue,
         onChangeModel: props.onChangeModel,
+        onUseRenModel: props.onUseRenModel,
         onStop: props.onStop,
       }
     },
     modelNames: props.modelNames ?? new Map(),
     providerNames: props.providerNames ?? new Map(),
     model: props.model,
+    renCredit: props.renCredit,
+    renModel: props.renModel,
     byId,
     turns: Projection.assistantMessagesByParent(props.messages),
     activeMessageID: props.activeMessageID,

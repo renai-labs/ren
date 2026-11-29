@@ -56,6 +56,10 @@ export const Info = Schema.Struct({
   credit: Schema.NullOr(Credit).annotate({
     description: "Only for a model that Ren pays for and that is not free, and only when credit was granted.",
   }),
+  renCredit: Schema.NullOr(Schema.Int).annotate({
+    description:
+      "The organization’s Ren credit left, in millionths of a US dollar, whatever the chat’s model: a card about another provider offers Ren’s models with it. Null when no credit was granted.",
+  }),
 }).annotate({
   identifier: "Limits.Info",
   description:

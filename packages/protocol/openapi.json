@@ -23136,9 +23136,22 @@
               }
             ],
             "description": "Only for a model that Ren pays for and that is not free, and only when credit was granted."
+          },
+          "renCredit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The organization’s Ren credit left, in millionths of a US dollar, whatever the chat’s model: a card about another provider offers Ren’s models with it. Null when no credit was granted."
           }
         },
-        "required": ["limits", "credit"],
+        "required": ["limits", "credit", "renCredit"],
         "additionalProperties": false,
         "description": "What the chat’s current model uses up: the limits of its inference service and the Ren credit. Empty when a source does not answer."
       },
@@ -27601,23 +27614,26 @@
         "enum": [
           "out_of_credits",
           "free_limit",
+          "subscription_limit",
+          "provider_credits",
+          "usage_limit",
+          "plan_excluded",
           "provider_not_connected",
           "model_off",
           "model_unavailable",
-          "subscription_limit",
-          "seat_unavailable",
-          "subscription_unsupported",
-          "inference_unavailable",
-          "upstream_unfunded",
-          "upstream_down",
-          "rate_limited",
-          "usage_limit",
-          "plan_excluded",
+          "auth_lost",
+          "subscription_signed_out",
+          "provider_blocked",
           "no_access",
           "subscription_inactive",
+          "provider_down",
+          "rate_limited",
+          "seat_unavailable",
+          "ren_models_down",
+          "ren_unreachable",
           "context_too_long",
-          "auth_lost",
-          "content_blocked"
+          "content_blocked",
+          "subscription_unsupported"
         ]
       },
       "SessionError.Info": {
