@@ -56,7 +56,11 @@ export default story({
       { value: "tooltip", label: "Hovered: full text in a tooltip" },
       { value: "editing", label: "Editing (field focused, text selected)" },
       { value: "typed", label: "Editing, text changed" },
-      { value: "saving", label: "Saving (spinner)" },
+      {
+        value: "saving",
+        label: "Saving (spinner)",
+        note: "While it saves, the old value shows beside the spinner until the caller's data refreshes.",
+      },
       { value: "failed", label: "Save failed (reverts to the old value)" },
       { value: "emptied", label: "Required, cleared and saved (reverts, nothing sent)" },
     ]),

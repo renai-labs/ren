@@ -331,8 +331,9 @@ function ActivityGrid({ analytics, weeks }: { analytics: Analytics; weeks: numbe
 
   const onMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect()
-    const x = event.clientX - rect.left
-    const y = event.clientY - rect.top
+    const scale = rect.width / gridWidth || 1
+    const x = (event.clientX - rect.left) / scale
+    const y = (event.clientY - rect.top) / scale
     const col = Math.round((x - 7) / COL)
     const row = Math.round((y - 17) / ROW)
     const cell = col >= 0 && col < weeks && row >= 0 && row < 7 ? cells[col * 7 + row] : undefined
@@ -507,12 +508,12 @@ function NeedsYou({ items }: { items: NeedsYouItem[] }) {
           <a
             key={item.id}
             href={item.href}
-            className="group flex w-full items-center gap-[14px] rounded-[10px] p-[10px] transition-colors duration-150 outline-none hover:bg-[rgb(255_255_255/4%)] focus-visible:bg-[rgb(255_255_255/4%)]"
+            className="group flex w-full min-w-0 items-center gap-[14px] rounded-[10px] p-[10px] transition-colors duration-150 outline-none hover:bg-[rgb(255_255_255/4%)] focus-visible:bg-[rgb(255_255_255/4%)]"
           >
             <div className="flex size-4 shrink-0">
               <NeedsIcon kind={item.icon} />
             </div>
-            <div className="flex grow basis-0 flex-col gap-[2px]">
+            <div className="flex min-w-0 grow basis-0 flex-col gap-[2px] wrap-break-word">
               <div className="t-sm font-medium text-(--f-text-1)">{item.title}</div>
               <div className="t-13 text-(--f-text-2)">{item.detail}</div>
             </div>

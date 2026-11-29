@@ -12,7 +12,6 @@ export const ids = {
 
 export const keys = {
   profiles: `GET /spaces/${ids.engineering}/profiles`,
-  models: `GET /sessions/${ids.modelsChat}/models?spaceId=${ids.engineering}`,
 } as const
 
 export const quoteSamples = [
@@ -70,7 +69,6 @@ export const repositoryListing: GitHostListing[] = [
   },
 ]
 
-export const typed = "Retry the webhook deliveries that failed last night and tell me which receivers still reject them"
 
 export async function attachFiles(play: Play, names: ReadonlyArray<string>) {
   const input = await play.find("[data-slot=composer] input[type=file]")

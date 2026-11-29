@@ -152,7 +152,10 @@ export default story({
         { value: "rest", label: "At rest" },
         { value: "search", label: "Searching (“slug”)" },
         { value: "noMatch", label: "Search that matches nothing" },
-        { value: "menuFile", label: "Right-click menu on a file" },
+        {
+          value: "menuFile",
+          label: "Right-click menu on a file",
+        },
         { value: "menuFolder", label: "Right-click menu on a folder" },
         { value: "collapsed", label: "Collapse all pressed" },
       ],

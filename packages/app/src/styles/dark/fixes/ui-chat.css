@@ -9,3 +9,38 @@ html.dark [data-slot="questionnaire-error"] {
 html.dark [data-slot="composer"] > [data-slot="input-group"][data-shell="false"]:has(> [data-slot="mention-overlay"]) > [data-slot="input-group-control"] {
   color: transparent;
 }
+
+html.dark [data-file-tree-context-menu-root] {
+  min-width: 150px;
+  padding: 4px;
+  gap: 0;
+  border: 1px solid var(--d-line-menu);
+  border-radius: var(--d-r-panel);
+  background-color: var(--d-menu);
+  color: var(--d-text-2);
+  box-shadow: var(--d-shadow-menu);
+  font-size: var(--d-small);
+  font-weight: 450;
+}
+
+html.dark [data-file-tree-context-menu-root] > [class~="group/button"][role="menuitem"][data-variant="ghost"] {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--d-r);
+  background-color: transparent;
+  color: var(--d-text-2);
+  font-size: var(--d-small);
+  font-weight: 450;
+  line-height: 1.25;
+}
+
+html.dark [data-file-tree-context-menu-root] > [class~="group/button"][role="menuitem"][data-variant="ghost"]:is(:hover, :focus-visible) {
+  background-color: var(--d-selected);
+  color: var(--d-text);
+}
+
+html.dark [data-slot="questionnaire"] [data-slot="questionnaire-choice"][data-invalid] {
+  border-color: color-mix(in srgb, var(--c-danger) 50%, transparent);
+}

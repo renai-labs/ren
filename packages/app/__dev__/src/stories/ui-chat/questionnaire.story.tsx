@@ -115,7 +115,10 @@ export default story({
         { value: "unanswered", label: "Unanswered" },
         { value: "answered", label: "First choice picked" },
         { value: "typed", label: "Own answer typed" },
-        { value: "invalid", label: "Sent with no answer (required error)" },
+        {
+          value: "invalid",
+          label: "Sent with no answer (required error)",
+        },
         { value: "second", label: "On the second question (Previous shows)" },
         { value: "sending", label: "Sending (Send disabled)" },
       ],

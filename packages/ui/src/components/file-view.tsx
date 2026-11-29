@@ -26,9 +26,11 @@ const reveal = (host: HTMLElement | null, line: number) => {
     const target = shadowOf(host)?.querySelector(`[data-line="${line}"]`)
     const scroller = host?.firstElementChild
     if (target) {
-      const left = scroller?.scrollLeft ?? 0
+      const code = target.closest("code")
+      const left = { scroller: scroller?.scrollLeft ?? 0, code: code?.scrollLeft ?? 0 }
       target.scrollIntoView({ block: "center" })
-      if (scroller) scroller.scrollLeft = left
+      if (scroller) scroller.scrollLeft = left.scroller
+      if (code) code.scrollLeft = left.code
       return
     }
     if (scroller && loop.tries === 0)
