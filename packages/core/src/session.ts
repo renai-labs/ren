@@ -58,7 +58,13 @@ export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()("Session.Pa
   message: Schema.String,
 }) {}
 
-export type Interface = Primitive.Interface<typeof Session.definition> & {
+type Create = Primitive.Interface<typeof Session.definition>["create"]
+
+export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create"> & {
+  // oxlint-disable-next-line ren/no-comments -- Providers §9.4: a new chat's model is checked against the model list, which the model service may not answer.
+  readonly create: (
+    ...args: Parameters<Create>
+  ) => Effect.Effect<Effect.Success<ReturnType<Create>>, Effect.Error<ReturnType<Create>> | Models.Unavailable>
   readonly access: (
     actor: Actor.Info,
     id: Session.ID,
@@ -201,7 +207,6 @@ export const layer = Layer.effect(
 
     const choices = (actor: Actor.Info) =>
       catalog.catalog(actor.organizationId).pipe(
-        Effect.orDie,
         Effect.map((found) =>
           found.endpoints.flatMap((endpoint) =>
             endpoint.models
@@ -520,7 +525,7 @@ export const layer = Layer.effect(
       models: Effect.fn("Session.models")(function* (actor, _id, options) {
         const spaceId = options?.spaceId
         if (spaceId) yield* visibleSpace(actor, spaceId)
-        const listed = yield* choices(actor)
+        const listed = yield* choices(actor).pipe(Effect.orDie)
         const settings = Database.Schema.settings
         const agent = Database.Schema.agent
         const rows = yield* database.db
