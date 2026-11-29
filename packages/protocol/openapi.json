@@ -6575,6 +6575,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one session.",
