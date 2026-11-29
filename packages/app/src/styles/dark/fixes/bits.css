@@ -1,0 +1,21 @@
+html.dark [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+  font-size: var(--d-micro);
+}
+
+@container (width >= 1.75rem) {
+  html.dark [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--d-mini);
+  }
+}
+
+@container (width >= 2rem) {
+  html.dark [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--d-small);
+  }
+}
+
+@container (width >= 2.25rem) {
+  html.dark [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--d-regular);
+  }
+}

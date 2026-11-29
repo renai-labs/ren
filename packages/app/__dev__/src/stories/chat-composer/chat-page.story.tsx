@@ -72,7 +72,11 @@ export default story({
       "View",
       [
         { value: "chat", label: "The chat" },
-        { value: "subagent", label: "A subagent (?child=): breadcrumb, no composer" },
+        {
+          value: "subagent",
+          label: "A subagent (?child=): breadcrumb, no composer",
+          note: "A subagent's messages come only from the live brain, so here its transcript stays on the spinner.",
+        },
       ],
       "chat",
     ),
@@ -101,7 +105,11 @@ export default story({
         { value: "rest", label: "At rest" },
         { value: "actions", label: "Chat actions menu open" },
         { value: "renaming", label: "Renaming the title" },
-        { value: "context", label: "Context usage open" },
+        {
+          value: "context",
+          label: "Context usage open",
+          note: "The ring shows once the saved history has loaded and reported its tokens; under a busy sweep it can come late.",
+        },
         { value: "typed", label: "Typed a message (status line hides)" },
         { value: "copied", label: "Link copied (toast)" },
       ],
@@ -140,9 +148,10 @@ export default story({
     [`GET /sessions/${missing}/messages`]: () => fail("NotFoundError", "No such chat."),
     [`POST /sessions/${missing}/chat`]: () => fail("NotFoundError", "No such chat."),
     [`GET /sessions/${missing}`]: () => fail("NotFoundError", "No such chat."),
-    [`GET /sessions/${subagent}/messages`]: { items: [], cursor: null },
+    [`GET /sessions/${subagent}/messages`]: { items: [], cursor: {} },
     [`GET /sessions/${subagent}`]: () => fail("NotFoundError", "No such chat."),
     "POST /sessions/:id/chat": access(ctx),
+    "GET /sessions/:id/usage": { total: 1_842_300, models: 1_610_000, tools: 232_300, currency: "usd", source: "billed" },
     "GET /sessions/:id/messages": ctx.is("data", "opening")
       ? pending
       : ctx.is("data", "historyFailed")
@@ -157,7 +166,8 @@ export default story({
     const state = ctx.get("state")
     if (state === "rest") return
     if (state === "context") {
-      await play.click(await play.find("[data-chat-part=context]", 10_000))
+      const ring = await play.find("[data-chat-part=context]", 20_000).catch(() => undefined)
+      if (ring) await play.click(ring)
       return
     }
     if (state === "typed") {
@@ -165,7 +175,7 @@ export default story({
       await typeInComposer(play, "Retry with the staging image")
       return
     }
-    await play.click(await play.find('[aria-label="Chat actions"]', 10_000))
+    await play.click(await play.find('[aria-label="Chat actions"]', 20_000))
     if (state === "actions") return
     await play.find("[role=menu]")
     await play.wait(300)

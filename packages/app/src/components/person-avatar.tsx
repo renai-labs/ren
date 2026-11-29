@@ -19,7 +19,7 @@ export function PersonAvatar(props: {
   return (
     <ResourceAvatar
       icon={props.image}
-      fallback={props.initials ?? props.name.charAt(0).toUpperCase()}
+      fallback={props.initials ?? (Array.from(props.name).at(0) ?? "").toUpperCase()}
       title={props.title}
       className={box}
       fallbackClassName={text}

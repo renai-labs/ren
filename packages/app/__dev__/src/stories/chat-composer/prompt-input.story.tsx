@@ -11,7 +11,7 @@ import { useMentionSuggestions } from "../../../../src/features/session/use-comp
 import { useModels } from "../../../../src/lib/use-models.js"
 import { useShellHistory } from "../../../../src/lib/use-shell-history.js"
 import { useSpaces } from "../../../../src/lib/use-spaces.js"
-import { fail, pending, recorded } from "../../kit/mock/fetch.js"
+import { fail, pending, recorded, type MockRequest } from "../../kit/mock/fetch.js"
 import { shape, text } from "../../kit/samples.js"
 import { control, story, type Ctx } from "../../kit/story.js"
 import { holdToast } from "../tasks/task-shape.js"
@@ -147,11 +147,13 @@ const opens = [
   { value: "rest", label: "At rest" },
   { value: "add", label: "+ menu open" },
   { value: "apps", label: "Apps popover open" },
+  { value: "connect", label: "Connect an app (from the apps popover)" },
   { value: "addApps", label: "Add apps dialog" },
   { value: "repositories", label: "Repositories dialog (+ › Repositories)" },
   { value: "mention", label: "Mention menu (typed @)" },
   { value: "mentionTasks", label: "Mention menu: Tasks category" },
   { value: "mentionNone", label: "Mention menu: nothing matches" },
+  { value: "mentionSearching", label: "Mention menu: searching tasks" },
   { value: "mentionPicked", label: "A task mentioned (highlighted in the text)" },
   { value: "model", label: "Model picker open" },
   { value: "sendOptions", label: "Send options menu (home)" },
@@ -276,6 +278,12 @@ export default story({
       ? { "POST /drive/uploads": () => fail("TooLargeError", "The space’s drive is full.") }
       : {}),
     "GET /repositories": repositoryListing,
+    ...(ctx.is("state", "mentionSearching")
+      ? {
+          "GET /tasks": (request: MockRequest) =>
+            request.query.get("search") ? pending : recorded(`GET /tasks?${request.query.toString()}`),
+        }
+      : {}),
     ...(ctx.is("model", "loading") ? { "GET /sessions/:id/models": pending } : {}),
   }),
   render: (ctx) => <Composed ctx={ctx} />,
@@ -299,6 +307,13 @@ export default story({
       await typeInComposer(play, " once the fix ships")
       return
     }
+    if (state === "mentionSearching") {
+      await typeInComposer(play, "@tasks:")
+      await play.find("[data-slot=composer] [cmdk-item]", 6000)
+      await typeInComposer(play, "webhook")
+      await play.wait(500)
+      return
+    }
     if (state === "mention" || state === "mentionTasks" || state === "mentionNone") {
       await typeInComposer(play, state === "mentionTasks" ? "@tasks:" : state === "mentionNone" ? "@zzqqxx" : "@")
       await play.wait(400)
@@ -317,9 +332,14 @@ export default story({
       if (ctx.is("model", "hidden")) return
       return play.click('[data-composer-part=model][aria-haspopup="dialog"]')
     }
-    if (state === "apps") {
+    if (state === "apps" || state === "connect") {
       if (ctx.is("space", "none") || ctx.number("apps") === 0) return
-      return play.click("[data-composer-part=apps]")
+      await play.click("[data-composer-part=apps]")
+      if (state === "apps") return
+      await play.wait(300)
+      await play.click("text=Connect")
+      await play.find("[role=dialog]", 6000)
+      return
     }
     await play.click("[data-composer-part=add]")
     if (state === "add") return

@@ -1,4 +1,4 @@
-import type { LabelInfo } from "@ren/client"
+import type { LabelInfo, LabelPage } from "@ren/client"
 import { IconPlus, IconTag } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { useState } from "react"
@@ -10,11 +10,6 @@ import { control, story, type Ctx } from "../../kit/story.js"
 
 const support = "spc_01M8BC4VT9R2JRNHE02XKFH9MM"
 const labelsKey = "GET /labels?page=1&pageSize=100"
-
-interface LabelPage {
-  items: LabelInfo[]
-  total: number
-}
 
 const names = {
   recorded: undefined,
