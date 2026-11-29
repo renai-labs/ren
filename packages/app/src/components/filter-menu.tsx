@@ -112,8 +112,8 @@ export function FilterMenu(props: {
               <DropdownMenuSub key={property.key}>
                 <DropdownMenuSubTrigger className={row}>
                   <property.icon />
-                  <span className="flex-1">{property.label}</span>
-                  <span className="text-muted-foreground">{summary(property, selected)}</span>
+                  <span className="flex-1 whitespace-nowrap">{property.label}</span>
+                  <span className="min-w-0 truncate text-muted-foreground">{summary(property, selected)}</span>
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent
                   sideOffset={2}
@@ -182,7 +182,8 @@ function OptionMark(props: { option: FilterProperty["options"][number] }) {
 
 function summary(property: FilterProperty, selected: ReadonlyArray<string>) {
   if (selected.length === 0) return property.any
-  if (selected.length === 1) return property.options.find((option) => option.value === selected[0])?.label
+  if (selected.length === 1)
+    return property.options.find((option) => option.value === selected[0])?.label ?? "1 selected"
   return `${selected.length} selected`
 }
 
@@ -199,7 +200,9 @@ function CheckboxOptions(props: {
       {props.property.options.length > 5 ? (
         <MenuSearch value={query} onChange={setQuery} placeholder="Filter…" />
       ) : null}
-      {options.length === 0 ? <div className="px-3 py-2 text-sm text-muted-foreground">No results</div> : null}
+      {options.length === 0 ? (
+        <div className="px-3 py-2 text-sm text-muted-foreground">{Search.empty(query, "Nothing to filter by yet")}</div>
+      ) : null}
       {options.map((option) => (
         <DropdownMenuCheckboxItem
           key={option.value}
@@ -239,15 +242,17 @@ export function FilterChips(props: {
         const optionLabels = new Map(property.options.map((option) => [option.value, option.label]))
         const labels = selected.map((value) => optionLabels.get(value) ?? value)
         return (
-          <div key={property.key} className="flex h-6.5 items-center divide-x rounded-md border text-xs">
-            <span className="flex h-full items-center gap-1.5 px-2 text-muted-foreground [&_svg]:size-3.5">
+          <div key={property.key} className="flex h-6.5 max-w-full items-center divide-x rounded-md border text-xs">
+            <span className="flex h-full shrink-0 items-center gap-1.5 px-2 whitespace-nowrap text-muted-foreground [&_svg]:size-3.5">
               <property.icon />
               {property.label}
             </span>
-            <span className="flex h-full items-center px-2 text-muted-foreground">
+            <span className="flex h-full shrink-0 items-center px-2 whitespace-nowrap text-muted-foreground">
               {selected.length > 1 ? "is any of" : "is"}
             </span>
-            <span className="flex h-full max-w-60 items-center truncate px-2">{labels.join(", ")}</span>
+            <span className="flex h-full max-w-60 min-w-0 items-center px-2" title={labels.join(", ")}>
+              <span className="truncate">{labels.join(", ")}</span>
+            </span>
             <Button
               variant="ghost"
               aria-label={`Remove ${property.label} filter`}

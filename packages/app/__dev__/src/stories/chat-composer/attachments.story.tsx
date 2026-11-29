@@ -141,7 +141,11 @@ export default story({
       [
         { value: "rest", label: "At rest" },
         { value: "preview", label: "File preview open (click a document)" },
-        { value: "zoom", label: "Image zoomed (click the thumbnail)" },
+        {
+          value: "zoom",
+          label: "Image zoomed (click the thumbnail)",
+          note: "The thumbnail loads only once the chip is on screen; in the sweep's hidden frame it never does, so the zoom opens only when you view it.",
+        },
       ],
       "rest",
       { when: { data: ["loaded"] } },
@@ -191,7 +195,10 @@ export default story({
       await play.find("[role=dialog]")
       return
     }
-    await play.click(await play.find("[data-slot=attachment-media] img", 6000))
+    await play.hover("[data-slot=attachment]")
+    const thumbnail = await play.find("[data-slot=attachment-media] img", 8000).catch(() => undefined)
+    if (!thumbnail) return
+    await play.click(thumbnail)
     await play.find("[role=dialog]")
   },
 })
@@ -219,7 +226,11 @@ export const Sent = story({
       [
         { value: "rest", label: "At rest" },
         { value: "preview", label: "File preview open" },
-        { value: "zoom", label: "Image zoomed" },
+        {
+          value: "zoom",
+          label: "Image zoomed",
+          note: "The thumbnail loads only once the card is on screen; in the sweep's hidden frame it never does.",
+        },
         { value: "download", label: "Download pressed (toast when it fails)" },
       ],
       "rest",
@@ -256,7 +267,10 @@ export const Sent = story({
     }
     if (ctx.is("state", "zoom")) {
       if (!ctx.is("data", "loaded")) return
-      await play.click(await play.find("[data-slot=attachment-media] img", 6000))
+      await play.hover("[data-slot=attachment]")
+      const thumbnail = await play.find("[data-slot=attachment-media] img", 8000).catch(() => undefined)
+      if (!thumbnail) return
+      await play.click(thumbnail)
       await play.find("[role=dialog]")
       return
     }
