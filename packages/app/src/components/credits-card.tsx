@@ -5,7 +5,9 @@ import { cn } from "cn"
 
 const microUsdPerUsd = 1_000_000
 
-const dollars = (microUsd: number) => `$${(microUsd / microUsdPerUsd).toFixed(2)}`
+const usdFormat = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+
+const dollars = (microUsd: number) => `$${usdFormat.format(microUsd / microUsdPerUsd)}`
 
 function remainingPercent(availableMicroUsd: number, grantedMicroUsd: number) {
   if (!(grantedMicroUsd > 0)) return 0

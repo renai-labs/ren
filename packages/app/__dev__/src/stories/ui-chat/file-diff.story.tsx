@@ -132,7 +132,6 @@ export default story({
       label: "Unbreakable name, narrow",
       values: { path: `${text.unbreakable}.ts`, status: "added" },
       width: 380,
-      note: "Fixed: the name used to keep its full width and push the counts and the action out of the header; it now truncates.",
     },
     { label: "Right-to-left name", values: { path: `docs/${shape.rtl}.md` } },
   ],

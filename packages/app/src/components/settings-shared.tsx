@@ -150,15 +150,21 @@ export function PasswordDialog() {
             setPending(true)
             void auth
               .changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: revoke })
-              .then((result) => {
-                setPending(false)
-                if (result.error !== null) {
-                  setError(result.error.message ?? "Failed to change password")
-                  return
-                }
-                setOpen(false)
-                toast.success("Password changed")
-              })
+              .then(
+                (result) => {
+                  setPending(false)
+                  if (result.error !== null) {
+                    setError(result.error.message ?? "Failed to change password")
+                    return
+                  }
+                  setOpen(false)
+                  toast.success("Password changed")
+                },
+                () => {
+                  setPending(false)
+                  setError("Failed to change password")
+                },
+              )
           }}
         >
           <DialogHeader>

@@ -108,7 +108,7 @@ export function BarChart(props: {
       <div className="flex h-40 gap-3">
         <div
           aria-hidden
-          className="flex w-12 shrink-0 flex-col justify-between text-right text-xs text-muted-foreground tabular-nums"
+          className="flex w-12 shrink-0 flex-col justify-between text-right text-xs whitespace-nowrap text-muted-foreground tabular-nums"
         >
           <span className="-translate-y-1/2">{props.format(top)}</span>
           <span>{props.format(top / 2)}</span>

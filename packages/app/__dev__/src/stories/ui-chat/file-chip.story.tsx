@@ -28,7 +28,10 @@ export default story({
     label: control.text("Shown as", "slugify.ts", { help: "Empty: the whole path." }),
   },
   presets: [
-    { label: "Disabled (no actions)", values: { open: false, copy: false } },
+    {
+      label: "Disabled (no actions), right-click",
+      values: { open: false, copy: false, state: "menu" },
+    },
     { label: "Only Copy path, menu", values: { open: false, state: "menu" } },
     {
       label: "Long path tooltip",

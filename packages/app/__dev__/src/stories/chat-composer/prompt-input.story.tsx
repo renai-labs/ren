@@ -309,9 +309,9 @@ export default story({
     }
     if (state === "mentionSearching") {
       await typeInComposer(play, "@tasks:")
-      await play.find("[data-slot=composer] [cmdk-item]", 6000)
+      await play.wait(800)
       await typeInComposer(play, "webhook")
-      await play.wait(500)
+      await play.find("[data-slot=composer] output", 6000)
       return
     }
     if (state === "mention" || state === "mentionTasks" || state === "mentionNone") {

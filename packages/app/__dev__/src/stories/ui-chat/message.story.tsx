@@ -68,7 +68,11 @@ export default story({
       note: "With a footer the avatar is lifted 32px to line up with the bubble; without one it sits on the bubble's last line.",
     },
     { label: "Long name, narrow", values: { name: people[5].name, message: text.sentences }, width: 360 },
-    { label: "Unbreakable, narrow", values: { message: text.unbreakable, name: text.unbreakable }, width: 360 },
+    {
+      label: "Unbreakable, narrow",
+      values: { message: text.unbreakable, name: text.unbreakable },
+      width: 360,
+    },
     { label: "Right-to-left", values: { message: shape.rtl, name: shape.rtl } },
   ],
   render: (ctx) => {

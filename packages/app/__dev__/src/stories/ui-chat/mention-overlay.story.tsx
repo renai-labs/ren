@@ -100,7 +100,10 @@ export default story({
     marks: control.select(
       "Marks",
       [
-        { value: "all", label: "Every kind (app, file, agent, task, chat, repository, link)" },
+        {
+          value: "all",
+          label: "Every kind (app, file, agent, task, chat, repository, link)",
+        },
         { value: "apps", label: "Apps only" },
         { value: "none", label: "None (no overlay, plain textarea)" },
       ],
