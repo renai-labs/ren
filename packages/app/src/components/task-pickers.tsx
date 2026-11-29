@@ -32,7 +32,7 @@ export function StatusMenu(props: {
           }}
         >
           {Object.entries(statuses).map((entry) => (
-            <DropdownMenuRadioItem key={entry[0]} value={entry[0]}>
+            <DropdownMenuRadioItem key={entry[0]} value={entry[0]} closeOnClick>
               <StatusGlyph status={entry[0]} />
               {entry[1].label}
             </DropdownMenuRadioItem>
@@ -63,7 +63,7 @@ export function PriorityMenu(props: {
           onValueChange={(value: string) => props.onChange(isPriority(value) ? value : null)}
         >
           {priorityChoices.map((choice) => (
-            <DropdownMenuRadioItem key={choice.value} value={choice.value}>
+            <DropdownMenuRadioItem key={choice.value} value={choice.value} closeOnClick>
               <PriorityIcon priority={isPriority(choice.value) ? choice.value : null} />
               {choice.label}
             </DropdownMenuRadioItem>

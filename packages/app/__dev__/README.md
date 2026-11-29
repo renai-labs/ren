@@ -139,6 +139,7 @@ api: (ctx) => ({
 - `paged(request, body, items)` cuts a list to the page asked for. The app pages through a list until it has `total`
   items, so a handler that answers every page with everything shows each item several times.
 - `many(items, count)` repeats a list with fresh ids all the way down.
+- A `Response` value (`fail(...)`) may answer several requests; the mock clones it each time.
 - `sse(frames)` answers a `text/event-stream` request. `account.member`, `account.signedOut` and
   `account.noOrganization` (`kit/account.ts`) are the account states every story shares.
 - For a component that takes data as props, read a recording in render: `useRecorded<Body>("GET /tasks")` (`kit/data.ts`).
@@ -162,7 +163,8 @@ play: async (ctx, play) => {
 },
 ```
 
-If `play` cannot find its target, the story reports a console error, and the sweep lists it.
+If `play` cannot find its target, the story reports a console error, and the sweep lists it. The sweep waits for
+`play` to finish before it judges a state.
 
 ## Checks
 
@@ -174,6 +176,9 @@ If `play` cannot find its target, the story reports a console error, and the swe
   break product rules on purpose (raw fixtures, effects, DOM queries). Write them as if they were type-checked anyway.
 
 ## Rules
+
+- A class used only in a story is generated once Tailwind rescans, which a second save of any story triggers. If a
+  new file's class does not apply at first, save it again.
 
 - Stories never change product code to make themselves possible. If a component cannot be reached, cover it through
   the smallest parent that renders it.

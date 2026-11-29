@@ -14,7 +14,7 @@ import { Switch } from "@ren/ui/switch"
 import { formatDate } from "@ren/ui/time"
 import { ConfirmDialog } from "./confirm-dialog.js"
 import { ownerInput, ownerOptions } from "./credential-sheet.js"
-import { anyHost, canCopy } from "../lib/apps.js"
+import { anyHost } from "../lib/apps.js"
 import { errorMessage } from "../lib/errors.js"
 import { useMe } from "../lib/use-me.js"
 import { useSpaces } from "../lib/use-spaces.js"
@@ -83,7 +83,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
   const [deleting, setDeleting] = useState(false)
   const remove = useMutation(api.credential.remove.mutationOptions())
   const saving = useSave(key, props.onClose)
-  const rotatable = canCopy(key)
+  const rotatable = key.type === "key" && !key.account
   return (
     <form
       className="contents"
@@ -138,7 +138,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
             <FieldDescription>Leave empty to keep the current secret.</FieldDescription>
           </Field>
         ) : null}
-        {owner === "" ? null : (
+        {owners.some((option) => option.value === owner) ? (
           <Field>
             <FieldLabel>Who can use it</FieldLabel>
             <Select items={owners} value={owner} onValueChange={(next) => setOwner(String(next))}>
@@ -156,7 +156,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
               </SelectContent>
             </Select>
           </Field>
-        )}
+        ) : null}
         <Field orientation="horizontal">
           <Switch id="key-any-host" checked={any} onCheckedChange={setAny} />
           <FieldLabel htmlFor="key-any-host">Use on any website</FieldLabel>

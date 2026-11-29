@@ -32,19 +32,30 @@ function messagesOf(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
   const agents = Array.from({ length: ctx.number("subagents") }, (_unused, index) => {
     const task = subagentTasks[index % subagentTasks.length]!
     const status = agentStatus[index % agentStatus.length]!
-    const input = { description: index === 0 && ctx.text("task") ? ctx.text("task") : task.description, subagent_type: task.agent }
+    const input = {
+      description: index === 0 && ctx.text("task") ? ctx.text("task") : task.description,
+      subagent_type: task.agent,
+    }
     const metadata = { sessionID: `ses_01M8BEHZ000000000000AGENT${index}` }
     const time = start + 60000 + index * 45000
     if (status === "running") return tool(`call_agent_${index}`, "task", { status: "running", input, metadata }, time)
     if (status === "completed")
-      return tool(`call_agent_${index}`, "task", { status: "completed", input, output: "No blocking issues.", metadata }, time)
+      return tool(
+        `call_agent_${index}`,
+        "task",
+        { status: "completed", input, output: "No blocking issues.", metadata },
+        time,
+      )
     return tool(
       `call_agent_${index}`,
       "task",
       {
         status: "error",
         input,
-        error: status === "denied" ? "Permission denied: the person did not allow reviewer to run." : "The subagent stopped: the model returned an empty response.",
+        error:
+          status === "denied"
+            ? "Permission denied: the person did not allow reviewer to run."
+            : "The subagent stopped: the model returned an empty response.",
         metadata,
       },
       time,
@@ -144,21 +155,32 @@ export default story({
     }
   },
   render: () => (
-    <WorkProvider root={Session.ID.make(root)} tools={undefined} onOpenAgent={() => undefined} onOpenShell={() => undefined}>
+    <WorkProvider
+      root={Session.ID.make(root)}
+      tools={undefined}
+      onOpenAgent={() => undefined}
+      onOpenShell={() => undefined}
+    >
       {() => <WorkSections />}
     </WorkProvider>
   ),
   play: async (ctx, play) => {
     if (ctx.is("state", "rest")) return
     await play.find('section[aria-label="Subagents"]')
-    if (ctx.is("state", "collapsed")) await play.click('section[aria-label="Subagents"] [data-slot=collapsible-trigger]')
+    if (ctx.is("state", "collapsed"))
+      await play.click('section[aria-label="Subagents"] [data-slot=collapsible-trigger]')
     if (ctx.is("state", "confirm")) await play.click("text=Stop all")
-    if (ctx.is("state", "stopping", "stop-failed")) await play.click('section[aria-label="Subagents"] button[aria-label^="Stop "]')
+    if (ctx.is("state", "stopping", "stop-failed"))
+      await play.click('section[aria-label="Subagents"] button[aria-label^="Stop "]')
   },
 })
 
 const reports = {
-  ok: { ended: "Exited", failed: false, output: "  VITE v7.1.2  ready in 412 ms\n  ➜  Local:   http://localhost:4321/" },
+  ok: {
+    ended: "Exited",
+    failed: false,
+    output: "  VITE v7.1.2  ready in 412 ms\n  ➜  Local:   http://localhost:4321/",
+  },
   failed: { ended: "Exited with code 1", failed: true, output: "error: Port 4321 is already in use" },
   empty: { ended: "Exited", failed: false, output: "" },
 } as const
@@ -169,7 +191,8 @@ export const Detail = story({
   description:
     "One background command opened in the Activity panel: the command, how it ended (or that it runs), and its output. A notice in the chat passes its saved report; a live command reads its state and output from the chat's brain.",
   source: ["packages/app/src/features/session/activity-work.tsx"],
-  dropped: "Live output streams from the chat's brain, which the workbench does not have: the live option shows a command that is still starting.",
+  dropped:
+    "Live output streams from the chat's brain, which the workbench does not have: the live option shows a command that is still starting.",
   width: 420,
   controls: {
     source: control.select(
@@ -187,7 +210,12 @@ export const Detail = story({
     output: control.text("Output", "", { multiline: true, help: "Empty: the recorded output." }),
   },
   presets: [
-    { label: "Long output", values: { output: Array.from({ length: 80 }, (_unused, index) => `line ${index + 1}: ${text.typical}`).join("\n") } },
+    {
+      label: "Long output",
+      values: {
+        output: Array.from({ length: 80 }, (_unused, index) => `line ${index + 1}: ${text.typical}`).join("\n"),
+      },
+    },
     { label: "Unbreakable", values: { command: text.url, output: text.unbreakable }, width: 320 },
   ],
   api: (ctx) => ({

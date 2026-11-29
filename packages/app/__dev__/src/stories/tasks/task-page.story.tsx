@@ -26,7 +26,11 @@ async function taskOf(ctx: Ctx): Promise<TaskInfo> {
       humanReviewReason: "Changing the signature header name breaks the two customers who verify signatures today.",
     }),
     canUpdate: ctx.is("account", "editor"),
-    description: ctx.is("description", "empty") ? null : ctx.is("description", "long") ? text.paragraph : base.description,
+    description: ctx.is("description", "empty")
+      ? null
+      : ctx.is("description", "long")
+        ? text.paragraph
+        : base.description,
     parentId: ctx.on("isSubtask") ? parent.id : null,
     parent: ctx.on("isSubtask") ? parent : null,
     subtasks: ctx.on("isSubtask") || ctx.is("state", "parent", "parentNoMatch") ? null : shaped.subtasks,
@@ -161,7 +165,19 @@ export default story({
     { label: "Needs review", values: { review: true, session: "idle" } },
     { label: "Read-only, needs review", values: { review: true, account: "reader", session: "working" } },
     { label: "Sub-task", values: { isSubtask: true } },
-    { label: "Bare task", values: { labels: 0, links: 0, subtasks: "none", due: "none", agent: "none", owner: "none", priority: "none", description: "empty" } },
+    {
+      label: "Bare task",
+      values: {
+        labels: 0,
+        links: 0,
+        subtasks: "none",
+        due: "none",
+        agent: "none",
+        owner: "none",
+        priority: "none",
+        description: "empty",
+      },
+    },
     {
       label: "Long title and names",
       values: { title: text.sentences, labelNames: "long", labels: 6, createdIn: "chat" },
@@ -244,7 +260,8 @@ export default story({
       await play.wait(300)
       return play.click('[data-slot=popover-content] button[type="submit"]')
     }
-    if (state === "addSubtask") return play.click(ctx.theme === "dark" ? '[aria-label="Add sub-task"]' : "text=Add sub-task")
+    if (state === "addSubtask")
+      return play.click(ctx.theme === "dark" ? '[aria-label="Add sub-task"]' : "text=Add sub-task")
     if (state === "collapsed") return play.click('[data-toggle="subtasks"]')
     if (state === "title") {
       const title = await play.find("[data-task-title]")

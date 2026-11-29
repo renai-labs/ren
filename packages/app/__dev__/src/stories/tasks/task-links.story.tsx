@@ -19,7 +19,13 @@ const pullOf = (ctx: Ctx, link: TaskLinkInfo): PullRequestInfo => {
 function Sections(props: { ctx: Ctx }) {
   const ctx = props.ctx
   const [links, setLinks] = useState(() =>
-    linksOf(ctx.is("state", "full") ? 32 : ctx.is("state", "duplicate") ? Math.max(1, ctx.number("links")) : ctx.number("links")),
+    linksOf(
+      ctx.is("state", "full")
+        ? 32
+        : ctx.is("state", "duplicate")
+          ? Math.max(1, ctx.number("links"))
+          : ctx.number("links"),
+    ),
   )
   const pulls = ctx.is("pull", "loading")
     ? undefined
@@ -33,7 +39,10 @@ function Sections(props: { ctx: Ctx }) {
           ctx.is("account", "editor")
             ? {
                 onAdd: (url) =>
-                  setLinks((current) => [...current, { id: `tlk_01M8BCE9PGZX6RZZVSP77R8${String(current.length).padStart(3, "0")}`, kind: "url", url }]),
+                  setLinks((current) => [
+                    ...current,
+                    { id: `tlk_01M8BCE9PGZX6RZZVSP77R8${String(current.length).padStart(3, "0")}`, kind: "url", url },
+                  ]),
                 onRemove: (link) => setLinks((current) => current.filter((each) => each.id !== link.id)),
               }
             : undefined
@@ -68,10 +77,14 @@ export default story({
       { value: "duplicate", label: "Add link, already linked" },
       { value: "full", label: "Add link, 32 links already (the most a task has)" },
     ]),
-    account: control.account([
-      { value: "editor", label: "Can change the task" },
-      { value: "reader", label: "Cannot change the task (read-only)" },
-    ], "editor", { help: "Read-only with no links: the whole section is hidden." }),
+    account: control.account(
+      [
+        { value: "editor", label: "Can change the task" },
+        { value: "reader", label: "Cannot change the task (read-only)" },
+      ],
+      "editor",
+      { help: "Read-only with no links: the whole section is hidden." },
+    ),
     pull: control.data(
       [
         { value: "open", label: "Pull request open" },
@@ -120,7 +133,8 @@ export const Chip = story({
   description:
     "The compact link on a board card: the first pull request of the task, or its first link, as a mark and a short label (#1184, ENG-412, Slack, a host).",
   source: ["packages/app/src/features/tasks/task-links.tsx"],
-  dropped: "Data and Account: LinkChip takes one link. Pull request state is not passed to it, so its mark is always neutral.",
+  dropped:
+    "Data and Account: LinkChip takes one link. Pull request state is not passed to it, so its mark is always neutral.",
   controls: {
     kind: control.select(
       "Kind",

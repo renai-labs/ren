@@ -1,4 +1,15 @@
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSeparator, FieldSet, FieldTitle } from "@ren/ui/field"
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldError,
+  FieldGroup,
+  FieldLabel,
+  FieldLegend,
+  FieldSeparator,
+  FieldSet,
+  FieldTitle,
+} from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { Label } from "@ren/ui/label"
 import { Switch } from "@ren/ui/switch"
@@ -90,7 +101,9 @@ export default story({
     return (
       <FieldSet disabled={disabled}>
         {legend === "none" ? null : <FieldLegend variant={legend}>New space</FieldLegend>}
-        {legend === "none" ? null : <FieldDescription>Spaces keep chats, tasks and files for one team.</FieldDescription>}
+        {legend === "none" ? null : (
+          <FieldDescription>Spaces keep chats, tasks and files for one team.</FieldDescription>
+        )}
         <FieldGroup>
           <Field
             orientation={ctx.get<(typeof orientations)[number]>("orientation")}

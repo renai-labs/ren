@@ -63,9 +63,16 @@ export function InstructionsField(props: {
           Edit
         </Button>
       )}
-      <Streamdown controls={false} className="min-w-0 text-sm/relaxed [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm">
-        {props.value || (props.empty ?? "No instructions yet.")}
-      </Streamdown>
+      {props.value ? (
+        <Streamdown
+          controls={false}
+          className="min-w-0 text-sm/relaxed wrap-anywhere [&_h1]:text-lg [&_h2]:text-base [&_h3]:text-sm"
+        >
+          {props.value}
+        </Streamdown>
+      ) : (
+        <p className="text-sm/relaxed text-muted-foreground">{props.empty ?? "No instructions yet."}</p>
+      )}
     </div>
   )
 }

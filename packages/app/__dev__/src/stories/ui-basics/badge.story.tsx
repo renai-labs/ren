@@ -58,7 +58,9 @@ export default story({
     return (
       <Badge
         variant={variant}
-        {...(ctx.is("element", "link") ? { render: <a href="#badge" onClick={(event) => event.preventDefault()} /> } : {})}
+        {...(ctx.is("element", "link")
+          ? { render: <a href="#badge" onClick={(event) => event.preventDefault()} /> }
+          : {})}
       >
         {content}
       </Badge>

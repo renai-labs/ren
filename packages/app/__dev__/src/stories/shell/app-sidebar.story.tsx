@@ -113,7 +113,9 @@ export default story({
   ],
   storage: (ctx) => ({
     "sidebar.sections.v1": { spaces: ctx.on("spacesOpen"), chats: ctx.on("chatsOpen") },
-    "sidebar.pinned.v1": [ids.engineering, ids.growth, ids.support, ids.factory].slice(0, ctx.number("pinned")).reverse(),
+    "sidebar.pinned.v1": [ids.engineering, ids.growth, ids.support, ids.factory]
+      .slice(0, ctx.number("pinned"))
+      .reverse(),
   }),
   api: (ctx) => {
     const data = ctx.get("data")

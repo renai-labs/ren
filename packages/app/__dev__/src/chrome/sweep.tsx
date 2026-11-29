@@ -137,9 +137,9 @@ function createLane(index: number, host: HTMLElement): Lane {
             height = message.rect.height
           }
           if (message.type === "crash") crash = message.message
-          if (message.type === "ready" || message.type === "crash") {
+          if (message.type === "played" || message.type === "crash") {
             clearTimeout(settle)
-            settle = setTimeout(() => finish(false), story.kind === "page" ? 3000 : 1500)
+            settle = setTimeout(() => finish(false), story.kind === "page" ? 2500 : 1200)
           }
         }
         const fill = story.kind !== "component"

@@ -46,11 +46,7 @@ export default story({
     ),
   },
   render: (ctx) => (
-    <Pressable
-      key={ctx.get("pressed")}
-      pressed={ctx.is("pressed", "on")}
-      icon={ctx.get<"wrap" | "markdown">("icon")}
-    />
+    <Pressable key={ctx.get("pressed")} pressed={ctx.is("pressed", "on")} icon={ctx.get<"wrap" | "markdown">("icon")} />
   ),
 })
 
@@ -179,7 +175,11 @@ export const Choice = story({
       "Disabled",
       [
         { value: "none", label: "None" },
-        { value: "locked", label: "First option locked by a stricter rule", note: "Shows a lock on the option it locks." },
+        {
+          value: "locked",
+          label: "First option locked by a stricter rule",
+          note: "Shows a lock on the option it locks.",
+        },
         { value: "all", label: "Whole group" },
       ],
       "none",
@@ -190,7 +190,12 @@ export const Choice = story({
   presets: [
     { label: "Locked by space rule", values: { disabled: "locked", value: "second" } },
     { label: "Deny-only action", values: { count: 2 } },
-    { label: "Eight options, narrow", values: { count: 8 }, width: 320, note: "The group never wraps: it runs past the container." },
+    {
+      label: "Eight options, narrow",
+      values: { count: 8 },
+      width: 320,
+      note: "The group never wraps: it runs past the container.",
+    },
     { label: "Long label", values: { first: text.typical }, width: 320 },
     { label: "Right-to-left", values: { first: shape.rtl } },
   ],

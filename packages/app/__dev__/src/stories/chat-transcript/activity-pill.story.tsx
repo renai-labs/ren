@@ -15,7 +15,12 @@ const agents = [
   { label: "Find every caller of slugify", agent: "general" },
 ]
 
-const commands = ["bun run dev --port 4321", "bun test --watch", "tail -f logs/export-job.log", "docker compose up worker"]
+const commands = [
+  "bun run dev --port 4321",
+  "bun test --watch",
+  "tail -f logs/export-job.log",
+  "docker compose up worker",
+]
 
 function itemsOf(ctx: Ctx): ReadonlyArray<Family.Activity> {
   const now = Date.now()

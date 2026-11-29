@@ -48,20 +48,28 @@ export default story({
   presets: [
     { label: "List and Board", values: { width: "full", icons: true, first: "List" } },
     { label: "Icon picker", values: { width: "full", first: "Icons", count: 3, content: true } },
-    { label: "Eight tabs, narrow", values: { count: 8 }, width: 320, note: "The list never wraps or scrolls by itself: extra tabs run past the container." },
+    {
+      label: "Eight tabs, narrow",
+      values: { count: 8 },
+      width: 320,
+      note: "The list never wraps or scrolls by itself: extra tabs run past the container.",
+    },
     { label: "Long label", values: { first: text.sentences }, width: 320 },
     { label: "Right-to-left", values: { first: shape.rtl } },
   ],
   render: (ctx) => {
     const tabs = Array.from({ length: Math.max(2, ctx.number("count")) }, (_unused, index) =>
-      index === 0 ? ctx.text("first") : index === 1 ? (ctx.on("icons") ? "Board" : "Spec") : labels[index % labels.length]!,
+      index === 0
+        ? ctx.text("first")
+        : index === 1
+          ? ctx.on("icons")
+            ? "Board"
+            : "Spec"
+          : labels[index % labels.length]!,
     )
     const value = ctx.is("active", "second") ? "tab-1" : "tab-0"
     return (
-      <Tabs
-        key={`${value}-${tabs.length}`}
-        defaultValue={value}
-      >
+      <Tabs key={`${value}-${tabs.length}`} defaultValue={value}>
         <TabsList
           variant={ctx.get<"default" | "line">("variant")}
           className={ctx.is("width", "full") ? "w-full" : undefined}

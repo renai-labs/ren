@@ -35,7 +35,9 @@ function Board(props: { ctx: Ctx }) {
   const tasks = many(listed, ctx.number("count")).map((task, index) => ({
     ...task,
     title: replaced ? replaced[index % replaced.length]! : task.title,
-    labels: ctx.is("labelNames", "recorded") ? task.labels : labelsOf(labels, task.labels.length, ctx.get("labelNames")),
+    labels: ctx.is("labelNames", "recorded")
+      ? task.labels
+      : labelsOf(labels, task.labels.length, ctx.get("labelNames")),
   }))
   const groups = ctx.is("groupBy", "space")
     ? spaces.map((space) => ({
@@ -129,7 +131,13 @@ export default story({
     const card = await play.find("[data-slot=board-card]")
     const box = card.getBoundingClientRect()
     card.dispatchEvent(
-      new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: box.left + 40, clientY: box.top + 20 }),
+      new MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: box.left + 40,
+        clientY: box.top + 20,
+      }),
     )
     await play.wait(200)
   },

@@ -14,6 +14,7 @@ export function DueDatePicker(props: {
   onChange: (value: string | null) => void
 }) {
   const [open, setOpen] = useState(false)
+  const selected = props.value ? new Date(props.value) : undefined
   const pick = (value: string | null) => {
     props.onChange(value)
     setOpen(false)
@@ -24,7 +25,8 @@ export function DueDatePicker(props: {
       <PopoverContent align="start" className="w-auto gap-1 p-1.5">
         <Calendar
           mode="single"
-          selected={props.value ? new Date(props.value) : undefined}
+          selected={selected}
+          defaultMonth={selected}
           onSelect={(day: Date | undefined) => pick(day ? noonUtc(day) : null)}
           className="p-0"
         />

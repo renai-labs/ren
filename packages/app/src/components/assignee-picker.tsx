@@ -1,3 +1,4 @@
+import { Search } from "@ren/schema/search"
 import { Suspense, useState, type ReactElement, type ReactNode } from "react"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
@@ -27,7 +28,12 @@ function Options(props: {
   onChange: (id: string | null) => void
 }) {
   return (
-    <Command label={props.label} defaultValue={props.value ?? none} className={Picker.command}>
+    <Command
+      label={props.label}
+      defaultValue={props.value ?? none}
+      filter={(_value, search, keywords) => (Search.matches(search, ...(keywords ?? [])) ? 1 : 0)}
+      className={Picker.command}
+    >
       <CommandInput placeholder={props.search} />
       <CommandList className="max-h-72 p-1">
         <CommandEmpty>{props.empty}</CommandEmpty>

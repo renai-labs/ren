@@ -75,8 +75,18 @@ function message(ctx: Ctx): SessionMessage.User {
     ...(attachments === "files"
       ? {
           files: [
-            { data: "", mime: "text/csv", source: { type: "uri" as const, uri: "file:///export.csv" }, name: "globex-export-sample.csv" },
-            { data: "", mime: "application/pdf", source: { type: "uri" as const, uri: "file:///contract.pdf" }, name: "Globex MSA 2026.pdf" },
+            {
+              data: "",
+              mime: "text/csv",
+              source: { type: "uri" as const, uri: "file:///export.csv" },
+              name: "globex-export-sample.csv",
+            },
+            {
+              data: "",
+              mime: "application/pdf",
+              source: { type: "uri" as const, uri: "file:///contract.pdf" },
+              name: "Globex MSA 2026.pdf",
+            },
             { data: "", mime: "application/zip", source: { type: "uri" as const, uri: "file:///logs.zip" } },
           ],
         }
@@ -106,7 +116,13 @@ function message(ctx: Ctx): SessionMessage.User {
         }
       : {}),
     ...(origin === "schedule"
-      ? { schedule: { scheduleId: "sch_01M8BCGFWD2R41CKNM08Z4ZFEW", name: ctx.text("source"), scheduledAt: "2026-11-28T09:00:00.000Z" } }
+      ? {
+          schedule: {
+            scheduleId: "sch_01M8BCGFWD2R41CKNM08Z4ZFEW",
+            name: ctx.text("source"),
+            scheduledAt: "2026-11-28T09:00:00.000Z",
+          },
+        }
       : {}),
     ...(origin === "webhook" || origin === "webhook-request"
       ? {
@@ -165,7 +181,9 @@ function Shown(props: { ctx: Ctx }) {
         self={ctx.is("sender", "me")}
         status={status}
         editing={editing}
-        onEdit={ctx.on("editable") && (status === undefined || status === "queued") ? () => setEditing(true) : undefined}
+        onEdit={
+          ctx.on("editable") && (status === undefined || status === "queued") ? () => setEditing(true) : undefined
+        }
         onRetry={() => undefined}
         onRemove={() => undefined}
         onCancel={() => setEditing(false)}
@@ -235,7 +253,7 @@ export default story({
     state: control.state(
       [
         { value: "rest", label: "At rest" },
-        { value: "copied", label: "Copied" },
+        { value: "copied", label: "Copied (a check for 2 seconds)" },
         { value: "editing", label: "Editing" },
         { value: "edited", label: "Editing, text changed" },
         { value: "read-more", label: "Long message opened (Read more)" },
@@ -257,9 +275,18 @@ export default story({
   presets: [
     { label: "Tall message folds (Read more)", values: { text: long } },
     { label: "Tall message, fold off", values: { text: long, fold: false } },
-    { label: "20 lines or more: a pasted chip", values: { text: Array.from({ length: 24 }, () => text.typical).join("\n") } },
-    { label: "Task handoff", values: { origin: "task", source: "CSV export times out above 5,000 tasks", state: "brief" } },
-    { label: "Webhook with request open", values: { origin: "webhook-request", source: "GitHub issues", state: "request" } },
+    {
+      label: "20 lines or more: a pasted chip",
+      values: { text: Array.from({ length: 24 }, () => text.typical).join("\n") },
+    },
+    {
+      label: "Task handoff",
+      values: { origin: "task", source: "CSV export times out above 5,000 tasks", state: "brief" },
+    },
+    {
+      label: "Webhook with request open",
+      values: { origin: "webhook-request", source: "GitHub issues", state: "request" },
+    },
     { label: "Unsent, teammate", values: { status: "unsent", sender: "teammate" } },
     { label: "Unbreakable, narrow", values: { text: text.unbreakable, attachments: "files" }, width: 420 },
     { label: "URL in the bubble", values: { text: text.url } },
@@ -280,7 +307,8 @@ export default story({
       await play.hover("[data-turn]")
       await play.click('[data-turn] button[aria-label="Copy"]')
     }
-    if (ctx.is("state", "edited")) await play.type(`${ctx.text("text")} Also keep the 40-character limit.`, '[aria-label="Edit message"]')
+    if (ctx.is("state", "edited"))
+      await play.type(`${ctx.text("text")} Also keep the 40-character limit.`, '[aria-label="Edit message"]')
     if (ctx.is("state", "read-more")) await play.click("text=Read more")
     if (ctx.is("state", "request")) await play.click("[data-turn] button[aria-expanded=false]")
     if (ctx.is("state", "brief")) await play.click('[aria-label="Show the brief"]')
@@ -298,7 +326,7 @@ export const Copy = story({
   controls: {
     state: control.state([
       { value: "idle", label: "Copy" },
-      { value: "copied", label: "Copied (check)" },
+      { value: "copied", label: "Copied (a check for 2 seconds)" },
     ]),
   },
   render: () => <CopyButton text={typed} />,

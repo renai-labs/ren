@@ -71,7 +71,11 @@ export const labelsOf = (all: ReadonlyArray<LabelSummary>, count: number, names:
     const name = replaced ? replaced[index % replaced.length]! : label.name
     return index < usable.length && !replaced
       ? label
-      : { ...label, id: `${label.id.slice(0, -3)}${String(index).padStart(3, "0")}`, name: `${name}${index >= 3 ? ` ${index}` : ""}` }
+      : {
+          ...label,
+          id: `${label.id.slice(0, -3)}${String(index).padStart(3, "0")}`,
+          name: `${name}${index >= 3 ? ` ${index}` : ""}`,
+        }
   })
 }
 
@@ -141,7 +145,12 @@ export const taskControls = {
   title: control.text("Title", "Brain reconnect loop after laptop sleep drops the first message"),
 }
 
-const subtaskCounts = { none: null, some: { total: 4, done: 2 }, all: { total: 4, done: 4 }, many: { total: 120, done: 37 } }
+const subtaskCounts = {
+  none: null,
+  some: { total: 4, done: 2 },
+  all: { total: 4, done: 4 },
+  many: { total: 120, done: 37 },
+}
 
 export function shapeTask(base: TaskInfo, ctx: Ctx, labels: ReadonlyArray<LabelSummary>): TaskInfo {
   const agent = ctx.get("agent")

@@ -85,16 +85,49 @@ function extraMessages(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
   const id = (suffix: string) => SessionMessage.ID.make(`msg_extra_${suffix}`)
   const asker = user("msg_extra_user", "Show me the export timing report as a chart and a page.", time - 60000)
   const showFile = (index: number, file: SessionMessage.DriveFile) =>
-    tool(`call_show_${index}`, SessionMessage.showFileTool, { status: "completed", input: { path: file.path }, output: `Showed ${file.name}`, metadata: { file } }, time)
+    tool(
+      `call_show_${index}`,
+      SessionMessage.showFileTool,
+      { status: "completed", input: { path: file.path }, output: `Showed ${file.name}`, metadata: { file } },
+      time,
+    )
   if (ctx.is("also", "model"))
-    return [{ id: id("model"), type: "model-switched", time: { created: at(time) }, model: { id: "openai/gpt-6", providerID: "openai", variant: "high" }, previous: { id: "anthropic/claude-sonnet-5-5", providerID: "ren" } }]
+    return [
+      {
+        id: id("model"),
+        type: "model-switched",
+        time: { created: at(time) },
+        model: { id: "openai/gpt-6", providerID: "openai", variant: "high" },
+        previous: { id: "anthropic/claude-sonnet-5-5", providerID: "ren" },
+      },
+    ]
   if (ctx.is("also", "compaction", "compacting"))
     return [
       ctx.is("also", "compacting")
-        ? { id: id("compaction"), type: "compaction", status: "running", reason: "manual", summary: "", recent: "", time: { created: at(time) } }
-        : { id: id("compaction"), type: "compaction", status: "completed", reason: "auto", summary: "The slugify work so far.", recent: "", time: { created: at(time) }, tokens: { input: 182000, output: 2400, reasoning: 0, cache: { read: 0, write: 0 } } },
+        ? {
+            id: id("compaction"),
+            type: "compaction",
+            status: "running",
+            reason: "manual",
+            summary: "",
+            recent: "",
+            time: { created: at(time) },
+          }
+        : {
+            id: id("compaction"),
+            type: "compaction",
+            status: "completed",
+            reason: "auto",
+            summary: "The slugify work so far.",
+            recent: "",
+            time: { created: at(time) },
+            tokens: { input: 182000, output: 2400, reasoning: 0, cache: { read: 0, write: 0 } },
+          },
     ]
-  if (ctx.is("also", "agent")) return [{ id: id("agent"), type: "agent-switched", time: { created: at(time) }, agent: "reviewer", previous: "ren" }]
+  if (ctx.is("also", "agent"))
+    return [
+      { id: id("agent"), type: "agent-switched", time: { created: at(time) }, agent: "reviewer", previous: "ren" },
+    ]
   if (ctx.is("also", "system")) return [systemNotice("msg_extra_system", time)]
   if (ctx.is("also", "shell-notice")) return [shellNotice("msg_extra_shell", time, false)]
   if (ctx.is("also", "user-shell")) return [userShell("msg_extra_ushell", time, false)]
@@ -104,12 +137,43 @@ function extraMessages(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
         channel: { provider: "slack", place: "#support-escalations", sender: teammates[0].name, handle: "priya" },
         sender: { userId: teammates[0].id },
       }),
-      assistant("msg_extra_a", [tool("call_reply", "slack_reply_to_current_thread", { status: "completed", input: { text: "The CSV export fix ships today. Exports of 10,000 tasks finish in about 10 seconds." }, output: JSON.stringify({ provider: "slack", place: "#support-escalations" }) }, time)], time),
+      assistant(
+        "msg_extra_a",
+        [
+          tool(
+            "call_reply",
+            "slack_reply_to_current_thread",
+            {
+              status: "completed",
+              input: { text: "The CSV export fix ships today. Exports of 10,000 tasks finish in about 10 seconds." },
+              output: JSON.stringify({ provider: "slack", place: "#support-escalations" }),
+            },
+            time,
+          ),
+        ],
+        time,
+      ),
     ]
   if (ctx.is("also", "connect"))
     return [
       user("msg_extra_user", "File a Linear issue for the export timeout.", time - 60000),
-      assistant("msg_extra_a", [tool("call_connect", "ren_app_request_connect", { status: "completed", input: { app: "linear" }, output: JSON.stringify({ appId: "app_01M8BC2CM4PV33PYPRFFCD6KHD", spaceId: chats.slugify.space }) }, time), { type: "text", text: "Linear isn't connected in this space yet. Connect it and I'll file the issue." }], time),
+      assistant(
+        "msg_extra_a",
+        [
+          tool(
+            "call_connect",
+            "ren_app_request_connect",
+            {
+              status: "completed",
+              input: { app: "linear" },
+              output: JSON.stringify({ appId: "app_01M8BC2CM4PV33PYPRFFCD6KHD", spaceId: chats.slugify.space }),
+            },
+            time,
+          ),
+          { type: "text", text: "Linear isn't connected in this space yet. Connect it and I'll file the issue." },
+        ],
+        time,
+      ),
     ]
   if (ctx.is("also", "file", "files")) {
     const files: ReadonlyArray<SessionMessage.DriveFile> = [
@@ -118,7 +182,17 @@ function extraMessages(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
       { path: "reports/export-timing.md", name: "export-timing.md", mime: "text/markdown", size: 90 },
     ]
     const shown = ctx.is("also", "file") ? files.slice(0, 1) : files
-    return [asker, assistant("msg_extra_a", [...shown.map((file, index) => showFile(index, file)), { type: "text", text: "Here is the chart and the data behind it." }], time)]
+    return [
+      asker,
+      assistant(
+        "msg_extra_a",
+        [
+          ...shown.map((file, index) => showFile(index, file)),
+          { type: "text", text: "Here is the chart and the data behind it." },
+        ],
+        time,
+      ),
+    ]
   }
   return []
 }
@@ -127,23 +201,101 @@ function liveTurn(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
   const state = ctx.get("turn")
   const time = recordedAt - 90000
   const prompt = user("msg_live_user", ctx.text("prompt") || next, time)
-  const done = (id: string, content: ReadonlyArray<SessionMessage.Content>, extra: Parameters<typeof assistant>[3] = {}) => assistant(id, content, time + 4000, extra)
+  const done = (
+    id: string,
+    content: ReadonlyArray<SessionMessage.Content>,
+    extra: Parameters<typeof assistant>[3] = {},
+  ) => assistant(id, content, time + 4000, extra)
   if (state === "done") return []
   if (state === "starting" || state === "waiting") return [prompt]
-  if (state === "thinking") return [prompt, done("msg_live_a", [reasoning("The reviewer needs the branch pushed first.", false)], { streaming: true })]
+  if (state === "thinking")
+    return [
+      prompt,
+      done("msg_live_a", [reasoning("The reviewer needs the branch pushed first.", false)], { streaming: true }),
+    ]
   if (state === "running" || state === "blocking")
-    return [prompt, done("msg_live_a", [stepContent("reasoning", 0, { running: false }), stepContent("shell", 1, { running: true, command: state === "blocking" ? "bun run dev --port 4321" : "git push -u origin eng-412-slugify-task-id" })], { streaming: true })]
+    return [
+      prompt,
+      done(
+        "msg_live_a",
+        [
+          stepContent("reasoning", 0, { running: false }),
+          stepContent("shell", 1, {
+            running: true,
+            command: state === "blocking" ? "bun run dev --port 4321" : "git push -u origin eng-412-slugify-task-id",
+          }),
+        ],
+        { streaming: true },
+      ),
+    ]
   if (state === "streaming")
-    return [prompt, done("msg_live_a", [stepContent("shell", 1, { running: false, command: "gh pr create --draft" }), { type: "text", text: ctx.text("answer") || "I opened draft pull request #1284 and asked the reviewer to look at the" }], { streaming: true })]
-  if (state === "asking") return [prompt, done("msg_live_a", [tool("call_q", "question", { status: "running", input: { questions: [{ question: "Push to which remote?" }] } }, time)], { streaming: true })]
+    return [
+      prompt,
+      done(
+        "msg_live_a",
+        [
+          stepContent("shell", 1, { running: false, command: "gh pr create --draft" }),
+          {
+            type: "text",
+            text: ctx.text("answer") || "I opened draft pull request #1284 and asked the reviewer to look at the",
+          },
+        ],
+        { streaming: true },
+      ),
+    ]
+  if (state === "asking")
+    return [
+      prompt,
+      done(
+        "msg_live_a",
+        [
+          tool(
+            "call_q",
+            "question",
+            { status: "running", input: { questions: [{ question: "Push to which remote?" }] } },
+            time,
+          ),
+        ],
+        { streaming: true },
+      ),
+    ]
   if (state === "retrying")
-    return [prompt, done("msg_live_a", [], { streaming: true, retry: { attempt: 2, at: at(Date.now() + 24000), error: { type: "provider.rate-limit", message: "429 Too Many Requests" } } })]
+    return [
+      prompt,
+      done("msg_live_a", [], {
+        streaming: true,
+        retry: {
+          attempt: 2,
+          at: at(Date.now() + 24000),
+          error: { type: "provider.rate-limit", message: "429 Too Many Requests" },
+        },
+      }),
+    ]
   if (state === "failed")
-    return [prompt, done("msg_live_a", [], { error: { type: "provider.billing", message: "insufficient_credits: You are out of Ren credits." } })]
+    return [
+      prompt,
+      done("msg_live_a", [], {
+        error: { type: "provider.billing", message: "insufficient_credits: You are out of Ren credits." },
+      }),
+    ]
   if (state === "failed-idle")
-    return [prompt, done("msg_live_a", [{ type: "text", text: "I pushed the branch." }]), { ...idle("msg_live_idle", time + 20000, "failed"), error: { type: "provider.transport", message: "fetch failed: ECONNRESET" } }]
+    return [
+      prompt,
+      done("msg_live_a", [{ type: "text", text: "I pushed the branch." }]),
+      {
+        ...idle("msg_live_idle", time + 20000, "failed"),
+        error: { type: "provider.transport", message: "fetch failed: ECONNRESET" },
+      },
+    ]
   if (state === "interrupted")
-    return [prompt, done("msg_live_a", [stepContent("shell", 1, { running: false, command: "git push -u origin eng-412" })], { error: { type: "aborted", message: "The person stopped the turn." } }), done("msg_live_b", [{ type: "text", text: "Stopped. The branch is pushed; the pull request is not open yet." }]), idle("msg_live_idle", time + 20000, "interrupted")]
+    return [
+      prompt,
+      done("msg_live_a", [stepContent("shell", 1, { running: false, command: "git push -u origin eng-412" })], {
+        error: { type: "aborted", message: "The person stopped the turn." },
+      }),
+      done("msg_live_b", [{ type: "text", text: "Stopped. The branch is pushed; the pull request is not open yet." }]),
+      idle("msg_live_idle", time + 20000, "interrupted"),
+    ]
   if (state === "empty-reply") return [prompt, done("msg_live_a", []), idle("msg_live_idle", time + 20000)]
   return [prompt, done("msg_live_a", [stepContent("shell", 1, { running: true })], { streaming: true })]
 }
@@ -155,7 +307,9 @@ function scene(ctx: Ctx, recorded: ReadonlyArray<SessionMessage.Info>) {
   const prompt = ctx.text("prompt")
   const extended = [...base, ...extraMessages(ctx), ...liveTurn(ctx)]
   const lastUser = extended.findLast((message) => message.type === "user")?.id
-  const lastAnswer = extended.findLast((message) => message.type === "assistant" && message.content.some((part) => part.type === "text"))?.id
+  const lastAnswer = extended.findLast(
+    (message) => message.type === "assistant" && message.content.some((part) => part.type === "text"),
+  )?.id
   return extended.map((message) => {
     if (message.type === "user" && message.id === lastUser)
       return {
@@ -165,7 +319,10 @@ function scene(ctx: Ctx, recorded: ReadonlyArray<SessionMessage.Info>) {
         ...(ctx.is("sender", "gone") ? { sender: { userId: "usr_01M8ZZZZZZZZZZZZZZZZZZZZZZ" } } : {}),
       }
     if (message.type === "assistant" && message.id === lastAnswer && answer && ctx.is("turn", "done"))
-      return { ...message, content: message.content.map((part) => (part.type === "text" ? { ...part, text: answer } : part)) }
+      return {
+        ...message,
+        content: message.content.map((part) => (part.type === "text" ? { ...part, text: answer } : part)),
+      }
     return message
   })
 }
@@ -237,7 +394,11 @@ function Thread(props: { ctx: Ctx }) {
           onStop={noop}
           background={ctx.is("turn", "blocking") ? { blocking: true, onMove: noop } : undefined}
           quote={{ working: busy, followUp: "queue", onQuote: noop, onSend: () => Promise.resolve() }}
-          empty={ctx.is("data", "empty") ? "This subagent hasn’t posted anything. It may have stopped before it started." : undefined}
+          empty={
+            ctx.is("data", "empty")
+              ? "This subagent hasn’t posted anything. It may have stopped before it started."
+              : undefined
+          }
         />
       </OpenPanel>
       <TurnRail messages={messages} />
@@ -366,8 +527,14 @@ export default story({
     "GET /apps/github": () => recorded("GET /apps/app_01M8BC2C8JCC6XMGDGC41MSMGV"),
     "GET /drive/file": driveLink({
       "reports/export-timing.jpg": { mime: "image/jpeg", body: screenshotUrl },
-      "reports/export-timing.csv": { mime: "text/csv", body: "tasks,before,after\n1000,4.1,1.2\n5000,29.8,4.9\n10000,timeout,9.6" },
-      "reports/export-timing.md": { mime: "text/markdown", body: "# Export timing\n\nStreaming cut a 10,000-task export from a timeout to 9.6s." },
+      "reports/export-timing.csv": {
+        mime: "text/csv",
+        body: "tasks,before,after\n1000,4.1,1.2\n5000,29.8,4.9\n10000,timeout,9.6",
+      },
+      "reports/export-timing.md": {
+        mime: "text/markdown",
+        body: "# Export timing\n\nStreaming cut a 10,000-task export from a timeout to 9.6s.",
+      },
     }),
   }),
   render: (ctx) => <Thread ctx={ctx} />,
@@ -391,7 +558,7 @@ export default story({
     viewport.focus()
     await play.press("Control+f")
     await play.wait(150)
-    await play.type(ctx.is("view", "find") ? "slugify" : "no chat says this", '[data-slot=input-group] input')
+    await play.type(ctx.is("view", "find") ? "slugify" : "no chat says this", "[data-slot=input-group] input")
   },
 })
 

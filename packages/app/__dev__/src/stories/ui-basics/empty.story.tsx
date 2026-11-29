@@ -10,8 +10,7 @@ export default story({
   description:
     "The message in place of a list or preview with nothing to show: “No tasks yet”, “No preview”, “No file at …”, an empty search. The app's EmptyState wraps it; titles can carry data, such as a file path.",
   source: ["packages/ui/src/components/empty.tsx"],
-  dropped:
-    "Data and Account (the caller decides when the list is empty and what to offer). Quantity (one message).",
+  dropped: "Data and Account (the caller decides when the list is empty and what to offer). Quantity (one message).",
   width: 560,
   controls: {
     media: control.select(
@@ -32,11 +31,21 @@ export default story({
     { label: "Description only", values: { header: false, action: false, description: "No chats match “deploy”." } },
     {
       label: "No preview",
-      values: { media: "default", title: "No preview", description: "This file is not text (application/zip).", action: false },
+      values: {
+        media: "default",
+        title: "No preview",
+        description: "This file is not text (application/zip).",
+        action: false,
+      },
     },
     {
       label: "Missing file, long path",
-      values: { media: "default", title: `No file at ${text.url}`, description: "It may have been moved or deleted.", action: false },
+      values: {
+        media: "default",
+        title: `No file at ${text.url}`,
+        description: "It may have been moved or deleted.",
+        action: false,
+      },
       width: 320,
     },
     { label: "Unbreakable", values: { title: text.unbreakable, description: text.identifier }, width: 320 },
@@ -48,7 +57,10 @@ export default story({
       {ctx.on("header") ? (
         <EmptyHeader>
           {ctx.is("media", "none") ? null : (
-            <EmptyMedia variant={ctx.is("media", "icon") ? "icon" : "default"} className={ctx.is("media", "default") ? "[&_svg]:size-6" : undefined}>
+            <EmptyMedia
+              variant={ctx.is("media", "icon") ? "icon" : "default"}
+              className={ctx.is("media", "default") ? "[&_svg]:size-6" : undefined}
+            >
               {ctx.is("media", "icon") ? <IconListCheck /> : <IconFileText />}
             </EmptyMedia>
           )}

@@ -51,7 +51,10 @@ export default story({
   },
   presets: [
     { label: "Search, typed", values: { state: "filled", value: "github" } },
-    { label: "Password, shown", values: { kind: "password", state: "filled", value: "correct horse battery", shown: true } },
+    {
+      label: "Password, shown",
+      values: { kind: "password", state: "filled", value: "correct horse battery", shown: true },
+    },
     { label: "Link, taken", values: { kind: "link", state: "invalid", value: "pricing-calculator" } },
     {
       label: "Long suffix, narrow",

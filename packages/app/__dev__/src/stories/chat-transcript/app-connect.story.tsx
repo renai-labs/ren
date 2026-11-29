@@ -31,7 +31,8 @@ interface Profile {
   readonly items: ReadonlyArray<Item>
 }
 
-const chosen = (ctx: Ctx) => (ctx.number("count") > 1 ? (["linear", "figma", "sentry"] as const) : [ctx.get<AppName>("app")])
+const chosen = (ctx: Ctx) =>
+  ctx.number("count") > 1 ? (["linear", "figma", "sentry"] as const) : [ctx.get<AppName>("app")]
 
 function profilesOf(ctx: Ctx, profiles: ReadonlyArray<Profile>): ReadonlyArray<Profile> {
   const ids = new Set<string>(chosen(ctx).map((name) => apps[name].id))
@@ -105,7 +106,9 @@ export default story({
       : ctx.is("data", "failed")
         ? () => fail(500, "App profiles are unavailable.")
         : async (request: MockRequest) => {
-            const body = await recorded<{ profiles: ReadonlyArray<Profile> }>(`GET /spaces/${request.params.id}/profiles`)
+            const body = await recorded<{ profiles: ReadonlyArray<Profile> }>(
+              `GET /spaces/${request.params.id}/profiles`,
+            )
             return { ...body, profiles: profilesOf(ctx, body.profiles) }
           },
     "GET /apps/:id": async (request: MockRequest) => {
@@ -139,7 +142,9 @@ export default story({
   ),
   play: async (ctx, play) => {
     if (!ctx.is("state", "dialog") || ctx.is("status", "connected") || !ctx.is("data", "loaded")) return
-    const label = { missing: "Connect", expired: "Reconnect", credits: "Use my own account" }[ctx.get<"missing" | "expired" | "credits">("status")]
+    const label = { missing: "Connect", expired: "Reconnect", credits: "Use my own account" }[
+      ctx.get<"missing" | "expired" | "credits">("status")
+    ]
     await play.click(`text=${label}`)
   },
 })

@@ -10,8 +10,7 @@ export default story({
   description:
     "A bordered box with an optional header, action, body and footer: the billing page's plan and credits cards, plan choices, provider cards. Its title and text come from the caller's data (a plan name, an amount).",
   source: ["packages/ui/src/components/card.tsx"],
-  dropped:
-    "Data and Account (the caller passes the content). A leading image: no caller puts one in a card.",
+  dropped: "Data and Account (the caller passes the content). A leading image: no caller puts one in a card.",
   width: 360,
   controls: {
     size: control.select("Size", ["default", "sm"], "default"),

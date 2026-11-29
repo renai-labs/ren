@@ -134,7 +134,8 @@ export default story({
           {Array.from({ length: count }, (_unused, index) => {
             const field = fields[index % fields.length]!
             const id = `dialog-field-${index}`
-            const label = index < fields.length ? field.label : `${field.label} ${Math.floor(index / fields.length) + 1}`
+            const label =
+              index < fields.length ? field.label : `${field.label} ${Math.floor(index / fields.length) + 1}`
             return (
               <Field key={id}>
                 <FieldLabel htmlFor={id}>{label}</FieldLabel>

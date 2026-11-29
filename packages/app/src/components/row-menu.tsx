@@ -78,7 +78,7 @@ export function RowMenu(props: {
         >
           <IconDots />
         </DropdownMenuTrigger>
-        <DropdownMenuContent side={props.side ?? "bottom"} align="end" className="w-auto min-w-44">
+        <DropdownMenuContent side={props.side ?? "bottom"} align="end" className="w-auto max-w-80 min-w-44">
           <DropdownMenuGroup>
             {props.items.map((item, index) => (
               <Fragment key={item.label}>

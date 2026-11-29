@@ -29,7 +29,11 @@ const sections = [
 ] as const
 
 const spaceOf = (ctx: { get: (key: string) => string }) =>
-  ctx.get("space") === "personal" ? ids.personal : ctx.get("space") === "missing" ? "spc_01M8BC4QA84ZWS2AFJ95WW8ZZZ" : ids.engineering
+  ctx.get("space") === "personal"
+    ? ids.personal
+    : ctx.get("space") === "missing"
+      ? "spc_01M8BC4QA84ZWS2AFJ95WW8ZZZ"
+      : ids.engineering
 
 export default story({
   title: "Space sidebar",
@@ -84,7 +88,10 @@ export default story({
     name: control.text("Space name", "Engineering"),
   },
   presets: [
-    { label: "Every group open, Members", values: { agents: true, connections: true, spaceGroup: true, current: "members" } },
+    {
+      label: "Every group open, Members",
+      values: { agents: true, connections: true, spaceGroup: true, current: "members" },
+    },
     {
       label: "Groups closed, current page inside one",
       values: { work: false, current: "repositories" },

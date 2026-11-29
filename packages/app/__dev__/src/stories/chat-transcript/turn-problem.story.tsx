@@ -27,13 +27,22 @@ const causes = {
 
 type Cause = keyof typeof causes
 
-const providers = { anthropic: "anthropic/claude-sonnet-5-5", openai: "openai/gpt-6", ren: "anthropic/claude-sonnet-5-5" }
+const providers = {
+  anthropic: "anthropic/claude-sonnet-5-5",
+  openai: "openai/gpt-6",
+  ren: "anthropic/claude-sonnet-5-5",
+}
 
 type Provider = keyof typeof providers
 
 const handlers = (ctx: { on: (key: string) => boolean }): TurnProblems.Handlers =>
   ctx.on("handlers")
-    ? { onTryAgain: () => undefined, onContinue: () => undefined, onChangeModel: () => undefined, onStop: () => undefined }
+    ? {
+        onTryAgain: () => undefined,
+        onContinue: () => undefined,
+        onChangeModel: () => undefined,
+        onStop: () => undefined,
+      }
     : {}
 
 export default story({

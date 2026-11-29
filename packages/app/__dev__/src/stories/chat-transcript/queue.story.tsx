@@ -64,7 +64,10 @@ export default story({
     const status = progress[ctx.get("progress")] ?? progress.working!
     const tasks = Array.from({ length: count }, (_unused, index) => ({
       id: `todo-${index}`,
-      content: index === done ? ctx.text("current") : `${plan[index % plan.length]}${index < plan.length ? "" : ` (${index + 1})`}`,
+      content:
+        index === done
+          ? ctx.text("current")
+          : `${plan[index % plan.length]}${index < plan.length ? "" : ` (${index + 1})`}`,
       status: status(index, done),
     }))
     return <Queue tasks={tasks} running={ctx.on("running")} />

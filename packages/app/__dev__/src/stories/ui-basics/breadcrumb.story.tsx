@@ -49,10 +49,7 @@ export default story({
     const parents = Array.from({ length: ctx.number("levels") }, (_unused, index) =>
       index === 0 ? ctx.text("parent") : folders[index % folders.length]!,
     )
-    const shown =
-      ctx.on("collapse") && parents.length > 2
-        ? [parents[0]!, null, parents[parents.length - 1]!]
-        : parents
+    const shown = ctx.on("collapse") && parents.length > 2 ? [parents[0]!, null, parents[parents.length - 1]!] : parents
     const separator = <BreadcrumbSeparator />
     return (
       <Breadcrumb>

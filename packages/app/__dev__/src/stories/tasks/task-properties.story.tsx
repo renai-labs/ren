@@ -57,7 +57,11 @@ function Filtering(props: { ctx: Ctx }) {
   )
 }
 
-const labelNames = { recorded: undefined, long: [text.typical, text.unbreakable], scripts: [shape.rtl, shape.cjk, shape.emoji] }
+const labelNames = {
+  recorded: undefined,
+  long: [text.typical, text.unbreakable],
+  scripts: [shape.rtl, shape.cjk, shape.emoji],
+}
 
 export default story({
   title: "Task filters",
@@ -90,7 +94,11 @@ export default story({
   },
   presets: [
     { label: "Every filter, narrow", values: { filters: "every" }, width: 560, note: "Chips wrap onto several lines." },
-    { label: "No labels", values: { labels: 0, state: "Label" }, note: "The Label submenu says “No results”, the search's empty text, though nothing was searched." },
+    {
+      label: "No labels",
+      values: { labels: 0, state: "Label" },
+      note: "The Label submenu says “No results”, the search's empty text, though nothing was searched.",
+    },
   ],
   at: "/tasks",
   api: (ctx) => ({

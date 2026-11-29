@@ -1,16 +1,7 @@
 import { IconDots } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Checkbox } from "@ren/ui/checkbox"
-import {
-  Table,
-  TableBody,
-  TableCaption,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@ren/ui/table"
+import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { formatDate } from "@ren/ui/time"
 import { TableCard, TableEmpty } from "../../../../src/components/page.js"
 import { useRecorded } from "../../kit/data.js"
@@ -71,7 +62,10 @@ export default story({
     { label: "Empty", values: { count: 0 } },
     {
       label: "Long name and email",
-      values: { name: text.sentences, email: "maximilian.alexander.von.hohenzollern-sigmaringen@a-very-long-company-domain.example.com" },
+      values: {
+        name: text.sentences,
+        email: "maximilian.alexander.von.hohenzollern-sigmaringen@a-very-long-company-domain.example.com",
+      },
     },
     {
       label: "Narrow, fixed widths",
@@ -126,7 +120,10 @@ export default story({
             <TableRow key={member.id} data-state={ctx.is("selected", "second") && index === 1 ? "selected" : undefined}>
               {ctx.on("checkboxes") ? (
                 <TableCell>
-                  <Checkbox aria-label={`Select ${member.user.name}`} checked={ctx.is("selected", "second") && index === 1} />
+                  <Checkbox
+                    aria-label={`Select ${member.user.name}`}
+                    checked={ctx.is("selected", "second") && index === 1}
+                  />
                 </TableCell>
               ) : null}
               <TableCell className="truncate font-medium">{member.user.name}</TableCell>

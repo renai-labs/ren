@@ -65,11 +65,9 @@ export default story({
     }),
     narration: control.boolean("Narration under it", true),
     line: control.text("Line", "", { help: "Empty: the step's own words for the chosen kind." }),
-    said: control.text(
-      "Narration",
-      "Both files are in place. Running the tests before I add the task identifier.",
-      { when: { narration: [true] } },
-    ),
+    said: control.text("Narration", "Both files are in place. Running the tests before I add the task identifier.", {
+      when: { narration: [true] },
+    }),
   },
   presets: [
     { label: "Long line, narrow", values: { line: text.sentences, said: text.paragraph }, width: 360 },

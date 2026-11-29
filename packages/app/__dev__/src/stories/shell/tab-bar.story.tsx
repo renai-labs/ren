@@ -25,7 +25,7 @@ const tabsOf = (ctx: Ctx) => {
   const count = ctx.number("tabs")
   const tabs = Array.from({ length: count }, (_unused, index) => ({
     id: `tab-${index}`,
-    ...(index < ctx.number("pinned") ? { pinned: true } : {}),
+    ...(index < Math.max(ctx.number("pinned"), ctx.is("state", "pinned-menu") ? 1 : 0) ? { pinned: true } : {}),
     stack: { entries: [hrefs[index % hrefs.length] ?? "/"], index: 0 },
   }))
   return { tabs, active: Math.min(ctx.number("active"), Math.max(0, count - 1)) }
@@ -80,7 +80,9 @@ export default story({
       const body = await recorded<{ items: Array<{ id: string; name: string }> }>("GET /spaces?page=1&pageSize=100")
       return {
         ...body,
-        items: body.items.map((space) => (space.id === ids.engineering ? { ...space, name: ctx.text("space") } : space)),
+        items: body.items.map((space) =>
+          space.id === ids.engineering ? { ...space, name: ctx.text("space") } : space,
+        ),
       }
     },
   }),

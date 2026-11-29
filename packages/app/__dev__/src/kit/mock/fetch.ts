@@ -215,7 +215,7 @@ export function createMockFetch(options: {
             })
           : handler
       if (reply === pending) return held(signal)
-      if (reply instanceof Response) return reply
+      if (reply instanceof Response) return reply.bodyUsed ? reply : reply.clone()
       return json(reply)
     }
     const accept = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined)).get("accept")

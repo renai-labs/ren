@@ -9,6 +9,7 @@ import { Spinner } from "@ren/ui/spinner"
 import { isSlugTaken, organizationSlug, slugAvailabilityOptions } from "../lib/auth.js"
 import { Debounce } from "@ren/client/react"
 import { resetSession } from "../lib/chat.js"
+import { errorMessage } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 
 export function CreateOrganizationForm(props: {
@@ -37,7 +38,9 @@ export function CreateOrganizationForm(props: {
     if (taken) return
     setError("")
     setPending(true)
-    const result = await auth.organization.create({ name: name.trim(), slug })
+    const result = await auth.organization
+      .create({ name: name.trim(), slug })
+      .catch((cause: unknown) => ({ data: null, error: { code: undefined, message: errorMessage(cause) } }))
     if (result.error !== null) {
       setPending(false)
       if (isSlugTaken(result.error)) setTakenSlug(slug)

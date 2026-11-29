@@ -49,7 +49,10 @@ export default story({
   render: (ctx) => (
     <div style={{ display: "grid", placeItems: "center", height: 640 }}>
       <ContextMenu>
-        <ContextMenuTrigger data-story-row="" render={<div className="w-96 truncate rounded-md border px-3 py-2 text-sm" />}>
+        <ContextMenuTrigger
+          data-story-row=""
+          render={<div className="w-96 truncate rounded-md border px-3 py-2 text-sm" />}
+        >
           {ctx.text("row")}
         </ContextMenuTrigger>
         <ContextMenuContent className="w-44">

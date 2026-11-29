@@ -31,7 +31,17 @@ const comment = (index: number, author: Actor, body: string, createdAt = at(inde
   return {
     id,
     type: "comment",
-    comment: { id, taskId: ids.task, body, author, editedAt: null, canUpdate: false, createdAt, updatedAt: createdAt, archivedAt: null },
+    comment: {
+      id,
+      taskId: ids.task,
+      body,
+      author,
+      editedAt: null,
+      canUpdate: false,
+      createdAt,
+      updatedAt: createdAt,
+      archivedAt: null,
+    },
   }
 }
 
@@ -55,7 +65,8 @@ const everyKind = (body: string): Item[] => [
   event(7, agent, { _tag: "link", added: ["https://github.com/renai-labs/ren/pull/1184"], removed: [] }),
   event(8, agent, {
     _tag: "review_requested",
-    reason: "The heartbeat changes the socket protocol. Check that **older desktop builds** still connect before this merges.",
+    reason:
+      "The heartbeat changes the socket protocol. Check that **older desktop builds** still connect before this merges.",
   }),
   comment(9, person(priya), body),
   event(10, person(ids.marcus), {
@@ -79,9 +90,17 @@ const everyKind = (body: string): Item[] => [
     _tag: "status",
     from: "in_progress",
     to: "done",
-    automation: { provider: "github", cause: "pull_request_merged", url: "https://github.com/renai-labs/ren/pull/1184" },
+    automation: {
+      provider: "github",
+      cause: "pull_request_merged",
+      url: "https://github.com/renai-labs/ren/pull/1184",
+    },
   }),
-  event(18, agent, { _tag: "finished", agentId: ids.reviewer, note: "Merged #1184. The heartbeat ships behind `chat.heartbeat`." }),
+  event(18, agent, {
+    _tag: "finished",
+    agentId: ids.reviewer,
+    note: "Merged #1184. The heartbeat ships behind `chat.heartbeat`.",
+  }),
   event(19, person(daniel), { _tag: "archived" }),
 ]
 
@@ -120,7 +139,11 @@ export default story({
         { value: "missing", label: "Not found (no title)" },
       ],
       "idle",
-      { label: "Session card", help: "The card for each “started” event (Every event kind).", when: { timeline: ["every"] } },
+      {
+        label: "Session card",
+        help: "The card for each “started” event (Every event kind).",
+        when: { timeline: ["every"] },
+      },
     ),
     account: control.account([
       { value: "editor", label: "Can change the task (composer shown)" },
@@ -166,14 +189,13 @@ export default story({
           ? offline
           : async (request: MockRequest) => {
               if (ctx.is("data", "empty")) return { items: [], page: 1, pageSize: 100, total: 0 }
-              const base =
-                ctx.is("timeline", "recorded")
-                  ? (await recorded<{ items: Item[] }>(activityKey)).items.map((item) =>
-                      item.type === "comment" && item.id === "tcm_01M8BCF36YTBXDEZ776Z5RTVF4"
-                        ? { ...item, comment: { ...item.comment, body: ctx.text("body") } }
-                        : item,
-                    )
-                  : everyKind(ctx.text("body"))
+              const base = ctx.is("timeline", "recorded")
+                ? (await recorded<{ items: Item[] }>(activityKey)).items.map((item) =>
+                    item.type === "comment" && item.id === "tcm_01M8BCF36YTBXDEZ776Z5RTVF4"
+                      ? { ...item, comment: { ...item.comment, body: ctx.text("body") } }
+                      : item,
+                  )
+                : everyKind(ctx.text("body"))
               const extra = Array.from({ length: ctx.number("comments") }, (_unused, index) =>
                 comment(100 + index, person(index % 2 ? priya : daniel), ctx.text("body"), at(800 + index * 3)),
               )

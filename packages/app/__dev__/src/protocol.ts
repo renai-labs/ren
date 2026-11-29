@@ -79,6 +79,7 @@ export interface Rect {
 type FromStage =
   | { readonly type: "hello" }
   | { readonly type: "ready" }
+  | { readonly type: "played" }
   | { readonly type: "bounds"; readonly rect: Rect; readonly floating: boolean; readonly scrolls: boolean }
   | { readonly type: "surface"; readonly color: string }
   | { readonly type: "crash"; readonly message: string }

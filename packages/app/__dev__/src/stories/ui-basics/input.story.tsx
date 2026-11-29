@@ -32,7 +32,11 @@ export default story({
   presets: [
     { label: "Email", values: { type: "email", value: "priya.raman@example.com", placeholder: "you@company.com" } },
     { label: "Password", values: { type: "password", value: "correct horse battery staple" } },
-    { label: "Long value", values: { value: text.url }, note: "Scrolls inside the field; the start is hidden once the caret is at the end." },
+    {
+      label: "Long value",
+      values: { value: text.url },
+      note: "Scrolls inside the field; the start is hidden once the caret is at the end.",
+    },
     { label: "Long placeholder, narrow", values: { state: "empty", placeholder: text.sentences }, width: 320 },
     { label: "Right-to-left", values: { value: shape.rtl } },
     { label: "Emoji", values: { value: shape.emoji } },
@@ -82,7 +86,10 @@ export const Multiline = story({
       values: { value: `${text.paragraph}\n\n${text.paragraph}\n\n${text.paragraph}` },
       note: "With no cap it grows without limit: the caller has to set a max height.",
     },
-    { label: "Very long, capped", values: { value: `${text.paragraph}\n\n${text.paragraph}\n\n${text.paragraph}`, rows: "fixed" } },
+    {
+      label: "Very long, capped",
+      values: { value: `${text.paragraph}\n\n${text.paragraph}\n\n${text.paragraph}`, rows: "fixed" },
+    },
     { label: "Unbreakable", values: { value: text.unbreakable }, width: 320 },
     { label: "Right-to-left", values: { value: shape.mixed } },
   ],

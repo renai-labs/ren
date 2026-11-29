@@ -54,10 +54,21 @@ export default story({
         content: "Sent from Slack by Priya Raman (@priya) in #eng-alerts",
       },
     },
-    { label: "Notice", values: { variant: "default", icon: "glyph", content: "Retrying in 4s · Rate limited by the provider" } },
-    { label: "Long separator", values: { content: text.sentences }, note: "A label longer than the line wraps, centred, and the rules on either side shrink to nothing." },
+    {
+      label: "Notice",
+      values: { variant: "default", icon: "glyph", content: "Retrying in 4s · Rate limited by the provider" },
+    },
+    {
+      label: "Long separator",
+      values: { content: text.sentences },
+      note: "A label longer than the line wraps, centred, and the rules on either side shrink to nothing.",
+    },
     { label: "Unbreakable", values: { variant: "default", content: text.identifier }, width: 320 },
-    { label: "Long model id, narrow", values: { content: "openrouter/anthropic/claude-sonnet-4.5-20250929:thinking" }, width: 320 },
+    {
+      label: "Long model id, narrow",
+      values: { content: "openrouter/anthropic/claude-sonnet-4.5-20250929:thinking" },
+      width: 320,
+    },
     { label: "Right-to-left", values: { content: shape.mixed } },
   ],
   render: (ctx) => {

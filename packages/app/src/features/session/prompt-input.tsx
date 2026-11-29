@@ -202,7 +202,7 @@ function AppsStrip(props: {
           onClick={() => setAdding(true)}
         >
           <IconLayoutGridAdd />
-          Add Apps
+          Add apps
         </InputGroupButton>
         {dialogs}
       </>
@@ -509,8 +509,9 @@ function QuoteChips(props: {
       {props.quotes.map((quote) => (
         <div
           key={quote.id}
+          data-composer-part="quote"
           title={quote.text}
-          className="flex max-w-72 min-w-0 animate-in items-start gap-2 rounded-lg bg-muted/50 py-1.5 pr-1 pl-2.5 text-sm text-muted-foreground duration-150 ease-out fade-in-0 zoom-in-95 motion-reduce:animate-none"
+          className="flex max-w-72 min-w-0 flex-none snap-start animate-in items-start gap-2 rounded-lg bg-muted/50 py-1.5 pr-1 pl-2.5 text-sm text-muted-foreground duration-150 ease-out fade-in-0 zoom-in-95 motion-reduce:animate-none"
         >
           <IconQuote aria-hidden className="mt-0.75 size-3.5 shrink-0" />
           <span className="line-clamp-2 min-w-0 flex-1 leading-5 whitespace-pre-wrap">{quote.text}</span>
@@ -687,7 +688,7 @@ function SendPill(props: Send & { other: { readonly label: string; readonly onSe
   return (
     <span
       className={cn(
-        "flex h-8 items-center overflow-hidden rounded-full transition-colors duration-150 ease-out",
+        "flex h-8 shrink-0 items-center overflow-hidden rounded-full transition-colors duration-150 ease-out",
         sendState(props).filled ? "bg-primary text-primary-foreground" : "bg-secondary text-secondary-foreground",
       )}
     >
@@ -707,7 +708,7 @@ function SendPill(props: Send & { other: { readonly label: string; readonly onSe
         >
           <IconChevronDown />
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" side="bottom" className="w-64">
+        <DropdownMenuContent align="end" side="bottom" className="w-max">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={props.other.onSelect}>
               {props.other.label}

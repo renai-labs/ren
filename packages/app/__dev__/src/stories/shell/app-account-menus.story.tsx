@@ -51,7 +51,11 @@ function Parts(props: { ctx: Ctx }) {
       app={app}
       from={
         ctx.is("from", "space")
-          ? { spaceId: profile.spaces[0]?.id ?? ids.engineering, name: profile.spaces[0]?.name ?? "Engineering", members: 5 }
+          ? {
+              spaceId: profile.spaces[0]?.id ?? ids.engineering,
+              name: profile.spaces[0]?.name ?? "Engineering",
+              members: 5,
+            }
           : undefined
       }
     />
@@ -118,9 +122,15 @@ export default story({
     name: control.text("Account name", "Engineering · Sentry"),
   },
   presets: [
-    { label: "Delete, one space", values: { part: "delete", profile: "one", state: "delete", name: "Engineering · Figma" } },
+    {
+      label: "Delete, one space",
+      values: { part: "delete", profile: "one", state: "delete", name: "Engineering · Figma" },
+    },
     { label: "Spaces menu open", values: { part: "access", state: "open" } },
-    { label: "Last space", values: { part: "access", profile: "one", state: "last-space", name: "Engineering · Figma" } },
+    {
+      label: "Last space",
+      values: { part: "access", profile: "one", state: "last-space", name: "Engineering · Figma" },
+    },
     { label: "Long name, delete", values: { part: "menu", state: "delete", name: text.sentences } },
     { label: "Right-to-left", values: { state: "remove", name: shape.rtl } },
   ],
@@ -150,7 +160,8 @@ export default story({
     }
     if (ctx.is("part", "access")) {
       await play.click("[aria-haspopup=menu]")
-      if (state === "last-space") await play.click('[role="menuitemcheckbox"][aria-checked="true"]:not([aria-disabled="true"])')
+      if (state === "last-space")
+        await play.click('[role="menuitemcheckbox"][aria-checked="true"]:not([aria-disabled="true"])')
       return
     }
     await play.click("[aria-haspopup=menu]")

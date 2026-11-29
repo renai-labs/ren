@@ -50,7 +50,8 @@ function clean(text: string): string {
 
 const log = Array.from(
   { length: 40 },
-  (_unused, index) => `2026-11-27T14:${String(10 + index).padStart(2, "0")}:02Z export_job chunk=${index + 1} rows=500 ok`,
+  (_unused, index) =>
+    `2026-11-27T14:${String(10 + index).padStart(2, "0")}:02Z export_job chunk=${index + 1} rows=500 ok`,
 ).join("\n")
 
 const page = `<!doctype html><html><head><title>Export timing report</title><style>h1{font-size:20px}td,th{padding:4px 12px;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent);text-align:left}</style></head><body><h1>Export timing report</h1><p>CSV export of all tasks, before and after streaming.</p><table><tr><th>Tasks</th><th>Before</th><th>After</th></tr><tr><td>1,000</td><td>4.1s</td><td>1.2s</td></tr><tr><td>5,000</td><td>29.8s</td><td>4.9s</td></tr><tr><td>10,000</td><td>timeout</td><td>9.6s</td></tr></table></body></html>`
@@ -79,7 +80,12 @@ const kinds: Readonly<Record<string, Kind>> = {
   },
   markdown: {
     label: "Markdown",
-    file: { path: "reports/weekly-growth-review.md", name: "weekly-growth-review.md", mime: "text/markdown", size: markdown.length },
+    file: {
+      path: "reports/weekly-growth-review.md",
+      name: "weekly-growth-review.md",
+      mime: "text/markdown",
+      size: markdown.length,
+    },
     content: { mime: "text/markdown", body: markdown },
   },
   code: {
@@ -104,17 +110,32 @@ const kinds: Readonly<Record<string, Kind>> = {
   },
   sheet: {
     label: "Spreadsheet (no preview)",
-    file: { path: "finance/q4-forecast.xlsx", name: "q4-forecast.xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", size: 48211 },
+    file: {
+      path: "finance/q4-forecast.xlsx",
+      name: "q4-forecast.xlsx",
+      mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      size: 48211,
+    },
     content: { mime: "application/octet-stream", body: "" },
   },
   document: {
     label: "Document (no preview)",
-    file: { path: "handbook/support-tone.docx", name: "support-tone.docx", mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", size: 23110 },
+    file: {
+      path: "handbook/support-tone.docx",
+      name: "support-tone.docx",
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      size: 23110,
+    },
     content: { mime: "application/octet-stream", body: "" },
   },
   slides: {
     label: "Slides (no preview)",
-    file: { path: "offsite/software-factory-launch.pptx", name: "software-factory-launch.pptx", mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", size: 1844012 },
+    file: {
+      path: "offsite/software-factory-launch.pptx",
+      name: "software-factory-launch.pptx",
+      mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      size: 1844012,
+    },
     content: { mime: "application/octet-stream", body: "" },
   },
   archive: {
@@ -124,7 +145,12 @@ const kinds: Readonly<Record<string, Kind>> = {
   },
   other: {
     label: "Other file",
-    file: { path: "builds/artcraft-launcher-0.19.2-linux-x86_64.AppImage", name: "artcraft-launcher-0.19.2-linux-x86_64.AppImage", mime: "application/octet-stream", size: 13699576 },
+    file: {
+      path: "builds/artcraft-launcher-0.19.2-linux-x86_64.AppImage",
+      name: "artcraft-launcher-0.19.2-linux-x86_64.AppImage",
+      mime: "application/octet-stream",
+      size: 13699576,
+    },
     content: { mime: "application/octet-stream", body: "" },
   },
 }
@@ -190,7 +216,9 @@ export default story({
     count: control.quantity("Files", 1, [1, 3, 12], {
       help: "1 shows the chosen file (or one of each); more repeats them.",
     }),
-    name: control.text("File name", "", { help: "Empty: the recorded name. Replaces the first file's name, keeping its extension." }),
+    name: control.text("File name", "", {
+      help: "Empty: the recorded name. Replaces the first file's name, keeping its extension.",
+    }),
   },
   presets: [
     { label: "Long name, narrow", values: { kind: "table", name: text.sentences }, width: 380 },

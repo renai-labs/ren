@@ -100,7 +100,9 @@ export function AddRepositoriesDialog(props: {
             placeholder="Search or paste https://github.com/owner/repo"
           />
           <CommandList className="pt-1">
-            <CommandEmpty>{connected ? emptyText(listed, repositories.length) : <ConnectGitHub />}</CommandEmpty>
+            {pasted ? null : (
+              <CommandEmpty>{connected ? emptyText(listed, repositories.length) : <ConnectGitHub />}</CommandEmpty>
+            )}
             {pasted ? (
               <PastedRepository
                 search={search}
