@@ -1,8 +1,4 @@
-/*
- * The dark desktop interface: Linear's anatomy on Ren's screens. Every rule in these files starts with
- * `html.dark`, so light mode keeps the previous look, and the structure that goes with them renders behind
- * `DarkUi.useDarkUi()` (src/lib/dark-ui.ts). Order matters: later files refine earlier ones.
- */
+@import "./font.css";
 @import "./type.css";
 @import "./palette.css";
 @import "./edges.css";
@@ -17,3 +13,24 @@
 @import "./screens-library.css";
 @import "./inbox.css";
 @import "./overrides.css";
+@import "./fixes/apps.css";
+@import "./fixes/auth.css";
+@import "./fixes/automations.css";
+@import "./fixes/bits.css";
+@import "./fixes/chat-composer.css";
+@import "./fixes/chat-transcript.css";
+@import "./fixes/chat-workspace.css";
+@import "./fixes/content.css";
+@import "./fixes/dialogs.css";
+@import "./fixes/drive.css";
+@import "./fixes/pickers.css";
+@import "./fixes/profile.css";
+@import "./fixes/settings-connect.css";
+@import "./fixes/settings-org.css";
+@import "./fixes/shell.css";
+@import "./fixes/spaces-core.css";
+@import "./fixes/spaces-more.css";
+@import "./fixes/tasks.css";
+@import "./fixes/ui-basics.css";
+@import "./fixes/ui-chat.css";
+@import "./fixes/ui-overlays.css";

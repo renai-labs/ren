@@ -1,0 +1,3 @@
+{
+  "GET /channel-mappings?page=1&pageSize=100&spaceId=spc_01M8BC4QA84ZWS2AFJ95WW89GK": {"status":200,"body":{"items":[],"page":1,"pageSize":100,"total":0}}
+}

@@ -1,0 +1,4 @@
+{
+  "GET /space-join-requests?page=1&pageSize=25&spaceId=spc_01M8A7MYPNFBJFSVFP6BQCXJH8&status=pending": {"status":200,"body":{"items":[],"page":1,"pageSize":25,"total":0}},
+  "GET /space-join-requests?page=1&pageSize=25&spaceId=spc_01M8BC4QA84ZWS2AFJ95WW89GK&status=pending": {"status":200,"body":{"items":[],"page":1,"pageSize":25,"total":0}}
+}

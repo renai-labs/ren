@@ -1,17 +1,3 @@
-/*
- * Edges. Loads on top of type.css and palette.css. This file holds the surfaces:
- * how Linear draws the edge of a panel, a card, a control, a menu and the composer in dark mode.
- *
- * Two things, both measured in the app:
- *
- * 1. A raised surface is one lightness step up, with a 1px light edge and a tight dark contact shadow
- *    (0 .5px 1px 1px rgb(0 0 0/.3)) that darkens the pixel outside it. That pair reads as a crisp edge.
- *    Menus add three soft shadows; the composer gets a top-lit gradient hairline.
- *
- * 2. Edges are real borders, never box-shadow rings. A border snaps to whole device pixels; a 1px ring at
- *    125% or 110% zoom (or any fractional display scale) is 1.25 or 1.1 device pixels and smears over two.
- *    Ren's panel ring paints #27 then #1a across two pixels; Linear's panel border is one pixel of #1a.
- */
 html.dark {
   --linear-contact: 0 0.5px 1px 1px rgb(0 0 0 / 0.3);
   --linear-edge-panel: #1c1d1f;
@@ -26,25 +12,21 @@ html.dark {
     0 4px 40px rgb(0 0 0 / 0.1), 0 3px 20px rgb(0 0 0 / 0.12), 0 3px 12px rgb(0 0 0 / 0.12),
     0 2px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.12);
 
-  /* Fallback for the few overlays no rule below reaches: they keep a ring. */
   --overlay-shadow: 0 0 0 1px var(--linear-edge-menu), var(--linear-menu-shadow);
   --dialog-shadow: 0 0 0 1px var(--linear-edge-dialog), var(--linear-dialog-shadow);
 }
 
-/* The main panel: a solid hairline one step above the panel colour, and the contact shadow. */
 html.dark [data-slot="sidebar-inset"] {
   border: 1px solid var(--linear-edge-panel);
   box-shadow: var(--linear-contact);
 }
 
-/* Sidebar: hover is lighter than selected, so the selected row stays the one filled thing. */
 @media (hover: hover) {
   html.dark [data-slot="sidebar-menu-button"]:hover:not([data-active="true"], [aria-current="page"]) {
     background-color: rgb(255 255 255 / 0.05);
   }
 }
 
-/* Cards and settings groups: a faint edge and the contact shadow. */
 html.dark :is([data-slot="card"], [data-slot="item-group"].bg-card) {
   border: 1px solid var(--linear-edge-card);
   border-radius: 10px;
@@ -52,7 +34,6 @@ html.dark :is([data-slot="card"], [data-slot="item-group"].bg-card) {
   box-shadow: var(--linear-contact);
 }
 
-/* Dividers inside a group are inset to the row padding, and drawn as a border so they stay one pixel. */
 html.dark [data-slot="item-group"].bg-card > [data-slot="item-separator"] {
   width: auto;
   height: 0;
@@ -61,7 +42,6 @@ html.dark [data-slot="item-group"].bg-card > [data-slot="item-separator"] {
   background-color: transparent;
 }
 
-/* Secondary controls sit one step above their surface. */
 html.dark :is([data-slot="select-trigger"], [data-slot="button"].bg-secondary, [data-slot="button"].border-border) {
   border-color: var(--linear-edge-control);
   background-color: var(--linear-control);
@@ -96,13 +76,11 @@ html.dark :is([data-slot="input"], [data-slot="textarea"]):not(:focus-visible) {
   border-color: var(--linear-edge-control);
 }
 
-/* The selected tab is a control; the others are text. */
 html.dark [data-slot="tabs-trigger"][data-active] {
   border-color: var(--linear-edge-control);
   background-color: var(--linear-control);
 }
 
-/* Menus: 12px outside, 3px padding + 1px border, 8px items, so the radii are concentric. */
 html.dark
   :is(
     [data-slot="dropdown-menu-content"],
@@ -144,7 +122,6 @@ html.dark [data-slot="dialog-content"] {
   box-shadow: var(--linear-dialog-shadow);
 }
 
-/* The composer: Linear's top-lit gradient hairline. */
 html.dark [data-slot="input-group"]:has(textarea) {
   border: 1px solid transparent;
   border-radius: 10px;
@@ -164,7 +141,6 @@ html.dark [data-slot="input-group"]:has(textarea):focus-within {
     linear-gradient(#45464a, #2c2d30) border-box;
 }
 
-/* Tooltips are dark in Linear: the menu surface, a size down. */
 html.dark [data-slot="tooltip-content"] {
   border: 1px solid var(--linear-edge-menu);
   border-radius: 6px;
@@ -179,7 +155,6 @@ html.dark [data-slot="tooltip-content"] > :last-child:empty {
   display: none;
 }
 
-/* Code in the transcript: the composer's surface, with the card edge. */
 html.dark [data-slot="code-block"] {
   border: 1px solid var(--linear-edge-card);
   border-radius: 8px;
@@ -187,10 +162,6 @@ html.dark [data-slot="code-block"] {
   box-shadow: var(--linear-contact);
 }
 
-/*
- * Icons: Heroicons' outline set at a 1.5px rendered stroke, the weight better-ui pairs with 13px/450–500 text.
- * In dark mode src/icons/heroicons.tsx swaps each solid icon for its outline twin.
- */
 html.dark svg[data-outline] {
   stroke-width: 1.5px;
 }

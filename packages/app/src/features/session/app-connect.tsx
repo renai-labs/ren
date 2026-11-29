@@ -16,7 +16,10 @@ function ConnectCard(props: {
 }) {
   const action = statusAction[props.status]
   return (
-    <div className="flex w-full max-w-lg items-center gap-3 rounded-xl border bg-card p-3">
+    <div
+      data-chat-part="app-connect"
+      className="flex w-full max-w-lg items-center gap-3 rounded-xl border bg-card p-3"
+    >
       <AppIcon name={props.app.name} icon={props.app.icon} size="lg" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="flex items-center gap-1 font-medium">

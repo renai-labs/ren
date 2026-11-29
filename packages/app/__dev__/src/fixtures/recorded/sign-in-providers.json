@@ -1,0 +1,3 @@
+{
+  "GET /sign-in-providers": {"status":200,"body":{"items":["google"]}}
+}

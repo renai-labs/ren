@@ -1,0 +1,24 @@
+html.dark [data-sonner-toast] [data-button][data-cancel] {
+  border: 1px solid var(--d-edge);
+  background-color: var(--d-chip);
+  color: var(--d-text-2);
+  box-shadow: var(--d-contact);
+}
+
+@media (hover: hover) {
+  html.dark [data-sonner-toast] [data-button][data-cancel]:hover {
+    background-color: var(--d-control-hover);
+    color: var(--d-text);
+  }
+}
+
+html.dark
+  [data-slot="calendar"]
+  [data-outside="true"]
+  button[data-day][data-slot="button"][data-variant]:is(
+    [data-selected-single="true"],
+    [data-range-start="true"],
+    [data-range-end="true"]
+  ) {
+  color: var(--d-accent-fg);
+}

@@ -1,22 +1,7 @@
-/* Screens-spaces.
- *
- * The spaces list, every page inside a space, and automations. Hooks (all added by this area):
- *   [data-screen="space-<tab>"]          SpaceLayout's wrapper (display: contents) around each space page
- *   [data-screen="space-<tab>-detail"]   agent and automation detail pages inside a space
- *   [data-screen="spaces"|"automations"|"automation"|"agent"|"webhook"]   the top-level and detail screens
- *   [data-slot="space-crumb"]            the `Space ›` crumb at the start of a Full page's header bar
- *
- * Frames: Full (header bar `Space › Page`, toolbar row, content the whole width) for every list, table, board
- * and work surface; the Apps grid for Instructions, Permissions, Compute, Usage and Settings. See the report.
- */
-
 html.dark {
   --sp-row: 48px;
 }
 
-/* ───────────── The space crumb in the header bar ───────────── */
-
-/* It leads the bar even when it is portalled in after the bar's own children (Tasks owns its bar). */
 html.dark [data-slot="page-bar"] > [data-slot="space-crumb"] {
   order: -1;
   display: flex;
@@ -44,13 +29,10 @@ html.dark [data-slot="space-crumb"] [data-slot="avatar"] {
   border-radius: 4px;
 }
 
-/* The page's own title follows the crumb without the bar's 4px gap doubling the separator's air. */
 html.dark [data-slot="page-bar"]:has(> [data-slot="space-crumb"]) > [data-slot="page-title"] {
   margin-inline-start: -2px;
   color: var(--d-text);
 }
-
-/* ───────────── Full space pages: the toolbar row is always there unless it would be empty ───────────── */
 
 html.dark
   [data-screen^="space-"]
@@ -67,10 +49,6 @@ html.dark
   [data-slot="page-body"] {
   padding-top: 8px;
 }
-
-/* ───────────── Detail pages (issue-detail.png): automation editor, agent, webhook ─────────────
- * TaskLayout's frame (a ~730px column and a properties panel without a card), with the values the data area
- * gives the task detail, so every detail page in the app reads alike. */
 
 html.dark [data-slot="detail-body"] {
   gap: 0;
@@ -115,7 +93,6 @@ html.dark [data-slot="detail-aside"] {
   }
 }
 
-/* The title: 1.5rem/600, -0.01em, no field chrome until focus. */
 html.dark [data-slot="detail-main"] > [data-detail-title] {
   height: auto;
   padding: 0;
@@ -138,7 +115,6 @@ html.dark [data-slot="detail-main"] > [data-detail-title] {
   }
 }
 
-/* Properties panel: label small/500 text-3; rows 30px small/500 with 16px icons, hover --d-hover. */
 html.dark [data-slot="detail-aside"] > section {
   gap: 1px;
 }
@@ -193,8 +169,6 @@ html.dark [data-slot="detail-aside"] section button[data-variant]:not(#d)[data-p
   background-color: var(--d-selected);
 }
 
-/* ───────────── Webhook (a form in the Apps grid): its Setup / Requests pills live in the pill row ───────────── */
-
 html.dark
   [data-screen="space-automations-detail"]
   [data-page-width="grid"]
@@ -214,9 +188,6 @@ html.dark
   font-weight: 500;
   color: var(--d-text-3);
 }
-
-/* ───────────── Factory: the flow is the page (no card); its pills sit in the toolbar ─────────────
- * Mermaid writes its colours under an id selector, hence the :not(#d) to outrank it. */
 
 html.dark [data-slot="factory-canvas"] {
   margin: 0 -8px -8px;
@@ -258,7 +229,6 @@ html.dark [data-slot="factory-canvas"] svg .arrowMarkerPath:not(#d) {
   stroke: var(--d-text-3);
 }
 
-/* spec.yaml: the editor fills the page; its gutter and text on the panel. */
 html.dark [data-slot="factory-canvas"][data-view="spec"] {
   background-color: var(--d-panel);
 }
@@ -268,11 +238,6 @@ html.dark [data-slot="factory-canvas"]:has(textarea:focus-visible) {
   outline-offset: -1px;
   border-radius: 0 0 12px 12px;
 }
-
-/* ───────────── Overview (the factory dashboard) ─────────────
- * The dashboard is a designed piece (@ren/ui/factory-analytics); it keeps its sentence and grid. In this frame it
- * starts under the toolbar line like Linear's overview instead of floating mid-panel, its breakdown tabs become
- * the switcher pills, its panel becomes a card, and "Needs you" packs to the top. */
 
 html.dark [data-screen="space-overview"] .factory {
   align-items: flex-start;
@@ -342,9 +307,6 @@ html.dark [data-screen="space-overview"] .factory .f-scroll > a {
   }
 }
 
-/* ───────────── Spaces list (projects.png) ───────────── */
-
-/* Member stacks: Linear's 20px faces (the group's own -4px overlap stays). */
 html.dark [data-screen="spaces"] [data-slot="avatar-group"] {
   & > [data-slot="avatar"] {
     width: 20px;
@@ -352,15 +314,10 @@ html.dark [data-screen="spaces"] [data-slot="avatar-group"] {
   }
 }
 
-/* An empty description is a quiet dash, not text. */
 html.dark [data-screen="spaces"] td[title=""],
 html.dark [data-screen="spaces"] td:not([title]):is(:nth-child(2)) {
   color: var(--d-text-4);
 }
-
-/* ───────────── A space's Drive: the same Files / Artifacts pills as /drive ─────────────
- * The pills take over from the pinned Artifacts row and the `Drive › Artifacts` crumb, as on the organization's
- * Drive. */
 
 html.dark [data-screen="space-drive"] [data-slot="page-body"] tr:has(a[href$="/drive/artifacts"]),
 html.dark

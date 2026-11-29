@@ -924,6 +924,7 @@ export default defineConfig({
     "**/generated/**",
     "packages/db/src/auth.sql.ts",
     "packages/site/public/**",
+    "packages/app/__dev__/**",
     ".opencode/**",
   ],
 })

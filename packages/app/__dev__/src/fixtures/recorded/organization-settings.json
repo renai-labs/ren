@@ -1,0 +1,3 @@
+{
+  "GET /organization-settings/org_01M8A7MYPCES7RAD7Z00PF2VBV": {"status":200,"body":{"id":"org_01M8A7MYPCES7RAD7Z00PF2VBV","settings":{"instructions":"We are a small team (6 people) building Ren. Write in plain, short sentences. Use metric units, ISO dates (2026-11-26) and USD. When you are unsure who owns something, check memory/company/about.md before asking.","permissions":[],"references":[]},"canUpdate":true,"updatedAt":"2026-11-26T07:40:48.071Z"}}
+}

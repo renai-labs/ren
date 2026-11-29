@@ -272,11 +272,23 @@ function PdfPreview(props: { spaceId: string | undefined; file: SessionMessage.D
 
 const arrive = "animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-out motion-reduce:animate-none"
 
+function Unavailable(props: { onRetry: () => void }) {
+  return (
+    <p className="flex h-20 items-center justify-center gap-1 text-xs text-muted-foreground">
+      Unable to load the preview
+      <Button variant="ghost" size="sm" onClick={props.onRetry}>
+        Retry
+      </Button>
+    </p>
+  )
+}
+
 const previewRows = 6
 const previewLines = 14
 
 function TablePreview(props: { spaceId: string | undefined; file: SessionMessage.DriveFile; near: boolean }) {
   const text = useFileText(props.spaceId, props.file, { near: props.near })
+  if (text.isError) return <Unavailable onRetry={() => void text.refetch()} />
   if (!text.data) return <Skeleton className="h-40 rounded-none bg-muted/30" />
   const whole = props.file.size <= textBytes
   const rows = parseCsv(text.data)
@@ -325,6 +337,7 @@ function TextPreview(props: {
   near: boolean
 }) {
   const text = useFileText(props.spaceId, props.file, { near: props.near })
+  if (text.isError) return <Unavailable onRetry={() => void text.refetch()} />
   if (!text.data) return <Skeleton className="h-40 rounded-none bg-muted/30" />
   const lines = text.data.split("\n")
   const head = lines.slice(0, previewLines).join("\n")

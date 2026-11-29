@@ -1,25 +1,14 @@
-/* Data.
- * Lists (the task list is the exemplar), tables, cards, settings rows, empty states and the task detail page,
- * in Linear's anatomy: issues.png, issue-detail.png, create-modal.png, projects.png, settings-members.png,
- * settings-profile.png. Every rule is scoped to html.dark; values come from tokens.css.
- */
-/* Specificity: controls.css shapes buttons by variant at up to (0,7,1). Where a data surface reshapes a control
- * (in-row circles, property rows, the send circle), the selector carries :not(#d), one ID step above it. */
 html.dark {
-  /* Extra inset for lists and tables; the shell already insets the page body 8px, which is where Linear puts them. */
   --data-inset: 0px;
-  /* A settings card's divider, inset to the row padding. */
+
   --data-divider: rgb(255 255 255 / 0.055);
-  /* Linear's settings description grey, a hair lighter than --d-text-3 (5.6:1 on --d-card). */
+
   --data-description: #98999c;
-  /* Status tints for a list group bar's left end. */
+
   --data-tone-in-progress: var(--chart-3);
   --data-tone-done: var(--chart-6);
 }
 
-/* ───────────────────────── 1. The task list (issues.png) ───────────────────────── */
-
-/* Group bar: 36px, radius 8px, 8px in from the panel, the card fill; label small/500, count mini --d-text-3. */
 html.dark [data-slot="group-header"] {
   padding-inline: var(--data-inset);
   background-color: var(--d-panel);
@@ -63,7 +52,6 @@ html.dark [data-slot="group-bar"] > svg {
   margin-inline-start: 2px;
 }
 
-/* Grouped by status, the bar's icon keeps the status colour, as Linear's does. */
 html.dark [data-slot="group-header"][data-tone] [data-slot="group-bar"] > svg {
   color: var(--data-tone, var(--d-text-3));
 }
@@ -88,7 +76,6 @@ html.dark [data-slot="group-bar"] button[data-variant]:not(#d)[data-size="icon-s
   color: var(--d-text-3);
 }
 
-/* Rows: a 44px pitch, 8px in from the panel, an 8px-radius hover. */
 html.dark [data-slot="task-list"] {
   gap: 0;
 }
@@ -121,7 +108,6 @@ html.dark [data-slot="task-row"] > [data-slot="checkbox"] {
   margin-inline: 4px 6px;
 }
 
-/* In-row icon buttons are 24px circles; the icons inside are 16px. */
 html.dark [data-slot="task-row"] button[data-variant]:not(#d)[data-size="icon-sm"] {
   width: var(--d-ctl-sm);
   height: var(--d-ctl-sm);
@@ -139,7 +125,6 @@ html.dark [data-slot="task-row"] [data-slot="avatar"] {
   font-size: 0.5625rem;
 }
 
-/* Id small/450 --d-text-3, -0.02em, and the status icon right after it, as Linear sets them. */
 html.dark [data-slot="task-id"] {
   margin-inline: 6px 4px;
   font-size: var(--d-small);
@@ -150,7 +135,6 @@ html.dark [data-slot="task-id"] {
   font-variant-numeric: normal;
 }
 
-/* Title small/500 --d-text. */
 html.dark [data-slot="task-row"] > a {
   margin-inline-start: 6px;
   font-size: var(--d-small);
@@ -178,7 +162,6 @@ html.dark [data-slot="task-parent"] {
   color: var(--d-text-3);
 }
 
-/* Chips on the right: 24px pills, a --d-line-3 edge, the surface behind, mini/450 --d-text-3. */
 html.dark :is([data-slot="task-meta"], [data-slot="board-card-footer"], [data-slot="task-aside"]) [data-slot="badge"] {
   height: var(--d-ctl-sm);
   gap: 6px;
@@ -210,7 +193,6 @@ html.dark [data-slot="task-assignees"] {
   gap: 2px;
 }
 
-/* Date mini/450 --d-text-3, right aligned. */
 html.dark [data-slot="task-date"] {
   width: 56px;
   font-size: var(--d-mini);
@@ -230,7 +212,6 @@ html.dark [data-slot="task-row"] > :last-child button[data-variant]:not(#d) {
   border-radius: var(--d-r-pill);
 }
 
-/* Sub-rows: a thin elbow from the parent's priority column. */
 html.dark [data-slot="task-branch"] {
   width: 24px;
   margin-inline-end: 0;
@@ -245,7 +226,6 @@ html.dark [data-slot="task-branch"] path {
   stroke-width: 1px;
 }
 
-/* The floating bulk-action bar: the menu surface, ghost pills, a dashed count chip. */
 html.dark [data-slot="selection-bar"] {
   gap: 2px;
   padding: 5px;
@@ -282,7 +262,6 @@ html.dark [data-slot="selection-bar"] > button[data-variant]:not(#d) {
   color: var(--d-text-2);
 }
 
-/* Toolbar search: a 28px pill with the control fill. */
 html.dark [data-slot="input-group"][data-toolbar-search] {
   height: var(--d-ctl);
   border: 1px solid var(--d-line-3);
@@ -317,7 +296,6 @@ html.dark [data-slot="input-group"][data-toolbar-search]:has(input:focus-visible
   }
 }
 
-/* Filter chips: one 24px pill per filter, segments split by hairlines. */
 html.dark [data-slot="filter-chips"] > div {
   gap: 6px;
   padding-inline: var(--data-inset);
@@ -352,8 +330,6 @@ html.dark [data-slot="filter-chips"] > div > button[data-variant]:not(#d) {
   height: var(--d-ctl-sm);
   border-radius: var(--d-r-pill);
 }
-
-/* ───────────────────────── 2. The board ───────────────────────── */
 
 html.dark [data-slot="board-column"] {
   width: 340px;
@@ -408,7 +384,6 @@ html.dark [data-slot="board-card"] {
   }
 }
 
-/* A card's title wraps to two lines, so it keeps a wrapping line-height. */
 html.dark [data-slot="board-card"] a {
   font-weight: 500;
   line-height: 1.4;
@@ -435,9 +410,6 @@ html.dark [data-slot="board-card"] [data-slot="avatar"] {
   height: 18px;
 }
 
-/* ───────────────────────── 3. Task detail (issue-detail.png) ───────────────────────── */
-
-/* The header is tagged page-bar; the shell styles that slot. Below it: a ~730px column and a ~400px panel. */
 html.dark [data-slot="task-body"] {
   gap: 0;
   padding: 0;
@@ -481,7 +453,6 @@ html.dark [data-slot="task-aside"] {
   }
 }
 
-/* Title 1.5rem/600, -0.015em. */
 html.dark main [data-slot="task-article"] > [data-task-title][data-slot="textarea"] {
   font-size: var(--d-title);
   font-weight: 600;
@@ -491,7 +462,6 @@ html.dark main [data-slot="task-article"] > [data-task-title][data-slot="textare
   color: var(--d-text);
 }
 
-/* Body regular/450 at 1.6 in --d-text-2. */
 html.dark [data-slot="task-article"] > div > .tiptap {
   font-size: var(--d-regular);
   font-weight: 450;
@@ -499,7 +469,6 @@ html.dark [data-slot="task-article"] > div > .tiptap {
   color: var(--d-text-2);
 }
 
-/* "Sub-task of …" under the title. */
 html.dark [data-slot="task-article"] > p:has(> a) {
   margin-top: -12px;
   font-size: var(--d-mini);
@@ -510,7 +479,6 @@ html.dark [data-slot="task-article"] > p:has(> a) a {
   font-size: var(--d-small);
 }
 
-/* Sub-tasks: a 24px ghost pill toggle with the progress beside the label; add is a ghost circle. */
 html.dark [data-slot="subtasks"] {
   gap: 4px;
 }
@@ -582,7 +550,6 @@ html.dark [data-slot="task-article"] > [data-slot="separator"] {
   background-color: var(--d-line-2);
 }
 
-/* Activity: regular/600 heading; events mini/450 --d-text-3 in 28px rows on a hairline, 14px icons. */
 html.dark [data-slot="task-activity"] {
   gap: 12px;
 }
@@ -638,7 +605,6 @@ html.dark [data-slot="task-activity"] [data-slot="trace-title"] > span {
   color: var(--d-text-3);
 }
 
-/* A comment: the raised surface, radius 10px, faint edge; author small/500, time mini. */
 html.dark [data-comment] {
   gap: 6px;
   padding: 12px 16px;
@@ -665,7 +631,6 @@ html.dark [data-comment] [data-slot="markdown"] {
   color: var(--d-text-2);
 }
 
-/* The comment box: the composer recipe (raised fill, top-lit 1px gradient edge, contact shadow, radius 10px). */
 html.dark [data-slot="input-group"][data-composer="comment"] {
   min-height: 100px;
   border: 1px solid transparent;
@@ -734,7 +699,6 @@ html.dark :is([data-composer-send], [data-composer-attach]) svg {
   height: 14px;
 }
 
-/* Session and review cards: the settings-card surface. */
 html.dark [data-slot="session-card"] {
   margin-inline-start: 26px;
 }
@@ -779,7 +743,6 @@ html.dark :is([data-slot="review-banner"], [data-slot="review-card"]) {
   font-size: var(--d-small);
 }
 
-/* Properties panel: no card; labels small/500 --d-text-3; rows 30px small/500, 16px icons, --d-hover. */
 html.dark [data-slot="task-aside"] > section > h2 {
   margin-bottom: 6px;
   font-size: var(--d-small);
@@ -815,7 +778,6 @@ html.dark [data-slot="task-aside"] section button[data-variant]:not(#d)[data-pop
   background-color: var(--d-selected);
 }
 
-/* Labels: 24px chips with the text a step brighter than the list's, and a 24px add circle. */
 html.dark [data-slot="task-aside"] [data-slot="badge"] {
   font-size: var(--d-small);
   font-weight: 500;
@@ -834,7 +796,6 @@ html.dark [data-slot="task-aside"] section > div:has(> [data-slot="badge"]) > bu
   border-radius: var(--d-r-pill);
 }
 
-/* Link rows in the panel follow the property row. */
 html.dark [data-slot="task-link-row"] {
   height: 30px;
   margin-inline-start: -8px;
@@ -849,8 +810,6 @@ html.dark [data-slot="task-aside"] section > p {
   color: var(--d-text-3);
 }
 
-/* ───────────────────────── 4. New task (create-modal.png; the overlays agent owns the frame) ───────────────────────── */
-
 html.dark [data-task-composer] [data-part="head"] {
   gap: 4px;
   padding: 12px 12px 0 14px;
@@ -862,7 +821,6 @@ html.dark [data-task-composer] [data-part="head"] [data-slot="dialog-title"] {
   color: var(--d-text-2);
 }
 
-/* Breadcrumb chip ("Space ▾ › New task"): a 24px chip. */
 html.dark [data-task-composer] [data-part="head"] [data-slot="breadcrumb"] button[data-variant]:not(#d) {
   height: var(--d-ctl-sm);
   gap: 5px;
@@ -886,7 +844,6 @@ html.dark [data-task-composer] [data-part="fields"] {
   padding: 14px 18px 0;
 }
 
-/* Title large/600; description regular/450. */
 html.dark [data-task-composer] [data-task-title][data-slot="textarea"] {
   min-height: 0;
   font-size: var(--d-large);
@@ -907,7 +864,6 @@ html.dark [data-task-composer] [data-part="fields"] .tiptap {
   color: var(--d-text-2);
 }
 
-/* Property chips: 24px pills, the chip fill, edge and contact, mini/500. */
 html.dark [data-slot="task-chips"] {
   gap: 6px;
   padding: 24px 12px 12px;
@@ -953,7 +909,6 @@ html.dark [data-slot="task-chips"] > button [data-slot="avatar"] {
   height: 14px;
 }
 
-/* Footer: a quiet "Create more" switch, then the one primary 28px pill. */
 html.dark [data-task-composer] [data-part="footer"] {
   gap: 12px;
   padding: 4px 12px 12px;
@@ -971,10 +926,6 @@ html.dark [data-task-composer]:not([data-expanded]) [data-part="fields"] .tiptap
   min-height: 3.5rem;
 }
 
-/* ───────────────────────── 5. Tables (projects.png, settings-members.png) ───────────────────────── */
-
-/* No card around a table: the wrapper (TableCard in page.tsx) loses its frame and fill. Dialogs and sheets
-   keep whatever they set. */
 html.dark
   :is([data-slot="table-card"], div:has(> [data-slot="table-container"])):not(
     [data-slot="dialog-content"] *,
@@ -993,7 +944,6 @@ html.dark [data-slot="table"] {
   border-spacing: 0;
 }
 
-/* Header: mini/450 --d-text-3, no fill, no rule under it. */
 html.dark [data-slot="table-header"] [data-slot="table-row"] {
   border: 0;
   background: none;
@@ -1020,7 +970,6 @@ html.dark [data-slot="table-head"]:first-child {
   padding-inline-start: 16px;
 }
 
-/* A sortable header is a 24px ghost pill. */
 html.dark [data-slot="table-head"] button[data-variant]:not(#d) {
   height: var(--d-ctl-sm);
   margin-inline-start: -8px;
@@ -1031,7 +980,6 @@ html.dark [data-slot="table-head"] button[data-variant]:not(#d) {
   color: var(--d-text-3);
 }
 
-/* Rows: about 48px, no rules between them, an 8px-radius --d-hover. */
 html.dark [data-slot="table-body"] [data-slot="table-row"] {
   border: 0;
   background: none;
@@ -1073,7 +1021,6 @@ html.dark [data-slot="table-cell"] [class~="text-sm"]:not(:first-child *) {
     background-color: var(--d-hover);
   }
 
-  /* An empty-state row is not a target. */
   html.dark [data-slot="table-body"] [data-slot="table-row"]:hover > [data-slot="table-cell"][colspan] {
     background-color: transparent;
   }
@@ -1093,7 +1040,6 @@ html.dark [data-slot="table-cell"][colspan] {
   color: var(--d-text-3);
 }
 
-/* Row actions: ghost circles that show on hover and focus (always on touch). */
 html.dark [data-slot="table-cell"]:last-child button[data-variant]:not(#d)[data-size^="icon"] {
   width: var(--d-ctl);
   height: var(--d-ctl);
@@ -1122,9 +1068,6 @@ html.dark [data-slot="table-caption"] {
   color: var(--d-text-3);
 }
 
-/* ───────────────────────── 6. Settings rows and cards (settings-profile.png) ───────────────────────── */
-
-/* A settings card: --d-card, radius 10px, faint edge and contact shadow. Rows (page.tsx) and Card. */
 html.dark
   :is([data-slot="settings-card"], [data-slot="item-group"][class~="bg-card"]):not(
     [data-slot="dialog-content"] *,
@@ -1137,7 +1080,6 @@ html.dark [data-slot="card"] {
   box-shadow: var(--d-contact);
 }
 
-/* Rows: min 60px, 16px in, title small/500 --d-text, description mini/450, control at the end. */
 html.dark :is([data-slot="settings-card"], [data-slot="item-group"][class~="bg-card"]) > [data-slot="item"] {
   min-height: 60px;
   column-gap: 16px;
@@ -1169,7 +1111,6 @@ html.dark [data-slot="item-actions"] {
   color: var(--d-text-2);
 }
 
-/* Dividers inset 16px, one real pixel. */
 html.dark :is([data-slot="settings-card"], [data-slot="item-group"]) > [data-slot="item-separator"] {
   width: auto;
   height: 0;
@@ -1178,7 +1119,6 @@ html.dark :is([data-slot="settings-card"], [data-slot="item-group"]) > [data-slo
   background-color: transparent;
 }
 
-/* An outlined item on its own (lists of apps, agents, files): the same card surface. */
 html.dark [data-slot="item"][data-variant="outline"]:not([data-comment]) {
   border-color: var(--d-edge-faint);
   border-radius: var(--d-r-card);
@@ -1207,7 +1147,6 @@ html.dark [data-slot="item-media"][data-variant="image"] {
   border-radius: var(--d-r-sm);
 }
 
-/* Card parts. */
 html.dark [data-slot="card"] {
   --tw-ring-shadow: 0 0 #0000;
   font-size: var(--d-small);
@@ -1232,9 +1171,6 @@ html.dark [data-slot="card-footer"] {
   background-color: transparent;
 }
 
-/* ───────────────────────── 7. Empty states, stats, charts, load-more, alerts ───────────────────────── */
-
-/* Quiet: no box, small type, one action. */
 html.dark [data-slot="empty"] {
   gap: 12px;
   border: 0;
@@ -1280,7 +1216,6 @@ html.dark [data-slot="empty-content"] {
   font-size: var(--d-small);
 }
 
-/* Stats: label mini --d-text-3, value 1.5rem/500 tabular, detail mini. */
 html.dark [data-slot="stat"] {
   gap: 4px;
 }
@@ -1306,7 +1241,6 @@ html.dark [data-slot="stat-detail"] {
   color: var(--d-text-3);
 }
 
-/* Alerts: the card surface, small text, the icon carries the tone. */
 html.dark [data-slot="alert"] {
   padding: 10px 12px;
   border: 1px solid var(--d-edge-faint);
@@ -1342,7 +1276,6 @@ html.dark [data-slot="load-more"] {
   color: var(--d-text-3);
 }
 
-/* Charts: mini axis labels in --d-text-3, hairline guides, a quiet hover and an accent focus outline. */
 html.dark :is([data-slot="bar-chart"], [data-slot="chart-legend"]) {
   font-size: var(--d-mini);
   color: var(--d-text-3);
@@ -1369,7 +1302,6 @@ html.dark [data-slot="bar-chart-bar"]:focus-visible {
   outline-offset: 1px;
 }
 
-/* An empty state's action is one secondary pill, never a second primary in the view. */
 html.dark
   [data-slot="empty"]
   :is(button, a):is([data-variant="default"], :not([data-variant])[class~="bg-primary"]):not(#d) {
@@ -1387,8 +1319,6 @@ html.dark
     color: var(--d-text);
   }
 }
-
-/* ───────────────────────── 8. App lists (app-list.tsx) ───────────────────────── */
 
 html.dark [data-slot="app-section"] > h2 {
   font-size: var(--d-small);
@@ -1437,7 +1367,6 @@ html.dark [data-slot="app-facts"] dt {
   color: var(--d-text-3);
 }
 
-/* Table names that are link buttons read as names, not links; a row link's focus is a 1px accent outline. */
 html.dark [data-slot="table-cell"]:first-child button[data-variant="link"]:not(#d) {
   font-size: var(--d-small);
   font-weight: 500;

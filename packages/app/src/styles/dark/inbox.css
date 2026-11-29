@@ -1,19 +1,14 @@
-/* The space inbox: a two-pane list and reader (linear/inbox.png). inbox-panes.tsx renders it in dark mode only.
- * Hooks: data-slot="inbox" (root; data-narrow under 1100px of panel, data-reading with a chat open),
- * "inbox-list" / "inbox-reader" (the panes), "inbox-bar" (each pane's 44px bar), "inbox-views" (the pills),
- * "inbox-row" (role=option), "inbox-idle" (the reader with nothing selected). */
 html.dark {
   --inbox-list: 400px;
   --inbox-row: 56px;
   --inbox-avatar: 32px;
   --inbox-badge: 16px;
-  /* The row fills composited over the panel: the badge's cut-out ring matches the row behind it. */
+
   --inbox-ring: var(--d-panel);
   --inbox-ring-hover: color-mix(in srgb, var(--d-panel), white 4%);
   --inbox-ring-selected: color-mix(in srgb, var(--d-panel), white 7%);
 }
 
-/* The page's own bar and toolbar give way: each pane has its own 44px bar, as Linear's inbox does. */
 html.dark [data-screen="space-inbox"] > [data-slot="page"] {
   & > :is([data-slot="page-bar"], [data-slot="page-toolbar"]) {
     display: none;
@@ -60,7 +55,6 @@ html.dark [data-slot="inbox"][data-narrow] > [data-slot="inbox-list"] {
   border-inline-end: 0;
 }
 
-/* Each pane's bar: the shell's 44px header recipe, title small/500 --d-text-2, 28px ghost circles. */
 html.dark [data-slot="inbox-bar"] {
   display: flex;
   box-sizing: border-box;
@@ -91,7 +85,6 @@ html.dark [data-slot="inbox-bar"] > [data-slot="button"] + [data-slot="inbox-tit
   padding-inline-start: 2px;
 }
 
-/* The view pills: Linear's 44px row under the bar, pills 8px in. */
 html.dark [data-slot="inbox-views"] {
   display: flex;
   height: var(--d-header);
@@ -129,7 +122,6 @@ html.dark [data-slot="inbox-rows"] {
   flex-direction: column;
 }
 
-/* A row: 56px, two lines beside a 32px avatar; fills from the tokens, 8px radius, 8px side inset. */
 html.dark [data-slot="inbox-row"] {
   display: flex;
   box-sizing: border-box;
@@ -177,7 +169,6 @@ html.dark [data-slot="inbox-avatar"] {
   }
 }
 
-/* A chat that came from a channel (Slack, GitHub, a schedule …) wears the channel's mark. */
 html.dark [data-slot="inbox-mark"] {
   display: grid;
   width: var(--inbox-avatar);
@@ -194,7 +185,6 @@ html.dark [data-slot="inbox-mark"] {
   }
 }
 
-/* The source badge, where Linear puts its notification type: a 16px disc cut out of the avatar's corner. */
 html.dark [data-slot="inbox-badge"] {
   position: absolute;
   inset-block-end: -3px;
@@ -231,7 +221,6 @@ html.dark [data-slot="inbox-line"] {
   gap: 8px;
 }
 
-/* Line one: the title, small/500. Bright when the chat needs the reader (or is the one open), quiet otherwise. */
 html.dark [data-slot="inbox-row-title"] {
   min-width: 0;
   flex: 1;
@@ -248,7 +237,6 @@ html.dark [data-slot="inbox-row"]:is([data-attention="asking"], [aria-selected="
   color: var(--d-text);
 }
 
-/* Keyboard focus shows the whole title: the row grows to fit it instead of the hover-only native tooltip. */
 html.dark [data-slot="inbox-row"]:focus-visible {
   & [data-slot="inbox-line"]:first-child {
     align-items: flex-start;
@@ -281,7 +269,6 @@ html.dark [data-slot="inbox-state"] {
   }
 }
 
-/* Line two: agent · started by · source in mini, the age at the far right. */
 html.dark :is([data-slot="inbox-context"], [data-slot="inbox-age"]) {
   font-size: var(--d-mini);
   font-weight: 450;
@@ -304,7 +291,6 @@ html.dark [data-slot="inbox-age"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* The reader: the chat itself under its bar, or Linear's quiet empty state. */
 html.dark [data-slot="inbox-reader"] > [data-slot="chat-sheet-body"] {
   min-height: 0;
   flex: 1;

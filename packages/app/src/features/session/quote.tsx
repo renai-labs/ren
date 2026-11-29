@@ -196,7 +196,9 @@ function QuoteCard(props: { quote: SessionMessage.Quote }) {
         onClick={() => setOpen((current) => !current)}
       >
         <IconQuote className="mt-0.75 shrink-0" />
-        <span className={cn("min-w-0 leading-5 whitespace-pre-wrap", !open && "line-clamp-2")}>{quote.text}</span>
+        <span className={cn("min-w-0 leading-5 wrap-break-word whitespace-pre-wrap", !open && "line-clamp-2")}>
+          {quote.text}
+        </span>
       </Button>
       {open && quote.source ? <span className="px-3 text-xs text-muted-foreground">From {quote.source}</span> : null}
       {quote.comment ? (

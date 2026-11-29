@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Ren workbench stage</title>
+    <meta name="color-scheme" content="light dark" />
+    <style>
+      html {
+        background: #f9f9f9;
+      }
+      html.dark {
+        background: #121213;
+      }
+    </style>
+    <script>
+      {
+        const dark = new URLSearchParams(location.search).get("theme") !== "light"
+        document.documentElement.classList.toggle("dark", dark)
+        document.documentElement.style.colorScheme = dark ? "dark" : "light"
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/__dev__/src/stage/main.tsx"></script>
+  </body>
+</html>

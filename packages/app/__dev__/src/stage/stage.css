@@ -1,0 +1,92 @@
+@import "../../../src/app.css";
+@source "../**/*.{ts,tsx}";
+
+/* The stage adds nothing to the product's styles: these rules only place a story inside its frame. */
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+/* A component sits straight on the workbench canvas, so its frame is see-through. */
+html[data-stage-kind="component"]:not([data-stage-alone]),
+html[data-stage-kind="component"]:not([data-stage-alone]) body {
+  background: transparent !important;
+}
+
+html[data-stage-alone] {
+  background: var(--background);
+}
+
+[data-stage-artboard="component"] {
+  display: grid;
+  min-width: max-content;
+  min-height: 100vh;
+  place-content: center;
+  place-items: center;
+  padding: 48px;
+}
+
+[data-stage-artboard="component"] > [data-stage-root] {
+  display: flow-root;
+  width: max-content;
+  max-width: none;
+}
+
+[data-stage-artboard="component"] > [data-stage-root][data-stage-width="fixed"] {
+  width: var(--stage-width);
+}
+
+[data-stage-artboard="component"] > [data-stage-root][data-stage-height="fixed"] {
+  display: flex;
+  height: var(--stage-height);
+  flex-direction: column;
+}
+
+[data-stage-artboard="fill"] {
+  display: flex;
+  height: 100vh;
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-stage-artboard="fill"] > [data-stage-root] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+[data-stage-squeeze] {
+  display: flex;
+  gap: 16px;
+}
+
+[data-stage-squeeze] > :first-child {
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+[data-stage-squeeze] > [data-stage-sibling] {
+  flex: 0 0 58%;
+  min-height: 32px;
+  border: 1px dashed color-mix(in srgb, currentColor 25%, transparent);
+  border-radius: 8px;
+}
+
+[data-stage-crash] {
+  max-width: 640px;
+  margin: 16px;
+  padding: 12px 14px;
+  border: 1px solid #b4232d;
+  border-radius: 8px;
+  background: #2a1113;
+  color: #ffd7d9;
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

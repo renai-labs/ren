@@ -314,15 +314,17 @@ function ParentPicker(props: { task: TaskInfo; onChange: (patch: Patch) => void 
           <CommandList className="max-h-72 p-1">
             <CommandEmpty>No task matches.</CommandEmpty>
             <CommandGroup>
-              <CommandItem
-                value="none"
-                keywords={["No parent"]}
-                className={cn("gap-2", search && "hidden")}
-                data-checked={!parent}
-                onSelect={() => choose(null)}
-              >
-                No parent
-              </CommandItem>
+              {search ? null : (
+                <CommandItem
+                  value="none"
+                  keywords={["No parent"]}
+                  className="gap-2"
+                  data-checked={!parent}
+                  onSelect={() => choose(null)}
+                >
+                  No parent
+                </CommandItem>
+              )}
               {roots
                 .filter((each) => each.id !== task.id)
                 .map((each) => (
