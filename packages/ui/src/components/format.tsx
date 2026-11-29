@@ -12,7 +12,7 @@ export function formatUsd(value: number): string {
 }
 
 export function formatTokens(value: number): string {
-  if (value >= 1_000_000) {
+  if (value >= 999_500) {
     const millions = value / 1_000_000
     return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`
   }

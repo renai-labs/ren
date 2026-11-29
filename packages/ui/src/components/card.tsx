@@ -32,14 +32,14 @@ function CardTitle({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card-title"
-      className={cn("font-heading text-base/snug font-medium group-data-[size=sm]/card:text-sm", className)}
+      className={cn("min-w-0 font-heading text-base/snug font-medium wrap-break-word group-data-[size=sm]/card:text-sm", className)}
       {...props}
     />
   )
 }
 
 function CardDescription({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="card-description" className={cn("text-sm text-muted-foreground", className)} {...props} />
+  return <div data-slot="card-description" className={cn("min-w-0 text-sm wrap-break-word text-muted-foreground", className)} {...props} />
 }
 
 function CardAction({ className, ...props }: React.ComponentProps<"div">) {

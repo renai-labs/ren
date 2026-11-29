@@ -78,7 +78,7 @@ function FullScreen(props: {
         showCloseButton={false}
         initialFocus={close}
         overlayClassName="bg-black/80 dark:bg-black/80"
-        className="w-[min(92vw,--spacing(294))] max-w-none gap-2 bg-transparent p-0 shadow-none sm:max-w-none"
+        className="w-[min(92vw,--spacing(294))] max-w-none gap-2 overflow-visible bg-transparent p-0 shadow-none sm:max-w-none"
       >
         <DialogTitle className="sr-only">{props.title}</DialogTitle>
         <Button

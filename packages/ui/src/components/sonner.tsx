@@ -26,7 +26,7 @@ function Toaster(props: ToasterProps) {
         classNames: {
           toast:
             "flex w-(--width) items-start gap-2.5 rounded-xl border bg-sidebar py-3 pr-10 pl-3.5 text-sm text-foreground shadow-lg",
-          icon: "mt-0.5 flex shrink-0 [&_svg]:size-4",
+          icon: "relative mt-0.5 flex size-4 shrink-0 [&_svg]:size-4",
           content: "flex min-w-0 flex-1 flex-col gap-0.5",
           title: "font-medium",
           description: "text-muted-foreground",

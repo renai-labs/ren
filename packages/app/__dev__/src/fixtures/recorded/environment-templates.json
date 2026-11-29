@@ -1,0 +1,3 @@
+{
+  "GET /environment-templates?page=1&pageSize=100": {"status":200,"body":{"items":[],"page":1,"pageSize":100,"total":0}}
+}

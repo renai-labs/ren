@@ -1,0 +1,3 @@
+{
+  "GET /me": {"status":200,"body":{"user":{"id":"usr_01M8A7MYNSJVW4BMJ39W6H0WHC","name":"QA main-1126","email":"qa-main-1126@example.com","emailVerified":false,"image":null},"organization":{"id":"org_01M8A7MYPCES7RAD7Z00PF2VBV","name":"Example","slug":"example","logo":"tabler:IconHexagon:green"}}}
+}

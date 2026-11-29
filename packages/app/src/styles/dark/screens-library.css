@@ -1,22 +1,10 @@
-/* Screens-library.
- * Drive (files, artifacts, previews), Apps (the catalog, a category, an app's page) and their overlays.
- * Every screen is scoped to a hook on its root: [data-screen="drive" | "drive-artifacts" | "apps" | "app"],
- * [data-slot="drive-viewer"], [data-slot="app-catalog"]. Shared recipes (page bar, toolbar, tables, pills,
- * dialogs, sheets) come from shell/controls/data/overlays.css; this file only takes each screen the rest of the way.
- * Specificity: controls.css shapes buttons at up to (0,7,1); where a screen reshapes a button it adds :not(#d).
- */
 html.dark {
-  /* A drive row's icon column: 16px glyphs, 10px to the name (projects.png). */
   --lib-icon: 16px;
   --lib-icon-gap: 10px;
-  /* The Drive viewer's properties panel. */
+
   --lib-aside: 280px;
 }
 
-/* ───────────────────────── 1. Drive: header bar, toolbar, file table (projects.png) ───────────────────────── */
-
-/* Drive sits in the Apps grid (owner's addendum). The table's text lines up with the title; its rows' hover
-   shape reaches 16px past it on both sides, as Linear's rows do. */
 html.dark
   :is([data-screen="drive"], [data-screen="drive-artifacts"])
   [data-slot="table-container"]:has(> [data-file-table]) {
@@ -25,7 +13,6 @@ html.dark
   margin-inline: -16px;
 }
 
-/* The crumbs above the title are the folder's ancestors. */
 html.dark
   :is([data-screen="drive"], [data-screen="drive-artifacts"], [data-screen="apps"])
   [data-slot="page-back"]
@@ -56,9 +43,6 @@ html.dark [data-file-table] [data-file-row] > [data-slot="table-cell"]:not(:firs
   font-variant-numeric: tabular-nums;
 }
 
-/* ───────────────────────── 2. Drive viewer (a file's preview + its properties: issue-detail.png) ───────────────────────── */
-
-/* A floating panel, 8px from every edge, radius 12, the panel fill and the dialog shadow; not an edge-glued page. */
 html.dark [data-slot="dialog-content"][data-slot-viewer="drive"] {
   top: 8px;
   left: 8px;
@@ -73,7 +57,6 @@ html.dark [data-slot="dialog-content"][data-slot-viewer="drive"] {
   overscroll-behavior: contain;
 }
 
-/* The 44px bar: file icon + name small/500, 28px ghost circles at the right. */
 html.dark [data-slot-viewer="drive"] [data-slot="viewer-bar"] {
   height: var(--d-header);
   flex: none;
@@ -100,7 +83,6 @@ html.dark [data-slot-viewer="drive"] [data-slot="viewer-bar"] button[data-varian
   height: var(--d-ctl);
 }
 
-/* Images and media sit on the panel, not on a grey wash. */
 html.dark [data-slot-viewer="drive"] [data-slot="viewer-media"] {
   background-color: var(--d-page);
 }
@@ -110,7 +92,6 @@ html.dark [data-slot-viewer="drive"] [data-slot="viewer-media"] img {
   border-radius: var(--d-r);
 }
 
-/* The text viewer's own row repeats the file name; the bar already says it. Keep its tools. */
 html.dark [data-slot-viewer="drive"] [data-slot="file-view"] > div:first-child [data-slot="breadcrumb"],
 html.dark
   [data-slot-viewer="drive"]
@@ -121,7 +102,6 @@ html.dark
   visibility: hidden;
 }
 
-/* Properties panel: no card; section label small/500 text-3; 30px property rows small/500, 16px icons. */
 html.dark [data-slot-viewer="drive"] [data-slot="viewer-aside"] {
   display: flex;
   width: var(--lib-aside);
@@ -183,9 +163,6 @@ html.dark [data-slot-viewer="drive"] [data-slot="viewer-aside"] {
   }
 }
 
-/* ───────────────────────── 3. Artifacts (projects.png: thumbnail + name, then quiet meta columns) ───────────────────────── */
-
-/* The link is meta, not a call to action: text-3, brightening on hover; the copy glyph shows on hover/focus. */
 html.dark
   [data-screen="drive-artifacts"]
   [data-file-row]
@@ -206,7 +183,6 @@ html.dark
   }
 }
 
-/* The name column takes the room the meta columns do not need. */
 html.dark [data-screen="drive-artifacts"] [data-file-table] [data-slot="table-head"]:nth-child(2) {
   width: 13rem;
 }
@@ -219,14 +195,12 @@ html.dark [data-screen="drive-artifacts"] [data-file-table] [data-slot="table-he
   width: 8rem;
 }
 
-/* The thumbnail is the row's 24px icon: a small tile with a faint real edge. */
 html.dark [data-screen="drive-artifacts"] [data-file-name] [data-slot="artifact-thumbnail"] {
   width: 24px;
   border: 1px solid var(--d-edge-faint);
   border-radius: 4px;
 }
 
-/* "Not served" is a chip: 24px pill, --d-line-3 edge, mini/450 text-3. */
 html.dark [data-screen="drive-artifacts"] [data-file-name] [data-slot="badge"] {
   height: var(--d-ctl-sm);
   flex: none;
@@ -239,9 +213,6 @@ html.dark [data-screen="drive-artifacts"] [data-file-name] [data-slot="badge"] {
   color: var(--d-text-3);
 }
 
-/* ───────────────────────── 4. Apps catalog (the one grid of cards; apps-grid.png, Linear-quiet) ───────────────────────── */
-
-/* Section heading: regular/500 white, a quiet chevron; sections 32px apart. */
 html.dark [data-screen="apps"] [data-slot="app-section"] {
   gap: 12px;
 }
@@ -270,14 +241,11 @@ html.dark [data-screen="apps"] [data-slot="app-section"] > h2 a svg {
   color: var(--d-text-3);
 }
 
-/* The grid: two columns of cards, 8px apart, no negative inset. */
 html.dark [data-screen="apps"] [role="list"]:has(> [data-app-row]) {
   gap: 8px;
   margin-inline: 0;
 }
 
-/* A card: card fill, faint real edge, contact, 10px radius, 12px padding; 24px icon; name small/500;
-   one-line description mini text-3; a secondary 24px "Add" pill. */
 html.dark [data-screen="apps"] [data-app-row] {
   min-height: 60px;
   gap: 12px;
@@ -327,14 +295,12 @@ html.dark [data-screen="apps"] [data-app-row] [data-slot="app-open"]:focus-visib
   border-radius: var(--d-r-card);
 }
 
-/* The Add pill is quiet until its card is hovered or focused (always there on touch). */
 html.dark [data-screen="apps"] [data-app-row] [data-app-add]:not(#d) {
   height: var(--d-ctl-sm);
   padding: 0 9px 0 7px;
   font-size: var(--d-mini);
 }
 
-/* Collapsible space groups on the Organization tab: a 24px ghost pill, like a section toggle. */
 html.dark [data-screen="apps"] section > h2 > button[data-variant]:not(#d) {
   height: var(--d-ctl-sm);
   margin-inline-start: -8px;
@@ -344,7 +310,6 @@ html.dark [data-screen="apps"] section > h2 > button[data-variant]:not(#d) {
   color: var(--d-text-2);
 }
 
-/* The name is a ghost button that stretches over the card; it reads as the card's title, not a ghost control. */
 html.dark [data-app-row] [data-slot="app-open"][data-variant]:not(#d) {
   height: auto;
   padding: 0;
@@ -355,18 +320,12 @@ html.dark [data-app-row] [data-slot="app-open"][data-variant]:not(#d) {
   color: var(--d-text);
 }
 
-/* App icons: a real 1px faint edge instead of the inset ring. */
 html.dark [data-screen="apps"] [data-app-row] [data-slot="item-media"] > span[class~="ring-1"] {
   box-shadow: none;
   outline: 1px solid var(--d-edge-faint);
   outline-offset: -1px;
 }
 
-/* ───────────────────────── 5. An app's page (the Apps grid: bar, one 59rem column; issue-detail.png's type) ───────────────────────── */
-
-/* One column, the Apps grid's: /apps and /apps/<id> share their frame, so opening an app never moves the edge
-   the eye is on. The properties live in the header's meta line instead of a side column: four facts do not
-   earn a 280px column, and at 1280px that column had to hide them. */
 html.dark [data-screen="app"] [data-slot="app-article"] {
   max-width: 59rem;
   gap: 24px;
@@ -378,8 +337,6 @@ html.dark [data-screen="app"] [data-slot="app-article"] > * {
   min-width: 0;
 }
 
-/* Header: 44px icon, then name 1.5rem/600, the one-liner small text-3 and the meta line mini text-3;
-   the page's actions sit at the end of the name's line. */
 html.dark [data-screen="app"] [data-slot="app-header"] {
   display: grid;
   grid-template-columns: 44px minmax(0, 1fr) auto;
@@ -437,7 +394,6 @@ html.dark [data-screen="app"] [data-slot="app-header-meta"] {
   }
 }
 
-/* Centred on the name's line, whatever the root size. */
 html.dark [data-screen="app"] [data-slot="app-header-actions"] {
   display: flex;
   min-height: calc(var(--d-title) * 1.25);
@@ -445,7 +401,6 @@ html.dark [data-screen="app"] [data-slot="app-header-actions"] {
   gap: 6px;
 }
 
-/* The details: about text, Try it, then the sections, 40px apart (2x the 8–20px inside each). */
 html.dark [data-screen="app"] [data-slot="app-sections"] {
   gap: 40px;
 }
@@ -454,7 +409,6 @@ html.dark [data-screen="app"] [data-slot="app-sections"] > [data-slot="read-more
   margin-bottom: -8px;
 }
 
-/* About: body text, not a hero. small/450, 1.6, text-2, ~70 characters a line, three lines, then Read more. */
 html.dark [data-screen="app"] [data-slot="read-more"] {
   gap: 4px;
 }
@@ -490,8 +444,6 @@ html.dark [data-screen="app"] [data-slot="read-more-toggle"][data-variant]:not(#
   }
 }
 
-/* One section header for Try it, Accounts, MCPs, Skills and Apps: title regular/500, count mini text-3,
-   the section's action a 24px pill at the end. */
 html.dark [data-screen="app"] :is([data-slot="app-prompts"], [data-slot="app-detail-section"]) {
   position: relative;
   display: flex;
@@ -554,7 +506,6 @@ html.dark
   }
 }
 
-/* A section's intro or empty line: small text-3, on the header text's edge. */
 html.dark [data-screen="app"] [data-slot="app-detail-section"] > p {
   margin: 0;
   font-size: var(--d-small);
@@ -562,7 +513,6 @@ html.dark [data-screen="app"] [data-slot="app-detail-section"] > p {
   color: var(--d-text-3);
 }
 
-/* Lists that carry no count in their heading (MCPs, Skills, Apps) show their size beside it. */
 @supports (anchor-scope: all) {
   html.dark [data-screen="app"] [data-slot="app-detail-section"] {
     anchor-scope: --app-section-title;
@@ -594,8 +544,6 @@ html.dark [data-screen="app"] [data-slot="app-detail-section"] > p {
   }
 }
 
-/* One row recipe for every list on the page (menu rows): 44px, 8px radius, the hover shape 8px past the
-   column's edge so the row's content stays on it; 20px leading mark, name small/500 text-2, caption mini text-3. */
 html.dark
   [data-screen="app"]
   [data-slot="app-detail-section"]
@@ -624,7 +572,6 @@ html.dark
   border-radius: 5px;
 }
 
-/* Resource icons are coloured glyphs with no tile (the owner's rule); a real logo keeps its own shape. */
 html.dark
   [data-screen="app"]
   [data-slot="app-detail-section"]
@@ -686,7 +633,6 @@ html.dark
   color: var(--d-text-3);
 }
 
-/* An account's status dot sits centred in the 20px mark column. */
 html.dark [data-screen="app"] [data-slot="account-row"] > :first-child {
   margin-inline: 6px;
 }
@@ -718,7 +664,6 @@ html.dark [data-slot="account-row"] [data-slot="account-open"]:focus-visible::af
   }
 }
 
-/* The spaces an account reaches are chips, not role badges. */
 html.dark [data-slot="account-row"] [data-slot="badge"] {
   height: var(--d-ctl-sm);
   padding: 0 8px;
@@ -730,8 +675,6 @@ html.dark [data-slot="account-row"] [data-slot="badge"] {
   color: var(--d-text-3);
 }
 
-/* Try it: each example is a compact prompt on the composer's surface (raised, top-lit hairline, 10px), sized
-   to its text so it reads as "start a chat with this", not as a search field; the arrow is a 24px ghost circle. */
 html.dark [data-screen="app"] [data-slot="app-prompts-list"] {
   display: flex;
   flex-direction: column;
@@ -771,7 +714,6 @@ html.dark [data-screen="app"] [data-slot="app-prompt"] {
     color 100ms ease-out;
 }
 
-/* Without a space to start in, the examples are plain text on the column's edge: no surface, no arrow. */
 html.dark [data-screen="app"] p[data-slot="app-prompt"] {
   min-height: 28px;
   padding: 2px 0;

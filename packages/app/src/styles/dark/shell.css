@@ -1,25 +1,9 @@
-/*
- * Shell. The sidebar, the main panel and the page anatomy every screen sits in.
- *
- * Slots other areas can rely on (style by slot, never by ancestry):
- *   [data-slot="page"][data-page-width="full|grid"]   the frame Page renders (two grids only:
- *                                full = bar + toolbar + full-width content; grid = the Apps column, 59rem)
- *   [data-slot="page-bar"]       the 44px header bar (Page on full-width pages, Breadcrumb.Header, and any header
- *                                another area tags): title or breadcrumb left, 28px ghost controls right
- *   [data-slot="page-title"]     the title inside the bar, or the column title
- *   [data-slot="page-actions"]   the bar's right-hand controls (column pages: the title row's controls)
- *   [data-slot="page-toolbar"]   the 44px row under the bar: [data-slot="page-tabs"] left, [data-slot="page-tools"] right
- *   [data-slot="page-body"]      the content
- */
 html.dark {
   --shell-row-gap: 1px;
   --shell-inset: 12px;
   --shell-bar-pad: 0 8px 0 10px;
 }
 
-/* ───────────── Sidebar ───────────── */
-
-/* Default width only: a dragged width arrives inline in px and is left alone. */
 html.dark [data-slot="sidebar-wrapper"][style*="--sidebar-width: 16rem"] {
   --sidebar-width: var(--d-sidebar) !important;
 }
@@ -48,7 +32,6 @@ html.dark [data-slot="sidebar-inner"] {
   background-color: transparent;
 }
 
-/* Groups and menus sit flush with the inset: rows span 12px → width − 12px. */
 html.dark [data-slot="sidebar"]:not([data-mobile]) :is([data-slot="sidebar-group"], [data-slot="sidebar-footer"]) {
   padding-inline: 0;
 }
@@ -57,7 +40,6 @@ html.dark [data-slot="sidebar"] [data-slot="sidebar-header"] > [data-slot="sideb
   padding-inline: 0;
 }
 
-/* Rows: 28px, radius 8px, 1px apart, 16px icons at 8px from the edge, small/500 in text-3. */
 html.dark [data-slot="sidebar"] [data-slot="sidebar-menu"] {
   gap: var(--shell-row-gap);
 }
@@ -117,7 +99,6 @@ html.dark [data-slot="sidebar"] [data-slot="sidebar-menu-button"]:focus-visible 
   box-shadow: none;
 }
 
-/* The space row wraps its button in a hover box of its own. */
 html.dark [data-slot="sidebar"] [data-slot="sidebar-menu-item"] > div[class*="group/space"] {
   border-radius: var(--d-r);
   --tw-ring-shadow: 0 0 #0000;
@@ -147,7 +128,6 @@ html.dark
   }
 }
 
-/* Counts and the chat status dot: mini, text-3, right-aligned. */
 html.dark [data-slot="sidebar"] [data-slot="sidebar-menu-badge"] {
   top: 50%;
   translate: 0 -50%;
@@ -158,7 +138,6 @@ html.dark [data-slot="sidebar"] [data-slot="sidebar-menu-badge"] {
   color: var(--d-text-3);
 }
 
-/* Section labels: mini/500 text-3, a small ▾, 8px above the first row. */
 html.dark [data-slot="sidebar"] [data-slot="sidebar-group"]:has(> [data-sidebar-part="section-head"]) {
   padding-top: 18px;
 }
@@ -201,7 +180,6 @@ html.dark
     opacity: 1;
   }
 
-  /* The section's own tools (filter, all spaces) are 24px ghost circles that come up on hover. */
   & > span:last-child :is(button, a) {
     width: 24px;
     height: 24px;
@@ -221,7 +199,6 @@ html.dark
   }
 }
 
-/* Header: Ren's own (mark + "Ren" left, search right), set in Linear's 44px band under the 8px inset. */
 html.dark [data-slot="sidebar"]:not([data-collapsible="icon"]) [data-sidebar-part="brand"] {
   height: 44px;
   margin: 0 0 10px;
@@ -247,7 +224,6 @@ html.dark [data-slot="sidebar"]:not([data-collapsible="icon"]) [data-sidebar-par
   }
 }
 
-/* Search, help and settings: 28px ghost circles, 16px icons, text-3 brightening on hover. */
 html.dark
   [data-slot="sidebar"]:not([data-collapsible="icon"])
   :is([data-sidebar-part="search"], [data-sidebar-part="help-settings"])
@@ -291,7 +267,6 @@ html.dark
   }
 }
 
-/* Space sidebar and settings sidebar: back links are ghost pills, not rows. */
 html.dark [data-slot="sidebar"]:not([data-collapsible="icon"]) [data-sidebar-part="back"] {
   width: auto;
   height: var(--d-ctl);
@@ -311,7 +286,6 @@ html.dark [data-slot="sidebar"] [data-sidebar-part="space-switcher"] {
   color: var(--d-text);
 }
 
-/* Settings: the search field is a 32px input under "Back to app". */
 html.dark [data-slot="sidebar"] [data-sidebar-part="settings-search"] {
   margin: 8px 0 4px;
 
@@ -344,8 +318,6 @@ html.dark [data-slot="sidebar"] [data-sidebar-part="settings-search"] {
   }
 }
 
-/* Footer: the account row stays where Ren has it (bottom left, opens the organization switcher), at Linear's
-   scale: a 36px row, 20px avatar, name small/500, organization mini text-3. Help and settings sit beside it. */
 html.dark [data-slot="sidebar"] [data-sidebar-part="footer"] {
   padding: 4px 0 0;
 }
@@ -395,14 +367,11 @@ html.dark [data-slot="sidebar"] [data-sidebar-part="help-settings"] {
   gap: 2px;
 }
 
-/* The rail: a 1px line at the panel's edge while hovered. */
 @media (hover: hover) {
   html.dark [data-slot="sidebar-rail"]:hover::after {
     background-color: var(--d-line-3);
   }
 }
-
-/* ───────────── Main panel ───────────── */
 
 html.dark [data-slot="sidebar-inset"] {
   border: 1px solid var(--d-line);
@@ -418,7 +387,6 @@ html.dark [data-slot="sidebar-inset"] {
     margin: var(--d-gutter) var(--d-gutter) var(--d-gutter) 0;
   }
 
-  /* The "Tabs" layout: the window tabs sit in a 44px strip above the panel. */
   html.dark [data-slot="sidebar-wrapper"]:has(> [data-slot="tab-bar"]) > [data-slot="sidebar-inset"] {
     height: calc(100svh - 44px - var(--d-gutter));
     margin-top: 44px;
@@ -429,9 +397,6 @@ html.dark [data-slot="sidebar-inset"] {
   }
 }
 
-/* ───────────── Page anatomy ───────────── */
-
-/* The header bar: 44px, full bleed, 1px bottom line; title or breadcrumb left, 28px ghost controls right. */
 html.dark [data-slot="page-bar"] {
   display: flex;
   box-sizing: border-box;
@@ -495,7 +460,6 @@ html.dark [data-slot="page-bar"] > [data-slot="page-actions"] {
   margin-inline-start: auto;
 }
 
-/* The toolbar row: 44px, 8px side padding, tabs left, tools right. */
 html.dark [data-slot="page-toolbar"]:not([hidden]) {
   display: flex;
   box-sizing: border-box;
@@ -517,7 +481,6 @@ html.dark [data-slot="page-toolbar"] > [data-slot="page-tabs"] {
   gap: 4px;
 }
 
-/* A tab row that scrolls sideways keeps scrolling, without a scrollbar drawn through the 44px row. */
 html.dark [data-slot="page-toolbar"] [data-slot="tabs"] {
   scrollbar-width: none;
 }
@@ -538,7 +501,6 @@ html.dark :is([data-slot="page-bar"], [data-slot="page-toolbar"]) [data-slot="in
   flex: 0 1 14rem;
 }
 
-/* Full-width pages: content runs full bleed with an 8px inset. */
 html.dark [data-page-width="full"] > [data-slot="page-leading"] {
   display: flex;
   flex: none;
@@ -561,11 +523,6 @@ html.dark [data-page-width="full"]:not(:has(> [data-slot="page-toolbar"]:not([hi
   padding-top: 8px;
 }
 
-/* The grid (every page that is not full: Apps, all of Settings, forms, catalogs, a space's settings pages).
-   One centred 59rem column, one top offset, one title block, the view-pill row, then the content. The
-   frame never changes between these pages; only what is inside it does. */
-/* Settings-style pages (Preferences, General, a space's Settings, Compute and Instructions) take Linear's
-   settings column: cards 640px wide. The cards hang 16px outside the text column, hence 608 + 48. */
 html.dark [data-page-width="grid"][data-page-grid="settings"] :is([data-slot="page-head"], [data-slot="page-body"]) {
   max-width: 656px;
 }
@@ -588,7 +545,6 @@ html.dark [data-page-width="grid"] {
     padding-bottom: 64px;
   }
 
-  /* A back link rides in the top offset, so the title still lands on the same line. */
   & [data-slot="page-back"] {
     height: var(--d-ctl);
     margin-top: -44px;
@@ -596,12 +552,10 @@ html.dark [data-page-width="grid"] {
     align-items: center;
   }
 
-  /* The title sits on one line whatever the header carries; its controls centre on that line. */
   & [data-slot="page-head"] [data-slot="page-header"] {
     align-items: flex-start;
   }
 
-  /* A page's actions (no pills on the page) ride on the title's line, centred on it, at the control edge. */
   & [data-slot="page-head"] [data-slot="page-header"] > [data-slot="page-actions"] {
     height: calc(var(--d-title) * 1.25);
     min-height: 0;
@@ -638,7 +592,6 @@ html.dark [data-page-width="grid"] {
     padding: 0;
   }
 
-  /* The pill row always holds the page's actions in the grid; with neither pills nor actions it folds away. */
   &
     [data-slot="page-toolbar"]:not(
       :has(> [data-slot="page-tabs"] > :not(:empty), > [data-slot="page-actions"] > :not(:empty))
@@ -651,7 +604,6 @@ html.dark [data-page-width="grid"] {
   }
 }
 
-/* Section headings in a column: regular/500, white; their description small text-3. */
 html.dark [data-slot="page-section-title"] {
   font-size: var(--d-regular);
   font-weight: 500;
@@ -665,8 +617,6 @@ html.dark [data-slot="page-section-description"] {
   line-height: 1.5;
   color: var(--d-text-3);
 }
-
-/* ───────────── Breadcrumbs (detail pages' header bars) ───────────── */
 
 html.dark [data-slot="page-bar"] [data-slot="breadcrumb"] {
   min-height: 0;
@@ -740,10 +690,6 @@ html.dark [data-slot="breadcrumb-separator"] {
   }
 }
 
-/* ───────────── Window tabs ("Tabs" layout) ─────────────
- * They switch between sibling views, so they take the switcher recipe: separate 28px pills 4px apart.
- * Idle: control fill, edge, contact, text-3. Selected: active fill, the same edge, no contact, white text. */
-
 html.dark [data-slot="tab-bar"] {
   gap: 4px;
   padding-inline-start: 0;
@@ -816,8 +762,6 @@ html.dark [data-slot="tab-bar"] {
     color: var(--d-text-2);
   }
 }
-
-/* ───────────── Boot screen: the shell's geometry, so nothing jumps when the app arrives ───────────── */
 
 html.dark [data-slot="app-boot"] {
   background-color: var(--d-page);

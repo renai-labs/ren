@@ -1,0 +1,5 @@
+{
+  "GET /billing": {"status":200,"body":{"plan":"free","planStatus":null,"renewsAt":null,"pendingPlan":null,"availableMicroUsd":0,"grantedMicroUsd":0}},
+  "GET /billing/invoices?page=1&perPage=10": {"status":200,"body":{"invoices":[],"nextPage":null}},
+  "GET /billing/plans": {"status":200,"body":[]}
+}

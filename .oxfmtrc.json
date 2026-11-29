@@ -13,6 +13,8 @@
     "packages/client/src/react/generated/",
     "packages/cli/src/generated/",
     "packages/app/src/route-tree.gen.ts",
+    "packages/app/__dev__/src/fixtures/",
+    "packages/app/src/styles/dark/font.css",
     "packages/mobile/src/uniwind-types.d.ts"
   ]
 }

@@ -145,6 +145,11 @@ export function SettingsSidebar(props: { onSearch: () => void }) {
         </div>
       </SidebarHeader>
       <SidebarContent>
+        {sections.length === 0 ? (
+          <p className="px-2.75 pt-5 text-sm text-sidebar-foreground group-data-[collapsible=icon]:hidden">
+            No settings match “{query.trim()}”
+          </p>
+        ) : null}
         {sections.map((group) => (
           <Section key={group.label} label={group.label} className="shrink-0">
             <SettingsMenu items={group.items} section={section} />

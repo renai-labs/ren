@@ -1,17 +1,3 @@
-/*
- * Palette.
- * Linear's dark ramp as measured in the app (LCH hue 272, chroma 0.4–2.4), mapped onto Ren's shadcn roles.
- *
- *   role                    before       now        measured against
- *   page (behind sidebar)   #101010      #09090a
- *   panel                   #151515      #121213
- *   card                    #1f1f1f      #1a1a1b
- *   popover                 #1f1f1f      #28292b
- *   text, primary           #f1f1f1      #ffffff    19.0:1 on panel
- *   text, content           #f1f1f1      #e3e4e6    14.7:1 on panel
- *   text, muted             #a3a3a3      #959597    6.3:1 panel, 5.8:1 card, 4.9:1 popover
- *   nav text (75%)          ≈#979797     ≈#939496   6.5:1 on page
- */
 html.dark {
   --background: #121213;
   --foreground: #ffffff;
@@ -54,7 +40,6 @@ html.dark ::selection {
   background-color: rgb(148 149 151 / 0.36);
 }
 
-/* Long-form text sits one step under the UI's pure white, as Linear's editor text does. */
 html.dark [data-slot="markdown"],
 html.dark [data-slot="message-content"],
 html.dark [data-slot="input-group-control"],
@@ -66,7 +51,6 @@ html.dark [data-slot="markdown"] :is(h1, h2, h3, h4, strong) {
   color: var(--foreground);
 }
 
-/* A dialog is raised above the panel; the popover step is kept for menus. */
 html.dark [data-slot="dialog-content"],
 html.dark [data-slot="sheet-content"] {
   background-color: var(--ink-raised);

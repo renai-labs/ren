@@ -1,26 +1,10 @@
-/*
- * Type and density, at Linear's measured system: Inter Variable, 13px chrome, 15px content, weights
- * 450/500/600, tracking in em. No colour, border or shadow values live here: the one colour (sidebar
- * section labels) is derived from --sidebar-foreground, so it follows the palette.
- */
-
-/* 1. Font, weights and scale. Tailwind reads --text-* and --font-weight-* through var(), so this moves
- *    every text-sm/text-base and font-normal/medium/semibold in the app. Rem keeps the user's UI size. */
 html.dark {
-  /* The theme reads this as `var(--user-font-sans,) "SF Pro Variable", …`, so the value must end with a comma.
-     Without it the whole font-family is invalid and the browser falls back to a serif. */
-  /* prettier-ignore */
-  --user-font-sans: "Inter Variable", !important;
   --font-weight-normal: 450;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
-  /* Inter Variable is loaded for 100–900, but the system has three weights: bold lands on the title weight. */
+
   --font-weight-bold: 600;
-  /* Every Tailwind size lands on a step of the scale (tokens.css), with a unitless line-height for the role
-     that size most often plays: mini 1.4 (helper and meta text that may wrap), small 1.5 (descriptions),
-     regular 1.6 (reading text), large and title 1.25 (titles). A recipe that knows its role (a 28px row,
-     a menu item) sets its own line-height on top. Tailwind's 1.25rem (xl) and 1.875rem (3xl) are off the
-     scale: xl maps to large, 3xl to title. */
+
   --text-xs: 0.75rem;
   --text-xs--line-height: 1.4;
   --text-sm: 0.8125rem;
@@ -38,31 +22,23 @@ html.dark {
   --type-track: 0;
 }
 
-/* text-md comes from the theme inline (0.9375rem on a 1.25rem line): the size is on the scale, the line is
-   not. It is used for section headings ("Activity"), so it takes theirs. */
 html.dark [class~="text-md"] {
   line-height: 1.5;
 }
 
-/* `bolder` from a 450 parent computes to 700, which the system does not use. */
 html.dark :is(strong, b) {
   font-weight: var(--font-weight-semibold);
 }
 
-/* Inherited text settings start below #root and beside it (portals). */
 html.dark :is(#root > *, body > :not(#root)) {
   font-weight: var(--font-weight-normal);
   text-rendering: optimizeLegibility;
 }
 
-/* 2. Tracking. letter-spacing resolves em where it is declared, so it is set on every element to follow
- *    each element's own size. Tailwind's tracking-* utilities set --tw-tracking (not inherited) and keep
- *    priority. --type-track is inherited, so a surface sets it once for everything inside. */
 html.dark body :where(:not(#root)) {
   letter-spacing: var(--tw-tracking, var(--type-track));
 }
 
-/* Tracking is 0 on small and mini text: Tailwind's tight tracking is for titles. */
 html.dark [class~="tracking-tight"]:is([class~="text-sm"], [class~="text-xs"]) {
   --tw-tracking: 0;
 }
@@ -71,15 +47,11 @@ html.dark :is(code, pre, kbd, samp, [class~="font-mono"], [class*="--term-font-f
   --type-track: 0;
 }
 
-/* 3. Content: transcript, markdown, user messages and the composer read at 15px/450, line-height 1.6. */
 html.dark :is([data-slot="markdown"], [data-slot="bubble-content"], .tiptap) {
   line-height: 1.6;
   text-wrap: pretty;
 }
 
-/* Headings inside reading text (transcript, task description, comments, documents): four steps, never
-   above large, at a title's line-height and balanced, without tracking. Markdown's own classes (text-3xl,
-   text-2xl, …) would otherwise set h1 and h2 at page-title size inside a message. */
 html.dark :is([data-slot="markdown"], .tiptap) {
   & :is(h1, h2, h3, h4, h5, h6) {
     line-height: 1.25;
@@ -108,18 +80,15 @@ html.dark :is([data-slot="markdown"], .tiptap) {
   }
 }
 
-/* Underlines come from the font's own position and thickness. */
 html.dark a {
   text-underline-position: from-font;
   text-decoration-thickness: from-font;
 }
 
-/* Long words, ids and URLs inside reading text break instead of pushing the column wide. */
 html.dark :is([data-slot="markdown"], [data-slot="bubble-content"], .tiptap) :is(p, li, td, a) {
   overflow-wrap: break-word;
 }
 
-/* Inter's tnum also sets the hyphen tabular ("System - wide"), so prose tables keep proportional figures. */
 html.dark [data-slot="markdown-table"] table {
   font-variant-numeric: normal;
 }
@@ -129,8 +98,6 @@ html.dark [data-slot="input-group"][data-shell="false"] > textarea[data-slot="in
   line-height: 1.6;
 }
 
-/* 4. Titles. Each title's size is its recipe's (grid page title/500, detail title/600, header-bar title
-   small/500, dialog large/600); what they share is the title tracking and a balanced wrap. */
 html.dark :is([class~="text-2xl"], [class~="text-3xl"]) {
   --tw-tracking: -0.015em;
 }
@@ -143,7 +110,6 @@ html.dark [data-slot="dialog-title"] {
   font-weight: var(--font-weight-semibold);
 }
 
-/* 5. Sidebar: 28px rows at 13px/500, 16px icons with an 8px gap, quiet 12px section labels. */
 html.dark [data-slot="sidebar"]:not([data-collapsible="icon"]) {
   & [data-slot="sidebar-menu-button"][data-size="default"] {
     height: 1.75rem;
@@ -200,13 +166,10 @@ html.dark [data-slot="sidebar"]:not([data-collapsible="icon"]) {
   }
 }
 
-/* Default width only: a saved or dragged width arrives inline in px and is left alone. */
 html.dark [data-slot="sidebar-wrapper"][style*="--sidebar-width: 16rem"] {
   --sidebar-width: 15.25rem !important;
 }
 
-/* 6. Controls: 30px default, 28px small, 13px text (from --text-sm). Buttons carry no data-size, so the
- *    size is read from buttonVariants' own classes (group/button + one h-* after tailwind-merge). */
 html.dark
   :is(
     [class~="group/button"][class~="h-8"],

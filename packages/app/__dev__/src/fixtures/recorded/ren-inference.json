@@ -1,0 +1,5 @@
+{
+  "GET /ren-inference/connections": {"status":503,"body":{"_tag":"UnavailableError","message":"The Ren Inference Service is not configured.","retryAfterMs":5000}},
+  "GET /ren-inference/keys": {"status":503,"body":{"_tag":"UnavailableError","message":"The Ren Inference Service is not configured.","retryAfterMs":5000}},
+  "GET /ren-inference/keys/usage?period=30d": {"status":200,"body":[]}
+}

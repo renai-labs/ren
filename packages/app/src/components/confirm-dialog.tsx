@@ -28,14 +28,15 @@ export function ConfirmDialog(props: {
   finalFocus?: RefObject<HTMLElement | null> | undefined
 }) {
   const [pending, setPending] = useState(false)
-  const confirm = async () => {
+  const confirm = () => {
     setPending(true)
-    try {
-      await props.onConfirm()
-      props.onOpenChange(false)
-    } finally {
-      setPending(false)
-    }
+    return Promise.resolve()
+      .then(() => props.onConfirm())
+      .then(
+        () => props.onOpenChange(false),
+        () => undefined,
+      )
+      .finally(() => setPending(false))
   }
   return (
     <Dialog open={props.open} onOpenChange={(open) => (pending ? undefined : props.onOpenChange(open))}>

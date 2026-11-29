@@ -6,6 +6,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite"
 import react, { reactCompilerPreset } from "@vitejs/plugin-react"
 import { defineConfig, loadEnv } from "vite"
 import type { Plugin } from "vite"
+import { workbench } from "./__dev__/vite-plugin.js"
 
 const buildBase = "/app/"
 
@@ -111,6 +112,7 @@ export default defineConfig((env) => ({
     ],
   },
   plugins: [
+    workbench(),
     pdfjsAssets,
     tanstackRouter(),
     react(),

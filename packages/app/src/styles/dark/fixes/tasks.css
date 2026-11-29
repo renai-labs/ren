@@ -1,0 +1,23 @@
+html.dark [data-slot="task-activity"] [data-slot="trace"] > div > [data-slot="markdown"] {
+  margin-block: -4px 6px;
+  padding-inline-start: 26px;
+  font-size: var(--d-mini);
+  line-height: 1.4;
+  color: var(--d-text-3);
+}
+
+html.dark [data-slot="task-activity"] [data-slot="trace-line"] {
+  align-items: flex-start;
+}
+
+html.dark [data-slot="task-activity"] [data-slot="trace-line"] > [data-slot="trace-icon"] {
+  margin-top: 6px;
+}
+
+html.dark [data-slot="task-activity"] [data-slot="trace-line"] > [data-slot="trace-title"] {
+  padding-block: calc((28px - 1.4em) / 2);
+}
+
+html.dark :is([data-slot="review-banner"], [data-slot="review-card"]) [data-slot="markdown"] {
+  color: var(--d-text-3);
+}

@@ -476,6 +476,9 @@ export function ChatsList(props: { path: string; filters: Filters; filtered: boo
             {props.filtered ? "No chats match these filters" : "No chats yet"}
           </li>
         ) : null}
+        {chatPages.isError && chats.length === 0 ? (
+          <li className="flex h-8 items-center pl-2.25 text-sm text-sidebar-foreground">Couldn’t load chats</li>
+        ) : null}
         {chats.map((chat) => (
           <SidebarMenuItem key={chat.id}>
             <SidebarMenuButton

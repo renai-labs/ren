@@ -584,6 +584,7 @@ function SelectionBar(props: {
         <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>Add label</DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="max-h-80 w-52">
           <DropdownMenuGroup>
+            {props.lookups.labels.length === 0 ? <DropdownMenuItem disabled>No labels yet</DropdownMenuItem> : null}
             {props.lookups.labels.map((label) => (
               <DropdownMenuItem key={label.id} onClick={() => props.onLabel(label.name)}>
                 <ColorDot color={labelColor(label.color, label.name)} />

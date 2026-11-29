@@ -78,7 +78,7 @@ function Shell(props: {
       <AlertTitle>{props.title}</AlertTitle>
       <AlertDescription>{props.fix}</AlertDescription>
       {props.actions.length > 0 || props.details ? (
-        <Collapsible className="col-start-2 flex flex-col">
+        <Collapsible className="col-start-2 flex min-w-0 flex-col">
           <div className="flex flex-wrap items-center gap-1 pt-3">
             {props.actions.map((action, index) => (
               <ActionButton key={action} action={action} primary={index === 0} handlers={props.handlers} />

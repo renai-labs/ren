@@ -177,7 +177,7 @@ function ShellView(props: {
                 {run.tail ? (
                   <div className="font-mono text-xs/5 wrap-break-word whitespace-pre-wrap">{run.tail}</div>
                 ) : (
-                  <span className="text-xs text-muted-foreground">No output yet</span>
+                  <span className="text-xs text-muted-foreground">{end ? "No output" : "No output yet"}</span>
                 )}
               </MessageScrollerItem>
             </MessageScrollerContent>
