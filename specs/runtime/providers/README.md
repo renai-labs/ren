@@ -445,12 +445,12 @@ Built: `core/src/limits.ts` (`Limits.get`), `GET /sessions/:id/limits` (`limits.
 
 **The refusal contract.** The inference service answers each refusal on both LiteLLM routes (`/v1/chat/completions`, `/v1/messages`) with:
 
-| Part    | Value                                                                                                                                                        |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status  | the code's status in the table below                                                                                                                         |
-| Header  | `x-should-retry: false` for a final refusal; OpenAI's and Anthropic's clients do not retry it. `inference_unavailable` and `seat_unavailable` may be retried |
-| Body    | `error.provider_specific_fields.error`: `{ code, message, retry, resetsAt? }`; `resetsAt` (ISO 8601) when a full seat pool serves again                      |
-| Message | ends with `(<code>)`: the `claude` program passes on only an error's message                                                                                 |
+| Part    | Value                                                                                                                                                                                                                          |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Status  | the code's status in the table below                                                                                                                                                                                           |
+| Header  | `x-should-retry: false` for a final refusal; OpenAI's and Anthropic's clients do not retry it. `inference_unavailable`, `budget_unreadable`, `seat_unavailable`, `provider_unavailable` and `reasoning_refused` may be retried |
+| Body    | `error.provider_specific_fields.error`: `{ code, message, retry, resetsAt? }`; `resetsAt` (ISO 8601) when a full seat pool serves again                                                                                        |
+| Message | ends with `(<code>)`: the `claude` program passes on only an error's message                                                                                                                                                   |
 
 **Ren's codes.** The harness adapter (`@ren/opencode-transcript/error-code`) names each model error with one `SessionError.Code`: from the refusal's body, else from the code at the end of its message, else from the vendor's answer and its kind. It sets `code`, `retry` and `resetsAt` on the error. Clients choose a card by the code alone (`chat/src/turn-problems.ts`); the channel notice too (`core/src/channel-turns.ts`).
 
@@ -458,28 +458,38 @@ Built: `core/src/limits.ts` (`Limits.get`), `GET /sessions/:id/limits` (`limits.
 | -------------------------------------------- | -------------------------- |
 | `insufficient_credits`                       | `out_of_credits`           |
 | `free_limit_reached`                         | `free_limit`               |
+| `subscription_limit_reached`                 | `subscription_limit`       |
+| `provider_credits_exhausted`                 | `provider_credits`         |
+| `subscription_model_unsupported`             | `plan_excluded`            |
 | `provider_not_connected`                     | `provider_not_connected`   |
 | `model_off`                                  | `model_off`                |
-| `subscription_limit_reached`                 | `subscription_limit`       |
-| `seat_unavailable`                           | `seat_unavailable`         |
-| `subscription_request_unsupported`           | `subscription_unsupported` |
-| `inference_unavailable`, `budget_unreadable` | `inference_unavailable`    |
 | `entry_untagged`                             | `model_unavailable`        |
-| `ren_upstream_unavailable`                   | `upstream_unfunded`        |
+| `subscription_signed_out`                    | `subscription_signed_out`  |
+| `subscription_blocked`, `provider_blocked`   | `provider_blocked`         |
+| `provider_unavailable`, `reasoning_refused`  | `provider_down`            |
+| `seat_unavailable`                           | `seat_unavailable`         |
+| `ren_upstream_unavailable`                   | `ren_models_down`          |
+| `inference_unavailable`, `budget_unreadable` | `ren_unreachable`          |
 | `context_window_exceeded`                    | `context_too_long`         |
+| `subscription_request_unsupported`           | `subscription_unsupported` |
 
-A vendor's own answer gives `usage_limit`, `plan_excluded`, `no_access`, `model_unavailable`, `context_too_long`, `subscription_inactive`, `rate_limited`, `auth_lost`, `content_blocked` or `upstream_down`. The brain refuses a call on a model the list no longer has with `model_unavailable`; the chat keeps that model, and its turns work again when the model is back (F5).
+A vendor's own answer gives `provider_credits` (a quota, a credit balance), `usage_limit`, `plan_excluded`, `no_access`, `model_unavailable`, `context_too_long`, `subscription_inactive`, `rate_limited`, `auth_lost`, `content_blocked` or `provider_down`. A lost connection is `ren_unreachable`: every call reaches its model through Ren's gateway. The brain refuses a call on a model the list no longer has with `model_unavailable`; the chat keeps that model, and its turns work again when the model is back (F5).
 
-| Code                                     | When                                                       | Text                                                                                                                                                               | Actions                                       |
-| ---------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- |
-| `insufficient_credits` (402)             | Ren call, no credit                                        | today's out-of-credits text                                                                                                                                        | Add credits (admins), Change model, Providers |
-| `free_limit_reached` (429)               | free cap reached                                           | "Free models: today's 100 requests are used. They reset at 00:00 UTC."                                                                                             | Change model                                  |
-| `provider_not_connected`                 | own-key model without a key                                | "<Provider> is not connected."                                                                                                                                     | Providers (admins), Change model              |
-| `model_off` (403)                        | a model the organization switched off                      | "<model> is switched off for this organization."                                                                                                                   | Providers (admins), Change model              |
-| `subscription_limit_reached` (429)       | no seat of the vendor can serve: full, signed out, or both | "All <vendor> subscriptions that serve <model> are at their limit. The next resets <weekday hh:mm>. Check your subscriptions in Providers, or pick another model." | Providers, Change model                       |
-| `seat_unavailable` (429)                 | a seat refused; another may serve                          | "No <vendor> subscription can serve this now. Try again, or pick another model."                                                                                   | Try again, Change model                       |
-| `subscription_request_unsupported` (400) | no seat of the vendor serves the request                   | "<vendor> subscriptions can't serve this request. Pick another model to keep going."                                                                               | Change model                                  |
-| `inference_unavailable` (503)            | the inference service cannot decide                        | "Model access is not available now. Try again."                                                                                                                    | Try again                                     |
+**The cards.** A card names who must act, and its button opens where that is fixed. Only Ren's own failures (5, 6) say Ren. An admin's line asks them to act; a member's asks them to ask an admin. Every line that asks for something says "Please".
+
+| #   | Who must act                    | Codes                                                                                                                                                        | Example title                                                          | Actions (admin)                    |
+| --- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ---------------------------------- |
+| 1   | The organization's Ren credit   | `out_of_credits`, `free_limit`                                                                                                                               | "Your Ren credits have run out."                                       | Add credits, Change model          |
+| 2   | Its provider's limit or credits | `subscription_limit`, `provider_credits`, `usage_limit`, `plan_excluded`                                                                                     | "Your Anthropic subscriptions that serve Opus 5.5 are at their limit." | Providers, Ren offer, Change model |
+| 3   | Its provider connection         | `provider_not_connected`, `model_off`, `model_unavailable`, `auth_lost`, `subscription_signed_out`, `provider_blocked`, `no_access`, `subscription_inactive` | "Your Anthropic subscription needs a new sign-in."                     | Providers, Change model            |
+| 4   | The provider, down or busy      | `provider_down`, `rate_limited`, `seat_unavailable`                                                                                                          | "Anthropic is having problems right now."                              | Try again, Ren offer, Change model |
+| 5   | Ren's models                    | `ren_models_down`                                                                                                                                            | "Ren models aren't working right now."                                 | Change model                       |
+| 6   | Ren                             | `ren_unreachable`                                                                                                                                            | "Ren can't reach models right now."                                    | Try again                          |
+| 7   | The request                     | `context_too_long`, `content_blocked`, `subscription_unsupported`                                                                                            | "This chat is too long for Opus 5.5."                                  | New chat, Change model             |
+
+**The Ren offer** (2 and 4, on another provider's model). With Ren credit left (`limits.get` `renCredit`, for admins and members): "You have $12.40 of Ren credit. Please use Ren / Opus 5.5 to keep going." [Use Ren model], when Ren has the same model (`ModelChoice.renCounterpart`), else "Please pick a Ren model to keep going." With none left, an admin reads "Please add Ren credits to use Ren models instead." [Add credits]. The button only picks the model; Ren never moves a chat onto Ren credit by itself (F5).
+
+A new chat whose model list cannot be read answers `503`: "Ren can't reach models right now."
 
 ## 10. Contract: Ren core → inference service
 
