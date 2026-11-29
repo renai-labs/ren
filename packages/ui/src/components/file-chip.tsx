@@ -18,7 +18,7 @@ function FileChip({
   className?: string | undefined
 }) {
   return (
-    <ContextMenu>
+    <ContextMenu disabled={!onOpen && !onCopy}>
       <Tooltip>
         <ContextMenuTrigger
           render={

@@ -1,0 +1,11 @@
+html.dark [data-slot="questionnaire-error"] {
+  color: var(--c-danger);
+  font-size: var(--d-mini);
+  font-weight: 450;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+html.dark [data-slot="composer"] > [data-slot="input-group"][data-shell="false"]:has(> [data-slot="mention-overlay"]) > [data-slot="input-group-control"] {
+  color: transparent;
+}

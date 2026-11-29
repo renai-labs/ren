@@ -32,7 +32,7 @@ function TextView(props: {
               className={cn(
                 "h-auto min-w-0 cursor-text justify-start p-0 text-left font-normal hover:bg-transparent",
                 text,
-                props.multiline ? "py-1" : "block shrink",
+                props.multiline ? "shrink py-1" : "block shrink",
                 !props.value && "text-muted-foreground",
               )}
             />
@@ -107,11 +107,8 @@ export function EditableText(props: {
     setEditing(false)
     if (next === props.value || (props.required && !next)) return
     setSaving(true)
-    try {
-      await props.onCommit(next)
-    } finally {
-      setSaving(false)
-    }
+    await props.onCommit(next).catch(() => undefined)
+    setSaving(false)
   }
   if (props.multiline)
     return (
