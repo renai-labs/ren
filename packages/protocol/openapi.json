@@ -24561,6 +24561,11 @@
         "minLength": 1,
         "pattern": "^https:\\/\\/[^/\\s]+(?:\\/[^/\\s]+){2,}$"
       },
+      "RenInference.Availability": {
+        "type": "string",
+        "enum": ["ready", "limited", "needs_sign_in", "blocked"],
+        "description": "Whether chats can use the seat now. `limited` serves again at `availableAt`; `needs_sign_in` and `blocked` need a person."
+      },
       "RenInference.ConnectInput": {
         "type": "object",
         "properties": {
@@ -24627,6 +24632,19 @@
             "required": ["label", "tone"],
             "additionalProperties": false
           },
+          "availability": {
+            "$ref": "#/components/schemas/RenInference.Availability"
+          },
+          "availableAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "plan": {
             "type": "string"
           },
@@ -24644,7 +24662,18 @@
             }
           }
         },
-        "required": ["id", "label", "providerName", "iconUrl", "status", "canReconnect", "canManage", "limits"],
+        "required": [
+          "id",
+          "label",
+          "providerName",
+          "iconUrl",
+          "status",
+          "availability",
+          "availableAt",
+          "canReconnect",
+          "canManage",
+          "limits"
+        ],
         "additionalProperties": false,
         "description": "A model provider the organization connected, with display data from the Ren Inference Service."
       },

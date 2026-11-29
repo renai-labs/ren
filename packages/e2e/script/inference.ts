@@ -171,6 +171,8 @@ export const start = (
           providerId: "anthropic",
           iconUrl: "",
           status: { label: "Active", tone: "ok" },
+          availability: "ready",
+          availableAt: null,
           plan: "Max",
           canReconnect: false,
           canManage: true,
