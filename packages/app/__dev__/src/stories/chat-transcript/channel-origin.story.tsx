@@ -46,7 +46,10 @@ export default story({
   },
   presets: [
     { label: "Linear issue", values: { provider: "linear", place: places.linear, sender: people[2].name } },
-    { label: "GitHub trigger", values: { provider: "github", started: "trigger", place: places.github, handle: "same" } },
+    {
+      label: "GitHub trigger",
+      values: { provider: "github", started: "trigger", place: places.github, handle: "same" },
+    },
     {
       label: "Long names, narrow",
       values: { sender: people[5].name, place: text.identifier, started: "trigger", trigger: text.sentences },
@@ -58,7 +61,9 @@ export default story({
   render: (ctx) => {
     const provider = ctx.get<Provider>("provider")
     const sender = ctx.text("sender")
-    const handle = { none: undefined, same: sender, different: "priya" }[ctx.get<"none" | "same" | "different">("handle")]
+    const handle = { none: undefined, same: sender, different: "priya" }[
+      ctx.get<"none" | "same" | "different">("handle")
+    ]
     return (
       <div className="flex flex-col">
         <ChannelOrigin

@@ -21,7 +21,7 @@ export default story({
   title: "App shell",
   section: "Shell",
   description:
-    "The frame every signed-in page renders in (AppShell, the component of the _shell route inside _authed, inside the App providers and the root route): the sidebar that fits the path (app, space or settings), the inset page, the optional tab bar, and the Search and New task dialogs on Ctrl+K and C. _authed checks the session (GET /auth/get-session) and you (GET /me) before anything renders, and redirects when you are signed out or have no organization.",
+    "The frame every signed-in page renders in (AppShell, the component of the _shell route inside _authed, inside the App providers, Theme.Provider and the root route): the sidebar that fits the path (app, space or settings), the inset page, the optional tab bar, and the Search and New task dialogs on Ctrl+K and C. _authed checks the session (GET /auth/get-session) and you (GET /me) before anything renders, and redirects when you are signed out or have no organization.",
   source: [
     "packages/app/src/components/app-shell.tsx",
     "packages/app/src/app.tsx",

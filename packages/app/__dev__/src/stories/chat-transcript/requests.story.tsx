@@ -12,11 +12,11 @@ const child = Session.ID.make("ses_01M8BE2E9PLANNER000000001")
 
 const resources = [
   "git push origin eng-412-stream-csv-export",
-  "gh pr create --title \"Stream the CSV export\" --base main",
+  'gh pr create --title "Stream the CSV export" --base main',
   "curl -X POST https://api.intercom.io/conversations/218/reply",
   "rm -rf /home/user/workspace/tmp/export-*",
   "bun add csv-stringify@6.5.2",
-  "psql $DATABASE_URL -c \"select count(*) from tasks\"",
+  'psql $DATABASE_URL -c "select count(*) from tasks"',
   "docker compose up -d worker",
   "npm publish --access public",
 ]
@@ -77,7 +77,13 @@ function formOf(ctx: Ctx): Form.Info {
     const base = questions[index % questions.length]!
     const description = index === 0 ? ctx.text("question") : base.description
     if (ctx.is("request", "multiselect"))
-      return { key: `${base.key}-${index}`, type: "multiselect" as const, description, options: base.options, required: true }
+      return {
+        key: `${base.key}-${index}`,
+        type: "multiselect" as const,
+        description,
+        options: base.options,
+        required: true,
+      }
     if (ctx.is("request", "open"))
       return { key: `${base.key}-${index}`, type: "string" as const, description, required: true }
     return {
@@ -137,7 +143,9 @@ export default story({
       ],
       "waiting",
     ),
-    expired: control.boolean("Question expired", false, { when: { request: ["question", "questions", "multiselect", "open"] } }),
+    expired: control.boolean("Question expired", false, {
+      when: { request: ["question", "questions", "multiselect", "open"] },
+    }),
     custom: control.boolean("Allows its own answer", true, { when: { request: ["question", "questions"] } }),
     rules: control.boolean("Always allow has rules (tooltip)", true, { when: { request: ["permission"] } }),
     resources: control.quantity("Commands in the request", 2, [0, 1, 2, 8], { when: { request: ["permission"] } }),

@@ -6,12 +6,7 @@ import { control, story } from "../../kit/story.js"
 
 type Value = "unchecked" | "checked"
 
-function Box(props: {
-  value: Value
-  disabled: boolean
-  label: string
-  description: string
-}) {
+function Box(props: { value: Value; disabled: boolean; label: string; description: string }) {
   const [value, setValue] = useState(props.value)
   const box = (
     <Checkbox

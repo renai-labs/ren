@@ -33,7 +33,8 @@ export default story({
   description:
     "The 'Working in' space chooser above the composer and in New task (WorkingIn): a ghost button with the chosen space that opens a palette (PaletteDialog with PaletteHeading groups for Personal and Shared, PaletteRow rows and PaletteEmpty when the search matches nothing). The spaces are passed in by the caller from GET /spaces.",
   source: ["packages/app/src/components/working-in.tsx", "packages/app/src/components/palette.tsx"],
-  dropped: "Data and Account: the caller passes the spaces it already loaded; who may pick a space is the caller's rule.",
+  dropped:
+    "Data and Account: the caller passes the spaces it already loaded; who may pick a space is the caller's rule.",
   width: 720,
   controls: {
     chosen: control.select(

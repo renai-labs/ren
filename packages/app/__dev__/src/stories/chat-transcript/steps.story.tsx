@@ -1,11 +1,26 @@
 import type { SessionMessage } from "@ren/schema/session/message"
 import { TimelineText } from "@ren/chat"
 import { OpenPanel } from "../../../../src/features/session/open-panel.js"
-import { ShellNoticeStep, SmoothMarkdown, StepRuns, Steps, StepsProvider } from "../../../../src/features/session/steps.js"
+import {
+  ShellNoticeStep,
+  SmoothMarkdown,
+  StepRuns,
+  Steps,
+  StepsProvider,
+} from "../../../../src/features/session/steps.js"
 import { shape, text } from "../../kit/samples.js"
 import { control, story, type Ctx } from "../../kit/story.js"
 import { assistant, chats, detailOf, idle, recordedAt, useChatMessages, user, viewOf } from "./chat.js"
-import { kindLabels, kinds, quietChat, shellNotice, stepContent, stepsOf, systemNotice, userShell } from "./steps-data.js"
+import {
+  kindLabels,
+  kinds,
+  quietChat,
+  shellNotice,
+  stepContent,
+  stepsOf,
+  systemNotice,
+  userShell,
+} from "./steps-data.js"
 
 const root = chats.slugify.id
 
@@ -47,7 +62,12 @@ function built(ctx: Ctx): ReadonlyArray<SessionMessage.Info> {
     user("msg_steps_user", "Add the task identifier to slugify and run the tests again.", start),
     assistant("msg_steps_a1", content, start + 2000, { streaming: running }),
     ...notices,
-    ...(running ? [] : [assistant("msg_steps_a2", [{ type: "text", text: "All 7 tests pass." }], start + 70000), idle("msg_steps_idle", start + 80000)]),
+    ...(running
+      ? []
+      : [
+          assistant("msg_steps_a2", [{ type: "text", text: "All 7 tests pass." }], start + 70000),
+          idle("msg_steps_idle", start + 80000),
+        ]),
   ]
 }
 
@@ -120,7 +140,10 @@ export default story({
       "Step kind",
       kinds.map((kind) => ({ value: kind, label: kindLabels[kind] })),
       "shell",
-      { when: { scenario: ["every", "one"] }, help: "With every kind, this one goes last (and runs when Running is on)." },
+      {
+        when: { scenario: ["every", "one"] },
+        help: "With every kind, this one goes last (and runs when Running is on).",
+      },
     ),
     running: control.boolean("Last step still running", false, { when: { scenario: ["every", "one", "user-shell"] } }),
     notice: control.select(
@@ -158,7 +181,11 @@ export default story({
     ),
     count: control.quantity("Steps of that kind", 3, [1, 3, 12, 60], { when: { scenario: ["one"] } }),
     command: control.text("Command", "bun test 2>&1", { when: { kind: ["shell"] } }),
-    output: control.text("Command output", "", { multiline: true, when: { kind: ["shell"] }, help: "Empty: the recorded test run." }),
+    output: control.text("Command output", "", {
+      multiline: true,
+      when: { kind: ["shell"] },
+      help: "Empty: the recorded test run.",
+    }),
   },
   presets: [
     { label: "Everything, all open", values: { mode: "expanded", detail: "everything" } },
@@ -175,7 +202,10 @@ export default story({
       values: { scenario: "one", kind: "shell", count: 1, output: text.unbreakable.repeat(4), state: "step" },
       width: 380,
     },
-    { label: "Right-to-left output", values: { scenario: "one", kind: "shell", count: 1, output: shape.rtl, state: "step" } },
+    {
+      label: "Right-to-left output",
+      values: { scenario: "one", kind: "shell", count: 1, output: shape.rtl, state: "step" },
+    },
     { label: "60 commands", values: { scenario: "one", kind: "shell", count: 60, state: "open" } },
   ],
   api: () => quietChat,
@@ -186,10 +216,13 @@ export default story({
   },
   play: async (ctx, play) => {
     if (ctx.is("state", "closed")) return
-    if (!ctx.is("mode", "expanded") && !ctx.is("mode", "opens")) await play.click("[data-slot=trace-collapsible-trigger]")
+    if (!ctx.is("mode", "expanded") && !ctx.is("mode", "opens"))
+      await play.click("[data-slot=trace-collapsible-trigger]")
     if (!ctx.is("state", "step")) return
     await play.wait(150)
-    const triggers = [...document.querySelectorAll<HTMLElement>("[data-slot=trace-collapsible-trigger][aria-expanded=false]")]
+    const triggers = [
+      ...document.querySelectorAll<HTMLElement>("[data-slot=trace-collapsible-trigger][aria-expanded=false]"),
+    ]
     const last = triggers.at(-1)
     if (last) await play.click(last)
   },
@@ -252,8 +285,11 @@ export const Answer = story({
     streaming: control.boolean("Streaming", false),
     body: control.text(
       "Answer",
-      "All 7 tests pass: the 5 from before and 2 new ones.\n\n```\n 7 pass\n 0 fail\n```\n\n**Changes**\n- **Signature:** it is now `slugify(title, taskId?, maxLength = 40)`.\n- **Task id:** `slugify(\"Fix login\", \"ENG-12\")` returns `\"eng-12-fix-login\"`.\n\n| Case | Result |\n|---|---|\n| No id | same as before |\n| Long title | id kept, title cut |",
-      { multiline: true, help: "Empty: the first line. An empty answer never reaches this part; the transcript says Ren sent an empty response." },
+      'All 7 tests pass: the 5 from before and 2 new ones.\n\n```\n 7 pass\n 0 fail\n```\n\n**Changes**\n- **Signature:** it is now `slugify(title, taskId?, maxLength = 40)`.\n- **Task id:** `slugify("Fix login", "ENG-12")` returns `"eng-12-fix-login"`.\n\n| Case | Result |\n|---|---|\n| No id | same as before |\n| Long title | id kept, title cut |',
+      {
+        multiline: true,
+        help: "Empty: the first line. An empty answer never reaches this part; the transcript says Ren sent an empty response.",
+      },
     ),
   },
   presets: [

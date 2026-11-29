@@ -1,3 +1,4 @@
+import { Search } from "@ren/schema/search"
 import { useState, type ReactElement, type ReactNode } from "react"
 import { IconCube, IconPlus } from "@tabler/icons-react"
 import {
@@ -61,7 +62,7 @@ export function SpacePicker(props: {
     >
       <PopoverTrigger render={props.trigger}>{props.children}</PopoverTrigger>
       <PopoverContent align="start" className={cn("gap-0 p-0", props.newSpace ? "w-72" : "w-60")}>
-        <Command label="Space" defaultValue={props.value} className={Picker.command}>
+        <Command label="Space" defaultValue={props.value} filter={(_value, search, keywords) => (Search.matches(search, ...(keywords ?? [])) ? 1 : 0)} className={Picker.command}>
           <CommandInput
             placeholder={props.newSpace ? "Search, or name a new space…" : "Search space…"}
             value={query}

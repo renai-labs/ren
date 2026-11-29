@@ -105,7 +105,12 @@ export const Group = story({
       values: { rest: 1204 },
       note: "The count is a fixed circle: “+1204” is wider than it and runs past both sides.",
     },
-    { label: "Sixty people", values: { count: 60 }, width: 320, note: "The group never wraps or clips: it runs past its container." },
+    {
+      label: "Sixty people",
+      values: { count: 60 },
+      width: 320,
+      note: "The group never wraps or clips: it runs past its container.",
+    },
   ],
   render: (ctx) => {
     const size = ctx.get<Size>("size")

@@ -157,7 +157,7 @@ function RowsField(props: {
         type="button"
         variant="ghost"
         size="sm"
-        className="-ml-2 self-start text-muted-foreground"
+        className="-ml-2 w-auto! self-start text-muted-foreground"
         onClick={() => props.onChange([...props.rows, { key: AppDraft.keyOf(), name: "", value: "" }])}
       >
         <IconPlus data-icon="inline-start" />
@@ -376,7 +376,7 @@ function AuthPicker(props: { resolved: AppDraft.Resolved; result: McpInspectionR
         <SelectTrigger id={id} className="w-40">
           <SelectValue placeholder="Choose auth" />
         </SelectTrigger>
-        <SelectContent>
+        <SelectContent className="w-auto min-w-(--anchor-width)">
           <SelectGroup>
             {AppDraft.choices.map((each) => (
               <SelectItem key={each.value} value={each.value} disabled={each.unavailable !== undefined}>

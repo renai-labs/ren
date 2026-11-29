@@ -12,7 +12,8 @@ export default story({
   description:
     "The sidebar on every /settings page (SettingsSidebar): brand Header, Back to app, a search field (focused with /) that filters the rows, then the Personal and Organization Sections from settingsSections and the shared Footer. Admin-only rows depend on POST /auth/organization/has-permission.",
   source: ["packages/app/src/components/settings-sidebar.tsx"],
-  dropped: "Quantity and Content: the rows and their labels are fixed in code. The Footer's menus are in the App sidebar story.",
+  dropped:
+    "Quantity and Content: the rows and their labels are fixed in code. The Footer's menus are in the App sidebar story.",
   overlay: true,
   width: 1024,
   height: 800,

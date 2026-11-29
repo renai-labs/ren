@@ -4,13 +4,7 @@ import { useState } from "react"
 import { shape, text } from "../../kit/samples.js"
 import { control, story } from "../../kit/story.js"
 
-function Toggle(props: {
-  on: boolean
-  size: "default" | "sm"
-  disabled: boolean
-  label: string
-  description: string
-}) {
+function Toggle(props: { on: boolean; size: "default" | "sm"; disabled: boolean; label: string; description: string }) {
   const [on, setOn] = useState(props.on)
   const control = (
     <Switch

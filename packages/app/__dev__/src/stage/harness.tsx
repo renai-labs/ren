@@ -149,7 +149,7 @@ function Stage(props: { runtime: ReturnType<typeof Runtime.make>; ctx: Ctx }) {
     const started = setTimeout(() => {
       stage.post({ type: "ready" })
       const run = stage.story?.play
-      if (!run) return
+      if (!run) return stage.post({ type: "played" })
       void Promise.resolve()
         .then(() => run(ctx, play))
         .catch((error: unknown) => {
@@ -159,6 +159,9 @@ function Stage(props: { runtime: ReturnType<typeof Runtime.make>; ctx: Ctx }) {
               level: "error",
               text: `play: ${error instanceof Error ? error.message : String(error)}`,
             })
+        })
+        .finally(() => {
+          if (!gone) stage.post({ type: "played" })
         })
     }, 250)
     return () => {

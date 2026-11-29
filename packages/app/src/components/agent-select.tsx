@@ -88,14 +88,20 @@ export function AgentPicker(props: { spaceId: string; value: string; onChange: (
   return (
     <DropdownMenu onOpenChange={(open) => (open ? undefined : setQuery(""))}>
       <DropdownMenuTrigger
-        render={<InputGroupButton size="sm" aria-label="Agent" className="pr-1.5 font-normal text-muted-foreground" />}
+        render={
+          <InputGroupButton
+            size="sm"
+            aria-label="Agent"
+            className="max-w-full min-w-0 pr-1.5 font-normal text-muted-foreground"
+          />
+        }
       >
         {current?.model ? <ProviderMark provider={ModelChoice.vendorOf(current.model)} /> : null}
-        {current?.name}
+        <span className="truncate">{current?.name}</span>
         {current?.model ? (
           <>
             <span aria-hidden>·</span>
-            {current.model.name}
+            <span className="truncate">{current.model.name}</span>
           </>
         ) : null}
         <IconChevronDown />
@@ -109,7 +115,9 @@ export function AgentPicker(props: { spaceId: string; value: string; onChange: (
               onClick={() => props.onChange(choice.value)}
               className="items-center gap-2.5 py-2"
             >
-              {choice.model ? <ProviderMark provider={ModelChoice.vendorOf(choice.model)} /> : null}
+              <span className="flex size-4 shrink-0">
+                {choice.model ? <ProviderMark provider={ModelChoice.vendorOf(choice.model)} /> : null}
+              </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="flex h-5 min-w-0 items-center gap-1.5">
                   <span className="truncate font-medium">{choice.name}</span>

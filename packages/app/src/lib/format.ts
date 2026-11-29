@@ -5,9 +5,9 @@ export const initials = (name: string) =>
   name
     .split(/\s+/u)
     .filter(Boolean)
-    .map((word) => word.at(0) ?? "")
-    .join("")
     .slice(0, 2)
+    .map((word) => Array.from(word).at(0) ?? "")
+    .join("")
     .toUpperCase()
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`

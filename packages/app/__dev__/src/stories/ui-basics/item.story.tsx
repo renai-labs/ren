@@ -73,7 +73,10 @@ export default story({
   },
   presets: [
     { label: "Settings rows", values: { variant: "default", media: "none", actions: "switch", count: 4 } },
-    { label: "Tools list", values: { variant: "outline", size: "xs", media: "icon", actions: "none", separators: false } },
+    {
+      label: "Tools list",
+      values: { variant: "outline", size: "xs", media: "icon", actions: "none", separators: false },
+    },
     { label: "Long text", values: { title: text.sentences, caption: text.paragraph, badge: true }, width: 400 },
     {
       label: "Unbreakable",

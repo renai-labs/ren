@@ -35,7 +35,12 @@ export default story({
   },
   presets: [
     { label: "Open, empty", values: { state: "open", count: 0 } },
-    { label: "Long label, narrow", values: { label: text.sentences }, width: 320, note: "The trigger is a button: its label never wraps and runs past a narrow container." },
+    {
+      label: "Long label, narrow",
+      values: { label: text.sentences },
+      width: 320,
+      note: "The trigger is a button: its label never wraps and runs past a narrow container.",
+    },
     { label: "Right-to-left", values: { label: shape.rtl, state: "open" } },
   ],
   render: (ctx) => (

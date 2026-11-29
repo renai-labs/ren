@@ -56,25 +56,34 @@ export default story({
     names: control.select("View names", ["recorded", "long", "scripts"], "recorded", { group: "Content" }),
   },
   presets: [
-    { label: "Many views, narrow", values: { count: 12 }, width: 420, note: "The pills scroll sideways with no edge fade or arrows." },
+    {
+      label: "Many views, narrow",
+      values: { count: 12 },
+      width: 420,
+      note: "The pills scroll sideways with no edge fade or arrows.",
+    },
     { label: "Long names", values: { names: "long" } },
   ],
   at: "/tasks",
   api: (ctx) => ({
     "GET /views": async () => {
-          const body = await recorded<ViewPage>("GET /views?page=1&pageSize=100&type=task")
-          const replaced = names[ctx.get<keyof typeof names>("names")]
-          const items = Array.from({ length: ctx.number("count") }, (_unused, index): ViewInfo => {
-            const view = body.items[index % body.items.length]!
-            return {
-              ...view,
-              id: index < body.items.length ? view.id : `vw_00000000000000000000SY${String(index).padStart(4, "0")}`,
-              name: replaced ? replaced[index % replaced.length]! : index < body.items.length ? view.name : `${view.name} ${index + 1}`,
-              isSystem: true,
-            }
-          })
-          return { ...body, items, total: items.length }
-        },
+      const body = await recorded<ViewPage>("GET /views?page=1&pageSize=100&type=task")
+      const replaced = names[ctx.get<keyof typeof names>("names")]
+      const items = Array.from({ length: ctx.number("count") }, (_unused, index): ViewInfo => {
+        const view = body.items[index % body.items.length]!
+        return {
+          ...view,
+          id: index < body.items.length ? view.id : `vw_00000000000000000000SY${String(index).padStart(4, "0")}`,
+          name: replaced
+            ? replaced[index % replaced.length]!
+            : index < body.items.length
+              ? view.name
+              : `${view.name} ${index + 1}`,
+          isSystem: true,
+        }
+      })
+      return { ...body, items, total: items.length }
+    },
   }),
   render: (ctx) => <Tabs ctx={ctx} />,
 })

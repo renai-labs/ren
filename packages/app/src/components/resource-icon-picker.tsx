@@ -79,7 +79,7 @@ function Glyphs(props: {
   return (
     <div className="flex flex-col gap-2">
       <SearchField label="Search icons" value={query} onChange={setQuery} />
-      <div className="grid max-h-56 grid-cols-7 gap-1 overflow-y-auto overscroll-contain">
+      <div className="grid max-h-56 grid-cols-7 gap-1 overflow-y-auto overscroll-contain p-0.5">
         {shown.map((glyph) => {
           const icon = ResourceIcon.tablerOf(glyph.name, props.color)
           return (
@@ -154,6 +154,8 @@ function Upload(props: { busy: boolean; onFile: (file: File | undefined) => void
   })
   return (
     <Empty
+      data-part="dropzone"
+      data-dragging={dragging || undefined}
       className={cn("gap-3 border p-4 transition-colors duration-150 ease-out", dragging && "border-ring bg-muted/50")}
     >
       <EmptyDescription className="flex items-center gap-2">

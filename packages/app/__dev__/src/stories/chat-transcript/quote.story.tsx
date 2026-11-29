@@ -143,6 +143,10 @@ export const Selection = story({
     if (ctx.is("state", "comment")) return
     await play.type(ctx.text("comment"), '[aria-label="Comment on the quote"]')
     if (ctx.is("state", "typed")) return
-    await play.click(ctx.on("working") ? `text=${ctx.is("followUp", "queue") ? "Queue quote" : "Steer with quote"}` : "text=Send quote")
+    await play.click(
+      ctx.on("working")
+        ? `text=${ctx.is("followUp", "queue") ? "Queue quote" : "Steer with quote"}`
+        : "text=Send quote",
+    )
   },
 })

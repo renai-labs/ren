@@ -245,8 +245,7 @@ export default story({
       await play.find("output")
       return
     }
-    if (state === "search" || state === "searching")
-      return play.type("webhook", 'input[aria-label="Search tasks"]')
+    if (state === "search" || state === "searching") return play.type("webhook", 'input[aria-label="Search tasks"]')
     if (state === "noMatch") return play.type("no task is called this", 'input[aria-label="Search tasks"]')
     if (state === "collapsed") return play.click('[aria-label^="Toggle "]')
     if (state === "display") return play.click('[aria-label="Display options"]')

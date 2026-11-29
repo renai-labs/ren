@@ -77,9 +77,14 @@ const patch = [
   "",
 ].join("\n")
 
-const readme = ["# slugify", "", "Turns a task title into a git branch name.", "", "    slugify(\"Fix login\", \"ENG-12\")", ""].join(
-  "\n",
-)
+const readme = [
+  "# slugify",
+  "",
+  "Turns a task title into a git branch name.",
+  "",
+  '    slugify("Fix login", "ENG-12")',
+  "",
+].join("\n")
 
 export const kinds = [
   "reasoning",
@@ -166,7 +171,10 @@ export function stepContent(
     )
   if (kind === "text") return text("Both files are in place. Running the tests before I add the task identifier.")
   if (kind === "read")
-    return run({ filePath: `${workspace}/slugify.ts` }, "export function slugify(title: string, maxLength = 40): string {")
+    return run(
+      { filePath: `${workspace}/slugify.ts` },
+      "export function slugify(title: string, maxLength = 40): string {",
+    )
   if (kind === "grep")
     return run({ pattern: "slugify\\(", path: `${workspace}/src` }, "src/branch.ts:4\nsrc/tasks/start.ts:18", {
       matches: 3,
@@ -194,32 +202,55 @@ export function stepContent(
       { provider: "tinyfish" },
     )
   if (kind === "shell")
-    return run({ command: options.command ?? "bun test 2>&1", description: "Running bun tests" }, options.output ?? passing, {
-      status: "exited",
-      exit: 0,
-    })
+    return run(
+      { command: options.command ?? "bun test 2>&1", description: "Running bun tests" },
+      options.output ?? passing,
+      {
+        status: "exited",
+        exit: 0,
+      },
+    )
   if (kind === "shell-failed")
     return options.running
       ? run({ command: "bun test 2>&1" }, "")
       : tool(
           id,
           "shell",
-          { status: "completed", input: { command: "bun test 2>&1" }, output: failing, metadata: { status: "exited", exit: 1 } },
+          {
+            status: "completed",
+            input: { command: "bun test 2>&1" },
+            output: failing,
+            metadata: { status: "exited", exit: 1 },
+          },
           time,
         )
   if (kind === "background-shell")
     return options.running
-      ? run({ command: "bun run dev --port 4321" }, "", { shellID: "sh_01M8BEJ0DEVSERVER00000009", status: "running", output: "  VITE v7.1.2  ready in 412 ms" })
-      : run({ command: "bun run dev --port 4321" }, "Started in the background.", { shellID: "sh_01M8BEJ0DEVSERVER00000009", status: "running" })
+      ? run({ command: "bun run dev --port 4321" }, "", {
+          shellID: "sh_01M8BEJ0DEVSERVER00000009",
+          status: "running",
+          output: "  VITE v7.1.2  ready in 412 ms",
+        })
+      : run({ command: "bun run dev --port 4321" }, "Started in the background.", {
+          shellID: "sh_01M8BEJ0DEVSERVER00000009",
+          status: "running",
+        })
   if (kind === "edit")
     return options.running
-      ? run({ path: `${workspace}/slugify.ts`, oldString: "export function slugify(", newString: "function clean(" }, "")
+      ? run(
+          { path: `${workspace}/slugify.ts`, oldString: "export function slugify(", newString: "function clean(" },
+          "",
+        )
       : tool(
           id,
           "edit",
           {
             status: "completed",
-            input: { path: `${workspace}/slugify.ts`, oldString: "export function slugify(", newString: "function clean(" },
+            input: {
+              path: `${workspace}/slugify.ts`,
+              oldString: "export function slugify(",
+              newString: "function clean(",
+            },
             output: "Edit applied.",
             metadata: { files: [{ file: "slugify.ts", patch, additions: 9, deletions: 4, status: "modified" }] },
           },
@@ -306,6 +337,10 @@ export const userShell = (id: string, time: number, running: boolean): SessionMe
   command: "git status --short",
   status: running ? "running" : "exited",
   ...(running ? {} : { exit: 0 }),
-  ...(running ? {} : { output: { output: " M slugify.ts\n M slugify.test.ts\n?? README.md", cursor: 48, size: 48, truncated: false } }),
+  ...(running
+    ? {}
+    : {
+        output: { output: " M slugify.ts\n M slugify.test.ts\n?? README.md", cursor: 48, size: 48, truncated: false },
+      }),
   time: running ? { created: at(time) } : { created: at(time), completed: at(time + 400) },
 })

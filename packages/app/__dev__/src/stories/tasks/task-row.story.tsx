@@ -26,7 +26,10 @@ function Row(props: { ctx: Ctx }) {
   const agents = useAgents()
   const members = useMembers()
   const spaces = useSpaces()
-  const task = { ...shapeTask(base, ctx, labels), identifier: identifiers[ctx.get<keyof typeof identifiers>("identifier")] }
+  const task = {
+    ...shapeTask(base, ctx, labels),
+    identifier: identifiers[ctx.get<keyof typeof identifiers>("identifier")],
+  }
   const tree = ctx.get("tree")
   return (
     <div data-slot="task-list" className="@container/tasks flex flex-col">

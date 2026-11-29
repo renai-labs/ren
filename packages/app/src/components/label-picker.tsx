@@ -43,7 +43,7 @@ function LabelOptions(props: {
     <Command label="Labels">
       <CommandInput placeholder="Search or create labels…" value={query} onValueChange={setQuery} />
       <CommandList className="pt-1">
-        {creatable ? null : <CommandEmpty>No labels match.</CommandEmpty>}
+        {creatable ? null : <CommandEmpty>No labels yet. Type a name to create one.</CommandEmpty>}
         <CommandGroup className="p-0">
           {labels.map((label) => (
             <CommandItem

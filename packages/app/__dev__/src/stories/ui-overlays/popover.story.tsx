@@ -1,7 +1,14 @@
 import { Button } from "@ren/ui/button"
 import { Field, FieldGroup, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@ren/ui/popover"
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@ren/ui/popover"
 import { shape, text } from "../../kit/samples.js"
 import { control, story } from "../../kit/story.js"
 
@@ -57,7 +64,10 @@ export default story({
       label: "Due date link",
       values: { header: "title", body: "form", title: "Link", width: "w-80", align: "start" },
     },
-    { label: "Everything long", values: { title: text.sentences, descriptionText: text.paragraph, bodyText: text.paragraph } },
+    {
+      label: "Everything long",
+      values: { title: text.sentences, descriptionText: text.paragraph, bodyText: text.paragraph },
+    },
     { label: "Unbreakable", values: { title: text.unbreakable, descriptionText: text.url, bodyText: text.identifier } },
     {
       label: "Auto width, long title",

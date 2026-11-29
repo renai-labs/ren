@@ -39,7 +39,7 @@ export function TimeZonePicker(props: {
           <Button
             variant={props.variant ?? "outline"}
             disabled={props.disabled}
-            className={cn("justify-between font-normal", props.className)}
+            className={cn("max-w-full justify-between font-normal", props.className)}
             aria-label={`Timezone: ${label}`}
           />
         }

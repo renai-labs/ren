@@ -5,7 +5,8 @@ import { control, story, type Ctx } from "../../kit/story.js"
 import { driveLink, screenshotUrl, spaces } from "./chat.js"
 
 const styles = {
-  themed: "h1{font-size:20px}td,th{padding:4px 12px;text-align:left;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}",
+  themed:
+    "h1{font-size:20px}td,th{padding:4px 12px;text-align:left;border-bottom:1px solid color-mix(in srgb,currentColor 15%,transparent)}",
   own: "body{background:#fff;color:#1f2328;font:14px system-ui;margin:0;padding:16px}h1{font-size:20px}td,th{padding:4px 12px;text-align:left;border-bottom:1px solid #d0d7de}",
   ink: "body{color:#222;font:14px system-ui}h1{font-size:20px}td,th{padding:4px 12px;text-align:left;border-bottom:1px solid #ddd}",
 } as const

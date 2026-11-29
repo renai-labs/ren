@@ -53,7 +53,10 @@ export async function spacesOf(options: {
   return { ...body, items, total: items.length }
 }
 
-export async function chatsOf(request: MockRequest, options: { count: number; title?: string | undefined; busy: boolean }) {
+export async function chatsOf(
+  request: MockRequest,
+  options: { count: number; title?: string | undefined; busy: boolean },
+) {
   const body = await recorded<SessionPage>(chatList)
   const items = many(body.items, options.count).map((chat, index) => ({
     ...chat,
@@ -64,7 +67,12 @@ export async function chatsOf(request: MockRequest, options: { count: number; ti
 }
 
 export const sessionsHandler =
-  (options: { data: "loaded" | "loading" | "failed" | "offline"; count: number; title?: string | undefined; busy?: boolean }) =>
+  (options: {
+    data: "loaded" | "loading" | "failed" | "offline"
+    count: number
+    title?: string | undefined
+    busy?: boolean
+  }) =>
   (request: MockRequest) => {
     if (options.data === "loading") return pending
     if (options.data === "failed") return fail(500, "Chats are unavailable right now.")

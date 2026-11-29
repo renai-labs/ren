@@ -63,7 +63,9 @@ export default story({
     style: control.select("Diff style (preference)", ["unified", "split"], "unified"),
     capped: control.boolean("Capped height (inside a step)", true),
     action: control.boolean("Open in Changes", true, { help: "Only when the chat has its workspace panel." }),
-    outside: control.boolean("Path outside the workspace", false, { help: "An absolute path: no chip, the plain name." }),
+    outside: control.boolean("Path outside the workspace", false, {
+      help: "An absolute path: no chip, the plain name.",
+    }),
     count: control.quantity("Extra lines changed", 0, [0, 12, 200]),
     path: control.text("File path", "slugify.ts"),
   },
@@ -71,7 +73,11 @@ export default story({
     { label: "Split", values: { style: "split" } },
     { label: "Big diff, capped", values: { count: 200 } },
     { label: "Big diff, not capped", values: { count: 200, capped: false } },
-    { label: "Long path, narrow", values: { path: `packages/app/src/features/session/${text.identifier}.ts` }, width: 380 },
+    {
+      label: "Long path, narrow",
+      values: { path: `packages/app/src/features/session/${text.identifier}.ts` },
+      width: 380,
+    },
     { label: "Unbreakable name", values: { path: `${text.unbreakable}.ts` }, width: 380 },
     { label: "Right-to-left name", values: { path: `${shape.rtl}.md` } },
   ],
@@ -124,7 +130,9 @@ export const Chip = story({
       ],
       "chip",
     ),
-    panel: control.boolean("Opens in Files", true, { help: "Off: no workspace panel. With no clipboard either, the chip is disabled." }),
+    panel: control.boolean("Opens in Files", true, {
+      help: "Off: no workspace panel. With no clipboard either, the chip is disabled.",
+    }),
     state: control.state(
       [
         { value: "rest", label: "At rest" },
@@ -137,7 +145,10 @@ export const Chip = story({
     path: control.text("Path", "packages/app/src/features/session/slugify.ts"),
   },
   presets: [
-    { label: "Long path tooltip", values: { path: `packages/${text.identifier}/${text.unbreakable}.ts`, state: "tooltip" } },
+    {
+      label: "Long path tooltip",
+      values: { path: `packages/${text.identifier}/${text.unbreakable}.ts`, state: "tooltip" },
+    },
     { label: "Right-to-left", values: { path: `docs/${shape.rtl}.md` } },
   ],
   api: () => quietChat,
