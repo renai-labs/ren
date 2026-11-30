@@ -8,7 +8,7 @@ interface FooterLink {
   external?: boolean
 }
 
-const COLUMNS: { heading?: string; links: FooterLink[] }[] = [
+const columns = (useCases: FooterLink[]): { heading?: string; links: FooterLink[] }[] => [
   {
     heading: "Features",
     links: [
@@ -19,10 +19,7 @@ const COLUMNS: { heading?: string; links: FooterLink[] }[] = [
       { label: "Artifacts", href: "/docs/artifacts/" },
     ],
   },
-  {
-    heading: "Use cases",
-    links: [{ label: "Engineering" }, { label: "Support" }, { label: "Internal tools" }, { label: "Operations" }],
-  },
+  { heading: "Use cases", links: useCases },
   {
     heading: "Resources",
     links: [
@@ -97,11 +94,11 @@ function Link(props: FooterLink) {
   )
 }
 
-export function Footer() {
+export function Footer(props: { useCases: FooterLink[] }) {
   return (
     <footer className="l-wrap w-full l-root">
       <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-16 md:grid-cols-5 lg:pt-24">
-        {COLUMNS.map((column) => (
+        {columns(props.useCases).map((column) => (
           <div key={column.heading ?? "legal"}>
             {column.heading ? <h3 className="mb-[23px] l-small font-normal text-l-muted">{column.heading}</h3> : null}
             <ul className="flex flex-col gap-[9px]">
