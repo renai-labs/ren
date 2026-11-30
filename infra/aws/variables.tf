@@ -28,6 +28,12 @@ variable "domain" {
   description = "The deployment's domain, an existing public zone, for example example.com. The app serves on it; api., llm., inference. and egress. are under it."
 }
 
+variable "previous_domain" {
+  type        = string
+  default     = null
+  description = "The deployment's previous domain, one level under `domain`, for example v2.example.com. Only api.<previous_domain>/oauth/client.json answers, with the OAuth client document the server served under it (previous-domain.tf)."
+}
+
 variable "database_identifier" {
   type        = string
   description = "The Postgres instance's identifier; its subnet group and security group are named after it."
