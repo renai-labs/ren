@@ -253,7 +253,7 @@ type TaskLookups = ReturnType<typeof useTaskLookups>
 
 const Display = Schema.Struct({
   groupBy: Schema.Literals(["status", "space", "agent"]),
-  orderBy: Schema.Literals(["created", "priority"]),
+  orderBy: Schema.Literals(["created", "priority", "due"]),
   direction: Schema.Literals(["asc", "desc"]),
   showEmpty: Schema.Boolean,
   filters: Schema.Record(Schema.String, Schema.Array(Schema.String)),

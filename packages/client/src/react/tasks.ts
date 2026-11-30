@@ -81,14 +81,21 @@ export const filterValues = (task: TaskInfo, userId?: string): Record<string, Re
 
 const priorityRank: Readonly<Record<string, number>> = { high: 0, medium: 1, low: 2 }
 
-export const order =
-  (display: { readonly orderBy: string; readonly direction: string }) => (a: TaskInfo, b: TaskInfo) => {
-    const value =
-      display.orderBy === "priority"
+export const order = (display: { readonly orderBy: string; readonly direction: string }) => {
+  const sign = display.direction === "asc" ? 1 : -1
+  return (a: TaskInfo, b: TaskInfo) => {
+    if (display.orderBy === "due") {
+      const due = a.dueAt && b.dueAt ? Date.parse(a.dueAt) - Date.parse(b.dueAt) : 0
+      return Number(!a.dueAt) - Number(!b.dueAt) || sign * due || Date.parse(b.createdAt) - Date.parse(a.createdAt)
+    }
+    return (
+      sign *
+      (display.orderBy === "priority"
         ? (priorityRank[a.priority ?? ""] ?? 3) - (priorityRank[b.priority ?? ""] ?? 3)
-        : Date.parse(a.createdAt) - Date.parse(b.createdAt)
-    return display.direction === "asc" ? value : -value
+        : Date.parse(a.createdAt) - Date.parse(b.createdAt))
+    )
   }
+}
 
 const wordRank = (task: TaskInfo, word: string) => {
   const identifier = task.identifier.toLowerCase()
