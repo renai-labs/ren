@@ -23,12 +23,12 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
   </SectionHead>
 
   <div
-    class="mt-10 flex flex-col overflow-hidden rounded-lg border border-l-line font-geist-mono text-[13px] md:h-[738px] md:flex-row lg:mt-14"
+    class="mt-10 flex flex-col overflow-hidden rounded-lg border border-l-line font-l-mono text-[13px] md:h-[738px] md:flex-row lg:mt-14"
   >
-    <nav aria-label="Files" data-tree class="max-h-[238px] shrink-0 overflow-y-auto border-b border-l-line md:max-h-none md:w-[260px] md:border-r md:border-b-0">
+    <nav aria-label="Files" data-tree class="shrink-0 border-b border-l-line max-md:no-scrollbar max-md:overflow-x-auto md:w-[260px] md:overflow-y-auto md:border-r md:border-b-0">
       <SpecTree paths={FILES.map((file) => file.path)} open={OPEN} />
     </nav>
-    <div class="flex h-[420px] min-w-0 flex-1 flex-col md:h-auto">
+    <div class="@container flex h-[420px] min-w-0 flex-1 flex-col md:h-auto">
       <div class="flex h-11 shrink-0 items-center justify-between gap-4 border-b border-l-line pr-2 pl-5 text-l-muted">
         <span data-path class="truncate">.ren/{OPEN}</span>
         <button
@@ -61,16 +61,31 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
                   .map((line) => (file.path.endsWith(".yaml") ? YAML : TEXT).exec(line)?.groups)
                   .map((line) => <span class="line"><span class="p">{line?.lead}</span><span class="k">{line?.key}</span><span class="p">{line?.colon}</span><span class:list={{ s: QUOTED.test(line?.value ?? ""), n: CONSTANT.test(line?.value ?? "") }}>{line?.value}</span></span>)
                 return block.note ? (
-                  <a
-                    href={block.href}
-                    target="_blank"
-                    rel="noopener"
-                    data-note
-                    class="block outline-none hover:bg-l-surface hover:shadow-[inset_2px_0_0_var(--l-fg)] focus-visible:bg-l-surface focus-visible:shadow-[inset_2px_0_0_var(--l-fg)]"
-                  >
-                    {lines}
-                    <span class="sr-only">{block.note}</span>
-                  </a>
+                  <>
+                    <a
+                      href={block.href}
+                      target="_blank"
+                      rel="noopener"
+                      data-note
+                      class="group/note block outline-none hover:bg-l-surface hover:shadow-[inset_2px_0_0_var(--l-fg)] focus-visible:bg-l-surface focus-visible:shadow-[inset_2px_0_0_var(--l-fg)] data-open:bg-l-surface data-open:shadow-[inset_2px_0_0_var(--l-fg)] pointer-coarse:shadow-[inset_2px_0_0_var(--l-line)]"
+                    >
+                      <span aria-hidden="true" class="pointer-events-none sticky left-0 hidden h-0 w-[100cqw] pointer-coarse:block">
+                        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" class="absolute top-[3px] right-3.5 size-4 text-l-muted group-data-open/note:text-l-fg">
+                          <circle cx="8" cy="8" r="6.25" />
+                          <path d="M8 7.25v3.5M8 5.1v.05" />
+                        </svg>
+                      </span>
+                      {lines}
+                      <span class="sr-only">{block.note}</span>
+                    </a>
+                    <div hidden class="sticky left-0 w-[100cqw] bg-l-surface py-3 pr-5 pl-16 font-l-sans text-sm/[21px] font-normal tracking-[-0.006em] text-l-fg shadow-[inset_2px_0_0_var(--l-fg)]">
+                      <p>{block.note}</p>
+                      <a href={block.href} target="_blank" rel="noopener" class="mt-2 l-link">
+                        Read the documentation
+                        <ArrowUpRightIcon />
+                      </a>
+                    </div>
+                  </>
                 ) : (
                   lines
                 )
@@ -83,7 +98,7 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
     <div
       data-tip
       aria-hidden="true"
-      class="pointer-events-none invisible fixed top-0 left-0 z-10 flex w-80 origin-top-left scale-[0.97] items-start gap-3 rounded-lg bg-l-solid p-4 font-geist text-sm/[21px] tracking-[-0.006em] text-l-solid-fg opacity-0 shadow-lg transition-[opacity,scale] duration-125 ease-(--l-ease-out) data-open:visible data-open:scale-100 data-open:opacity-100"
+      class="pointer-events-none invisible fixed top-0 left-0 z-10 flex w-80 origin-top-left scale-[0.97] items-start gap-3 rounded-lg bg-l-solid p-4 font-l-sans text-sm/[21px] tracking-[-0.006em] text-l-solid-fg opacity-0 shadow-lg transition-[opacity,scale] duration-125 ease-(--l-ease-out) data-open:visible data-open:scale-100 data-open:opacity-100"
     >
       <span class="flex-1"></span>
       <ArrowUpRightIcon />
@@ -112,7 +127,14 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
         item.ariaCurrent = item === file ? "true" : null
       for (const pane of document.querySelectorAll<HTMLElement>("[data-pane]")) pane.hidden = pane.dataset.pane !== path
       document.querySelector("[data-path]")?.replaceChildren(`.ren/${path}`)
+      file?.scrollIntoView({ block: "nearest", inline: "nearest" })
     })
+  const tree = document.querySelector("[data-tree]")
+  const current = tree?.querySelector('[aria-current="true"]')
+  if (tree && current)
+    tree.scrollLeft =
+      (current.closest("ul")?.previousElementSibling ?? current).getBoundingClientRect().left -
+      tree.getBoundingClientRect().left
 
   const tip = document.querySelector<HTMLElement>("[data-tip]")
   let shown: Element | null = null
@@ -126,6 +148,17 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
     tip.style.translate = `${Math.max(8, Math.min(x, innerWidth - tip.offsetWidth - 8))}px ${top}px`
   }
   const hide = () => point(null, 0, 0)
+  let touch = false
+  tip?.parentElement?.addEventListener("pointerdown", (event) => {
+    touch = event.pointerType !== "mouse"
+  })
+  tip?.parentElement?.addEventListener("click", (event) => {
+    const note = event.target instanceof Element ? event.target.closest("[data-note]") : null
+    if (!touch || !note) return
+    event.preventDefault()
+    const body = note.nextElementSibling
+    if (body instanceof HTMLElement) body.hidden = !note.toggleAttribute("data-open")
+  })
   tip?.parentElement?.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse") return
     point(

@@ -48,6 +48,7 @@ describe("a page", () => {
     ["/home", { signedIn: true }, "/index.html"],
     ["/docs", {}, "/docs/index.html"],
     ["/docs/quickstart/", {}, "/docs/quickstart/index.html"],
+    ["/use-cases/pr-reviews/", { signedIn: true }, "/use-cases/pr-reviews/index.html"],
     ["/settings/preferences", {}, "/app/index.html"],
     ["/apps", {}, "/app/index.html"],
     ["/docsearch", {}, "/app/index.html"],

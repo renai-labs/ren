@@ -1,0 +1,98 @@
+---
+import type { InferGetStaticPropsType } from "astro"
+import { getCollection, render } from "astro:content"
+import Cta from "../../components/landing/cta.astro"
+import Embed from "../../components/landing/embed.astro"
+import FinalCta from "../../components/landing/final-cta.astro"
+import { ArrowRightIcon } from "../../components/ui/icons.js"
+import Layout from "../../layouts/layout.astro"
+
+export const getStaticPaths = async () => {
+  const cases = (await getCollection("useCases")).toSorted((a, b) => a.data.order - b.data.order)
+  return cases.map((entry) => ({
+    params: { slug: entry.id },
+    props: { entry, others: cases.filter((item) => item.id !== entry.id) },
+  }))
+}
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>
+
+const entry = Astro.props.entry
+const content = await render(entry)
+---
+
+<Layout title={entry.data.title} description={entry.data.summary} themed>
+  <script
+    type="application/ld+json"
+    set:html={JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: entry.data.faq.map((item) => ({
+        "@type": "Question",
+        name: item.question,
+        acceptedAnswer: { "@type": "Answer", text: item.answer },
+      })),
+    })}
+  />
+
+  <main class="l-root">
+    <article class="l-wrap pt-16 lg:pt-28">
+      <header class="mx-auto flex max-w-[720px] flex-col items-center text-center l-rise">
+        <a href="/#use-cases" class="l-small text-l-muted transition-colors-quick hover:text-l-fg">Use cases</a>
+        <h1 class="mt-4 l-display-sm text-l-fg lg:l-display">{entry.data.title}</h1>
+        <p class="mt-4 l-lead text-l-muted">{entry.data.summary}</p>
+        <Cta source={`use-case-${entry.id}`} demo class="mt-8 justify-center" />
+      </header>
+
+      <Embed
+        src={entry.data.embed.src}
+        query={entry.data.embed.query}
+        width={544}
+        height={340}
+        label={`${entry.data.title}. Animated preview`}
+        class="mx-auto mt-12 aspect-[544/340] w-full max-w-[896px] rounded-lg l-rise [--i:1] lg:mt-16"
+      />
+
+      <div class="mx-auto mt-12 max-w-[896px] l-prose lg:mt-20">
+        <content.Content />
+        <h2>Questions</h2>
+        {
+          entry.data.faq.map((item) => (
+            <>
+              <h3>{item.question}</h3>
+              <p>{item.answer}</p>
+            </>
+          ))
+        }
+      </div>
+    </article>
+
+    <section class="l-wrap py-16 lg:py-24">
+      <h2 class="l-title-sm text-l-fg">More use cases</h2>
+      <div class="mt-8 max-md:l-carousel md:grid md:grid-cols-3 md:gap-x-6">
+        {
+          Astro.props.others.map((item) => (
+            <div>
+              <Embed
+                src={item.data.embed.src}
+                query={item.data.embed.query}
+                width={544}
+                height={340}
+                label={`${item.data.title}. Animated preview`}
+                class="aspect-[544/340] w-full rounded-lg"
+              />
+              <h3 class="mt-5 l-body font-medium text-l-fg">{item.data.title}</h3>
+              <p class="mt-2 l-small text-l-muted">{item.data.summary}</p>
+              <a href={`/use-cases/${item.id}/`} class="mt-4 l-link">
+                {item.data.link}
+                <ArrowRightIcon />
+              </a>
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    <FinalCta />
+  </main>
+</Layout>

@@ -14,15 +14,15 @@ const names = [
   ),
 ]
 const row =
-  "group flex h-[34px] w-full items-center gap-2.5 pr-3 text-left text-l-muted transition-colors-quick hover:text-l-fg aria-[current=true]:bg-l-solid aria-[current=true]:text-l-solid-fg"
-const indent = `padding-left:${16 + (base.split("/").length - 1) * 16}px`
+  "group flex h-11 shrink-0 items-center gap-2.5 px-4 text-left whitespace-nowrap text-l-muted transition-colors-quick hover:text-l-fg aria-[current=true]:bg-l-solid aria-[current=true]:text-l-solid-fg md:h-[34px] md:w-full md:pr-3 md:pl-(--indent)"
+const indent = `--indent:${16 + (base.split("/").length - 1) * 16}px`
 ---
 
-<ul class="peer-aria-[expanded=false]:hidden">
+<ul class="max-md:flex peer-aria-[expanded=false]:hidden">
   {
     names.map((name) =>
       Astro.props.paths.includes(base + name) ? (
-        <li>
+        <li class="max-md:flex">
           <button
             type="button"
             class={row}
@@ -40,7 +40,7 @@ const indent = `padding-left:${16 + (base.split("/").length - 1) * 16}px`
           </button>
         </li>
       ) : (
-        <li>
+        <li class="max-md:flex">
           <button
             type="button"
             class={`peer ${row}`}
