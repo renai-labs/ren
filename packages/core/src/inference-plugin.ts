@@ -29,7 +29,6 @@ export interface Fields {
 
 export interface Saved {
   readonly last4: string
-  readonly testedAt: DateTime.Utc
 }
 
 export interface Key extends Saved {
@@ -71,11 +70,6 @@ export interface Plugin {
     organizationId: Auth.OrganizationID,
     models: ProviderInput.ModelListInput["models"],
   ) => Effect.Effect<void, Unavailable | Rejected>
-  readonly test: (
-    provider: string,
-    organizationId: Auth.OrganizationID,
-    fields: Fields,
-  ) => Effect.Effect<{ readonly ok: boolean; readonly message?: string }, Unavailable | Rejected>
   readonly saveKey: (
     provider: string,
     organizationId: Auth.OrganizationID,

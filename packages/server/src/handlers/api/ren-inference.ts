@@ -34,9 +34,6 @@ export const RenInferenceHandler = HttpApiBuilder.group(Api, "ren-inference", (h
   Effect.gen(function* () {
     const inference = yield* RenInference.Service
     return handlers
-      .handle("ren-inference.connect", (request) =>
-        Effect.flatMap(Primitive.currentActor, (actor) => mapFailure(inference.connect(actor, request.payload))),
-      )
       .handle("ren-inference.signIn.start", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) => mapFailure(inference.signIn(actor, request.payload))),
       )

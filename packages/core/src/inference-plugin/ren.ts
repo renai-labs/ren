@@ -49,8 +49,6 @@ export const plugin = Effect.gen(function* () {
       inference.updateProvider(organizationId, provider, change).pipe(Effect.mapError(rejectedOr)),
     switchModels: (provider, organizationId, models) =>
       inference.switchModels(organizationId, provider, models).pipe(Effect.mapError(rejectedOr)),
-    test: (provider, organizationId, fields) =>
-      inference.testKey(organizationId, provider, fields).pipe(Effect.mapError(rejectedOr)),
     saveKey: (provider, organizationId, fields, savedBy) =>
       inference.saveKey(organizationId, provider, fields, savedBy).pipe(Effect.mapError(rejectedOr)),
     removeKey: (provider, organizationId) =>

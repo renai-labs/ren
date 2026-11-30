@@ -86,7 +86,6 @@ describe("ProviderSettings (Providers P7, P17, P29)", () => {
       ])
       const changes: ReadonlyArray<Effect.Effect<unknown, ProviderSettings.Failure>> = [
         found.providers.update(found.member, "ren", { enabled: false }),
-        found.providers.test(found.member, "groq", fields(secret)),
         found.providers.saveKey(found.member, "groq", fields(secret)),
         found.providers.removeKey(found.member, "groq"),
         found.providers.updateModels(found.member, "ren", { models: [{ id: "ren/vendor/two", enabled: false }] }),
@@ -102,10 +101,6 @@ describe("ProviderSettings (Providers P7, P17, P29)", () => {
     () =>
       Effect.gen(function* () {
         const found = yield* setup
-        expect(yield* found.providers.test(found.admin, "groq", fields("bad-key"))).toEqual({
-          ok: false,
-          message: "Invalid API Key",
-        })
         const refused = yield* Effect.flip(found.providers.saveKey(found.admin, "groq", fields("bad-key")))
         expect(refused).toMatchObject({ _tag: "Primitive.Invalid", message: "Invalid API Key" })
         expect((yield* found.providers.page(found.admin)).providers.map((each) => [each.id, each.added])).toEqual([

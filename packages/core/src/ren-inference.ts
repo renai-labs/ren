@@ -29,7 +29,6 @@ export interface KeyFields {
 
 export interface SavedKey {
   readonly last4: string
-  readonly testedAt: DateTime.Utc
 }
 
 export const ProviderSettings = Schema.Record(
@@ -40,7 +39,6 @@ export const ProviderSettings = Schema.Record(
     key: Schema.optionalKey(
       Schema.Struct({
         last4: Schema.String,
-        testedAt: Schema.DateTimeUtc,
         savedBy: Schema.optionalKey(Auth.MemberID),
       }),
     ),
@@ -52,10 +50,6 @@ export type ProviderSettings = typeof ProviderSettings.Type
 export type Failure = Primitive.NotFound | Primitive.Forbidden | Primitive.Invalid | Primitive.Conflict | Unavailable
 
 export interface Interface {
-  readonly connect: (
-    actor: Actor.Info,
-    input: RenInference.ConnectInput,
-  ) => Effect.Effect<RenInference.ConnectResult, Failure>
   readonly signIn: (actor: Actor.Info, input: RenInference.SignInInput) => Effect.Effect<RenInference.SignIn, Failure>
   readonly completeSignIn: (
     actor: Actor.Info,
@@ -105,11 +99,6 @@ export interface Interface {
     provider: string,
     models: Provider.ModelListInput["models"],
   ) => Effect.Effect<void, Failure>
-  readonly testKey: (
-    organizationId: Auth.OrganizationID,
-    provider: string,
-    fields: KeyFields,
-  ) => Effect.Effect<{ readonly ok: boolean; readonly message?: string }, Failure>
   readonly saveKey: (
     organizationId: Auth.OrganizationID,
     provider: string,
@@ -136,9 +125,7 @@ const renOrganization = "ren"
 
 const ErrorBody = Schema.Struct({ error: Schema.optional(Schema.String) })
 
-const TestAnswer = Schema.Struct({ ok: Schema.Boolean, message: Schema.optional(Schema.String) })
-
-const SavedAnswer = Schema.Struct({ last4: Schema.String, testedAt: Schema.DateTimeUtc })
+const SavedAnswer = Schema.Struct({ last4: Schema.String })
 
 const revealed = (fields: KeyFields) =>
   Object.fromEntries(
@@ -370,11 +357,6 @@ export const layer = Layer.effect(
     })
 
     return Service.of({
-      connect: Effect.fn("RenInference.connect")(function* (actor, input) {
-        yield* forbidden(actor, RenInferencePolicy.actions.connect, Access.organization)
-        if (input.connectionId) yield* manageable(actor, input.connectionId)
-        return yield* call(yield* personOf(actor), "POST", "/v1/connect", RenInference.ConnectResult, input)
-      }),
       signIn: Effect.fn("RenInference.signIn")(function* (actor, input) {
         yield* forbidden(actor, RenInferencePolicy.actions.connect, Access.organization)
         return yield* call(
@@ -520,12 +502,6 @@ export const layer = Layer.effect(
       switchModels: Effect.fn("RenInference.switchModels")(function* (organizationId, provider, models) {
         yield* send({ org: organizationId }, "PATCH", `${providerPath(provider)}/models`, { models })
       }),
-      testKey: Effect.fn("RenInference.testKey")(function* (organizationId, provider, fields) {
-        const answer = yield* call({ org: organizationId }, "POST", `${providerPath(provider)}/test`, TestAnswer, {
-          fields: revealed(fields),
-        })
-        return answer.message ? { ok: answer.ok, message: answer.message } : { ok: answer.ok }
-      }),
       saveKey: Effect.fn("RenInference.saveKey")(function* (organizationId, provider, fields, savedBy) {
         return yield* call(
           { org: organizationId, member: savedBy },
@@ -567,7 +543,6 @@ const notConfigured = () => new Unavailable({ message: "The Ren Inference Servic
 export const layerNone = Layer.succeed(
   Service,
   Service.of({
-    connect: () => Effect.fail(notConfigured()),
     signIn: () => Effect.fail(notConfigured()),
     completeSignIn: () => Effect.fail(notConfigured()),
     list: () => Effect.fail(notConfigured()),
@@ -585,7 +560,6 @@ export const layerNone = Layer.succeed(
     providerSettings: () => Effect.fail(notConfigured()),
     updateProvider: () => Effect.fail(notConfigured()),
     switchModels: () => Effect.fail(notConfigured()),
-    testKey: () => Effect.fail(notConfigured()),
     saveKey: () => Effect.fail(notConfigured()),
     removeKey: () => Effect.fail(notConfigured()),
     models: () => Effect.fail(notConfigured()),

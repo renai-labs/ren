@@ -35,7 +35,6 @@ const connection = () => ({
 let removed = Promise.withResolvers<void>()
 
 const replies = new Map<string, () => Response>([
-  ["POST /v1/connect", () => Response.json({ url: "https://inference.test/connect?t=one-time" })],
   ["GET /v1/connections", () => Response.json([connection()])],
   ["PATCH /v1/connections/conn_1", () => Response.json(connection())],
   ["DELETE /v1/connections/conn_1", () => new Response(null, { status: 204 })],
@@ -76,31 +75,6 @@ afterAll(async () => {
 })
 
 describe("ren-inference", () => {
-  test("the connect route returns the service's url and never reads a code", async () => {
-    const owner = sessionCookie(await signUp(app, "connect@gmail.com", "Owner"))
-    seen.length = 0
-
-    const response = await call(app, owner, "POST", "/ren-inference/connect", {
-      returnUrl: "http://localhost:5173/app/settings/providers",
-    })
-
-    expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ url: "https://inference.test/connect?t=one-time" })
-    expect(seen).toEqual([
-      {
-        method: "POST",
-        path: "/v1/connect",
-        body: { returnUrl: "http://localhost:5173/app/settings/providers" },
-        claims: expect.objectContaining({
-          org: expect.stringMatching(/^org_/),
-          sub: expect.stringMatching(/^usr_/),
-          member: expect.stringMatching(/^mem_/),
-        }),
-      },
-    ])
-    expect(seen.at(0)?.claims.role).toBeUndefined()
-  })
-
   test("removing a member asks the service to forget them, and a 503 does not block the removal", async () => {
     const owner = sessionCookie(await signUp(app, "lead@gmail.com", "Lead"))
     const joiner = sessionCookie(await signUp(app, "leaver@gmail.com", "Leaver"))
@@ -168,14 +142,6 @@ describe("ren-inference", () => {
     seen.length = 0
     expect((await call(app, grace, "PATCH", "/ren-inference/connections/conn_1", { label: "Mine" })).status).toBe(403)
     expect((await call(app, grace, "DELETE", "/ren-inference/connections/conn_1")).status).toBe(403)
-    expect(
-      (
-        await call(app, grace, "POST", "/ren-inference/connect", {
-          returnUrl: "http://localhost:5173/app/settings/providers",
-          connectionId: "conn_1",
-        })
-      ).status,
-    ).toBe(403)
     expect(seen.filter((entry) => entry.path !== "/v1/connections")).toEqual([])
     expect((await call(app, ada, "PATCH", "/ren-inference/connections/conn_1", { label: "Ada’s" })).status).toBe(200)
     expect((await call(app, owner, "DELETE", "/ren-inference/connections/conn_1")).status).toBe(204)

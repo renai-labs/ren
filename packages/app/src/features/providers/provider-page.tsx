@@ -14,7 +14,7 @@ import { toast } from "@ren/ui/sonner"
 import { Switch } from "@ren/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@ren/ui/tabs"
-import { formatDateTime, formatUtcDate, formatUtcMonth, formatWeekdayTime } from "@ren/ui/time"
+import { formatUtcDate, formatUtcMonth, formatWeekdayTime } from "@ren/ui/time"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EditableText } from "../../components/editable-text.js"
@@ -123,7 +123,7 @@ function ModelHeader(props: { subscription: boolean }) {
             <TableHead className="text-right">Cache read /1M</TableHead>
           </>
         )}
-        <TableHead className="w-16">On</TableHead>
+        {props.subscription ? null : <TableHead className="w-16">On</TableHead>}
       </TableRow>
     </TableHeader>
   )
@@ -154,14 +154,16 @@ function ModelRow(props: {
           <TableCell className="text-right tabular-nums">{usd(model.price?.cacheRead)}</TableCell>
         </>
       )}
-      <TableCell>
-        <Switch
-          aria-label={`${model.name} on`}
-          checked={model.enabled}
-          disabled={!props.onSwitch}
-          onCheckedChange={(enabled) => props.onSwitch?.(enabled)}
-        />
-      </TableCell>
+      {props.subscription ? null : (
+        <TableCell>
+          <Switch
+            aria-label={`${model.name} on`}
+            checked={model.enabled}
+            disabled={!props.onSwitch}
+            onCheckedChange={(enabled) => props.onSwitch?.(enabled)}
+          />
+        </TableCell>
+      )}
     </TableRow>
   )
 }
@@ -241,7 +243,7 @@ function Models(props: { providerId: string; name: string; provider: ProviderInf
                   model={model}
                   subscription={subscription}
                   onSwitch={
-                    data.canManage
+                    data.canManage && !subscription
                       ? (enabled) =>
                           update.mutate(
                             { id: props.providerId, models: [{ id: model.id, enabled }] },
@@ -267,7 +269,7 @@ function KeySection(props: { provider: ProviderInfo; onConnect: () => void; onRe
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {key ? (
           <span>
-            <span className="font-mono">…{key.last4}</span> · Tested {formatDateTime(key.testedAt)}
+            <span className="font-mono">…{key.last4}</span>
             {key.savedBy?.name ? ` · ${key.savedBy.name}` : ""}
           </span>
         ) : (

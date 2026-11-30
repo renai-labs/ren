@@ -10,20 +10,6 @@ const errors = [NotFoundError, ForbiddenError, InvalidRequestError, ConflictErro
 
 export const RenInferenceGroup = HttpApiGroup.make("ren-inference")
   .add(
-    HttpApiEndpoint.post("ren-inference.connect", "/ren-inference/connect", {
-      payload: RenInference.ConnectInput,
-      success: RenInference.ConnectResult,
-      error: errors,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "ren-inference.connect",
-        summary: "Start a provider sign-in",
-        description:
-          "Return the address of the Ren Inference Service sign-in page. Send the browser there; it comes back to `returnUrl`. Any member connects; the connection serves the whole organization.",
-      }),
-    ),
-  )
-  .add(
     HttpApiEndpoint.post("ren-inference.signIn.start", "/ren-inference/sign-in", {
       payload: RenInference.SignInInput,
       success: RenInference.SignIn,

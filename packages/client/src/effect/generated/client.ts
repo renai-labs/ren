@@ -1944,16 +1944,6 @@ const adaptGroupOauthApp = (raw: RawClient["oauth-app"]) => ({
   archive: EndpointOauthAppArchive(raw),
 })
 
-type RenInferenceConnectRequest = Parameters<RawClient["ren-inference"]["ren-inference.connect"]>[0]
-type RenInferenceConnectInput = {
-  readonly returnUrl: RenInferenceConnectRequest["payload"]["returnUrl"]
-  readonly connectionId?: RenInferenceConnectRequest["payload"]["connectionId"]
-}
-const EndpointRenInferenceConnect = (raw: RawClient["ren-inference"]) => (input: RenInferenceConnectInput) =>
-  raw["ren-inference.connect"]({
-    payload: { returnUrl: input["returnUrl"], connectionId: input["connectionId"] },
-  }).pipe(Effect.mapError(mapClientError))
-
 type RenInferenceSignInStartRequest = Parameters<RawClient["ren-inference"]["ren-inference.signIn.start"]>[0]
 type RenInferenceSignInStartInput = { readonly provider: RenInferenceSignInStartRequest["payload"]["provider"] }
 const EndpointRenInferenceSignInStart = (raw: RawClient["ren-inference"]) => (input: RenInferenceSignInStartInput) =>
@@ -2040,7 +2030,6 @@ const EndpointRenInferenceHarnessPlan = (raw: RawClient["ren-inference"]) => (in
   }).pipe(Effect.mapError(mapClientError))
 
 const adaptGroupRenInference = (raw: RawClient["ren-inference"]) => ({
-  connect: EndpointRenInferenceConnect(raw),
   signIn: { start: EndpointRenInferenceSignInStart(raw), complete: EndpointRenInferenceSignInComplete(raw) },
   connection: {
     list: EndpointRenInferenceConnectionList(raw),
@@ -2071,16 +2060,6 @@ const EndpointProviderUpdate = (raw: RawClient["provider"]) => (input: ProviderU
     params: { id: input["id"] },
     payload: { enabled: input["enabled"], method: input["method"] },
   }).pipe(Effect.mapError(mapClientError))
-
-type ProviderTestRequest = Parameters<RawClient["provider"]["provider.test"]>[0]
-type ProviderTestInput = {
-  readonly id: ProviderTestRequest["params"]["id"]
-  readonly fields: ProviderTestRequest["payload"]["fields"]
-}
-const EndpointProviderTest = (raw: RawClient["provider"]) => (input: ProviderTestInput) =>
-  raw["provider.test"]({ params: { id: input["id"] }, payload: { fields: input["fields"] } }).pipe(
-    Effect.mapError(mapClientError),
-  )
 
 type ProviderKeySaveRequest = Parameters<RawClient["provider"]["provider.key.save"]>[0]
 type ProviderKeySaveInput = {
@@ -2115,7 +2094,6 @@ const EndpointProviderModelsUpdate = (raw: RawClient["provider"]) => (input: Pro
 const adaptGroupProvider = (raw: RawClient["provider"]) => ({
   list: EndpointProviderList(raw),
   update: EndpointProviderUpdate(raw),
-  test: EndpointProviderTest(raw),
   key: { save: EndpointProviderKeySave(raw), remove: EndpointProviderKeyRemove(raw) },
   models: { list: EndpointProviderModelsList(raw), update: EndpointProviderModelsUpdate(raw) },
 })

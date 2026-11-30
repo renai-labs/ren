@@ -151,7 +151,6 @@ import type {
   OauthAppCreateInput,
   OauthAppUpdateInput,
   OauthAppArchiveInput,
-  RenInferenceConnectInput,
   RenInferenceSignInStartInput,
   RenInferenceSignInCompleteInput,
   RenInferenceConnectionRenameInput,
@@ -162,7 +161,6 @@ import type {
   RenInferenceKeySecretInput,
   RenInferenceHarnessPlanInput,
   ProviderUpdateInput,
-  ProviderTestInput,
   ProviderKeySaveInput,
   ProviderKeyRemoveInput,
   ProviderModelsListInput,
@@ -1637,14 +1635,6 @@ export function make(client: ReturnType<typeof Ren.make>) {
       },
     },
     "ren-inference": {
-      connect: {
-        mutationKey: () => ["ren-inference", "connect"] as const,
-        mutationOptions: () =>
-          mutationOptions({
-            mutationKey: ["ren-inference", "connect"] as const,
-            mutationFn: (input: RenInferenceConnectInput) => client["ren-inference"]["connect"](input),
-          }),
-      },
       signIn: {
         start: {
           mutationKey: () => ["ren-inference", "signIn", "start"] as const,
@@ -1764,14 +1754,6 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["provider", "update"] as const,
             mutationFn: (input: ProviderUpdateInput) => client["provider"]["update"](input),
-          }),
-      },
-      test: {
-        mutationKey: () => ["provider", "test"] as const,
-        mutationOptions: () =>
-          mutationOptions({
-            mutationKey: ["provider", "test"] as const,
-            mutationFn: (input: ProviderTestInput) => client["provider"]["test"](input),
           }),
       },
       key: {
