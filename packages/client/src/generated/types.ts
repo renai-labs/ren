@@ -398,8 +398,6 @@ export type OAuthAppDiscovery = "live" | "static"
 
 export type OAuthAppTokenEndpointAuth = "none" | "client_secret_basic" | "client_secret_post"
 
-export type RenInferenceConnectResult = { url: string }
-
 export type RenInferenceSignIn = { id: string; url: string; expiresAt: string; paste: string }
 
 export type RenInferenceTone = "ok" | "warn" | "error"
@@ -435,8 +433,6 @@ export type InferencePluginField = {
   multiline?: boolean
   placeholder?: string
 }
-
-export type ProviderTestResult = { ok: boolean; message?: string }
 
 export type ModelsType = "chat" | "image" | "transcription" | "decision" | "speech" | "realtime" | "video"
 
@@ -1643,7 +1639,7 @@ export type RenInferenceCreatedKey = {
   baseUrl: string
 }
 
-export type ProviderKey = { last4: string; testedAt: string; savedBy: RenInferenceKeyOwner | null }
+export type ProviderKey = { last4: string; savedBy: RenInferenceKeyOwner | null }
 
 export type RenInferenceKeyUsage = {
   keyId: string
@@ -9892,13 +9888,6 @@ export type OauthAppArchiveInput = { readonly id: { readonly id: string }["id"] 
 
 export type OauthAppArchiveOutput = OAuthAppInfo
 
-export type RenInferenceConnectInput = {
-  readonly returnUrl: { readonly returnUrl: string; readonly connectionId?: string | undefined }["returnUrl"]
-  readonly connectionId?: { readonly returnUrl: string; readonly connectionId?: string | undefined }["connectionId"]
-}
-
-export type RenInferenceConnectOutput = RenInferenceConnectResult
-
 export type RenInferenceSignInStartInput = { readonly provider: { readonly provider: string }["provider"] }
 
 export type RenInferenceSignInStartOutput = RenInferenceSignIn
@@ -10000,13 +9989,6 @@ export type ProviderUpdateInput = {
 }
 
 export type ProviderUpdateOutput = void
-
-export type ProviderTestInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly fields: { readonly fields: { readonly [x: string]: string } }["fields"]
-}
-
-export type ProviderTestOutput = ProviderTestResult
 
 export type ProviderKeySaveInput = {
   readonly id: { readonly id: string }["id"]

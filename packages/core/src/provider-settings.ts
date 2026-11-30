@@ -22,7 +22,6 @@ type Fields = Provider.KeyInput["fields"]
 export interface Interface {
   readonly page: (actor: Actor.Info) => Effect.Effect<Provider.Page, Failure>
   readonly update: (actor: Actor.Info, providerId: string, input: Provider.UpdateInput) => Effect.Effect<void, Failure>
-  readonly test: (actor: Actor.Info, providerId: string, fields: Fields) => Effect.Effect<Provider.TestResult, Failure>
   readonly saveKey: (actor: Actor.Info, providerId: string, fields: Fields) => Effect.Effect<void, Failure>
   readonly removeKey: (actor: Actor.Info, providerId: string) => Effect.Effect<void, Failure>
   readonly models: (actor: Actor.Info, providerId: string) => Effect.Effect<Provider.ModelList, Failure>
@@ -162,7 +161,6 @@ export const layer = Layer.effect(
               key: key
                 ? {
                     last4: key.last4,
-                    testedAt: key.testedAt,
                     savedBy: key.savedBy ? { memberId: key.savedBy, name: names.get(key.savedBy) ?? null } : null,
                   }
                 : null,
@@ -213,12 +211,6 @@ export const layer = Layer.effect(
           return yield* new Primitive.Invalid({ message: `${owned.provider.name} has no ${input.method} method.` })
         yield* rejected(owned.plugin.update(providerId, actor.organizationId, input))
         yield* lists.refresh(actor.organizationId)
-      }),
-      test: Effect.fn("ProviderSettings.test")(function* (actor, providerId, fields) {
-        yield* manager(actor)
-        const owned = yield* ownedOf(providerId)
-        yield* checked(owned.provider, fields)
-        return yield* rejected(owned.plugin.test(providerId, actor.organizationId, fields))
       }),
       saveKey: Effect.fn("ProviderSettings.saveKey")(function* (actor, providerId, fields) {
         yield* manager(actor)

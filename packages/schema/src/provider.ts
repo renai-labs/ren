@@ -8,7 +8,6 @@ import { RenInference } from "./ren-inference.js"
 export interface Key extends Schema.Schema.Type<typeof Key> {}
 export const Key = Schema.Struct({
   last4: Schema.String.annotate({ description: "The last 4 characters of the key." }),
-  testedAt: Schema.DateTimeUtc,
   savedBy: Schema.NullOr(RenInference.KeyOwner),
 }).annotate({ identifier: "Provider.Key" })
 
@@ -71,12 +70,6 @@ export const KeyInput = Schema.Struct({
       "The Connect form’s fields. Ren forwards them to the provider’s inference service once and never stores them.",
   }),
 }).annotate({ identifier: "Provider.KeyInput" })
-
-export interface TestResult extends Schema.Schema.Type<typeof TestResult> {}
-export const TestResult = Schema.Struct({
-  ok: Schema.Boolean,
-  message: Schema.optionalKey(Schema.String).annotate({ description: "The vendor’s message when the test failed." }),
-}).annotate({ identifier: "Provider.TestResult" })
 
 export interface Model extends Schema.Schema.Type<typeof Model> {}
 export const Model = Schema.Struct({

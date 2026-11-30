@@ -53,7 +53,7 @@ interface ProviderSettings {
   readonly enabled: boolean
   readonly method?: "key" | "subscription"
   readonly off: ReadonlyArray<string>
-  readonly key?: { readonly last4: string; readonly testedAt: string; readonly savedBy?: string }
+  readonly key?: { readonly last4: string; readonly savedBy?: string }
 }
 
 const expiryDays: Readonly<Record<RenInference.Expiry, number | null>> = {
@@ -264,16 +264,10 @@ export const start = (
       }))
       return new Response(null, { status: 204 })
     },
-    "POST /v1/providers/:id/test": async (input) =>
-      Response.json(
-        keyOf(await input.request.json()).startsWith("sk-good")
-          ? { ok: true }
-          : { ok: false, message: "Invalid API key." },
-      ),
     "PUT /v1/providers/:id/key": async (input) => {
       const key = keyOf(await input.request.json())
       if (!key.startsWith("sk-good")) return Response.json({ error: "Invalid API key." }, { status: 400 })
-      const saved = { last4: key.slice(-4), testedAt: new Date().toISOString() }
+      const saved = { last4: key.slice(-4) }
       const member = input.claims?.member
       change(input, (current) => ({ ...current, key: { ...saved, ...(member && { savedBy: member }) } }))
       return Response.json(saved)

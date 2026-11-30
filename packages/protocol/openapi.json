@@ -12785,105 +12785,6 @@
         "summary": "Archive oauth-app"
       }
     },
-    "/ren-inference/connect": {
-      "post": {
-        "tags": ["ren-inference"],
-        "operationId": "ren-inference.connect",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "RenInference.ConnectResult",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RenInference.ConnectResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "UnavailableError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Return the address of the Ren Inference Service sign-in page. Send the browser there; it comes back to `returnUrl`. Any member connects; the connection serves the whole organization.",
-        "summary": "Start a provider sign-in",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenInference.ConnectInput"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
     "/ren-inference/sign-in": {
       "post": {
         "tags": ["ren-inference"],
@@ -14119,105 +14020,6 @@
         }
       }
     },
-    "/providers/{id}/test": {
-      "post": {
-        "tags": ["provider"],
-        "operationId": "provider.test",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            },
-            "required": true
-          }
-        ],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Provider.TestResult",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Provider.TestResult"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "NotFoundError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "UnavailableError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Send one small request with the fields, through the provider’s inference service, and save nothing. A failed test returns the vendor’s message. Only admins and owners.",
-        "summary": "Test a provider key",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Provider.KeyInput"
-              }
-            }
-          },
-          "required": true
-        }
-      }
-    },
     "/providers/{id}/key": {
       "put": {
         "tags": ["provider"],
@@ -14296,7 +14098,7 @@
             }
           }
         },
-        "description": "Test the fields, then store them in the provider’s inference service. Ren keeps the last 4 characters and never stores or logs the key. A failed test saves nothing (400 with the vendor’s message). Only admins and owners.",
+        "description": "Store the fields in the provider’s inference service as given. Ren keeps the last 4 characters and never stores or logs the key. A wrong key fails at its first call. Only admins and owners.",
         "summary": "Save a provider key",
         "requestBody": {
           "content": {
@@ -14555,7 +14357,7 @@
             }
           }
         },
-        "description": "Switch the listed models on or off; the others keep their state. A model that is off leaves pickers at the next push. Only admins and owners.",
+        "description": "Switch the listed models on or off; the others keep their state. A model that is off leaves pickers at the next push. A subscription’s models come from its plan and cannot be switched (409). Only admins and owners.",
         "summary": "Turn a provider’s models on or off",
         "requestBody": {
           "content": {
@@ -25329,9 +25131,6 @@
             "type": "string",
             "description": "The last 4 characters of the key."
           },
-          "testedAt": {
-            "type": "string"
-          },
           "savedBy": {
             "anyOf": [
               {
@@ -25343,7 +25142,7 @@
             ]
           }
         },
-        "required": ["last4", "testedAt", "savedBy"],
+        "required": ["last4", "savedBy"],
         "additionalProperties": false
       },
       "Provider.KeyInput": {
@@ -25511,20 +25310,6 @@
         "required": ["providers"],
         "additionalProperties": false
       },
-      "Provider.TestResult": {
-        "type": "object",
-        "properties": {
-          "ok": {
-            "type": "boolean"
-          },
-          "message": {
-            "type": "string",
-            "description": "The vendor’s message when the test failed."
-          }
-        },
-        "required": ["ok"],
-        "additionalProperties": false
-      },
       "Provider.UpdateInput": {
         "type": "object",
         "properties": {
@@ -25640,40 +25425,6 @@
         "type": "string",
         "enum": ["ready", "limited", "needs_sign_in", "blocked"],
         "description": "Whether chats can use the seat now. `limited` serves again at `availableAt`; `needs_sign_in` and `blocked` need a person."
-      },
-      "RenInference.ConnectInput": {
-        "type": "object",
-        "properties": {
-          "returnUrl": {
-            "type": "string",
-            "maxLength": 2048,
-            "description": "The Ren app page the browser comes back to after the sign-in."
-          },
-          "connectionId": {
-            "anyOf": [
-              {
-                "type": "string",
-                "description": "Set to reconnect this connection."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["returnUrl"],
-        "additionalProperties": false
-      },
-      "RenInference.ConnectResult": {
-        "type": "object",
-        "properties": {
-          "url": {
-            "type": "string",
-            "description": "The sign-in page. Send the browser here."
-          }
-        },
-        "required": ["url"],
-        "additionalProperties": false
       },
       "RenInference.Connection": {
         "type": "object",

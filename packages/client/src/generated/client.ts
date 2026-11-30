@@ -305,8 +305,6 @@ import type {
   OauthAppUpdateOutput,
   OauthAppArchiveInput,
   OauthAppArchiveOutput,
-  RenInferenceConnectInput,
-  RenInferenceConnectOutput,
   RenInferenceSignInStartInput,
   RenInferenceSignInStartOutput,
   RenInferenceSignInCompleteInput,
@@ -330,8 +328,6 @@ import type {
   ProviderListOutput,
   ProviderUpdateInput,
   ProviderUpdateOutput,
-  ProviderTestInput,
-  ProviderTestOutput,
   ProviderKeySaveInput,
   ProviderKeySaveOutput,
   ProviderKeyRemoveInput,
@@ -2635,18 +2631,6 @@ export function make(options: ClientOptions) {
         ),
     },
     "ren-inference": {
-      connect: (input: RenInferenceConnectInput, requestOptions?: RequestOptions) =>
-        request<RenInferenceConnectOutput>(
-          {
-            method: "POST",
-            path: `/ren-inference/connect`,
-            body: { returnUrl: input["returnUrl"], connectionId: input["connectionId"] },
-            successStatus: 200,
-            declaredStatuses: [400, 401, 403, 404, 409, 503],
-            empty: false,
-          },
-          requestOptions,
-        ),
       signIn: {
         start: (input: RenInferenceSignInStartInput, requestOptions?: RequestOptions) =>
           request<RenInferenceSignInStartOutput>(
@@ -2808,18 +2792,6 @@ export function make(options: ClientOptions) {
             successStatus: 204,
             declaredStatuses: [400, 401, 403, 404, 503],
             empty: true,
-          },
-          requestOptions,
-        ),
-      test: (input: ProviderTestInput, requestOptions?: RequestOptions) =>
-        request<ProviderTestOutput>(
-          {
-            method: "POST",
-            path: `/providers/${encodeURIComponent(input.id)}/test`,
-            body: { fields: input["fields"] },
-            successStatus: 200,
-            declaredStatuses: [400, 401, 403, 404, 503],
-            empty: false,
           },
           requestOptions,
         ),

@@ -49,19 +49,6 @@ export const Connection = Schema.Struct({
   description: "A model provider the organization connected, with display data from the Ren Inference Service.",
 })
 
-export interface ConnectInput extends Schema.Schema.Type<typeof ConnectInput> {}
-export const ConnectInput = Schema.Struct({
-  returnUrl: Schema.String.check(Schema.isMaxLength(2048)).annotate({
-    description: "The Ren app page the browser comes back to after the sign-in.",
-  }),
-  connectionId: Schema.optional(Schema.String.annotate({ description: "Set to reconnect this connection." })),
-}).annotate({ identifier: "RenInference.ConnectInput" })
-
-export interface ConnectResult extends Schema.Schema.Type<typeof ConnectResult> {}
-export const ConnectResult = Schema.Struct({
-  url: Schema.String.annotate({ description: "The sign-in page. Send the browser here." }),
-}).annotate({ identifier: "RenInference.ConnectResult" })
-
 export interface SignInInput extends Schema.Schema.Type<typeof SignInInput> {}
 export const SignInInput = Schema.Struct({
   provider: Schema.NonEmptyString.annotate({

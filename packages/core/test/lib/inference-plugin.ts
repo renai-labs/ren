@@ -104,19 +104,13 @@ export const make = Effect.fnUntraced(function* (options: {
           ],
         }
       }),
-    test: (_, __, fields) =>
-      Effect.succeed(
-        Object.values(fields).some((value) => Redacted.value(value).startsWith("good"))
-          ? { ok: true }
-          : { ok: false, message: "Invalid API Key" },
-      ),
     saveKey: (providerId, organizationId, fields, savedBy) =>
       Effect.gen(function* () {
         const key = Object.values(fields)
           .map(Redacted.value)
           .find((value) => value.startsWith("good"))
         if (!key) return yield* new InferencePlugin.Rejected({ message: "Invalid API Key" })
-        const saved = { last4: key.slice(-4), testedAt: yield* DateTime.now }
+        const saved = { last4: key.slice(-4) }
         yield* Ref.update(keys, (all) => new Map(all).set(keyAt(providerId, organizationId), key))
         yield* change(providerId, organizationId, (current) => ({ ...current, key: { ...saved, savedBy } }))
         return saved

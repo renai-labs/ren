@@ -30,11 +30,6 @@ export const ProviderHandler = HttpApiBuilder.group(Api, "provider", (handlers) 
           mapFailure(providers.update(actor, request.params.id, request.payload)),
         ),
       )
-      .handle("provider.test", (request) =>
-        Effect.flatMap(Primitive.currentActor, (actor) =>
-          mapFailure(providers.test(actor, request.params.id, request.payload.fields)),
-        ),
-      )
       .handle("provider.key.save", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) =>
           mapFailure(providers.saveKey(actor, request.params.id, request.payload.fields)),
