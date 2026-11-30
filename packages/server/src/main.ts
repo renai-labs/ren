@@ -59,6 +59,7 @@ import { Usage } from "@ren/core/usage"
 import { LocalSandbox } from "@ren/core/machine-provider/local"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
+import { SignupNotice } from "@ren/core/signup-notice"
 import { TranscriptCodec } from "@ren/core/transcript-codec"
 import { AuthDatabase } from "@ren/db/auth-database"
 import { Database } from "@ren/db/database"
@@ -228,6 +229,7 @@ Layer.mergeAll(HttpRouter.serve(Routes.layer), EgressRoutes.serve).pipe(
     ).pipe(Layer.provideMerge(ChannelProvider.layer(Effect.all([GitHub.provider, Slack.provider])))),
     AccountDeletion.layer.pipe(Layer.provideMerge(Mailer.layer)),
     SignupGuard.layer,
+    SignupNotice.layer,
     TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } }),
   ]),
   Layer.provideMerge(credentials),

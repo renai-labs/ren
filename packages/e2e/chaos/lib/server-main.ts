@@ -28,6 +28,7 @@ import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
+import { SignupNotice } from "@ren/core/signup-notice"
 import { TranscriptCodec } from "@ren/core/transcript-codec"
 import { AuthDatabase } from "@ren/db/auth-database"
 import { Database } from "@ren/db/database"
@@ -99,6 +100,7 @@ const server = HttpRouter.serve(Routes.layer).pipe(
     SlackTaskCard.layerNone,
     AccountDeletion.layer.pipe(Layer.provideMerge(Mailer.layer)),
     SignupGuard.layer,
+    SignupNotice.layer,
     TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } }),
   ]),
   Layer.provideMerge(credentials),
