@@ -244,7 +244,6 @@ export const layerMinted = Layer.effect(
 
     const cachedHostToken = (scope: Credentials.Scope) =>
       Effect.map(Cache.get(hostTokens, keyOf(scope)), (found) => found.token)
-    // oxlint-disable-next-line ren/no-comments -- Models keeps each brain's key per inference plugin; asking it again is cheap, and it never reads a model list.
     const keysOf = (scope: Credentials.Scope) =>
       scope.workload.kind === "brain" && Option.isSome(scope.spaceId)
         ? grants

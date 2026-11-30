@@ -19,7 +19,6 @@ export const provider = (id: string, fields: Partial<InferencePlugin.Provider> =
 
 export const model = (id: string) => ({ id, type: "chat" as const, protocol: "openai-chat" as const })
 
-// oxlint-disable-next-line ren/no-comments -- An inference plugin that Ren's tests drive: its providers, each provider's models per organization, and the keys it mints, counted. `grant` follows the contract: one key per brain until the key nears expiry.
 export const make = Effect.fnUntraced(function* (options: {
   readonly id?: string
   readonly providers: ReadonlyArray<InferencePlugin.Provider>
@@ -83,7 +82,6 @@ export const make = Effect.fnUntraced(function* (options: {
         yield* Ref.update(minted, (all) => new Map(all).set(input.brainId, fresh))
         return { _tag: "Minted" as const, key: Redacted.make(fresh.key), expiresAt: fresh.expiresAt }
       }),
-    // oxlint-disable-next-line ren/no-comments -- The inference service is the only store of the settings (Providers P29).
     settings: (organizationId) =>
       Effect.andThen(
         unlessDown,
@@ -106,7 +104,6 @@ export const make = Effect.fnUntraced(function* (options: {
           ],
         }
       }),
-    // oxlint-disable-next-line ren/no-comments -- The vendor takes the key `good-…`; any other key gets the vendor's message.
     test: (_, __, fields) =>
       Effect.succeed(
         Object.values(fields).some((value) => Redacted.value(value).startsWith("good"))
@@ -137,7 +134,6 @@ export const make = Effect.fnUntraced(function* (options: {
           off: current.off,
         }))
       }),
-    // oxlint-disable-next-line ren/no-comments -- As the inference service answers: the free cap only for a free model, a seat's windows only for the seat asked for.
     limits: (providerId, organizationId, query) =>
       Effect.gen(function* () {
         const listed = yield* plugin.models(providerId, organizationId)
@@ -153,10 +149,8 @@ export const make = Effect.fnUntraced(function* (options: {
     calls: Ref.get(calls),
     keyOf: (providerId: string, organizationId: Auth.OrganizationID) =>
       Effect.map(Ref.get(keys), (all) => all.get(keyAt(providerId, organizationId))),
-    // oxlint-disable-next-line ren/no-comments -- Sets a provider's models, for one organization or for all.
     setModels: (providerId: string, listed: InferencePlugin.Listed, organizationId?: Auth.OrganizationID) =>
       Ref.update(lists, (all) => new Map(all).set(listOf(providerId, organizationId), listed)),
-    // oxlint-disable-next-line ren/no-comments -- The inference service's settings and model lists fail, as when its service is slow or answers 5xx; keys still work.
     setListsDown: (down: boolean) => Ref.set(listsDown, down),
     setLimits: (providerId: string, found: ReadonlyArray<InferencePlugin.Limit>) =>
       Ref.update(limits, (all) => new Map(all).set(providerId, found)),
@@ -169,7 +163,6 @@ const brain = (organizationId: string): InferencePlugin.GrantInput => ({
   spaceId: Space.ID.create(),
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §6.1: the rules every inference plugin's `grant` keeps. `make` builds the inference service; calling it again stands for a Ren core restart over the same service.
 export const contract = <E, R>(
   name: string,
   options: {

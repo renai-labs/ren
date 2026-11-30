@@ -58,7 +58,6 @@ const card = (input: {
   return { title: problem.title, fix: problem.fix, actions: problem.actions }
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card names who must act, and its button opens where that is fixed. D2: the code alone decides the card.
 describe("TurnProblems.of", () => {
   test("1. the organization's Ren credits: Billing for an admin, an admin for a member", () => {
     expect(card({ code: "out_of_credits", providerID: "ren" })).toEqual({

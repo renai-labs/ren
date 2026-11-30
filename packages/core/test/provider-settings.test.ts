@@ -35,7 +35,6 @@ const listening = Effect.gen(function* () {
   return { collect: pg.notify(BrainPush.channel, "barrier").pipe(Effect.andThen(until([])), Effect.orDie) }
 })
 
-// oxlint-disable-next-line ren/no-comments -- Ren (the deployment connects it) and Groq (an own key), each with its models, and two organizations.
 const setup = Effect.gen(function* () {
   const test = yield* TestInferencePlugin.make({ providers: [TestInferencePlugin.provider("ren"), groq] })
   yield* test.setModels("ren", {

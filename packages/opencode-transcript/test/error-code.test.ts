@@ -76,7 +76,6 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
     expect(code("unknown", "something else")).toEqual(Option.some(undefined))
   })
 
-  // oxlint-disable-next-line ren/no-comments -- E2E 29 Nov: these named the wrong party. A brain reaches every model through Ren's gateway, so a lost connection is Ren's.
   test("a failure names who must act: the organization's provider, the provider, Ren's models or Ren", () => {
     const code = (type: string, message: string) => Option.map(failed({ type, message }), (error) => error?.code)
     expect(

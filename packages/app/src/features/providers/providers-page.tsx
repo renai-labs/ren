@@ -34,7 +34,6 @@ const sample: ProviderPage = {
 
 const normalized = (value: string) => value.trim().toLowerCase()
 
-// oxlint-disable-next-line ren/no-comments -- Providers §6.4.1: a provider reaches chats only while it is connected: built in, a saved key, or a member's subscription.
 const connected = (provider: ProviderInfo) => {
   if (provider.builtIn) return true
   return provider.method === "subscription" ? provider.seats.length > 0 : provider.key !== null

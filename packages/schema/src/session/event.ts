@@ -42,7 +42,6 @@ const usage = {
 export const Connected = define("server.connected", {})
 export const Heartbeat = define("server.heartbeat", {})
 export const Ended = define("stream.ended", { reason: Schema.Literals(["idle", "closing"]) })
-// oxlint-disable-next-line ren/no-comments -- Providers F2: the brain's model list changed (a key saved, a model switched off, a seat's list); clients read it again.
 export const ModelsChanged = define("models.changed", {})
 
 export const Created = define("session.created", {

@@ -6,7 +6,6 @@ import { Primitive } from "../primitive.js"
 
 const createIdentifier = SchemaPrimitive.action(Session.definition, "create")
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: `Primitive.create`, and a 503 when the model list the new chat's model is checked against is out of reach.
 const create = HttpApiEndpoint.post(createIdentifier, `/${Session.definition.plural}`, {
   payload: Session.definition.create.input,
   success: Session.definition.create.result,

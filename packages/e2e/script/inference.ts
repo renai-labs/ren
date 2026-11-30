@@ -12,7 +12,6 @@ const decodeClaims = Schema.decodeUnknownOption(Schema.fromJsonString(Claims))
 const decodeCreate = Schema.decodeUnknownSync(RenInference.CreateKeyInput)
 const decodeKey = Schema.decodeUnknownOption(Schema.Struct({ fields: Schema.Record(Schema.String, Schema.String) }))
 
-// oxlint-disable-next-line ren/no-comments -- The stand-in vendor takes only a key that starts with "sk-good".
 const keyOf = (body: unknown) => Option.getOrUndefined(decodeKey(body))?.fields.apiKey ?? ""
 const decodeChange = Schema.decodeUnknownSync(
   Schema.Struct({
@@ -25,7 +24,6 @@ const decodeSwitches = Schema.decodeUnknownSync(
 )
 const decodeCode = Schema.decodeUnknownSync(Schema.Struct({ code: Schema.String }))
 
-// oxlint-disable-next-line ren/no-comments -- The stand-in Claude: a key serves its API models; a member's Max seat serves two of them. The code "good-code" signs in.
 const anthropicKeyModels = [
   {
     id: "claude-opus-5-5",
@@ -94,11 +92,9 @@ interface Request {
   readonly provider: string
 }
 
-// oxlint-disable-next-line ren/no-comments -- A model of the Ren provider: its gateway name and price, unless the test gave its own.
 const asRenModel = (model: Models.Info): Models.Info =>
   Struct.assign({ gateway: `ren/${model.id}`, price: { input: 1, output: 2 } }, model)
 
-// oxlint-disable-next-line ren/no-comments -- A free Ren model: price 0, and the inference service counts its requests against the free cap.
 const freeModel: Models.Info = {
   id: "stub/stub-free",
   type: "chat",
@@ -110,19 +106,15 @@ const freeModel: Models.Info = {
   free: true,
 }
 
-// oxlint-disable-next-line ren/no-comments -- An own-key provider: Groq, with one model.
 const groq = [{ id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" }]
 
-// oxlint-disable-next-line ren/no-comments -- A stand-in for the Ren Inference Service: inference keys in memory, no connections, Ren with the given models and a free one, the free cap, Groq for an own key, and one key for every brain, for the inference service at `stub`.
 export const start = (
   stub: string,
   options: { readonly models: () => ReadonlyArray<Models.Info>; readonly key?: string },
 ) => {
   const keys: Key[] = []
   const freeUsed = new Map<string, number>()
-  // oxlint-disable-next-line ren/no-comments -- Every organization that asked for a brain key has Ren on, as in the inference service's LiteLLM teams.
   const organizations = new Set<string>()
-  // oxlint-disable-next-line ren/no-comments -- Each organization's provider settings, as the inference service keeps them in LiteLLM (Providers P29).
   const settings = new Map<string, Record<string, ProviderSettings>>()
   const change = (input: Request, next: (current: ProviderSettings) => ProviderSettings) => {
     const org = input.claims?.org ?? ""
@@ -136,7 +128,6 @@ export const start = (
   const notFound = () => Response.json({ error: "not found" }, { status: 404 })
   const seats = new Map<string, Array<Schema.Schema.Type<typeof RenInference.Connection> & { connectedBy: null }>>()
   const signIns = new Map<string, string>()
-  // oxlint-disable-next-line ren/no-comments -- A provider's method: the one chosen, else the one it is connected by (a key before seats), as the inference service decides.
   const methodOf = (org: string, provider: string) => {
     const current = settings.get(org)?.[provider]
     if (current?.method) return current.method
@@ -356,7 +347,6 @@ export const start = (
   })
   return {
     url: `http://127.0.0.1:${server.port}`,
-    // oxlint-disable-next-line ren/no-comments -- A test sets an organization's free requests of today, as the inference service counts them.
     setFreeUsed: (org: string, used: number) => void freeUsed.set(org, used),
     stop: () => server.stop(true),
   }

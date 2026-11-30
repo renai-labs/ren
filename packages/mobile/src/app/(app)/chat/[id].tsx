@@ -203,7 +203,6 @@ function ChatComposer(props: {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the chat's model, with the organization's Ren credit left.
 function useRenOffer(id: Session.ID, models: ReturnType<typeof useSessionModel>) {
   const credit = useQuery(Api.query.limits.get.queryOptions({ id })).data?.renCredit
   const model = ModelChoice.renCounterpart(models.models, models.model)

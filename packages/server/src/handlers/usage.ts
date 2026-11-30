@@ -33,7 +33,6 @@ export const UsageAuthenticationLayer = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Providers §10: only the inference service's usage key, never the integrations key, says one organization's models changed. The push goes through Postgres, so it reaches the brains of every Ren process.
 export const InferenceHandler = HttpApiBuilder.group(UsageIngestApi, "inference", (handlers) =>
   Effect.gen(function* () {
     const lists = yield* ModelLists.Service

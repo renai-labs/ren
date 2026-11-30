@@ -21,13 +21,11 @@ import { Models } from "@ren/schema/models"
 import { Usage } from "@ren/schema/usage"
 import { Effect, Predicate, Stream } from "effect"
 
-// oxlint-disable-next-line ren/no-comments -- A model on the Claude runtime runs on this package. Its canonical provider keys the options the Claude Agent model reads.
 export const runtime = { package: Provider.aisdk(ClaudeProvider.PACKAGE), canonical: ClaudeProvider.ID }
 
-// oxlint-disable-next-line ren/no-comments -- The usage headers that stay the same for a chat. OpenCode restarts `claude` when its connection changes, so a header that changes within a chat stays out: `ren-turn` each turn, the request kind at a compaction, the variant at an effort change.
+// oxlint-disable-next-line ren/no-comments -- OpenCode restarts `claude` when its connection changes, so only headers that stay the same for the whole chat go here.
 const chatHeaders = [Usage.headers.rootSession, Usage.headers.session, Usage.headers.agent, Models.personHeader]
 
-// oxlint-disable-next-line ren/no-comments -- The `claude` program the SDK ships for this machine; OPENCODE_CLAUDE_PATH wins. Never a `claude` on PATH.
 const executable = () => {
   const sdk = dirname(dirname(fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk"))))
   const platforms =
@@ -54,7 +52,7 @@ const isListed = (value: unknown): value is Listed =>
   Predicate.isString(value.providerID) &&
   Predicate.isString(value.id)
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode binds the Claude Agent hooks to provider `claude-agent`. Ren keeps its card ids as providers, so each hook bound to that id runs for the models on the Claude runtime instead.
+// oxlint-disable-next-line ren/no-comments -- OpenCode binds the Claude Agent hooks to provider `claude-agent`, but Ren's Claude models keep their own provider ids: each hook bound to `claude-agent` runs for them instead.
 const widen =
   <Spec>(hook: ModelHooks<Spec>, onClaude: (model: Listed) => boolean): ModelHooks<Spec> =>
   (name, callback, options) =>
@@ -66,7 +64,6 @@ const widen =
         )
       : hook(name, callback, options)
 
-// oxlint-disable-next-line ren/no-comments -- The env of one `claude` process (providers §7.3): the inference service, the chat's usage headers, no calls the turn does not need, and Ren's key as the login, which puts `claude` in subscription mode; the inference service puts the seat's login in. Behind the egress the key is `ren:MODELS`, which the egress fills in only for the inference service, so a call of `claude` to any other host is refused.
 const connectionOf = (options: Record<string, unknown>, headers: Record<string, string | undefined> = {}) => {
   const key = Predicate.isString(options.apiKey) ? options.apiKey : undefined
   const keyHeader = Predicate.isString(options.keyHeader) ? options.keyHeader : undefined
@@ -99,7 +96,6 @@ export const make = () => {
     id: "ren.claude",
     effect: (context) =>
       Effect.gen(function* () {
-        // oxlint-disable-next-line ren/no-comments -- The models this location runs on the Claude runtime, as OpenCode resolved them at its last reload.
         const claude = new Set<string>()
         yield* context.model.transform((editor) => {
           claude.clear()
@@ -110,7 +106,6 @@ export const make = () => {
         const directory = join(homedir(), ".ren-claude")
         yield* Effect.promise(() => mkdir(directory, { recursive: true }))
         const status = yield* ClaudeStatus.make(io, () => Effect.succeed({}))
-        // oxlint-disable-next-line ren/no-comments -- OpenCode's storage takes JSON, which has no `undefined`.
         const storage: SessionRecord.Storage = {
           get: context.storage.get,
           set: (key, record) =>
@@ -152,7 +147,6 @@ export const make = () => {
                   modelId: fixed.modelId,
                   supportedUrls: fixed.supportedUrls,
                   doGenerate: (call: Parameters<typeof fixed.doGenerate>[0]) => fixed.doGenerate(call),
-                  // oxlint-disable-next-line ren/no-comments -- Each call carries the chat's usage headers (`model.request`); `claude` takes headers only at start.
                   doStream: (call: Parameters<typeof fixed.doStream>[0]) =>
                     new ClaudeAgentLanguageModel.Model(
                       modelID,

@@ -10,7 +10,6 @@ const choice = (providerID: string, id: string, providerName?: string): SessionM
   ...(providerName && { providerName }),
 })
 
-// oxlint-disable-next-line ren/no-comments -- D5: provider names come from the brain's list, never from a table in the client.
 describe("ModelChoice", () => {
   test("a provider's name is the one the list gives, else its id capitalized", () => {
     const models = [choice("groq", "llama", "Groq Cloud"), choice("acme", "m1")]
@@ -24,7 +23,6 @@ describe("ModelChoice", () => {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers N6: a model starts at the vendor's default effort.
 describe("ModelChoice.choose", () => {
   const opus: SessionModel.Choice = {
     id: "claude-opus-4-7",
@@ -40,7 +38,6 @@ describe("ModelChoice.choose", () => {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers F5: the composer shows the chat's own model, and keeps it when it left the list until the person picks another.
 describe("ModelChoice.forChat", () => {
   const llama = { id: "llama", providerID: "groq" }
   const qwen = { id: "qwen", providerID: "groq" }
@@ -57,7 +54,6 @@ describe("ModelChoice.forChat", () => {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the same model.
 describe("ModelChoice.renCounterpart", () => {
   const models = [
     choice("ren", "anthropic/claude-opus-5.5"),

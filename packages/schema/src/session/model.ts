@@ -33,7 +33,6 @@ export const Choice = Schema.Struct({
   }),
 }).annotate({ identifier: "SessionModel.Choice" })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §5.3: what a picker row shows beside the model's name, from the provider and the model of Ren's list.
 export const listed = (
   endpoint: Models.CatalogEndpoint,
   model: Models.Info,

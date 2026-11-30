@@ -170,7 +170,6 @@ const artifactProvider = Layer.unwrap(
   ),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Providers §6.1: the deployment's inference plugins. Hosted Ren uses Ren's inference plugin; a Ren without one has no models.
 const models = Layer.unwrap(
   Effect.map(RenInferencePlugin.configured, (isConfigured) =>
     Models.layer.pipe(

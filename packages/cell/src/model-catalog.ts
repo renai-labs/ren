@@ -45,7 +45,6 @@ export const layer = Layer.effect(
           }),
         ),
       ),
-      // oxlint-disable-next-line ren/no-comments -- Providers §7.1: Ren sends each card with its models; the brain discovers nothing.
       register: Effect.fn("ModelCatalog.register")((providers) =>
         SynchronizedRef.modifyEffect(state, (current) =>
           Effect.gen(function* () {

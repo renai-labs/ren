@@ -61,7 +61,6 @@ export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()("Session.Pa
 type Create = Primitive.Interface<typeof Session.definition>["create"]
 
 export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create"> & {
-  // oxlint-disable-next-line ren/no-comments -- Providers §9.4: a new chat's model is checked against the model list, which the model service may not answer.
   readonly create: (
     ...args: Parameters<Create>
   ) => Effect.Effect<Effect.Success<ReturnType<Create>>, Effect.Error<ReturnType<Create>> | Models.Unavailable>

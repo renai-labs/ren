@@ -5,7 +5,6 @@ export * as ErrorCode from "./error-code.js"
 import { SessionError } from "@ren/schema/session/error"
 import { Option, Schema } from "effect"
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: the gateway's refusal codes (`gate.py`, `seat.py`) in Ren's words.
 const gateway: Readonly<Record<string, SessionError.Code>> = {
   insufficient_credits: "out_of_credits",
   free_limit_reached: "free_limit",
@@ -28,7 +27,7 @@ const gateway: Readonly<Record<string, SessionError.Code>> = {
   subscription_request_unsupported: "subscription_unsupported",
 }
 
-// oxlint-disable-next-line ren/no-comments -- The gateway's refusal, `{ error: { code, retry?, resetsAt? } }`, which LiteLLM answers under `error.provider_specific_fields` on both of its routes.
+// oxlint-disable-next-line ren/no-comments -- LiteLLM answers the gateway's refusal under `error.provider_specific_fields` on both of its routes.
 const Refusal = Schema.Struct({
   code: Schema.String,
   retry: Schema.optionalKey(Schema.Boolean),
@@ -45,10 +44,9 @@ const fromBody = (body: string | undefined) =>
 
 const instant = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})/u
 
-// oxlint-disable-next-line ren/no-comments -- A brain's own refusal names Ren's code at the end of its message (`BrainSettings.unavailable`).
 const isCode = Schema.is(SessionError.Code)
 
-// oxlint-disable-next-line ren/no-comments -- The `claude` program passes on only an error's message, in its own words around the gateway's; the gateway ends its message with its code and names the reset in it.
+// oxlint-disable-next-line ren/no-comments -- The `claude` program passes on only an error's message, so the gateway ends its message with its code.
 const fromMessage = (message: string): Option.Option<typeof Refusal.Type> =>
   Option.map(
     Option.fromNullishOr(
@@ -62,7 +60,6 @@ const fromMessage = (message: string): Option.Option<typeof Refusal.Type> =>
     },
   )
 
-// oxlint-disable-next-line ren/no-comments -- A vendor's own answer, for calls on an organization's key or subscription: what it says, then OpenCode's kind of error. Every call reaches its model through Ren's gateway, so a lost connection is Ren's; a quota is the provider account's, since Ren's own upstream answers with the gateway's code.
 const byText: ReadonlyArray<{ readonly matches: RegExp; readonly code: SessionError.Code }> = [
   {
     matches: /credit balance|insufficient[_ ]quota|exceeded your current quota|budget[\s\S]*exceed/iu,
@@ -92,10 +89,8 @@ const byKind: Readonly<Record<string, SessionError.Code>> = {
   "provider.transport": "ren_unreachable",
 }
 
-// oxlint-disable-next-line ren/no-comments -- Final unless the gateway or the kind of error says the same call may work again.
 const retryable = new Set<SessionError.Code>(["seat_unavailable", "ren_unreachable", "provider_down", "rate_limited"])
 
-// oxlint-disable-next-line ren/no-comments -- Names what went wrong: the gateway's refusal first (its body, else the end of its message), then the vendor's answer. An error Ren cannot name keeps no code.
 export const of = <E extends SessionError.Info>(error: E): E => {
   if (error.code) return error
   const refusal = Option.orElse(fromBody(error.response?.body), () => fromMessage(error.message))

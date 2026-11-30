@@ -68,7 +68,6 @@ const prepareEveryMs = 5 * 60_000
 // oxlint-disable-next-line ren/no-comments -- The sandbox provider's proxy answers 502 or 504 when it cannot reach the sandbox, for example after the sandbox was killed (E123).
 const gateway = new Set([502, 504])
 
-// oxlint-disable-next-line ren/no-comments -- The connection's own frames (connected, heartbeat, ended) and the brain's (models changed) are not chat events.
 const isEvent = (frame: SessionEvent.Frame): frame is SessionEvent.Event => SessionEvent.types.has(frame.type)
 
 const httpErrorOf = (error: unknown) =>
@@ -554,7 +553,6 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       yield* refresh(command.read)
     })
 
-  // oxlint-disable-next-line ren/no-comments -- Counts the brain's "models changed" frames; the model list is read again on each.
   const modelsRevision = yield* SubscriptionRef.make(0)
 
   const reread = Effect.suspend(() => {

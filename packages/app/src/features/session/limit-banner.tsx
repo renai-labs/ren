@@ -10,10 +10,9 @@ import { RouterContext } from "../../lib/router-context.js"
 
 const refreshEvery = 60_000
 
-// oxlint-disable-next-line ren/no-comments -- Providers P21: the banner is not saved. A dismissed step stays dismissed while the app runs.
 const dismissed = new Set<string>()
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.3: read when the chat opens, every 60 s while it is open, and after each turn: keyed by the chat's last finished turn, the banner mounts again and refetches.
+// oxlint-disable-next-line ren/no-comments -- Keyed by the chat's last finished turn, the banner mounts again and refetches after each turn.
 export function LimitBanner(props: {
   sessionId: string
   messages: ReadonlyArray<SessionMessage.Info>

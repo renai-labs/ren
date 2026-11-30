@@ -34,13 +34,11 @@ export interface Interface {
     organizationId: Auth.OrganizationID,
     spaceId: Space.ID,
   ) => Effect.Effect<Models.Access, Unavailable>
-  // oxlint-disable-next-line ren/no-comments -- Providers §2.3 of the review: the key of each inference plugin a brain calls, with its address. It never reads a model list, so a list that fails never takes the brain's keys with it.
   readonly keys: (
     brainId: Brain.ID,
     organizationId: Auth.OrganizationID,
     spaceId: Space.ID,
   ) => Effect.Effect<ReadonlyArray<Key>, Unavailable>
-  // oxlint-disable-next-line ren/no-comments -- After a call with an inference plugin's key answers 401, the next request asks that inference plugin for a key again.
   readonly forgetKey: (
     brainId: Brain.ID,
     organizationId: Auth.OrganizationID,
@@ -57,7 +55,7 @@ export interface Key {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Models") {}
 
-// oxlint-disable-next-line ren/no-comments -- Longer than the 15 minutes the egress uses its last answer while Ren is down, so a value it keeps has not expired (C37; ren-v1 INV-24). Minted model keys and the credential source's tokens renew this long before they expire.
+// oxlint-disable-next-line ren/no-comments -- Longer than the 15 minutes the egress reuses its last answer while Ren is down, so a value it keeps has not expired.
 export const renewBefore = Duration.minutes(20)
 
 const KeyOf = Schema.fromJsonString(
@@ -72,7 +70,6 @@ export const layer = Layer.effect(
     const registry = yield* InferencePlugin.Registry
     const lists = yield* ModelLists.Service
 
-    // oxlint-disable-next-line ren/no-comments -- Providers §7.1: a brain's key is kept per brain and inference plugin, apart from the lists, so a change in models mints no key.
     const keys = yield* Cache.makeWith(
       (key: string) =>
         Effect.gen(function* () {
@@ -168,7 +165,6 @@ export const layer = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- A Ren without inference plugins has no models.
 export const layerNone = Layer.succeed(
   Service,
   Service.of({

@@ -52,7 +52,6 @@ const it = testEffect(
   ),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Ren (paid by Ren, a free and a paid model) and Anthropic's seats (paid by the customer), as a gateway offers them.
 const plugin = Effect.gen(function* () {
   const test = yield* TestInferencePlugin.make({
     providers: [
@@ -131,7 +130,6 @@ const seatLimit = (id: string, connectedBy: string | undefined, percents: readon
   ],
 })
 
-// oxlint-disable-next-line ren/no-comments -- Runs `body` with Limits over the test inference plugin, which `body` drives.
 const withPlugin = <A, E, R>(body: (test: Effect.Success<typeof plugin>) => Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const test = yield* plugin
@@ -173,7 +171,6 @@ describe("Limits.get (Providers §9.3)", () => {
         expect(yield* get(found.actor, found.sessionId)).toEqual({
           limits: [window("5h", "5-hour limit", 12), window("7d", "7-day limit", 81)],
           credit: null,
-          // oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card on another provider's model offers Ren's models with this.
           renCredit: 500_000,
         })
       }),

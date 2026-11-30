@@ -10,7 +10,6 @@ export const actions = {
   manage: `${resource}.manage`,
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- Providers P7: every member sees the Providers page; admins and owners change providers, methods, keys and model switches. Seats keep their own rules (ren-inference.connection.manage).
 export const documents = [
   {
     resource,

@@ -12,7 +12,6 @@ const trimmed = (url: string) => url.replace(/\/+$/u, "")
 
 const unavailable = (cause: RenInference.Failure) => new InferencePlugin.Unavailable({ message: cause.message, cause })
 
-// oxlint-disable-next-line ren/no-comments -- A 4xx from the inference service (the vendor's message, a field it does not take, a provider it does not offer) is final for this request: the person sees it, and no retry changes it.
 const rejectedOr = (cause: RenInference.Failure) =>
   cause._tag === "Primitive.Invalid" ||
   cause._tag === "Primitive.NotFound" ||
@@ -21,7 +20,6 @@ const rejectedOr = (cause: RenInference.Failure) =>
     ? new InferencePlugin.Rejected({ message: cause.message })
     : unavailable(cause)
 
-// oxlint-disable-next-line ren/no-comments -- Providers §6.2: the inference service's providers and models through the Ren Inference Service; brains call its LiteLLM (`REN_INFERENCE_BRAIN_URL`) with a key it mints per brain.
 export const plugin = Effect.gen(function* () {
   const root = trimmed(yield* Config.String("REN_INFERENCE_URL"))
   const brainRoot = trimmed(

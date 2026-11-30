@@ -1,13 +1,11 @@
 import { cn } from "cn"
 
-// oxlint-disable-next-line ren/no-comments -- A provider's logo: the address its inference service gives. With `letter`, a provider without a logo shows its first letter.
 export function ProviderMark(props: {
   provider: string
   logo?: string | undefined
   letter?: boolean | undefined
   className?: string | undefined
 }) {
-  // oxlint-disable-next-line ren/no-comments -- A provider's logo from the inference service is a one-colour glyph (models.dev's are): drawn as a mask, it takes the text colour in both themes.
   if (props.logo)
     return (
       <span

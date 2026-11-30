@@ -56,7 +56,6 @@ const stubRoute = (request: Request) => {
   return new Response(null, { status: 204 })
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren's models in the e2e stack: the stub's models, which the stand-in gateway serves as the Ren provider. A list sent to /models changes them, and the inference service tells Ren, as the real one does.
 let listed: ReadonlyArray<Models.Info> = StubModel.defaultModels
 
 const usageKey = `ren_usage_${crypto.randomUUID().replaceAll("-", "")}`
@@ -83,7 +82,6 @@ const mailbox = Bun.serve({
       const script = Shared.stub().script(Schema.decodeUnknownSync(Script)(await request.json()))
       return Response.json({ marker: script.marker })
     }
-    // oxlint-disable-next-line ren/no-comments -- A test sets how many free-model requests the stand-in gateway counted today for an organization.
     if (request.method === "POST" && new URL(request.url).pathname === "/free") {
       const free = Schema.decodeUnknownSync(FreeUsed)(await request.json())
       inference.setFreeUsed(free.organizationId, free.used)

@@ -39,7 +39,6 @@ const route = getRouteApi("/_authed/_shell/sessions/$sessionId/")
 
 type Chat = ReturnType<typeof useChat>
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: a card about another provider offers Ren's listing of the chat's model, with the organization's Ren credit left. The credit is the limit banner's read, which refreshes after each turn.
 function useRenOffer(chat: Chat) {
   const { api } = RouterContext.useRouterContext()
   const credit = useQuery({ ...api.limits.get.queryOptions({ id: chat.root }), enabled: !chat.child }).data?.renCredit
