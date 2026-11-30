@@ -4,12 +4,10 @@ import { SessionModel } from "@ren/schema/session/model"
 
 type Choice = SessionModel.Choice
 
-// oxlint-disable-next-line ren/no-comments -- D5: a provider's name comes from the brain's list (`providerName`), never from a table here.
 export const providerName = (providerID: string, models: ReadonlyArray<Pick<Choice, "providerID" | "providerName">>) =>
   models.find((model) => model.providerID === providerID && model.providerName)?.providerName ??
   providerID.charAt(0).toUpperCase() + providerID.slice(1)
 
-// oxlint-disable-next-line ren/no-comments -- The provider that makes a model: for one of Ren's models, the provider its id starts with.
 export const vendorOf = (model: Pick<Choice, "providerID" | "id">) =>
   model.providerID === "ren" ? (model.id.split("/").at(0) ?? model.providerID) : model.providerID
 
@@ -25,7 +23,6 @@ export const effortLabel = (id: string) => (id === "xhigh" ? "Extra high" : id.c
 export const efforts = (model: Choice) =>
   model.variants.map((each) => each.id).toSorted((a, b) => effortRank(a) - effortRank(b))
 
-// oxlint-disable-next-line ren/no-comments -- Providers N6: the effort a model starts at: the one asked for, else the vendor's default, else medium, else the lowest.
 export const defaultEffort = (model: Choice, variant: string | undefined) => {
   const options = efforts(model)
   return [variant, model.defaultEffort, "medium"].find((each) => each && options.includes(each)) ?? options.at(0)
@@ -39,7 +36,6 @@ export const choose = (model: Choice, variant: string | undefined): SessionModel
 export const find = (models: ReadonlyArray<Choice>, value: SessionModel.Ref | null | undefined) =>
   value ? models.find((model) => SessionModel.key(model) === SessionModel.key(value)) : undefined
 
-// oxlint-disable-next-line ren/no-comments -- The first of `picks` the list has, at its effort; else the first listed model.
 export const pick = (
   models: ReadonlyArray<Choice>,
   picks: ReadonlyArray<SessionModel.Ref | null | undefined>,
@@ -49,7 +45,6 @@ export const pick = (
   return model && choose(model, found?.variant)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers F5: the model a chat's composer shows: the person's pick, else the chat's own model, else the fallback, else the first listed. A chat whose model left the list keeps it until the person picks another; its turns stop with `model_unavailable`.
 export const forChat = (
   models: ReadonlyArray<Choice>,
   input: {
@@ -64,14 +59,12 @@ export const forChat = (
 
 const dotless = (id: string) => id.replaceAll(".", "-").toLowerCase()
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: Ren's listing of a model another provider serves: the vendor's id under Ren (`ren` + `anthropic/claude-opus-5.5` for Anthropic's `claude-opus-5-5`, `openai/gpt-oss-20b` for Groq's).
 export const renCounterpart = (models: ReadonlyArray<Choice>, value: SessionModel.Ref | undefined) => {
   if (!value || value.providerID === "ren") return
   const ids = new Set([value.id, `${value.providerID}/${value.id}`].map(dotless))
   return models.find((model) => model.providerID === "ren" && ids.has(dotless(model.id)))
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a model chip shows: the listed model, else a stand-in named by its id and marked as not listed.
 export const chip = (models: ReadonlyArray<Choice>, value: SessionModel.Ref | undefined) => {
   if (!value) return
   const listed = find(models, value)

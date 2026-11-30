@@ -34,7 +34,6 @@ const reminder = {
     `You have not answered in the ${Channel.titles[provider]} thread. Text in this chat is not sent there: answer the person with ${tool}.`,
 }
 
-// oxlint-disable-next-line ren/no-comments -- D2: the error's code alone (the harness's transcript codec names it) decides the notice.
 const reasonOf = (code: Option.Option<SessionError.Code>): Channel.FailureReason => {
   if (Option.contains(code, "rate_limited")) return "model_busy"
   if (Option.contains(code, "context_too_long")) return "context_too_long"

@@ -21,7 +21,6 @@ const protocols = {
 
 const supportedTypes = new Set<Models.Type>(["chat", "image", "transcription", "decision"])
 
-// oxlint-disable-next-line ren/no-comments -- Client settings the inference service puts on a model, such as those of OpenCode's ChatGPT plugin, which Ren does not activate (providers §7.2).
 const applyClient = (
   info: Parameters<Parameters<ProviderEditor["models"]["update"]>[2]>[0],
   client: NonNullable<Models.Info["client"]>,
@@ -59,7 +58,6 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
       const own: { readonly canonical?: Provider.ID; readonly package: string } =
         model.runtime === "claude" ? ClaudeAgent.runtime : protocols[model.protocol]
       editor.models.update(endpoint.id, Model.ID.make(model.id), (info) => {
-        // oxlint-disable-next-line ren/no-comments -- The inference service knows a model by its gateway name (`ren/<id>`, `<provider>/<model>`); the picker keeps Ren's id.
         info.modelID = Model.ID.make(model.gateway ?? model.id)
         info.type = model.type
         info.package = own.package
@@ -68,7 +66,6 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
         if (model.input) info.capabilities.input = [...model.input]
         if (model.limit) info.limit = { ...info.limit, ...model.limit }
         if (model.client) applyClient(info, model.client)
-        // oxlint-disable-next-line ren/no-comments -- `claude` takes the effort by name (G4).
         info.variants =
           model.runtime === "claude"
             ? (model.efforts ?? []).map((effort) => ({ id: Model.VariantID.make(effort), settings: { effort } }))
@@ -79,7 +76,6 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
                     package: own.package,
                     ...(model.limit && { limit: model.limit }),
                   },
-                  // oxlint-disable-next-line ren/no-comments -- Ren's catalog is the only source of efforts, the same for every harness; OpenCode adds none of its own.
                   model.efforts ? [{ type: "effort", values: model.efforts }] : [],
                 ),
               ]

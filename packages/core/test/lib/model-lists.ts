@@ -7,7 +7,6 @@ import { BrainPush } from "../../src/brain-push.js"
 import { InferencePlugin } from "../../src/inference-plugin.js"
 import { ModelLists } from "../../src/model-lists.js"
 
-// oxlint-disable-next-line ren/no-comments -- The brain pushes sent since the last `collect`, in order: a barrier notify marks the end.
 export const listening = Effect.gen(function* () {
   const pg = yield* PgClient.PgClient
   const notifications = yield* pg.listen(BrainPush.channel)

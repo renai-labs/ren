@@ -40,7 +40,6 @@ const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1
 
 const providerOf = (model: Choice) => model.providerName ?? capitalize(model.providerID)
 
-// oxlint-disable-next-line ren/no-comments -- Providers P24: Ren sends a method only for a provider with two, so only those rows say which one serves.
 const providerLabel = (model: Choice) =>
   model.method
     ? `${providerOf(model)} (${model.method === "subscription" ? "subscription" : "key"})`
@@ -58,7 +57,6 @@ const normalize = (value: string) =>
     .trim()
     .replaceAll(/\s+/gu, " ")
 
-// oxlint-disable-next-line ren/no-comments -- Every word of the query must match the model's name, its id or its provider, in any order: "anthropic opus", "ren gemini flash".
 const matches = (query: string, model: Choice) => {
   const words = normalize(query).split(" ").filter(Boolean)
   const text = normalize([model.name, model.id, providerLabel(model)].join(" "))
@@ -72,7 +70,6 @@ interface Group {
   readonly providerID?: string
   readonly section: boolean
   readonly models: ReadonlyArray<Choice>
-  // oxlint-disable-next-line ren/no-comments -- How many of the provider's models sit behind "More models": those the vendor does not show first.
   readonly more: number
 }
 
@@ -80,7 +77,6 @@ const groupsOf = (
   models: ReadonlyArray<Choice>,
   input: { readonly query: string; readonly recent: ReadonlyArray<string>; readonly expanded: ReadonlySet<string> },
 ): ReadonlyArray<Group> => {
-  // oxlint-disable-next-line ren/no-comments -- The vendor's order when it gives one (a subscription's models), else by name.
   const shown = models
     .filter((model) => matches(input.query, model))
     .toSorted(
@@ -95,7 +91,6 @@ const groupsOf = (
     shown.filter((model) => !listed.has(modelKey(model))),
     providerLabel,
   )
-  // oxlint-disable-next-line ren/no-comments -- Providers in the order Ren lists them: the built-in ones first.
   const providers = [...byProvider.keys()]
   return [
     ...(recent.length ? [{ key: "recent", title: "Recent", section: true, models: recent, more: 0 }] : []),
@@ -103,7 +98,6 @@ const groupsOf = (
       const own = byProvider.get(provider) ?? []
       const first = own.at(0)
       const featured = own.filter((model) => model.featured)
-      // oxlint-disable-next-line ren/no-comments -- Like Claude Code's /model: the models the vendor shows first, the rest behind one row. A search shows every match.
       const folded = !searching && featured.length > 0 && !input.expanded.has(provider)
       const models = folded ? featured : own
       return first
@@ -122,7 +116,6 @@ const groupsOf = (
   ]
 }
 
-// oxlint-disable-next-line ren/no-comments -- Marks each word of the query where it appears in the text.
 function Highlight(props: { text: string; query: string }) {
   const words = props.query
     .toLowerCase()
@@ -146,7 +139,6 @@ function Highlight(props: { text: string; query: string }) {
 
 interface Picker {
   readonly current: Choice
-  // oxlint-disable-next-line ren/no-comments -- Providers F5: false when the chat's model left the list; the chip stays, marked, and the chat keeps it.
   readonly listed: boolean
   readonly variant: string | undefined
   readonly isCurrent: (model: Choice) => boolean

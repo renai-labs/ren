@@ -231,7 +231,6 @@ function useSessionModel(id: Session.ID, info: SessionInfo.Info | undefined) {
   return {
     models,
     model,
-    // oxlint-disable-next-line ren/no-comments -- A model that left the list is not sent: the chat keeps it, and its turn stops with `model_unavailable`.
     selection: model && ModelChoice.chip(models, model)?.listed ? { model } : {},
     choosable: info?.capabilities.model !== false,
     choose: (next: SessionModel.Ref) => {

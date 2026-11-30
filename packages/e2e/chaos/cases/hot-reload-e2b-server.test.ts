@@ -53,7 +53,6 @@ const root = path.resolve(import.meta.dir, "../../..")
 const adminUrl = process.env.DATABASE_URL ?? "postgres://ren:ren@localhost:54320/ren"
 const small = "anthropic/claude-haiku-5-5"
 
-// oxlint-disable-next-line ren/no-comments -- The stand-in inference service's Ren card lists the one small model the model gateway key may call, under the name the model gateway knows.
 const smallModel: Models.Info = {
   id: small,
   name: "Small",

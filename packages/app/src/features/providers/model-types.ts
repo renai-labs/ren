@@ -1,6 +1,5 @@
 export * as ModelTypes from "./model-types.js"
 
-// oxlint-disable-next-line ren/no-comments -- The model types a provider can offer (`Models.Type`), in the order the pages show them.
 export const labels: ReadonlyArray<readonly [string, string]> = [
   ["chat", "Chat"],
   ["image", "Image"],

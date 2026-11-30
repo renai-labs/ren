@@ -944,7 +944,6 @@ it.effect("the event stream sends heartbeats while a turn runs, and ends once th
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- F2: the app subscribes with a token for one chat; the brain's "models changed" frame names no chat and must still reach it.
 test("a client token for one chat gets the brain's models changed frame", () =>
   live(
     Effect.gen(function* () {

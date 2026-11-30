@@ -825,7 +825,6 @@ describe("settings in the cell", () => {
       expect(back.calls[0]?.body.model).toBe("stub-model")
     }),
   )
-  // oxlint-disable-next-line ren/no-comments -- F5: the brain moved such a chat to the default model, mid-turn too, onto a model Ren pays for.
   it.live(
     "a chat whose model leaves the list keeps it: its turn stops with model_unavailable, and works again when the model is back",
     () =>

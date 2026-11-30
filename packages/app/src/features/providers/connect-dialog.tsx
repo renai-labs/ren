@@ -116,7 +116,6 @@ function KeyForm(props: { provider: ProviderInfo; onConnected: () => void; onCan
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Step 1: ask the inference service for the vendor's sign-in address and open it in a new tab.
 function SignInStep(props: {
   provider: ProviderInfo
   started: boolean
@@ -157,7 +156,6 @@ function SignInStep(props: {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers §5.1: open the vendor's sign-in in a new tab, then paste back what it shows. The inference service says what that is, so the app names no vendor.
 function SubscriptionForm(props: { provider: ProviderInfo; onConnected: () => void; onCancel: () => void }) {
   const { api } = RouterContext.useRouterContext()
   const complete = useMutation(api["ren-inference"].signIn.complete.mutationOptions())
@@ -230,7 +228,6 @@ function SubscriptionForm(props: { provider: ProviderInfo; onConnected: () => vo
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Connect a provider by a subscription or a key. Any member connects their own subscription; only admins add a key. With `choose`, an admin's first connection also becomes what chats use.
 export function ConnectDialog(props: {
   provider: ProviderInfo
   method?: Method

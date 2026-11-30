@@ -77,9 +77,7 @@ export const make = (
     | "activate"
     | "chats"
   >,
-  // oxlint-disable-next-line ren/no-comments -- Ren's list as the harness applied it: each picker row names its provider, method and price from it (Providers §5.3).
   catalog: Effect.Effect<Option.Option<Models.Catalog>> = Effect.succeed(Option.none()),
-  // oxlint-disable-next-line ren/no-comments -- Providers F2: each change of the model list the harness applied; clients read the list again.
   modelsChanged: Stream.Stream<void> = Stream.empty,
 ): Harness.Chat => {
   const api = host.client

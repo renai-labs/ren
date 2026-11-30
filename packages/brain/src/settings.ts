@@ -126,7 +126,6 @@ export const resolve = (
     )
     return Object.keys(defaults).length ? { defaultModels: defaults } : {}
   }
-  // oxlint-disable-next-line ren/no-comments -- Providers F5: a chat keeps the model it picked while the list does not have it; its turns stop with `model_unavailable`, and it works again when the model is back. A layer's model must be listed.
   const model = Option.match(chat.model, {
     onSome: (picked) => Option.orElse(available(lookup, picked), () => Option.some(picked)),
     onNone: () => Array.findFirst(own.toReversed(), (settings) => available(lookup, settings.model)),
@@ -172,7 +171,6 @@ export const resolve = (
   })
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers F5: a call on a model of Ren's endpoints that the list no longer has (switched off, its key removed, its method changed, gone for good) stops its turn with this message; the code at its end is the one clients show a card for. An endpoint that never came from Ren is not Ren's to check.
 export const unavailable = (
   endpoints: ReadonlyArray<Models.Endpoint>,
   known: ReadonlySet<string>,

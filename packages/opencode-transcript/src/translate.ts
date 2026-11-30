@@ -280,7 +280,6 @@ export const frame = (
     onSome: (connected) => Option.some({ id: connected.id, created, type: connected.type, data: {} }),
   })
 
-// oxlint-disable-next-line ren/no-comments -- A model call's error carries Ren's code (`ErrorCode`); a tool's error is the tool's own.
 const modelErrors = new Set([
   "session.execution.failed",
   "session.step.failed",
@@ -314,7 +313,6 @@ export const event = (raw: unknown): Option.Option<SessionEvent.Event> => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- A turn's error (an answer's, its retry's, or the turn's end) carries Ren's code (`ErrorCode`).
 export const message = (info: OpenCodeMessage.Info) =>
   readMessage(
     pipe(

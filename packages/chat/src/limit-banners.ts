@@ -5,7 +5,6 @@ interface Shared {
   readonly percent: number
 }
 
-// oxlint-disable-next-line ren/no-comments -- The limits of `limits.get` (`Limits.Limit`), with times as the API sends them.
 export type Limit =
   | (Shared & {
       readonly _tag: "seat"
@@ -17,7 +16,6 @@ export type Limit =
     })
   | (Shared & { readonly _tag: "free"; readonly resetsAt: string; readonly used: number; readonly limit: number })
 
-// oxlint-disable-next-line ren/no-comments -- The Ren credit of `limits.get` (`Limits.Credit`): billing's balance, not a limit, with a banner of its own.
 export type Credit = Shared & {
   readonly _tag: "credit"
   readonly resetsAt: string | null
@@ -64,7 +62,6 @@ const textOf = (warning: Warning, timeZone: string | undefined) => {
   return `Free models: ${warning.used} of ${warning.limit} today · resets 00:00 UTC`
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers P21: the banner of the fullest limit or credit whose step this chat has not dismissed in its reset period. A step that is passed before it shows is skipped.
 export const next = (input: {
   readonly chat: string
   readonly limits: ReadonlyArray<Limit>

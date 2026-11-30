@@ -11,7 +11,6 @@ export interface Handlers {
   readonly onTryAgain?: (() => void) | undefined
   readonly onContinue?: (() => void) | undefined
   readonly onChangeModel?: (() => void) | undefined
-  // oxlint-disable-next-line ren/no-comments -- Picks Ren's listing of the chat's model (`ModelChoice.renCounterpart`).
   readonly onUseRenModel?: (() => void) | undefined
   readonly onStop?: (() => void) | undefined
 }
@@ -29,7 +28,6 @@ export interface Retrying {
   readonly attempt: number
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers §5.3: a card's name comes from the chat's model list; an id the list does not name is shown capitalized.
 const providerLabel = (id: string, names: ReadonlyMap<string, string> | undefined) =>
   names?.get(id) ?? id.charAt(0).toUpperCase() + id.slice(1)
 
@@ -54,10 +52,8 @@ const weekdayClock = (timeZone: string | undefined) =>
 const nextReset = (input: Context) =>
   input.resetsAt ? weekdayClock(input.timeZone).format(new Date(input.resetsAt)).replace(",", "") : undefined
 
-// oxlint-disable-next-line ren/no-comments -- The free cap resets at 00:00 UTC, shown in the person's time.
 const freeReset = (input: Context) => clock(input.timeZone).format(Date.UTC(2026, 0, 1))
 
-// oxlint-disable-next-line ren/no-comments -- A card that only an admin can act on: the admin goes to Providers, a member asks an admin.
 const inProviders = (
   input: Context,
   title: string,
@@ -68,7 +64,6 @@ const inProviders = (
   actions: input.admin ? ["providers", "model"] : ["model"],
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4: what a card about the organization's own provider offers: Ren's models while Ren credit is left (by name when Ren has the same model), else credits to an admin.
 const renOffer = (input: Context): { readonly text: string; readonly actions: ReadonlyArray<Action> } | undefined => {
   if (input.onRen) return
   if (input.renCredit > 0) {
@@ -103,7 +98,6 @@ const tryAgain = (title: string): Problem => ({
   actions: ["try", "model"],
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §9.4, D2: the error's code alone decides the card. Each names who must act: the organization's Ren credit (1), its provider's limit or credits (2), its provider connection (3), the provider (4), Ren's models (5), Ren itself (6), or the request (7).
 const byCode: Readonly<Record<SessionError.Code, (input: Context) => Problem>> = {
   out_of_credits: (input) => {
     const title = input.midTurn ? "Your Ren credits ran out partway through." : "Your Ren credits have run out."
@@ -227,13 +221,11 @@ export function of(input: {
   readonly code?: SessionError.Code | undefined
   readonly resetsAt?: string | undefined
   readonly assistants: ReadonlyArray<SessionMessage.Assistant>
-  // oxlint-disable-next-line ren/no-comments -- The chat's model, for a turn that failed before any answer.
   readonly model?: SessionModel.Ref | undefined
   readonly modelNames: ReadonlyMap<string, string>
   readonly providerNames?: ReadonlyMap<string, string> | undefined
   readonly admin: boolean
   readonly timeZone?: string | undefined
-  // oxlint-disable-next-line ren/no-comments -- The organization's Ren credit left (`Limits.Info.renCredit`), and the name of Ren's listing of the chat's model.
   readonly renCredit?: number | null | undefined
   readonly renModel?: string | undefined
 }): Problem {
@@ -261,7 +253,6 @@ export function retrying(
   const last = assistants.at(-1)
   const retry = last?.retry
   if (!last || !retry) return
-  // oxlint-disable-next-line ren/no-comments -- Every call reaches its model through Ren's gateway: when the gateway is out of reach, Ren is the one not responding.
   const provider = retry.error.code === "ren_unreachable" ? "Ren" : providerLabel(last.model.providerID, providerNames)
   const busy = retry.error.code === "rate_limited"
   return {

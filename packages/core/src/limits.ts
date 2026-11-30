@@ -31,7 +31,6 @@ const decodeModel = Schema.decodeUnknownOption(
 
 const percentOf = (used: number, total: number) => Math.max(0, Math.floor((used / total) * 100))
 
-// oxlint-disable-next-line ren/no-comments -- A source that does not answer shows nothing: a banner is a hint, and the chat must not fail for it.
 const quiet = <A, E>(effect: Effect.Effect<A, E>, fallback: A) =>
   effect.pipe(
     Effect.tapError((cause) => Effect.logWarning("A limit source did not answer", cause)),
@@ -72,7 +71,6 @@ export const layer = Layer.effect(
       return root.id
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Providers P23: the seat that served the chat's last seat call. The inference service answers its windows only when it is a seat of the chat's provider.
     const lastSeat = (organizationId: Auth.OrganizationID, root: Session.ID) => {
       const seatOf = sql<string>`${events.data} ->> 'seat'`
       return database.db
@@ -132,7 +130,6 @@ export const layer = Layer.effect(
       )).flat()
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Providers §9.2: billing holds the credit. With none granted (`Billing.layerNone`) there is nothing to show.
     const credit = (organizationId: Auth.OrganizationID) =>
       quiet(
         Effect.map(billing.summary(organizationId), (summary): Limits.Credit | null =>
@@ -150,7 +147,6 @@ export const layer = Layer.effect(
       )
 
     return Service.of({
-      // oxlint-disable-next-line ren/no-comments -- Providers §9.3: the limits of the chat's current model from its provider's inference service, and the credit when Ren pays for the model.
       get: Effect.fn("Limits.get")(function* (actor, id) {
         const root = yield* rootOf(actor, id)
         const row = (yield* database.db

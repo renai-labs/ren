@@ -289,7 +289,6 @@ test("the models atom loads again once the connection is back when its first rea
     expect(AsyncResult.isSuccess(models) && models.value.length).toBeGreaterThan(0)
   }).pipe(Effect.scoped, Effect.runPromise))
 
-// oxlint-disable-next-line ren/no-comments -- F2: an open chat read the brain's model list once per connection and never saw a model Ren added or removed.
 test("an open chat reads the brain's model list again when the brain's models change, without a reconnect", () =>
   Effect.gen(function* () {
     let streams = 0

@@ -32,7 +32,6 @@ export interface SavedKey {
   readonly testedAt: DateTime.Utc
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers P29, §10: the organization's settings of each provider, as the inference service reads them from its model gateway team and credentials.
 export const ProviderSettings = Schema.Record(
   Schema.String,
   Schema.Struct({
@@ -57,7 +56,6 @@ export interface Interface {
     actor: Actor.Info,
     input: RenInference.ConnectInput,
   ) => Effect.Effect<RenInference.ConnectResult, Failure>
-  // oxlint-disable-next-line ren/no-comments -- Providers §5.1: a member signs in with their own subscription from the Connect dialog: open the address, then paste what the vendor shows.
   readonly signIn: (actor: Actor.Info, input: RenInference.SignInInput) => Effect.Effect<RenInference.SignIn, Failure>
   readonly completeSignIn: (
     actor: Actor.Info,
@@ -134,7 +132,6 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Re
 
 const tokenLifetimeSeconds = 5 * 60
 
-// oxlint-disable-next-line ren/no-comments -- A call about all of Ren, not one organization, names this organization.
 const renOrganization = "ren"
 
 const ErrorBody = Schema.Struct({ error: Schema.optional(Schema.String) })
@@ -143,7 +140,6 @@ const TestAnswer = Schema.Struct({ ok: Schema.Boolean, message: Schema.optional(
 
 const SavedAnswer = Schema.Struct({ last4: Schema.String, testedAt: Schema.DateTimeUtc })
 
-// oxlint-disable-next-line ren/no-comments -- Providers P17: the fields go to the inference service in this one body and nowhere else.
 const revealed = (fields: KeyFields) =>
   Object.fromEntries(
     Object.keys(fields).flatMap((name) => {
@@ -530,7 +526,6 @@ export const layer = Layer.effect(
         })
         return answer.message ? { ok: answer.ok, message: answer.message } : { ok: answer.ok }
       }),
-      // oxlint-disable-next-line ren/no-comments -- The token names the member who saves the key; the inference service keeps it with the key.
       saveKey: Effect.fn("RenInference.saveKey")(function* (organizationId, provider, fields, savedBy) {
         return yield* call(
           { org: organizationId, member: savedBy },
@@ -554,7 +549,6 @@ export const layer = Layer.effect(
           InferencePlugin.Listed,
         )
       }),
-      // oxlint-disable-next-line ren/no-comments -- Providers §9.3, §10: the free cap of a free model, and the windows of the seat when it is the provider's.
       limits: Effect.fn("RenInference.limits")(function* (organizationId, provider, query) {
         const search = new URLSearchParams({ model: query.model, ...(query.seat && { seat: query.seat }) })
         return yield* call(

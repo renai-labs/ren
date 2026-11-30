@@ -14,7 +14,6 @@ import { Seed } from "./lib/seed.js"
 
 const it = testEffect(Testing.layer)
 
-// oxlint-disable-next-line ren/no-comments -- Models over one test inference plugin and the real lists, in the test database.
 const withPlugin = (test: { readonly plugin: InferencePlugin.Plugin }) =>
   Models.layer.pipe(
     Layer.provideMerge(ModelLists.layer),

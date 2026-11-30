@@ -48,7 +48,6 @@ const tokens = (value: number | undefined) => {
   return `${Math.round(value / 1000)}K`
 }
 
-// oxlint-disable-next-line ren/no-comments -- models.dev dates are `YYYY-MM-DD` or `YYYY-MM`; a month shows as a month, not as its first day.
 const released = (value: string | undefined) => {
   if (!value) return "–"
   return value.length === 7 ? formatUtcMonth(`${value}-01`) : formatUtcDate(value)
@@ -67,7 +66,6 @@ const sample: ProviderModelList = {
   })),
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a model can do besides text, each with a tooltip that names it.
 const features = [
   { label: "Reasoning", icon: IconBrain, has: (model: ProviderModel) => model.reasoning },
   { label: "Reads images", icon: IconPhoto, has: (model: ProviderModel) => model.input.includes("image") },
@@ -134,7 +132,6 @@ function ModelHeader(props: { subscription: boolean }) {
 function ModelRow(props: {
   model: ProviderModel
   subscription: boolean
-  // oxlint-disable-next-line ren/no-comments -- Absent for a member: the switch shows the state and changes nothing.
   onSwitch?: ((enabled: boolean) => void) | undefined
 }) {
   const model = props.model
@@ -174,7 +171,6 @@ const emptyText = (name: string, type: string, filter: Filter) => {
   return filter === "All" ? `${name} has no ${kind} models.` : `No ${kind} models match “${filter}”.`
 }
 
-// oxlint-disable-next-line ren/no-comments -- With the subscription method the list is the models the organization's plans serve; they have no per-token price, so the table names the plans instead.
 function ModelFilters(props: {
   filter: Filter
   type: string
@@ -386,7 +382,7 @@ function Subscriptions(props: {
 function ProviderControls(props: { provider: ProviderInfo }) {
   const { api } = RouterContext.useRouterContext()
   const provider = props.provider
-  // oxlint-disable-next-line ren/no-comments -- F4: changes of one provider go out one after another, in click order (a mutation scope), so a quick Off and On ends On; the switch shows the last click at once.
+  // oxlint-disable-next-line ren/no-comments -- One provider's changes run in click order (a mutation scope), so a quick Off then On ends On.
   const update = useMutation({ ...api.provider.update.mutationOptions(), scope: { id: `provider-${provider.id}` } })
   const failed = (error: unknown) => toast.error("Couldn’t change the provider", { description: errorMessage(error) })
   const enabled = update.isPending ? (update.variables.enabled ?? provider.enabled) : provider.enabled
@@ -406,12 +402,10 @@ function ProviderControls(props: { provider: ProviderInfo }) {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Providers P24: a provider with two methods serves chats by one. The card that is in use says so; an admin switches to the other once it is connected.
 function ChatsUse(props: { provider: ProviderInfo }) {
   const { api } = RouterContext.useRouterContext()
   const update = useMutation(api.provider.update.mutationOptions())
   const provider = props.provider
-  // oxlint-disable-next-line ren/no-comments -- F12: a seat at its limit still counts, it serves again at its reset; one that needs a new sign-in or is blocked does not.
   const usable = provider.seats.filter((seat) => seat.availability === "ready" || seat.availability === "limited")
   const full = usable.length > 0 && usable.every((seat) => seat.availability === "limited")
   const freeAgain = usable.reduce<string | undefined>(

@@ -22,7 +22,6 @@ const stub = Shared.stub()
 
 const ada = Auth.MemberID.create()
 
-// oxlint-disable-next-line ren/no-comments -- OpenAI on the subscription method with a ChatGPT seat model and its client settings, and Ren with one model on the Claude runtime and one on HTTP, as the pull brings them (providers §7.2, §7.3).
 const endpoints = (): ReadonlyArray<Models.Endpoint> => [
   {
     id: "openai",

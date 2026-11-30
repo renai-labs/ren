@@ -31,7 +31,6 @@ import { Seed } from "./lib/seed.js"
 
 setDefaultTimeout(300_000)
 
-// oxlint-disable-next-line ren/no-comments -- A real Ren Inference Service, its model gateway and a real model. REN_INFERENCE_LIVE_MODEL is endpoint/model as the picker lists it; REN_INFERENCE_LIVE_ORG is an organization the service serves that model to.
 const live = {
   service: process.env.REN_INFERENCE_LIVE_URL ?? "",
   gateway: process.env.REN_INFERENCE_LIVE_GATEWAY ?? "",
@@ -88,7 +87,7 @@ const SpendLogs = Schema.Array(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- The inference service writes its spend log in batches, so the test reads it again until the turn shows. The test checks who the turn is counted on, not the amount.
+// oxlint-disable-next-line ren/no-comments -- The spend log is written in batches, so the test reads it again until the turn shows.
 const countedOn = (memberId: string) =>
   Effect.promise(async () => {
     const response = await fetch(`${live.gateway}/spend/logs`, {
@@ -136,7 +135,6 @@ describe.skipIf(Object.values(live).some((value) => !value))("Ren Inference Serv
   )
 })
 
-// oxlint-disable-next-line ren/no-comments -- Providers §6.1: the inference service keeps the rules of `grant` (one key per brain, also after Ren core restarts).
 describe.skipIf(Object.values(live).some((value) => !value))("RenInferencePlugin, live", () => {
   TestInferencePlugin.contract("RenInferencePlugin", {
     make: RenInferencePlugin.plugin,

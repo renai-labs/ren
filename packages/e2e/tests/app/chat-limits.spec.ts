@@ -7,7 +7,6 @@ const listRead = 45_000
 
 test.describe.configure({ timeout: 120_000 })
 
-// oxlint-disable-next-line ren/no-comments -- The inference service's final refusals carry `x-should-retry: false`, so the brain shows the error at once.
 const final = { "x-should-retry": "false" }
 
 const chooseModel = async (page: Page, name: RegExp) => {
@@ -53,7 +52,6 @@ test("the inference service's refusals show their error card at once, and Change
 }) => {
   await createOrganization(page.request, { name: "Hedy Lamarr" })
   await page.goto("/")
-  // oxlint-disable-next-line ren/no-comments -- An HTTP-runtime model: the Claude runtime passes on the inference service's message without its code.
   await expect(async () => {
     await page.reload()
     await chooseModel(page, /^Stub Other/u)

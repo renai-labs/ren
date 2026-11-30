@@ -116,7 +116,6 @@ export async function script(
   return Schema.decodeUnknownSync(Schema.Struct({ marker: Schema.String }))(await response.json()).marker
 }
 
-// oxlint-disable-next-line ren/no-comments -- Sets how many free-model requests the stand-in gateway counted today for the signed-in person's organization.
 export async function setFreeUsed(request: APIRequestContext, used: number) {
   const me = await request.get(`${serverURL}/me`)
   expect(me.ok()).toBe(true)

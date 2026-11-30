@@ -61,7 +61,6 @@ export const layer = Layer.effect(
     const access = yield* Access.Service
     const lists = yield* ModelLists.Service
     const inference = yield* RenInference.Service
-    // oxlint-disable-next-line ren/no-comments -- Read once when Ren starts: a bad value stops the start, not each signup.
     const defaultModel = yield* Config.option(
       Config.schema(
         Schema.String.check(Schema.isPattern(/^[^/]+\/.+$/u, { message: "REN_DEFAULT_MODEL is <provider>/<model>" })),
@@ -109,7 +108,6 @@ export const layer = Layer.effect(
       yield* viewer(actor)
       const owned = yield* lists.providers
       const settings = yield* settingsOf(actor.organizationId)
-      // oxlint-disable-next-line ren/no-comments -- Seats come from the Ren Inference Service until the inference service gives connections (Providers §6.1). Without them the page still shows the providers.
       const seats = yield* inference.list(actor).pipe(
         Effect.tapError((error) => Effect.logWarning("The seats are unavailable for the Providers page", error)),
         Effect.orElseSucceed(() => []),
@@ -138,7 +136,6 @@ export const layer = Layer.effect(
             const state = settings.stateOf(each.provider)
             const key = settings.all[each.provider.id]?.key
             const shown = ModelLists.builtIn(each.provider) || added(each.provider)
-            // oxlint-disable-next-line ren/no-comments -- A provider the organization did not add shows what it offers, from the inference service's list, without asking for its models.
             const modelTypes = shown
               ? countTypes(
                   (yield* lists.models(actor.organizationId, each)).filter(
@@ -184,7 +181,6 @@ export const layer = Layer.effect(
       const state = (yield* settingsOf(actor.organizationId)).stateOf(owned.provider)
       return {
         canManage: canManage(actor),
-        // oxlint-disable-next-line ren/no-comments -- The vendor's order first when it gives one (a subscription's models), else the latest release first; a model without either goes last. ISO dates sort as text.
         models: (yield* lists.models(actor.organizationId, owned))
           .toSorted(
             (left, right) =>
@@ -210,7 +206,6 @@ export const layer = Layer.effect(
 
     return Service.of({
       page,
-      // oxlint-disable-next-line ren/no-comments -- The inference service hears a change first, so it refuses what is off before pickers change. A write answers nothing: a page read that fails after it must not make the client send the write again.
       update: Effect.fn("ProviderSettings.update")(function* (actor, providerId, input) {
         yield* manager(actor)
         const owned = yield* ownedOf(providerId)
@@ -253,7 +248,6 @@ export const layer = Layer.effect(
         yield* rejected(owned.plugin.switchModels(providerId, actor.organizationId, input.models))
         yield* lists.refresh(actor.organizationId)
       }),
-      // oxlint-disable-next-line ren/no-comments -- Providers P15: a new organization starts on the deployment's default model, `<provider>/<model>`. Without the setting it takes Ren's settings.
       applyDefaultModel: Effect.fn("ProviderSettings.applyDefaultModel")(function* (organizationId) {
         if (Option.isNone(defaultModel)) return
         const encoded = yield* Schema.encodeEffect(Settings.Info)({

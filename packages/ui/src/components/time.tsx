@@ -29,7 +29,6 @@ export const formatDateTime = (value: string | Date) => dateTimeFormat.format(ne
 
 export const formatClock = (value: number | Date) => clockFormat.format(value)
 
-// oxlint-disable-next-line ren/no-comments -- A reset within the week, such as a limit's: "Thu 18:38".
 export const formatWeekdayTime = (value: string | Date) => weekdayTimeFormat.format(new Date(value)).replace(",", "")
 
 export function formatCountdown(value: string, now: number) {
