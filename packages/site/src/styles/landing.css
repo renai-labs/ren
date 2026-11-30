@@ -30,7 +30,11 @@
   --l-solid-fg: #000000;
   --l-soft: #212121;
   --l-soft-line: rgb(255 255 255 / 5%);
-  --l-header-bg: rgb(9 9 9 / 80%);
+  --l-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --l-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --l-code-key: #9d6afb;
+  --l-code-string: #ffa359;
+  --l-code-constant: #ff678d;
 
   --color-site-bg: var(--l-bg);
 }
@@ -38,18 +42,20 @@
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --l-bg: #ffffff;
-  --l-surface: #f5f5f5;
-  --l-line: #ebebeb;
+  --l-bg: #fafafa;
+  --l-surface: #f2f2f2;
+  --l-line: #e8e8e8;
   --l-fg: #090909;
   --l-muted: #6f6f6f;
   --l-dim: #8c8c8c;
-  --l-media: #fafafa;
+  --l-media: #f4f4f4;
   --l-solid: #090909;
   --l-solid-fg: #ffffff;
-  --l-soft: #f2f2f2;
+  --l-soft: #efefef;
   --l-soft-line: rgb(9 9 9 / 8%);
-  --l-header-bg: rgb(255 255 255 / 80%);
+  --l-code-key: #693acf;
+  --l-code-string: #d47628;
+  --l-code-constant: #d32a61;
 }
 
 :root[data-theme="light"] .l-board {
@@ -121,63 +127,89 @@
   color: var(--l-fg);
 }
 
+@utility l-header-fade {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: -1;
+  height: calc(var(--header-height) + 4.5rem);
+  pointer-events: none;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--l-bg) 85%, transparent), transparent);
+  backdrop-filter: blur(48px) saturate(1.5);
+  mask-image: linear-gradient(
+    to bottom,
+    #000 0%,
+    #000 34%,
+    rgb(0 0 0 / 78%) 52%,
+    rgb(0 0 0 / 42%) 74%,
+    transparent 100%
+  );
+}
+
 @utility l-wrap {
   width: 100%;
-  max-width: 1168px;
+  max-width: 1448px;
   margin-inline: auto;
   padding-inline: 24px;
+}
+
+@utility l-board-fit {
+  @media (width >= 64rem) {
+    zoom: 0.816;
+    zoom: tan(atan2(100cqi, 1372px));
+  }
 }
 
 @utility l-display {
   font-size: 2.25rem;
   line-height: 2.8125rem;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
   font-weight: 400;
 }
 
 @utility l-display-sm {
   font-size: 1.75rem;
   line-height: 2.25rem;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   font-weight: 400;
 }
 
 @utility l-title {
   font-size: 1.875rem;
   line-height: 2.5625rem;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.03em;
   font-weight: 400;
 }
 
 @utility l-title-sm {
   font-size: 1.5rem;
   line-height: 2.0625rem;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.025em;
   font-weight: 400;
 }
 
 @utility l-lead {
   font-size: 1.25rem;
   line-height: 1.71875rem;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.02em;
 }
 
 @utility l-body {
   font-size: 1rem;
   line-height: 1.5rem;
-  letter-spacing: 0;
+  letter-spacing: -0.011em;
 }
 
 @utility l-small {
   font-size: 0.875rem;
   line-height: 1.3125rem;
-  letter-spacing: 0;
+  letter-spacing: -0.006em;
 }
 
 @utility l-label {
   font-size: 0.875rem;
   line-height: 1.25rem;
-  letter-spacing: 0;
+  letter-spacing: -0.006em;
   font-weight: 500;
 }
 
@@ -187,15 +219,17 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+  height: 2.5rem;
   border-radius: 9999px;
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 500;
+  letter-spacing: -0.006em;
   white-space: nowrap;
   transition:
-    opacity 150ms var(--ease-out-quad),
-    background-color 150ms var(--ease-out-quad),
-    transform 150ms var(--ease-out-quad);
+    opacity 150ms var(--l-ease-out),
+    background-color 150ms var(--l-ease-out),
+    transform 160ms var(--l-ease-out);
 
   &:active {
     transform: scale(0.97);
@@ -203,21 +237,41 @@
 }
 
 @utility l-btn-solid {
+  padding-inline: 1.125rem 0.75rem;
   background: var(--l-solid);
   color: var(--l-solid-fg);
 
-  &:hover {
-    opacity: 0.88;
+  & svg {
+    transition: transform 200ms var(--l-ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      opacity: 0.88;
+    }
+  }
+
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &:hover svg {
+      transform: translateX(2px);
+    }
   }
 }
 
 @utility l-btn-soft {
+  padding-inline: 1.25rem;
   background: var(--l-soft);
   color: var(--l-fg);
   box-shadow: inset 0 0 0 1px var(--l-soft-line);
 
-  &:hover {
-    background: color-mix(in oklab, var(--l-soft), var(--l-fg) 6%);
+  & > svg:first-child {
+    margin-left: -0.25rem;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      background: color-mix(in oklab, var(--l-soft), var(--l-fg) 6%);
+    }
   }
 }
 
@@ -228,14 +282,39 @@
   font-size: 0.875rem;
   line-height: 1.25rem;
   font-weight: 500;
+  letter-spacing: -0.006em;
   color: var(--l-fg);
 
   & svg {
-    transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+    transition: transform 200ms var(--l-ease-out);
   }
 
-  &:hover svg {
-    transform: translateX(3px);
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    &:hover svg {
+      transform: translateX(3px);
+    }
+  }
+}
+
+@utility l-rise {
+  animation: l-rise 600ms var(--l-ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: l-fade;
+  }
+}
+
+@keyframes l-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes l-fade {
+  from {
+    opacity: 0;
   }
 }
 
@@ -259,7 +338,7 @@
     border: 0;
     transform-origin: 0 0;
     opacity: 0;
-    transition: opacity 400ms ease;
+    transition: opacity 400ms var(--l-ease-out);
   }
 
   &[data-ready] iframe {
@@ -268,8 +347,10 @@
 }
 
 @utility l-code {
-  line-height: 1.3125rem;
-  color: var(--l-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.375rem;
+  color: var(--l-fg);
   counter-reset: line;
 
   & .line {
@@ -284,12 +365,26 @@
     display: inline-block;
     width: 2.75rem;
     margin-right: 1.25rem;
+    font-weight: 400;
     text-align: right;
+    color: var(--l-muted);
     opacity: 0.5;
     user-select: none;
   }
 
-  & .key {
-    color: var(--l-fg);
+  & .k {
+    color: var(--l-code-key);
+  }
+
+  & .p {
+    color: var(--l-muted);
+  }
+
+  & .s {
+    color: var(--l-code-string);
+  }
+
+  & .n {
+    color: var(--l-code-constant);
   }
 }

@@ -38,32 +38,30 @@ const TILES = [
 ]
 ---
 
-<section id="product" class="l-wrap">
-  <div class="border-t border-l-line py-16 lg:py-24">
-    <SectionHead first="Your team and its agents," second="working as one.">
-      <p class="l-lead text-l-muted">
-        Each team works in a space with its own chats, tasks, agents, apps and machines. Only its members can see that
-        work.
-      </p>
-    </SectionHead>
-    <div class="mt-10 grid grid-cols-6 gap-px overflow-hidden rounded-lg border border-l-line bg-l-line lg:mt-14">
-      {
-        TILES.map((tile) => (
-          <article class:list={["col-span-6 flex flex-col bg-l-bg", tile.big ? "lg:col-span-3" : "md:col-span-2"]}>
-            <Embed
-              src={tile.src}
-              query={tile.query}
-              width={tile.big ? 559 : 372}
-              height={tile.big ? 359 : 280}
-              label={`${tile.title} Animated preview`}
-              class={tile.big ? "h-[360px]" : "h-[280px]"}
-            />
-            <p class="grow border-t border-l-line px-6 pt-5 pb-6 l-body text-l-muted">
-              <b class="font-medium text-l-fg">{tile.title}</b> {tile.body}
-            </p>
-          </article>
-        ))
-      }
-    </div>
+<section id="product" class="l-wrap py-16 lg:py-24">
+  <SectionHead first="Your team and its agents," second="working as one.">
+    <p class="l-lead text-l-muted">
+      Each team works in a space with its own chats, tasks, agents, apps and machines. Only its members can see that
+      work.
+    </p>
+  </SectionHead>
+  <div class="mt-10 grid grid-cols-6 gap-px overflow-hidden rounded-lg border border-l-line bg-l-line lg:mt-14">
+    {
+      TILES.map((tile) => (
+        <article class:list={["col-span-6 flex flex-col bg-l-bg", tile.big ? "lg:col-span-3" : "md:col-span-2"]}>
+          <Embed
+            src={tile.src}
+            query={tile.query}
+            width={tile.big ? 559 : 372}
+            height={tile.big ? 359 : 280}
+            label={`${tile.title} Animated preview`}
+            class={tile.big ? "h-[360px] lg:aspect-[559/359] lg:h-auto" : "h-[280px] lg:aspect-[372/280] lg:h-auto"}
+          />
+          <p class="grow border-t border-l-line px-6 pt-5 pb-6 l-body text-l-muted">
+            <b class="font-medium text-l-fg">{tile.title}</b> {tile.body}
+          </p>
+        </article>
+      ))
+    }
   </div>
 </section>

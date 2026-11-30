@@ -3,17 +3,17 @@ import { HeroBoard } from "../factory/hero-board.js"
 import Cta from "./cta.astro"
 ---
 
-<section class="l-wrap pt-12 lg:pt-20">
-  <h1 class="l-display-sm text-l-fg lg:l-display">Build your agent factory</h1>
-  <div class="mt-5 flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+<section class="l-wrap pt-16 lg:pt-36">
+  <h1 class="l-display-sm l-rise text-l-fg lg:l-display">Build your agent factory</h1>
+  <div class="mt-5 flex flex-col gap-8 l-rise [--i:1] lg:flex-row lg:items-end lg:justify-between">
     <p class="max-w-[520px] l-lead text-l-muted">
       Define agents, chain them into factories, and let them carry work from request to review in the cloud.
     </p>
-    <Cta source="home-hero" large />
+    <Cta source="home-hero" />
   </div>
-  <div class="l-board mt-12 h-[600px] overflow-hidden rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] lg:mt-16 lg:h-[583px]">
+  <div class="l-board @container mt-12 h-[600px] overflow-hidden rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] l-rise [--i:2] lg:mt-16 lg:aspect-[1120/583] lg:h-auto">
     <!-- The board is laid out for a 1372px column: scale it to fit this one. -->
-    <div class="size-full lg:[zoom:0.816]">
+    <div class="size-full l-board-fit">
       <HeroBoard client:only="react" />
     </div>
   </div>

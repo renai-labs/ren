@@ -1,4 +1,5 @@
 ---
+import geist from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url"
 import Layout from "../layouts/layout.astro"
 import Banner from "../components/landing/banner.astro"
 import Control from "../components/landing/control.astro"
@@ -34,6 +35,7 @@ const description =
     })}
   />
 
+  <link slot="head" rel="preload" as="font" type="font/woff2" href={geist} crossorigin />
   <Banner slot="banner" />
 
   <main class="l-root">

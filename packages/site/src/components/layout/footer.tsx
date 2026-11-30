@@ -100,7 +100,7 @@ function Link(props: FooterLink) {
 export function Footer() {
   return (
     <footer className="l-wrap w-full l-root">
-      <div className="grid grid-cols-2 gap-x-6 gap-y-10 border-t border-l-line pt-16 md:grid-cols-5 lg:pt-24">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-16 md:grid-cols-5 lg:pt-24">
         {COLUMNS.map((column) => (
           <div key={column.heading ?? "legal"}>
             {column.heading ? <h3 className="mb-[23px] l-small font-normal text-l-muted">{column.heading}</h3> : null}
@@ -115,7 +115,7 @@ export function Footer() {
         ))}
       </div>
 
-      <div className="mt-16 flex items-center justify-between border-t border-l-line pt-7 pb-12 lg:mt-24 lg:pb-16">
+      <div className="mt-16 flex items-center justify-between pt-7 pb-12 lg:mt-24 lg:pb-16">
         <span className="l-small text-l-muted">&copy; {YEAR} Ren</span>
         <div className="flex items-center gap-3.5 text-l-muted">
           <button
@@ -123,9 +123,13 @@ export function Footer() {
             hidden
             data-theme-toggle
             aria-label="Switch theme"
-            className="transition-colors-quick hover:text-l-fg"
+            className="transition-[color,scale] duration-150 ease-(--l-ease-out) hover:text-l-fg active:scale-95"
           >
-            <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
+            <svg
+              viewBox="0 0 16 16"
+              className="size-4 transition-[rotate] duration-300 ease-(--l-ease-in-out) [[data-theme=light]_&]:rotate-180"
+              aria-hidden
+            >
               <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
               <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor" />
             </svg>
