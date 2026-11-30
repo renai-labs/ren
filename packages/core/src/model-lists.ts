@@ -4,11 +4,11 @@ import { PgClient } from "@effect/sql-pg"
 import { Postgres } from "@ren/db/postgres"
 import { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
-import { Cache, Context, Duration, Effect, Exit, Layer, Struct } from "effect"
-import { InferencePlugin } from "./inference-plugin.js"
+import { Context, Duration, Effect, Exit, Layer, Struct } from "effect"
+import { InferenceBackend } from "./inference-backend.js"
 
 export interface Entry {
-  readonly plugin: string
+  readonly backend: string
   readonly id: string
   readonly name: string
   readonly protocol: Models.Protocol
@@ -16,22 +16,22 @@ export interface Entry {
   readonly models: ReadonlyArray<Models.Info>
 }
 
-const shared = (provider: InferencePlugin.Provider) => provider.models === "shared"
+const shared = (provider: InferenceBackend.Provider) => provider.models === "shared"
 
-export const builtIn = (provider: InferencePlugin.Provider) => provider.auth.some((auth) => auth._tag === "operator")
+export const builtIn = (provider: InferenceBackend.Provider) => provider.auth.some((auth) => auth._tag === "operator")
 
-export const methodsOf = (provider: InferencePlugin.Provider) =>
+export const methodsOf = (provider: InferenceBackend.Provider) =>
   provider.auth.flatMap((auth) => (auth._tag === "operator" ? [] : [auth._tag]))
 
-export const switchId = (model: Models.Info) => model.gateway ?? model.id
+export const inferenceId = (model: Models.Info) => model.gateway ?? model.id
 
-export interface State extends InferencePlugin.Settings {
+export interface State extends Omit<InferenceBackend.Settings, "key"> {
   readonly usable: boolean
 }
 
 export const stateOf = (
-  provider: InferencePlugin.Provider,
-  settings: InferencePlugin.ProviderSettings | undefined,
+  provider: InferenceBackend.Provider,
+  settings: InferenceBackend.Settings | undefined,
 ): State => {
   const enabled = settings?.enabled ?? true
   const method = settings?.method ?? methodsOf(provider).at(0)
@@ -44,18 +44,18 @@ export const stateOf = (
 }
 
 export interface Interface {
-  readonly providers: Effect.Effect<ReadonlyArray<InferencePlugin.Owned>, InferencePlugin.Unavailable>
+  readonly providers: Effect.Effect<ReadonlyArray<InferenceBackend.Owned>, InferenceBackend.Unavailable>
   readonly list: (
     organizationId: Auth.OrganizationID,
-  ) => Effect.Effect<ReadonlyArray<Entry>, InferencePlugin.Unavailable>
+  ) => Effect.Effect<ReadonlyArray<Entry>, InferenceBackend.Unavailable>
   readonly settings: (
     organizationId: Auth.OrganizationID,
-  ) => Effect.Effect<Readonly<Record<string, InferencePlugin.ProviderSettings>>, InferencePlugin.Unavailable>
+  ) => Effect.Effect<InferenceBackend.OrganizationSettings, InferenceBackend.Unavailable>
   readonly models: (
     organizationId: Auth.OrganizationID,
-    owned: InferencePlugin.Owned,
-  ) => Effect.Effect<ReadonlyArray<Models.Info>, InferencePlugin.Unavailable>
-  readonly refresh: (organizationId: Auth.OrganizationID) => Effect.Effect<void>
+    owned: InferenceBackend.Owned,
+  ) => Effect.Effect<ReadonlyArray<Models.Info>, InferenceBackend.Unavailable>
+  readonly notifyBrains: (organizationId: Auth.OrganizationID) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/ModelLists") {}
@@ -65,39 +65,36 @@ const providersLifetime = Duration.minutes(1)
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const registry = yield* InferencePlugin.Registry
+    const registry = yield* InferenceBackend.Registry
     const pg = yield* PgClient.PgClient
 
-    const providers = yield* Cache.makeWith((_: "providers") => registry.providers, {
-      capacity: 1,
-      timeToLive: (exit) => (Exit.isSuccess(exit) ? providersLifetime : Duration.zero),
-    })
+    const providers = yield* Effect.cachedWithTTL(registry.providers, (exit) =>
+      Exit.isSuccess(exit) ? providersLifetime : Duration.zero,
+    )
 
     const settings = Effect.fn("ModelLists.settings")(function* (organizationId: Auth.OrganizationID) {
-      const all = yield* Effect.forEach(registry.plugins, (plugin) => plugin.settings(organizationId), {
+      const all = yield* Effect.forEach(registry.backends, (backend) => backend.settings(organizationId), {
         concurrency: "unbounded",
       })
       return Object.fromEntries(all.flatMap((found) => Object.entries(found)))
     })
 
-    const models = (organizationId: Auth.OrganizationID, owned: InferencePlugin.Owned) =>
+    const models = (organizationId: Auth.OrganizationID, owned: InferenceBackend.Owned) =>
       Effect.map(
-        owned.plugin.models(owned.provider.id, shared(owned.provider) ? undefined : organizationId),
+        owned.backend.models(owned.provider.id, shared(owned.provider) ? undefined : organizationId),
         (listed) => listed.models,
       )
 
-    const notify = (organizationId: Auth.OrganizationID) =>
-      pg
-        .notify(Postgres.brainsChannel, `org:${organizationId}`)
-        .pipe(Effect.catch((error) => Effect.logWarning("Brains were not told of a model change", error)))
-
     return Service.of({
-      providers: Cache.get(providers, "providers"),
+      providers,
       settings,
       models,
-      refresh: notify,
+      notifyBrains: (organizationId) =>
+        pg
+          .notify(Postgres.brainsChannel, `org:${organizationId}`)
+          .pipe(Effect.catch((error) => Effect.logWarning("Brains were not told of a model change", error))),
       list: Effect.fn("ModelLists.list")(function* (organizationId) {
-        const owned = yield* Cache.get(providers, "providers")
+        const owned = yield* providers
         const found = yield* settings(organizationId)
         return (yield* Effect.forEach(
           owned,
@@ -106,13 +103,13 @@ export const layer = Layer.effect(
             if (!state.usable) return Effect.succeed([])
             return Effect.map(models(organizationId, each), (listed): ReadonlyArray<Entry> => [
               {
-                plugin: each.plugin.id,
+                backend: each.backend.id,
                 id: each.provider.id,
                 name: each.provider.name,
                 protocol: each.provider.protocol,
                 ...(state.method && methodsOf(each.provider).length > 1 && { method: state.method }),
                 models: listed
-                  .filter((model) => !state.off.includes(switchId(model)))
+                  .filter((model) => !state.off.includes(inferenceId(model)))
                   .map((model) => (each.provider.payer === "ren" ? model : Struct.omit(model, ["price"]))),
               },
             ])

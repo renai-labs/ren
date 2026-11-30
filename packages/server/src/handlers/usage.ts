@@ -41,7 +41,7 @@ export const InferenceHandler = HttpApiBuilder.group(UsageIngestApi, "inference"
         const key = yield* UsageKey
         if (Option.isSome(key.onlySource))
           return yield* new ForbiddenError({ message: "This key cannot report model changes." })
-        yield* lists.refresh(Auth.OrganizationID.make(request.payload.organizationId))
+        yield* lists.notifyBrains(Auth.OrganizationID.make(request.payload.organizationId))
       }),
     )
   }),

@@ -233,6 +233,9 @@ export const FailureReason = Schema.Literals([
   "brain_failed",
   "model_busy",
   "context_too_long",
+  "out_of_credits",
+  "provider_setup",
+  "model_unavailable",
   "task_handoff",
   "unknown",
 ]).annotate({ identifier: "Channel.FailureReason" })

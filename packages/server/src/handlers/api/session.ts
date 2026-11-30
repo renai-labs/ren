@@ -1,5 +1,4 @@
 import { Session } from "@ren/core/session"
-import { UnavailableError } from "@ren/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
@@ -14,12 +13,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "session", (handlers) =>
       .handle("session.create", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) => sessions.create(actor, request.payload)).pipe(
           Effect.catchTags({
-            "Primitive.NotFound": Primitive.notFound,
-            "Primitive.Forbidden": Primitive.forbidden,
-            "Primitive.Conflict": Primitive.conflict,
-            "Primitive.Invalid": Primitive.invalid,
-            "Models.Unavailable": () =>
-              Effect.fail(new UnavailableError({ message: "Ren can’t reach models right now.", retryAfterMs: 5000 })),
+            ...Primitive.failures,
+            "Models.Unavailable": () => Primitive.unavailable({ message: "Ren can’t reach models right now." }),
           }),
         ),
       )

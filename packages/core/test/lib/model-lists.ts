@@ -4,7 +4,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Effect, Layer, Queue } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import { BrainPush } from "../../src/brain-push.js"
-import { InferencePlugin } from "../../src/inference-plugin.js"
+import { InferenceBackend } from "../../src/inference-backend.js"
 import { ModelLists } from "../../src/model-lists.js"
 
 export const listening = Effect.gen(function* () {
@@ -24,5 +24,5 @@ export const listening = Effect.gen(function* () {
   }
 })
 
-export const layer = (plugin: InferencePlugin.Plugin) =>
-  ModelLists.layer.pipe(Layer.provideMerge(InferencePlugin.layer([Effect.succeed(plugin)])))
+export const layer = (backend: InferenceBackend.Backend) =>
+  ModelLists.layer.pipe(Layer.provideMerge(InferenceBackend.layer([Effect.succeed(backend)])))

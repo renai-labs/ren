@@ -404,7 +404,7 @@ export type RenInferenceTone = "ok" | "warn" | "error"
 
 export type RenInferenceAvailability = "ready" | "limited" | "needs_sign_in" | "blocked"
 
-export type RenInferenceWindow = { key: string; title: string; percent: number | null; resetsAt?: string | null }
+export type InferenceBackendWindow = { key: string; title: string; percent: number | null; resetsAt: string | null }
 
 export type RenInferenceKeyStatus = "active" | "revoke_pending" | "revoked" | "expired"
 
@@ -424,9 +424,9 @@ export type RenInferenceHarnessTarget =
   | { kind: "hermes-provider-configuration" }
   | { kind: "hermes-environment" }
 
-export type InferencePluginPayer = "ren" | "customer"
+export type InferenceBackendPayer = "ren" | "customer"
 
-export type InferencePluginField = {
+export type InferenceBackendField = {
   name: string
   label: string
   secret: boolean
@@ -1108,7 +1108,7 @@ export type RenInferenceConnection = {
   plan?: string
   canReconnect: boolean
   canManage: boolean
-  limits: Array<RenInferenceWindow>
+  limits: Array<InferenceBackendWindow>
 }
 
 export type RenInferenceKeyOwner = { memberId: AuthMemberID; name: string | null }
@@ -1852,7 +1852,7 @@ export type ProviderInfo = {
   id: string
   name: string
   logo?: string
-  payer: InferencePluginPayer
+  payer: InferenceBackendPayer
   builtIn: boolean
   added: boolean
   enabled: boolean
@@ -1860,9 +1860,9 @@ export type ProviderInfo = {
   methods: Array<ModelsMethod>
   paste?: string
   signIn?: string
-  fields: Array<InferencePluginField>
+  fields: Array<InferenceBackendField>
   key: ProviderKey | null
-  seats: Array<RenInferenceConnection>
+  subscriptions: Array<RenInferenceConnection>
   modelTypes: { [x: string]: number }
   canManage: boolean
 }

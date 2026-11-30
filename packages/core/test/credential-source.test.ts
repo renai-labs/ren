@@ -36,7 +36,7 @@ const models = Layer.succeed(
     catalog: () => Effect.succeed({ endpoints: [] }),
     providers: () => Effect.succeed([]),
     baseUrls: Effect.succeed([]),
-    grant: () =>
+    brainAccess: () =>
       Effect.gen(function* () {
         if ((yield* Ref.getAndUpdate(failuresLeft, (left) => Math.max(0, left - 1))) > 0)
           return yield* new Models.Unavailable({ cause: new Error("upstream 503") })

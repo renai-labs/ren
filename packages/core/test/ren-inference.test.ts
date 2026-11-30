@@ -8,8 +8,8 @@ import { ConfigProvider, DateTime, Effect, Layer, Option, Redacted, Schema, Stru
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../src/access.js"
 import { ModelLists } from "../src/model-lists.js"
-import { InferencePlugin } from "../src/inference-plugin.js"
-import { RenInferencePlugin } from "../src/inference-plugin/ren.js"
+import { InferenceBackend } from "../src/inference-backend.js"
+import { RenInferenceBackend } from "../src/inference-backend/ren.js"
 import { Models } from "../src/models.js"
 import { RenInference } from "../src/ren-inference.js"
 import { Signer } from "../src/signer.js"
@@ -53,7 +53,7 @@ const service = Bun.serve({
 const it = testEffect(
   Models.layer.pipe(
     Layer.provideMerge(ModelLists.layer),
-    Layer.provideMerge(InferencePlugin.layer([RenInferencePlugin.plugin])),
+    Layer.provideMerge(InferenceBackend.layer([RenInferenceBackend.backend])),
     Layer.provideMerge(RenInference.layer),
     Layer.provide([Signer.layerLocal, FetchHttpClient.layer, Access.layer]),
     Layer.provideMerge(Testing.layer),
@@ -80,7 +80,7 @@ const renCard = {
   models: "shared",
 }
 
-describe("RenInferencePlugin with the Ren Inference Service (Providers §6.2, §10)", () => {
+describe("RenInferenceBackend with the Ren Inference Service (Providers §6.2, §10)", () => {
   it.live(
     "reads the providers and a shared provider's models Ren-wide, and grants each provider the brains' LiteLLM URL with a brain key",
     () =>
@@ -101,7 +101,7 @@ describe("RenInferencePlugin with the Ren Inference Service (Providers §6.2, §
         replies.set("/v1/keys", () => Response.json({ key: "key-brain", expiresAt }))
         seen.length = 0
 
-        const granted = yield* models.grant(brainId, owner.organizationId, owner.spaceId)
+        const granted = yield* models.brainAccess(brainId, owner.organizationId, owner.spaceId)
 
         expect(yield* models.baseUrls).toEqual(["https://llm.ren.test/v1"])
         expect(
@@ -128,12 +128,12 @@ describe("RenInferencePlugin with the Ren Inference Service (Providers §6.2, §
       const brainId = Brain.ofSession(yield* Seed.session(owner))
 
       replies.set("/v1/keys", () => Response.json({ expiresAt: new Date().toISOString() }))
-      expect((yield* Effect.flip(models.grant(brainId, owner.organizationId, owner.spaceId)))._tag).toBe(
+      expect((yield* Effect.flip(models.brainAccess(brainId, owner.organizationId, owner.spaceId)))._tag).toBe(
         "Models.Unavailable",
       )
 
       replies.set("/v1/keys", () => new Response("down", { status: 503 }))
-      expect((yield* Effect.flip(models.grant(brainId, owner.organizationId, owner.spaceId)))._tag).toBe(
+      expect((yield* Effect.flip(models.brainAccess(brainId, owner.organizationId, owner.spaceId)))._tag).toBe(
         "Models.Unavailable",
       )
     }),
@@ -247,7 +247,7 @@ describe("inference keys", () => {
       yield* call({ organizationId: org.organizationId, key: "ifk_ada", member: org.ada.memberId, daysAgo: 400 })
       yield* call({ organizationId: org.organizationId, key: "ifk_ada", member: org.ada.memberId, daysAgo: 2 })
 
-      const listed = yield* inference.keys(org.ada.actor)
+      const listed = yield* inference.inferenceKeys(org.ada.actor)
 
       expect(listed.baseUrl).toBe("https://llm.ren.test")
       expect(listed.keys.map((key) => [key.id, key.owner.name, key.canRevoke])).toEqual([["ifk_ada", "Ada", true]])
@@ -264,9 +264,13 @@ describe("inference keys", () => {
       const inference = yield* RenInference.Service
       const org = yield* keyOrg()
 
-      expect((yield* Effect.flip(inference.revokeKey(org.ada.actor, "ifk_bo")))._tag).toBe("Primitive.NotFound")
-      expect((yield* Effect.flip(inference.keySecret(org.ada.actor, "ifk_bo")))._tag).toBe("Primitive.NotFound")
-      yield* inference.revokeKey(org.ada.actor, "ifk_ada")
+      expect((yield* Effect.flip(inference.revokeInferenceKey(org.ada.actor, "ifk_bo")))._tag).toBe(
+        "Primitive.NotFound",
+      )
+      expect((yield* Effect.flip(inference.inferenceKeySecret(org.ada.actor, "ifk_bo")))._tag).toBe(
+        "Primitive.NotFound",
+      )
+      yield* inference.revokeInferenceKey(org.ada.actor, "ifk_ada")
 
       expect(seen.filter((each) => each.method === "DELETE").map((each) => each.path)).toEqual([
         "/v1/inference-keys/ifk_ada",
@@ -279,14 +283,16 @@ describe("inference keys", () => {
       const inference = yield* RenInference.Service
       const org = yield* keyOrg()
 
-      const listed = yield* inference.keys(org.owner.actor)
+      const listed = yield* inference.inferenceKeys(org.owner.actor)
       expect(listed.keys.map((key) => [key.id, key.owner.name, key.canRevoke])).toEqual([
         ["ifk_bo", "Bo", true],
         ["ifk_ada", "Ada", true],
       ])
-      yield* inference.revokeKey(org.owner.actor, "ifk_bo")
-      expect((yield* Effect.flip(inference.keySecret(org.owner.actor, "ifk_ada")))._tag).toBe("Primitive.Forbidden")
-      expect(yield* inference.keySecret(org.ada.actor, "ifk_ada")).toEqual({
+      yield* inference.revokeInferenceKey(org.owner.actor, "ifk_bo")
+      expect((yield* Effect.flip(inference.inferenceKeySecret(org.owner.actor, "ifk_ada")))._tag).toBe(
+        "Primitive.Forbidden",
+      )
+      expect(yield* inference.inferenceKeySecret(org.ada.actor, "ifk_ada")).toEqual({
         secret: "sk-ren-ada",
         baseUrl: "https://llm.ren.test",
       })
@@ -304,8 +310,8 @@ describe("inference keys", () => {
       yield* call({ ...ada, daysAgo: 40, cost: 7 })
       yield* call({ organizationId: org.organizationId, key: "ifk_bo", member: org.bo.memberId, daysAgo: 1 })
 
-      const own = yield* inference.keyUsage(org.ada.actor, "30d")
-      const every = yield* inference.keyUsage(org.owner.actor, "all")
+      const own = yield* inference.inferenceKeyUsage(org.ada.actor, "30d")
+      const every = yield* inference.inferenceKeyUsage(org.owner.actor, "all")
 
       expect(own).toEqual([
         {

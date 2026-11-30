@@ -217,7 +217,7 @@ const server = Bun.spawn(["bun", "run", "src/main.ts"], {
         key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(inferenceKey.privateKey.key),
       },
     ]),
-    REN_INFERENCE_GATEWAY_URL: Shared.stub().root,
+    REN_INFERENCE_BRAIN_URL: Shared.stub().root,
     USAGE_INGEST_KEY: usageKey,
     ENVELOPE_KEYS: JSON.stringify([
       {

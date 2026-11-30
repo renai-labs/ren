@@ -1,6 +1,6 @@
 export * as SessionModel from "./model.js"
 
-import { Schema } from "effect"
+import { Schema, Struct } from "effect"
 import { Models } from "../models.js"
 
 export interface Ref extends Schema.Schema.Type<typeof Ref> {}
@@ -23,14 +23,7 @@ export const Choice = Schema.Struct({
     description: "The provider the model comes from, as the Providers page names it. Omitted by an older Ren.",
   }),
   method: Schema.optionalKey(Models.Method),
-  price: Schema.optionalKey(Models.Price).annotate({ description: "Only for Ren’s models, which Ren charges for." }),
-  free: Schema.optionalKey(Schema.Boolean),
-  description: Schema.optionalKey(Schema.String).annotate({ description: "The vendor’s one-line description." }),
-  defaultEffort: Schema.optionalKey(Schema.String).annotate({ description: "The effort a chat starts with." }),
-  rank: Schema.optionalKey(Schema.Int).annotate({ description: "The vendor’s order of its models, 1 first." }),
-  featured: Schema.optionalKey(Schema.Literal(true)).annotate({
-    description: "One of the models the vendor shows first.",
-  }),
+  ...Struct.pick(Models.Info.fields, ["price", "free", "description", "defaultEffort", "rank", "featured"]),
 }).annotate({ identifier: "SessionModel.Choice" })
 
 export const listed = (

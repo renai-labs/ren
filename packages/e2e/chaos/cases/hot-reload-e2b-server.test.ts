@@ -20,8 +20,8 @@ import { Hands } from "@ren/core/hands"
 import { Models } from "@ren/core/models"
 import { RenInference } from "@ren/core/ren-inference"
 import { ModelLists } from "@ren/core/model-lists"
-import { InferencePlugin } from "@ren/core/inference-plugin"
-import { RenInferencePlugin } from "@ren/core/inference-plugin/ren"
+import { InferenceBackend } from "@ren/core/inference-backend"
+import { RenInferenceBackend } from "@ren/core/inference-backend/ren"
 import { SandboxEgress } from "@ren/core/sandbox-egress"
 import { E2BSandbox } from "@ren/core/machine-provider/e2b"
 import { SessionRunner } from "@ren/core/session/runner"
@@ -240,7 +240,7 @@ describe.skipIf(unmet !== undefined)("hot reload through the real Ren server to 
             Layer.provide(
               Models.layer.pipe(
                 Layer.provideMerge(ModelLists.layer),
-                Layer.provideMerge(InferencePlugin.layer([RenInferencePlugin.plugin])),
+                Layer.provideMerge(InferenceBackend.layer([RenInferenceBackend.backend])),
                 Layer.provide(RenInference.layer.pipe(Layer.provide([Signer.layerLocal, Access.layer]))),
               ),
             ),

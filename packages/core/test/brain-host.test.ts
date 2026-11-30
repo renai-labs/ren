@@ -69,7 +69,7 @@ const fixed = Layer.succeed(
     catalog: () => Effect.succeed(Models.catalog(configured)),
     providers: () => Effect.succeed(Models.registrations(Models.catalog(configured))),
     baseUrls: Effect.sync(() => Models.catalog(configured).endpoints.map((endpoint) => endpoint.baseUrl)),
-    grant: () =>
+    brainAccess: () =>
       source.available
         ? Effect.succeed(configured)
         : Effect.fail(new Models.Unavailable({ cause: new Error("the model source is down") })),

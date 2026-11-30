@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { InferencePluginField, ProviderInfo, RenInferenceSignIn } from "@ren/client"
+import type { InferenceBackendField, ProviderInfo, RenInferenceSignIn } from "@ren/client"
 import { useMutation } from "@tanstack/react-query"
 import { IconExternalLink } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
@@ -17,7 +17,7 @@ import { Platform } from "../../platform/platform.js"
 export type Method = "subscription" | "key"
 
 function FieldInput(props: {
-  field: InferencePluginField
+  field: InferenceBackendField
   value: string
   invalid: boolean
   disabled: boolean

@@ -34,10 +34,28 @@ const reminder = {
     `You have not answered in the ${Channel.titles[provider]} thread. Text in this chat is not sent there: answer the person with ${tool}.`,
 }
 
-const reasonOf = (code: Option.Option<SessionError.Code>): Channel.FailureReason => {
-  if (Option.contains(code, "rate_limited")) return "model_busy"
-  if (Option.contains(code, "context_too_long")) return "context_too_long"
-  return "unknown"
+const reasons: Partial<Record<SessionError.Code, Channel.FailureReason>> = {
+  rate_limited: "model_busy",
+  provider_down: "model_busy",
+  seat_unavailable: "model_busy",
+  ren_models_down: "model_busy",
+  ren_unreachable: "model_busy",
+  context_too_long: "context_too_long",
+  out_of_credits: "out_of_credits",
+  free_limit: "out_of_credits",
+  subscription_limit: "provider_setup",
+  provider_credits: "provider_setup",
+  usage_limit: "provider_setup",
+  plan_excluded: "provider_setup",
+  provider_not_connected: "provider_setup",
+  model_off: "provider_setup",
+  auth_lost: "provider_setup",
+  subscription_signed_out: "provider_setup",
+  provider_blocked: "provider_setup",
+  no_access: "provider_setup",
+  subscription_inactive: "provider_setup",
+  subscription_unsupported: "provider_setup",
+  model_unavailable: "model_unavailable",
 }
 
 export const layer = Layer.effect(
@@ -54,18 +72,13 @@ export const layer = Layer.effect(
     const session = Database.Schema.agent_session
     const reminded = new Map<Session.ID, string>()
 
-    const errorCodeOf = Effect.fnUntraced(function* (sessionId: Session.ID, messageId: string) {
-      const chat = (yield* database.db
-        .select({ harness: session.harness, version: session.harness_version })
-        .from(session)
-        .where(eq(session.id, sessionId))
-        .pipe(Effect.orDie)).at(0)
-      if (!chat) return Option.none<SessionError.Code>()
-      const rows = yield* database
-        .transaction((transaction) => OpenCodeStore.messagesOf(transaction, sessionId, [messageId]))
-        .pipe(Effect.orDie)
-      const message = (yield* codecs.get(chat.harness).messages(rows, chat.version)).at(0)
-      return Option.fromNullishOr(message?.type === "assistant" ? message.error?.code : undefined)
+    const lastErrorCode = Effect.fnUntraced(function* (sessionId: Session.ID) {
+      const last = yield* OpenCodeStore.latestReply(database.db, sessionId)
+      if (Option.isNone(last)) return
+      const message = (yield* codecs.get(last.value.harness).messages([last.value.row], last.value.harnessVersion)).at(
+        0,
+      )
+      return message?.type === "assistant" ? message.error?.code : undefined
     })
 
     const end = Effect.fnUntraced(function* (
@@ -84,15 +97,11 @@ export const layer = Layer.effect(
         .progress(target, failed ? "failed" : "done")
         .pipe(Effect.catchCause((cause) => Effect.logWarning("A channel progress could not be sent", cause)))
       if (failed) {
-        const last = yield* OpenCodeStore.latestMessage(database.db, payload.sessionId, "assistant")
-        const code = yield* Option.match(last, {
-          onNone: () => Effect.succeed(Option.none<SessionError.Code>()),
-          onSome: (row) => errorCodeOf(payload.sessionId, row.id),
-        })
+        const code = yield* lastErrorCode(payload.sessionId)
         return yield* notices.notice({
           provider: found.provider.id,
           target,
-          reason: reasonOf(code),
+          reason: (code && reasons[code]) ?? "unknown",
           sessionId: payload.sessionId,
         })
       }

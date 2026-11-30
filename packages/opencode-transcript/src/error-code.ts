@@ -5,31 +5,9 @@ export * as ErrorCode from "./error-code.js"
 import { SessionError } from "@ren/schema/session/error"
 import { Option, Schema } from "effect"
 
-const gateway: Readonly<Record<string, SessionError.Code>> = {
-  insufficient_credits: "out_of_credits",
-  free_limit_reached: "free_limit",
-  subscription_limit_reached: "subscription_limit",
-  provider_credits_exhausted: "provider_credits",
-  subscription_model_unsupported: "plan_excluded",
-  provider_not_connected: "provider_not_connected",
-  model_off: "model_off",
-  entry_untagged: "model_unavailable",
-  subscription_signed_out: "subscription_signed_out",
-  subscription_blocked: "provider_blocked",
-  provider_blocked: "provider_blocked",
-  provider_unavailable: "provider_down",
-  reasoning_refused: "provider_down",
-  seat_unavailable: "seat_unavailable",
-  ren_upstream_unavailable: "ren_models_down",
-  inference_unavailable: "ren_unreachable",
-  budget_unreadable: "ren_unreachable",
-  context_window_exceeded: "context_too_long",
-  subscription_request_unsupported: "subscription_unsupported",
-}
-
 // oxlint-disable-next-line ren/no-comments -- The model gateway answers the gateway's refusal under `error.provider_specific_fields` on both of its routes.
 const Refusal = Schema.Struct({
-  code: Schema.String,
+  code: SessionError.Code,
   retry: Schema.optionalKey(Schema.Boolean),
   resetsAt: Schema.optionalKey(Schema.String),
 })
@@ -49,34 +27,12 @@ const isCode = Schema.is(SessionError.Code)
 // oxlint-disable-next-line ren/no-comments -- The `claude` program passes on only an error's message, so the gateway ends its message with its code.
 const fromMessage = (message: string): Option.Option<typeof Refusal.Type> =>
   Option.map(
-    Option.fromNullishOr(
-      [...message.matchAll(/\(([a-z_]+)\)/gu)]
-        .map((match) => match.at(1) ?? "")
-        .findLast((code) => code in gateway || isCode(code)),
-    ),
+    Option.fromNullishOr([...message.matchAll(/\(([a-z_]+)\)/gu)].map((match) => match.at(1) ?? "").findLast(isCode)),
     (code) => {
       const resetsAt = instant.exec(message)?.at(0)
       return { code, ...(resetsAt && { resetsAt }) }
     },
   )
-
-const byText: ReadonlyArray<{ readonly matches: RegExp; readonly code: SessionError.Code }> = [
-  {
-    matches: /credit balance|insufficient[_ ]quota|exceeded your current quota|budget[\s\S]*exceed/iu,
-    code: "provider_credits",
-  },
-  { matches: /usage limit|weekly limit|plan limit/iu, code: "usage_limit" },
-  {
-    matches:
-      /not supported when using .* account|not included in your plan|your plan does not|not available on your plan/iu,
-    code: "plan_excluded",
-  },
-  { matches: /do not have access to it|does not have access to (the )?model/iu, code: "no_access" },
-  { matches: /model_not_found|does not exist|no such model|model not found/iu, code: "model_unavailable" },
-  { matches: /context length|context window|too long|maximum context/iu, code: "context_too_long" },
-  { matches: /subscription[\s\S]*(inactive|expired|cancel|not active|payment)/iu, code: "subscription_inactive" },
-  { matches: /APIConnectionError|payload is not completed/iu, code: "provider_down" },
-]
 
 const byKind: Readonly<Record<string, SessionError.Code>> = {
   "provider.quota": "provider_credits",
@@ -94,22 +50,13 @@ const retryable = new Set<SessionError.Code>(["seat_unavailable", "ren_unreachab
 export const of = <E extends SessionError.Info>(error: E): E => {
   if (error.code) return error
   const refusal = Option.orElse(fromBody(error.response?.body), () => fromMessage(error.message))
-  const named = Option.flatMap(refusal, (found) =>
-    Option.map(Option.fromNullishOr(gateway[found.code] ?? (isCode(found.code) ? found.code : undefined)), (code) => ({
-      ...found,
-      code,
-    })),
-  )
-  if (Option.isSome(named))
+  if (Option.isSome(refusal))
     return {
       ...error,
-      code: named.value.code,
-      retry: named.value.retry ?? retryable.has(named.value.code),
-      ...(named.value.resetsAt && { resetsAt: named.value.resetsAt }),
+      code: refusal.value.code,
+      retry: refusal.value.retry ?? retryable.has(refusal.value.code),
+      ...(refusal.value.resetsAt && { resetsAt: refusal.value.resetsAt }),
     }
-  const code =
-    byText.find((rule) => rule.matches.test(error.message))?.code ??
-    byKind[error.type] ??
-    (error.type.startsWith("compaction.") ? "context_too_long" : undefined)
+  const code = byKind[error.type] ?? (error.type.startsWith("compaction.") ? "context_too_long" : undefined)
   return code ? { ...error, code, retry: retryable.has(code) } : error
 }

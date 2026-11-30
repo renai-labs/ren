@@ -1,6 +1,6 @@
 import { BunHttpServer, BunServices } from "@effect/platform-bun"
 import { BrainProvider } from "@ren/core/brain-provider"
-import { InferencePlugin } from "@ren/core/inference-plugin"
+import { InferenceBackend } from "@ren/core/inference-backend"
 import { ModelLists } from "@ren/core/model-lists"
 import { ProviderSettings } from "@ren/core/provider-settings"
 import { SandboxEgress } from "@ren/core/sandbox-egress"
@@ -161,7 +161,7 @@ export const services = Layer.mergeAll(
     Models.layerNone,
     ProviderSettings.layer.pipe(
       Layer.provideMerge(ModelLists.layer),
-      Layer.provideMerge(InferencePlugin.layer([])),
+      Layer.provideMerge(InferenceBackend.layer([])),
       Layer.provide(Access.layer),
     ),
     Hands.layer.pipe(

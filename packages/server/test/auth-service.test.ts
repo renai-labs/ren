@@ -9,7 +9,7 @@ import { SlackApp } from "@ren/core/slack-app"
 import { Mailer } from "@ren/core/mailer"
 import { Onboarding } from "@ren/core/onboarding"
 import { ModelLists } from "@ren/core/model-lists"
-import { InferencePlugin } from "@ren/core/inference-plugin"
+import { InferenceBackend } from "@ren/core/inference-backend"
 import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
@@ -97,7 +97,7 @@ const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postma
     Layer.provideMerge(signupNotice),
     Layer.provideMerge(
       ProviderSettings.layer.pipe(
-        Layer.provide(ModelLists.layer.pipe(Layer.provideMerge(InferencePlugin.layer([])))),
+        Layer.provide(ModelLists.layer.pipe(Layer.provideMerge(InferenceBackend.layer([])))),
         Layer.provide([RenInference.layerNone, Access.layer]),
       ),
     ),

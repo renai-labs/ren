@@ -4,9 +4,10 @@ import type { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
+import { SessionModel } from "@ren/schema/session/model"
 import { and, asc, desc, eq, getColumns, ilike, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm"
 import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core"
-import { Effect, Option, Record, Struct } from "effect"
+import { Effect, Option, Record, Schema, Struct } from "effect"
 
 export interface Cursor {
   readonly seq: number
@@ -169,7 +170,7 @@ export const endBusyTurns = (
     )
     .returning({ id: Database.Schema.opencode_session.session_id })
 
-// oxlint-disable-next-line ren/no-comments -- A chat's newest message of a type that is not removed: its id, whether a channel sent it, and its error.
+// oxlint-disable-next-line ren/no-comments -- A chat's newest message of a type that is not removed: its id and whether a channel sent it.
 export const latestMessage = (db: Database.Interface["db"], sessionId: Session.ID, type: "user" | "assistant") =>
   db
     .select({
@@ -189,6 +190,44 @@ export const latestMessage = (db: Database.Interface["db"], sessionId: Session.I
     .pipe(
       Effect.orDie,
       Effect.map((rows) => Option.fromNullishOr(rows.at(0))),
+    )
+
+export const latestReply = (db: Database.Interface["db"], sessionId: Session.ID) =>
+  db
+    .select({
+      harness: Database.Schema.agent_session.harness,
+      harnessVersion: Database.Schema.agent_session.harness_version,
+      row: Struct.omit(getColumns(Database.Schema.opencode_message), ["removed_at"]),
+    })
+    .from(Database.Schema.opencode_message)
+    .innerJoin(
+      Database.Schema.agent_session,
+      eq(Database.Schema.agent_session.id, Database.Schema.opencode_message.session_id),
+    )
+    .where(
+      and(
+        eq(Database.Schema.opencode_message.session_id, sessionId),
+        eq(Database.Schema.opencode_message.type, "assistant"),
+        isNull(Database.Schema.opencode_message.removed_at),
+      ),
+    )
+    .orderBy(desc(Database.Schema.opencode_message.seq), desc(Database.Schema.opencode_message.id))
+    .limit(1)
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) => Option.fromNullishOr(rows.at(0))),
+    )
+
+const decodeChatModel = Schema.decodeUnknownOption(Schema.fromJsonString(SessionModel.Ref))
+
+export const chatModel = (db: Database.Interface["db"], sessionId: Session.ID) =>
+  db
+    .select({ model: chat.model })
+    .from(chat)
+    .where(eq(chat.session_id, sessionId))
+    .pipe(
+      Effect.orDie,
+      Effect.map((rows) => Option.flatMap(Option.fromNullishOr(rows.at(0)?.model), decodeChatModel)),
     )
 
 // oxlint-disable-next-line ren/no-comments -- Deletes the messages removed before the cutoff (retention).

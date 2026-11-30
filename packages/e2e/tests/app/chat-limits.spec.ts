@@ -57,7 +57,7 @@ test("the inference service's refusals show their error card at once, and Change
     await chooseModel(page, /^Stub Other/u)
   }).toPass({ timeout: listRead })
   const composer = page.getByRole("main").getByRole("textbox", { name: "Message" })
-  const credits = await script(page.request, { status: 402, code: "insufficient_credits", headers: final })
+  const credits = await script(page.request, { status: 402, code: "out_of_credits", headers: final })
   await composer.fill(`Plan the launch ${credits}`)
   await composer.press("Enter")
   await expect(page).toHaveURL(/\/sessions\/ses_\w+$/u, { timeout: brainStart })
@@ -67,7 +67,7 @@ test("the inference service's refusals show their error card at once, and Change
   await expect(outOfCredits.getByRole("button", { name: "Change model" })).toBeVisible()
   await expect(outOfCredits.getByRole("link", { name: "Providers" })).toBeVisible()
 
-  const free = await script(page.request, { status: 429, code: "free_limit_reached", headers: final })
+  const free = await script(page.request, { status: 429, code: "free_limit", headers: final })
   await composer.fill(`Try again ${free}`)
   await composer.press("Enter")
   await expect(page.getByText("Free models: today’s 100 requests are used.")).toBeVisible({ timeout: brainStart })

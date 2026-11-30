@@ -1,7 +1,7 @@
 export * as Provider from "./provider.js"
 
 import { Schema } from "effect"
-import { InferencePlugin } from "./inference-plugin.js"
+import { InferenceBackend } from "./inference-backend.js"
 import { Models } from "./models.js"
 import { RenInference } from "./ren-inference.js"
 
@@ -16,7 +16,7 @@ export const Info = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.NonEmptyString,
   logo: Schema.optionalKey(Schema.String).annotate({ description: "The address of the provider’s logo." }),
-  payer: InferencePlugin.Payer,
+  payer: InferenceBackend.Payer,
   builtIn: Schema.Boolean.annotate({
     description: "The provider needs no connection: the deployment holds its credential.",
   }),
@@ -32,9 +32,9 @@ export const Info = Schema.Struct({
   signIn: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: "The label of the button that starts a member’s sign-in, for a provider with the subscription method.",
   }),
-  fields: Schema.Array(InferencePlugin.Field),
+  fields: Schema.Array(InferenceBackend.Field),
   key: Schema.NullOr(Key),
-  seats: Schema.Array(RenInference.Connection).annotate({
+  subscriptions: Schema.Array(RenInference.Connection).annotate({
     description: "The members’ subscriptions, for a provider with the subscription method.",
   }),
   modelTypes: Schema.Record(Schema.String, Schema.Int).annotate({
@@ -44,7 +44,7 @@ export const Info = Schema.Struct({
   canManage: Schema.Boolean.annotate({ description: "True for admins and owners (Providers P7)." }),
 }).annotate({
   identifier: "Provider.Info",
-  description: "One provider of the inference plugins, with the organization’s settings of it.",
+  description: "One provider of the inference backends, with the organization’s settings of it.",
 })
 
 export interface Page extends Schema.Schema.Type<typeof Page> {}

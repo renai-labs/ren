@@ -12,8 +12,8 @@ import { BrainRegistry } from "../src/brain-registry.js"
 import { EgressControl } from "../src/egress-control.js"
 import { GitHubApp } from "../src/github-app.js"
 import { ModelLists } from "../src/model-lists.js"
-import { InferencePlugin } from "../src/inference-plugin.js"
-import { RenInferencePlugin } from "../src/inference-plugin/ren.js"
+import { InferenceBackend } from "../src/inference-backend.js"
+import { RenInferenceBackend } from "../src/inference-backend/ren.js"
 import { Models } from "../src/models.js"
 import { PullRequest } from "../src/pull-request.js"
 import { RenInference } from "../src/ren-inference.js"
@@ -26,7 +26,7 @@ import { TranscriptCodec } from "../src/transcript-codec.js"
 import { Onboarding } from "../src/onboarding.js"
 import { testEffect } from "./lib/effect.js"
 import { Host } from "./lib/host.js"
-import { TestInferencePlugin } from "./lib/inference-plugin.js"
+import { TestInferenceBackend } from "./lib/inference-backend.js"
 import { Seed } from "./lib/seed.js"
 
 setDefaultTimeout(300_000)
@@ -55,7 +55,7 @@ const inference = RenInference.layer.pipe(
 
 const models = Models.layer.pipe(
   Layer.provideMerge(ModelLists.layer),
-  Layer.provideMerge(InferencePlugin.layer([RenInferencePlugin.plugin])),
+  Layer.provideMerge(InferenceBackend.layer([RenInferenceBackend.backend])),
   Layer.provideMerge(inference),
   Layer.provide(config),
   Layer.orDie,
@@ -135,9 +135,9 @@ describe.skipIf(Object.values(live).some((value) => !value))("Ren Inference Serv
   )
 })
 
-describe.skipIf(Object.values(live).some((value) => !value))("RenInferencePlugin, live", () => {
-  TestInferencePlugin.contract("RenInferencePlugin", {
-    make: RenInferencePlugin.plugin,
+describe.skipIf(Object.values(live).some((value) => !value))("RenInferenceBackend, live", () => {
+  TestInferenceBackend.contract("RenInferenceBackend", {
+    make: RenInferenceBackend.backend,
     run: (effect) =>
       Effect.runPromise(effect.pipe(Effect.provide(inference.pipe(Layer.provide(config), Layer.orDie)), Effect.scoped)),
     organizationId: live.organization,

@@ -57,7 +57,7 @@ const models = Layer.succeed(
     ),
     catalog: () =>
       Effect.sync(() => Models.catalog(Shared.access({ stub: Shared.apiKey("sk-environments") }, stub.url))),
-    grant: () => Effect.sync(() => Shared.access({ stub: Shared.apiKey("sk-environments") }, stub.url)),
+    brainAccess: () => Effect.sync(() => Shared.access({ stub: Shared.apiKey("sk-environments") }, stub.url)),
   }),
 )
 
