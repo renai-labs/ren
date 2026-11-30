@@ -20,6 +20,7 @@ const find=()=>{ let list=[...document.querySelectorAll(sel)]; if(has) list=list
 const fix=()=>{ const el=find(); if(!el) return setTimeout(fix,100);
   const r=el.getBoundingClientRect(); el.style.width=(W||r.width)+'px'; el.style.height=(H||r.height)+'px';
   el.classList.add('embed-t'); target=el; setTheme(theme);
+  if(matchMedia('(hover: none)').matches) new IntersectionObserver(([e])=>{ for(let n=el;n&&n!==document.body;n=n.parentElement) n.dispatchEvent(new MouseEvent(e.isIntersecting?'mouseenter':'mouseleave')); },{threshold:.6}).observe(el);
   for(let n=el;n!==document.body&&n.parentElement;n=n.parentElement) for(const s of n.parentElement.children) if(s!==n&&!/^(script|style|link|svg)$/i.test(s.tagName)) s.style.setProperty('display','none','important');
   parent.postMessage({embedReady:P.get('id'),w:r.width,h:r.height},'*'); };
 addEventListener('load',()=>document.fonts.ready.then(()=>setTimeout(fix,250)));

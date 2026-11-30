@@ -219,7 +219,7 @@ function Ruler({ timeline, now }: { timeline: TimelineController; now: number })
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
-      className="relative flex grow cursor-ew-resize touch-none overflow-clip select-none"
+      className="relative flex grow cursor-ew-resize touch-pan-y overflow-clip select-none"
     >
       {ticks.map((tick) => (
         <div key={tick.t} className="absolute inset-y-0" style={{ left: `${((tick.t - start) / span) * 100}%` }}>

@@ -1,5 +1,6 @@
 ---
 import "../styles/globals.css"
+import { getCollection } from "astro:content"
 import Analytics from "../components/analytics.astro"
 import { Footer } from "../components/layout/footer.js"
 import { Navbar } from "../components/layout/navbar.js"
@@ -11,6 +12,9 @@ interface Props {
 }
 
 const site = import.meta.env.SITE
+const useCases = (await getCollection("useCases"))
+  .toSorted((a, b) => a.data.order - b.data.order)
+  .map((entry) => ({ label: entry.data.title, href: `/use-cases/${entry.id}/` }))
 const title = `${Astro.props.title} | Ren`
 const ogImage = `${site}/og-image.png`
 ---
@@ -19,7 +23,11 @@ const ogImage = `${site}/og-image.png`
 <html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="viewport"
+      content={`width=device-width, initial-scale=1${Astro.props.themed ? ", viewport-fit=cover" : ""}`}
+    />
+    <meta name="theme-color" content="#090909" />
     <title>{title}</title>
     <meta name="description" content={Astro.props.description} />
     <link rel="canonical" href={`${site}${Astro.url.pathname}`} />
@@ -40,7 +48,10 @@ const ogImage = `${site}/og-image.png`
     {
       Astro.props.themed ? (
         <script is:inline>
-          if (localStorage.getItem("ren-theme") === "light") document.documentElement.dataset.theme = "light"
+          if (localStorage.getItem("ren-theme") === "light") {
+            document.documentElement.dataset.theme = "light"
+            document.querySelector('meta[name="theme-color"]').content = "#fafafa"
+          }
         </script>
       ) : null
     }
@@ -59,7 +70,7 @@ const ogImage = `${site}/og-image.png`
   <body>
     <div class="flex min-h-dvh flex-col">
       <slot name="banner" />
-      <Navbar client:load path={Astro.url.pathname} />
+      <Navbar client:load path={Astro.url.pathname} useCases={useCases} />
       <div class="flex-1">
         <slot />
       </div>
@@ -69,12 +80,16 @@ const ogImage = `${site}/og-image.png`
       Astro.props.themed ? (
         <script>
           const root = document.documentElement
+          document.addEventListener("touchstart", () => {}, { passive: true })
           for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
             button.hidden = false
             button.addEventListener("click", () => {
               const next = root.dataset.theme === "light" ? "dark" : "light"
               root.dataset.theme = next
               localStorage.setItem("ren-theme", next)
+              document
+                .querySelector('meta[name="theme-color"]')
+                ?.setAttribute("content", getComputedStyle(root).getPropertyValue("--l-bg").trim())
               document.dispatchEvent(new Event("ren-theme"))
             })
           }

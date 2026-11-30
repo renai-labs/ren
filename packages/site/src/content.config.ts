@@ -12,4 +12,15 @@ export const collections = {
       hero: z.boolean().default(false),
     }),
   }),
+  useCases: defineCollection({
+    loader: glob({ pattern: "*.md", base: "./src/content/use-cases" }),
+    schema: z.object({
+      title: z.string(),
+      summary: z.string(),
+      order: z.number(),
+      link: z.string(),
+      embed: z.object({ src: z.string(), query: z.string() }),
+      faq: z.array(z.object({ question: z.string(), answer: z.string() })),
+    }),
+  }),
 }

@@ -1,9 +1,10 @@
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/dm-sans/opsz.css";
+@import "@fontsource/dm-mono/400.css";
+@import "@fontsource/dm-mono/500.css";
 
 @theme inline {
-  --font-geist: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-geist-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-l-sans: "DM Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-l-mono: "DM Mono", ui-monospace, monospace;
 
   --color-l-bg: var(--l-bg);
   --color-l-surface: var(--l-surface);
@@ -121,10 +122,14 @@
 }
 
 @utility l-root {
-  font-family: var(--font-geist);
+  font-family: var(--font-l-sans);
   font-feature-settings: normal;
   font-variation-settings: normal;
   color: var(--l-fg);
+
+  & :where(a, button, summary):where(:not(.l-btn, .factory *)):active {
+    opacity: 0.6;
+  }
 }
 
 @utility l-header-fade {
@@ -150,7 +155,30 @@
   width: 100%;
   max-width: 1448px;
   margin-inline: auto;
+  padding-left: max(24px, env(safe-area-inset-left, 0px));
+  padding-right: max(24px, env(safe-area-inset-right, 0px));
+}
+
+@utility l-carousel {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: min(87%, 26rem);
+  gap: 1rem;
+  margin-inline: -24px;
   padding-inline: 24px;
+  scroll-padding-inline: 24px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+
+  & > * {
+    scroll-snap-align: start;
+  }
 }
 
 @utility l-board-fit {
@@ -163,28 +191,28 @@
 @utility l-display {
   font-size: 2.25rem;
   line-height: 2.8125rem;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.04em;
   font-weight: 400;
 }
 
 @utility l-display-sm {
   font-size: 1.75rem;
   line-height: 2.25rem;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   font-weight: 400;
 }
 
 @utility l-title {
   font-size: 1.875rem;
   line-height: 2.5625rem;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.04em;
   font-weight: 400;
 }
 
 @utility l-title-sm {
   font-size: 1.5rem;
   line-height: 2.0625rem;
-  letter-spacing: -0.025em;
+  letter-spacing: -0.04em;
   font-weight: 400;
 }
 
@@ -343,6 +371,115 @@
 
   &[data-ready] iframe {
     opacity: 1;
+  }
+}
+
+@utility l-prose {
+  font-size: 1rem;
+  line-height: 1.625rem;
+  letter-spacing: -0.011em;
+  color: var(--l-muted);
+
+  & > :first-child {
+    margin-top: 0;
+  }
+
+  & h2 {
+    margin-top: 3.5rem;
+    font-size: 1.5rem;
+    line-height: 2.0625rem;
+    letter-spacing: -0.04em;
+    color: var(--l-fg);
+  }
+
+  & h3 {
+    margin-top: 1.75rem;
+    font-weight: 500;
+    color: var(--l-fg);
+  }
+
+  & p,
+  & ul,
+  & ol,
+  & table {
+    margin-top: 1rem;
+  }
+
+  & h3 + p {
+    margin-top: 0.25rem;
+  }
+
+  & ul {
+    padding-left: 1.125rem;
+    list-style: disc;
+  }
+
+  & ol {
+    padding-left: 1.25rem;
+    list-style: decimal;
+  }
+
+  & li + li {
+    margin-top: 0.5rem;
+  }
+
+  & li::marker {
+    color: var(--l-dim);
+  }
+
+  & strong {
+    font-weight: 500;
+    color: var(--l-fg);
+  }
+
+  & a {
+    color: var(--l-fg);
+    text-decoration: underline;
+    text-decoration-color: var(--l-dim);
+    text-underline-offset: 3px;
+    transition: text-decoration-color 150ms var(--l-ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    & a:hover {
+      text-decoration-color: currentcolor;
+    }
+  }
+
+  & code {
+    padding: 0.125rem 0.375rem;
+    border-radius: 0.25rem;
+    font-family: var(--font-l-mono);
+    font-size: 0.875em;
+    color: var(--l-fg);
+    background: var(--l-surface);
+  }
+
+  & table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  & th {
+    padding: 0 1.5rem 0.625rem 0;
+    border-bottom: 1px solid var(--l-line);
+    font-size: 0.875rem;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  & td {
+    padding: 0.875rem 1.5rem 0.875rem 0;
+    border-bottom: 1px solid var(--l-line);
+    vertical-align: top;
+  }
+
+  & td:first-child {
+    color: var(--l-fg);
+  }
+
+  & :is(th, td):last-child {
+    padding-right: 0;
   }
 }
 

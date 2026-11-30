@@ -183,56 +183,54 @@ export function FactoryBoard({
 
   return (
     <div
-      className="flex h-full min-h-0 flex-col rounded-2xl bg-(--f-bg-tertiary) p-2 factory"
+      className="flex h-full min-h-0 flex-col overflow-clip bg-(--f-bg-primary) factory"
       data-paused={timeline.mode === "paused" ? "" : undefined}
     >
-      <div className="flex min-h-0 grow flex-col overflow-clip rounded-xl bg-(--f-bg-primary) shadow-[var(--f-border-1)_0px_0px_0px_1px]">
-        {compact ? <StageNav board={board} focused={focused} onSelect={jumpTo} /> : null}
-        <div className="relative min-h-0 grow">
-          <BoardMotion mode={live ? "live" : "replay"} ids={ids}>
-            <motion.div
-              ref={scroller}
-              layoutScroll
-              data-scrolled={scrolled ? "" : undefined}
-              onScroll={(event) => onScroll(event.currentTarget)}
-              className={cn(
-                "group/scroll absolute inset-0 f-scroll",
-                compact
-                  ? "snap-x snap-mandatory scroll-pl-3 overflow-x-auto overflow-y-hidden overscroll-x-contain"
-                  : "overflow-auto overscroll-contain",
-              )}
-            >
-              <div className={cn("flex min-h-full w-max pt-[20px] pb-10", compact ? "gap-4 px-3" : "gap-[28px] px-6")}>
-                {STAGES.map((stage) => (
-                  <StageColumn
-                    key={stage}
-                    column={board[stage]}
-                    actions={actions}
-                    at={at}
-                    now={now}
-                    drag={dragging.drag}
-                    dropActive={stage === "plan" && dropTarget?.kind === "promote"}
-                    slot={
-                      dropTarget?.kind === "reorder" && dropTarget.stage === stage
-                        ? { ...dropTarget, height: dragging.slotHeight }
-                        : undefined
-                    }
-                    columnRef={(element) => {
-                      columnRefs.current[stage] = element
-                    }}
-                    expanded={stacks[stage] ?? false}
-                    onToggleExpanded={(expanded) => setStack(stage, { expanded })}
-                    compact={compact}
-                  />
-                ))}
-                <div aria-hidden className={cn("shrink-0", compact ? "w-[40px]" : "w-[112px]")} />
-              </div>
-            </motion.div>
-          </BoardMotion>
-          <BoardEdges compact={compact} />
-        </div>
-        <TimelineScrubber timeline={timeline} now={now} compact={compact} />
+      {compact ? <StageNav board={board} focused={focused} onSelect={jumpTo} /> : null}
+      <div className="relative min-h-0 grow">
+        <BoardMotion mode={live ? "live" : "replay"} ids={ids}>
+          <motion.div
+            ref={scroller}
+            layoutScroll
+            data-scrolled={scrolled ? "" : undefined}
+            onScroll={(event) => onScroll(event.currentTarget)}
+            className={cn(
+              "group/scroll absolute inset-0 f-scroll",
+              compact
+                ? "snap-x snap-mandatory scroll-pl-3 overflow-x-auto overflow-y-hidden overscroll-x-contain"
+                : "overflow-auto overscroll-contain",
+            )}
+          >
+            <div className={cn("flex min-h-full w-max pt-[20px] pb-10", compact ? "gap-4 px-3" : "gap-[28px] px-6")}>
+              {STAGES.map((stage) => (
+                <StageColumn
+                  key={stage}
+                  column={board[stage]}
+                  actions={actions}
+                  at={at}
+                  now={now}
+                  drag={dragging.drag}
+                  dropActive={stage === "plan" && dropTarget?.kind === "promote"}
+                  slot={
+                    dropTarget?.kind === "reorder" && dropTarget.stage === stage
+                      ? { ...dropTarget, height: dragging.slotHeight }
+                      : undefined
+                  }
+                  columnRef={(element) => {
+                    columnRefs.current[stage] = element
+                  }}
+                  expanded={stacks[stage] ?? false}
+                  onToggleExpanded={(expanded) => setStack(stage, { expanded })}
+                  compact={compact}
+                />
+              ))}
+              <div aria-hidden className={cn("shrink-0", compact ? "w-[40px]" : "w-[112px]")} />
+            </div>
+          </motion.div>
+        </BoardMotion>
+        <BoardEdges compact={compact} />
       </div>
+      <TimelineScrubber timeline={timeline} now={now} compact={compact} />
     </div>
   )
 }

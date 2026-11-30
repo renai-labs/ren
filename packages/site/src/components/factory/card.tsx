@@ -379,7 +379,7 @@ function HintInput({ disabled, onSubmit }: { disabled: boolean; onSubmit: (note:
           placeholder="Give Build a hint to unblock it…"
           aria-label="Hint for Build"
           // oxlint-disable-next-line ren/require-companion-class -- the caret marks focus in this text field
-          className="w-0 min-w-0 grow bg-transparent t-xs w-reg text-(--f-text-1) outline-none placeholder:text-(--f-text-2)"
+          className="w-0 min-w-0 grow bg-transparent t-xs w-reg text-(--f-text-1) outline-none placeholder:text-(--f-text-2) pointer-coarse:text-[16px]"
         />
         <button
           type="submit"
