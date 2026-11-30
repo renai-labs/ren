@@ -9,6 +9,7 @@ import { Mailer } from "@ren/core/mailer"
 import { Onboarding } from "@ren/core/onboarding"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { SignupGuard } from "@ren/core/signup-guard"
+import { SignupNotice } from "@ren/core/signup-notice"
 import { SlackApp } from "@ren/core/slack-app"
 import { SpaceProvisioning } from "@ren/core/space/provisioning"
 import { AuthDatabase } from "@ren/db/auth-database"
@@ -74,6 +75,7 @@ export const layer = Layer.effect(
     const database = yield* AuthDatabase.Service
     const mailer = yield* Mailer.Service
     const signupGuard = yield* SignupGuard.Service
+    const signupNotice = yield* SignupNotice.Service
     const accountDeletion = yield* AccountDeletion.Service
     const provisioning = yield* SpaceProvisioning.Service
     const inferenceRemoval = yield* RenInferenceRemoval.Service
@@ -133,6 +135,9 @@ export const layer = Layer.effect(
       requireEmailVerification: !config.skipEmailVerification,
       sendEmail: (email) => {
         run(mailer.send(email).pipe(Effect.ignoreCause({ log: "Error", message: "Failed to send email" })))
+      },
+      announceSignup: (user) => {
+        run(signupNotice.announce({ ...user, id: Auth.UserID.make(user.id) }))
       },
       logFailure: (message, error, userId) =>
         runPromise(Effect.logError(message, Cause.die(error)).pipe(Effect.annotateLogs({ "user.id": userId }))),
