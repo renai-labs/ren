@@ -315,6 +315,11 @@ function SeatCard(props: {
         <span className="flex items-center gap-2 text-xs text-muted-foreground">
           <StatusBadge tone={connection.status.tone}>{connection.status.label}</StatusBadge>
           {connection.plan ? <span>· {connection.plan}</span> : null}
+          {connection.availability === "limited" &&
+          connection.availableAt &&
+          !connection.limits.some((limit) => (limit.percent ?? 0) >= 100) ? (
+            <span>· free again {formatWeekdayTime(connection.availableAt)}</span>
+          ) : null}
         </span>
       </div>
       {connection.canManage ? (
