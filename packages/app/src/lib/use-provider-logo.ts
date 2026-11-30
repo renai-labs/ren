@@ -9,7 +9,3 @@ export function useProviderLogos(): ReadonlyMap<string, string> {
     list.data?.providers.flatMap((provider) => (provider.logo ? [[provider.id, provider.logo]] : [])) ?? [],
   )
 }
-
-export function useProviderLogo(providerId: string | undefined) {
-  return useProviderLogos().get(providerId ?? "")
-}
