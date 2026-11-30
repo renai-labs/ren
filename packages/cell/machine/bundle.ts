@@ -89,7 +89,8 @@ const versionOf = async (tree: string) =>
   )
 
 // oxlint-disable-next-line ren/no-comments -- Builds the three bundles into out as the deploy stores them under the bucket's bundles/ folder, with current.json. The dependencies are the install for the machines' platform, with the manifests that the brain and the executor read at run time only, so their version changes only when what the machines run changes, not with each lockfile change (bun.lock changed 92 times in 30 days). A machine copies the dependencies' tree and unpacks a source bundle into the copy.
-export const build = async (repository: string, out: string) => {
+// oxlint-disable-next-line ren/no-comments -- The dependencies are for the machine's CPU: E2B's is x64; a Docker image's is its host's.
+export const build = async (repository: string, out: string, options: { readonly cpu?: "x64" | "arm64" } = {}) => {
   await mkdir(out, { recursive: true })
   const work = await mkdtemp(join(tmpdir(), "ren-bundles-"))
   // oxlint-disable-next-line ren/no-comments -- Every workspace manifest, because `--frozen-lockfile` checks the whole lockfile. A glob, not git: a Docker build has no .git.
@@ -105,7 +106,7 @@ export const build = async (repository: string, out: string) => {
   const root = Schema.decodeUnknownSync(Runtime)(await Bun.file(join(repository, "package.json")).json())
   const dependencies = join(work, "dependencies")
   await copy(repository, dependencies, [...manifests, ...Object.values(root.patchedDependencies ?? {})])
-  await Bun.$`bun install --frozen-lockfile --production --filter @ren/cell --filter @ren/executor --ignore-scripts --os linux --cpu x64 --libc glibc`
+  await Bun.$`bun install --frozen-lockfile --production --filter @ren/cell --filter @ren/executor --ignore-scripts --os linux --cpu ${options.cpu ?? "x64"} --libc glibc`
     .cwd(dependencies)
     .quiet()
   // oxlint-disable-next-line ren/no-comments -- Bun links a different set of peers' bins on each install, which changes the installed versions. A machine runs no package scripts, so it needs none.

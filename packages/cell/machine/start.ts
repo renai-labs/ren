@@ -289,7 +289,8 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
   const trusted = await trustEgress(home)
-  await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES))
+  // oxlint-disable-next-line ren/no-comments -- A Ren without a bundle bucket sends no REN_BUNDLES: the machine runs the code its image holds.
+  await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES ?? "[]"))
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
   const base = { ...Object.fromEntries(Object.entries(env).filter((entry) => entry[0] !== "REN_BUNDLES")), ...trusted }
   const mode = modeOf(env)
