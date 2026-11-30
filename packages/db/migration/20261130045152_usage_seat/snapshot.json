@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "fba28f8e-24a7-4370-89f9-80326e40b63a",
+  "id": "fb29aa96-dfc4-4b48-9fa1-b36c5f2655cf",
   "prevIds": [
-    "f72f7874-01fb-452d-9a9e-d4c4e19eb4f3"
+    "a6f5353e-13b0-4e86-bf9f-fab2ff768f5a"
   ],
   "ddl": [
     {
@@ -260,37 +260,13 @@
     },
     {
       "isRlsEnabled": false,
-      "name": "model_catalog",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "organization_model_list",
+      "name": "onboarding",
       "entityType": "tables",
       "schema": "public"
     },
     {
       "isRlsEnabled": false,
       "name": "organization_invite_link",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "organization_provider",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "organization_ren_model",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "organization_seat_models",
       "entityType": "tables",
       "schema": "public"
     },
@@ -422,6 +398,12 @@
     },
     {
       "isRlsEnabled": false,
+      "name": "view",
+      "entityType": "tables",
+      "schema": "public"
+    },
+    {
+      "isRlsEnabled": false,
       "name": "webhook",
       "entityType": "tables",
       "schema": "public"
@@ -519,6 +501,19 @@
       "generated": null,
       "identity": null,
       "name": "description",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "agent"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "icon",
       "entityType": "columns",
       "schema": "public",
       "table": "agent"
@@ -6589,62 +6584,10 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "source",
+      "name": "id",
       "entityType": "columns",
       "schema": "public",
-      "table": "model_catalog"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "etag",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "model_catalog"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "revision",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "model_catalog"
-    },
-    {
-      "type": "jsonb",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "data",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "model_catalog"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "fetched_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "model_catalog"
+      "table": "onboarding"
     },
     {
       "type": "text",
@@ -6657,20 +6600,46 @@
       "name": "organization_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "organization_model_list"
+      "table": "onboarding"
     },
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "hash",
+      "name": "user_id",
       "entityType": "columns",
       "schema": "public",
-      "table": "organization_model_list"
+      "table": "onboarding"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "'{}'",
+      "generated": null,
+      "identity": null,
+      "name": "steps",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "onboarding"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "dismissed_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "onboarding"
     },
     {
       "type": "timestamp",
@@ -6683,7 +6652,7 @@
       "name": "updated_at",
       "entityType": "columns",
       "schema": "public",
-      "table": "organization_model_list"
+      "table": "onboarding"
     },
     {
       "type": "text",
@@ -6801,240 +6770,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "organization_invite_link"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "provider_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "enabled",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "method",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "new_models",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "key_last4",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "key_tested_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "key_saved_by",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_ren_model"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "model_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_ren_model"
-    },
-    {
-      "type": "boolean",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "enabled",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_ren_model"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "connection_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "vendor",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 1,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "models",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "plan",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": "now()",
-      "generated": null,
-      "identity": null,
-      "name": "updated_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "organization_seat_models"
     },
     {
       "type": "text",
@@ -8403,6 +8138,19 @@
       "generated": null,
       "identity": null,
       "name": "description",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "space"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "icon",
       "entityType": "columns",
       "schema": "public",
       "table": "space"
@@ -9982,6 +9730,162 @@
       "entityType": "columns",
       "schema": "public",
       "table": "usage_event"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "organization_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "owner_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "space_id",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "type",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "name",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "boolean",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "false",
+      "generated": null,
+      "identity": null,
+      "name": "shared",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "filters",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "jsonb",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "display",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "created_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": true,
+      "dimensions": 0,
+      "default": "now()",
+      "generated": null,
+      "identity": null,
+      "name": "updated_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "type": "timestamp",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "archived_at",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "view"
     },
     {
       "type": "text",
@@ -13277,6 +13181,34 @@
       "nameExplicit": true,
       "columns": [
         {
+          "value": "organization_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        },
+        {
+          "value": "space_id",
+          "isExpression": false,
+          "asc": true,
+          "nullsFirst": false,
+          "opclass": null
+        }
+      ],
+      "isUnique": false,
+      "where": "\"archived_at\" is null",
+      "with": "",
+      "method": "btree",
+      "concurrently": false,
+      "name": "view_organization_id_space_id_idx",
+      "entityType": "indexes",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        {
           "value": "space_id",
           "isExpression": false,
           "asc": true,
@@ -14772,10 +14704,27 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
-      "name": "organization_model_list_organization_id_organization_id_fkey",
+      "name": "onboarding_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
-      "table": "organization_model_list"
+      "table": "onboarding"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "user_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "onboarding_user_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "onboarding"
     },
     {
       "nameExplicit": false,
@@ -14810,74 +14759,6 @@
       "entityType": "fks",
       "schema": "public",
       "table": "organization_invite_link"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "organization_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "organization_provider_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "key_saved_by"
-      ],
-      "schemaTo": "public",
-      "tableTo": "member",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "SET NULL",
-      "name": "organization_provider_key_saved_by_member_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "organization_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "organization_ren_model_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "organization_ren_model"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "organization_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "organization_seat_models_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "organization_seat_models"
     },
     {
       "nameExplicit": false,
@@ -15811,6 +15692,57 @@
       ],
       "onUpdate": "NO ACTION",
       "onDelete": "CASCADE",
+      "name": "view_organization_id_organization_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "owner_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "user",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "view_owner_id_user_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "space_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "space",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
+      "name": "view_space_id_space_id_fkey",
+      "entityType": "fks",
+      "schema": "public",
+      "table": "view"
+    },
+    {
+      "nameExplicit": false,
+      "columns": [
+        "organization_id"
+      ],
+      "schemaTo": "public",
+      "tableTo": "organization",
+      "columnsTo": [
+        "id"
+      ],
+      "onUpdate": "NO ACTION",
+      "onDelete": "CASCADE",
       "name": "webhook_organization_id_organization_id_fkey",
       "entityType": "fks",
       "schema": "public",
@@ -15996,39 +15928,6 @@
       "entityType": "pks",
       "schema": "public",
       "table": "credential_caller"
-    },
-    {
-      "columns": [
-        "organization_id",
-        "provider_id"
-      ],
-      "nameExplicit": false,
-      "name": "organization_provider_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "organization_provider"
-    },
-    {
-      "columns": [
-        "organization_id",
-        "model_id"
-      ],
-      "nameExplicit": false,
-      "name": "organization_ren_model_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "organization_ren_model"
-    },
-    {
-      "columns": [
-        "organization_id",
-        "connection_id"
-      ],
-      "nameExplicit": false,
-      "name": "organization_seat_models_pkey",
-      "entityType": "pks",
-      "schema": "public",
-      "table": "organization_seat_models"
     },
     {
       "columns": [
@@ -16457,22 +16356,12 @@
     },
     {
       "columns": [
-        "source"
+        "id"
       ],
       "nameExplicit": false,
-      "name": "model_catalog_pkey",
+      "name": "onboarding_pkey",
       "schema": "public",
-      "table": "model_catalog",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "organization_id"
-      ],
-      "nameExplicit": false,
-      "name": "organization_model_list_pkey",
-      "schema": "public",
-      "table": "organization_model_list",
+      "table": "onboarding",
       "entityType": "pks"
     },
     {
@@ -16650,6 +16539,16 @@
         "id"
       ],
       "nameExplicit": false,
+      "name": "view_pkey",
+      "schema": "public",
+      "table": "view",
+      "entityType": "pks"
+    },
+    {
+      "columns": [
+        "id"
+      ],
+      "nameExplicit": false,
       "name": "webhook_pkey",
       "schema": "public",
       "table": "webhook",
@@ -16664,6 +16563,18 @@
       "schema": "public",
       "table": "webhook_request",
       "entityType": "pks"
+    },
+    {
+      "nameExplicit": true,
+      "columns": [
+        "organization_id",
+        "user_id"
+      ],
+      "nullsNotDistinct": true,
+      "name": "onboarding_owner_unique",
+      "entityType": "uniques",
+      "schema": "public",
+      "table": "onboarding"
     },
     {
       "nameExplicit": true,
@@ -17014,6 +16925,13 @@
       "entityType": "checks",
       "schema": "public",
       "table": "task"
+    },
+    {
+      "value": "char_length(\"name\") between 1 and 64",
+      "name": "view_name_length_check",
+      "entityType": "checks",
+      "schema": "public",
+      "table": "view"
     },
     {
       "value": "(\"app_id\" is null and \"preset\" is null and \"name\" is not null and \"message\" is not null and \"parser\" is not null) or (\"app_id\" is not null and \"preset\" is not null and \"name\" is null and \"message\" is null and \"parser\" is null)",
