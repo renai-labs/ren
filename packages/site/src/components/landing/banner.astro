@@ -1,0 +1,16 @@
+---
+import { GithubIcon } from "../ui/github-icon.js"
+import { ArrowRightIcon } from "../ui/icons.js"
+import { GITHUB_URL } from "../../lib/links.js"
+---
+
+<a
+  href={GITHUB_URL}
+  target="_blank"
+  rel="noopener noreferrer"
+  class="l-root flex h-[38px] items-center justify-center gap-2 bg-l-surface text-[13px] leading-[18px] [&_svg]:size-3.5"
+>
+  <GithubIcon />
+  <span><span class="text-l-muted max-sm:hidden">Ren is open source.</span> Star renai-labs/ren on GitHub</span>
+  <span class="text-l-muted"><ArrowRightIcon /></span>
+</a>

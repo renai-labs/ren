@@ -1,0 +1,30 @@
+---
+import { GithubIcon } from "../ui/github-icon.js"
+import { ChevronRightIcon } from "../ui/icons.js"
+import { GITHUB_URL, signupHref } from "../../lib/links.js"
+
+interface Props {
+  source: string
+  large?: boolean
+  class?: string
+}
+---
+
+<div class:list={["flex flex-wrap gap-3", Astro.props.class]}>
+  <a
+    href={signupHref(Astro.props.source)}
+    class:list={["l-btn l-btn-solid", Astro.props.large ? "h-12 pr-4 pl-[22px]" : "h-10 pr-3 pl-[18px]"]}
+  >
+    Get started
+    <ChevronRightIcon />
+  </a>
+  <a
+    href={GITHUB_URL}
+    target="_blank"
+    rel="noopener noreferrer"
+    class:list={["l-btn l-btn-soft", Astro.props.large ? "h-12 pr-[22px] pl-[18px]" : "h-10 pr-5 pl-4"]}
+  >
+    <GithubIcon />
+    Star on GitHub
+  </a>
+</div>

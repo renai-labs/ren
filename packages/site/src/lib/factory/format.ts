@@ -15,13 +15,6 @@ export function formatAge(ms: number): string {
   return `${Math.floor(ms / DAY)}d`
 }
 
-export function formatShortDuration(ms: number): string {
-  const minutes = Math.round(ms / MINUTE)
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return minutes % 60 === 0 ? `${hours}h` : `${hours}h ${minutes % 60}m`
-}
-
 export function formatUsd(value: number): string {
   if (value >= 10_000) return `$${Math.round(value / 1000)}k`
   return `$${value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -34,10 +27,6 @@ export function formatTokens(value: number): string {
   }
   if (value >= 1000) return `${Math.round(value / 1000)}k`
   return String(Math.round(value))
-}
-
-export function formatCount(value: number): string {
-  return Math.round(value).toLocaleString("en-US")
 }
 
 export function formatClock(t: number): string {
@@ -54,10 +43,6 @@ export function formatDayLabel(t: number): string {
   return `${d.toLocaleDateString("en-US", { weekday: "short" })} ${d.getDate()}`
 }
 
-export function formatLongDay(t: number): string {
-  return new Date(t).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
-}
-
 export function formatAgo(ms: number): string {
   if (ms < MINUTE) return "just now"
   if (ms < HOUR) {
@@ -70,11 +55,4 @@ export function formatAgo(ms: number): string {
   }
   const days = Math.round(ms / DAY)
   return `${days} ${days === 1 ? "day" : "days"} ago`
-}
-
-export function formatCompactUsd(value: number): string {
-  if (value < 100) return formatUsd(value)
-  if (value < 1000) return `$${Math.round(value)}`
-  if (value < 10_000) return `$${(Math.round(value / 100) / 10).toFixed(1)}k`
-  return `$${Math.round(value / 1000)}k`
 }

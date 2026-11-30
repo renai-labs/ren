@@ -1,60 +1,63 @@
 import { IconMenu2, IconX } from "@tabler/icons-react"
 import { useState } from "react"
-import { GITHUB_URL, signupHref } from "../../lib/links.js"
-import { buttonClass } from "../ui/button.js"
-import { GithubIcon } from "../ui/github-icon.js"
+import { OPEN_APP_URL, signupHref } from "../../lib/links.js"
+import { cn } from "../../lib/utils.js"
+import { ChevronRightIcon } from "../ui/icons.js"
 
-const SIGNUP_CLASS = "border-transparent hover:bg-white hover:opacity-90 focus-visible:outline-solid"
+const LINKS = [
+  { label: "Product", href: "/#product", current: (path: string) => path === "/" },
+  { label: "Resources", href: "/docs/developers/", current: () => false },
+  { label: "Docs", href: "/docs/", current: () => false },
+  { label: "Pricing", href: "/pricing/", current: (path: string) => path.startsWith("/pricing") },
+]
 
-export function Navbar() {
+export function Navbar(props: { path: string }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
 
   return (
-    <header className="fixed inset-x-0 top-0 z-(--layer-header) border-b border-(--header-border) bg-(--header-bg) backdrop-blur-(--header-blur)">
-      <div className="mx-auto flex h-(--header-height) w-full max-w-(--page-wide-max) items-center justify-between px-(--page-inset)">
-        <a href="/" className="flex shrink-0 items-center gap-2.5">
-          <img src="/ren_logo_dark.svg" alt="Ren" width={24} height={24} className="size-6" />
-          <span className="text-xl leading-none font-semibold text-foreground">Ren</span>
+    <header className="sticky top-0 z-(--layer-header) bg-(--l-header-bg) l-root backdrop-blur-(--header-blur)">
+      <div className="relative l-wrap flex h-(--header-height) items-center justify-between">
+        <a href="/" className="text-2xl leading-9 font-[600] tracking-[-0.03em] text-l-fg">
+          Ren
         </a>
 
-        <div className="hidden items-center gap-3 md:flex">
-          <nav className="flex items-center">
+        <nav className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-8 lg:flex">
+          {LINKS.map((link) => (
             <a
-              href="/docs/"
-              className="flex h-8 items-center rounded-full px-3 text-[13px] text-muted-foreground transition-colors-quick hover:bg-tint-5 hover:text-foreground"
+              key={link.label}
+              href={link.href}
+              aria-current={link.current(props.path) ? "page" : undefined}
+              className={cn(
+                "l-body transition-colors-quick hover:text-l-fg",
+                link.current(props.path) ? "text-l-fg" : "text-l-muted",
+              )}
             >
-              Docs
+              {link.label}
             </a>
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="GitHub"
-              className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors-quick hover:bg-tint-5 hover:text-foreground"
-            >
-              <GithubIcon />
-            </a>
-          </nav>
-          <a
-            href={signupHref("navbar")}
-            className={buttonClass({ variant: "primary", size: "sm", className: SIGNUP_CLASS })}
-          >
-            Sign up
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-6 lg:flex">
+          <a href={OPEN_APP_URL} className="l-label text-l-fg transition-opacity hover:opacity-80">
+            Log in
+          </a>
+          <a href={signupHref("navbar")} className="l-btn h-10 pr-3 pl-[18px] l-btn-solid">
+            Get started
+            <ChevronRightIcon />
           </a>
         </div>
 
-        <div className="flex items-center gap-2 md:hidden">
-          <a
-            href={signupHref("navbar-mobile")}
-            className={buttonClass({ variant: "primary", size: "sm", className: SIGNUP_CLASS })}
-          >
-            Sign up
+        <div className="flex items-center gap-2 lg:hidden">
+          <a href={signupHref("navbar-mobile")} className="l-btn h-9 pr-2.5 pl-4 l-btn-solid">
+            Get started
+            <ChevronRightIcon />
           </a>
           <button
             type="button"
-            className="p-2 text-muted-foreground transition-colors-quick hover:text-foreground"
+            className="p-2 text-l-muted transition-colors-quick hover:text-l-fg"
             onClick={() => setIsMenuOpen(!isMenuOpen)}
             aria-label="Toggle menu"
+            aria-expanded={isMenuOpen}
           >
             {isMenuOpen ? <IconX className="size-5" /> : <IconMenu2 className="size-5" />}
           </button>
@@ -62,26 +65,23 @@ export function Navbar() {
       </div>
 
       {isMenuOpen ? (
-        <div className="border-hairline border-t border-(--header-border) bg-(--header-bg) backdrop-blur-(--header-blur) md:hidden">
-          <div className="space-y-1 px-6 py-4">
-            <a
-              href="/docs/"
-              className="flex items-center rounded-md p-3 text-body-sm font-medium text-muted-foreground transition-colors-quick hover:bg-tint-2 hover:text-foreground"
-              onClick={() => setIsMenuOpen(false)}
-            >
-              Docs
-            </a>
-            <a
-              href={GITHUB_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-md p-3 text-body-sm font-medium text-muted-foreground transition-colors-quick hover:bg-tint-2 hover:text-foreground"
-            >
-              <GithubIcon />
-              GitHub
+        <nav className="border-t border-l-line lg:hidden">
+          <div className="l-wrap flex flex-col py-3">
+            {LINKS.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                className="py-3 l-body text-l-muted transition-colors-quick hover:text-l-fg"
+                onClick={() => setIsMenuOpen(false)}
+              >
+                {link.label}
+              </a>
+            ))}
+            <a href={OPEN_APP_URL} className="py-3 l-body text-l-fg">
+              Log in
             </a>
           </div>
-        </div>
+        </nav>
       ) : null}
     </header>
   )

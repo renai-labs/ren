@@ -1,0 +1,69 @@
+---
+import Embed from "./embed.astro"
+import SectionHead from "./section-head.astro"
+
+const TILES = [
+  {
+    title: "Agent factory.",
+    body: "Set up agents that hand tasks to each other, and step in when they need you.",
+    src: "working-card.html",
+    query: "embed=article[data-v=lanes] .media&bd=agent",
+    big: true,
+  },
+  {
+    title: "Anywhere.",
+    body: "Message Ren from WhatsApp, Slack or the mobile app, and pick up the same chat on the web.",
+    src: "anywhere-desk.html",
+    query: "embed=article[data-theme] .media&bd=anywhere&w=559&h=359",
+    big: true,
+  },
+  {
+    title: "Tasks.",
+    body: "Work that people and agents share, from backlog to review.",
+    src: "hover-tiles.html",
+    query: "embed=.t.tasks",
+  },
+  {
+    title: "Automations.",
+    body: "Start or continue chats on a schedule or custom external events.",
+    src: "hover-tiles.html",
+    query: "embed=.t.autos",
+  },
+  {
+    title: "Apps.",
+    body: "Connect your agents to 350+ apps or to custom ones you own.",
+    src: "hover-tiles.html",
+    query: "embed=.t.apps",
+  },
+]
+---
+
+<section id="product" class="l-wrap">
+  <div class="border-t border-l-line py-16 lg:py-24">
+    <SectionHead first="Your team and its agents," second="working as one.">
+      <p class="l-lead text-l-muted">
+        Each team works in a space with its own chats, tasks, agents, apps and machines. Only its members can see that
+        work.
+      </p>
+    </SectionHead>
+    <div class="mt-10 grid grid-cols-6 gap-px overflow-hidden rounded-lg border border-l-line bg-l-line lg:mt-14">
+      {
+        TILES.map((tile) => (
+          <article class:list={["col-span-6 flex flex-col bg-l-bg", tile.big ? "lg:col-span-3" : "md:col-span-2"]}>
+            <Embed
+              src={tile.src}
+              query={tile.query}
+              width={tile.big ? 559 : 372}
+              height={tile.big ? 359 : 280}
+              label={`${tile.title} Animated preview`}
+              class={tile.big ? "h-[360px]" : "h-[280px]"}
+            />
+            <p class="grow border-t border-l-line px-6 pt-5 pb-6 l-body text-l-muted">
+              <b class="font-medium text-l-fg">{tile.title}</b> {tile.body}
+            </p>
+          </article>
+        ))
+      }
+    </div>
+  </div>
+</section>

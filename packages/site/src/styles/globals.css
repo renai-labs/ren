@@ -1,34 +1,7 @@
 @import "tailwindcss";
 @import "@ren/ui/styles/fonts";
 @import "../components/factory/factory.css";
-
-@source "../../../ui/src/components/tabs.tsx";
-
-@custom-variant data-active {
-  &:where([data-state="active"]),
-  &:where([data-active]:not([data-active="false"])) {
-    @slot;
-  }
-}
-
-@custom-variant data-horizontal {
-  &:where([data-orientation="horizontal"]) {
-    @slot;
-  }
-}
-
-@custom-variant data-vertical {
-  &:where([data-orientation="vertical"]) {
-    @slot;
-  }
-}
-
-@custom-variant data-disabled {
-  &:where([data-disabled="true"]),
-  &:where([data-disabled]:not([data-disabled="false"])) {
-    @slot;
-  }
-}
+@import "./landing.css";
 
 @font-face {
   font-family: "Inter Variable";
@@ -97,9 +70,7 @@
   --border-emphasis: color-mix(in oklch, #268bff, black 10%);
 
   --header-height: 72px;
-  --header-bg: rgb(11 11 11 / 80%);
   --header-blur: 20px;
-  --header-border: rgb(255 255 255 / 8%);
   --layer-header: 100;
 
   --page-wide-max: 1436px;
@@ -171,10 +142,6 @@
   }
 }
 
-@utility border-hairline {
-  border-width: 0.625px;
-}
-
 @utility transition-standard {
   transition-property:
     color, background-color, border-color, outline-color, opacity, box-shadow, transform, translate, scale, rotate;
@@ -186,26 +153,6 @@
   transition:
     color var(--duration-quick) var(--ease-out-quad),
     background var(--duration-quick) var(--ease-out-quad);
-}
-
-@keyframes blur-reveal {
-  from {
-    opacity: 0;
-    filter: blur(10px);
-    transform: translateY(20%);
-  }
-
-  to {
-    opacity: 1;
-    filter: blur(0);
-    transform: translateY(0%);
-  }
-}
-
-@utility animate-blur-reveal {
-  animation: blur-reveal 1s cubic-bezier(0.25, 0.1, 0.25, 1) both;
-  animation-delay: var(--animation-delay, 0s);
-  opacity: 0;
 }
 
 @utility no-scrollbar {

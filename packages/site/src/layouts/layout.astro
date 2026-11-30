@@ -7,6 +7,7 @@ import { Navbar } from "../components/layout/navbar.js"
 interface Props {
   title: string
   description: string
+  themed?: boolean
 }
 
 const site = import.meta.env.SITE
@@ -35,6 +36,13 @@ const ogImage = `${site}/og-image.png`
     <link rel="icon" href="/ren_logo_dark.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <Analytics />
+    {
+      Astro.props.themed ? (
+        <script is:inline>
+          if (localStorage.getItem("ren-theme") === "light") document.documentElement.dataset.theme = "light"
+        </script>
+      ) : null
+    }
     <script
       type="application/ld+json"
       set:html={JSON.stringify({
@@ -49,11 +57,28 @@ const ogImage = `${site}/og-image.png`
   </head>
   <body>
     <div class="flex min-h-dvh flex-col">
-      <Navbar client:load />
+      <slot name="banner" />
+      <Navbar client:load path={Astro.url.pathname} />
       <div class="flex-1">
         <slot />
       </div>
       <Footer />
     </div>
+    {
+      Astro.props.themed ? (
+        <script>
+          const root = document.documentElement
+          for (const button of document.querySelectorAll<HTMLButtonElement>("[data-theme-toggle]")) {
+            button.hidden = false
+            button.addEventListener("click", () => {
+              const next = root.dataset.theme === "light" ? "dark" : "light"
+              root.dataset.theme = next
+              localStorage.setItem("ren-theme", next)
+              document.dispatchEvent(new Event("ren-theme"))
+            })
+          }
+        </script>
+      ) : null
+    }
   </body>
 </html>

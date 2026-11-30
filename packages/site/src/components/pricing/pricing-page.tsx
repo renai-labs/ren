@@ -135,7 +135,7 @@ function PricingCta() {
 
 export function PricingPage() {
   return (
-    <main className="relative bg-site-bg pt-(--header-height)">
+    <main className="relative bg-site-bg">
       <div className="relative mx-auto w-full max-w-[1200px] px-5 sm:px-8">
         <header className="pt-28 pb-16 text-left sm:pt-40 sm:pb-20">
           <h1 className="text-title-5 font-medium text-foreground sm:text-title-7">Pricing</h1>

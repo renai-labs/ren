@@ -1,0 +1,19 @@
+---
+import Embed from "./embed.astro"
+import SectionHead from "./section-head.astro"
+---
+
+<section class="l-wrap">
+  <div class="border-t border-l-line py-16 lg:py-24">
+    <SectionHead first="Your models, machines" second="and rules.">
+      <p class="l-lead text-l-muted">
+        Pick the models, the machines and the permissions for each space, and connect the apps your agents use.
+      </p>
+    </SectionHead>
+    <Embed
+      src="rack.html"
+      label="Agents, models, machines and permissions as a stack. Interactive diagram"
+      class="mt-10 h-[523px] bg-transparent lg:mt-14"
+    />
+  </div>
+</section>
