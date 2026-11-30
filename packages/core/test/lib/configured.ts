@@ -36,7 +36,7 @@ export const models = Layer.succeed(
     catalog: () => Effect.succeed(Models.catalog(configured)),
     providers: () => Effect.succeed(Models.registrations(Models.catalog(configured))),
     baseUrls: Effect.sync(() => Models.catalog(configured).endpoints.map((endpoint) => endpoint.baseUrl)),
-    grant: () => Effect.succeed(configured),
+    brainAccess: () => Effect.succeed(configured),
   }),
 )
 

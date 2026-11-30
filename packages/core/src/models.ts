@@ -5,8 +5,8 @@ import { Brain } from "@ren/schema/brain"
 import { Models } from "@ren/schema/models"
 import { Space } from "@ren/schema/space"
 import { Cache, Context, DateTime, Duration, Effect, Exit, Layer, Option, Schema, Struct } from "effect"
+import { InferenceBackend } from "./inference-backend.js"
 import { ModelLists } from "./model-lists.js"
-import { InferencePlugin } from "./inference-plugin.js"
 
 export {
   Access,
@@ -29,85 +29,90 @@ export interface Interface {
   readonly providers: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Providers, Unavailable>
   readonly catalog: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Catalog, Unavailable>
   readonly baseUrls: Effect.Effect<ReadonlyArray<string>>
-  readonly grant: (
+  readonly brainAccess: (
     brainId: Brain.ID,
     organizationId: Auth.OrganizationID,
     spaceId: Space.ID,
   ) => Effect.Effect<Models.Access, Unavailable>
-  readonly keys: (
+  readonly brainKeys: (
     brainId: Brain.ID,
     organizationId: Auth.OrganizationID,
     spaceId: Space.ID,
-  ) => Effect.Effect<ReadonlyArray<Key>, Unavailable>
-  readonly forgetKey: (
+  ) => Effect.Effect<ReadonlyArray<BrainKey>, Unavailable>
+  readonly forgetBrainKey: (
     brainId: Brain.ID,
     organizationId: Auth.OrganizationID,
     spaceId: Space.ID,
-    plugin: string,
+    backend: string,
   ) => Effect.Effect<void>
 }
 
-export interface Key {
-  readonly plugin: string
+export interface BrainKey {
+  readonly backend: string
   readonly baseUrl: string
-  readonly key: Models.Endpoint["apiKey"]
+  readonly apiKey: Models.ApiKey
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Models") {}
 
 // oxlint-disable-next-line ren/no-comments -- Longer than the 15 minutes the egress reuses its last answer while Ren is down, so a value it keeps has not expired.
-export const renewBefore = Duration.minutes(20)
+export const brainKeyRenewBefore = Duration.minutes(20)
 
-const KeyOf = Schema.fromJsonString(
-  Schema.Struct({ brainId: Brain.ID, organizationId: Auth.OrganizationID, spaceId: Space.ID, plugin: Schema.String }),
+const BrainKeyScope = Schema.fromJsonString(
+  Schema.Struct({ brainId: Brain.ID, organizationId: Auth.OrganizationID, spaceId: Space.ID, backend: Schema.String }),
 )
-const encodeKeyOf = Schema.encodeSync(KeyOf)
-const decodeKeyOf = Schema.decodeSync(KeyOf)
+const encodeBrainKeyScope = Schema.encodeSync(BrainKeyScope)
+const decodeBrainKeyScope = Schema.decodeSync(BrainKeyScope)
 
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const registry = yield* InferencePlugin.Registry
+    const registry = yield* InferenceBackend.Registry
     const lists = yield* ModelLists.Service
 
-    const keys = yield* Cache.makeWith(
+    const brainKeyCache = yield* Cache.makeWith(
       (key: string) =>
         Effect.gen(function* () {
-          const found = decodeKeyOf(key)
-          const plugin = registry.plugin(found.plugin)
-          if (Option.isNone(plugin)) return yield* Effect.die(new Error(`No inference plugin ${found.plugin}`))
+          const scope = decodeBrainKeyScope(key)
+          const backend = registry.backend(scope.backend)
+          if (Option.isNone(backend)) return yield* Effect.die(new Error(`No inference backend ${scope.backend}`))
           return {
-            grant: yield* plugin.value.grant(Struct.omit(found, ["plugin"])),
-            grantedAt: yield* DateTime.now,
+            apiKey: yield* backend.value.mintBrainKey(Struct.omit(scope, ["backend"])),
+            mintedAt: yield* DateTime.now,
           }
         }),
       {
         capacity: 10_000,
         timeToLive: (exit) => {
           if (Exit.isFailure(exit)) return Duration.zero
-          const found = exit.value
-          if (found.grant._tag === "Fixed") return Duration.infinity
-          const left = DateTime.distance(found.grantedAt, found.grant.expiresAt)
-          return Duration.max(Duration.zero, Duration.subtract(left, renewBefore))
+          const entry = exit.value
+          if (!entry.apiKey.expiresAt) return Duration.infinity
+          const left = DateTime.distance(entry.mintedAt, entry.apiKey.expiresAt)
+          return Duration.max(Duration.zero, Duration.subtract(left, brainKeyRenewBefore))
         },
       },
     )
+    const brainKey = (scope: typeof BrainKeyScope.Type) =>
+      Cache.get(brainKeyCache, encodeBrainKeyScope(scope)).pipe(
+        Effect.map((entry) => entry.apiKey),
+        Effect.mapError((cause) => new Unavailable({ cause })),
+      )
 
     const endpoints = Effect.fn("Models.endpoints")(function* (organizationId: Auth.OrganizationID) {
       const entries = yield* lists.list(organizationId).pipe(Effect.mapError((cause) => new Unavailable({ cause })))
       return entries.flatMap((entry) =>
-        Option.match(registry.plugin(entry.plugin), {
-          onNone: (): ReadonlyArray<Models.CatalogEndpoint & { readonly plugin: string }> => [],
-          onSome: (plugin) => [
+        Option.match(registry.backend(entry.backend), {
+          onNone: (): ReadonlyArray<Models.CatalogEndpoint & { readonly backend: string }> => [],
+          onSome: (backend) => [
             {
-              plugin: plugin.id,
+              backend: backend.id,
               id: entry.id,
               name: entry.name,
               protocol: entry.protocol,
               ...(entry.method && { method: entry.method }),
-              baseUrl: plugin.baseUrl,
-              ...(Object.keys(plugin.headers).length > 0 && { headers: plugin.headers }),
-              ...(plugin.keyHeader && { keyHeader: plugin.keyHeader }),
+              baseUrl: backend.baseUrl,
+              ...(Object.keys(backend.headers).length > 0 && { headers: backend.headers }),
+              ...(backend.keyHeader && { keyHeader: backend.keyHeader }),
               models: entry.models,
             },
           ],
@@ -115,8 +120,10 @@ export const layer = Layer.effect(
       )
     })
 
-    const catalogOf = (found: ReadonlyArray<Models.CatalogEndpoint & { readonly plugin: string }>): Models.Catalog => ({
-      endpoints: found.map((endpoint) => Struct.omit(endpoint, ["plugin"])),
+    const catalogOf = (
+      endpoints: ReadonlyArray<Models.CatalogEndpoint & { readonly backend: string }>,
+    ): Models.Catalog => ({
+      endpoints: endpoints.map((endpoint) => Struct.omit(endpoint, ["backend"])),
     })
 
     return Service.of({
@@ -126,41 +133,34 @@ export const layer = Layer.effect(
       catalog: Effect.fn("Models.catalog")(function* (organizationId) {
         return catalogOf(yield* endpoints(organizationId))
       }),
-      baseUrls: Effect.succeed([...new Set(registry.plugins.map((plugin) => plugin.baseUrl))]),
-      grant: Effect.fn("Models.grant")(function* (brainId, organizationId, spaceId) {
+      baseUrls: Effect.succeed([...new Set(registry.backends.map((backend) => backend.baseUrl))]),
+      brainAccess: Effect.fn("Models.brainAccess")(function* (brainId, organizationId, spaceId) {
         const found = yield* endpoints(organizationId)
         const granted = yield* Effect.forEach(
           found,
           (endpoint) =>
-            Cache.get(keys, encodeKeyOf({ brainId, organizationId, spaceId, plugin: endpoint.plugin })).pipe(
-              Effect.map((key): Models.Endpoint => ({
-                ...Struct.omit(endpoint, ["plugin"]),
-                apiKey: {
-                  key: key.grant.key,
-                  ...(key.grant._tag === "Minted" && { expiresAt: key.grant.expiresAt }),
-                },
-              })),
+            Effect.map(
+              brainKey({ brainId, organizationId, spaceId, backend: endpoint.backend }),
+              (apiKey): Models.Endpoint => ({ ...Struct.omit(endpoint, ["backend"]), apiKey }),
             ),
           { concurrency: "unbounded" },
-        ).pipe(Effect.mapError((cause) => new Unavailable({ cause })))
+        )
         return Models.Access.make({ endpoints: granted })
       }),
-      keys: Effect.fn("Models.keys")(function* (brainId, organizationId, spaceId) {
+      brainKeys: Effect.fn("Models.brainKeys")(function* (brainId, organizationId, spaceId) {
         return yield* Effect.forEach(
-          registry.plugins,
-          (plugin) =>
-            Cache.get(keys, encodeKeyOf({ brainId, organizationId, spaceId, plugin: plugin.id })).pipe(
-              Effect.map((key): Key => ({
-                plugin: plugin.id,
-                baseUrl: plugin.baseUrl,
-                key: { key: key.grant.key, ...(key.grant._tag === "Minted" && { expiresAt: key.grant.expiresAt }) },
-              })),
-            ),
+          registry.backends,
+          (backend) =>
+            Effect.map(brainKey({ brainId, organizationId, spaceId, backend: backend.id }), (apiKey): BrainKey => ({
+              backend: backend.id,
+              baseUrl: backend.baseUrl,
+              apiKey,
+            })),
           { concurrency: "unbounded" },
-        ).pipe(Effect.mapError((cause) => new Unavailable({ cause })))
+        )
       }),
-      forgetKey: (brainId, organizationId, spaceId, plugin) =>
-        Cache.invalidate(keys, encodeKeyOf({ brainId, organizationId, spaceId, plugin })),
+      forgetBrainKey: (brainId, organizationId, spaceId, backend) =>
+        Cache.invalidate(brainKeyCache, encodeBrainKeyScope({ brainId, organizationId, spaceId, backend })),
     })
   }),
 )
@@ -171,8 +171,8 @@ export const layerNone = Layer.succeed(
     providers: () => Effect.succeed([]),
     catalog: () => Effect.succeed({ endpoints: [] }),
     baseUrls: Effect.succeed([]),
-    grant: () => Effect.succeed(Models.Access.make({ endpoints: [] })),
-    keys: () => Effect.succeed([]),
-    forgetKey: () => Effect.void,
+    brainAccess: () => Effect.succeed(Models.Access.make({ endpoints: [] })),
+    brainKeys: () => Effect.succeed([]),
+    forgetBrainKey: () => Effect.void,
   }),
 )

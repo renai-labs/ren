@@ -1,6 +1,8 @@
-export * as InferencePlugin from "./inference-plugin.js"
+export * as InferenceBackend from "./inference-backend.js"
 
 import { Schema } from "effect"
+// ast-grep-ignore: no-import-alias -- this module's own Auth is how a provider connects
+import { Auth as RenAuth } from "./auth.js"
 import { Models } from "./models.js"
 
 export interface Field extends Schema.Schema.Type<typeof Field> {}
@@ -10,7 +12,7 @@ export const Field = Schema.Struct({
   secret: Schema.Boolean,
   multiline: Schema.optionalKey(Schema.Boolean),
   placeholder: Schema.optionalKey(Schema.String),
-}).annotate({ identifier: "InferencePlugin.Field", description: "One field of a provider’s Connect form." })
+}).annotate({ identifier: "InferenceBackend.Field", description: "One field of a provider’s Connect form." })
 
 export const Auth = Schema.Union([
   Schema.TaggedStruct("key", { fields: Schema.Array(Field) }).annotate({
@@ -23,14 +25,14 @@ export const Auth = Schema.Union([
   Schema.TaggedStruct("operator", {}).annotate({
     description: "No form: the deployment holds the credential.",
   }),
-]).annotate({ identifier: "InferencePlugin.Auth" })
+]).annotate({ identifier: "InferenceBackend.Auth" })
 export type Auth = typeof Auth.Type
 
-export const Payer = Schema.Literals(["ren", "customer"]).annotate({ identifier: "InferencePlugin.Payer" })
+export const Payer = Schema.Literals(["ren", "customer"]).annotate({ identifier: "InferenceBackend.Payer" })
 export type Payer = typeof Payer.Type
 
 export const Scope = Schema.Literals(["shared", "organization"]).annotate({
-  identifier: "InferencePlugin.Scope",
+  identifier: "InferenceBackend.Scope",
   description:
     "`shared`: the same models for every organization. `organization`: the models depend on the organization.",
 })
@@ -51,22 +53,22 @@ export const Provider = Schema.Struct({
   }),
   logo: Schema.optionalKey(Schema.String).annotate({ description: "The address of the provider’s logo." }),
 }).annotate({
-  identifier: "InferencePlugin.Provider",
-  description: "One provider an inference plugin offers, such as Ren, Anthropic or Groq.",
+  identifier: "InferenceBackend.Provider",
+  description: "One provider an inference backend offers, such as Ren, Anthropic or Groq.",
 })
 
 export interface Listed extends Schema.Schema.Type<typeof Listed> {}
 export const Listed = Schema.Struct({
   revision: Schema.NonEmptyString,
   models: Schema.Array(Models.Info),
-}).annotate({ identifier: "InferencePlugin.Listed", description: "A provider’s models for an organization." })
+}).annotate({ identifier: "InferenceBackend.Listed", description: "A provider’s models for an organization." })
 
 export interface Changed extends Schema.Schema.Type<typeof Changed> {}
 export const Changed = Schema.Struct({
   provider: Schema.NonEmptyString,
   organizationId: Schema.NonEmptyString,
 }).annotate({
-  identifier: "InferencePlugin.Changed",
+  identifier: "InferenceBackend.Changed",
   description:
     "One organization’s models of a provider changed, such as after a seat sign-in. A change for every organization reaches brains at their next pull.",
 })
@@ -79,7 +81,18 @@ export const Window = Schema.Struct({
   }),
   percent: Schema.NullOr(Schema.Number).annotate({ description: "How much of the window is used, 0 to 100." }),
   resetsAt: Schema.NullOr(Schema.DateTimeUtc),
-}).annotate({ identifier: "InferencePlugin.Window", description: "One usage window of a seat." })
+}).annotate({ identifier: "InferenceBackend.Window", description: "One usage window of a subscription." })
+
+export interface Seat extends Schema.Schema.Type<typeof Seat> {}
+export const Seat = Schema.TaggedStruct("seat", {
+  id: Schema.NonEmptyString,
+  label: Schema.String,
+  plan: Schema.optionalKey(Schema.String),
+  connectedBy: Schema.optionalKey(Schema.String).annotate({
+    description: "The Ren user who connected the subscription.",
+  }),
+  windows: Schema.Array(Window),
+}).annotate({ description: "A subscription and its usage windows." })
 
 export const Limit = Schema.Union([
   Schema.TaggedStruct("free", {
@@ -87,16 +100,21 @@ export const Limit = Schema.Union([
     limit: Schema.Int,
     resetsAt: Schema.DateTimeUtc,
   }).annotate({ description: "The organization’s free-model requests of today." }),
-  Schema.TaggedStruct("seat", {
-    id: Schema.NonEmptyString,
-    label: Schema.String,
-    plan: Schema.optionalKey(Schema.String),
-    connectedBy: Schema.optionalKey(Schema.String).annotate({ description: "The Ren user who connected the seat." }),
-    windows: Schema.Array(Window),
-  }).annotate({ description: "A seat and its usage windows." }),
+  Seat,
 ]).annotate({
-  identifier: "InferencePlugin.Limit",
+  identifier: "InferenceBackend.Limit",
   description:
     "A cap the inference service or a vendor enforces, with a reset: the free cap or a seat’s windows. Not the credit.",
 })
 export type Limit = typeof Limit.Type
+
+export interface Settings extends Schema.Schema.Type<typeof Settings> {}
+export const Settings = Schema.Struct({
+  enabled: Schema.Boolean,
+  method: Schema.optionalKey(Models.Method),
+  key: Schema.optionalKey(Schema.Struct({ last4: Schema.String, savedBy: Schema.optionalKey(RenAuth.MemberID) })),
+  off: Schema.Array(Schema.String),
+}).annotate({ identifier: "InferenceBackend.Settings", description: "An organization’s settings of one provider." })
+
+export const OrganizationSettings = Schema.Record(Schema.String, Settings)
+export type OrganizationSettings = typeof OrganizationSettings.Type

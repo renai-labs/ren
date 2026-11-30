@@ -1,8 +1,15 @@
 export * as Primitive from "./primitive.js"
 
 import { Actor } from "@ren/core/actor"
+import type { InferenceBackend } from "@ren/core/inference-backend"
 import { Primitive } from "@ren/core/primitive"
-import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError } from "@ren/protocol/errors"
+import {
+  ConflictError,
+  ForbiddenError,
+  InvalidRequestError,
+  NotFoundError,
+  UnavailableError,
+} from "@ren/protocol/errors"
 import { CurrentOrganization } from "@ren/protocol/middleware/active-organization"
 import { CurrentUser } from "@ren/protocol/middleware/authentication"
 import { Effect, Option } from "effect"
@@ -26,6 +33,19 @@ export const conflict = (error: Primitive.Conflict) => Effect.fail(new ConflictE
 export const invalid = (error: Primitive.Invalid) =>
   Effect.fail(new InvalidRequestError({ message: error.message, ...(error.field && { field: error.field }) }))
 
+export const failures = {
+  "Primitive.NotFound": notFound,
+  "Primitive.Forbidden": forbidden,
+  "Primitive.Conflict": conflict,
+  "Primitive.Invalid": invalid,
+}
+
+export const unavailable = (error: { readonly message: string }) =>
+  Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 5000 }))
+
+export const backendFailure = <A, R>(effect: Effect.Effect<A, InferenceBackend.Failure, R>) =>
+  effect.pipe(Effect.catchTags({ ...failures, "InferenceBackend.Unavailable": unavailable }))
+
 export const list =
   <Input, Page>(method: (actor: Actor.Info, input: Input) => Effect.Effect<Page>) =>
   (request: { readonly query: Input }) =>
@@ -46,14 +66,7 @@ export const create =
     ) => Effect.Effect<Result, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid>,
   ) =>
   (request: { readonly payload: Input }) =>
-    Effect.flatMap(currentActor, (actor) => method(actor, request.payload)).pipe(
-      Effect.catchTags({
-        "Primitive.NotFound": notFound,
-        "Primitive.Forbidden": forbidden,
-        "Primitive.Conflict": conflict,
-        "Primitive.Invalid": invalid,
-      }),
-    )
+    Effect.flatMap(currentActor, (actor) => method(actor, request.payload)).pipe(Effect.catchTags(failures))
 
 export const update =
   <ID, Input, Result>(

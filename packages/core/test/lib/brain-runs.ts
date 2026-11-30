@@ -35,7 +35,7 @@ const models = Layer.succeed(
         (endpoint) => endpoint.baseUrl,
       ),
     ),
-    grant: () => Effect.sync(() => Shared.access({ stub: Shared.apiKey("sk-lifecycle") }, stub.url)),
+    brainAccess: () => Effect.sync(() => Shared.access({ stub: Shared.apiKey("sk-lifecycle") }, stub.url)),
   }),
 )
 

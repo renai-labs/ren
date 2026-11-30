@@ -171,18 +171,6 @@ export const resolve = (
   })
 }
 
-export const unavailable = (
-  endpoints: ReadonlyArray<Models.Endpoint>,
-  known: ReadonlySet<string>,
-  model: { readonly providerID: string; readonly id: string; readonly name?: string | undefined },
-): Option.Option<string> => {
-  if (!known.has(model.providerID)) return Option.none()
-  const listed = endpoints.some(
-    (endpoint) => endpoint.id === model.providerID && endpoint.models.some((each) => each.id === model.id),
-  )
-  return listed ? Option.none() : Option.some(`${model.providerID}/${model.id} is not available. (model_unavailable)`)
-}
-
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
 export const evaluate = (

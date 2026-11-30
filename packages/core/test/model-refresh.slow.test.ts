@@ -31,7 +31,7 @@ const models = Layer.succeed(
         (endpoint) => endpoint.baseUrl,
       ),
     ),
-    grant: () =>
+    brainAccess: () =>
       Effect.gen(function* () {
         const count = yield* Ref.updateAndGet(granted, (value) => value + 1)
         const lifetimeMs = count === 1 ? 2 * minuteMs : 360 * minuteMs

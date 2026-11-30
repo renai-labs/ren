@@ -33,6 +33,9 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ch
 
 const textOf = (notice: Notice, app: string) => {
   const open = `[Open in Ren](${notice.sessionId ? `${app}/sessions/${notice.sessionId}` : `${app}/settings/channels`})`
+  const pick = notice.sessionId
+    ? `[pick another model](${app}/sessions/${notice.sessionId})`
+    : "pick another model in Ren"
   const texts: Readonly<Record<Channel.FailureReason, string>> = {
     unlinked: `Link your account to Ren so I can respond here. [Link your account](${app}/settings/preferences).`,
     not_member: "You need access to this channel’s space in Ren. Ask a space member to invite you.",
@@ -42,6 +45,9 @@ const textOf = (notice: Notice, app: string) => {
     brain_failed: `I couldn’t start working on your message. Please try again. ${open}`,
     model_busy: `I’m temporarily unable to respond. Please try again in a minute. ${open}`,
     context_too_long: `This conversation is too long to continue. Please start a new thread. ${open}`,
+    out_of_credits: `Your organization is out of Ren credits. [Add credits](${app}/settings/billing), or ${pick}.`,
+    provider_setup: `The model’s provider can’t serve this right now. [Check it in Providers](${app}/settings/providers), or ${pick}.`,
+    model_unavailable: `This chat’s model isn’t available anymore. Please ${pick}.`,
     task_handoff: "Couldn’t hand this message to the task’s agent. Try again in a moment.",
     unknown: `Something went wrong while I was working on your message. Please try again. ${open}`,
   }

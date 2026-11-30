@@ -1,6 +1,6 @@
-# Providers: models, own keys and subscriptions from inference plugins
+# Providers: models, own keys and subscriptions from inference backends
 
-Status: designed, not built. 25 Nov 2026: inference plugins as plug-ins (P27, §6). Tasks: RENAI-235 (model catalog refresh), RENAI-244 (provider pattern for own keys).
+Status: designed, not built. 25 Nov 2026: inference backends as plug-ins (P27, §6). Tasks: RENAI-235 (model catalog refresh), RENAI-244 (provider pattern for own keys).
 
 This file is the core of the spec. The references hold the detail:
 
@@ -10,7 +10,7 @@ This file is the core of the spec. The references hold the detail:
 | [`references/console.md`](references/console.md)   | The OpenCode Console and what Ren takes from it                             |
 | [`references/opencode.md`](references/opencode.md) | The OpenCode facts the design uses, with file and line                      |
 
-Ren core knows no provider by name. It gets providers and models from **inference plugins**: Effect plug-ins that the deployment chooses (§6). Hosted Ren uses one, Ren's inference plugin: a separate, closed service. This spec states only what Ren needs from it (§10).
+Ren core knows no provider by name. It gets providers and models from **inference backends**: Effect plug-ins that the deployment chooses (§6). Hosted Ren uses one, Ren's inference backend: a separate, closed service. This spec states only what Ren needs from it (§10).
 
 ## 1. Goal
 
@@ -25,8 +25,8 @@ An organization uses models from three kinds of provider. Every model call goes 
 Done when:
 
 1. The Providers page works like the OpenCode Console Providers page (§5), with subscriptions as a method of the Anthropic and OpenAI providers.
-2. Each inference plugin supplies its own providers and models. Ren core reads no model source and has no provider names in its code. The inference service's source is models.dev; nobody edits a model list by hand. A change reaches running brains through the push (§8).
-3. A self-hosted Ren plugs in its own inference plugin, such as its own LiteLLM, without a change to Ren core.
+2. Each inference backend supplies its own providers and models. Ren core reads no model source and has no provider names in its code. The inference service's source is models.dev; nobody edits a model list by hand. A change reaches running brains through the push (§8).
+3. A self-hosted Ren plugs in its own inference backend, such as its own LiteLLM, without a change to Ren core.
 4. Every call goes brain → egress → inference service → vendor. The brain holds no secret, and Ren core stores no key or login.
 5. Subscriptions run on official clients only: the real `claude` program and OpenAI token sharing.
 6. A chat shows which provider runs its model, and warns at 75, 80, 85, 90, 95 and 100% of a limit.
@@ -34,16 +34,16 @@ Done when:
 
 ## 2. Words
 
-| Word              | Meaning                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Inference plugin  | An Effect plug-in in Ren core that supplies providers, their models, connections and limits (§6). Ren's inference service is one; a self-hosted LiteLLM is another             |
-| Provider          | A source of models that an organization turns on and connects: Ren, Anthropic, OpenAI, Google, …. An inference plugin offers it; the Providers page shows one row per provider |
-| Method            | How a provider connects: `key` or `subscription`. Only Anthropic and OpenAI have `subscription`                                                                                |
-| Seat              | One connected subscription account. An organization can have several per vendor                                                                                                |
-| Inference service | The closed inference service (renai-labs/inference). It holds keys and logins, reads models.dev, chooses seats, checks credit and the free cap, and calls vendors              |
-| Free model        | A Ren model with price 0 on models.dev                                                                                                                                         |
-| Free cap          | 100 free-model requests per organization per UTC day                                                                                                                           |
-| Push / pull       | Push: Ren tells a brain to pull now. Pull: the brain fetches its full state (§8)                                                                                               |
+| Word              | Meaning                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inference backend | An Effect plug-in in Ren core that supplies providers, their models, connections and limits (§6). Ren's inference service is one; a self-hosted LiteLLM is another              |
+| Provider          | A source of models that an organization turns on and connects: Ren, Anthropic, OpenAI, Google, …. An inference backend offers it; the Providers page shows one row per provider |
+| Method            | How a provider connects: `key` or `subscription`. Only Anthropic and OpenAI have `subscription`                                                                                 |
+| Seat              | One connected subscription account. An organization can have several per vendor                                                                                                 |
+| Inference service | The closed inference service (renai-labs/inference). It holds keys and logins, reads models.dev, chooses seats, checks credit and the free cap, and calls vendors               |
+| Free model        | A Ren model with price 0 on models.dev                                                                                                                                          |
+| Free cap          | 100 free-model requests per organization per UTC day                                                                                                                            |
+| Push / pull       | Push: Ren tells a brain to pull now. Pull: the brain fetches its full state (§8)                                                                                                |
 
 ## 3. Decisions
 
@@ -75,8 +75,8 @@ Done when:
 | P24 | The model chip shows `<model> · <provider>`, with `(subscription)` or `(key)` on Anthropic and OpenAI                                                                                                                                                                                                                                                                                                                                            |
 | P25 | A session stores OpenCode's provider and model ids. A method change shows a "model switched" row at the next turn                                                                                                                                                                                                                                                                                                                                |
 | P26 | A change of one organization's settings or seats reaches its brains through the push. A change for every organization (models.dev, Ren's list) reaches brains at their next 30 s pull: a push to every organization with the provider on is a storm for a change no one waits for                                                                                                                                                                |
-| P27 | Ren core is provider-agnostic. It builds lists, pushes and renders. Everything about a provider comes from its inference plugin (§6.1), the organization's settings included. The deployment chooses the inference plugins                                                                                                                                                                                                                       |
-| P28 | A self-hosted Ren can run without the inference service and without the egress: its inference plugin gives the brain a real address and key. Egress on or off for self-hosting is separate work                                                                                                                                                                                                                                                  |
+| P27 | Ren core is provider-agnostic. It builds lists, pushes and renders. Everything about a provider comes from its inference backend (§6.1), the organization's settings included. The deployment chooses the inference backends                                                                                                                                                                                                                     |
+| P28 | A self-hosted Ren can run without the inference service and without the egress: its inference backend gives the brain a real address and key. Egress on or off for self-hosting is separate work                                                                                                                                                                                                                                                 |
 | P29 | The inference service holds every organization's provider settings: provider on/off, method, key status, models switched off. Ren core reads and writes them through the inference service and keeps no settings table. In hosted Ren the inference service's LiteLLM is the source of truth: an organization is a LiteLLM team, and the Providers page is that team's part of LiteLLM's admin console. A self-hosted Ren brings its own LiteLLM |
 
 ## 4. Parts and responsibilities
@@ -88,12 +88,12 @@ Done when:
 │              │                         │              │  push: POST /ren/pull                      │  (OpenCode)      │
 └──────────────┘                         │              │ ─────────────────────────────────────────> │                  │
                                          └──────────────┘                                            └──────────────────┘
-                                                │  RenInferencePlugin (§6.2), §10 routes                       │ every call
+                                                │  RenInferenceBackend (§6.2), §10 routes                       │ every call
                                                 │  providers, models, configure, keys,                             │ Bearer ren:MODELS
                                                 │  connections, limits, brain keys                             v
                                                 v                                                     ┌──────────────────┐
                                        ┌──────────────────────────┐   brain key                       │  egress          │
-                                       │  Inference plugin (closed)  │ <──────────────────────────────── │  swaps ren:MODELS│
+                                       │  Inference backend (closed)  │ <──────────────────────────────── │  swaps ren:MODELS│
                                        │  reads models.dev        │                                   │                  │
                                        │                          │                                   └──────────────────┘
                                        │  keys and logins         │ ──────────> Anthropic, OpenAI, Google, … (vendors)
@@ -105,21 +105,21 @@ Done when:
                                        Ren usage_event ──> billing (markup, credit)
 ```
 
-| Part              | Responsible for                                                                                                                                                                              | Holds secrets     |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Ren core          | the default model of a new organization; the registry of inference plugins; builds each organization's model list from them; push and pull; Providers page and chat UI; warnings; usage rows | no                |
-| Brain             | runs chats on OpenCode; sends every call to the inference service; runs `claude` for Claude models on the Claude Code runtime                                                                | no (placeholders) |
-| Egress            | swaps `ren:MODELS` for the brain's inference key, only for the inference service's host                                                                                                      | the brain key     |
-| Inference service | the inference service: its providers and their models (models.dev, Ren's list, seats); sign-in pages; keys and logins; seat choice; credit check and free cap; calls vendors; usage rows     | yes               |
-| Billing           | markup and credit                                                                                                                                                                            | —                 |
+| Part              | Responsible for                                                                                                                                                                               | Holds secrets     |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| Ren core          | the default model of a new organization; the registry of inference backends; builds each organization's model list from them; push and pull; Providers page and chat UI; warnings; usage rows | no                |
+| Brain             | runs chats on OpenCode; sends every call to the inference service; runs `claude` for Claude models on the Claude Code runtime                                                                 | no (placeholders) |
+| Egress            | swaps `ren:MODELS` for the brain's inference key, only for the inference service's host                                                                                                       | the brain key     |
+| Inference service | the inference service: its providers and their models (models.dev, Ren's list, seats); sign-in pages; keys and logins; seat choice; credit check and free cap; calls vendors; usage rows      | yes               |
+| Billing           | markup and credit                                                                                                                                                                             | —                 |
 
-A self-hosted Ren chooses other inference plugins (§6.3), or none: then it has no models.
+A self-hosted Ren chooses other inference backends (§6.3), or none: then it has no models.
 
 ## 5. UX
 
 ### 5.1 Providers page
 
-Settings → Providers: one grid of every provider the inference plugins offer, 3 per row, as the Console's Connect provider page ([`references/console.md`](references/console.md)). The built-in providers come first, then those the organization added, then the others.
+Settings → Providers: one grid of every provider the inference backends offer, 3 per row, as the Console's Connect provider page ([`references/console.md`](references/console.md)). The built-in providers come first, then those the organization added, then the others.
 
 ```
  Providers                                                        [ Search ]   [ Inference keys ]
@@ -136,7 +136,7 @@ Settings → Providers: one grid of every provider the inference plugins offer, 
 
 | Element | Behaviour                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Logo    | The address the inference service gives (`InferencePlugin.Provider.logo`): models.dev's for a vendor, the inference service's own for Ren. The app shows it on a white tile; a provider without one shows its first letter                                                                                                                                                                                                                                   |
+| Logo    | The address the inference service gives (`InferenceBackend.Provider.logo`): models.dev's for a vendor, the inference service's own for Ren. The app shows it on a white tile; a provider without one shows its first letter                                                                                                                                                                                                                                  |
 | Card    | Model count and the count of each type (chat, image, voice, transcription, decisions). A connected provider shows On or Off and its key's last 4 characters or its subscriptions. Clicking it opens its page                                                                                                                                                                                                                                                 |
 | Connect | On a provider that is not connected. For Anthropic and OpenAI, two tabs: **Subscription** (open the vendor's sign-in in a new tab, then paste what it shows; the inference service says what, `RenInference.SignIn.paste`) and **API key** (admins only). Other providers: the key's fields. **Save key** tests the key first; a failed test shows the vendor's message and saves nothing. An admin's first connection from here also becomes what chats use |
 | Members | See every page. They connect their own subscription; adding a key and every switch are for admins (P7)                                                                                                                                                                                                                                                                                                                                                       |
@@ -174,19 +174,19 @@ Ren's page is the provider page of §5.1: its models by type (chat, image, trans
 
 1. Ren core creates the organization. Ren is on. No credit (P14).
 2. The inference service creates the organization's account on the first brain key, as today.
-3. The picker shows Ren's free models (on) and Ren's credit models with prices. A credit model refuses with `insufficient_credits` while the organization has no credit.
+3. The picker shows Ren's free models (on) and Ren's credit models with prices. A credit model refuses with `out_of_credits` while the organization has no credit.
 4. The default model is the deployment setting `REN_DEFAULT_MODEL` (P15).
 5. The free cap is 100 per day. When the upstream of a free model fails, the call fails as any upstream failure does; no separate code says so.
 
-## 6. Inference plugins and model lists
+## 6. Inference backends and model lists
 
 ### 6.1 The contract
 
-An inference plugin is an Effect plug-in in `core`. It is built like a machine provider (`core/src/machine-provider.ts`, `brain-provider.ts`): an `Effect` that gives a `InferencePlugin.Plugin`, and a registry layer that takes a list of them. The registry refuses two providers with the same id. Ren core uses only this interface:
+An inference backend is an Effect plug-in in `core`. It is built like a machine provider (`core/src/machine-provider.ts`, `brain-provider.ts`): an `Effect` that gives a `InferenceBackend.Plugin`, and a registry layer that takes a list of them. The registry refuses two providers with the same id. Ren core uses only this interface:
 
 | Member        | Gives                                                                                                                                                                            | Replaces in Ren core                                   |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `id`          | the inference plugin's id: `ren-inference`, `litellm`                                                                                                                            | —                                                      |
+| `id`          | the inference backend's id: `ren-inference`, `litellm`                                                                                                                           | —                                                      |
 | `baseUrl`     | where a brain calls the inference service's models                                                                                                                               | `Models.Gateway.baseUrl`                               |
 | `headers`     | headers a brain sends with each call                                                                                                                                             | —                                                      |
 | `providers`   | the providers it offers (below)                                                                                                                                                  | `ProviderCard.definitions`, the `ren` constant         |
@@ -208,10 +208,10 @@ A `Grant`:
 
 Two rules for `grant`:
 
-1. It is idempotent per brain. It gives the same valid key until the key is near its expiry, also after Ren core restarts. The inference service keeps each brain's key (`Litellm.ensureBrainKey`, ren-inference `litellm/index.ts:28-53`). A LiteLLM inference plugin finds its key by alias (`brain-<id>`).
+1. It is idempotent per brain. It gives the same valid key until the key is near its expiry, also after Ren core restarts. The inference service keeps each brain's key (`Litellm.ensureBrainKey`, ren-inference `litellm/index.ts:28-53`). A LiteLLM inference backend finds its key by alias (`brain-<id>`).
 2. A minted key has an expiry. The type requires it: a `Minted` grant without `expiresAt` does not compile.
 
-Each inference plugin runs the contract suite `contract(name, options)` in `core/test/lib/inference-plugin.ts`, against the real service behind it (`RenInferencePlugin`: a running Ren Inference Service, `core/test/ren-inference-live.slow.test.ts`):
+Each inference backend runs the contract suite `contract(name, options)` in `core/test/lib/inference-backend.ts`, against the real service behind it (`RenInferenceBackend`: a running Ren Inference Service, `core/test/ren-inference-live.slow.test.ts`):
 
 | Case                                                                   | Shows                                 |
 | ---------------------------------------------------------------------- | ------------------------------------- |
@@ -225,7 +225,7 @@ A provider:
 
 | Field      | Values                                                                                                                                                                                |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`       | unique over all inference plugins: `ren`, `groq`, `anthropic`, …                                                                                                                      |
+| `id`       | unique over all inference backends: `ren`, `groq`, `anthropic`, …                                                                                                                     |
 | `name`     | `Groq`                                                                                                                                                                                |
 | `mark`     | the logo id                                                                                                                                                                           |
 | `payer`    | `ren` or `customer`                                                                                                                                                                   |
@@ -235,19 +235,19 @@ A provider:
 
 The app renders a provider's fields and limits as data. It knows no provider.
 
-The deployment chooses the inference plugins in `server/src/main.ts`:
+The deployment chooses the inference backends in `server/src/main.ts`:
 
 ```ts
-InferencePlugin.layer([RenInferencePlugin.plugin]) // hosted Ren
-InferencePlugin.layer([LiteLLMInferencePlugin.plugin]) // later, self-hosted: the owner's LiteLLM
-InferencePlugin.layer([]) // no models
+InferenceBackend.layer([RenInferenceBackend.plugin]) // hosted Ren
+InferenceBackend.layer([LiteLLMInferenceBackend.plugin]) // later, self-hosted: the owner's LiteLLM
+InferenceBackend.layer([]) // no models
 ```
 
-With the egress, a brain has one model key (`ren:MODELS`), so a deployment that uses the egress runs one inference plugin that gives a key. Several at once is part of the self-hosting work (P28).
+With the egress, a brain has one model key (`ren:MODELS`), so a deployment that uses the egress runs one inference backend that gives a key. Several at once is part of the self-hosting work (P28).
 
-### 6.2 The `RenInferencePlugin` plugin (hosted Ren)
+### 6.2 The `RenInferenceBackend` plugin (hosted Ren)
 
-`core/src/inference-plugin/ren.ts`, namespace `RenInferencePlugin`, export `provider`. A client of the inference service's provider routes (§10). The inference service does the work:
+`core/src/inference-backend/ren.ts`, namespace `RenInferenceBackend`, export `provider`. A client of the inference service's provider routes (§10). The inference service does the work:
 
 **models.dev is the source of truth for models; LiteLLM is the source of truth for each organization's settings** (P29). The inference service answers Ren's model lists from its models.dev copy, and writes to LiteLLM only what calls need:
 
@@ -295,9 +295,9 @@ Gateway names:
 | Own key      | `<provider>/<model>` (`openai/gpt-6.1-sol`)                |
 | Subscription | `seat/<vendor>/<model>` (`seat/anthropic/claude-opus-5-5`) |
 
-### 6.3 The `LiteLLMInferencePlugin` plugin (self-hosted Ren, later)
+### 6.3 The `LiteLLMInferenceBackend` plugin (self-hosted Ren, later)
 
-Not built in this work. It shows that the contract fits a self-hosted Ren; build it with the self-hosting work. `core/src/inference-plugin/litellm.ts`, namespace `LiteLLMInferencePlugin`. Settings: `LITELLM_URL`, `LITELLM_MASTER_KEY` (stays in Ren core's environment).
+Not built in this work. It shows that the contract fits a self-hosted Ren; build it with the self-hosting work. `core/src/inference-backend/litellm.ts`, namespace `LiteLLMInferenceBackend`. Settings: `LITELLM_URL`, `LITELLM_MASTER_KEY` (stays in Ren core's environment).
 
 | Member                                | Value                                                                                                                                                                                               |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -312,7 +312,7 @@ Not built in this work. It shows that the contract fits a self-hosted Ren; build
 
 For each provider that is on: the provider's models minus the models switched off. Each model carries: gateway name, display name, provider, method, runtime (`http` or `claude`), protocol, limits, efforts, input types, price, free.
 
-Ren core stores no list. At each pull it asks the inference service for the organization's `settings` and each provider's `models`, and adds each inference plugin's `baseUrl` and `headers`. The inference service answers from its models.dev copy and LiteLLM's teams and credentials; it keeps a new models.dev copy only after it has written its entries to LiteLLM, so Ren never lists a model LiteLLM cannot route.
+Ren core stores no list. At each pull it asks the inference service for the organization's `settings` and each provider's `models`, and adds each inference backend's `baseUrl` and `headers`. The inference service answers from its models.dev copy and LiteLLM's teams and credentials; it keeps a new models.dev copy only after it has written its entries to LiteLLM, so Ren never lists a model LiteLLM cannot route.
 
 | Event                                                   | Ren core does                                                                                    |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -343,9 +343,9 @@ To add a type: its model type and protocol in `schema/src/models.ts`, a price un
 
 ### 7.1 What the pull carries
 
-Ren core keeps one thing in memory: a brain's key, the inference plugin's `grant`, per workload and inference plugin, until it expires (`Minted`) or a call answers 401. It keeps no list. A change in models changes lists and mints no key.
+Ren core keeps one thing in memory: a brain's key, the inference backend's `grant`, per workload and inference backend, until it expires (`Minted`) or a call answers 401. It keeps no list. A change in models changes lists and mints no key.
 
-`RenHostApi` pull `providers` (`host-api/src/ren-host-api.ts:131`) becomes the organization's list (§6.4): per provider the id, name, and its inference plugin's `baseUrl` and `headers`, and the models with their gateway names, runtime and metadata. With the egress the key is the placeholder `ren:MODELS`. The brain key comes from `models.refresh` as today (`cell/src/model-refresh.ts`).
+`RenHostApi` pull `providers` (`host-api/src/ren-host-api.ts:131`) becomes the organization's list (§6.4): per provider the id, name, and its inference backend's `baseUrl` and `headers`, and the models with their gateway names, runtime and metadata. With the egress the key is the placeholder `ren:MODELS`. The brain key comes from `models.refresh` as today (`cell/src/model-refresh.ts`).
 
 ### 7.2 HTTP runtime
 
@@ -426,16 +426,16 @@ A warning shows how much of a limit or of the credit is used. A limit is a cap t
 
 | Warning      | Source                                                                                                                                 | Reset                   |
 | ------------ | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
-| Claude seat  | the inference plugin's `limits`: the seat's windows (5h and 7d, from Anthropic's answers)                                              | the window's reset time |
+| Claude seat  | the inference backend's `limits`: the seat's windows (5h and 7d, from Anthropic's answers)                                             | the window's reset time |
 | ChatGPT seat | none; only the refusal                                                                                                                 | —                       |
-| Free cap     | the inference plugin's `limits`, for a free model                                                                                      | 00:00 UTC               |
+| Free cap     | the inference backend's `limits`, for a free model                                                                                     | 00:00 UTC               |
 | Ren credit   | billing: `Billing.Summary` used ÷ granted (`schema/src/billing.ts:21-22`), for a model whose provider has `payer: ren` and is not free | the plan cycle          |
 
-Delivery: an endpoint `limits.get({ sessionId })` returns the warnings for the chat's current model: the `limits` of its provider's inference plugin, for the model and the seat of the session's last `usage_event` with a `seat` (P23), and the credit from billing. The app reads it when a chat opens, after each turn and every 60 s while the chat is open. The `chat` package decides which step to show and remembers shown steps per chat, limit and reset time.
+Delivery: an endpoint `limits.get({ sessionId })` returns the warnings for the chat's current model: the `limits` of its provider's inference backend, for the model and the seat of the session's last `usage_event` with a `seat` (P23), and the credit from billing. The app reads it when a chat opens, after each turn and every 60 s while the chat is open. The `chat` package decides which step to show and remembers shown steps per chat, limit and reset time.
 
 Built: `core/src/limits.ts` (`Limits.get`), `GET /sessions/:id/limits` (`limits.get`, internal), `Limits.Info` in `schema/src/limits.ts` (`limits`: `Limits.Limit`, tag `free` or `seat`; `credit`: `Limits.Credit` or null), `chat/src/limit-banners.ts` and `app/src/features/session/limit-banner.tsx`. Rules the code follows:
 
-1. The chat's current model is the root session's model as OpenCode stored it (`opencode_session.model`). Ren core finds its provider and model through the inference plugins, and asks that provider's gateway for `limits` with the model's gateway name and the seat of the chat's last usage row with a seat. The inference service answers a seat's windows only when the seat is the provider's and the organization's.
+1. The chat's current model is the root session's model as OpenCode stored it (`opencode_session.model`). Ren core finds its provider and model through the inference backends, and asks that provider's gateway for `limits` with the model's gateway name and the seat of the chat's last usage row with a seat. The inference service answers a seat's windows only when the seat is the provider's and the organization's.
 2. Ren core adds the credit only for a model whose provider has `payer: ren` and that is not free. Ren core names no provider.
 3. A source that does not answer (inference service, billing) gives nothing; `limits.get` still answers. With no credit granted there is no credit.
 4. Seat banners name the provider and the seat: "Anthropic seat (Asha’s Max)". "Asha’s Max" is the name of the Ren user who connected the seat and its plan; without them, the seat's label.
@@ -445,35 +445,14 @@ Built: `core/src/limits.ts` (`Limits.get`), `GET /sessions/:id/limits` (`limits.
 
 **The refusal contract.** The inference service answers each refusal on both LiteLLM routes (`/v1/chat/completions`, `/v1/messages`) with:
 
-| Part    | Value                                                                                                                                                                                                                          |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Status  | the code's status in the table below                                                                                                                                                                                           |
-| Header  | `x-should-retry: false` for a final refusal; OpenAI's and Anthropic's clients do not retry it. `inference_unavailable`, `budget_unreadable`, `seat_unavailable`, `provider_unavailable` and `reasoning_refused` may be retried |
-| Body    | `error.provider_specific_fields.error`: `{ code, message, retry, resetsAt? }`; `resetsAt` (ISO 8601) when a full seat pool serves again                                                                                        |
-| Message | ends with `(<code>)`: the `claude` program passes on only an error's message                                                                                                                                                   |
+| Part    | Value                                                                                                                                                                   |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status  | the code's status in the table below                                                                                                                                    |
+| Header  | `x-should-retry: false` for a final refusal; OpenAI's and Anthropic's clients do not retry it. `ren_unreachable`, `seat_unavailable` and `provider_down` may be retried |
+| Body    | `error.provider_specific_fields.error`: `{ code, message, retry, resetsAt? }`; `resetsAt` (ISO 8601) when a full seat pool serves again                                 |
+| Message | ends with `(<code>)`: the `claude` program passes on only an error's message                                                                                            |
 
-**Ren's codes.** The harness adapter (`@ren/opencode-transcript/error-code`) names each model error with one `SessionError.Code`: from the refusal's body, else from the code at the end of its message, else from the vendor's answer and its kind. It sets `code`, `retry` and `resetsAt` on the error. Clients choose a card by the code alone (`chat/src/turn-problems.ts`); the channel notice too (`core/src/channel-turns.ts`).
-
-| Gateway code                                 | Ren code                   |
-| -------------------------------------------- | -------------------------- |
-| `insufficient_credits`                       | `out_of_credits`           |
-| `free_limit_reached`                         | `free_limit`               |
-| `subscription_limit_reached`                 | `subscription_limit`       |
-| `provider_credits_exhausted`                 | `provider_credits`         |
-| `subscription_model_unsupported`             | `plan_excluded`            |
-| `provider_not_connected`                     | `provider_not_connected`   |
-| `model_off`                                  | `model_off`                |
-| `entry_untagged`                             | `model_unavailable`        |
-| `subscription_signed_out`                    | `subscription_signed_out`  |
-| `subscription_blocked`, `provider_blocked`   | `provider_blocked`         |
-| `provider_unavailable`, `reasoning_refused`  | `provider_down`            |
-| `seat_unavailable`                           | `seat_unavailable`         |
-| `ren_upstream_unavailable`                   | `ren_models_down`          |
-| `inference_unavailable`, `budget_unreadable` | `ren_unreachable`          |
-| `context_window_exceeded`                    | `context_too_long`         |
-| `subscription_request_unsupported`           | `subscription_unsupported` |
-
-A vendor's own answer gives `provider_credits` (a quota, a credit balance), `usage_limit`, `plan_excluded`, `no_access`, `model_unavailable`, `context_too_long`, `subscription_inactive`, `rate_limited`, `auth_lost`, `content_blocked` or `provider_down`. A lost connection is `ren_unreachable`: every call reaches its model through Ren's gateway. The brain refuses a call on a model the list no longer has with `model_unavailable`; the chat keeps that model, and its turns work again when the model is back (F5).
+**Ren's codes.** The inference service refuses with Ren's own `SessionError.Code` values, and names a vendor's failure with one from the vendor's status and words; a test there checks each code against a copy of Ren's list (`sync:error-codes`). The harness adapter (`@ren/opencode-transcript/error-code`) reads the code from the refusal's body, else from the end of its message, else from the error's kind, and sets `code`, `retry` and `resetsAt` on the error. Clients choose a card by the code alone (`chat/src/turn-problems.ts`); the channel notice too (`core/src/channel-turns.ts`). A lost connection is `ren_unreachable`: every call reaches its model through Ren's gateway. The brain refuses a call on a model the list no longer has with `model_unavailable`; the chat keeps that model, and its turns work again when the model is back (F5).
 
 **The cards.** A card names who must act, and its button opens where that is fixed. Only Ren's own failures (5, 6) say Ren. An admin's line asks them to act; a member's asks them to ask an admin. Every line that asks for something says "Please".
 
@@ -493,7 +472,7 @@ A new chat whose model list cannot be read answers `503`: "Ren can't reach model
 
 ## 10. Contract: Ren core → inference service
 
-The `RenInferencePlugin` plugin (§6.2) and `RenInference` call the inference service with today's signed token (`core/src/ren-inference.ts`). The organization is in the token.
+The `RenInferenceBackend` plugin (§6.2) and `RenInference` call the inference service with today's signed token (`core/src/ren-inference.ts`). The organization is in the token.
 
 | Route                                                                                | Status | Purpose                                                                                               |
 | ------------------------------------------------------------------------------------ | ------ | ----------------------------------------------------------------------------------------------------- |
@@ -514,29 +493,29 @@ Inference service → Ren core: `POST /internal/inference/changed {provider, org
 
 ## 11. Lifecycle states
 
-| State                    | What happens                                                                                                                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Brain asleep             | Nothing. The pull at wake brings the newest list                                                                                                                                                     |
-| Brain waking             | The start pull brings the newest list. The Claude runtime starts `claude` with the new env                                                                                                           |
-| Mid-turn                 | §8 table. A seat that fills mid-turn: the inference service tries another seat                                                                                                                       |
-| Brain down or restarting | The boot pull applies the list. No secret is lost: the brain holds none                                                                                                                              |
-| Inference service down   | Calls fail (`inference_unavailable` or a transport error). The brain's same-model retry runs (about 84 s); then the turn shows the error. A pull gets no `providers`: each brain keeps its last list |
-| Ren core down            | Calls keep working. Settings and lists do not change until it is back                                                                                                                                |
-| models.dev down          | The inference service keeps its last good copy                                                                                                                                                       |
-| A login's refresh fails  | The seat shows "Sign in again"                                                                                                                                                                       |
+| State                    | What happens                                                                                                                                                                                   |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Brain asleep             | Nothing. The pull at wake brings the newest list                                                                                                                                               |
+| Brain waking             | The start pull brings the newest list. The Claude runtime starts `claude` with the new env                                                                                                     |
+| Mid-turn                 | §8 table. A seat that fills mid-turn: the inference service tries another seat                                                                                                                 |
+| Brain down or restarting | The boot pull applies the list. No secret is lost: the brain holds none                                                                                                                        |
+| Inference service down   | Calls fail (`ren_unreachable` or a transport error). The brain's same-model retry runs (about 84 s); then the turn shows the error. A pull gets no `providers`: each brain keeps its last list |
+| Ren core down            | Calls keep working. Settings and lists do not change until it is back                                                                                                                          |
+| models.dev down          | The inference service keeps its last good copy                                                                                                                                                 |
+| A login's refresh fails  | The seat shows "Sign in again"                                                                                                                                                                 |
 
 ## 12. Work in Ren, by package
 
-| Package              | Work                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`             | `InferencePlugin.Provider` and its fields; provider settings shapes (provider, method, key status, model switch). Per model in `Models.Registration`: gateway name, runtime, provider, method, price, free. Usage `access` and `seat`                                                                                                                                    |
-| `db`                 | No tables for providers or lists. Ren core sends `pg_notify('ren_brains', 'org:<id>')` itself                                                                                                                                                                                                                                                                            |
-| `core`               | `InferencePlugin` (contract, registry, layer); the plug-in `inference-plugin/ren.ts`; the contract suite `test/lib/inference-plugin.ts`; `Models.grant` and the pull from §6.4; remove the `/v1/catalog` poll (`core/src/ren-inference/provider.ts`); policy `provider.manage` (admins, owners) and `provider.view` (members); `limits.get`; setting `REN_DEFAULT_MODEL` |
-| `protocol`, `server` | Providers endpoints (list, update, test, set key, remove key), Ren models endpoints, `limits.get`, `POST /internal/inference/changed`; `bun run generate`                                                                                                                                                                                                                |
-| `cell`               | `model-providers.ts` (§7.2); `claude-agent.ts` (§7.3); remove `model-discovery.ts`; ChatGPT settings and retry codes                                                                                                                                                                                                                                                     |
-| image, egress        | SDK binary path in `e2b.Dockerfile`; no egress change (§7.3.5)                                                                                                                                                                                                                                                                                                           |
-| `chat`               | Error codes (§9.4); banner rules; provider labels from data                                                                                                                                                                                                                                                                                                              |
-| `app`                | Providers page, Add provider grid and dialog, Ren models page, picker rows, model chip, banner                                                                                                                                                                                                                                                                           |
+| Package              | Work                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`             | `InferenceBackend.Provider` and its fields; provider settings shapes (provider, method, key status, model switch). Per model in `Models.Registration`: gateway name, runtime, provider, method, price, free. Usage `access` and `seat`                                                                                                                                      |
+| `db`                 | No tables for providers or lists. Ren core sends `pg_notify('ren_brains', 'org:<id>')` itself                                                                                                                                                                                                                                                                               |
+| `core`               | `InferenceBackend` (contract, registry, layer); the plug-in `inference-backend/ren.ts`; the contract suite `test/lib/inference-backend.ts`; `Models.grant` and the pull from §6.4; remove the `/v1/catalog` poll (`core/src/ren-inference/provider.ts`); policy `provider.manage` (admins, owners) and `provider.view` (members); `limits.get`; setting `REN_DEFAULT_MODEL` |
+| `protocol`, `server` | Providers endpoints (list, update, test, set key, remove key), Ren models endpoints, `limits.get`, `POST /internal/inference/changed`; `bun run generate`                                                                                                                                                                                                                   |
+| `cell`               | `model-providers.ts` (§7.2); `claude-agent.ts` (§7.3); remove `model-discovery.ts`; ChatGPT settings and retry codes                                                                                                                                                                                                                                                        |
+| image, egress        | SDK binary path in `e2b.Dockerfile`; no egress change (§7.3.5)                                                                                                                                                                                                                                                                                                              |
+| `chat`               | Error codes (§9.4); banner rules; provider labels from data                                                                                                                                                                                                                                                                                                                 |
+| `app`                | Providers page, Add provider grid and dialog, Ren models page, picker rows, model chip, banner                                                                                                                                                                                                                                                                              |
 
 ## 13. Tests
 
@@ -548,11 +527,11 @@ Done ([`references/gates.md`](references/gates.md)): G1, G4, G5, G6, GR1, GR2. G
 
 Only rules that the code does not show:
 
-| Package | Test                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `core`  | the contract suite (§6.1) on `RenInferencePlugin`; a `Minted` grant is reused until its renewal time, a `Fixed` one until a 401; a brain's keys answer while the inference service's lists fail; the registry refuses a duplicate provider; an organization's list from settings and two inference plugins (a test inference plugin as the second); a model the provider does not list is refused; a bad default model setting stops Ren at start |
-| `cell`  | `claude-agent` stays when Ren sends other providers; the Claude runtime env; ChatGPT refusal codes stop a retry                                                                                                                                                                                                                                                                                                                                   |
-| `chat`  | each banner step shows once per chat, limit and reset period; each error code maps to its text and actions                                                                                                                                                                                                                                                                                                                                        |
+| Package | Test                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`  | the contract suite (§6.1) on `RenInferenceBackend`; a `Minted` grant is reused until its renewal time, a `Fixed` one until a 401; a brain's keys answer while the inference service's lists fail; the registry refuses a duplicate provider; an organization's list from settings and two inference backends (a test inference backend as the second); a model the provider does not list is refused; a bad default model setting stops Ren at start |
+| `cell`  | `claude-agent` stays when Ren sends other providers; the Claude runtime env; ChatGPT refusal codes stop a retry                                                                                                                                                                                                                                                                                                                                      |
+| `chat`  | each banner step shows once per chat, limit and reset period; each error code maps to its text and actions                                                                                                                                                                                                                                                                                                                                           |
 
 ### 13.3 End-to-end (`packages/e2e/chaos`)
 
@@ -563,8 +542,8 @@ Only rules that the code does not show:
 | Claude seat (live test seat)  | a turn on `claude`; usage row names the seat; banner at 75%                                                                     | waking, `claude` idle 5 min                          |
 | Two Claude seats              | stickiness per chat; one seat full → the next try uses the other; no error shown                                                | mid-turn                                             |
 | ChatGPT seat (live test seat) | a turn; refusal code text                                                                                                       | mid-turn                                             |
-| Ren credit                    | cost at the models.dev price; banners; 0 credit → `insufficient_credits`                                                        | credit runs out mid-turn                             |
-| Ren free                      | 100 requests, then `free_limit_reached`; reset at 00:00 UTC under `TestClock`                                                   | —                                                    |
+| Ren credit                    | cost at the models.dev price; banners; 0 credit → `out_of_credits`                                                              | credit runs out mid-turn                             |
+| Ren free                      | 100 requests, then `free_limit`; reset at 00:00 UTC under `TestClock`                                                           | —                                                    |
 | Hot reload                    | provider off mid-turn; method change → switch row; Ren model switched off leaves the picker                                     | mid-turn, asleep, restart                            |
 
 ### 13.4 App (Playwright)
@@ -574,22 +553,22 @@ Only rules that the code does not show:
 
 ## 14. Removed and superseded
 
-| Item                                                                                           | Fate                                                |
-| ---------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `specs/runtime/media-models.md` §8 items B0–B4 (own key through the egress)                    | replaced by this spec                               |
-| `core/src/ren-inference/provider.ts` 30 s poll of `/v1/catalog`; `cell/src/model-discovery.ts` | removed                                             |
-| `vendorNames`, `providerLabels`                                                                | removed; names from data                            |
-| `Models.layerNone`; `ProviderCard.definitions` and the `ren` provider constant in Ren core     | an empty registry; providers from inference plugins |
+| Item                                                                                           | Fate                                                 |
+| ---------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `specs/runtime/media-models.md` §8 items B0–B4 (own key through the egress)                    | replaced by this spec                                |
+| `core/src/ren-inference/provider.ts` 30 s poll of `/v1/catalog`; `cell/src/model-discovery.ts` | removed                                              |
+| `vendorNames`, `providerLabels`                                                                | removed; names from data                             |
+| `Models.layerNone`; `ProviderCard.definitions` and the `ren` provider constant in Ren core     | an empty registry; providers from inference backends |
 
 ## 15. Build order (Ren side)
 
-| Step | Work                                                                                                                      | Done when                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| 1    | `InferencePlugin` contract, registry and suite, the `RenInferencePlugin` plug-in, organization tables, the list job, push | a provider change reaches only affected organizations' pickers           |
-| 2    | Providers API (schema, db, core, protocol, server)                                                                        | providers, keys and switches round-trip; members cannot change providers |
-| 3    | App: Providers page, Add provider, Ren models page, picker rows, model chip                                               | the Playwright journeys of §13.4 pass                                    |
-| 4    | Brain: pull shape, `model-providers.ts`, Claude runtime, ChatGPT settings, image and egress                               | a turn on a Claude seat and on a ChatGPT seat; GR1, GR2                  |
-| 5    | Warnings and errors: `limits.get`, usage fields, banner rules, error codes; end-to-end cases                              | §13.3 passes                                                             |
+| Step | Work                                                                                                                        | Done when                                                                |
+| ---- | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 1    | `InferenceBackend` contract, registry and suite, the `RenInferenceBackend` plug-in, organization tables, the list job, push | a provider change reaches only affected organizations' pickers           |
+| 2    | Providers API (schema, db, core, protocol, server)                                                                          | providers, keys and switches round-trip; members cannot change providers |
+| 3    | App: Providers page, Add provider, Ren models page, picker rows, model chip                                                 | the Playwright journeys of §13.4 pass                                    |
+| 4    | Brain: pull shape, `model-providers.ts`, Claude runtime, ChatGPT settings, image and egress                                 | a turn on a Claude seat and on a ChatGPT seat; GR1, GR2                  |
+| 5    | Warnings and errors: `limits.get`, usage fields, banner rules, error codes; end-to-end cases                                | §13.3 passes                                                             |
 
 ## 16. Settled details
 
@@ -603,10 +582,10 @@ Only rules that the code does not show:
 
 These items are not built in this work. The contract (§6.1) must keep room for each.
 
-| Item                                      | Problem                                                                                                                                      | Planned answer                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LiteLLM inference plugin                  | A self-hosted Ren brings its own LiteLLM                                                                                                     | §6.3                                                                                                                                                                                                                                                                                                           |
-| Brains without the egress                 | A self-hosted Ren may run brains with no egress. The brain then holds the real key                                                           | The brain gets its key from `models.refresh` (`cell/src/model-refresh.ts`, the mode without the egress). The egress becomes a deployment switch                                                                                                                                                                |
-| A brain key after its brain               | Without the egress, the key is on the machine. When Ren destroys the brain, a minted key stays valid until it expires (6 h for LiteLLM keys) | An optional contract method, `revoke(brain)`, that ends a brain's key. Ren core calls it when it destroys a brain. The LiteLLM inference service deletes the key (`POST /key/delete`). The inference service does not need it: with the egress, the key never reaches the machine                              |
-| Several inference plugins with the egress | A brain has one model placeholder, `ren:MODELS`. Two inference plugins that each give a key need one placeholder each                        | One egress label per inference plugin that gives a key                                                                                                                                                                                                                                                         |
-| Plans                                     | A plan limits which providers and which of Ren's models an organization may use                                                              | A plan is a set of allowed access groups (for example `ren-free` for chosen Ren models). Team allowlist = the plan's groups ∩ the groups of providers that are on and connected. LiteLLM enforces it per call; the inference service, the only writer, applies the plan. No LiteLLM Organizations (Enterprise) |
+| Item                                       | Problem                                                                                                                                      | Planned answer                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| LiteLLM inference backend                  | A self-hosted Ren brings its own LiteLLM                                                                                                     | §6.3                                                                                                                                                                                                                                                                                                           |
+| Brains without the egress                  | A self-hosted Ren may run brains with no egress. The brain then holds the real key                                                           | The brain gets its key from `models.refresh` (`cell/src/model-refresh.ts`, the mode without the egress). The egress becomes a deployment switch                                                                                                                                                                |
+| A brain key after its brain                | Without the egress, the key is on the machine. When Ren destroys the brain, a minted key stays valid until it expires (6 h for LiteLLM keys) | An optional contract method, `revoke(brain)`, that ends a brain's key. Ren core calls it when it destroys a brain. The LiteLLM inference service deletes the key (`POST /key/delete`). The inference service does not need it: with the egress, the key never reaches the machine                              |
+| Several inference backends with the egress | A brain has one model placeholder, `ren:MODELS`. Two inference backends that each give a key need one placeholder each                       | One egress label per inference backend that gives a key                                                                                                                                                                                                                                                        |
+| Plans                                      | A plan limits which providers and which of Ren's models an organization may use                                                              | A plan is a set of allowed access groups (for example `ren-free` for chosen Ren models). Team allowlist = the plan's groups ∩ the groups of providers that are on and connected. LiteLLM enforces it per call; the inference service, the only writer, applies the plan. No LiteLLM Organizations (Enterprise) |

@@ -2,52 +2,23 @@ export * as RenInference from "./ren-inference.js"
 
 import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
-import type { Brain } from "@ren/schema/brain"
-import { InferencePlugin } from "@ren/schema/inference-plugin"
 import { Models } from "@ren/schema/models"
 import type { Usage } from "@ren/schema/usage"
 import { RenInference } from "@ren/schema/ren-inference"
 import type { Provider } from "@ren/schema/provider"
-import type { Space } from "@ren/schema/space"
 import { and, eq, gte, inArray, max, type SQL, sql } from "drizzle-orm"
 import { Clock, Config, Context, DateTime, Effect, Layer, Option, Redacted, Schema, Struct } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
+import { InferenceBackend } from "./inference-backend.js"
 import { Primitive } from "./primitive.js"
 import { RenInferencePolicy } from "./ren-inference/policy.js"
 import { Signer } from "./signer.js"
 
-export class Unavailable extends Schema.TaggedError<Unavailable>()("RenInference.Unavailable", {
-  message: Schema.String,
-  cause: Schema.optional(Schema.Defect()),
-}) {}
+export type Failure = InferenceBackend.Failure
 
-export interface KeyFields {
-  readonly [name: string]: Redacted.Redacted
-}
-
-export interface SavedKey {
-  readonly last4: string
-}
-
-export const ProviderSettings = Schema.Record(
-  Schema.String,
-  Schema.Struct({
-    enabled: Schema.Boolean,
-    method: Schema.optionalKey(Models.Method),
-    key: Schema.optionalKey(
-      Schema.Struct({
-        last4: Schema.String,
-        savedBy: Schema.optionalKey(Auth.MemberID),
-      }),
-    ),
-    off: Schema.Array(Schema.String),
-  }),
-)
-export type ProviderSettings = typeof ProviderSettings.Type
-
-export type Failure = Primitive.NotFound | Primitive.Forbidden | Primitive.Invalid | Primitive.Conflict | Unavailable
+type Backend = InferenceBackend.Backend
 
 export interface Interface {
   readonly signIn: (actor: Actor.Info, input: RenInference.SignInInput) => Effect.Effect<RenInference.SignIn, Failure>
@@ -56,30 +27,25 @@ export interface Interface {
     id: string,
     input: RenInference.SignInCode,
   ) => Effect.Effect<void, Failure>
-  readonly list: (actor: Actor.Info) => Effect.Effect<ReadonlyArray<RenInference.Connection>, Failure>
-  readonly rename: (
+  readonly subscriptions: Backend["subscriptions"]
+  readonly renameSubscription: (
     actor: Actor.Info,
     id: string,
     input: RenInference.RenameInput,
   ) => Effect.Effect<RenInference.Connection, Failure>
-  readonly remove: (actor: Actor.Info, id: string) => Effect.Effect<void, Failure>
-  readonly grant: (
-    brainId: Brain.ID,
-    organizationId: Auth.OrganizationID,
-    spaceId: Space.ID,
-  ) => Effect.Effect<Models.ApiKey, Unavailable>
+  readonly removeSubscription: (actor: Actor.Info, id: string) => Effect.Effect<void, Failure>
   readonly removeMember: (
     organizationId: Auth.OrganizationID,
     memberId: typeof Auth.MemberID.Type,
-  ) => Effect.Effect<void, Unavailable>
-  readonly keys: (actor: Actor.Info) => Effect.Effect<RenInference.KeyList, Failure>
-  readonly createKey: (
+  ) => Effect.Effect<void, InferenceBackend.Unavailable>
+  readonly inferenceKeys: (actor: Actor.Info) => Effect.Effect<RenInference.KeyList, Failure>
+  readonly createInferenceKey: (
     actor: Actor.Info,
     input: RenInference.CreateKeyInput,
   ) => Effect.Effect<RenInference.CreatedKey, Failure>
-  readonly revokeKey: (actor: Actor.Info, id: string) => Effect.Effect<void, Failure>
-  readonly keySecret: (actor: Actor.Info, id: string) => Effect.Effect<RenInference.KeySecret, Failure>
-  readonly keyUsage: (
+  readonly revokeInferenceKey: (actor: Actor.Info, id: string) => Effect.Effect<void, Failure>
+  readonly inferenceKeySecret: (actor: Actor.Info, id: string) => Effect.Effect<RenInference.KeySecret, Failure>
+  readonly inferenceKeyUsage: (
     actor: Actor.Info,
     period: RenInference.Period,
   ) => Effect.Effect<ReadonlyArray<RenInference.KeyUsage>, Failure>
@@ -87,75 +53,53 @@ export interface Interface {
     actor: Actor.Info,
     input: RenInference.HarnessPlanInput,
   ) => Effect.Effect<RenInference.HarnessPlan, Failure>
-  readonly providers: Effect.Effect<ReadonlyArray<InferencePlugin.Provider>, Failure>
-  readonly providerSettings: (organizationId: Auth.OrganizationID) => Effect.Effect<ProviderSettings, Failure>
-  readonly updateProvider: (
-    organizationId: Auth.OrganizationID,
-    provider: string,
-    change: Provider.UpdateInput,
-  ) => Effect.Effect<void, Failure>
-  readonly switchModels: (
-    organizationId: Auth.OrganizationID,
-    provider: string,
-    models: Provider.ModelListInput["models"],
-  ) => Effect.Effect<void, Failure>
-  readonly saveKey: (
-    organizationId: Auth.OrganizationID,
-    provider: string,
-    fields: KeyFields,
-    savedBy: typeof Auth.MemberID.Type,
-  ) => Effect.Effect<SavedKey, Failure>
-  readonly removeKey: (organizationId: Auth.OrganizationID, provider: string) => Effect.Effect<void, Failure>
-  readonly models: (
-    provider: string,
-    organizationId?: Auth.OrganizationID,
-  ) => Effect.Effect<InferencePlugin.Listed, Failure>
-  readonly limits: (
-    organizationId: Auth.OrganizationID,
-    provider: string,
-    query: { readonly model: string; readonly seat?: string },
-  ) => Effect.Effect<ReadonlyArray<InferencePlugin.Limit>, Failure>
+  readonly providers: Backend["providers"]
+  readonly models: Backend["models"]
+  readonly mintBrainKey: Backend["mintBrainKey"]
+  readonly settings: Backend["settings"]
+  readonly update: Backend["update"]
+  readonly switchModels: Backend["switchModels"]
+  readonly saveKey: Backend["saveKey"]
+  readonly removeKey: Backend["removeKey"]
+  readonly limits: Backend["limits"]
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/RenInference") {}
 
-const tokenLifetimeSeconds = 5 * 60
+const serviceTokenLifetimeSeconds = 5 * 60
 
-const renOrganization = "ren"
+const globalOrganization = "ren"
 
 const ErrorBody = Schema.Struct({ error: Schema.optional(Schema.String) })
 
-const SavedAnswer = Schema.Struct({ last4: Schema.String })
-
-const revealed = (fields: KeyFields) =>
-  Object.fromEntries(
-    Object.keys(fields).flatMap((name) => {
-      const value = fields[name]
-      return value ? [[name, Redacted.value(value)]] : []
-    }),
-  )
+const revealFields = (fields: Provider.KeyInput["fields"]) =>
+  Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, Redacted.value(value)]))
 
 const providerPath = (provider: string) => `/v1/providers/${encodeURIComponent(provider)}`
 
-const Upstream = Schema.Struct({
+const UpstreamSubscription = Schema.Struct({
   ...Struct.omit(RenInference.Connection.fields, ["canManage"]),
   connectedBy: Schema.NullOr(Schema.String),
 })
 
-const notFound = new Primitive.NotFound({ message: "Connection not found." })
+const subscriptionNotFound = new Primitive.NotFound({ message: "Subscription not found." })
 
-const UpstreamKey = Schema.Struct({
+const UpstreamInferenceKey = Schema.Struct({
   ...Struct.pick(RenInference.Key.fields, ["id", "name", "prefix", "status", "expiresAt", "createdAt"]),
   ownerMemberId: Auth.MemberID,
 })
 
-const UpstreamKeyList = Schema.Struct({ baseUrl: Schema.String, keys: Schema.Array(UpstreamKey) })
+const UpstreamInferenceKeyList = Schema.Struct({ baseUrl: Schema.String, keys: Schema.Array(UpstreamInferenceKey) })
 
-const UpstreamCreatedKey = Schema.Struct({ ...UpstreamKey.fields, secret: Schema.String, baseUrl: Schema.String })
+const UpstreamCreatedInferenceKey = Schema.Struct({
+  ...UpstreamInferenceKey.fields,
+  secret: Schema.String,
+  baseUrl: Schema.String,
+})
 
-const keyNotFound = new Primitive.NotFound({ message: "Inference key not found." })
+const inferenceKeyNotFound = new Primitive.NotFound({ message: "Inference key not found." })
 
-const keyPrefix = "inference-key:"
+const inferenceKeyWorkload = "inference-key:"
 
 const periodDays = { "7d": 7, "30d": 30, "90d": 90, all: null } as const satisfies Record<
   RenInference.Period,
@@ -175,7 +119,7 @@ const total = (expression: SQL) => sql<number>`coalesce(${expression}, 0)`.mapWi
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const base = yield* Config.String("REN_INFERENCE_URL")
+    const serviceUrl = yield* Config.String("REN_INFERENCE_URL")
     const http = yield* HttpClient.HttpClient
     const signer = yield* Signer.Service
     const database = yield* Database.Service
@@ -188,18 +132,21 @@ export const layer = Layer.effect(
       body?: object,
     ) =>
       Effect.gen(function* () {
-        const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + tokenLifetimeSeconds
+        const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + serviceTokenLifetimeSeconds
         const token = yield* signer
           .sign("ren-inference", { ...claims, exp })
-          .pipe(Effect.mapError((cause) => new Unavailable({ message: cause.message, cause })))
-        const request = HttpClientRequest.make(method)(new URL(path, base)).pipe(
+          .pipe(Effect.mapError((cause) => new InferenceBackend.Unavailable({ message: cause.message, cause })))
+        const request = HttpClientRequest.make(method)(new URL(path, serviceUrl)).pipe(
           HttpClientRequest.bearerToken(token),
           HttpClientRequest.acceptJson,
           body ? HttpClientRequest.bodyJsonUnsafe(body) : (self) => self,
         )
         const response = yield* http.execute(request).pipe(
           Effect.timeout("15 seconds"),
-          Effect.mapError((cause) => new Unavailable({ message: "The Ren Inference Service did not answer.", cause })),
+          Effect.mapError(
+            (cause) =>
+              new InferenceBackend.Unavailable({ message: "The Ren Inference Service did not answer.", cause }),
+          ),
         )
         if (response.status >= 400) {
           const detail = yield* response.json.pipe(
@@ -212,12 +159,12 @@ export const layer = Layer.effect(
           if (response.status === 403) return yield* new Primitive.Forbidden({ message })
           if (response.status === 404) return yield* new Primitive.NotFound({ message })
           if (response.status === 409) return yield* new Primitive.Conflict({ message })
-          return yield* new Unavailable({ message })
+          return yield* new InferenceBackend.Unavailable({ message })
         }
         return response
       })
 
-    const call = <A, I>(
+    const sendDecoded = <A, I>(
       claims: { readonly org: string; readonly sub?: string; readonly member?: string },
       method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
       path: string,
@@ -227,17 +174,22 @@ export const layer = Layer.effect(
       Effect.gen(function* () {
         const response = yield* send(claims, method, path, body)
         const json = yield* response.json.pipe(
-          Effect.mapError((cause) => new Unavailable({ message: "The Ren Inference Service sent no JSON.", cause })),
+          Effect.mapError(
+            (cause) => new InferenceBackend.Unavailable({ message: "The Ren Inference Service sent no JSON.", cause }),
+          ),
         )
         return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(success))(json).pipe(
           Effect.mapError(
             (cause) =>
-              new Unavailable({ message: `The Ren Inference Service sent an unexpected answer to ${path}.`, cause }),
+              new InferenceBackend.Unavailable({
+                message: `The Ren Inference Service sent an unexpected answer to ${path}.`,
+                cause,
+              }),
           ),
         )
       })
 
-    const personOf = Effect.fn("RenInference.personOf")(function* (actor: Actor.Info) {
+    const claimsOf = Effect.fn("RenInference.claimsOf")(function* (actor: Actor.Info) {
       const member = (yield* database.db
         .select({ id: Database.Schema.member.id })
         .from(Database.Schema.member)
@@ -252,14 +204,19 @@ export const layer = Layer.effect(
       return { org: actor.organizationId, sub: actor.userId, member: member.id }
     })
 
-    const forbidden = (actor: Actor.Info, action: string, resource: Access.Resource) =>
+    const requireAllowed = (actor: Actor.Info, action: string, resource: Access.Resource) =>
       access.isAllowed({ actor, action, resource })
         ? Effect.void
         : Effect.fail(new Primitive.Forbidden({ message: "You cannot change this connection." }))
 
-    const connections = Effect.fnUntraced(function* (actor: Actor.Info) {
-      yield* forbidden(actor, RenInferencePolicy.actions.list, Access.organization)
-      const found = yield* call(yield* personOf(actor), "GET", "/v1/connections", Schema.Array(Upstream))
+    const visibleSubscriptions = Effect.fnUntraced(function* (actor: Actor.Info) {
+      yield* requireAllowed(actor, RenInferencePolicy.actions.list, Access.organization)
+      const found = yield* sendDecoded(
+        yield* claimsOf(actor),
+        "GET",
+        "/v1/connections",
+        Schema.Array(UpstreamSubscription),
+      )
       return found.map((connection) => {
         const resource = RenInferencePolicy.connection({ isConnector: connection.connectedBy === actor.userId })
         const canManage = access.isAllowed({ actor, action: RenInferencePolicy.actions.manage, resource })
@@ -267,35 +224,29 @@ export const layer = Layer.effect(
       })
     })
 
-    const manageable = Effect.fnUntraced(function* (actor: Actor.Info, id: string) {
-      const found = (yield* connections(actor)).find((connection) => connection.info.id === id)
-      if (!found) return yield* notFound
-      yield* forbidden(actor, RenInferencePolicy.actions.manage, found.resource)
+    const requireManageSubscription = Effect.fnUntraced(function* (actor: Actor.Info, id: string) {
+      const found = (yield* visibleSubscriptions(actor)).find((connection) => connection.info.id === id)
+      if (!found) return yield* subscriptionNotFound
+      yield* requireAllowed(actor, RenInferencePolicy.actions.manage, found.resource)
     })
 
-    const onlyUnavailable = <A>(effect: Effect.Effect<A, Failure>) =>
-      effect.pipe(
-        Effect.catchTags({
-          "Primitive.NotFound": (cause) => Effect.fail(new Unavailable({ message: cause.message, cause })),
-          "Primitive.Forbidden": (cause) => Effect.fail(new Unavailable({ message: cause.message, cause })),
-          "Primitive.Invalid": (cause) => Effect.fail(new Unavailable({ message: cause.message, cause })),
-          "Primitive.Conflict": (cause) => Effect.fail(new Unavailable({ message: cause.message, cause })),
-        }),
-      )
+    const asUnavailable = Effect.mapError(
+      (cause: Failure) => new InferenceBackend.Unavailable({ message: cause.message, cause }),
+    )
 
     const removeMember = Effect.fn("RenInference.removeMember")(function* (
       organizationId: Auth.OrganizationID,
       memberId: typeof Auth.MemberID.Type,
     ) {
-      yield* onlyUnavailable(send({ org: organizationId }, "DELETE", `/v1/members/${encodeURIComponent(memberId)}`))
+      yield* asUnavailable(send({ org: organizationId }, "DELETE", `/v1/members/${encodeURIComponent(memberId)}`))
     })
 
     const isLive = (status: RenInference.KeyStatus) => status === "active" || status === "revoke_pending"
 
     // oxlint-disable-next-line ren/no-comments -- The service lists every key of the org; Ren keeps the ones that `key.view` allows.
-    const visibleKeys = Effect.fnUntraced(function* (actor: Actor.Info) {
-      const person = yield* personOf(actor)
-      const found = yield* call(person, "GET", "/v1/inference-keys", UpstreamKeyList)
+    const visibleInferenceKeys = Effect.fnUntraced(function* (actor: Actor.Info) {
+      const person = yield* claimsOf(actor)
+      const found = yield* sendDecoded(person, "GET", "/v1/inference-keys", UpstreamInferenceKeyList)
       const keys = found.keys.flatMap((key) => {
         const resource = RenInferencePolicy.key({ isOwner: key.ownerMemberId === person.member })
         return access.isAllowed({ actor, action: RenInferencePolicy.actions.keyView, resource })
@@ -305,20 +256,20 @@ export const layer = Layer.effect(
       return { person, baseUrl: found.baseUrl, keys }
     })
 
-    const visibleKey = Effect.fnUntraced(function* (actor: Actor.Info, id: string) {
-      const visible = yield* visibleKeys(actor)
+    const visibleInferenceKey = Effect.fnUntraced(function* (actor: Actor.Info, id: string) {
+      const visible = yield* visibleInferenceKeys(actor)
       const found = visible.keys.find((each) => each.key.id === id)
-      if (!found) return yield* keyNotFound
+      if (!found) return yield* inferenceKeyNotFound
       return { person: visible.person, ...found }
     })
 
-    const present = Effect.fnUntraced(function* (
+    const presentInferenceKeys = Effect.fnUntraced(function* (
       actor: Actor.Info,
-      keys: ReadonlyArray<{ readonly key: typeof UpstreamKey.Type; readonly resource: Access.Resource }>,
+      keys: ReadonlyArray<{ readonly key: typeof UpstreamInferenceKey.Type; readonly resource: Access.Resource }>,
     ) {
       const ownerIds = [...new Set(keys.map((each) => each.key.ownerMemberId))]
-      const workloads = keys.map((each) => `${keyPrefix}${each.key.id}`)
-      const [owners, lastCalls] = yield* Effect.all(
+      const workloads = keys.map((each) => `${inferenceKeyWorkload}${each.key.id}`)
+      const [owners, lastUseRows] = yield* Effect.all(
         [
           ownerIds.length === 0
             ? Effect.succeed([])
@@ -343,13 +294,13 @@ export const layer = Layer.effect(
         { concurrency: "unbounded" },
       ).pipe(Effect.orDie)
       const names = new Map(owners.map((owner) => [owner.id, owner.name]))
-      const lastUsed = new Map(lastCalls.map((each) => [each.workload, each.time]))
+      const lastUsed = new Map(lastUseRows.map((each) => [each.workload, each.time]))
       return keys.map(({ key, resource }): RenInference.Key => {
-        const last = lastUsed.get(`${keyPrefix}${key.id}`)
+        const lastUsedAt = lastUsed.get(`${inferenceKeyWorkload}${key.id}`)
         return {
           ...Struct.omit(key, ["ownerMemberId"]),
           owner: { memberId: key.ownerMemberId, name: names.get(key.ownerMemberId) ?? null },
-          lastUsedAt: last ? DateTime.fromDateUnsafe(last) : null,
+          lastUsedAt: lastUsedAt ? DateTime.fromDateUnsafe(lastUsedAt) : null,
           canRevoke:
             isLive(key.status) && access.isAllowed({ actor, action: RenInferencePolicy.actions.keyRevoke, resource }),
         }
@@ -358,18 +309,18 @@ export const layer = Layer.effect(
 
     return Service.of({
       signIn: Effect.fn("RenInference.signIn")(function* (actor, input) {
-        yield* forbidden(actor, RenInferencePolicy.actions.connect, Access.organization)
-        return yield* call(
-          yield* personOf(actor),
+        yield* requireAllowed(actor, RenInferencePolicy.actions.connect, Access.organization)
+        return yield* sendDecoded(
+          yield* claimsOf(actor),
           "POST",
           `${providerPath(input.provider)}/sign-in`,
           RenInference.SignIn,
         )
       }),
       completeSignIn: Effect.fn("RenInference.completeSignIn")(function* (actor, id, input) {
-        yield* forbidden(actor, RenInferencePolicy.actions.connect, Access.organization)
+        yield* requireAllowed(actor, RenInferencePolicy.actions.connect, Access.organization)
         yield* send(
-          yield* personOf(actor),
+          yield* claimsOf(actor),
           "POST",
           `${providerPath(input.provider)}/sign-in/${encodeURIComponent(id)}`,
           {
@@ -377,39 +328,48 @@ export const layer = Layer.effect(
           },
         )
       }),
-      list: Effect.fn("RenInference.list")(function* (actor) {
-        return (yield* connections(actor)).map((connection) => connection.info)
+      subscriptions: Effect.fn("RenInference.subscriptions")(function* (actor) {
+        return (yield* visibleSubscriptions(actor)).map((connection) => connection.info)
       }),
-      rename: Effect.fn("RenInference.rename")(function* (actor, id, input) {
-        yield* manageable(actor, id)
-        const renamed = yield* call(
-          yield* personOf(actor),
+      renameSubscription: Effect.fn("RenInference.renameSubscription")(function* (actor, id, input) {
+        yield* requireManageSubscription(actor, id)
+        const renamed = yield* sendDecoded(
+          yield* claimsOf(actor),
           "PATCH",
           `/v1/connections/${encodeURIComponent(id)}`,
-          Upstream,
+          UpstreamSubscription,
           input,
         )
         return { ...Struct.omit(renamed, ["connectedBy"]), canManage: true }
       }),
-      remove: Effect.fn("RenInference.remove")(function* (actor, id) {
-        yield* manageable(actor, id)
-        yield* send(yield* personOf(actor), "DELETE", `/v1/connections/${encodeURIComponent(id)}`)
+      removeSubscription: Effect.fn("RenInference.removeSubscription")(function* (actor, id) {
+        yield* requireManageSubscription(actor, id)
+        yield* send(yield* claimsOf(actor), "DELETE", `/v1/connections/${encodeURIComponent(id)}`)
       }),
-      grant: Effect.fn("RenInference.grant")(function* (brainId, organizationId, spaceId) {
-        return yield* onlyUnavailable(
-          call({ org: organizationId }, "POST", "/v1/keys", Models.ApiKey, { brainId, spaceId }),
+      mintBrainKey: Effect.fn("RenInference.mintBrainKey")(function* (input) {
+        return yield* asUnavailable(
+          sendDecoded({ org: input.organizationId }, "POST", "/v1/keys", Models.ApiKey, {
+            brainId: input.brainId,
+            spaceId: input.spaceId,
+          }),
         )
       }),
       removeMember,
-      keys: Effect.fn("RenInference.keys")(function* (actor) {
-        const visible = yield* visibleKeys(actor)
-        return { baseUrl: visible.baseUrl, keys: yield* present(actor, visible.keys) }
+      inferenceKeys: Effect.fn("RenInference.inferenceKeys")(function* (actor) {
+        const visible = yield* visibleInferenceKeys(actor)
+        return { baseUrl: visible.baseUrl, keys: yield* presentInferenceKeys(actor, visible.keys) }
       }),
-      createKey: Effect.fn("RenInference.createKey")(function* (actor, input) {
+      createInferenceKey: Effect.fn("RenInference.createInferenceKey")(function* (actor, input) {
         if (!access.isAllowed({ actor, action: RenInferencePolicy.actions.keyCreate, resource: Access.organization }))
           return yield* new Primitive.Forbidden({ message: "You cannot create inference keys." })
-        const created = yield* call(yield* personOf(actor), "POST", "/v1/inference-keys", UpstreamCreatedKey, input)
-        const presented = yield* present(actor, [
+        const created = yield* sendDecoded(
+          yield* claimsOf(actor),
+          "POST",
+          "/v1/inference-keys",
+          UpstreamCreatedInferenceKey,
+          input,
+        )
+        const presented = yield* presentInferenceKeys(actor, [
           { key: Struct.omit(created, ["secret", "baseUrl"]), resource: RenInferencePolicy.key({ isOwner: true }) },
         ])
         const key = presented.at(0)
@@ -428,17 +388,17 @@ export const layer = Layer.effect(
           baseUrl: created.baseUrl,
         }
       }),
-      revokeKey: Effect.fn("RenInference.revokeKey")(function* (actor, id) {
-        const found = yield* visibleKey(actor, id)
+      revokeInferenceKey: Effect.fn("RenInference.revokeInferenceKey")(function* (actor, id) {
+        const found = yield* visibleInferenceKey(actor, id)
         if (!access.isAllowed({ actor, action: RenInferencePolicy.actions.keyRevoke, resource: found.resource }))
           return yield* new Primitive.Forbidden({ message: "You cannot revoke this key." })
         yield* send(found.person, "DELETE", `/v1/inference-keys/${encodeURIComponent(id)}`)
       }),
-      keySecret: Effect.fn("RenInference.keySecret")(function* (actor, id) {
-        const found = yield* visibleKey(actor, id)
+      inferenceKeySecret: Effect.fn("RenInference.inferenceKeySecret")(function* (actor, id) {
+        const found = yield* visibleInferenceKey(actor, id)
         if (!access.isAllowed({ actor, action: RenInferencePolicy.actions.keySecret, resource: found.resource }))
           return yield* new Primitive.Forbidden({ message: "Only the owner of a key can read it." })
-        return yield* call(
+        return yield* sendDecoded(
           found.person,
           "GET",
           `/v1/inference-keys/${encodeURIComponent(id)}/secret`,
@@ -446,13 +406,13 @@ export const layer = Layer.effect(
         )
       }),
       // oxlint-disable-next-line ren/no-comments -- The owner of a row is its `member`, so `key.view` applies with no call to the service.
-      keyUsage: Effect.fn("RenInference.keyUsage")(function* (actor, period) {
-        const seesEvery = access.isAllowed({
+      inferenceKeyUsage: Effect.fn("RenInference.inferenceKeyUsage")(function* (actor, period) {
+        const seesAllKeys = access.isAllowed({
           actor,
           action: RenInferencePolicy.actions.keyView,
           resource: Access.organization,
         })
-        const member = seesEvery ? null : yield* Actor.memberOf(database.db, actor)
+        const member = seesAllKeys ? null : yield* Actor.memberOf(database.db, actor)
         const days = periodDays[period]
         const now = yield* Clock.currentTimeMillis
         const rows = yield* database.db
@@ -473,7 +433,7 @@ export const layer = Layer.effect(
           .where(
             and(
               eq(events.organization, actor.organizationId),
-              sql`starts_with(${events.workload}, ${keyPrefix})`,
+              sql`starts_with(${events.workload}, ${inferenceKeyWorkload})`,
               days ? gte(events.time, new Date(now - days * 24 * 60 * 60 * 1000)) : undefined,
               member ? eq(events.member, member) : undefined,
             ),
@@ -481,8 +441,8 @@ export const layer = Layer.effect(
           .groupBy(events.workload, sql`2`, events.payer)
           .orderBy(events.workload, sql`2`, events.payer)
           .pipe(Effect.orDie)
-        const byKey = Map.groupBy(rows, (row) => row.workload.slice(keyPrefix.length))
-        return [...byKey].map(([keyId, lines]) => ({
+        const usageByKeyId = Map.groupBy(rows, (row) => row.workload.slice(inferenceKeyWorkload.length))
+        return [...usageByKeyId].map(([keyId, lines]) => ({
           keyId,
           charged: lines.filter((line) => line.payer === "ren").reduce((sum, line) => sum + line.cost, 0),
           calls: lines.reduce((sum, line) => sum + line.calls, 0),
@@ -491,74 +451,79 @@ export const layer = Layer.effect(
         }))
       }),
       harnessPlan: Effect.fn("RenInference.harnessPlan")(function* (actor, input) {
-        return yield* call(yield* personOf(actor), "POST", "/v1/harness-plans", RenInference.HarnessPlan, input)
+        return yield* sendDecoded(yield* claimsOf(actor), "POST", "/v1/harness-plans", RenInference.HarnessPlan, input)
       }),
-      providerSettings: Effect.fn("RenInference.providerSettings")(function* (organizationId) {
-        return yield* call({ org: organizationId }, "GET", "/v1/providers/settings", ProviderSettings)
+      settings: Effect.fn("RenInference.settings")(function* (organizationId) {
+        return yield* asUnavailable(
+          sendDecoded({ org: organizationId }, "GET", "/v1/providers/settings", InferenceBackend.OrganizationSettings),
+        )
       }),
-      updateProvider: Effect.fn("RenInference.updateProvider")(function* (organizationId, provider, change) {
+      update: Effect.fn("RenInference.update")(function* (organizationId, provider, change) {
         yield* send({ org: organizationId }, "PUT", providerPath(provider), change)
       }),
       switchModels: Effect.fn("RenInference.switchModels")(function* (organizationId, provider, models) {
         yield* send({ org: organizationId }, "PATCH", `${providerPath(provider)}/models`, { models })
       }),
       saveKey: Effect.fn("RenInference.saveKey")(function* (organizationId, provider, fields, savedBy) {
-        return yield* call(
-          { org: organizationId, member: savedBy },
-          "PUT",
-          `${providerPath(provider)}/key`,
-          SavedAnswer,
-          { fields: revealed(fields) },
-        )
+        yield* send({ org: organizationId, member: savedBy }, "PUT", `${providerPath(provider)}/key`, {
+          fields: revealFields(fields),
+        })
       }),
       removeKey: Effect.fn("RenInference.removeKey")(function* (organizationId, provider) {
         yield* send({ org: organizationId }, "DELETE", `${providerPath(provider)}/key`)
       }),
       providers: Effect.gen(function* () {
-        return yield* call({ org: renOrganization }, "GET", "/v1/providers", Schema.Array(InferencePlugin.Provider))
+        return yield* asUnavailable(
+          sendDecoded({ org: globalOrganization }, "GET", "/v1/providers", Schema.Array(InferenceBackend.Provider)),
+        )
       }).pipe(Effect.withSpan("RenInference.providers")),
       models: Effect.fn("RenInference.models")(function* (provider, organizationId) {
-        return yield* call(
-          { org: organizationId ?? renOrganization },
-          "GET",
-          `/v1/providers/${encodeURIComponent(provider)}/models`,
-          InferencePlugin.Listed,
+        return yield* asUnavailable(
+          sendDecoded(
+            { org: organizationId ?? globalOrganization },
+            "GET",
+            `${providerPath(provider)}/models`,
+            InferenceBackend.Listed,
+          ),
         )
       }),
       limits: Effect.fn("RenInference.limits")(function* (organizationId, provider, query) {
         const search = new URLSearchParams({ model: query.model, ...(query.seat && { seat: query.seat }) })
-        return yield* call(
-          { org: organizationId },
-          "GET",
-          `${providerPath(provider)}/limits?${search.toString()}`,
-          Schema.Array(InferencePlugin.Limit),
+        return yield* asUnavailable(
+          sendDecoded(
+            { org: organizationId },
+            "GET",
+            `${providerPath(provider)}/limits?${search}`,
+            Schema.Array(InferenceBackend.Limit),
+          ),
         )
       }),
     })
   }),
 )
 
-const notConfigured = () => new Unavailable({ message: "The Ren Inference Service is not configured." })
+const notConfigured = () =>
+  new InferenceBackend.Unavailable({ message: "The Ren Inference Service is not configured." })
 
 export const layerNone = Layer.succeed(
   Service,
   Service.of({
     signIn: () => Effect.fail(notConfigured()),
     completeSignIn: () => Effect.fail(notConfigured()),
-    list: () => Effect.fail(notConfigured()),
-    rename: () => Effect.fail(notConfigured()),
-    remove: () => Effect.fail(notConfigured()),
-    grant: () => Effect.fail(notConfigured()),
+    subscriptions: () => Effect.fail(notConfigured()),
+    renameSubscription: () => Effect.fail(notConfigured()),
+    removeSubscription: () => Effect.fail(notConfigured()),
+    mintBrainKey: () => Effect.fail(notConfigured()),
     removeMember: () => Effect.void,
-    keys: () => Effect.fail(notConfigured()),
-    createKey: () => Effect.fail(notConfigured()),
-    revokeKey: () => Effect.fail(notConfigured()),
-    keySecret: () => Effect.fail(notConfigured()),
-    keyUsage: () => Effect.succeed([]),
+    inferenceKeys: () => Effect.fail(notConfigured()),
+    createInferenceKey: () => Effect.fail(notConfigured()),
+    revokeInferenceKey: () => Effect.fail(notConfigured()),
+    inferenceKeySecret: () => Effect.fail(notConfigured()),
+    inferenceKeyUsage: () => Effect.succeed([]),
     harnessPlan: () => Effect.fail(notConfigured()),
     providers: Effect.fail(notConfigured()),
-    providerSettings: () => Effect.fail(notConfigured()),
-    updateProvider: () => Effect.fail(notConfigured()),
+    settings: () => Effect.fail(notConfigured()),
+    update: () => Effect.fail(notConfigured()),
     switchModels: () => Effect.fail(notConfigured()),
     saveKey: () => Effect.fail(notConfigured()),
     removeKey: () => Effect.fail(notConfigured()),

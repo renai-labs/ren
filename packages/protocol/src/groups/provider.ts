@@ -1,11 +1,11 @@
 import { Provider } from "@ren/schema/provider"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
-import { ForbiddenError, InvalidRequestError, NotFoundError, UnavailableError } from "../errors.js"
+import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UnavailableError } from "../errors.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
-const errors = [NotFoundError, ForbiddenError, InvalidRequestError, UnavailableError]
+const errors = [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError, UnavailableError]
 
 const ProviderParams = { id: Schema.NonEmptyString }
 
@@ -46,7 +46,7 @@ export const ProviderGroup = HttpApiGroup.make("provider")
         identifier: "provider.key.save",
         summary: "Save a provider key",
         description:
-          "Store the fields in the provider’s inference service as given. Ren keeps the last 4 characters and never stores or logs the key. A wrong key fails at its first call. Only admins and owners.",
+          "Store the fields in the provider’s inference service as given; it keeps the last 4 characters. Ren never stores or logs the key. A wrong key fails at its first call. Only admins and owners.",
       }),
     ),
   )

@@ -81,19 +81,23 @@ const setup = Effect.gen(function* () {
   const fetch = () => Promise.resolve(new Response(null))
   const instance: Harness.Instance = {
     fetch,
-    chat: OpenCodeChat.make({
-      fetch,
-      client: yield* OpenCodeServer.client(fetch),
-      shells: () => Effect.die(new Error("alarm must not read shells")),
-      agents: () => Effect.die(new Error("alarm must not read agents")),
-      skills: () => Effect.die(new Error("alarm must not read skills")),
-      commands: () => Effect.die(new Error("alarm must not read commands")),
-      findFiles: () => Effect.die(new Error("alarm must not search files")),
-      environment: () => Effect.die(new Error("alarm must not reach the environment")),
-      git: () => Effect.die(new Error("alarm must not reach git")),
-      activate: () => Effect.die(new Error("alarm must not activate sessions")),
-      chats: Option.none(),
-    }),
+    chat: OpenCodeChat.make(
+      {
+        fetch,
+        client: yield* OpenCodeServer.client(fetch),
+        shells: () => Effect.die(new Error("alarm must not read shells")),
+        agents: () => Effect.die(new Error("alarm must not read agents")),
+        skills: () => Effect.die(new Error("alarm must not read skills")),
+        commands: () => Effect.die(new Error("alarm must not read commands")),
+        findFiles: () => Effect.die(new Error("alarm must not search files")),
+        environment: () => Effect.die(new Error("alarm must not reach the environment")),
+        git: () => Effect.die(new Error("alarm must not reach git")),
+        activate: () => Effect.die(new Error("alarm must not activate sessions")),
+        chats: Option.none(),
+      },
+      Effect.succeed({ endpoints: [] }),
+      Stream.empty,
+    ),
     configure: () => Effect.die(new Error("alarm must not configure models")),
     start: () => Effect.die(new Error("alarm must not start sessions")),
     transcript: {

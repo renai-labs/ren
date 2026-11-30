@@ -4,7 +4,7 @@ import { Primitive } from "@ren/schema/primitive"
 import { Context, Schema } from "effect"
 import type { NonEmptyReadonlyArray } from "effect/Array"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
-import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError } from "./errors.js"
+import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UnavailableError } from "./errors.js"
 import { Exposure } from "./exposure.js"
 import { ActiveOrganization } from "./middleware/active-organization.js"
 import { Authentication } from "./middleware/authentication.js"
@@ -73,7 +73,7 @@ export const create = <
   return HttpApiEndpoint.post(identifier, `/${definition.plural}`, {
     payload: definition.create.input,
     success: definition.create.result,
-    error: [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError],
+    error: [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError, UnavailableError],
   }).annotateMerge(
     OpenApi.annotations({
       identifier,

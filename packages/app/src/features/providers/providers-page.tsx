@@ -26,7 +26,7 @@ const sample: ProviderPage = {
     methods: [],
     fields: [],
     key: null,
-    seats: [],
+    subscriptions: [],
     modelTypes: { chat: 10 },
     canManage: false,
   })),
@@ -36,7 +36,7 @@ const normalized = (value: string) => value.trim().toLowerCase()
 
 const connected = (provider: ProviderInfo) => {
   if (provider.builtIn) return true
-  return provider.method === "subscription" ? provider.seats.length > 0 : provider.key !== null
+  return provider.method === "subscription" ? provider.subscriptions.length > 0 : provider.key !== null
 }
 
 function Connection(props: { provider: ProviderInfo }) {
@@ -48,7 +48,11 @@ function Connection(props: { provider: ProviderInfo }) {
         Key <span className="font-mono">…{provider.key.last4}</span>
       </span>
     )
-  return <span>{provider.seats.length === 1 ? "1 subscription" : `${provider.seats.length} subscriptions`}</span>
+  return (
+    <span>
+      {provider.subscriptions.length === 1 ? "1 subscription" : `${provider.subscriptions.length} subscriptions`}
+    </span>
+  )
 }
 
 function ProviderCard(props: { provider: ProviderInfo; onConnect: () => void }) {

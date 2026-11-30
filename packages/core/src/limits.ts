@@ -5,13 +5,14 @@ import type { Auth } from "@ren/schema/auth"
 import { Limits } from "@ren/schema/limits"
 import type { Session } from "@ren/schema/session"
 import { and, desc, eq, isNull, sql } from "drizzle-orm"
-import { Context, Effect, Layer, Option, Schema } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { Billing } from "./billing.js"
-import type { InferencePlugin } from "./inference-plugin.js"
+import type { InferenceBackend } from "./inference-backend.js"
 import { ModelLists } from "./model-lists.js"
 import { Primitive } from "./primitive.js"
+import { OpenCodeStore } from "./session/opencode-store.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
 
@@ -23,15 +24,13 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Li
 
 const notFound = new Primitive.NotFound({ message: "Session not found." })
 
-const none: Limits.Info = { limits: [], credit: null, renCredit: null }
+const noLimits: Limits.Info = { limits: [], credit: null, renCredit: null }
 
-const decodeModel = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Struct({ id: Schema.String, providerID: Schema.String })),
-)
+const wholePercent = (value: number) => Math.max(0, Math.floor(value))
 
-const percentOf = (used: number, total: number) => Math.max(0, Math.floor((used / total) * 100))
+const percentOf = (used: number, total: number) => wholePercent((used / total) * 100)
 
-const quiet = <A, E>(effect: Effect.Effect<A, E>, fallback: A) =>
+const orFallback = <A, E>(effect: Effect.Effect<A, E>, fallback: A) =>
   effect.pipe(
     Effect.tapError((cause) => Effect.logWarning("A limit source did not answer", cause)),
     Effect.orElseSucceed(() => fallback),
@@ -71,33 +70,44 @@ export const layer = Layer.effect(
       return root.id
     })
 
-    const lastSeat = (organizationId: Auth.OrganizationID, root: Session.ID) => {
-      const seatOf = sql<string>`${events.data} ->> 'seat'`
+    // oxlint-disable-next-line ren/no-comments -- The usage row's provider is LiteLLM's, which names a subscription's provider as Ren does.
+    const lastSubscriptionId = (organizationId: Auth.OrganizationID, root: Session.ID, provider: string) => {
+      const subscriptionId = sql<string>`${events.data} ->> 'seat'`
       return database.db
-        .select({ seat: seatOf })
+        .select({ subscriptionId })
         .from(events)
-        .where(and(eq(events.organization, organizationId), eq(events.root_session, root), sql`${seatOf} is not null`))
+        .where(
+          and(
+            eq(events.organization, organizationId),
+            eq(events.root_session, root),
+            eq(events.provider, provider),
+            sql`${subscriptionId} is not null`,
+          ),
+        )
         .orderBy(desc(events.time))
         .limit(1)
         .pipe(
           Effect.orDie,
-          Effect.map((rows) => rows.at(0)?.seat),
+          Effect.map((rows) => rows.at(0)?.subscriptionId),
         )
     }
 
-    const nameOf = Effect.fnUntraced(function* (seat: Extract<InferencePlugin.Limit, { _tag: "seat" }>) {
-      const connector = seat.connectedBy
+    const subscriptionNameOf = Effect.fnUntraced(function* (subscription: InferenceBackend.Seat) {
+      const connectedByName = subscription.connectedBy
         ? (yield* database.db
             .select({ name: Database.Schema.user.name })
             .from(Database.Schema.user)
-            .where(eq(Database.Schema.user.id, seat.connectedBy))
+            .where(eq(Database.Schema.user.id, subscription.connectedBy))
             .pipe(Effect.orDie)).at(0)?.name
         : undefined
-      return connector && seat.plan ? `${connector}’s ${seat.plan}` : seat.label
+      return connectedByName && subscription.plan ? `${connectedByName}’s ${subscription.plan}` : subscription.label
     })
 
-    const limitsOf = Effect.fnUntraced(function* (found: ReadonlyArray<InferencePlugin.Limit>, providerName: string) {
-      return (yield* Effect.forEach(found, (limit) =>
+    const limitsOf = Effect.fnUntraced(function* (
+      reported: ReadonlyArray<InferenceBackend.Limit>,
+      providerName: string,
+    ) {
+      return (yield* Effect.forEach(reported, (limit) =>
         limit._tag === "free"
           ? Effect.succeed<ReadonlyArray<Limits.Limit>>([
               {
@@ -109,7 +119,7 @@ export const layer = Layer.effect(
                 limit: limit.limit,
               },
             ])
-          : Effect.map(nameOf(limit), (seat) =>
+          : Effect.map(subscriptionNameOf(limit), (subscriptionName) =>
               limit.windows.flatMap((window): ReadonlyArray<Limits.Limit> =>
                 typeof window.percent !== "number"
                   ? []
@@ -117,9 +127,9 @@ export const layer = Layer.effect(
                       {
                         _tag: "seat",
                         key: `seat:${limit.id}:${window.key}`,
-                        percent: Math.max(0, Math.floor(window.percent)),
+                        percent: wholePercent(window.percent),
                         resetsAt: window.resetsAt,
-                        seat,
+                        seat: subscriptionName,
                         providerName,
                         window: window.key,
                         title: window.title,
@@ -130,8 +140,8 @@ export const layer = Layer.effect(
       )).flat()
     })
 
-    const credit = (organizationId: Auth.OrganizationID) =>
-      quiet(
+    const creditOf = (organizationId: Auth.OrganizationID) =>
+      orFallback(
         Effect.map(billing.summary(organizationId), (summary): Limits.Credit | null =>
           summary.grantedMicroUsd > 0
             ? {
@@ -149,32 +159,29 @@ export const layer = Layer.effect(
     return Service.of({
       get: Effect.fn("Limits.get")(function* (actor, id) {
         const root = yield* rootOf(actor, id)
-        const row = (yield* database.db
-          .select({ model: Database.Schema.opencode_session.model })
-          .from(Database.Schema.opencode_session)
-          .where(eq(Database.Schema.opencode_session.session_id, root))
-          .pipe(Effect.orDie)).at(0)
-        const current = Option.flatMap(Option.fromNullishOr(row?.model), decodeModel)
-        if (Option.isNone(current)) return none
-        const owned = (yield* quiet(lists.providers, [])).find((each) => each.provider.id === current.value.providerID)
-        if (!owned) return none
-        const model = (yield* quiet(lists.models(actor.organizationId, owned), [])).find(
-          (each) => each.id === current.value.id,
+        const chatModel = yield* OpenCodeStore.chatModel(database.db, root)
+        if (Option.isNone(chatModel)) return noLimits
+        const owned = (yield* orFallback(lists.providers, [])).find(
+          (each) => each.provider.id === chatModel.value.providerID,
         )
-        if (!model) return none
-        const seat = yield* lastSeat(actor.organizationId, root)
-        const found = yield* quiet(
-          owned.plugin.limits(owned.provider.id, actor.organizationId, {
-            model: ModelLists.switchId(model),
-            ...(seat && { seat }),
+        if (!owned) return noLimits
+        const model = (yield* orFallback(lists.models(actor.organizationId, owned), [])).find(
+          (each) => each.id === chatModel.value.id,
+        )
+        if (!model) return noLimits
+        const subscriptionId = yield* lastSubscriptionId(actor.organizationId, root, owned.provider.id)
+        const reported = yield* orFallback(
+          owned.backend.limits(actor.organizationId, owned.provider.id, {
+            model: ModelLists.inferenceId(model),
+            ...(subscriptionId && { seat: subscriptionId }),
           }),
           [],
         )
-        const ren = yield* credit(actor.organizationId)
+        const credit = yield* creditOf(actor.organizationId)
         return {
-          limits: yield* limitsOf(found, owned.provider.name),
-          credit: owned.provider.payer === "ren" && !model.free ? ren : null,
-          renCredit: ren?.availableMicroUsd ?? null,
+          limits: yield* limitsOf(reported, owned.provider.name),
+          credit: owned.provider.payer === "ren" && !model.free ? credit : null,
+          renCredit: credit?.availableMicroUsd ?? null,
         }
       }),
     })

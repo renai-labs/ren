@@ -362,11 +362,11 @@ function Subscriptions(props: {
           {provider.signIn ?? `Connect your ${provider.name}`}
         </Button>
       </div>
-      {provider.seats.length === 0 ? (
+      {provider.subscriptions.length === 0 ? (
         <p className="text-xs text-muted-foreground">No subscription yet. Any member can connect theirs.</p>
       ) : (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {provider.seats.map((connection) => (
+          {provider.subscriptions.map((connection) => (
             <SeatCard
               key={connection.id}
               connection={connection}
@@ -408,7 +408,9 @@ function ChatsUse(props: { provider: ProviderInfo }) {
   const { api } = RouterContext.useRouterContext()
   const update = useMutation(api.provider.update.mutationOptions())
   const provider = props.provider
-  const usable = provider.seats.filter((seat) => seat.availability === "ready" || seat.availability === "limited")
+  const usable = provider.subscriptions.filter(
+    (seat) => seat.availability === "ready" || seat.availability === "limited",
+  )
   const full = usable.length > 0 && usable.every((seat) => seat.availability === "limited")
   const freeAgain = usable.reduce<string | undefined>(
     (soonest, seat) => (seat.availableAt && (!soonest || seat.availableAt < soonest) ? seat.availableAt : soonest),
@@ -416,17 +418,18 @@ function ChatsUse(props: { provider: ProviderInfo }) {
   )
   const ready: Record<Method, boolean> = { subscription: usable.length > 0, key: provider.key !== null }
   const seatsSummary = () => {
-    if (provider.seats.length === 0) return "None connected"
-    if (usable.length < provider.seats.length) return `${usable.length} of ${provider.seats.length} ready`
+    if (provider.subscriptions.length === 0) return "None connected"
+    if (usable.length < provider.subscriptions.length)
+      return `${usable.length} of ${provider.subscriptions.length} ready`
     if (full)
       return `${usable.length} connected · at its limit${freeAgain ? ` until ${formatWeekdayTime(freeAgain)}` : ""}`
-    return `${provider.seats.length} connected`
+    return `${provider.subscriptions.length} connected`
   }
   const problem: Partial<Record<string, string>> = {
     needs_sign_in: "needs a new sign-in",
     blocked: `is blocked by ${provider.name}`,
   }
-  const unusable = provider.seats.flatMap((seat) => {
+  const unusable = provider.subscriptions.flatMap((seat) => {
     const why = problem[seat.availability]
     return why ? [`${seat.label} ${why}`] : []
   })

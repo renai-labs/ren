@@ -46,8 +46,8 @@ import { Docker } from "@ren/core/machine-provider/docker"
 import { Hands } from "@ren/core/hands"
 import { Mailer } from "@ren/core/mailer"
 import { ModelLists } from "@ren/core/model-lists"
-import { InferencePlugin } from "@ren/core/inference-plugin"
-import { RenInferencePlugin } from "@ren/core/inference-plugin/ren"
+import { InferenceBackend } from "@ren/core/inference-backend"
+import { RenInferenceBackend } from "@ren/core/inference-backend/ren"
 import { Models } from "@ren/core/models"
 import { Onboarding } from "@ren/core/onboarding"
 import { OnboardingRewards } from "@ren/core/onboarding-rewards"
@@ -171,11 +171,11 @@ const artifactProvider = Layer.unwrap(
 )
 
 const models = Layer.unwrap(
-  Effect.map(RenInferencePlugin.configured, (isConfigured) =>
+  Effect.map(RenInferenceBackend.configured, (isConfigured) =>
     Models.layer.pipe(
       Layer.provideMerge(ProviderSettings.layer),
       Layer.provideMerge(ModelLists.layer),
-      Layer.provideMerge(InferencePlugin.layer(isConfigured ? [RenInferencePlugin.plugin] : [])),
+      Layer.provideMerge(InferenceBackend.layer(isConfigured ? [RenInferenceBackend.backend] : [])),
     ),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(RenInference.layerConfig), Layer.provide(Access.layer))

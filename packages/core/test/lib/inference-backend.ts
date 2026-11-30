@@ -1,13 +1,14 @@
-export * as TestInferencePlugin from "./inference-plugin.js"
+export * as TestInferenceBackend from "./inference-backend.js"
 
 import { expect, test } from "bun:test"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Space } from "@ren/schema/space"
-import { DateTime, Duration, Effect, Redacted, Ref } from "effect"
-import { InferencePlugin } from "../../src/inference-plugin.js"
+import { DateTime, Duration, Effect, Redacted, Ref, Struct } from "effect"
+import { InferenceBackend } from "../../src/inference-backend.js"
+import { Primitive } from "../../src/primitive.js"
 
-export const provider = (id: string, fields: Partial<InferencePlugin.Provider> = {}): InferencePlugin.Provider => ({
+export const provider = (id: string, fields: Partial<InferenceBackend.Provider> = {}): InferenceBackend.Provider => ({
   id,
   name: id,
   payer: "ren",
@@ -21,27 +22,27 @@ export const model = (id: string) => ({ id, type: "chat" as const, protocol: "op
 
 export const make = Effect.fnUntraced(function* (options: {
   readonly id?: string
-  readonly providers: ReadonlyArray<InferencePlugin.Provider>
+  readonly providers: ReadonlyArray<InferenceBackend.Provider>
   readonly keyLifetime?: Duration.Duration
   readonly fixed?: boolean
 }) {
-  const lists = yield* Ref.make(new Map<string, InferencePlugin.Listed>())
+  const lists = yield* Ref.make(new Map<string, InferenceBackend.Listed>())
   const minted = yield* Ref.make(new Map<string, { readonly key: string; readonly expiresAt: DateTime.Utc }>())
   const calls = yield* Ref.make({ models: 0, grants: 0 })
-  const settings = yield* Ref.make(new Map<string, Readonly<Record<string, InferencePlugin.ProviderSettings>>>())
+  const settings = yield* Ref.make(new Map<string, InferenceBackend.OrganizationSettings>())
   const keys = yield* Ref.make(new Map<string, string>())
-  const limits = yield* Ref.make(new Map<string, ReadonlyArray<InferencePlugin.Limit>>())
+  const limits = yield* Ref.make(new Map<string, ReadonlyArray<InferenceBackend.Limit>>())
   const listsDown = yield* Ref.make(false)
   const unlessDown = Effect.flatMap(Ref.get(listsDown), (down) =>
     down
-      ? Effect.fail(new InferencePlugin.Unavailable({ message: "The inference service’s lists are down." }))
+      ? Effect.fail(new InferenceBackend.Unavailable({ message: "The inference service’s lists are down." }))
       : Effect.void,
   )
   const keyAt = (providerId: string, organizationId: string) => `${providerId}\u0000${organizationId}`
   const change = (
     providerId: string,
     organizationId: string,
-    next: (current: InferencePlugin.ProviderSettings) => InferencePlugin.ProviderSettings,
+    next: (current: InferenceBackend.Settings) => InferenceBackend.Settings,
   ) =>
     Ref.update(settings, (all) => {
       const providers = all.get(organizationId) ?? {}
@@ -53,7 +54,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const lifetime = options.keyLifetime ?? Duration.hours(6)
   const listOf = (providerId: string, organizationId?: string) => `${providerId}\u0000${organizationId ?? ""}`
 
-  const plugin: InferencePlugin.Plugin = {
+  const backend: InferenceBackend.Backend = {
     id: options.id ?? "test",
     baseUrl: "https://models.test/v1",
     headers: {},
@@ -67,55 +68,56 @@ export const make = Effect.fnUntraced(function* (options: {
           all.get(listOf(providerId)) ?? { revision: "0", models: [] }
         return listed
       }),
-    grant: (input) =>
+    mintBrainKey: (input) =>
       Effect.gen(function* () {
         yield* Ref.update(calls, (found) => ({ ...found, grants: found.grants + 1 }))
-        if (options.fixed) return { _tag: "Fixed" as const, key: Redacted.make("fixed-key") }
+        if (options.fixed) return { key: Redacted.make("fixed-key") }
         const now = yield* DateTime.now
         const kept = (yield* Ref.get(minted)).get(input.brainId)
         if (kept && DateTime.isGreaterThan(kept.expiresAt, DateTime.addDuration(now, Duration.hours(1))))
-          return { _tag: "Minted" as const, key: Redacted.make(kept.key), expiresAt: kept.expiresAt }
+          return { key: Redacted.make(kept.key), expiresAt: kept.expiresAt }
         const fresh = {
           key: `key-${input.brainId}-${(yield* Ref.get(calls)).grants}`,
           expiresAt: DateTime.addDuration(now, lifetime),
         }
         yield* Ref.update(minted, (all) => new Map(all).set(input.brainId, fresh))
-        return { _tag: "Minted" as const, key: Redacted.make(fresh.key), expiresAt: fresh.expiresAt }
+        return { key: Redacted.make(fresh.key), expiresAt: fresh.expiresAt }
       }),
     settings: (organizationId) =>
       Effect.andThen(
         unlessDown,
         Effect.map(Ref.get(settings), (all) => all.get(organizationId) ?? {}),
       ),
-    update: (providerId, organizationId, next) =>
-      change(providerId, organizationId, (current) => ({
-        ...current,
-        ...(next.enabled !== undefined && { enabled: next.enabled }),
-        ...(next.method && { method: next.method }),
-      })),
-    switchModels: (providerId, organizationId, models) =>
+    subscriptions: () => Effect.succeed([]),
+    update: (organizationId, providerId, next) =>
+      change(providerId, organizationId, (current) =>
+        Struct.assign(current, {
+          enabled: next.enabled ?? current.enabled,
+          ...(next.method && { method: next.method }),
+        }),
+      ),
+    switchModels: (organizationId, providerId, models) =>
       change(providerId, organizationId, (current) => {
         const switched = new Set(models.map((model) => model.id))
-        return {
-          ...current,
+        return Struct.assign(current, {
           off: [
             ...current.off.filter((id) => !switched.has(id)),
             ...models.filter((model) => !model.enabled).map((model) => model.id),
           ],
-        }
+        })
       }),
-    saveKey: (providerId, organizationId, fields, savedBy) =>
+    saveKey: (organizationId, providerId, fields, savedBy) =>
       Effect.gen(function* () {
         const key = Object.values(fields)
           .map(Redacted.value)
           .find((value) => value.startsWith("good"))
-        if (!key) return yield* new InferencePlugin.Rejected({ message: "Invalid API Key" })
-        const saved = { last4: key.slice(-4) }
+        if (!key) return yield* new Primitive.Invalid({ message: "Invalid API Key" })
         yield* Ref.update(keys, (all) => new Map(all).set(keyAt(providerId, organizationId), key))
-        yield* change(providerId, organizationId, (current) => ({ ...current, key: { ...saved, savedBy } }))
-        return saved
+        yield* change(providerId, organizationId, (current) =>
+          Struct.assign(current, { key: { last4: key.slice(-4), savedBy } }),
+        )
       }),
-    removeKey: (providerId, organizationId) =>
+    removeKey: (organizationId, providerId) =>
       Effect.gen(function* () {
         yield* Ref.update(keys, (all) => {
           const next = new Map(all)
@@ -128,9 +130,9 @@ export const make = Effect.fnUntraced(function* (options: {
           off: current.off,
         }))
       }),
-    limits: (providerId, organizationId, query) =>
+    limits: (organizationId, providerId, query) =>
       Effect.gen(function* () {
-        const listed = yield* plugin.models(providerId, organizationId)
+        const listed = yield* backend.models(providerId, organizationId)
         const free = listed.models.some((model) => (model.gateway ?? model.id) === query.model && model.free)
         return ((yield* Ref.get(limits)).get(providerId) ?? []).filter((limit) =>
           limit._tag === "free" ? free : limit.id === query.seat,
@@ -139,19 +141,19 @@ export const make = Effect.fnUntraced(function* (options: {
   }
 
   return {
-    plugin,
+    backend,
     calls: Ref.get(calls),
     keyOf: (providerId: string, organizationId: Auth.OrganizationID) =>
       Effect.map(Ref.get(keys), (all) => all.get(keyAt(providerId, organizationId))),
-    setModels: (providerId: string, listed: InferencePlugin.Listed, organizationId?: Auth.OrganizationID) =>
+    setModels: (providerId: string, listed: InferenceBackend.Listed, organizationId?: Auth.OrganizationID) =>
       Ref.update(lists, (all) => new Map(all).set(listOf(providerId, organizationId), listed)),
     setListsDown: (down: boolean) => Ref.set(listsDown, down),
-    setLimits: (providerId: string, found: ReadonlyArray<InferencePlugin.Limit>) =>
+    setLimits: (providerId: string, found: ReadonlyArray<InferenceBackend.Limit>) =>
       Ref.update(limits, (all) => new Map(all).set(providerId, found)),
   }
 })
 
-const brain = (organizationId: string): InferencePlugin.GrantInput => ({
+const brain = (organizationId: string) => ({
   brainId: Brain.ID.create(),
   organizationId: Auth.OrganizationID.make(organizationId),
   spaceId: Space.ID.create(),
@@ -160,28 +162,28 @@ const brain = (organizationId: string): InferencePlugin.GrantInput => ({
 export const contract = <E, R>(
   name: string,
   options: {
-    readonly make: Effect.Effect<InferencePlugin.Plugin, E, R>
-    readonly run: <A>(effect: Effect.Effect<A, E | InferencePlugin.Unavailable, R>) => Promise<A>
+    readonly make: Effect.Effect<InferenceBackend.Backend, E, R>
+    readonly run: <A>(effect: Effect.Effect<A, E | InferenceBackend.Unavailable, R>) => Promise<A>
     readonly organizationId: string
   },
 ) => {
-  const keyOf = (grant: InferencePlugin.Grant) => Redacted.value(grant.key)
+  const keyOf = (apiKey: { readonly key: Redacted.Redacted }) => Redacted.value(apiKey.key)
 
-  test(`${name}: grant gives one brain the same key twice`, () =>
+  test(`${name}: mintBrainKey gives one brain the same key twice`, () =>
     options.run(
       Effect.gen(function* () {
-        const plugin = yield* options.make
+        const backend = yield* options.make
         const input = brain(options.organizationId)
-        expect(keyOf(yield* plugin.grant(input))).toBe(keyOf(yield* plugin.grant(input)))
+        expect(keyOf(yield* backend.mintBrainKey(input))).toBe(keyOf(yield* backend.mintBrainKey(input)))
       }),
     ))
 
-  test(`${name}: grant gives the same key after Ren core restarts`, () =>
+  test(`${name}: mintBrainKey gives the same key after Ren core restarts`, () =>
     options.run(
       Effect.gen(function* () {
         const input = brain(options.organizationId)
-        const before = yield* (yield* options.make).grant(input)
-        const after = yield* (yield* options.make).grant(input)
+        const before = yield* (yield* options.make).mintBrainKey(input)
+        const after = yield* (yield* options.make).mintBrainKey(input)
         expect(keyOf(after)).toBe(keyOf(before))
       }),
     ))
@@ -189,13 +191,11 @@ export const contract = <E, R>(
   test(`${name}: a minted key is one brain's and expires later`, () =>
     options.run(
       Effect.gen(function* () {
-        const plugin = yield* options.make
-        const first = yield* plugin.grant(brain(options.organizationId))
-        const second = yield* plugin.grant(brain(options.organizationId))
-        expect([first._tag, second._tag]).toEqual(["Minted", "Minted"])
-        if (first._tag !== "Minted" || second._tag !== "Minted") return
+        const backend = yield* options.make
+        const first = yield* backend.mintBrainKey(brain(options.organizationId))
+        const second = yield* backend.mintBrainKey(brain(options.organizationId))
         expect(keyOf(first)).not.toBe(keyOf(second))
-        expect(DateTime.isGreaterThan(first.expiresAt, yield* DateTime.now)).toBe(true)
+        expect(first.expiresAt && DateTime.isGreaterThan(first.expiresAt, yield* DateTime.now)).toBe(true)
       }),
     ))
 }

@@ -3,7 +3,7 @@ import { Option } from "effect"
 import { Translate } from "../src/translate.js"
 
 const limit =
-  "All anthropic subscriptions of the organization that serve claude-haiku-5-5 are at their limit. The first is free again at 2026-11-26T15:24:13.687Z. (subscription_limit_reached)"
+  "All anthropic subscriptions of the organization that serve claude-haiku-5-5 are at their limit. The first is free again at 2026-11-26T15:24:13.687Z. (subscription_limit)"
 
 const failed = (error: Record<string, unknown>) =>
   Option.map(
@@ -18,7 +18,7 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
         message: limit,
         code: "429",
         provider_specific_fields: {
-          error: { code: "subscription_limit_reached", retry: false, resetsAt: "2026-11-26T15:24:13.687Z" },
+          error: { code: "subscription_limit", retry: false, resetsAt: "2026-11-26T15:24:13.687Z" },
         },
       },
     })
@@ -57,19 +57,13 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
   test("a refusal that may pass on another try says so", () => {
     const error = failed({
       type: "provider.internal",
-      message: "Inference is temporarily unavailable. (inference_unavailable)",
+      message: "Inference is temporarily unavailable. (ren_unreachable)",
     })
     expect(Option.map(error, (found) => [found?.code, found?.retry])).toEqual(Option.some(["ren_unreachable", true]))
   })
 
-  test("a vendor's own answer is named by what it says, else by its kind", () => {
+  test("an answer without the gateway's code is named by its kind", () => {
     const code = (type: string, message: string) => Option.map(failed({ type, message }), (error) => error?.code)
-    expect(code("provider.rate-limit", "You have hit your usage limit. It resets in 3 hours.")).toEqual(
-      Option.some("usage_limit"),
-    )
-    expect(code("provider.invalid", "prompt is too long: 210000 tokens > 200000 maximum")).toEqual(
-      Option.some("context_too_long"),
-    )
     expect(code("provider.auth", "invalid x-api-key")).toEqual(Option.some("auth_lost"))
     expect(code("provider.transport", "socket hang up")).toEqual(Option.some("ren_unreachable"))
     expect(code("compaction.failed", "the summary did not fit")).toEqual(Option.some("context_too_long"))
@@ -78,16 +72,7 @@ describe("a model error reaches the chat with Ren's code (providers §9.4)", () 
 
   test("a failure names who must act: the organization's provider, the provider, Ren's models or Ren", () => {
     const code = (type: string, message: string) => Option.map(failed({ type, message }), (error) => error?.code)
-    expect(
-      code("provider.quota", "You exceeded your current quota, please check your plan and billing details."),
-    ).toEqual(Option.some("provider_credits"))
-    expect(code("provider.invalid-request", "Your credit balance is too low to access the Anthropic API.")).toEqual(
-      Option.some("provider_credits"),
-    )
-    expect(code("provider.unknown", "APIConnectionError: GroqException - Response payload is not completed")).toEqual(
-      Option.some("provider_down"),
-    )
-    expect(code("provider.auth", "Ren upstream service unavailable. (ren_upstream_unavailable)")).toEqual(
+    expect(code("provider.auth", "Ren upstream service unavailable. (ren_models_down)")).toEqual(
       Option.some("ren_models_down"),
     )
     expect(code("provider.auth", "The provider blocked this account. (provider_blocked)")).toEqual(

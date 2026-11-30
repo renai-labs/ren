@@ -140,7 +140,7 @@ export const layerProvider = Layer.effect(
   }),
 )
 
-const renewBefore = Models.renewBefore
+const renewBefore = Models.brainKeyRenewBefore
 
 const ttlUntil = (expiresAtMillis: number, now: number) =>
   Duration.millis(Math.max(0, expiresAtMillis - Duration.toMillis(renewBefore) - now))
@@ -154,7 +154,7 @@ export const layerMinted = Layer.effect(
   Minted,
   Effect.gen(function* () {
     const brains = yield* BrainClient.Service
-    const grants = yield* Models.Service
+    const modelKeys = yield* Models.Service
     const database = yield* Database.Service
     const access = yield* Access.Service
     const github = yield* GitHubApp.Service
@@ -244,10 +244,10 @@ export const layerMinted = Layer.effect(
 
     const cachedHostToken = (scope: Credentials.Scope) =>
       Effect.map(Cache.get(hostTokens, keyOf(scope)), (found) => found.token)
-    const keysOf = (scope: Credentials.Scope) =>
+    const brainKeysOf = (scope: Credentials.Scope) =>
       scope.workload.kind === "brain" && Option.isSome(scope.spaceId)
-        ? grants
-            .keys(scope.workload.id, scope.organizationId, scope.spaceId.value)
+        ? modelKeys
+            .brainKeys(scope.workload.id, scope.organizationId, scope.spaceId.value)
             .pipe(Effect.retry({ schedule: Schedule.exponential(Duration.millis(500)), times: 3 }))
         : Effect.succeed([])
 
@@ -283,7 +283,7 @@ export const layerMinted = Layer.effect(
         })
         // oxlint-disable-next-line ren/no-comments -- A hand gets its space's drive, which its executor mounts, and none of the brain's own keys (REN, MODELS, INTEGRATIONS).
         if (scope.workload.kind !== "brain") return [...drive, ...gitHub]
-        const granted = yield* keysOf(scope).pipe(Effect.option)
+        const granted = yield* brainKeysOf(scope).pipe(Effect.option)
         const endpoints = Option.match(granted, { onNone: () => [], onSome: (found) => found })
         const modelHosts = [
           ...new Set(
@@ -311,7 +311,7 @@ export const layerMinted = Layer.effect(
               if (!url) return []
               return [
                 {
-                  id: `minted:${models}:${endpoint.plugin}`,
+                  id: `minted:${models}:${endpoint.backend}`,
                   source: "minted",
                   label: models,
                   owner: "workload",
@@ -461,15 +461,15 @@ export const layerMinted = Layer.effect(
             expiresAt: minted.expiresAt,
           } satisfies Sourced)
         }
-        const granted = yield* keysOf(scope).pipe(
+        const granted = yield* brainKeysOf(scope).pipe(
           Effect.mapError(
             () => new Unavailable({ label: candidate.label, message: "Ren could not mint the model key." }),
           ),
         )
-        const endpoint = granted.find((found) => candidate.id === `minted:${models}:${found.plugin}`)
+        const endpoint = granted.find((found) => candidate.id === `minted:${models}:${found.backend}`)
         return Option.map(Option.fromNullishOr(endpoint), (found): Sourced => ({
-          value: { type: "key", value: found.key.key },
-          ...(found.key.expiresAt && { expiresAt: found.key.expiresAt }),
+          value: { type: "key", value: found.apiKey.key },
+          ...(found.apiKey.expiresAt && { expiresAt: found.apiKey.expiresAt }),
         }))
       }),
       // oxlint-disable-next-line ren/no-comments -- After an upstream 401 on REN, MODELS or INTEGRATIONS, the next request mints again (§9 rule 7).
@@ -486,7 +486,7 @@ export const layerMinted = Layer.effect(
         if (candidate.label === ren) return yield* Cache.invalidate(hostTokens, keyOf(scope))
         if (candidate.label === Integrations.label) return yield* Cache.invalidate(integrationTokens, keyOf(scope))
         if (scope.workload.kind === "brain" && Option.isSome(scope.spaceId))
-          yield* grants.forgetKey(
+          yield* modelKeys.forgetBrainKey(
             scope.workload.id,
             scope.organizationId,
             scope.spaceId.value,

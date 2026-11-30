@@ -1,4 +1,4 @@
-import { InferencePlugin } from "@ren/schema/inference-plugin"
+import { InferenceBackend } from "@ren/schema/inference-backend"
 import { Usage } from "@ren/schema/usage"
 import { Context, type Option } from "effect"
 import {
@@ -52,7 +52,7 @@ const UsageGroup = HttpApiGroup.make("usage")
 const InferenceGroup = HttpApiGroup.make("inference")
   .add(
     HttpApiEndpoint.post("inference.changed", "/internal/inference/changed", {
-      payload: InferencePlugin.Changed,
+      payload: InferenceBackend.Changed,
       success: HttpApiSchema.NoContent,
       error: [ForbiddenError],
     }).annotateMerge(

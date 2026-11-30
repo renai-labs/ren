@@ -693,7 +693,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     fetch: server.fetch,
     chat: OpenCodeChat.make(
       server,
-      Effect.sync(() => Option.some(Models.catalog({ endpoints: state.models }))),
+      Effect.sync(() => Models.catalog({ endpoints: state.models })),
       Stream.fromPubSub(modelsChanged),
     ),
     configure: (update: HarnessConfig.Update) => mutations.withPermit(configure(update)),

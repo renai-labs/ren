@@ -24,7 +24,7 @@ import { DurableRunner } from "@ren/core/durable-runner"
 import { Hands } from "@ren/core/hands"
 import { ArtifactWorkerd } from "@ren/core/artifact-provider/workerd"
 import { Mailer } from "@ren/core/mailer"
-import { InferencePlugin } from "@ren/core/inference-plugin"
+import { InferenceBackend } from "@ren/core/inference-backend"
 import { ModelLists } from "@ren/core/model-lists"
 import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInference } from "@ren/core/ren-inference"
@@ -115,7 +115,7 @@ const server = HttpRouter.serve(Routes.layer).pipe(
     ChaosModels.layer,
     ProviderSettings.layer.pipe(
       Layer.provideMerge(ModelLists.layer),
-      Layer.provideMerge(InferencePlugin.layer([])),
+      Layer.provideMerge(InferenceBackend.layer([])),
       Layer.provideMerge(RenInference.layerConfig.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Access.layer),
     ),

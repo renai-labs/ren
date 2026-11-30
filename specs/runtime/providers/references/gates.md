@@ -162,7 +162,7 @@ A turn on the Claude runtime still works (GR1).
 
 Withdrawn: Ren no longer pushes a change for every organization; brains read it at their next pull (README §6.4). The test is removed. The record below is kept.
 
-**Setup.** `core/test/model-lists.slow.test.ts`: 2,000 organizations. The test inference plugin says 1,000 of them have Groq on (`organizations("groq")`). The inference service reports a change of Groq's models for every organization.
+**Setup.** `core/test/model-lists.slow.test.ts`: 2,000 organizations. The test inference backend says 1,000 of them have Groq on (`organizations("groq")`). The inference service reports a change of Groq's models for every organization.
 
 **Result.** Ren core notified exactly the 1,000 organizations the gateway named (`org:<id>`, once each), no other and never `all`. The test took 0.31 s, setup included.
 
@@ -178,7 +178,7 @@ Withdrawn: Ren no longer pushes a change for every organization; brains read it 
 | Own key (Groq)                              | the key test refused a wrong key with the vendor's message; the vendor received the organization's key; the key was in no Ren or inference service log or table; usage row payer `customer`, `access: key` |
 | ChatGPT seat                                | sign-in imported, 10 models listed, OpenAI provider on the subscription method; turn succeeded through the seat hook (seat taken, outcome reported, seat given back)                                       |
 | Claude seat                                 | Anthropic provider on the subscription method; turn on `claude` succeeded through the seat hook on the real seat                                                                                           |
-| No credit, Claude model                     | the `claude` program passes on only the error's message; with the code at its end (`(insufficient_credits)`) the app showed the out-of-credits error with Add credits, Change model and Providers          |
+| No credit, Claude model                     | the `claude` program passes on only the error's message; with the code at its end (`(out_of_credits)`) the app showed the out-of-credits error with Add credits, Change model and Providers                |
 | Provider off during a chat                  | the picker lost the provider's models within 0.2 s; the brain pulled within 0.8 s; the next turn showed "model switched" and ran on the settings model                                                     |
 
 **Found.** The dependency bundle's version changed between two builds of the same code, so a template seeded with one build did not match the next, and a brain downloaded the dependency bundle (517 MB) through the bundle tunnel. Pin the published bundle set to the template's dependencies when testing with tunnels.

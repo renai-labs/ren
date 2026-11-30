@@ -290,6 +290,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one space.",
@@ -800,6 +810,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one space-member.",
@@ -1051,6 +1071,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -1988,6 +2018,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -3967,6 +4007,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one agent.",
@@ -4472,6 +4522,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -5042,6 +5102,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -6211,6 +6281,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -7429,6 +7509,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one task.",
@@ -8133,6 +8223,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one task-comment.",
@@ -8829,6 +8929,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one label.",
@@ -9181,6 +9291,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -9544,6 +9664,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -10303,6 +10433,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -11677,6 +11817,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create one credential.",
@@ -12523,6 +12673,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -13913,6 +14073,16 @@
               }
             }
           },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "UnavailableError",
             "content": {
@@ -13991,6 +14161,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -14087,6 +14267,16 @@
               }
             }
           },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "UnavailableError",
             "content": {
@@ -14098,7 +14288,7 @@
             }
           }
         },
-        "description": "Store the fields in the provider’s inference service as given. Ren keeps the last 4 characters and never stores or logs the key. A wrong key fails at its first call. Only admins and owners.",
+        "description": "Store the fields in the provider’s inference service as given; it keeps the last 4 characters. Ren never stores or logs the key. A wrong key fails at its first call. Only admins and owners.",
         "summary": "Save a provider key",
         "requestBody": {
           "content": {
@@ -14173,6 +14363,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -14266,6 +14466,16 @@
               }
             }
           },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
           "503": {
             "description": "UnavailableError",
             "content": {
@@ -14342,6 +14552,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
                 }
               }
             }
@@ -15761,6 +15981,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
                 }
               }
             }
@@ -21093,7 +21323,7 @@
         "pattern": "^(?:\\*\\.)?(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z][a-z0-9-]*[a-z0-9]$",
         "description": "A host name, or `*.<domain>` for its subdomains."
       },
-      "InferencePlugin.Field": {
+      "InferenceBackend.Field": {
         "type": "object",
         "properties": {
           "name": {
@@ -21118,9 +21348,51 @@
         "additionalProperties": false,
         "description": "One field of a provider’s Connect form."
       },
-      "InferencePlugin.Payer": {
+      "InferenceBackend.Payer": {
         "type": "string",
         "enum": ["ren", "customer"]
+      },
+      "InferenceBackend.Window": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The vendor’s window, such as `5h` or `7d`."
+          },
+          "title": {
+            "type": "string",
+            "description": "The inference service’s name of the window, such as “Weekly · Opus”."
+          },
+          "percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "enum": ["Infinity", "-Infinity", "NaN"]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How much of the window is used, 0 to 100."
+          },
+          "resetsAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["key", "title", "percent", "resetsAt"],
+        "additionalProperties": false,
+        "description": "One usage window of a subscription."
       },
       "Infra.Applied": {
         "type": "object",
@@ -23941,7 +24213,7 @@
         },
         "required": ["input", "output"],
         "additionalProperties": false,
-        "description": "Only for Ren’s models, which Ren charges for."
+        "description": "Absent for a model the organization pays itself."
       },
       "Models.Price_1": {
         "type": "object",
@@ -25038,7 +25310,7 @@
             "description": "The address of the provider’s logo."
           },
           "payer": {
-            "$ref": "#/components/schemas/InferencePlugin.Payer"
+            "$ref": "#/components/schemas/InferenceBackend.Payer"
           },
           "builtIn": {
             "type": "boolean",
@@ -25073,7 +25345,7 @@
           "fields": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/InferencePlugin.Field"
+              "$ref": "#/components/schemas/InferenceBackend.Field"
             }
           },
           "key": {
@@ -25086,7 +25358,7 @@
               }
             ]
           },
-          "seats": {
+          "subscriptions": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/RenInference.Connection"
@@ -25117,12 +25389,12 @@
           "methods",
           "fields",
           "key",
-          "seats",
+          "subscriptions",
           "modelTypes",
           "canManage"
         ],
         "additionalProperties": false,
-        "description": "One provider of the inference plugins, with the organization’s settings of it."
+        "description": "One provider of the inference backends, with the organization’s settings of it."
       },
       "Provider.Key": {
         "type": "object",
@@ -25484,7 +25756,7 @@
           "limits": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/RenInference.Window"
+              "$ref": "#/components/schemas/InferenceBackend.Window"
             }
           }
         },
@@ -26361,44 +26633,6 @@
       "RenInference.Tone": {
         "type": "string",
         "enum": ["ok", "warn", "error"]
-      },
-      "RenInference.Window": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          },
-          "percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "string",
-                "enum": ["Infinity", "-Infinity", "NaN"]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "resetsAt": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": ["key", "title", "percent"],
-        "additionalProperties": false,
-        "description": "One usage window of a seat, such as its 5-hour or 7-day limit."
       },
       "ResourceIcon.Descriptor": {
         "type": "string",
@@ -28743,22 +28977,24 @@
           },
           "description": {
             "type": "string",
-            "description": "The vendor’s one-line description."
+            "minLength": 1,
+            "description": "The vendor’s one-line description of the model."
           },
           "defaultEffort": {
             "type": "string",
-            "description": "The effort a chat starts with."
+            "minLength": 1,
+            "description": "The effort a chat starts with, when the vendor names one."
           },
           "rank": {
             "type": "integer",
-            "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "The vendor’s order of its models, 1 first."
+            "exclusiveMinimum": 0,
+            "description": "The vendor’s order of its models, 1 first. Absent: the vendor does not order them."
           },
           "featured": {
             "type": "boolean",
             "enum": [true],
-            "description": "One of the models the vendor shows first."
+            "description": "One of the models the vendor shows first; a picker puts the others behind “More models”."
           }
         },
         "required": ["id", "providerID", "name", "variants"],

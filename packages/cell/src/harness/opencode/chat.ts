@@ -77,8 +77,8 @@ export const make = (
     | "activate"
     | "chats"
   >,
-  catalog: Effect.Effect<Option.Option<Models.Catalog>> = Effect.succeed(Option.none()),
-  modelsChanged: Stream.Stream<void> = Stream.empty,
+  catalog: Effect.Effect<Models.Catalog>,
+  modelsChanged: Stream.Stream<void>,
 ): Harness.Chat => {
   const api = host.client
 
@@ -142,16 +142,16 @@ export const make = (
     ),
     models: Effect.gen(function* () {
       const page = yield* api.model.list().pipe(Effect.orDie)
-      const listed = Option.getOrUndefined(yield* catalog)?.endpoints ?? []
-      const providers = new Map(listed.map((endpoint) => [endpoint.id, endpoint]))
-      const entries = new Map(
+      const listed = (yield* catalog).endpoints
+      const endpoints = new Map(listed.map((endpoint) => [endpoint.id, endpoint]))
+      const renModels = new Map(
         listed.flatMap((endpoint) => endpoint.models.map((model) => [`${endpoint.id}/${model.id}`, model] as const)),
       )
       return page.data
         .filter((model) => model.enabled)
         .map((model) => {
-          const provider = providers.get(model.providerID)
-          const entry = entries.get(`${model.providerID}/${model.id}`)
+          const endpoint = endpoints.get(model.providerID)
+          const renModel = renModels.get(`${model.providerID}/${model.id}`)
           const row = {
             id: model.id,
             providerID: model.providerID,
@@ -160,7 +160,7 @@ export const make = (
             input: model.capabilities.input,
             limit: { context: model.limit.context, output: model.limit.output },
           }
-          return provider && entry ? Object.assign(row, SessionModel.listed(provider, entry)) : row
+          return endpoint && renModel ? Object.assign(row, SessionModel.listed(endpoint, renModel)) : row
         })
     }),
     get,

@@ -499,7 +499,6 @@ const elsewhere = new Map([
   ["organization-join-link.accept", "The join page adds the person to the organization, then opens its first space."],
   ["join-link.preview", "The join page shows a space invite link to the person who opens it."],
   ["join-link.accept", "The join page adds the person to the space, then opens it."],
-  ["ren-inference.connect", "The provider sign-in returns to the app in a browser."],
   ["ren-inference.signIn.start", "A subscription sign-in opens the vendor's page from the app's Connect dialog."],
   ["ren-inference.signIn.complete", "The code the vendor's page shows is pasted in the app's Connect dialog."],
   ["ren-inference.key.secret", "ren inference setup"],

@@ -216,19 +216,23 @@ test("an unreadable supported event requests a reread and the stream continues",
         .join("")
       const fetch = () => Promise.resolve(new Response(body, { headers: { "content-type": "text/event-stream" } }))
       const unused = () => Effect.die(new Error("The event stream reads nothing else"))
-      const chat = OpenCodeChat.make({
-        fetch,
-        client: yield* OpenCodeServer.client(fetch),
-        shells: unused,
-        agents: unused,
-        skills: unused,
-        commands: unused,
-        findFiles: unused,
-        environment: unused,
-        git: unused,
-        activate: unused,
-        chats: Option.none(),
-      })
+      const chat = OpenCodeChat.make(
+        {
+          fetch,
+          client: yield* OpenCodeServer.client(fetch),
+          shells: unused,
+          agents: unused,
+          skills: unused,
+          commands: unused,
+          findFiles: unused,
+          environment: unused,
+          git: unused,
+          activate: unused,
+          chats: Option.none(),
+        },
+        Effect.succeed({ endpoints: [] }),
+        Stream.empty,
+      )
       const events = yield* chat.events.pipe(Stream.runCollect)
       expect(events.map((event) => event.type)).toEqual(["server.connected", "session.renamed"])
       expect(events.at(1)?.id).toBe("evt_read")
