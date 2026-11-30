@@ -69,8 +69,7 @@
   --shadow-emphasis-inset: inset 0 1px 0 0 color-mix(in oklch, #268bff, white 30%);
   --border-emphasis: color-mix(in oklch, #268bff, black 10%);
 
-  --header-height: 72px;
-  --header-blur: 20px;
+  --header-height: 64px;
   --layer-header: 100;
 
   --page-wide-max: 1436px;

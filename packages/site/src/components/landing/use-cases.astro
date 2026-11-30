@@ -35,33 +35,31 @@ const CASES = [
 ]
 ---
 
-<section id="use-cases" class="l-wrap">
-  <div class="border-t border-l-line py-16 lg:py-24">
-    <SectionHead first="A factory for every team," second="from product to engineering." />
-    <div class="mt-10 flex flex-col gap-16 lg:mt-14 lg:gap-28">
-      {
-        CASES.map((item, index) => (
-          <div class:list={["flex flex-col gap-8 lg:items-end", index % 2 ? "lg:flex-row-reverse" : "lg:flex-row"]}>
-            <div class="pb-1 lg:flex-1">
-              <p class="text-2xl leading-[33px] tracking-[-0.01em] text-l-muted">{`0${index + 1}`}</p>
-              <h3 class="mt-1 l-title-sm text-l-fg lg:l-title">{item.title}</h3>
-              <p class="mt-3 max-w-[460px] l-body text-l-muted">{item.body}</p>
-              <a href="/docs/factory/" class="mt-5 l-link">
-                {item.link}
-                <ArrowRightIcon />
-              </a>
-            </div>
-            <Embed
-              src={item.src}
-              query={item.query}
-              width={544}
-              height={340}
-              label={`${item.title}. Animated preview`}
-              class="aspect-[544/340] w-full max-w-[544px] rounded-xs lg:w-[544px] lg:shrink-0"
-            />
+<section id="use-cases" class="l-wrap py-16 lg:py-24">
+  <SectionHead first="A factory for every team," second="from product to engineering." />
+  <div class="mt-10 flex flex-col gap-16 lg:mt-14 lg:gap-28">
+    {
+      CASES.map((item, index) => (
+        <div class:list={["flex flex-col gap-8 lg:items-end", index % 2 ? "lg:flex-row-reverse" : "lg:flex-row"]}>
+          <div class="pb-1 lg:flex-1">
+            <p class="text-2xl leading-[33px] tracking-[-0.01em] text-l-muted">{`0${index + 1}`}</p>
+            <h3 class="mt-1 l-title-sm text-l-fg lg:l-title">{item.title}</h3>
+            <p class="mt-3 max-w-[460px] l-body text-l-muted">{item.body}</p>
+            <a href="/docs/factory/" class="mt-5 l-link">
+              {item.link}
+              <ArrowRightIcon />
+            </a>
           </div>
-        ))
-      }
-    </div>
+          <Embed
+            src={item.src}
+            query={item.query}
+            width={544}
+            height={340}
+            label={`${item.title}. Animated preview`}
+            class="aspect-[544/340] w-full max-w-[544px] rounded-lg lg:w-[48.5%] lg:max-w-none lg:shrink-0"
+          />
+        </div>
+      ))
+    }
   </div>
 </section>

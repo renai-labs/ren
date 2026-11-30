@@ -11,12 +11,12 @@
 <style>
 @font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
 /* ---------- Ren tokens: packages/ui/src/styles/index.css ---------- */
-:root{--canvas:#fff;--line:#EBEBEB;--ink:#171717;--muted:#4D4D4D;color-scheme:light;--bd:url(assets/dunes-field/uc1-light.webp);
+:root{--canvas:#fff;--line:#EBEBEB;--ink:#171717;--muted:#4D4D4D;color-scheme:light;--bd:url(assets/dunes-field/uc1-light.avif);
   --bg:#f9f9f9;--fg:#1b1b1b;--card:#fff;--sec:rgba(0,0,0,.08);--mut:rgba(0,0,0,.04);--mfg:#5d5d5d;--faint:#8a8a8a;--border:rgba(0,0,0,.08);
   --sb:#f2f2f2;--sbfg:#464646;--link:#1967d2;--green:#197735;--red:#bd2634;--amber:#8a5700;--violet:#8250df;--azure:#0065cc;
   --soft:0 1px 2px rgba(0,0,0,.04),0 8px 24px -12px rgba(0,0,0,.14);--add:#e2efe7;--del:#fae3df;
   --c-k:#d32a61;--c-v:#d47628;--c-p:#636363;--c-t:#a631be;--c-f:#693acf;--c-o:#08c0ef;--tile-sh:0 1px 2px rgba(0,0,0,.05),0 18px 40px rgba(0,0,0,.14)}
-:root[data-theme=dark]{--canvas:#000;--line:#242424;--ink:#EDEDED;--muted:#A1A1A1;color-scheme:dark;--bd:url(assets/dunes-field/uc1-dark.webp);
+:root[data-theme=dark]{--canvas:#000;--line:#242424;--ink:#EDEDED;--muted:#A1A1A1;color-scheme:dark;--bd:url(assets/dunes-field/uc1-dark.avif);
   --bg:#151515;--fg:#f1f1f1;--card:#1f1f1f;--sec:rgba(255,255,255,.08);--mut:rgba(255,255,255,.04);--mfg:#a3a3a3;--faint:#777;--border:rgba(255,255,255,.08);
   --sb:#101010;--sbfg:#c4c4c4;--link:#8ab4f8;--green:#53c878;--red:#f47780;--amber:#e0a33a;--violet:#a371f7;--azure:#268bff;
   --soft:0 0 #0000;--add:#1f3428;--del:#40201d;
@@ -719,7 +719,7 @@ const tasksApp=()=>`<div class="ren">${sidebar('Tasks')}<div class="rmain"><div 
 
 /* ---------- engine ---------- */
 function mount(root,v){ let run=0, cam, tilt, world;
-  const render=()=>{ root.innerHTML=`<div class="tilt" data-tilt><div class="cam" data-cam>${v.world()}<div class="mcur" data-mcur>${CUR}</div></div></div><div class="thumb">${v.thumb}</div>`; cam=root.querySelector('[data-cam]'); tilt=root.querySelector('[data-tilt]'); v.init&&v.init(ctx); if(v.startAt){ const [x,y]=pt(q(v.startAt[0]),v.startAt[1],v.startAt[2]); shot(x,y,v.startAt[3]); } else shot(...(v.start||[768,384,.354])); };
+  const render=()=>{ root.innerHTML=`<div class="tilt" data-tilt><div class="cam" data-cam>${v.world()}<div class="mcur" data-mcur>${CUR}</div></div></div><div class="thumb">${v.thumb}</div>`; cam=root.querySelector('[data-cam]'); tilt=root.querySelector('[data-tilt]'); cam.style.transition='none'; v.init&&v.init(ctx); if(v.startAt){ const [x,y]=pt(q(v.startAt[0]),v.startAt[1],v.startAt[2]); shot(x,y,v.startAt[3]); } else shot(...(v.start||[768,384,.354])); cam.offsetWidth; cam.style.transition=''; };
   const q=s=>root.querySelector(s), qa=s=>[...root.querySelectorAll(s)];
   const pt=(el,ax=.5,ay=.5)=>{ tilt.classList.add('flat'); const w=cam.getBoundingClientRect(), r=el.getBoundingClientRect(), s=w.width/1536; tilt.classList.remove('flat'); return [(r.left-w.left+r.width*ax)/s,(r.top-w.top+r.height*ay)/s]; };
   const shot=(cx,cy,s,slow)=>{ cam.classList.toggle('slow',!!slow); cam.style.transform=`translate(${272-cx*s}px,${170-cy*s}px) scale(${s})`; };
@@ -733,7 +733,7 @@ function mount(root,v){ let run=0, cam, tilt, world;
       await sleep(300); if(!on())return false; q('[data-snd]').classList.remove('on'); ta.classList.remove('typing'); ta.textContent='Ask anything, @ to mention'; return true; }};
   render();
   root.addEventListener('mouseenter',async()=>{ if(RM)return; const my=++run; root.classList.add('open'); await sleep(60); if(run===my) v.play(ctx,()=>run===my); });
-  root.addEventListener('mouseleave',async()=>{ const my=++run; root.classList.remove('open'); await sleep(300); if(run===my) render(); });
+  root.addEventListener('mouseleave',()=>{ ++run; root.classList.remove('open'); render(); });
 }
 
 /* ---------- thumbnails ---------- */
@@ -896,7 +896,7 @@ const V=[
 
  {name:'G2 · Inline comment with a fix',note:'Hover: Ren comments on line 15 with a one-line fix, Jon commits it, the thread resolves and Ren approves.',
   world:()=>GWIN(470,ghSimple(),'github.com<span>/acme/web/pull/2501/files</span>'),
-  startAt:['[data-ghw]',.5,.5,SC2],
+  startAt:['[data-ghw]',.372,.38,.84],
   async play(c,on){ await sleep(700); if(!on())return; c.q('[data-grvw]').classList.add('on'); await sleep(1800); if(!on())return;
     c.q('[data-grvw]').classList.remove('on'); c.show('gth'); flash(c.q('[data-gbad]'),1400); await sleep(2600); if(!on())return;
     await c.cur(c.q('[data-commit]'),.5,.55,true); if(!on())return;

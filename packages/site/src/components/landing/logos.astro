@@ -1,12 +1,12 @@
 ---
 const LOGOS = [
-  { name: "Regie.ai", src: "/logos/regie.svg", class: "h-7" },
-  { name: "Sabi", src: "/logos/sabi.svg", class: "h-6" },
-  { name: "Triomics", src: "/logos/triomics.svg", class: "h-7" },
-  { name: "invideo", src: "/logos/invideo.png", class: "h-6" },
-  { name: "Brace", src: "/logos/brace.svg", class: "h-7", label: "Brace" },
-  { name: "idto", src: "/logos/idto.svg", class: "h-7" },
-  { name: "Cornell University", src: "/logos/cornell.svg", class: "h-5" },
+  { name: "Regie.ai", src: "/logos/regie.svg", width: 104, height: 30, class: "h-7" },
+  { name: "Sabi", src: "/logos/sabi.svg", width: 99, height: 36, class: "h-6" },
+  { name: "Triomics", src: "/logos/triomics.svg", width: 596, height: 109, class: "h-7" },
+  { name: "invideo", src: "/logos/invideo.png", width: 324, height: 78, class: "h-6" },
+  { name: "Brace", src: "/logos/brace.svg", width: 529, height: 530, class: "h-7", label: "Brace" },
+  { name: "idto", src: "/logos/idto.svg", width: 44, height: 19, class: "h-7" },
+  { name: "Cornell University", src: "/logos/cornell.svg", width: 152, height: 20, class: "h-5" },
 ]
 ---
 
@@ -16,7 +16,15 @@ const LOGOS = [
     {
       LOGOS.map((logo) => (
         <span class="flex shrink-0 items-center gap-2 text-l-fg">
-          <img src={logo.src} alt={logo.name} loading="lazy" class:list={["l-logo w-auto", logo.class]} />
+          <img
+            src={logo.src}
+            alt={logo.name}
+            width={logo.width}
+            height={logo.height}
+            loading="lazy"
+            decoding="async"
+            class:list={["l-logo w-auto", logo.class]}
+          />
           {logo.label ? <span class="text-2xl font-[600] tracking-tight">{logo.label}</span> : null}
         </span>
       ))

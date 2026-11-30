@@ -30,7 +30,7 @@ const indent = `padding-left:${16 + (base.split("/").length - 1) * 16}px`
             data-file={base + name}
             aria-current={base + name === Astro.props.open ? "true" : undefined}
           >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" class="size-4 shrink-0">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4 shrink-0">
               <path
                 d="M9 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5zM9 2v3.5h3.5"
                 stroke-linejoin="round"
@@ -47,7 +47,7 @@ const indent = `padding-left:${16 + (base.split("/").length - 1) * 16}px`
             style={indent}
             aria-expanded={Astro.props.open.startsWith(`${base}${name}/`) ? "true" : "false"}
           >
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" class="size-4 shrink-0">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4 shrink-0">
               <path
                 class="group-aria-expanded:hidden"
                 d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"

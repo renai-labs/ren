@@ -16,7 +16,7 @@ export function ArrowRightIcon() {
 
 export function ArrowUpRightIcon() {
   return (
-    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" className="size-3" aria-hidden>
+    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3" aria-hidden>
       <path d="M3.5 8.5 8.5 3.5M4.5 3.5h4v4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )

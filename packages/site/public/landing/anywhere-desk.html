@@ -9,13 +9,13 @@
 <title>A2 Anywhere · Desk</title>
 <style>
 :root{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-in-out:cubic-bezier(0.77,0,0.175,1);--ease-cam:cubic-bezier(0.65,0,0.35,1)}
-[data-theme]{--canvas:#fff;--surface:#FAFAFA;--line:#EBEBEB;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--dunes:url(assets/dunes-light.webp);color-scheme:light;
+[data-theme]{--canvas:#fff;--surface:#FAFAFA;--line:#EBEBEB;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--dunes:url(assets/dunes-field/anywhere-light.avif);color-scheme:light;
   --wa-bg:#F4F1EC;--wa-wall:url(assets/wa-wall-light.webp);--wa-bar:#F2F1EC;--wa-pill:#FDFCF9;--wa-in:#FFFFFF;--wa-out:#D9FDD3;--wa-ink:#0B0B0B;--wa-time:#6B6B6B;--wa-field:#FFFFFF;--wa-field-line:#D3D0C8;--wa-day:#FFFFFF;
   /* Slack desktop, Aubergine theme, light (sampled from Mobbin) */
   --sl-chrome:linear-gradient(180deg,#4A154B 0%,#3F0E40 100%);--sl-side:#512A56;--sl-side-ink:rgba(255,255,255,.72);--sl-side-head:#fff;--sl-sel:rgba(255,255,255,.92);--sl-sel-ink:#3F0E40;--sl-sel-icon:#3F0E40;--sl-edge:rgba(255,255,255,.1);
   --sl-main:#FFFFFF;--sl-ink:#1D1C1D;--sl-muted:#616061;--sl-line:#E2E2E2;--sl-pill:#FFFFFF;--sl-mention-bg:rgba(29,155,209,.1);--sl-mention:#1264A3;--sl-react:rgba(29,28,29,.06);--sl-badge:rgba(29,28,29,.13);--sl-field:#FFFFFF;--sl-field-line:#BBBABB;--sl-btn-line:#D3D3D3;--sl-code:#E01E5A;--sl-code-bg:rgba(29,28,29,.04);--sl-code-line:rgba(29,28,29,.13);--sl-link:#1264A3;
   --win:#FAFAFA;--win-line:#EBEBEB;--win-ink:#666666;--win-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px rgba(0,0,0,.10)}
-[data-theme="dark"]{--canvas:#000;--surface:#0A0A0A;--line:#242424;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--dunes:url(assets/dunes-dark.webp);color-scheme:dark;
+[data-theme="dark"]{--canvas:#000;--surface:#0A0A0A;--line:#242424;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--dunes:url(assets/dunes-field/anywhere-dark.avif);color-scheme:dark;
   --wa-bg:#0B0C0C;--wa-wall:url(assets/wa-wall-dark.webp);--wa-bar:#0B0C0C;--wa-pill:#1F2121;--wa-in:#242626;--wa-out:#144D37;--wa-ink:#FFFFFF;--wa-time:rgba(255,255,255,.6);--wa-field:#1F2121;--wa-field-line:#2E3030;--wa-day:#242626;
   /* Slack desktop, Aubergine theme, dark (sampled from Mobbin) */
   --sl-chrome:linear-gradient(180deg,#3B1544 0%,#2A0B30 55%,#1F0423 100%);--sl-side:linear-gradient(180deg,#1E1123 0%,#190E1C 100%);--sl-side-ink:rgba(232,232,232,.72);--sl-side-head:#E8E8E8;--sl-sel:#743D81;--sl-sel-ink:#FFFFFF;--sl-sel-icon:#FFFFFF;--sl-edge:rgba(255,255,255,.08);
@@ -245,8 +245,6 @@ body.dark .controls button{border-color:#2E2E2E}
   <div class="grid">
     <article class="tile" data-theme="light"><div class="media"><div class="stage"><div class="world"></div></div></div>
       <p class="caption"><b>Light.</b> Works from anywhere: text Ren on WhatsApp, tag it in Slack, or open the web app.</p></article>
-    <article class="tile" data-theme="dark"><div class="media"><div class="stage"><div class="world"></div></div></div>
-      <p class="caption"><b>Dark.</b> Same tile in dark: WhatsApp dark, Slack's Aubergine dark theme, the web app's dark screenshot.</p></article>
   </div>
   <div class="notes"><ul>
     <li>Slack dark is rebuilt from Slack's current desktop layout (Mobbin): purple chrome, dark sidebar with the selected channel in purple, bookmark bar, date divider, formatting composer.</li>

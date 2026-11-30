@@ -11,14 +11,14 @@
 <script src="assets/tabler.js"></script>
 <style>
 @font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
-:root{--canvas:#fff;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--bd:url(assets/dunes-field/uc2-light.webp);color-scheme:light;
+:root{--canvas:#fff;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--bd:url(assets/dunes-field/uc2-light.avif);color-scheme:light;
   --ease-out:cubic-bezier(0.23,1,0.32,1);--ease-io:cubic-bezier(0.77,0,0.175,1);--ease-cam:cubic-bezier(0.65,0,0.35,1);
   --r-outer:#f2f2f2;--r-card:#f9f9f9;--r-sec:#fff;--r-fill:rgba(0,0,0,.04);--r-fill2:rgba(0,0,0,.08);--r-ink:#1b1b1b;--r-ink2:#5d5d5d;--r-ink3:#8a8a8a;--r-line:rgba(0,0,0,.08);--r-inv:#fff;
   --fg-panel:#ffffff;--fg-canvas:#f5f5f5;--fg-line:#e6e6e6;--fg-ink:#1e1e1e;--fg-mut:#757575;--fg-blue:#0d99ff;
   --wf-bg:#fff;--wf-line:#e8e8ec;--wf-ink:#1c1c22;--wf-mut:#9a9aa5;--wf-fill:#f1f1f4;--wf-acc:#5b5bd6;
   --gh-add:#dafbe1;--gh-add-n:#aceebb;--gh-del:#ffebe9;--gh-del-n:#ffcecb;--k:#cf222e;--s:#0a3069;--f:#8250df;
   --shadow:0 1px 2px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.14)}
-:root[data-theme=dark]{--canvas:#000;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--bd:url(assets/dunes-field/uc2-dark.webp);color-scheme:dark;
+:root[data-theme=dark]{--canvas:#000;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--bd:url(assets/dunes-field/uc2-dark.avif);color-scheme:dark;
   --r-outer:#101010;--r-card:#151515;--r-sec:#1f1f1f;--r-fill:rgba(255,255,255,.04);--r-fill2:rgba(255,255,255,.08);--r-ink:#f1f1f1;--r-ink2:#a3a3a3;--r-ink3:#777;--r-line:rgba(255,255,255,.08);--r-inv:#101010;
   --fg-panel:#2c2c2c;--fg-canvas:#1e1e1e;--fg-line:#444;--fg-ink:#f5f5f5;--fg-mut:#a8a8a8;
   --gh-add:rgba(46,160,67,.15);--gh-add-n:rgba(63,185,80,.3);--gh-del:rgba(248,81,73,.1);--gh-del-n:rgba(248,81,73,.3);--k:#ff7b72;--s:#a5d6ff;--f:#d2a8ff;
@@ -38,6 +38,7 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .media{position:relative;width:544px;height:340px;overflow:hidden;background:var(--bd) center/cover;isolation:isolate}
 .tilt{position:absolute;inset:0;transform:perspective(1600px) var(--tilt,rotateX(10deg) rotateY(-14deg) rotateZ(2deg));transform-origin:60% 60%;transition:transform 1200ms var(--ease-cam)}
 .media.open .tilt{transform:perspective(1600px) rotateX(0) rotateY(0) rotateZ(0)}
+.media.snap,.media.snap *,.media.snap *::before,.media.snap *::after{transition:none!important}
 .cam{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 1100ms var(--ease-io)}
 .cam.slow{transition-duration:1500ms}
 .measure .tilt,.measure .cam{transform:none!important;transition:none!important}
@@ -377,7 +378,7 @@ function makeTile(root,v){
   let run=0;
   const play=async()=>{ const my=++run, on=()=>run===my; root.classList.add('open'); await v.play(ctx,on); };
   root.addEventListener('mouseenter',()=>{ if(document.body.dataset.all!=='1') play(); });
-  root.addEventListener('mouseleave',()=>{ if(document.body.dataset.all!=='1'){ run++; rest(); } });
+  root.addEventListener('mouseleave',()=>{ if(document.body.dataset.all!=='1'){ run++; root.classList.add('snap'); rest(); root.offsetWidth; root.classList.remove('snap'); } });
   root._play=play; root._rest=()=>{ run++; rest(); };
   requestAnimationFrame(rest);
 }

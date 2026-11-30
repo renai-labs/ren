@@ -19,8 +19,12 @@ const near = new IntersectionObserver(
   (entries) => {
     for (const entry of entries) {
       const host = entry.target
-      if (!entry.isIntersecting || !(host instanceof HTMLElement)) continue
-      near.unobserve(host)
+      if (!(host instanceof HTMLElement) || entry.isIntersecting === Boolean(host.firstElementChild)) continue
+      if (!entry.isIntersecting) {
+        host.replaceChildren()
+        delete host.dataset.ready
+        continue
+      }
       const frame = document.createElement("iframe")
       const query = new URLSearchParams(host.dataset.query)
       query.set("theme", theme())
@@ -32,12 +36,15 @@ const near = new IntersectionObserver(
         frame.height = host.dataset.height ?? ""
       } else frame.className = "size-full"
       host.append(frame)
-      resized.observe(host)
+      fit(host)
     }
   },
   { rootMargin: "600px 0px" },
 )
-for (const host of document.querySelectorAll("[data-embed]")) near.observe(host)
+for (const host of document.querySelectorAll("[data-embed]")) {
+  near.observe(host)
+  resized.observe(host)
+}
 
 addEventListener("message", (event: MessageEvent<unknown>) => {
   const frame = frames().find((item) => item.contentWindow === event.source)
