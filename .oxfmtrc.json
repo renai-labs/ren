@@ -10,6 +10,7 @@
     "packages/client/src/effect/generated/",
     "packages/db/migration/",
     "packages/site/.astro/",
+    "packages/site/public/landing/",
     "packages/client/src/react/generated/",
     "packages/cli/src/generated/",
     "packages/app/src/route-tree.gen.ts",

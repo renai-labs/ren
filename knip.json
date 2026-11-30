@@ -61,6 +61,7 @@
     },
     "packages/site": {
       "entry": ["src/layouts/legal.astro", "test/**/*.test.ts", "script/**/*.ts"],
+      "ignore": ["public/**"],
       "ignoreDependencies": ["react-dom", "@types/react-dom"]
     },
     "packages/httpapi-codegen": {

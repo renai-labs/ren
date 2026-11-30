@@ -1,0 +1,295 @@
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+@theme inline {
+  --font-geist: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-geist-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --color-l-bg: var(--l-bg);
+  --color-l-surface: var(--l-surface);
+  --color-l-line: var(--l-line);
+  --color-l-fg: var(--l-fg);
+  --color-l-muted: var(--l-muted);
+  --color-l-dim: var(--l-dim);
+  --color-l-media: var(--l-media);
+  --color-l-solid: var(--l-solid);
+  --color-l-solid-fg: var(--l-solid-fg);
+  --color-l-soft: var(--l-soft);
+  --color-l-soft-line: var(--l-soft-line);
+}
+
+:root {
+  --l-bg: #090909;
+  --l-surface: #111111;
+  --l-line: #212121;
+  --l-fg: #ffffff;
+  --l-muted: #858585;
+  --l-dim: #858585;
+  --l-media: #0a0a0a;
+  --l-solid: #ffffff;
+  --l-solid-fg: #000000;
+  --l-soft: #212121;
+  --l-soft-line: rgb(255 255 255 / 5%);
+  --l-header-bg: rgb(9 9 9 / 80%);
+
+  --color-site-bg: var(--l-bg);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --l-bg: #ffffff;
+  --l-surface: #f5f5f5;
+  --l-line: #ebebeb;
+  --l-fg: #090909;
+  --l-muted: #6f6f6f;
+  --l-dim: #8c8c8c;
+  --l-media: #fafafa;
+  --l-solid: #090909;
+  --l-solid-fg: #ffffff;
+  --l-soft: #f2f2f2;
+  --l-soft-line: rgb(9 9 9 / 8%);
+  --l-header-bg: rgb(255 255 255 / 80%);
+}
+
+:root[data-theme="light"] .l-board {
+  --color-background: #ffffff;
+  --color-foreground: #171717;
+  --color-card: #ffffff;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #171717;
+  --color-secondary-foreground: #171717;
+  --color-muted-foreground: #5d5d5d;
+  --color-border: rgb(0 0 0 / 8%);
+  --color-border-subtle: rgb(0 0 0 / 8%);
+  --color-border-strong: #8a8a8a;
+  --color-tint-1: rgb(0 0 0 / 4%);
+  --color-tint-2: rgb(0 0 0 / 4%);
+  --color-tint-3: rgb(0 0 0 / 4%);
+  --color-tint-4: rgb(0 0 0 / 6%);
+  --color-tint-5: rgb(0 0 0 / 6%);
+  --color-tint-6: rgb(0 0 0 / 8%);
+  --color-text-primary: #171717;
+  --color-text-secondary: #5d5d5d;
+  --color-fill-primary: rgb(0 0 0 / 4%);
+  --color-fill-secondary: rgb(0 0 0 / 8%);
+  --color-icon-tertiary: #5d5d5d;
+  --tint-2: rgb(0 0 0 / 4%);
+  --tint-4: rgb(0 0 0 / 8%);
+  --line-chrome: #e6e6e6;
+  --line-tertiary: #f0f0f0;
+  --primary-foreground: #ffffff;
+}
+
+:root[data-theme="light"] .l-board .factory {
+  --f-bg-primary: #f6f6f6;
+  --f-bg-secondary: #ffffff;
+  --f-bg-tertiary: #f1f1f1;
+  --f-fill-1: rgb(0 0 0 / 4%);
+  --f-fill-2: rgb(0 0 0 / 7%);
+  --f-fill-strong: rgb(0 0 0 / 10%);
+  --f-text-1: #171717;
+  --f-text-2: #5d5d5d;
+  --f-ink: #262626;
+  --f-bg-hover: #f5f5f5;
+  --f-border-1: rgb(0 0 0 / 8%);
+  --f-border-2: #8a8a8a;
+  --f-success: #197735;
+  --f-warning: #8a5700;
+  --f-plan: #6c5bc9;
+  --f-build: #3f69b5;
+  --f-review: #2f7f7c;
+  --f-qa: #2f8a52;
+  --f-release: #6e6e6e;
+  --f-monitor: #8a7330;
+  --f-human: #8a8a8a;
+  --f-amber: #9a7330;
+  --f-teal: #2f7f7c;
+  --f-green: #2f8a52;
+  --f-red: #b54848;
+  --f-grid-0: rgb(0 0 0 / 6%);
+  --f-grid-1: #c9ecd4;
+  --f-grid-2: #8fd6a7;
+  --f-grid-3: #4fb877;
+  --f-grid-4: #2f8a52;
+}
+
+@utility l-root {
+  font-family: var(--font-geist);
+  font-feature-settings: normal;
+  font-variation-settings: normal;
+  color: var(--l-fg);
+}
+
+@utility l-wrap {
+  width: 100%;
+  max-width: 1168px;
+  margin-inline: auto;
+  padding-inline: 24px;
+}
+
+@utility l-display {
+  font-size: 2.25rem;
+  line-height: 2.8125rem;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+}
+
+@utility l-display-sm {
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+}
+
+@utility l-title {
+  font-size: 1.875rem;
+  line-height: 2.5625rem;
+  letter-spacing: -0.02em;
+  font-weight: 400;
+}
+
+@utility l-title-sm {
+  font-size: 1.5rem;
+  line-height: 2.0625rem;
+  letter-spacing: -0.01em;
+  font-weight: 400;
+}
+
+@utility l-lead {
+  font-size: 1.25rem;
+  line-height: 1.71875rem;
+  letter-spacing: -0.01em;
+}
+
+@utility l-body {
+  font-size: 1rem;
+  line-height: 1.5rem;
+  letter-spacing: 0;
+}
+
+@utility l-small {
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
+  letter-spacing: 0;
+}
+
+@utility l-label {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+@utility l-btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    opacity 150ms var(--ease-out-quad),
+    background-color 150ms var(--ease-out-quad),
+    transform 150ms var(--ease-out-quad);
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+@utility l-btn-solid {
+  background: var(--l-solid);
+  color: var(--l-solid-fg);
+
+  &:hover {
+    opacity: 0.88;
+  }
+}
+
+@utility l-btn-soft {
+  background: var(--l-soft);
+  color: var(--l-fg);
+  box-shadow: inset 0 0 0 1px var(--l-soft-line);
+
+  &:hover {
+    background: color-mix(in oklab, var(--l-soft), var(--l-fg) 6%);
+  }
+}
+
+@utility l-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: var(--l-fg);
+
+  & svg {
+    transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  &:hover svg {
+    transform: translateX(3px);
+  }
+}
+
+@utility l-logo {
+  filter: brightness(0) invert(1);
+
+  :root[data-theme="light"] & {
+    filter: brightness(0);
+  }
+}
+
+@utility l-embed {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--l-media);
+
+  & iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0;
+    transform-origin: 0 0;
+    opacity: 0;
+    transition: opacity 400ms ease;
+  }
+
+  &[data-ready] iframe {
+    opacity: 1;
+  }
+}
+
+@utility l-code {
+  line-height: 1.3125rem;
+  color: var(--l-muted);
+  counter-reset: line;
+
+  & .line {
+    display: block;
+    padding-right: 1.25rem;
+    white-space: pre;
+  }
+
+  & .line::before {
+    content: counter(line);
+    counter-increment: line;
+    display: inline-block;
+    width: 2.75rem;
+    margin-right: 1.25rem;
+    text-align: right;
+    opacity: 0.5;
+    user-select: none;
+  }
+
+  & .key {
+    color: var(--l-fg);
+  }
+}

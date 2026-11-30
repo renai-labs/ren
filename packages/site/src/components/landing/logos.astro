@@ -1,0 +1,25 @@
+---
+const LOGOS = [
+  { name: "Regie.ai", src: "/logos/regie.svg", class: "h-7" },
+  { name: "Sabi", src: "/logos/sabi.svg", class: "h-6" },
+  { name: "Triomics", src: "/logos/triomics.svg", class: "h-7" },
+  { name: "invideo", src: "/logos/invideo.png", class: "h-6" },
+  { name: "Brace", src: "/logos/brace.svg", class: "h-7", label: "Brace" },
+  { name: "idto", src: "/logos/idto.svg", class: "h-7" },
+  { name: "Cornell University", src: "/logos/cornell.svg", class: "h-5" },
+]
+---
+
+<section class="l-wrap pt-9 pb-16">
+  <p class="l-small text-l-muted">Teams running on Ren</p>
+  <div class="mt-8 no-scrollbar flex items-center justify-between gap-x-10 overflow-x-auto">
+    {
+      LOGOS.map((logo) => (
+        <span class="flex shrink-0 items-center gap-2 text-l-fg">
+          <img src={logo.src} alt={logo.name} loading="lazy" class:list={["l-logo w-auto", logo.class]} />
+          {logo.label ? <span class="text-2xl font-[600] tracking-tight">{logo.label}</span> : null}
+        </span>
+      ))
+    }
+  </div>
+</section>

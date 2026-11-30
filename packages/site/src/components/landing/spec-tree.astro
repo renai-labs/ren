@@ -1,0 +1,69 @@
+---
+interface Props {
+  paths: string[]
+  open: string
+  base?: string
+}
+
+const base = Astro.props.base ?? ""
+const names = [
+  ...new Set(
+    Astro.props.paths
+      .filter((path) => path.startsWith(base))
+      .map((path) => path.slice(base.length).split("/")[0] ?? ""),
+  ),
+]
+const row =
+  "group flex h-[34px] w-full items-center gap-2.5 pr-3 text-left text-l-muted transition-colors-quick hover:text-l-fg aria-[current=true]:bg-l-solid aria-[current=true]:text-l-solid-fg"
+const indent = `padding-left:${16 + (base.split("/").length - 1) * 16}px`
+---
+
+<ul class="peer-aria-[expanded=false]:hidden">
+  {
+    names.map((name) =>
+      Astro.props.paths.includes(base + name) ? (
+        <li>
+          <button
+            type="button"
+            class={row}
+            style={indent}
+            data-file={base + name}
+            aria-current={base + name === Astro.props.open ? "true" : undefined}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" class="size-4 shrink-0">
+              <path
+                d="M9 2H4.5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V5.5zM9 2v3.5h3.5"
+                stroke-linejoin="round"
+              />
+            </svg>
+            {name}
+          </button>
+        </li>
+      ) : (
+        <li>
+          <button
+            type="button"
+            class={`peer ${row}`}
+            style={indent}
+            aria-expanded={Astro.props.open.startsWith(`${base}${name}/`) ? "true" : "false"}
+          >
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" class="size-4 shrink-0">
+              <path
+                class="group-aria-expanded:hidden"
+                d="M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"
+                stroke-linejoin="round"
+              />
+              <path
+                class="hidden group-aria-expanded:block"
+                d="M2 12V4.5a1 1 0 0 1 1-1h3l1.5 1.5H12a1 1 0 0 1 1 1V7M2 12l1.6-4.3a1 1 0 0 1 .95-.7h9.05a.7.7 0 0 1 .66.93l-1.36 4.37a1 1 0 0 1-.95.7H3a1 1 0 0 1-1-1"
+                stroke-linejoin="round"
+              />
+            </svg>
+            {name}
+          </button>
+          <Astro.self paths={Astro.props.paths} open={Astro.props.open} base={`${base}${name}/`} />
+        </li>
+      ),
+    )
+  }
+</ul>

@@ -1,0 +1,20 @@
+---
+interface Props {
+  first: string
+  second: string
+}
+---
+
+<div class="flex flex-col gap-5 lg:flex-row lg:items-baseline lg:justify-between lg:gap-8">
+  <h2 class="l-display-sm lg:l-display">
+    <span class="block text-l-fg">{Astro.props.first}</span>
+    <span class="block text-l-dim">{Astro.props.second}</span>
+  </h2>
+  {
+    Astro.slots.has("default") ? (
+      <div class="lg:w-[544px] lg:shrink-0">
+        <slot />
+      </div>
+    ) : null
+  }
+</div>

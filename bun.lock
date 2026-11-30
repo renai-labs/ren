@@ -511,6 +511,8 @@
         "@astrojs/react": "catalog:",
         "@base-ui/react": "catalog:",
         "@fontsource-variable/fraunces": "catalog:",
+        "@fontsource-variable/geist": "catalog:",
+        "@fontsource-variable/geist-mono": "catalog:",
         "@fontsource-variable/jetbrains-mono": "catalog:",
         "@ren/ui": "workspace:*",
         "@tabler/icons-react": "catalog:",

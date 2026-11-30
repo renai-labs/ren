@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="embed.js"></script>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A2 Anywhere · Desk</title>
+<style>
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-in-out:cubic-bezier(0.77,0,0.175,1);--ease-cam:cubic-bezier(0.65,0,0.35,1)}
+[data-theme]{--canvas:#fff;--surface:#FAFAFA;--line:#EBEBEB;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--dunes:url(assets/dunes-light.webp);color-scheme:light;
+  --wa-bg:#F4F1EC;--wa-wall:url(assets/wa-wall-light.webp);--wa-bar:#F2F1EC;--wa-pill:#FDFCF9;--wa-in:#FFFFFF;--wa-out:#D9FDD3;--wa-ink:#0B0B0B;--wa-time:#6B6B6B;--wa-field:#FFFFFF;--wa-field-line:#D3D0C8;--wa-day:#FFFFFF;
+  /* Slack desktop, Aubergine theme, light (sampled from Mobbin) */
+  --sl-chrome:linear-gradient(180deg,#4A154B 0%,#3F0E40 100%);--sl-side:#512A56;--sl-side-ink:rgba(255,255,255,.72);--sl-side-head:#fff;--sl-sel:rgba(255,255,255,.92);--sl-sel-ink:#3F0E40;--sl-sel-icon:#3F0E40;--sl-edge:rgba(255,255,255,.1);
+  --sl-main:#FFFFFF;--sl-ink:#1D1C1D;--sl-muted:#616061;--sl-line:#E2E2E2;--sl-pill:#FFFFFF;--sl-mention-bg:rgba(29,155,209,.1);--sl-mention:#1264A3;--sl-react:rgba(29,28,29,.06);--sl-badge:rgba(29,28,29,.13);--sl-field:#FFFFFF;--sl-field-line:#BBBABB;--sl-btn-line:#D3D3D3;--sl-code:#E01E5A;--sl-code-bg:rgba(29,28,29,.04);--sl-code-line:rgba(29,28,29,.13);--sl-link:#1264A3;
+  --win:#FAFAFA;--win-line:#EBEBEB;--win-ink:#666666;--win-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px rgba(0,0,0,.10)}
+[data-theme="dark"]{--canvas:#000;--surface:#0A0A0A;--line:#242424;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--dunes:url(assets/dunes-dark.webp);color-scheme:dark;
+  --wa-bg:#0B0C0C;--wa-wall:url(assets/wa-wall-dark.webp);--wa-bar:#0B0C0C;--wa-pill:#1F2121;--wa-in:#242626;--wa-out:#144D37;--wa-ink:#FFFFFF;--wa-time:rgba(255,255,255,.6);--wa-field:#1F2121;--wa-field-line:#2E3030;--wa-day:#242626;
+  /* Slack desktop, Aubergine theme, dark (sampled from Mobbin) */
+  --sl-chrome:linear-gradient(180deg,#3B1544 0%,#2A0B30 55%,#1F0423 100%);--sl-side:linear-gradient(180deg,#1E1123 0%,#190E1C 100%);--sl-side-ink:rgba(232,232,232,.72);--sl-side-head:#E8E8E8;--sl-sel:#743D81;--sl-sel-ink:#FFFFFF;--sl-sel-icon:#FFFFFF;--sl-edge:rgba(255,255,255,.08);
+  --sl-main:#1C1D21;--sl-ink:#D1D2D3;--sl-muted:#ABABAD;--sl-line:#2F3034;--sl-pill:#1C1D21;--sl-mention-bg:rgba(29,155,209,.18);--sl-mention:#59B4DF;--sl-react:rgba(232,232,232,.08);--sl-badge:rgba(232,232,232,.13);--sl-field:#242529;--sl-field-line:#434448;--sl-btn-line:#434448;--sl-code:#E8912D;--sl-code-bg:rgba(232,232,232,.04);--sl-code-line:rgba(232,232,232,.13);--sl-link:#59B4DF;
+  --win:#1A1A1A;--win-line:#2A2A2A;--win-ink:#8F8F8F;--win-shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.45)}
+*{box-sizing:border-box;margin:0}
+body{background:#fff;color:#171717;font:400 16px/24px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+body.dark{background:#000;color:#EDEDED}
+.page{max-width:1120px;margin:0 auto;padding:64px 0 96px}
+@media (max-width:1180px){.page{padding:48px 16px 80px}}
+header.top{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:40px;flex-wrap:wrap}
+header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-0.05em}
+header.top p{opacity:.72;max-width:520px}
+.controls{display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap}
+.controls button{font:500 14px/20px Geist,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1px solid #DEDEDE;background:transparent;color:inherit;cursor:pointer;transition:transform 160ms var(--ease-out)}
+body.dark .controls button{border-color:#2E2E2E}
+.controls button:active{transform:scale(0.97)}
+.controls button[aria-pressed="true"]{background:currentColor}
+.controls button[aria-pressed="true"] span{color:#fff;mix-blend-mode:difference}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.tile{background:var(--canvas);color:var(--ink);display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.media{position:relative;height:400px;background:var(--dunes) center/cover,var(--surface);overflow:hidden;border-bottom:1px solid var(--line);isolation:isolate}
+.stage{position:absolute;inset:0;transition:transform 700ms var(--ease-cam);transform:perspective(1600px) translate3d(0,0,0) rotateX(0) rotateY(0) rotateZ(0) scale(1)}
+.tile.open .stage{transform:perspective(1600px) translate3d(0,0,30px) rotateX(12deg) rotateY(-14deg) rotateZ(2deg) scale(.96);transition-duration:1300ms}
+.world{position:absolute;left:50%;top:50%;width:0;height:0}
+.caption{padding:20px 24px 24px;color:var(--muted)}
+.caption b{color:var(--ink);font-weight:500}
+.notes{margin-top:32px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px;opacity:.75;max-width:760px}
+.notes ul{padding-left:18px;display:flex;flex-direction:column;gap:6px}
+
+.obj{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 900ms var(--ease-in-out),opacity 600ms ease,filter 600ms ease}
+.obj.back{opacity:0;pointer-events:none}
+.tag{position:absolute;left:0;top:0;z-index:10;display:inline-flex;gap:6px;align-items:center;font:400 12px/16px 'Geist Mono',ui-monospace,monospace;color:var(--ink);background:var(--win);border-radius:6px;padding:4px 8px;box-shadow:0 0 0 1px var(--win-line),var(--win-shadow);transition:transform 900ms var(--ease-in-out),opacity 300ms ease;white-space:nowrap}
+.tag img{width:14px;height:14px}
+.tag.hidden{opacity:0}
+
+/* ---------- iPhone ---------- */
+.phone{width:417px;height:876px;border-radius:68px;background:#111;padding:12px;box-shadow:0 0 0 1px var(--win-line),0 0 0 1.5px #2E2E2E inset,var(--win-shadow)}
+.screen{position:relative;width:393px;height:852px;border-radius:56px;overflow:hidden;background:var(--wa-bg) var(--wa-wall) 0 0/393px auto repeat;font-family:"SF Pro Variable",-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--wa-ink);-webkit-font-smoothing:antialiased}
+.island{position:absolute;left:134px;top:11px;width:125px;height:37px;border-radius:20px;background:#000;z-index:5}
+.wa-top{position:absolute;left:0;right:0;top:0;height:116px;background:var(--wa-bar);z-index:3;box-shadow:0 1px 0 rgba(0,0,0,.04)}
+.status{position:absolute;left:0;right:0;top:0;height:54px;display:flex;align-items:center;justify-content:space-between;padding:6px 32px 0 54px;font:600 17px/22px "SF Pro Variable",-apple-system,"SF Pro Text",Inter,sans-serif;letter-spacing:-.02em}
+.status .r{display:flex;gap:7px;align-items:center}
+.wa-head{position:absolute;left:16px;right:16px;top:59px;height:44px;display:flex;align-items:center;gap:9px}
+.wa-head .back{width:44px;height:44px;border-radius:22px;background:var(--wa-pill);display:grid;place-items:center;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.wa-head .av{width:40px;height:40px;border-radius:20px;overflow:hidden;flex:none}
+.wa-head .av img{width:100%;height:100%;display:block}
+.wa-head .name{font:600 17px/22px "SF Pro Variable",-apple-system,"SF Pro Text",Inter,sans-serif;letter-spacing:-.02em;flex:1}
+.wa-head .calls{width:102px;height:44px;border-radius:22px;background:var(--wa-pill);display:flex;align-items:center;justify-content:space-around;padding:0 10px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.wa-chat{position:absolute;left:0;right:0;top:116px;bottom:96px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.wa-list{display:flex;flex-direction:column;padding:8px 12px 10px}
+.day{align-self:center;background:var(--wa-day);border-radius:9px;padding:3px 12px;font:600 13px/18px "SF Pro Variable",-apple-system,"SF Pro Text",Inter,sans-serif;margin:4px 0 10px;box-shadow:0 1px 1px rgba(0,0,0,.06)}
+.b{position:relative;max-width:300px;padding:6px 10px 7px 11px;border-radius:17px;font:400 17px/22px "SF Pro Variable",-apple-system,"SF Pro Text",Inter,sans-serif;letter-spacing:-.02em;margin-top:2px;box-shadow:0 1px .5px rgba(0,0,0,.08);word-wrap:break-word}
+.b.in{align-self:flex-start;background:var(--wa-in)}
+.b.out{align-self:flex-end;background:var(--wa-out)}
+.b.gap{margin-top:9px}
+.b .sp{display:inline-block;width:var(--mw,62px);height:1px}
+.b .meta{position:absolute;right:9px;bottom:5px;font:400 12px/16px "SF Pro Variable",-apple-system,"SF Pro Text",Inter,sans-serif;color:var(--wa-time);letter-spacing:0;display:inline-flex;gap:3px;align-items:center;white-space:nowrap}
+.b.tail.in{border-bottom-left-radius:5px}
+.b.tail.out{border-bottom-right-radius:5px}
+.b.tail.in::before,.b.tail.out::before{content:"";position:absolute;bottom:0;width:12px;height:13px;background:inherit}
+.b.tail.in::before{left:-5px;clip-path:path("M12 0 L12 13 L0 13 C5 11 7 7 7 0 Z")}
+.b.tail.out::before{right:-5px;clip-path:path("M0 0 L0 13 L12 13 C7 11 5 7 5 0 Z")}
+.b b{font-weight:600}
+.b code{font:400 15px/20px ui-monospace,"SF Mono",Menlo,monospace}
+.b.pre{opacity:0;transform:translateY(8px) scale(.96)}
+.b.show{transition:opacity 240ms var(--ease-out),transform 280ms var(--ease-out);opacity:1;transform:none}
+.wa-foot{position:absolute;left:0;right:0;bottom:0;height:96px;background:var(--wa-bar);display:flex;align-items:flex-start;gap:12px;padding:12px 14px 0 13px}
+.wa-foot .field{flex:1;height:32px;border-radius:16px;background:var(--wa-field);border:1px solid var(--wa-field-line);display:flex;align-items:center;justify-content:flex-end;padding:0 8px}
+.home-ind{position:absolute;left:130px;bottom:8px;width:134px;height:5px;border-radius:3px;background:var(--wa-ink);opacity:.9}
+
+
+/* ---------- Slack desktop (2024 layout: rail + sidebar + channel, from Mobbin refs) ---------- */
+.slackwin{width:920px}
+.slack{width:920px;height:500px;overflow:hidden;background:var(--sl-chrome);display:grid;grid-template-columns:66px 1fr;grid-template-rows:38px 1fr;font-family:Lato,"Slack-Lato",system-ui,sans-serif;color:var(--sl-ink)}
+.sl-bar{grid-column:1/3;display:flex;align-items:center;padding:0 12px}
+.sl-dots{display:flex;gap:8px;width:66px}.sl-dots i{width:12px;height:12px;border-radius:6px;background:rgba(255,255,255,.25)}
+.sl-nav{display:flex;gap:14px;color:rgba(255,255,255,.8);margin-left:140px;margin-right:14px}
+.sl-search{width:390px;height:26px;border-radius:6px;background:rgba(255,255,255,.18);color:rgba(255,255,255,.82);font:400 13px/26px Lato,sans-serif;padding:0 10px;display:flex;gap:8px;align-items:center}
+.sl-help{margin-left:auto;color:rgba(255,255,255,.8)}
+.sl-rail{display:flex;flex-direction:column;align-items:center;gap:12px;padding-top:4px;color:#fff}
+.sl-ws{width:36px;height:36px;border-radius:9px;background:#E8E8E8;color:#1D1C1D;font:900 18px/36px Lato,sans-serif;text-align:center;box-shadow:0 0 0 2px rgba(255,255,255,.15)}
+.sl-ri{display:flex;flex-direction:column;align-items:center;gap:3px;font:700 11px/13px Lato,sans-serif;color:rgba(255,255,255,.9)}
+.sl-ri span{width:36px;height:36px;border-radius:9px;display:grid;place-items:center}
+.sl-ri.on span{background:rgba(255,255,255,.22)}
+.sl-me{margin-top:auto;margin-bottom:12px;width:32px;height:32px;border-radius:8px;overflow:hidden;position:relative}.sl-me img{width:100%;height:100%;display:block}
+.sl-me::after{content:"";position:absolute;right:-1px;bottom:-1px;width:10px;height:10px;border-radius:5px;background:#2BAC76;box-shadow:0 0 0 2px #2A0B30}
+.sl-body{display:grid;grid-template-columns:196px 1fr;margin:0 5px 5px 0;border-radius:8px;overflow:hidden;box-shadow:0 0 0 1px var(--sl-edge)}
+.sl-side{background:var(--sl-side);color:var(--sl-side-ink);padding:10px 8px;font:400 15px/26px Lato,sans-serif;border-right:1px solid var(--sl-edge)}
+.sl-side .wh{display:flex;align-items:center;gap:4px;font:900 18px/24px Lato,sans-serif;color:var(--sl-side-head);padding:2px 8px 12px}
+.sl-side .wh .ic{margin-left:auto;display:flex;gap:10px;opacity:.85}
+.sl-side .row{padding:0 10px;border-radius:6px;display:flex;gap:8px;align-items:center;white-space:nowrap}
+.sl-side .row svg{flex:none;opacity:.85}
+.sl-side .row.on{background:var(--sl-sel);color:var(--sl-sel-ink);font-weight:700}
+.sl-side .sec{display:flex;gap:6px;align-items:center;padding:10px 10px 0}
+.sl-side .sec::before{content:"";border:4px solid transparent;border-top:5px solid currentColor;margin-top:5px;opacity:.85}
+.sl-side .dm{width:18px;height:18px;border-radius:4px;flex:none;display:block}
+.sl-main{position:relative;background:var(--sl-main);display:flex;min-width:0;overflow:hidden}
+.sl-chan{flex:1;min-width:0;display:flex;flex-direction:column}
+.sl-chhead{flex:none;border-bottom:1px solid var(--sl-line)}
+.sl-chhead .t{height:44px;display:flex;align-items:center;white-space:nowrap;padding:0 12px 0 18px;gap:4px;font:900 18px/22px Lato,sans-serif}
+.sl-chhead .t .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.sl-btn{height:28px;border:1px solid var(--sl-btn-line);border-radius:6px;display:inline-flex;align-items:center;gap:6px;padding:0 8px;font:700 13px/1 Lato,sans-serif;color:var(--sl-ink)}
+.sl-btn .fa{display:flex}.sl-btn .fa img{width:18px;height:18px;border-radius:4px;margin-left:-5px;box-shadow:0 0 0 2px var(--sl-main)}
+.sl-btn .fa img:first-child{margin-left:0}
+.sl-chhead .bm{height:26px;display:flex;align-items:center;gap:6px;padding:0 18px 6px;font:400 13px/1 Lato,sans-serif;color:var(--sl-muted)}
+.sl-msgs{flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding:0 0 6px;min-height:0;overflow:hidden}
+.sl-day{position:relative;display:flex;justify-content:center;margin:6px 0 4px}
+.sl-day::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:var(--sl-line)}
+.sl-day span{position:relative;background:var(--sl-pill);border:1px solid var(--sl-line);border-radius:14px;height:26px;padding:0 12px;display:inline-flex;align-items:center;gap:5px;font:700 13px/1 Lato,sans-serif}
+.sl-m{display:grid;grid-template-columns:36px 1fr;gap:8px;padding:6px 18px}
+.sl-av{width:36px;height:36px;border-radius:8px;overflow:hidden;display:grid;place-items:center;font:700 14px/1 Lato,sans-serif;color:#fff}
+.sl-av img{width:100%;height:100%;display:block}
+.sl-name{font:900 15px/22px Lato,sans-serif;display:flex;gap:6px;align-items:baseline;white-space:nowrap}
+.sl-name small{font:400 12px/22px Lato,sans-serif;color:var(--sl-muted)}
+.sl-name .app{font:700 10px/14px Lato,sans-serif;background:var(--sl-badge);color:var(--sl-muted);border-radius:3px;padding:0 3px;align-self:center}
+.sl-text{font:400 15px/22px Lato,sans-serif}
+.sl-text b{font-weight:900}
+.sl-text code{font:400 12px/18px Monaco,Menlo,monospace;color:var(--sl-code);background:var(--sl-code-bg);border:1px solid var(--sl-code-line);border-radius:3px;padding:1px 3px}
+.mention{color:var(--sl-mention);background:var(--sl-mention-bg);border-radius:3px;padding:0 2px}
+.sl-react{display:inline-flex;gap:4px;align-items:center;margin-top:4px;height:24px;border-radius:12px;padding:0 8px;background:var(--sl-react);font:700 11px/1 Lato,sans-serif;color:var(--sl-ink)}
+.sl-react em{font-style:normal;font-size:14px}
+.sl-replies{display:flex;gap:8px;align-items:center;margin-top:4px;white-space:nowrap;overflow:hidden;font:700 13px/24px Lato,sans-serif;color:var(--sl-link)}
+.sl-replies img{width:24px;height:24px;border-radius:6px}
+.sl-replies small{font:400 13px/24px Lato,sans-serif;color:var(--sl-muted)}
+.sl-compose{margin:0 18px 14px;border:1px solid var(--sl-field-line);background:var(--sl-field);border-radius:8px;display:flex;flex-direction:column;color:var(--sl-muted)}
+.sl-compose .fmt,.sl-compose .act{display:flex;gap:14px;align-items:center;padding:7px 10px;font:400 13px/16px Lato,sans-serif;opacity:.55}
+.sl-compose .fmt i{width:1px;height:16px;background:currentColor;opacity:.5}
+.sl-compose .ph{padding:2px 12px 4px;font:400 15px/22px Lato,sans-serif}
+.sl-compose .act{opacity:.85}.sl-compose .act .send{margin-left:auto;opacity:.5}
+.sl-thread{flex:none;width:0;overflow:hidden;background:var(--sl-main);border-left:1px solid var(--sl-line);transition:width 520ms var(--ease-out);display:flex;flex-direction:column}
+.sl-thread>*{width:296px}
+.sl-thread.on{width:296px}
+.sl-thread .th{height:44px;flex:none;border-bottom:1px solid var(--sl-line);display:flex;align-items:center;gap:8px;padding:0 14px;font:900 18px/22px Lato,sans-serif}
+.sl-thread .th small{font:400 13px/22px Lato,sans-serif;color:var(--sl-muted)}
+.sl-thread .th .x{margin-left:auto;color:var(--sl-muted)}
+.sl-thread .sl-m{padding:8px 14px}
+.sl-count{display:flex;align-items:center;gap:10px;padding:0 14px;font:400 13px/20px Lato,sans-serif;color:var(--sl-muted)}
+.sl-count::after{content:"";flex:1;height:1px;background:var(--sl-line)}
+.sl-in{opacity:0;transform:translateY(6px);transition:opacity 260ms var(--ease-out),transform 300ms var(--ease-out)}
+.sl-in.on{opacity:1;transform:none}
+
+/* ---------- browser window with the real Ren web app ---------- */
+.panel{border-radius:12px;overflow:hidden;background:var(--win);box-shadow:0 0 0 1px var(--win-line),var(--win-shadow)}
+.panel .chrome{height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--win-line);background:var(--win);font:400 12px/16px 'Geist Mono',ui-monospace,monospace;color:var(--win-ink)}
+/* ---------- Ren web app, rebuilt from packages/ui tokens + conversation-shell (SF Pro / IBM Plex Mono) ---------- */
+@font-face{font-family:"SF Pro Variable";font-style:normal;font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
+[data-theme]{--r-outer:#f2f2f2;--r-card:#f9f9f9;--r-sec:#ffffff;--r-fill:rgba(0,0,0,.04);--r-fill2:rgba(0,0,0,.08);--r-ink:#1b1b1b;--r-ink2:#5d5d5d;--r-ink3:#8a8a8a;--r-line:rgba(0,0,0,.08);--r-inv:#ffffff}
+[data-theme="dark"]{--r-outer:#101010;--r-card:#151515;--r-sec:#1f1f1f;--r-fill:rgba(255,255,255,.04);--r-fill2:rgba(255,255,255,.08);--r-ink:#f1f1f1;--r-ink2:#a3a3a3;--r-ink3:#777777;--r-line:rgba(255,255,255,.08);--r-inv:#101010}
+.desk{width:1440px;height:836px}
+.ren{position:relative;width:1440px;height:800px;background:var(--r-outer);display:grid;grid-template-columns:248px 1fr;font-family:"SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
+.ren svg{flex:none;display:block}
+.rs{display:flex;flex-direction:column;padding:14px 10px 12px 12px;font-size:15px;line-height:20px;color:var(--r-ink2);min-width:0}
+.rs .logo{display:flex;align-items:center;gap:8px;padding:4px 8px 14px;color:var(--r-ink);font-size:19px;font-weight:600;letter-spacing:-.02em}
+.rs .logo .s{margin-left:auto;color:var(--r-ink)}
+.rs .it{display:flex;align-items:center;gap:12px;height:34px;padding:0 8px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs .it svg{color:var(--r-ink2)}
+.rs .hd{display:flex;align-items:center;justify-content:space-between;padding:18px 8px 6px;font-weight:600;color:var(--r-ink2)}
+.rs .ch{display:block;height:34px;line-height:34px;padding:0 10px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs .ch.on{background:var(--r-fill2);color:var(--r-ink)}
+.rs .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:8px}
+.rs .me .av{width:32px;height:32px;border-radius:16px;background:#8a8a8a;color:#fff;font-size:12px;font-weight:600;display:grid;place-items:center}
+.rs .me b{display:block;font-weight:500;color:var(--r-ink)}.rs .me small{font-size:13px;line-height:16px}
+.rs .me .ic{margin-left:auto;display:flex;gap:10px;color:var(--r-ink)}
+.rc{margin:8px 8px 8px 0;border:1px solid var(--r-line);border-radius:12px;background:var(--r-card);display:flex;overflow:hidden;min-width:0}
+.rchat{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+.rhead{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 0 22px;font-size:16px;color:var(--r-ink)}
+.rhead .crumb2{color:var(--r-ink2)}
+.rhead .r{margin-left:auto;display:flex;align-items:center;gap:16px;color:var(--r-ink2)}
+.rhead .ring{display:flex;align-items:center;gap:6px}.rhead .ring i{width:16px;height:16px;border-radius:8px;border:2px solid var(--r-ink3)}
+.rhead .tog{width:36px;height:36px;border-radius:8px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink)}
+.rscroll{position:relative;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.rlist{width:640px;margin:0 auto;display:flex;flex-direction:column;gap:24px;padding:0 0 160px}
+.rmsg-u{align-self:flex-end;max-width:83%;background:var(--r-fill);border-radius:12px;border-top-right-radius:8px;padding:8px 16px;font-size:16px;line-height:24px}
+.rmsg-u .via{display:flex;align-items:center;gap:8px;font-size:12px;line-height:16px;color:var(--r-ink2);margin:2px 0 8px}
+.rmsg-u .via img{width:14px;height:14px}
+.rmsg-a{font-size:16px;line-height:26px;color:var(--r-ink)}
+.rmsg-a h4{font-size:16px;font-weight:600;margin:0 0 8px}
+.rmsg-a ol{padding-left:22px;margin:0 0 12px}.rmsg-a li{margin:4px 0}
+.rmsg-a p{margin:0}
+.rmsg-a code{font:400 14px/20px "IBM Plex Mono",ui-monospace,monospace;background:var(--r-fill2);border-radius:4px;padding:2px 5px}
+.rmsg-a b{font-weight:600}
+.rin{opacity:0;transform:translateY(8px)}
+.rin.on{opacity:1;transform:none;transition:opacity 300ms var(--ease-out),transform 360ms var(--ease-out)}
+.rcomp{position:absolute;left:50%;bottom:16px;width:640px;margin-left:-320px;background:var(--r-sec);border:1px solid var(--r-line);border-radius:16px;box-shadow:0 4px 16px rgba(0,0,0,.05)}
+.rcomp .ta{min-height:56px;padding:16px 18px 6px;font-size:16px;line-height:24px;color:var(--r-ink)}
+.rcomp .ta .ph{color:var(--r-ink3)}
+.rcomp .ta .caret{display:inline-block;width:1.5px;height:19px;background:var(--r-ink);vertical-align:-3px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.rcomp .row{display:flex;align-items:center;gap:12px;padding:6px 10px 10px}
+.rcomp .pl{width:32px;height:32px;border-radius:16px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink)}
+.rcomp .lin{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--r-ink2)}
+.rcomp .lin img{width:18px;height:18px;display:block;border-radius:4px}
+.rcomp .model{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:15px;color:var(--r-ink2)}.rcomp .model span{color:var(--r-ink3)}
+.rcomp .send{width:32px;height:32px;border-radius:16px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink3);transition:background 160ms ease,color 160ms ease,transform 160ms var(--ease-out)}
+.rcomp .send.on{background:var(--r-ink);color:var(--r-inv)}
+.rcomp .send.press{transform:scale(.92)}
+.ract{width:384px;flex:none;border-left:1px solid var(--r-line);display:flex;flex-direction:column;padding:8px}
+.ract .tabs{height:44px;flex:none;display:flex;align-items:center;gap:6px;color:var(--r-ink2);font-size:15px}
+.ract .tab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px}
+.ract .tab.on{background:var(--r-fill2);color:var(--r-ink)}
+.ract .tabs .r{margin-left:auto;display:flex;gap:16px;padding-right:6px;color:var(--r-ink2)}
+.ract .all{padding:12px 10px;font-size:16px;font-weight:500;border-bottom:1px solid var(--r-line);flex:none}
+.ract .list{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:6px}
+.ract .rw{position:relative;display:flex;align-items:center;gap:12px;height:40px;padding:0 10px 0 16px;font-size:15px;white-space:nowrap;flex:none}
+.ract .rw svg{color:var(--r-ink2)}
+.ract .rw .t{text-decoration:underline;text-decoration-color:var(--r-line);text-decoration-thickness:2px;text-underline-offset:6px;overflow:hidden;text-overflow:ellipsis}
+.ract .rw .n{color:var(--r-ink2)}
+.ract .rw.m{padding-left:10px}.ract .rw.m .t{text-decoration:none}
+.ract .rw.m .time{margin-left:auto;color:var(--r-ink2);font-variant-numeric:tabular-nums}
+.ract .rw.link::after{content:"";position:absolute;left:24px;top:31px;width:1.5px;height:10px;background:var(--r-line)}
+@media (prefers-reduced-motion:reduce){.stage,.obj,.tag,.b.show,.sl-thread,.sl-in{transition-duration:0ms !important}}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="top">
+    <h1>A2 · Anywhere</h1>
+    <p>1 Desk, light and dark. At rest: the web app, Slack and the phone stacked. On hover they come forward one at a time: WhatsApp, then the Slack tag, then the Ren web app where it all lands. Leaving resets it.</p>
+  </header>
+  <div class="controls">
+    <button id="openall" aria-pressed="false"><span>Open both</span></button>
+    <button id="slow" aria-pressed="false"><span>Slow motion</span></button>
+    <button id="page" aria-pressed="false"><span>Dark page</span></button>
+  </div>
+  <div class="grid">
+    <article class="tile" data-theme="light"><div class="media"><div class="stage"><div class="world"></div></div></div>
+      <p class="caption"><b>Light.</b> Works from anywhere: text Ren on WhatsApp, tag it in Slack, or open the web app.</p></article>
+    <article class="tile" data-theme="dark"><div class="media"><div class="stage"><div class="world"></div></div></div>
+      <p class="caption"><b>Dark.</b> Same tile in dark: WhatsApp dark, Slack's Aubergine dark theme, the web app's dark screenshot.</p></article>
+  </div>
+  <div class="notes"><ul>
+    <li>Slack dark is rebuilt from Slack's current desktop layout (Mobbin): purple chrome, dark sidebar with the selected channel in purple, bookmark bar, date divider, formatting composer.</li>
+    <li>Hover order: WhatsApp (Maya's chat plays), Slack (👀 on the tag, thread opens with Ren's reply), then the web app. Only the one in front is fully visible; the rest fade back.</li>
+  </ul></div>
+</div>
+<script>
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; let SPEED=1;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms/SPEED));
+const h=(html)=>{ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; };
+const I={ /* SF-symbol-like strokes */
+  back:'<svg width="13" height="22" viewBox="0 0 13 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2 2 11l9 9"/></svg>',
+  video:'<svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="1.5" y="2" width="17" height="16" rx="4"/><path d="M18.5 8 26 3.5v13L18.5 12z"/></svg>',
+  phone:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M5.5 2.5h3l1.8 4.6-2.3 1.6a12 12 0 0 0 7.3 7.3l1.6-2.3 4.6 1.8v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 3.5 4.7a2 2 0 0 1 2-2.2z"/></svg>',
+  plus:'<svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 2v18M2 11h18"/></svg>',
+  sticker:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M21 13V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h6"/><path d="M21 13a8 8 0 0 0-8 8"/></svg>',
+  camera:'<svg width="24" height="22" viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M2 7a3 3 0 0 1 3-3h2.5L9.5 1h7l2 3H21a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3z"/><circle cx="13" cy="11.5" r="4.2"/></svg>',
+  mic:'<svg width="16" height="24" viewBox="0 0 16 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><rect x="4" y="1" width="8" height="14" rx="4"/><path d="M1 11a7 7 0 0 0 14 0M8 18v5"/></svg>',
+  ticks:'<svg width="17" height="11" viewBox="0 0 17 11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 6.2 4 9.4 10.6 1.6M7.2 9.4l.6.1L15 1.6"/></svg>',
+  signal:'<svg width="19" height="12" viewBox="0 0 19 12" fill="currentColor"><rect x="0" y="8" width="3.2" height="4" rx="1"/><rect x="5" y="5.5" width="3.2" height="6.5" rx="1"/><rect x="10" y="3" width="3.2" height="9" rx="1"/><rect x="15" y="0" width="3.2" height="12" rx="1"/></svg>',
+  wifi:'<svg width="17" height="12" viewBox="0 0 17 12" fill="currentColor"><path d="M8.5 2.6c2.4 0 4.6.9 6.3 2.4l1.2-1.3A10.9 10.9 0 0 0 8.5.8 10.9 10.9 0 0 0 1 3.7l1.2 1.3a9.1 9.1 0 0 1 6.3-2.4zm0 3.6c1.4 0 2.7.5 3.7 1.4l1.2-1.3a7.3 7.3 0 0 0-9.8 0l1.2 1.3c1-.9 2.3-1.4 3.7-1.4zm0 3.5c.5 0 1 .2 1.3.5L8.5 11.8 7.2 10.2c.3-.3.8-.5 1.3-.5z"/></svg>',
+  batt:'<svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="23" height="12" rx="3.8" stroke="currentColor" opacity=".4"/><rect x="2" y="2" width="20" height="9" rx="2.4" fill="currentColor"/><path d="M25 4.5v4a2 2 0 0 0 0-4z" fill="currentColor" opacity=".45"/></svg>',
+  home:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>',
+  dms:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 5h11a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H9l-4 3v-3H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/><path d="M17 9h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-1v3l-4-3h-3"/></svg>',
+  bell:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></svg>',
+  later:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+  arrowL:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  arrowR:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity=".5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  clock:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  search:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>',
+  hash:'<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 3 7 21M17 3l-2 18M4 8h17M3 16h17"/></svg>',
+};
+
+Object.assign(I,{
+  help:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg>',
+  more:'<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
+  filter:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M7 12h10M10 17h4"/></svg>',
+  compose:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h6"/><path d="M17 3l4 4-9 9H8v-4z"/></svg>',
+  unreads:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  threads:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M8 10h8M8 14h5"/></svg>',
+  sent:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 4l18 8-18 8 3-8z"/><path d="M6 12h15"/></svg>',
+  caret:'<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>',
+  headph:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="5" height="7" rx="2"/><rect x="16" y="14" width="5" height="7" rx="2"/></svg>',
+  canvas:'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 4h16v10l-6 6H4z"/><path d="M14 20v-6h6"/></svg>',
+  plusS:'<svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  x:'<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  send:'<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 20.5 21 12 3 3.5l2.5 8.5z"/></svg>',
+});
+const REN='assets/ren-logo.svg';
+
+/* WhatsApp: Maya's lines are the ones in the docs' web activity (20:03:28, 20:03:58, 20:04:28). */
+const WA=[
+  {who:'out',t:'Do order emails still show prices in dollars?',at:'8:02 PM'},
+  {who:'in',t:'Checking.',at:'8:02 PM'},
+  {who:'in',t:'The order confirmation does. Want it in the buyer’s currency?',at:'8:03 PM'},
+  {who:'out',t:'Yes, change the shipping email too.',at:'8:03 PM'},
+  {who:'in',t:'Done. Both are committed as <b>Order emails in the buyer’s currency</b>.',at:'8:03 PM'},
+  {who:'out',t:'What else still prints prices in dollars?',at:'8:03 PM'},
+  {who:'in',t:'The invoice PDF and the CSV export.',at:'8:04 PM'},
+  {who:'out',t:'Yes, fix the invoice PDF next.',at:'8:04 PM'},
+  {who:'in',t:'On it. I’ll leave that one uncommitted so you can check it in Changes first.',at:'8:04 PM'},
+];
+function phone(){
+  const el=h(`<div class="obj"><div class="phone"><div class="screen">
+    <div class="island"></div>
+    <div class="wa-top"><div class="status"><span>9:41</span><span class="r">${I.signal}${I.wifi}${I.batt}</span></div>
+      <div class="wa-head"><span class="back">${I.back}</span><span class="av"><img src="${REN}" alt=""></span><span class="name">Ren</span><span class="calls">${I.video}${I.phone}</span></div></div>
+    <div class="wa-chat"><div class="wa-list"><div class="day">Today</div></div></div>
+    <div class="wa-foot">${I.plus}<span class="field">${I.sticker}</span>${I.camera}<span style="padding:0 4px">${I.mic}</span></div>
+    <div class="home-ind"></div></div></div></div>`);
+  const list=el.querySelector('.wa-list');
+  const bubbles=WA.map((m,i)=>{ const next=WA[i+1], prev=WA[i-1]; const tail=!next||next.who!==m.who; const gap=prev&&prev.who!==m.who;
+    const b=h(`<div class="b ${m.who}${tail?' tail':''}${gap?' gap':''}" style="--mw:${m.who==='out'?76:56}px">${m.t}<span class="sp"></span><span class="meta">${m.at}${m.who==='out'?I.ticks:''}</span></div>`); list.appendChild(b); return b; });
+  const set=k=>bubbles.forEach((b,i)=>{ b.style.display=i<k?'':'none'; b.classList.remove('pre','show'); });
+  const reveal=k=>{ const h0=list.offsetHeight; const b=bubbles[k]; b.style.display=''; b.classList.add('pre'); const h1=list.offsetHeight;
+    list.animate([{transform:`translateY(${h1-h0}px)`},{transform:'translateY(0)'}],{duration:300/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)'});
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{ b.classList.add('show'); b.classList.remove('pre'); })); };
+  set(WA.length);
+  return {el, rest(){ set(WA.length); }, async play(on,start=3,step=760){ set(start); for(let k=start;k<WA.length;k++){ await sleep(k===start?450:(WA[k].who==='in'&&WA[k-1].who==='in'?560:step)); if(!on()) return; reveal(k); } } };
+}
+
+/* Slack: Maya tags @Ren in #engineering; Ren adds 👀 and answers in the thread (slack/reply.ts). */
+function slack(){
+  const ms=`<span class="sl-av"><img src="assets/avatars/maya.jpg" alt=""></span>`;
+  const ask=`<span class="mention">@Ren</span> the CSV export still writes <code>$1249.50</code>. Can it write a plain number and add a currency column?`;
+  const el=h(`<div class="obj"><div class="slackwin panel"><div class="chrome"><span>app.slack.com/client/northwind/engineering</span><span>Slack</span></div><div class="slack">
+    <div class="sl-bar"><span class="sl-nav">${I.arrowL}${I.arrowR}${I.clock}</span><span class="sl-search">${I.search}Search Northwind</span><span class="sl-help">${I.help}</span></div>
+    <div class="sl-rail"><div class="sl-ws">N</div>
+      <div class="sl-ri on"><span>${I.home}</span>Home</div><div class="sl-ri"><span>${I.dms}</span>DMs</div><div class="sl-ri"><span>${I.bell}</span>Activity</div><div class="sl-ri"><span>${I.later}</span>Later</div><div class="sl-ri"><span>${I.more}</span>More</div>
+      <div class="sl-me"><img src="assets/avatars/maya.jpg" alt=""></div></div>
+    <div class="sl-body">
+      <div class="sl-side"><div class="wh">Northwind ${I.caret}<span class="ic">${I.filter}${I.compose}</span></div>
+        <div class="row">${I.unreads}Unreads</div><div class="row">${I.threads}Threads</div><div class="row">${I.sent}Drafts &amp; sent</div>
+        <div class="sec">Channels</div>
+        <div class="row">${I.hash}general</div><div class="row on">${I.hash}engineering</div><div class="row">${I.hash}finance</div>
+        <div class="sec">Direct messages</div>
+        <div class="row"><img class="dm" src="assets/avatars/jon.jpg" alt="">Jon Ortiz</div>
+        <div class="sec">Apps</div><div class="row"><img src="${REN}" width="18" height="18" style="border-radius:4px">Ren</div></div>
+      <div class="sl-main"><div class="sl-chan">
+        <div class="sl-chhead"><div class="t">${I.hash}engineering ${I.caret}<span class="r"><span class="sl-btn"><span class="fa"><img src="assets/avatars/maya.jpg"><img src="assets/avatars/jon.jpg"><img src="assets/avatars/p3.jpg"></span>6</span><span class="sl-btn">${I.headph}Huddle</span><span class="sl-btn">${I.canvas}</span></span></div>
+          <div class="bm">${I.plusS}Add a bookmark</div></div>
+        <div class="sl-msgs">
+          <div class="sl-day"><span>Today ${I.caret}</span></div>
+          <div class="sl-m"><span class="sl-av"><img src="assets/avatars/jon.jpg" alt=""></span><div><div class="sl-name">Jon Ortiz<small>7:58 PM</small></div><div class="sl-text">Finance says the CSV import broke again on the EU orders.</div></div></div>
+          <div class="sl-m">${ms}<div><div class="sl-name">Maya Shen<small>8:10 PM</small></div>
+            <div class="sl-text">${ask}</div>
+            <span class="sl-react sl-in" data-k="eyes"><em>👀</em>1</span>
+            <div class="sl-replies sl-in" data-k="replies"><img src="${REN}" alt="">1 reply<small>8:11 PM</small></div></div></div>
+        </div>
+        <div class="sl-compose"><div class="fmt"><b>B</b><em>I</em><s>S</s><i></i>🔗<i></i>≡<i></i>&lt;/&gt;</div><div class="ph">Message #engineering</div>
+          <div class="act">${I.plusS}<span>Aa</span><span>☺</span><span>@</span><span class="send">${I.send}</span></div></div></div>
+        <div class="sl-thread"><div class="th">Thread<small># engineering</small><span class="x">${I.x}</span></div>
+          <div class="sl-m">${ms}<div><div class="sl-name">Maya Shen<small>8:10 PM</small></div><div class="sl-text">${ask}</div></div></div>
+          <div class="sl-count sl-in" data-k="count">1 reply</div>
+          <div class="sl-m sl-in" data-k="reply"><span class="sl-av"><img src="${REN}" alt=""></span><div><div class="sl-name">Ren<span class="app">APP</span><small>8:11 PM</small></div>
+            <div class="sl-text">Done. The export now writes <code>1249.50</code> with a <code>currency</code> column. It’s waiting in <b>Changes</b> next to the invoice PDF fix, so you can review both together.</div></div></div>
+        </div>
+      </div></div></div></div></div>`);
+  const q=k=>el.querySelector(`[data-k="${k}"]`); const th=el.querySelector('.sl-thread');
+  const rest=()=>{ q('eyes').classList.add('on'); ['replies','count','reply'].forEach(k=>q(k).classList.remove('on')); th.classList.remove('on'); };
+  rest();
+  return {el, rest, async play(on){ q('eyes').classList.remove('on'); await sleep(500); if(!on()) return; q('eyes').classList.add('on'); await sleep(800); if(!on()) return;
+    q('replies').classList.add('on'); await sleep(450); if(!on()) return; th.classList.add('on'); await sleep(420); if(!on()) return; q('count').classList.add('on'); q('reply').classList.add('on'); } };
+}
+
+const TB={"file": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2l.117 .007a1 1 0 0 1 .876 .876l.007 .117v4l.005 .15a2 2 0 0 0 1.838 1.844l.157 .006h4l.117 .007a1 1 0 0 1 .876 .876l.007 .117v9a3 3 0 0 1 -2.824 2.995l-.176 .005h-10a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-14a3 3 0 0 1 2.824 -2.995l.176 -.005zm3 14h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m0 -4h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m-5 -4h-1a1 1 0 1 0 0 2h1a1 1 0 0 0 0 -2\" /> <path d=\"M19 7h-4l-.001 -4.001z\" />", "msg": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M18 3a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-4.724l-4.762 2.857a1 1 0 0 1 -1.508 -.743l-.006 -.114v-2h-1a4 4 0 0 1 -3.995 -3.8l-.005 -.2v-8a4 4 0 0 1 4 -4zm-4 9h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m2 -4h-8a1 1 0 1 0 0 2h8a1 1 0 0 0 0 -2\" />", "bolt": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M13 2l.018 .001l.016 .001l.083 .005l.011 .002h.011l.038 .009l.052 .008l.016 .006l.011 .001l.029 .011l.052 .014l.019 .009l.015 .004l.028 .014l.04 .017l.021 .012l.022 .01l.023 .015l.031 .017l.034 .024l.018 .011l.013 .012l.024 .017l.038 .034l.022 .017l.008 .01l.014 .012l.036 .041l.026 .027l.006 .009c.12 .147 .196 .322 .218 .513l.001 .012l.002 .041l.004 .064v6h5a1 1 0 0 1 .868 1.497l-.06 .091l-8 11c-.568 .783 -1.808 .38 -1.808 -.588v-6h-5a1 1 0 0 1 -.868 -1.497l.06 -.091l8 -11l.01 -.013l.018 -.024l.033 -.038l.018 -.022l.009 -.008l.013 -.014l.04 -.036l.028 -.026l.008 -.006a1 1 0 0 1 .402 -.199l.011 -.001l.027 -.005l.074 -.013l.011 -.001l.041 -.002z\" />", "folder": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 3a1 1 0 0 1 .608 .206l.1 .087l2.706 2.707h6.586a3 3 0 0 1 2.995 2.824l.005 .176v8a3 3 0 0 1 -2.824 2.995l-.176 .005h-14a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-11a3 3 0 0 1 2.824 -2.995l.176 -.005h4z\" />", "grid": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 3a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M19 3a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M9 13a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M19 13a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" />", "lock": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2a5 5 0 0 1 5 5v3a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3v-3a5 5 0 0 1 5 -5m0 12a2 2 0 0 0 -1.995 1.85l-.005 .15a2 2 0 1 0 2 -2m0 -10a3 3 0 0 0 -3 3v3h6v-3a3 3 0 0 0 -3 -3\" />", "filter": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M20 3h-16a1 1 0 0 0 -1 1v2.227l.008 .223a3 3 0 0 0 .772 1.795l4.22 4.641v8.114a1 1 0 0 0 1.316 .949l6 -2l.108 -.043a1 1 0 0 0 .576 -.906v-6.586l4.121 -4.12a3 3 0 0 0 .879 -2.123v-2.171a1 1 0 0 0 -1 -1z\" />", "help": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2c5.523 0 10 4.477 10 10a10 10 0 0 1 -19.995 .324l-.005 -.324l.004 -.28c.148 -5.393 4.566 -9.72 9.996 -9.72zm0 13a1 1 0 0 0 -.993 .883l-.007 .117l.007 .127a1 1 0 0 0 1.986 0l.007 -.117l-.007 -.127a1 1 0 0 0 -.993 -.883zm1.368 -6.673a2.98 2.98 0 0 0 -3.631 .728a1 1 0 0 0 1.44 1.383l.171 -.18a.98 .98 0 0 1 1.11 -.15a1 1 0 0 1 -.34 1.886l-.232 .012a1 1 0 0 0 .111 1.994a3 3 0 0 0 1.371 -5.673z\" />", "gear": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M14.647 4.081a.724 .724 0 0 0 1.08 .448c2.439 -1.485 5.23 1.305 3.745 3.744a.724 .724 0 0 0 .447 1.08c2.775 .673 2.775 4.62 0 5.294a.724 .724 0 0 0 -.448 1.08c1.485 2.439 -1.305 5.23 -3.744 3.745a.724 .724 0 0 0 -1.08 .447c-.673 2.775 -4.62 2.775 -5.294 0a.724 .724 0 0 0 -1.08 -.448c-2.439 1.485 -5.23 -1.305 -3.745 -3.744a.724 .724 0 0 0 -.447 -1.08c-2.775 -.673 -2.775 -4.62 0 -5.294a.724 .724 0 0 0 .448 -1.08c-1.485 -2.439 1.305 -5.23 3.744 -3.745a.722 .722 0 0 0 1.08 -.447c.673 -2.775 4.62 -2.775 5.294 0zm-2.647 4.919a3 3 0 1 0 0 6a3 3 0 0 0 0 -6\" />", "term": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M5 7l5 5l-5 5\" /> <path d=\"M12 19l7 0\" />", "edit": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1\" /> <path d=\"M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415\" /> <path d=\"M16 5l3 3\" />", "list": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 6l11 0\" /> <path d=\"M9 12l11 0\" /> <path d=\"M9 18l11 0\" /> <path d=\"M5 6l0 .01\" /> <path d=\"M5 12l0 .01\" /> <path d=\"M5 18l0 .01\" />", "search": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" /> <path d=\"M21 21l-6 -6\" />", "side": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12\" /> <path d=\"M15 4l0 16\" />", "dots": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" /> <path d=\"M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" /> <path d=\"M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />", "up": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 5l0 14\" /> <path d=\"M18 11l-6 -6\" /> <path d=\"M6 11l6 -6\" />", "plus": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 5l0 14\" /> <path d=\"M5 12l14 0\" />", "chev": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 6l6 6l-6 6\" />", "chevd": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M6 9l6 6l6 -6\" />", "x": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M18 6l-12 12\" /> <path d=\"M6 6l12 12\" />", "max": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 8v-2a2 2 0 0 1 2 -2h2\" /> <path d=\"M4 16v2a2 2 0 0 0 2 2h2\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v2\" /> <path d=\"M16 20h2a2 2 0 0 0 2 -2v-2\" />", "circle": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />", "lines": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 6l16 0\" /> <path d=\"M4 12l10 0\" /> <path d=\"M4 18l14 0\" />", "cube": "F<path d=\"M12 2.2 3.6 6.6 12 11l8.4-4.4z\"/><path d=\"M3 7.9v8.9l8.3 4.6v-9z\"/><path d=\"M21 7.9l-8.3 4.5v9l8.3-4.6z\"/>"};
+const tb=(k,s=20)=>{const v=TB[k];const f=v[0]==="F";return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" ${f?"fill=\"currentColor\" stroke=\"none\"":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\""}>${v.slice(1)}</svg>`;};
+/* Ren web app: Maya's WhatsApp message, Ren's real answer (docs screenshot), then a prompt typed in the web composer. */
+const REN_MARK='<svg width="20" height="20" viewBox="0 0 148 151" fill="currentColor"><rect x="81" y="27" width="28.4" height="82.7" rx="10"/><path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z"/><path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z"/></svg>';
+const PROMPT='Looks good. Commit the invoice change too.';
+const REPLY='Committed as <b>Invoice PDF in the buyer’s currency</b>. The tests pass, and the CSV export is still on your list.';
+const ACT=[ // from the docs screenshot, oldest first
+  ['t','file','Writing shipping-update.ts','+16 −0'],['t','term','Installing dependencies'],['t','file','Writing money.ts','+4 −0'],
+  ['t','file','Editing order-confirmation.ts','+1 −0'],['t','file','Editing order-confirmation.ts','+5 −5'],['t','file','Writing order-confirmation.test.ts','+14 −0'],['t','term','Running tests'],
+  ['m','msg','Yes, change the shipping email too.','20:03:28'],['t','file','Editing shipping-update.ts','+1 −0'],['t','file','Writing shipping-update.test.ts','+8 −0'],['t','term','Running tests'],
+  ['m','msg','What else still prints prices in dollars?','20:03:58'],['t','term','Searching the files'],
+  ['m','msg','Yes, fix the invoice PDF next.','20:04:28'],['t','file','Writing pdf.ts','+27 −0'],['t','term','Installing dependencies'],['t','file','Editing pdf.ts','+1 −0'],['t','file','Editing pdf.ts','+22 −11'],
+];
+function actRow(r,next){ const [k,ic,t,n]=r; const link=k==='t'&&next&&next[0]==='t';
+  return h(`<div class="rw ${k==='m'?'m':''}${link?' link':''}">${tb(ic,18)}<span class="t">${t}</span>${k==='m'?`<span class="time">${n}</span>`:(n?`<span class="n">${n}</span>`:'')}</div>`); }
+function desk(isDark){
+  const el=h(`<div class="obj"><div class="desk panel"><div class="chrome"><span>useren.ai/app</span><span>Ren</span></div>
+    <div class="ren">
+      <aside class="rs">
+        <div class="logo">${REN_MARK}Ren<span class="s">${tb('search',20)}</span></div>
+        <div class="it">${tb('edit')}New Chat</div><div class="it">${tb('list')}Tasks</div><div class="it">${tb('bolt')}Automations</div><div class="it">${tb('folder')}Drive</div><div class="it">${tb('grid')}Apps</div>
+        <div class="hd">Spaces${tb('cube',18)}</div>
+        <div class="it">${tb('lock')}Maya Shen’s Personal Space</div><div class="it">${tb('cube')}General Space</div><div class="it">${tb('cube')}Engineering</div>
+        <div class="hd">Chats${tb('filter',18)}</div>
+        <span class="ch on">Currency in order emails</span><span class="ch">Last Stripe invoice</span><span class="ch">Add a health check to the order API</span><span class="ch">Release notes for v2.14</span><span class="ch">Trial-to-paid by signup source</span><span class="ch">Shipping delay tickets this week</span><span class="ch">Churn dashboard for leadership</span>
+        <div class="me"><span class="av">MS</span><span><b>Maya Shen</b><small>Northwind</small></span><span class="ic">${tb('help',20)}${tb('gear',20)}</span></div>
+      </aside>
+      <section class="rc">
+        <div class="rchat">
+          <div class="rhead">${tb('cube',18)}Engineering<span style="color:var(--r-ink3)">${tb('chev',16)}</span><span class="crumb2">Currency in order emails</span>
+            <span class="r"><span class="ring"><i></i>15</span>${tb('dots',20)}<span class="tog">${tb('side',20)}</span></span></div>
+          <div class="rscroll"><div class="rlist">
+            <div class="rmsg-u"><div class="via"><img src="assets/whatsapp.svg" alt="">Sent from WhatsApp by Maya Shen</div>Yes, fix the invoice PDF next.</div>
+            <div class="rmsg-a"><h4>Before you merge</h4><ol>
+              <li>Finance should confirm the VAT number in the footer. I copied it from <code>docs/company.md</code>.</li>
+              <li>Invoices already sent keep their old format. Re-sending them would change the PDF a customer may have filed, so I left them alone.</li>
+              <li>The CSV export still writes <code>$1249.50</code>. I’d change it to a plain <code>1249.50</code> and add a <code>currency</code> column.</li></ol>
+              <p>The email changes are committed as <b>Order emails in the buyer’s currency</b>. The invoice change is not committed yet, so you can review it in Changes first.</p></div>
+            <div class="rmsg-u rin" data-k="u2">${PROMPT}</div>
+            <div class="rmsg-a" data-k="a2"><p data-k="a2t"></p></div>
+          </div></div>
+          <div class="rcomp"><div class="ta" data-k="ta"><span class="ph">Ask anything, @ to mention</span></div>
+            <div class="row"><span class="pl">${tb('plus',18)}</span><span class="lin"><img src="assets/linear.svg" alt="">Linear</span><span class="model"><span>Anthropic /</span>Claude Opus 5.5 ${tb('chevd',16)}</span><span class="send" data-k="send">${tb('up',18)}</span></div></div>
+        </div>
+        <aside class="ract">
+          <div class="tabs"><span class="tab">${tb('file',18)}Changes</span><span class="tab on">${tb('lines',18)}Activity ${tb('x',14)}</span>${tb('plus',18)}<span class="r">${tb('max',18)}${tb('side',18)}</span></div>
+          <div class="all">All activity</div>
+          <div class="list" data-k="list"></div>
+        </aside>
+      </section>
+    </div></div></div>`);
+  const q=k=>el.querySelector(`[data-k="${k}"]`);
+  const list=q('list'), rl=el.querySelector('.rlist');
+  const rest=()=>{ list.innerHTML=''; ACT.forEach((r,i)=>list.appendChild(actRow(r,ACT[i+1]))); q('ta').innerHTML='<span class="ph">Ask anything, @ to mention</span>'; q('send').classList.remove('on','press');
+    q('u2').classList.remove('on'); q('u2').style.display='none'; q('a2').style.display='none'; q('a2t').innerHTML=''; };
+  rest();
+  const flip=(box,fn)=>{ const h0=box.offsetHeight; fn(); const h1=box.offsetHeight; box.animate([{transform:`translateY(${h1-h0}px)`},{transform:'none'}],{duration:340/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)'}); };
+  const addAct=(r,next)=>flip(list,()=>{ const prev=list.lastElementChild; if(prev&&r[0]==='t'&&!prev.classList.contains('m')) prev.classList.add('link'); const row=actRow(r,next); row.classList.add('rin'); list.appendChild(row); requestAnimationFrame(()=>requestAnimationFrame(()=>row.classList.add('on'))); });
+  return {el, rest,
+    async type(on){ const ta=q('ta'); for(let i=1;i<=PROMPT.length;i++){ if(!on()) return; ta.innerHTML=PROMPT.slice(0,i)+'<span class="caret"></span>'; if(i===1) q('send').classList.add('on'); await sleep(34); } },
+    async send(on){ const s=q('send'); s.classList.add('press'); await sleep(140); s.classList.remove('press','on'); q('ta').innerHTML='<span class="ph">Ask anything, @ to mention</span>';
+      flip(rl,()=>{ q('u2').style.display=''; }); requestAnimationFrame(()=>requestAnimationFrame(()=>q('u2').classList.add('on'))); },
+    async work(on){ addAct(['m','msg',PROMPT,'20:06:12']); await sleep(700); if(!on()) return; addAct(['t','term','Running tests']); },
+    async reply(on){ const a=q('a2'), t=q('a2t'); flip(rl,()=>{ a.style.display=''; t.innerHTML='&nbsp;'; });
+      const words=REPLY.split(/(\s+)/); let acc=''; for(const w of words){ if(!on()) return; acc+=w; t.innerHTML=acc; await sleep(w.trim()?55:0); } },
+  };
+}
+
+const put=(o,x,y,s)=>{ o.el.style.transform=`translate3d(${x}px,${y}px,0) scale(${s})`; };
+const tput=(t,x,y)=>{ t.style.transform=`translate3d(${x}px,${y}px,0)`; };
+
+function build(world,isDark){
+  const d=desk(isDark), s=slack(), p=phone(); [d,s,p].forEach(o=>world.appendChild(o.el));
+  /* rest: the composition (phone 417x876, slack 820x500, desk 1200x640) */
+  const REST={d:[-92,-114,.44],s:[-268,-40,.36],p:[-187,-82,.33]};
+  const order=(front)=>{ const z={d:1,s:2,p:3}; if(front) z[front]=5; d.el.style.zIndex=z.d; s.el.style.zIndex=z.s; p.el.style.zIndex=z.p; };
+  const focus=(k)=>{ // k in d|s|p or null
+    [['d',d],['s',s],['p',p]].forEach(([n,o])=>o.el.classList.toggle('back',!!k&&n!==k)); order(k); };
+  const rest=()=>{ put(d,...REST.d); put(s,...REST.s); put(p,...REST.p); focus('p'); d.el.classList.remove('back'); s.rest(); p.rest(); d.rest(); };
+  rest();
+  const PH={big:[-154,-453,.74]}; // phone zoomed in, chat bottom + input in view
+  return {rest, async play(on){
+    // 1 WhatsApp: come forward, then zoom in on the chat and let it play
+    focus('p'); put(p,-88,-184,.42); put(s,-290,-20,.32); put(d,-260,-180,.33);
+    await sleep(700); if(!on()) return; put(p,...PH.big); await sleep(650); if(!on()) return;
+    await p.play(on,3); if(!on()) return; await sleep(1100); if(!on()) return;
+    // 2 Slack
+    focus('s'); put(p,150,-150,.32); put(s,-494,-254,.82); put(d,-250,-190,.33);
+    await sleep(700); if(!on()) return; await s.play(on); if(!on()) return; await sleep(1500); if(!on()) return;
+    // 3 the web app: whole window, then zoom into the composer, type and send, pan to Activity, back for the reply
+    focus('d'); put(s,-290,0,.3); put(p,150,-150,.32); put(d,-274,-159,.38);
+    await sleep(800); if(!on()) return;
+    put(d,-518,-458,.8); await sleep(950); if(!on()) return;
+    await d.type(on); if(!on()) return; await sleep(250); await d.send(on); await sleep(500); if(!on()) return;
+    put(d,-873,-458,.8); await sleep(800); if(!on()) return; await d.work(on); await sleep(900); if(!on()) return;
+    put(d,-518,-420,.8); await sleep(800); if(!on()) return; await d.reply(on);
+  } };
+}
+
+document.querySelectorAll('.tile').forEach(tile=>{ const v=build(tile.querySelector('.world'),tile.dataset.theme==='dark'); let run=0;
+  const open=()=>{ if(tile.classList.contains('open')) return; tile.classList.add('open'); if(reduce) return; const my=++run; v.play(()=>run===my&&tile.classList.contains('open')); };
+  const close=()=>{ run++; tile.classList.remove('open'); v.rest(); };
+  tile.addEventListener('mouseenter',()=>{ if(matchMedia('(hover:hover) and (pointer:fine)').matches) open(); });
+  tile.addEventListener('mouseleave',()=>{ if(document.body.dataset.open!=='true') close(); });
+  tile._open=open; tile._close=close; });
+document.getElementById('openall').onclick=e=>{ const v=document.body.dataset.open!=='true'; document.body.dataset.open=v; e.currentTarget.setAttribute('aria-pressed',v); document.querySelectorAll('.tile').forEach(t=>v?t._open():t._close()); };
+document.getElementById('slow').onclick=e=>{ SPEED=SPEED===1?0.25:1; e.currentTarget.setAttribute('aria-pressed',SPEED!==1); };
+document.getElementById('page').onclick=e=>{ const d=document.body.classList.toggle('dark'); e.currentTarget.setAttribute('aria-pressed',d); };
+if(matchMedia('(prefers-color-scheme: dark)').matches) document.body.classList.add('dark');
+</script>
+</body>
+</html>

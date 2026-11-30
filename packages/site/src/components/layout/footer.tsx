@@ -1,25 +1,59 @@
-import { SeparatorLine } from "../effects/separator-line.js"
 import { GithubIcon } from "../ui/github-icon.js"
-import { CALENDLY_URL, DISCORD_URL, GITHUB_URL } from "../../lib/links.js"
+import { ArrowUpRightIcon } from "../ui/icons.js"
+import { DISCORD_URL, GITHUB_URL } from "../../lib/links.js"
 
-const FOOTER_LINKS = {
-  product: [{ label: "Pricing", href: "/pricing/" }],
-  company: [
-    { label: "Why Ren", href: "/why/" },
-    { label: "Contact", href: "mailto:shrey@renai.build" },
-    { label: "Book a Demo", href: CALENDLY_URL },
-  ],
-  resources: [
-    { label: "Docs", href: "/docs/" },
-    { label: "Community", href: DISCORD_URL },
-  ],
-  legal: [
-    { label: "Privacy", href: "/privacy/" },
-    { label: "Terms", href: "/terms/" },
-  ],
-} satisfies Record<string, { label: string; href: string }[]>
+interface FooterLink {
+  label: string
+  href?: string
+  external?: boolean
+}
+
+const COLUMNS: { heading?: string; links: FooterLink[] }[] = [
+  {
+    heading: "Features",
+    links: [
+      { label: "Agent factory", href: "/docs/factory/" },
+      { label: "Tasks", href: "/docs/tasks/" },
+      { label: "Automations", href: "/docs/automations/" },
+      { label: "Apps", href: "/docs/apps/" },
+      { label: "Artifacts", href: "/docs/artifacts/" },
+    ],
+  },
+  {
+    heading: "Use cases",
+    links: [{ label: "Engineering" }, { label: "Support" }, { label: "Internal tools" }, { label: "Operations" }],
+  },
+  {
+    heading: "Resources",
+    links: [
+      { label: "Docs", href: "/docs/" },
+      { label: "Developer docs", href: "/docs/developers/" },
+      { label: "Case studies" },
+      { label: "Blueprints" },
+      { label: "Changelog", href: `${GITHUB_URL}/releases`, external: true },
+      { label: "Blog" },
+      { label: "Community", href: DISCORD_URL, external: true },
+    ],
+  },
+  {
+    heading: "Company",
+    links: [
+      { label: "About", href: "/why/" },
+      { label: "Careers", external: true },
+    ],
+  },
+  {
+    links: [
+      { label: "Pricing", href: "/pricing/" },
+      { label: "Terms of service", href: "/terms/" },
+      { label: "Privacy policy", href: "/privacy/" },
+      { label: "Status", external: true },
+    ],
+  },
+]
 
 const SOCIAL_LINKS = [
+  { label: "GitHub", href: GITHUB_URL, icon: <GithubIcon /> },
   {
     label: "X",
     href: "https://x.com/renaibuild",
@@ -38,73 +72,76 @@ const SOCIAL_LINKS = [
       </svg>
     ),
   },
-  {
-    label: "GitHub",
-    href: GITHUB_URL,
-    icon: <GithubIcon />,
-  },
-  {
-    label: "Discord",
-    href: DISCORD_URL,
-    icon: (
-      <svg viewBox="0 0 24 24" fill="currentColor" className="size-4">
-        <path d="M19.54 4.39A16.9 16.9 0 0 0 15.35 3l-.51 1.04a15.3 15.3 0 0 0-5.68 0L8.65 3a16.9 16.9 0 0 0-4.19 1.39C1.8 8.6 1.08 12.71 1.44 16.76a16.9 16.9 0 0 0 5.15 2.61l1.25-1.67a10.4 10.4 0 0 1-1.97-.95l.48-.37c3.8 1.78 7.92 1.78 11.68 0l.49.37c-.63.37-1.29.69-1.98.95l1.25 1.67a16.9 16.9 0 0 0 5.15-2.61c.42-4.7-.72-8.77-3.4-12.37ZM8.4 14.77c-1.14 0-2.08-1.05-2.08-2.34s.92-2.34 2.08-2.34 2.1 1.05 2.08 2.34c0 1.29-.92 2.34-2.08 2.34Zm7.2 0c-1.14 0-2.08-1.05-2.08-2.34s.92-2.34 2.08-2.34 2.1 1.05 2.08 2.34c0 1.29-.92 2.34-2.08 2.34Z" />
-      </svg>
-    ),
-  },
 ]
 
 const YEAR = new Date().getFullYear()
 
+function Link(props: FooterLink) {
+  if (!props.href)
+    return (
+      <span className="inline-flex items-center gap-1">
+        {props.label}
+        {props.external ? <ArrowUpRightIcon /> : null}
+      </span>
+    )
+  return (
+    <a
+      href={props.href}
+      target={props.external ? "_blank" : undefined}
+      rel={props.external ? "noopener noreferrer" : undefined}
+      className="inline-flex items-center gap-1 transition-colors-quick hover:text-l-muted"
+    >
+      {props.label}
+      {props.external ? <ArrowUpRightIcon /> : null}
+    </a>
+  )
+}
+
 export function Footer() {
   return (
-    <footer className="w-full bg-site-bg">
-      <SeparatorLine />
-      <div className="mx-auto max-w-(--page-wide-max) px-(--page-inset) py-16">
-        <div className="mb-16 grid grid-cols-2 gap-8 md:grid-cols-5">
-          <div className="col-span-2 md:col-span-1">
-            <div className="mb-4 flex items-center gap-2">
-              <img src="/ren_logo_dark.svg" alt="Ren" width={28} height={28} />
-              <span className="text-[15px] font-semibold text-foreground">Ren</span>
-            </div>
+    <footer className="l-wrap w-full l-root">
+      <div className="grid grid-cols-2 gap-x-6 gap-y-10 border-t border-l-line pt-16 md:grid-cols-5 lg:pt-24">
+        {COLUMNS.map((column) => (
+          <div key={column.heading ?? "legal"}>
+            {column.heading ? <h3 className="mb-[23px] l-small font-normal text-l-muted">{column.heading}</h3> : null}
+            <ul className="flex flex-col gap-[9px]">
+              {column.links.map((link) => (
+                <li key={link.label} className="l-small text-l-fg">
+                  <Link {...link} />
+                </li>
+              ))}
+            </ul>
           </div>
+        ))}
+      </div>
 
-          {Object.entries(FOOTER_LINKS).map(([category, links]) => (
-            <div key={category}>
-              <h3 className="mb-4 text-caption font-semibold text-secondary-foreground capitalize">{category}</h3>
-              <ul className="space-y-3">
-                {links.map((link) => (
-                  <li key={link.label}>
-                    <a
-                      href={link.href}
-                      className="inline-flex items-center gap-2 text-caption text-muted-foreground transition-colors-quick hover:text-foreground"
-                    >
-                      {link.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
+      <div className="mt-16 flex items-center justify-between border-t border-l-line pt-7 pb-12 lg:mt-24 lg:pb-16">
+        <span className="l-small text-l-muted">&copy; {YEAR} Ren</span>
+        <div className="flex items-center gap-3.5 text-l-muted">
+          <button
+            type="button"
+            hidden
+            data-theme-toggle
+            aria-label="Switch theme"
+            className="transition-colors-quick hover:text-l-fg"
+          >
+            <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
+              <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d="M8 1.75a6.25 6.25 0 0 1 0 12.5z" fill="currentColor" />
+            </svg>
+          </button>
+          {SOCIAL_LINKS.map((social) => (
+            <a
+              key={social.label}
+              href={social.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={social.label}
+              className="transition-colors-quick hover:text-l-fg"
+            >
+              {social.icon}
+            </a>
           ))}
-        </div>
-
-        <SeparatorLine />
-        <div className="flex flex-col items-center justify-between gap-4 pt-8 sm:flex-row">
-          <span className="text-micro text-muted-foreground">&copy; {YEAR} Ren AI</span>
-          <div className="flex items-center gap-4">
-            {SOCIAL_LINKS.map((social) => (
-              <a
-                key={social.label}
-                href={social.href}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={social.label}
-                className="text-muted-foreground transition-colors-quick hover:text-foreground"
-              >
-                {social.icon}
-              </a>
-            ))}
-          </div>
         </div>
       </div>
     </footer>

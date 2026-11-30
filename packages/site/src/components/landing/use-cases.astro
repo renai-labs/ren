@@ -1,0 +1,67 @@
+---
+import { ArrowRightIcon } from "../ui/icons.js"
+import Embed from "./embed.astro"
+import SectionHead from "./section-head.astro"
+
+const CASES = [
+  {
+    title: "Review pull requests",
+    body: "Ren reviews every pull request in GitHub, comments on the lines that matter with fixes you can commit, and approves once they’re addressed.",
+    link: "Explore reviews",
+    src: "pr-reviews.html",
+    query: "embed=.media&has=G2&bd=uc1",
+  },
+  {
+    title: "Design and wireframing",
+    body: "Ren turns feature requests into wireframes and clickable prototypes using your design system, ready to build.",
+    link: "Explore design",
+    src: "d1-thumbs.html",
+    query: "embed=.media&has=U6&bd=uc2",
+  },
+  {
+    title: "End-to-end tests on web and mobile",
+    body: "Ren writes, runs and maintains end-to-end tests for your web and mobile apps, and QAs every PR with recordings.",
+    link: "Explore testing",
+    src: "e2e-tiles.html",
+    query: "embed=.media&has=E1&bd=uc3",
+  },
+  {
+    title: "Auto-resolve issues",
+    body: "Ren picks up bug reports from PostHog, Slack or Linear, finds the root cause and opens merge-ready, end-to-end tested PRs.",
+    link: "Explore issues",
+    src: "issues-real.html",
+    query: "embed=.media&has=R1&bd=uc4",
+  },
+]
+---
+
+<section id="use-cases" class="l-wrap">
+  <div class="border-t border-l-line py-16 lg:py-24">
+    <SectionHead first="A factory for every team," second="from product to engineering." />
+    <div class="mt-10 flex flex-col gap-16 lg:mt-14 lg:gap-28">
+      {
+        CASES.map((item, index) => (
+          <div class:list={["flex flex-col gap-8 lg:items-end", index % 2 ? "lg:flex-row-reverse" : "lg:flex-row"]}>
+            <div class="pb-1 lg:flex-1">
+              <p class="text-2xl leading-[33px] tracking-[-0.01em] text-l-muted">{`0${index + 1}`}</p>
+              <h3 class="mt-1 l-title-sm text-l-fg lg:l-title">{item.title}</h3>
+              <p class="mt-3 max-w-[460px] l-body text-l-muted">{item.body}</p>
+              <a href="/docs/factory/" class="mt-5 l-link">
+                {item.link}
+                <ArrowRightIcon />
+              </a>
+            </div>
+            <Embed
+              src={item.src}
+              query={item.query}
+              width={544}
+              height={340}
+              label={`${item.title}. Animated preview`}
+              class="aspect-[544/340] w-full max-w-[544px] rounded-xs lg:w-[544px] lg:shrink-0"
+            />
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>

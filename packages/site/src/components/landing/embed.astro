@@ -1,0 +1,25 @@
+---
+interface Props {
+  src: string
+  label: string
+  query?: string
+  width?: number
+  height?: number
+  class?: string
+}
+---
+
+<div
+  class:list={["l-embed", Astro.props.class]}
+  data-embed
+  data-src={`/landing/${Astro.props.src}`}
+  data-query={Astro.props.query}
+  data-width={Astro.props.width}
+  data-height={Astro.props.height}
+  data-label={Astro.props.label}
+>
+</div>
+
+<script>
+  import "../../lib/landing/embeds.js"
+</script>
