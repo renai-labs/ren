@@ -74,7 +74,7 @@ const ogImage = `${site}/og-image.png`
       <div class="flex-1">
         <slot />
       </div>
-      <Footer />
+      <Footer useCases={useCases} />
     </div>
     {
       Astro.props.themed ? (
