@@ -8,7 +8,6 @@ import {
   IconBrain,
   IconBuildingFactory2,
   IconChartBar,
-  IconChartPie,
   IconMessagesFilled,
   IconSubtask,
   IconFileText,
@@ -19,7 +18,6 @@ import {
   IconSelector,
   IconSettings,
   IconShield,
-  IconCpu,
   IconUsers,
   IconWebhook,
 } from "@tabler/icons-react"
@@ -57,7 +55,6 @@ const spaceGroups = [
     label: "Work",
     items: [
       { value: "inbox", label: "Inbox", icon: IconInbox, to: "/spaces/$spaceId" },
-      { value: "overview", label: "Overview", icon: IconChartPie, to: "/spaces/$spaceId/overview" },
       { value: "tasks", label: "Tasks", icon: IconSubtask, to: "/spaces/$spaceId/tasks" },
       { value: "drive", label: "Drive", icon: IconFolder, to: "/spaces/$spaceId/drive" },
       { value: "automations", label: "Automations", icon: IconWebhook, to: "/spaces/$spaceId/automations" },
@@ -88,7 +85,6 @@ const spaceGroups = [
     id: "space",
     label: "Space",
     items: [
-      { value: "compute", label: "Compute", icon: IconCpu, to: "/spaces/$spaceId/compute" },
       { value: "usage", label: "Usage", icon: IconChartBar, to: "/spaces/$spaceId/usage" },
       { value: "members", label: "Members", icon: IconUsers, to: "/spaces/$spaceId/members" },
       { value: "settings", label: "Settings", icon: IconSettings, to: "/spaces/$spaceId/settings" },
