@@ -25,6 +25,7 @@ const displayChoices = [
     options: [
       { value: "created", label: "Created" },
       { value: "priority", label: "Priority" },
+      { value: "due", label: "Due date" },
     ],
   },
   {

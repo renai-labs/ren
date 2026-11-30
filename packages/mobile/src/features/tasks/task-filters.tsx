@@ -76,6 +76,7 @@ const groupChoices = [
 const orderChoices = [
   { value: "created", label: "Created" },
   { value: "priority", label: "Priority" },
+  { value: "due", label: "Due date" },
 ] as const
 
 function Row(props: { readonly label: string; readonly children: ReactNode }) {
