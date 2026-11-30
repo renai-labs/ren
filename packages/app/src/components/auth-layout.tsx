@@ -172,9 +172,10 @@ export function GoogleButton(props: { destination: Destination; before?: () => P
       variant="secondary"
       className="h-10 w-full"
       onClick={() =>
-        void Promise.resolve(props.before?.()).then(() =>
-          auth.signIn.social({ provider: "google", callbackURL: afterAuth, newUserCallbackURL: afterAuth }),
-        )
+        void Promise.resolve(props.before?.()).then(() => {
+          platform.markSignedIn?.(true)
+          return auth.signIn.social({ provider: "google", callbackURL: afterAuth, newUserCallbackURL: afterAuth })
+        })
       }
     >
       <GoogleMark data-icon="inline-start" className="size-4" />
@@ -204,9 +205,10 @@ export function SocialButton(props: { provider: "github" | "slack"; destination:
       type="button"
       variant="secondary"
       className="h-10 w-full"
-      onClick={() =>
+      onClick={() => {
+        platform.markSignedIn?.(true)
         void auth.signIn.social({ provider: props.provider, callbackURL: afterAuth, newUserCallbackURL: afterAuth })
-      }
+      }}
     >
       <Icon data-icon="inline-start" />
       Continue with {AuthForm.providerTitle(props.provider)}
