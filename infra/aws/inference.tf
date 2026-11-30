@@ -270,6 +270,7 @@ resource "aws_ecs_task_definition" "inference" {
         { name = "LITELLM_PUBLIC_URL", value = "https://llm.${var.domain}" },
         { name = "REN_INFERENCE_PUBLIC_URL", value = "https://inference.${var.domain}" },
         { name = "REN_APP_ORIGINS", value = "https://${var.domain}" },
+        { name = "REN_URL", value = "https://api.${var.domain}" },
         { name = "POSTHOG_DISABLED", value = "true" },
       ]
       secrets = [
