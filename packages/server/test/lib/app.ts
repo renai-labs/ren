@@ -35,6 +35,7 @@ import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { Settings } from "@ren/core/settings"
 import { SignupGuard } from "@ren/core/signup-guard"
+import { SignupNotice } from "@ren/core/signup-notice"
 import { TranscriptCodec } from "@ren/core/transcript-codec"
 import { Testing } from "@ren/db/testing"
 import { OpenCodeTranscript } from "@ren/opencode-transcript/transcript"
@@ -143,6 +144,7 @@ export const services = Layer.mergeAll(
   SlackTaskCard.layerNone,
   AccountDeletion.layer.pipe(Layer.provideMerge(Mailer.layer)),
   SignupGuard.layer,
+  SignupNotice.layer,
   TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } }),
   OAuth.layer,
   RenInferenceRemoval.layer.pipe(Layer.provide(DurableRunner.layerMemory)),

@@ -10,13 +10,14 @@ import { Onboarding } from "@ren/core/onboarding"
 import { RenInference } from "@ren/core/ren-inference"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { SignupGuard } from "@ren/core/signup-guard"
+import { SignupNotice } from "@ren/core/signup-notice"
 import { Postmark, testEffect } from "@ren/core/testing"
 import { AuthDatabase } from "@ren/db/auth-database"
 import { Testing } from "@ren/db/testing"
 import { Space } from "@ren/schema/space"
 import { getAuthTables } from "better-auth/db"
-import { ConfigProvider, Deferred, Effect, Fiber, Layer, Option, Queue, Schedule } from "effect"
-import { HttpClient } from "effect/http"
+import { ConfigProvider, Context, Deferred, Effect, Fiber, Layer, Option, Queue, Schedule, Schema } from "effect"
+import { HttpClient, HttpClientResponse } from "effect/http"
 import { SqlClient } from "effect/sql"
 import { TestClock, TestConsole } from "effect/testing"
 import { auth } from "../script/auth-config.js"
@@ -49,6 +50,34 @@ const billing = Layer.succeed(
   }),
 )
 
+const signupWebhook = "https://hooks.slack.test/services/T0/B0/signups"
+
+const SignupPost = Schema.fromJsonString(Schema.Struct({ text: Schema.String }))
+
+class SignupPosts extends Context.Service<SignupPosts, Queue.Queue<{ readonly url: string; readonly text: string }>>()(
+  "test/Auth/SignupPosts",
+) {}
+
+const signupNotice = SignupNotice.layer.pipe(
+  Layer.provide(
+    Layer.effect(
+      HttpClient.HttpClient,
+      Effect.gen(function* () {
+        const posts = yield* SignupPosts
+        return HttpClient.make((request) =>
+          Effect.gen(function* () {
+            const body = request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : ""
+            const post = yield* Schema.decodeEffect(SignupPost)(body).pipe(Effect.orDie)
+            yield* Queue.offer(posts, { url: request.url, text: post.text })
+            return HttpClientResponse.fromWeb(request, new Response("ok"))
+          }),
+        )
+      }),
+    ),
+  ),
+  Layer.provideMerge(Layer.effect(SignupPosts, Queue.unbounded())),
+)
+
 const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postmark.layer> = Postmark.layer()) =>
   Auth.layer.pipe(
     Layer.provideMerge(Layer.effect(SignupGuard.Service, SignupGuard.make(dns))),
@@ -59,6 +88,7 @@ const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postma
     ),
     Layer.provideMerge(BillingEnrollment.layer.pipe(Layer.provide([billing, DurableRunner.layerMemory]))),
     Layer.provideMerge(Onboarding.layer),
+    Layer.provideMerge(signupNotice),
     Layer.provideMerge(Layer.mergeAll(GitHubAccounts.layerNone, SlackApp.layerNone)),
     Layer.provideMerge(Testing.layer),
     Layer.provideMerge(Mailer.layer),
@@ -70,6 +100,7 @@ const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postma
           POSTMARK_SERVER_TOKEN: "postmark-token",
           EMAIL_FROM: "Ren <hello@ren.ai>",
           EMAIL_INVITE_FROM: "Ren <invites@ren.ai>",
+          SLACK_SIGNUP_WEBHOOK_URL: signupWebhook,
           ...overrides,
         }),
         { asPrimary: true },
@@ -418,6 +449,22 @@ describe("Auth", () => {
       }),
     )
 
+    verifying.live("announces a signup in Slack once the email is verified, not at sign-up", () =>
+      Effect.gen(function* () {
+        const outbox = yield* Postmark.Outbox
+        const posts = yield* SignupPosts
+        yield* register("grace@example.org", "Grace Hopper")
+        const otp = (yield* outbox.next).message.Subject.split(" ")[0]
+        const verified = yield* json(yield* post("/email-otp/verify-email", { email: "grace@example.org", otp }))
+
+        expect(yield* Queue.take(posts)).toEqual({
+          url: signupWebhook,
+          text: `:wave: New signup — Grace Hopper &lt;grace@example.org&gt; (id: \`${verified.user.id}\`)`,
+        })
+        expect(yield* Queue.size(posts)).toBe(0)
+      }),
+    )
+
     verifying.live("does not email a verification code to a verified address", () =>
       Effect.gen(function* () {
         const outbox = yield* Postmark.Outbox
@@ -458,6 +505,7 @@ describe("Auth", () => {
           fetchClientMetadataResource: () => Promise.resolve(new Response(null, { status: 404 })),
           requireEmailVerification: true,
           sendEmail: () => {},
+          announceSignup: () => {},
           logFailure: () => Promise.resolve(),
           signupGuard: {
             checkEmailSignUp: (email) => Effect.runPromise(guard.checkEmailSignUp(email)),

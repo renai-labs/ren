@@ -8,6 +8,7 @@ import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider"
 import { AccountDeletion } from "@ren/core/account-deletion"
 import { Mailer } from "@ren/core/mailer"
 import { SignupGuard } from "@ren/core/signup-guard"
+import type { SignupNotice } from "@ren/core/signup-notice"
 import type { SpaceProvisioning } from "@ren/core/space/provisioning"
 import { AuthDatabase } from "@ren/db/auth-database"
 import { Database } from "@ren/db/database"
@@ -46,6 +47,7 @@ export interface Input {
   readonly mcpResource: string
   readonly fetchClientMetadataResource: ClientMetadataResourceFetch
   readonly sendEmail: (email: Mailer.Email) => void
+  readonly announceSignup: (user: SignupUser) => void
   readonly logFailure: (message: string, error: unknown, userId: string) => Promise<void>
   readonly signupGuard: {
     readonly checkEmailSignUp: (email: string) => Promise<Option.Option<SignupGuard.Rejection>>
@@ -67,6 +69,8 @@ export interface Input {
 }
 
 export type ProvisioningUser = Omit<SpaceProvisioning.User, "id"> & { readonly id: string }
+
+export type SignupUser = Omit<SignupNotice.User, "id"> & { readonly id: string }
 
 const ids = new Map<string, () => string>([
   ["user", Auth.UserID.create],
@@ -100,6 +104,8 @@ const oauthPlugin = (plugin: ReturnType<typeof mcp> | ReturnType<typeof cimd>) =
   plugin as unknown as BetterAuthPlugin // oxlint-disable-line typescript/no-unsafe-type-assertion -- see the reason above
 
 const signUpPath = "/sign-up/email"
+
+const verifyingPaths = new Set(["/email-otp/verify-email", "/sign-in/email-otp"])
 
 const SignUp = Schema.Struct({ email: Schema.String })
 
@@ -402,7 +408,16 @@ export const make = (input: Input) => {
       accountLinking: { enabled: true, trustedProviders: ["google"] },
     },
     databaseHooks: {
-      user: { create: { before: guardAccountCreation(input) } },
+      user: {
+        create: {
+          before: guardAccountCreation(input),
+          after: async (user) => (user.emailVerified ? input.announceSignup(user) : undefined),
+        },
+        update: {
+          after: async (user, ctx) =>
+            user.emailVerified && verifyingPaths.has(ctx?.path ?? "") ? input.announceSignup(user) : undefined,
+        },
+      },
       session: {
         create: {
           before: refuseArchived(input),
