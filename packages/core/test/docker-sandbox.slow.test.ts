@@ -1,0 +1,101 @@
+import { describe, expect } from "bun:test"
+import { BunServices } from "@effect/platform-bun"
+import { Auth } from "@ren/schema/auth"
+import { Brain } from "@ren/schema/brain"
+import { Space } from "@ren/schema/space"
+import { ConfigProvider, Effect, Layer, Option, Schedule } from "effect"
+import { FetchHttpClient } from "effect/http"
+import { mkdtemp } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { DockerSandbox } from "../src/machine-provider/docker-sandbox.js"
+import { MachineProvider } from "../src/machine-provider.js"
+import { testEffect } from "./lib/effect.js"
+
+const hasDocker = Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0
+
+const owner = `ren-test-${crypto.randomUUID().slice(0, 8)}`
+
+// oxlint-disable-next-line ren/no-comments -- A machine image with the real start.sh, whose start.js is a brain that answers with its REN_BRAIN_ID: the provider's contract is start.sh's, not the brain's.
+const image = Effect.promise(async () => {
+  const context = await mkdtemp(join(tmpdir(), "ren-docker-sandbox-"))
+  await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../../cell/machine/start.sh")))
+  await Bun.write(
+    join(context, "start.js"),
+    `Bun.serve({ hostname: "0.0.0.0", port: Number(process.env.BRAIN_PORT), fetch: () => new Response(process.env.REN_BRAIN_ID) })\n`,
+  )
+  await Bun.write(
+    join(context, "Dockerfile"),
+    `FROM oven/bun:1.4.2-slim
+RUN useradd --create-home user
+COPY start.sh start.js /opt/ren/
+RUN chmod 0755 /opt/ren/start.sh
+ENV BRAIN_PORT=4800
+CMD ["/opt/ren/start.sh"]
+`,
+  )
+  const tag = `ren-docker-sandbox-test:${owner}`
+  const built = Bun.spawnSync(["docker", "build", "--quiet", "--tag", tag, context], { stderr: "pipe" })
+  if (built.exitCode !== 0) throw new Error(`docker build: ${built.stderr.toString()}`)
+  return tag
+})
+
+const it = testEffect(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer))
+
+describe.skipIf(!hasDocker)("the Docker sandbox provider", () => {
+  it.live(
+    "makes one container for a brain's generation however often it is asked, starts its brain with the variables Ren gives, a new one for the next generation, and destroys it",
+    () =>
+      Effect.gen(function* () {
+        const tag = yield* image
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => Bun.spawnSync(["docker", "image", "rm", "--force", tag], { stdout: "ignore" })),
+        )
+        const provider = yield* DockerSandbox.provider.pipe(
+          Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DOCKER_IMAGE: tag, DOCKER_OWNER: owner }))),
+        )
+        const brainId = Brain.ID.create()
+        const input = {
+          labels: {
+            kind: "brain" as const,
+            id: brainId,
+            generation: 1,
+            organizationId: Auth.OrganizationID.create(),
+            spaceId: Space.ID.create(),
+          },
+          config: yield* provider.check({}),
+          variables: { REN_BRAIN_ID: brainId },
+          image: Option.none(),
+          network: MachineProvider.unrestricted,
+        }
+        const created = yield* Effect.all([provider.create(input), provider.create(input)], {
+          concurrency: "unbounded",
+        })
+        const binding = created[0].binding
+        expect(created[1].binding).toEqual(binding)
+        yield* Effect.addFinalizer(() => provider.destroy(binding).pipe(Effect.ignore))
+        const replaced = yield* provider.create({ ...input, labels: { ...input.labels, generation: 2 } })
+        yield* Effect.addFinalizer(() => provider.destroy(replaced.binding).pipe(Effect.ignore))
+        expect(replaced.binding).not.toEqual(binding)
+        const url = (yield* provider.connect(binding, MachineProvider.unrestricted)).url
+        const answer = yield* Effect.tryPromise(() => fetch(url).then((response) => response.text())).pipe(
+          Effect.retry({ times: 50, schedule: Schedule.spaced("200 millis") }),
+        )
+        expect(answer).toBe(brainId)
+        expect(
+          (yield* provider.list).map((listed) => ({ kind: listed.kind, id: listed.id, generation: listed.generation })),
+        ).toEqual(
+          expect.arrayContaining([
+            { kind: "brain", id: brainId, generation: 1 },
+            { kind: "brain", id: brainId, generation: 2 },
+          ]),
+        )
+        yield* provider.destroy(binding)
+        yield* provider.destroy(binding)
+        expect((yield* provider.connect(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
+          "MachineProvider.Gone",
+        )
+      }),
+    180_000,
+  )
+})

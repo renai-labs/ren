@@ -43,6 +43,7 @@ import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DurableRunner } from "@ren/core/durable-runner"
 import { HandProvider } from "@ren/core/hand-provider"
 import { Docker } from "@ren/core/machine-provider/docker"
+import { DockerSandbox } from "@ren/core/machine-provider/docker-sandbox"
 import { Hands } from "@ren/core/hands"
 import { Mailer } from "@ren/core/mailer"
 import { ModelLists } from "@ren/core/model-lists"
@@ -89,8 +90,10 @@ import { EgressControl } from "@ren/core/egress-control"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { AppResolve } from "@ren/core/app/resolve"
 
-// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, or cells. One setting picks the brain host, the machine providers and the egress.
-const sandboxProvider = Config.Literals(["local", "e2b", "cell"], "SANDBOX_PROVIDER").pipe(Config.withDefault("local"))
+// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, Docker containers (self-hosting), or cells. One setting picks the brain host, the machine providers and the egress.
+const sandboxProvider = Config.Literals(["local", "e2b", "docker", "cell"], "SANDBOX_PROVIDER").pipe(
+  Config.withDefault("local"),
+)
 
 // oxlint-disable-next-line ren/no-comments -- Every stored credential is sealed with ENVELOPE_KEYS; without a key the server would start and then refuse each credential save, so it does not start.
 const envelope = Layer.unwrap(Effect.as(Config.Redacted("ENVELOPE_KEYS"), Envelope.layerLocal))
@@ -106,11 +109,18 @@ const environmentNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.l
 const environments = Hands.layer.pipe(Layer.provide([sandboxEgress, Bundles.layer, environmentNetwork]))
 
 // oxlint-disable-next-line ren/no-comments -- The deployment's brain providers. A Ren whose brains run in cells registers none, so a space's provider checks pass.
-const brainProviders = Layer.unwrap(
+const brainProviders = Layer.unwrap<
+  BrainProvider.Registry,
+  Config.ConfigError,
+  HttpClient.HttpClient | ChildProcessSpawner.ChildProcessSpawner,
+  Config.ConfigError,
+  never
+>(
   Effect.gen(function* () {
     const provider = yield* sandboxProvider
     if (provider === "cell") return BrainProvider.layer([])
     if (provider === "e2b") return BrainProvider.layer([E2BSandbox.provider])
+    if (provider === "docker") return BrainProvider.layer([DockerSandbox.provider])
     const root = yield* Config.String("LOCAL_BRAIN_ROOT").pipe(Config.withDefault(join(tmpdir(), "ren-brains")))
     const entry = yield* Config.String("LOCAL_BRAIN_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../cell/src/bun.ts")),
