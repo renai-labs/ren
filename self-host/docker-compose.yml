@@ -1,0 +1,97 @@
+# A self-hosted Ren on one machine. Run from this folder: docker compose up -d
+#
+# Networks: brain containers join only ren-sandbox, which has no route out;
+# the egress is their one way to the internet and to ren-services. Postgres is
+# on ren-data, which no brain and not the egress can reach.
+name: ren-self-host
+
+services:
+  # The mTLS certificates between Ren and the egress, and the CA that brains
+  # trust for the egress. Made once, kept in the certificates volume.
+  certificates:
+    image: oven/bun:1.4.5
+    entrypoint: ["sh", "-c", "test -s /certs/leaf.pem || bun /opt/certificates.ts /certs"]
+    volumes:
+      - ../repos/iron-proxy/script/certificates.ts:/opt/certificates.ts:ro
+      - certificates:/certs
+    network_mode: none
+
+  egress:
+    build: ../repos/iron-proxy
+    image: ren-egress
+    command: ["--config", "/etc/ren-egress/egress.yaml"]
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    volumes:
+      - ./egress.yaml:/etc/ren-egress/egress.yaml:ro
+      - certificates:/certs:ro
+    networks:
+      - sandbox
+      - services
+    restart: unless-stopped
+    stop_grace_period: 15m
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ren
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ren
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ren"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  # S3 for drives. rustfs-setup makes the bucket.
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: ${DRIVE_ACCESS_KEY_ID:?set DRIVE_ACCESS_KEY_ID in .env}
+      RUSTFS_SECRET_KEY: ${DRIVE_SECRET_ACCESS_KEY:?set DRIVE_SECRET_ACCESS_KEY in .env}
+    volumes:
+      - rustfs:/data
+    networks:
+      - services
+    restart: unless-stopped
+
+  rustfs-setup:
+    image: amazon/aws-cli:latest
+    depends_on:
+      - rustfs
+    environment:
+      AWS_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://rustfs:9000
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        until aws s3api list-buckets >/dev/null 2>&1; do sleep 1; done;
+        aws s3api create-bucket --bucket ren-drives >/dev/null 2>&1 || true
+    networks:
+      - services
+
+networks:
+  sandbox:
+    name: ren-sandbox
+    internal: true
+  services:
+    name: ren-services
+    ipam:
+      config:
+        - subnet: 172.31.200.0/24
+  data:
+    name: ren-data
+    internal: true
+
+volumes:
+  certificates:
+  postgres:
+  rustfs:
