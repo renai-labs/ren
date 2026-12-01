@@ -211,7 +211,11 @@ export const layer = Layer.effect(
         const user: typeof Auth.User.Encoded = session.user
         return Option.some({
           user: yield* Schema.decodeEffect(Auth.User)(user).pipe(Effect.orDie),
-          session: { activeOrganizationId: session.session.activeOrganizationId ?? null },
+          session: {
+            id: session.session.id,
+            activeOrganizationId: session.session.activeOrganizationId ?? null,
+            authenticatedAt: session.session.createdAt.getTime(),
+          },
         })
       }),
       getAccessToken: Effect.fn("Auth.getAccessToken")(function* (headers: Headers) {

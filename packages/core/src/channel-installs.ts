@@ -13,6 +13,7 @@ import type { Actor } from "./actor.js"
 import { ChannelInstallPolicy } from "./channel-install/policy.js"
 import { ChannelProvider } from "./channel-provider.js"
 import { ChannelSecrets } from "./channel-secrets.js"
+import { GitHubAccounts } from "./github-accounts.js"
 import { Onboarding } from "./onboarding.js"
 import { PersonCredentials } from "./person-credentials.js"
 import { Primitive } from "./primitive.js"
@@ -208,6 +209,20 @@ export const layer = Layer.effect(
       provider: Channel.Provider,
       installer: NonNullable<ChannelProvider.Installed["installer"]>,
     ) {
+      if (provider === "github")
+        return yield* GitHubAccounts.bind(transaction, {
+          userId: row.initiator_user_id,
+          accountId: installer.accountId,
+          ...(installer.credential && { login: installer.credential.account.name }),
+        }).pipe(
+          Effect.catchTag("GitHubAccounts.Conflict", (conflict) =>
+            Effect.fail(
+              new ChannelProvider.InstallFailed({
+                message: `${conflict.message} Ren did not connect the installation; it stays on GitHub until you remove it there.`,
+              }),
+            ),
+          ),
+        )
       const now = new Date(yield* Clock.currentTimeMillis)
       yield* transaction
         .insert(Database.Schema.account)

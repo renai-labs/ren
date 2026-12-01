@@ -46,6 +46,7 @@ import { ChaosModels } from "./provider/models.js"
 import { Signer } from "@ren/core/signer"
 import { EgressControl } from "@ren/core/egress-control"
 import { GitHubAccounts } from "@ren/core/github-accounts"
+import { GitHubLinks } from "@ren/core/github-links"
 import { GitHubApp } from "@ren/core/github-app"
 import { SlackTaskCard } from "@ren/core/slack-task-card"
 import { TaskCard } from "@ren/core/task-card"
@@ -78,6 +79,7 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
   Layer.provideMerge(
     Layer.mergeAll(Credentials.layer, CredentialCallers.layer, PersonCredentials.layer, ChannelSecrets.layer),
   ),
+  Layer.provideMerge(GitHubLinks.layer),
   Layer.provideMerge(GitHubAccounts.layerNone),
   Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerPublic)),
 )

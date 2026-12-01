@@ -16340,6 +16340,232 @@
         "summary": "List channel places"
       }
     },
+    "/me/github": {
+      "get": {
+        "tags": ["github-account"],
+        "operationId": "github-account.get",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signed-in person's GitHub link. It applies across their Ren organizations.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAccount.Status"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the GitHub account linked to the signed-in Ren account. Ren recognizes GitHub mentions by this account’s numeric ID, in every organization the person belongs to.",
+        "summary": "Get your GitHub link"
+      },
+      "delete": {
+        "tags": ["github-account"],
+        "operationId": "github-account.unlink",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "<No Content>"
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Remove GitHub sign-in and personal GitHub access from the signed-in Ren account, in every organization. Ren stops recognizing GitHub mentions as this person. Repository installations do not change. Requires a sign-in within 10 minutes, and fails with a conflict when GitHub is the account’s only way to sign in.",
+        "summary": "Unlink GitHub"
+      }
+    },
+    "/me/github/link": {
+      "post": {
+        "tags": ["github-account"],
+        "operationId": "github-account.link",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GitHubAccount.LinkStart",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAccount.LinkStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the address of GitHub’s approval page. GitHub sends the person back to Ren, which links the GitHub account they approved. Requires a sign-in within 10 minutes. Fails with a conflict when the Ren account already has a GitHub account. Linking does not install Ren on repositories.",
+        "summary": "Start linking GitHub"
+      }
+    },
+    "/github/members": {
+      "get": {
+        "tags": ["github-member"],
+        "operationId": "github-member.list",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "GitHubAccount.MemberPage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GitHubAccount.MemberPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return one page of the active organization’s members, sorted by name, each with whether they linked GitHub. Only organization admins can list them.",
+        "summary": "List members’ GitHub links"
+      }
+    },
     "/repositories": {
       "get": {
         "tags": ["repository"],
@@ -21303,6 +21529,139 @@
         },
         "required": ["kind", "url", "name"],
         "additionalProperties": false
+      },
+      "GitHubAccount.LinkStart": {
+        "type": "object",
+        "properties": {
+          "redirectUrl": {
+            "type": "string"
+          }
+        },
+        "required": ["redirectUrl"],
+        "additionalProperties": false
+      },
+      "GitHubAccount.Member": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "$ref": "#/components/schemas/Auth.UserID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "linked": {
+            "type": "boolean"
+          },
+          "login": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["userId", "name", "image", "linked", "login"],
+        "additionalProperties": false
+      },
+      "GitHubAccount.MemberPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubAccount.Member"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "linked": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many members of the organization have linked GitHub."
+          }
+        },
+        "required": ["items", "page", "pageSize", "total", "linked"],
+        "additionalProperties": false
+      },
+      "GitHubAccount.SignInMethod": {
+        "type": "string",
+        "enum": ["password", "google", "github", "slack", "email"]
+      },
+      "GitHubAccount.Status": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "This Ren server can link GitHub accounts."
+          },
+          "linked": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "login": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "The GitHub login, when Ren has seen it."
+                  }
+                },
+                "required": ["login"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The GitHub account linked to the signed-in Ren account, or null."
+          },
+          "recentSignIn": {
+            "type": "boolean",
+            "description": "The caller signed in within 10 minutes, so they can link or unlink now."
+          },
+          "signInMethods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GitHubAccount.SignInMethod"
+            },
+            "description": "The ways the caller can sign in again to confirm it is them."
+          }
+        },
+        "required": ["configured", "linked", "recentSignIn", "signInMethods"],
+        "additionalProperties": false,
+        "description": "The signed-in person's GitHub link. It applies across their Ren organizations."
       },
       "Health.Info": {
         "type": "object",
@@ -33374,6 +33733,12 @@
     },
     {
       "name": "channel-connect"
+    },
+    {
+      "name": "github-account"
+    },
+    {
+      "name": "github-member"
     },
     {
       "name": "repository"

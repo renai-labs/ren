@@ -48,7 +48,7 @@ When Ren creates a task in a chat that started on an issue or a pull request, it
 
 ## Who Ren runs as
 
-Ren matches the sender by the GitHub account they signed in to Ren with, or by the public email on their GitHub profile. When it cannot, it uses the [fallback user](/docs/channels/#who-ren-runs-as):
+Ren matches the sender only by the GitHub account linked to their Ren account, by its numeric ID. Ren never matches a GitHub sender by email, so renaming a GitHub account changes nothing, and a public profile email cannot act as anyone. A link does not make someone a member of an organization or a space. When Ren cannot match the sender, it uses the [fallback user](/docs/channels/#who-ren-runs-as):
 
 | Message from                              | Fallback user                                                                               |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -60,6 +60,16 @@ Ren matches the sender by the GitHub account they signed in to Ren with, or by t
 ## Review pull requests
 
 On a linked repository, select `✎` and turn on **Review pull requests when ready**. Ren reviews each pull request when it is opened, or when it is marked ready for review. It does not review drafts, new pushes, or pull requests that a bot opened.
+
+## Link your GitHub account
+
+Open **Settings → Channels → GitHub → Accounts** and select **Link GitHub account**. GitHub asks you to approve, then sends you back to Ren. The link works with any email on GitHub, public or private, and applies in every Ren organization you belong to. It does not install Ren on repositories.
+
+If you signed in to Ren with GitHub, or you connected GitHub for your organization, you are already linked. A GitHub account can be linked to only one Ren account, and a Ren account to only one GitHub account. To switch, unlink first. Linking and unlinking ask you to sign in again if your last sign-in was more than 10 minutes ago.
+
+When Ren cannot match someone who mentions `@renagent`, it replies with a link to the Accounts tab of the organization that connected the repository. After linking, mention Ren again.
+
+Admins see on the same tab which members have linked GitHub. Each person links their own account.
 
 ## Link pull requests to tasks
 

@@ -90,6 +90,7 @@ import { InsightsHandler } from "./handlers/api/insights.js"
 import { InvitationHandler } from "./handlers/api/invitation.js"
 import { LabelHandler } from "./handlers/api/label.js"
 import { ViewHandler } from "./handlers/api/view.js"
+import { GitHubAccountHandler, GitHubMemberHandler } from "./handlers/api/github-account.js"
 import { MeHandler } from "./handlers/api/me.js"
 import { MemoryHandler } from "./handlers/api/memory.js"
 import { DriveHandler } from "./handlers/api/drive.js"
@@ -244,6 +245,8 @@ export const layer = Layer.mergeAll(
         ChannelInstallHandler,
         ChannelMappingHandler,
         ChannelConnectHandler,
+        GitHubAccountHandler,
+        GitHubMemberHandler,
         RepositoryHandler,
         SignInHandler,
         InfraHandler,

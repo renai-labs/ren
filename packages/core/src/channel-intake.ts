@@ -229,13 +229,23 @@ export const worker = Effect.fnUntraced(function* (provider: ChannelProvider.Pro
     } satisfies Session.Prompt
   })
 
-  const failed = (event: Channel.Event, reason: Channel.FailureReason, sessionId?: Session.ID) =>
+  const failed = (
+    event: Channel.Event,
+    reason: Channel.FailureReason,
+    about: { readonly sessionId?: Session.ID | undefined; readonly organizationId?: string | undefined } = {},
+  ) =>
     Effect.all(
       [
         provider
           .progress(targetOf(event), "failed")
           .pipe(Effect.catchCause((cause) => Effect.logWarning("A channel progress could not be sent", cause))),
-        notices.notice({ provider: event.provider, target: targetOf(event), reason, ...(sessionId && { sessionId }) }),
+        notices.notice({
+          provider: event.provider,
+          target: targetOf(event),
+          reason,
+          ...(about.sessionId && { sessionId: about.sessionId }),
+          ...(about.organizationId && { organizationId: about.organizationId }),
+        }),
       ],
       { discard: true },
     )
@@ -304,15 +314,15 @@ export const worker = Effect.fnUntraced(function* (provider: ChannelProvider.Pro
         if (reason._tag === "ChannelRoute.Refused")
           return yield* event.trigger
             ? Effect.logInfo(`A ${event.trigger} trigger was refused: ${reason.reason}`)
-            : failed(event, reason.reason)
+            : failed(event, reason.reason, reason)
         if (reason._tag === "ChannelRoute.NotTriggered")
           return yield* Effect.logDebug(`A channel trigger is off: ${reason.message}`)
         return yield* Effect.logWarning(`A channel event has no route: ${reason.message}`)
       }
       const task = outcome.route.task
       if (outcome._tag === "failed") {
-        if (outcome.reason === "brain_failed") return yield* failed(event, "brain_failed", outcome.sessionId)
-        return yield* task ? failed(event, "task_handoff") : failed(event, "unknown", outcome.sessionId)
+        if (outcome.reason === "brain_failed") return yield* failed(event, "brain_failed", outcome)
+        return yield* task ? failed(event, "task_handoff") : failed(event, "unknown", outcome)
       }
       if (!task || task.sessionId) return
       const sessionId = outcome.sessionId

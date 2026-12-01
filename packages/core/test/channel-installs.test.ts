@@ -117,6 +117,42 @@ describe("ChannelInstalls with GitHub", () => {
   )
 
   it.live(
+    "an installer whose Ren account links another GitHub account keeps that link, and Ren stores no install or token",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const installs = yield* ChannelInstalls.Service
+        const actor = yield* member()
+        yield* database.db.insert(Database.Schema.account).values({
+          id: Auth.AccountID.create(),
+          providerId: "github",
+          accountId: "1",
+          userId: actor.userId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        const id = installation("acme")
+        expect(yield* finish(yield* started(actor), { installation_id: id, code: authorized(id) })).toEqual({
+          ok: false,
+          reason: `${GitHubAccounts.conflicts.other} Ren did not connect the installation; it stays on GitHub until you remove it there.`,
+        })
+        expect(
+          yield* database.db
+            .select({ accountId: Database.Schema.account.accountId })
+            .from(Database.Schema.account)
+            .where(eq(Database.Schema.account.userId, actor.userId)),
+        ).toEqual([{ accountId: "1" }])
+        expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items).toEqual([])
+        expect(
+          yield* database.db
+            .select()
+            .from(Database.Schema.credential)
+            .where(eq(Database.Schema.credential.user_id, actor.userId)),
+        ).toEqual([])
+      }),
+  )
+
+  it.live(
     "start sends the person to the App's install page with a one-time state; the callback stores the install and completes github.connected",
     () =>
       Effect.gen(function* () {

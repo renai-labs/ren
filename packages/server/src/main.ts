@@ -29,6 +29,7 @@ import { ChannelProvider } from "@ren/core/channel-provider"
 import { GitHub } from "@ren/core/channel-provider/github"
 import { Slack } from "@ren/core/channel-provider/slack"
 import { GitHubAccounts } from "@ren/core/github-accounts"
+import { GitHubLinks } from "@ren/core/github-links"
 import { GitHubApp } from "@ren/core/github-app"
 import { GitHubTaskCard } from "@ren/core/github-task-card"
 import { PersonCredentials } from "@ren/core/person-credentials"
@@ -212,6 +213,7 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
     Layer.mergeAll(CredentialSource.layerStatic, CredentialSource.layerMinted, CredentialSource.layerProvider),
   ),
   Layer.provideMerge(Drives.layer),
+  Layer.provideMerge(GitHubLinks.layer),
   Layer.provideMerge(GitHubAccounts.layer),
   Layer.provideMerge(Layer.mergeAll(Credentials.layer, CredentialCallers.layer, PersonCredentials.layer)),
   Layer.provideMerge(SlackApp.layer.pipe(Layer.provideMerge(ChannelSecrets.layer))),

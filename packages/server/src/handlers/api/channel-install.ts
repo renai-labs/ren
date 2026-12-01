@@ -1,6 +1,8 @@
 import { ChannelInstalls } from "@ren/core/channel-installs"
 import { ChannelMappings } from "@ren/core/channel-mappings"
-import { NotFoundError, UnavailableError } from "@ren/protocol/errors"
+import { GitHubLinks } from "@ren/core/github-links"
+import { ForbiddenError, NotFoundError, UnavailableError } from "@ren/protocol/errors"
+import { CurrentSession, CurrentUser } from "@ren/protocol/middleware/authentication"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
@@ -30,9 +32,31 @@ export const ChannelConnectHandler = HttpApiBuilder.group(Api, "channel-connect"
   Effect.gen(function* () {
     const installs = yield* ChannelInstalls.Service
     const mappings = yield* ChannelMappings.Service
+    const links = yield* GitHubLinks.Service
+    const start = Primitive.create(installs.start)
     return handlers
       .handle("channel-provider.list", () => installs.providers)
-      .handle("channel-install.start", Primitive.create(installs.start))
+      .handle("channel-install.start", (request) =>
+        Effect.gen(function* () {
+          // oxlint-disable-next-line ren/no-comments -- A GitHub install links the installer's GitHub account to their Ren account, so a person with no link must have signed in recently, like an explicit link.
+          if (request.payload.provider === "github") {
+            const session = yield* CurrentSession
+            const caller = {
+              userId: (yield* CurrentUser).id,
+              authenticatedAt: session.session.authenticatedAt,
+            }
+            if (!(yield* links.status(caller)).linked)
+              yield* links
+                .requireRecent(caller)
+                .pipe(
+                  Effect.catchTag("GitHubLinks.NotRecent", (error) =>
+                    Effect.fail(new ForbiddenError({ message: error.message })),
+                  ),
+                )
+          }
+          return yield* start(request)
+        }),
+      )
       .handle("channel-place.list", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) => mappings.places(actor, request.query)).pipe(
           Effect.catchTags({

@@ -16,6 +16,7 @@ import { SlackTaskCard } from "@ren/core/slack-task-card"
 import { TaskCard } from "@ren/core/task-card"
 import { TaskFiles } from "@ren/core/task/files"
 import { GitHubAccounts } from "@ren/core/github-accounts"
+import { GitHubLinks } from "@ren/core/github-links"
 import { PersonCredentials } from "@ren/core/person-credentials"
 import { ChannelProvider } from "@ren/core/channel-provider"
 import { ChannelSecrets } from "@ren/core/channel-secrets"
@@ -172,15 +173,9 @@ export const services = Layer.mergeAll(
   ]),
   Layer.provideMerge(RenInference.layerConfig),
   Layer.provideMerge(SlackApp.layer),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      Credentials.layer,
-      PersonCredentials.layer,
-      ChannelSecrets.layer,
-      GitHubAccounts.layerNone,
-      GitHubApp.layerNone,
-    ),
-  ),
+  Layer.provideMerge(GitHubLinks.layer),
+  Layer.provideMerge(GitHubAccounts.layer),
+  Layer.provideMerge(Layer.mergeAll(Credentials.layer, PersonCredentials.layer, ChannelSecrets.layer, GitHubApp.layer)),
   Layer.provideMerge(Drives.layer),
   Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerUnchecked)),
   Layer.provideMerge(EgressControl.layerNone),

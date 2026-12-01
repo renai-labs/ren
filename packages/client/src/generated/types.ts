@@ -512,6 +512,10 @@ export type ChannelMappingID = string
 
 export type ChannelTriggerID = string
 
+export type GitHubAccountSignInMethod = "password" | "google" | "github" | "slack" | "email"
+
+export type GitHubAccountLinkStart = { redirectUrl: string }
+
 export type GitHostKind = "github"
 
 export type AuthSignInProvider = "google" | "github" | "slack"
@@ -570,6 +574,14 @@ export type AuthUser = {
 }
 
 export type CredentialAccount = { userId: AuthUserID; name: string }
+
+export type GitHubAccountMember = {
+  userId: AuthUserID
+  name: string
+  image: string | null
+  linked: boolean
+  login: string | null
+}
 
 export type AuthOrganization = { id: AuthOrganizationID; name: string; slug: string; logo?: string | null | undefined }
 
@@ -1245,6 +1257,13 @@ export type ChannelTriggerSetting = { id: ChannelTriggerID; prompt?: string }
 
 export type ChannelTrigger = { id: ChannelTriggerID; title: string; description: string; defaultPrompt: string }
 
+export type GitHubAccountStatus = {
+  configured: boolean
+  linked: { login: string | null } | null
+  recentSignIn: boolean
+  signInMethods: Array<GitHubAccountSignInMethod>
+}
+
 export type GitHostRepository = { kind: GitHostKind; url: string; name: string; description?: string }
 
 export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
@@ -1315,6 +1334,14 @@ export type InsightsRow = {
   tasksDone: number | null
   prsMerged: number | null
   prsLinked: number | null
+}
+
+export type GitHubAccountMemberPage = {
+  items: Array<GitHubAccountMember>
+  page: number
+  pageSize: number
+  total: number
+  linked: number
 }
 
 export type AuthMe = { user: AuthUser; organization: AuthOrganization | null }
@@ -10209,6 +10236,19 @@ export type ChannelConnectChannelPlaceListInput = {
 }
 
 export type ChannelConnectChannelPlaceListOutput = ChannelPlacePage
+
+export type GithubAccountGetOutput = GitHubAccountStatus
+
+export type GithubAccountLinkOutput = GitHubAccountLinkStart
+
+export type GithubAccountUnlinkOutput = void
+
+export type GithubMemberListInput = {
+  readonly page: { readonly page: number; readonly pageSize: number }["page"]
+  readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
+}
+
+export type GithubMemberListOutput = GitHubAccountMemberPage
 
 export type RepositoryListOutput = Array<GitHostListing>
 

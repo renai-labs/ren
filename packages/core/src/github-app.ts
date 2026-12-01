@@ -220,7 +220,19 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
     jwt,
     installUrl: (state: string) =>
       `${app.web}/apps/${encodeURIComponent(app.slug)}/installations/new?state=${encodeURIComponent(state)}`,
-    exchangeCode: Effect.fn("GitHubApp.exchangeCode")(function* (code: string) {
+    authorizeUrl: (input: { readonly state: string; readonly challenge: string; readonly redirectUri: string }) =>
+      `${app.web}/login/oauth/authorize?${new URLSearchParams({
+        client_id: app.clientId,
+        redirect_uri: input.redirectUri,
+        state: input.state,
+        code_challenge: input.challenge,
+        code_challenge_method: "S256",
+        allow_signup: "false",
+      }).toString()}`,
+    exchangeCode: Effect.fn("GitHubApp.exchangeCode")(function* (
+      code: string,
+      pkce?: { readonly verifier: string; readonly redirectUri: string },
+    ) {
       const answer = yield* json(
         Exchanged,
         HttpClientRequest.post(`${app.web}/login/oauth/access_token`).pipe(
@@ -230,6 +242,7 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
             client_id: app.clientId,
             client_secret: Redacted.value(app.clientSecret),
             code,
+            ...(pkce && { code_verifier: pkce.verifier, redirect_uri: pkce.redirectUri }),
           }),
         ),
       )

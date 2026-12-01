@@ -372,6 +372,11 @@ import type {
   ChannelConnectChannelInstallStartOutput,
   ChannelConnectChannelPlaceListInput,
   ChannelConnectChannelPlaceListOutput,
+  GithubAccountGetOutput,
+  GithubAccountLinkOutput,
+  GithubAccountUnlinkOutput,
+  GithubMemberListInput,
+  GithubMemberListOutput,
   RepositoryListOutput,
   SignInSignInProviderListOutput,
   InfraPullInput,
@@ -3118,6 +3123,43 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+    },
+    "github-account": {
+      get: (requestOptions?: RequestOptions) =>
+        request<GithubAccountGetOutput>(
+          { method: "GET", path: `/me/github`, successStatus: 200, declaredStatuses: [401], empty: false },
+          requestOptions,
+        ),
+      link: (requestOptions?: RequestOptions) =>
+        request<GithubAccountLinkOutput>(
+          {
+            method: "POST",
+            path: `/me/github/link`,
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      unlink: (requestOptions?: RequestOptions) =>
+        request<GithubAccountUnlinkOutput>(
+          { method: "DELETE", path: `/me/github`, successStatus: 204, declaredStatuses: [401, 403, 409], empty: true },
+          requestOptions,
+        ),
+    },
+    "github-member": {
+      list: (input: GithubMemberListInput, requestOptions?: RequestOptions) =>
+        request<GithubMemberListOutput>(
+          {
+            method: "GET",
+            path: `/github/members`,
+            query: { page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
     },
     repository: {
       list: (requestOptions?: RequestOptions) =>

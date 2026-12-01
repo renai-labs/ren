@@ -1022,6 +1022,13 @@ export const ChannelInstallStart = {
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
+export const GithubAccountGet = {}
+
+export const GithubMemberList = {
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
 export const RenInferenceConnectionList = {}
 
 export const RenInferenceConnectionRename = {
@@ -2156,6 +2163,33 @@ export const commands = [
         Command.withHandler((input) =>
           Effect.flatMap(Effect.promise(operations), (module) => module.McpInspect(input)),
         ),
+      ),
+    ]),
+  ),
+  Command.make("github").pipe(
+    Command.withDescription("See GitHub account links"),
+    Command.withSubcommands([
+      Command.make("account").pipe(
+        Command.withDescription("See your GitHub link"),
+        Command.withSubcommands([
+          Command.make("get", GithubAccountGet).pipe(
+            Command.withDescription("Get your GitHub link"),
+            Command.withHandler(() =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.GithubAccountGet()),
+            ),
+          ),
+        ]),
+      ),
+      Command.make("member").pipe(
+        Command.withDescription("See members’ GitHub links"),
+        Command.withSubcommands([
+          Command.make("list", GithubMemberList).pipe(
+            Command.withDescription("List members’ GitHub links"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.GithubMemberList(input)),
+            ),
+          ),
+        ]),
       ),
     ]),
   ),
