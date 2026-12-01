@@ -180,12 +180,19 @@ services:
       - sandbox
     restart: unless-stopped
 
+# Fixed ranges, so Docker never gives another network a range that covers ren-services.
 networks:
   front:
     name: ren-front
+    ipam:
+      config:
+        - subnet: 172.31.201.0/24
   sandbox:
     name: ren-sandbox
     internal: true
+    ipam:
+      config:
+        - subnet: 172.31.202.0/24
   services:
     name: ren-services
     ipam:
@@ -194,6 +201,9 @@ networks:
   data:
     name: ren-data
     internal: true
+    ipam:
+      config:
+        - subnet: 172.31.203.0/24
 
 volumes:
   caddy:
