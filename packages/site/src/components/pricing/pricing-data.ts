@@ -76,7 +76,7 @@ export const MANAGED_APP_RATES = [
 
 interface CompareRow {
   label: string
-  help?: string
+  help?: string | undefined
   free: boolean
 }
 
