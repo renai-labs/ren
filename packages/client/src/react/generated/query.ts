@@ -185,6 +185,7 @@ import type {
   ChannelConnectChannelInstallStartInput,
   ChannelConnectChannelInstallRequestConnectInput,
   ChannelConnectChannelPlaceListInput,
+  GithubMemberListInput,
   InfraPullInput,
   InfraPlanInput,
   InfraApplyInput,
@@ -2057,6 +2058,43 @@ export function make(client: ReturnType<typeof Ren.make>) {
                 client["channel-connect"]["channel-place"]["list"](input, { signal: context.signal }),
             }),
         },
+      },
+    },
+    "github-account": {
+      get: {
+        queryKey: () => ["github-account", "get"] as const,
+        queryOptions: () =>
+          queryOptions({
+            queryKey: ["github-account", "get"] as const,
+            queryFn: (context) => client["github-account"]["get"]({ signal: context.signal }),
+          }),
+      },
+      link: {
+        mutationKey: () => ["github-account", "link"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["github-account", "link"] as const,
+            mutationFn: () => client["github-account"]["link"](),
+          }),
+      },
+      unlink: {
+        mutationKey: () => ["github-account", "unlink"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["github-account", "unlink"] as const,
+            mutationFn: () => client["github-account"]["unlink"](),
+          }),
+      },
+    },
+    "github-member": {
+      list: {
+        queryKey: (input?: GithubMemberListInput) =>
+          input === undefined ? (["github-member", "list"] as const) : (["github-member", "list", input] as const),
+        queryOptions: (input: GithubMemberListInput) =>
+          queryOptions({
+            queryKey: ["github-member", "list", input] as const,
+            queryFn: (context) => client["github-member"]["list"](input, { signal: context.signal }),
+          }),
       },
     },
     repository: {
