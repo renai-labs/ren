@@ -1,9 +1,9 @@
 ---
 import "../styles/globals.css"
-import { getCollection } from "astro:content"
 import Analytics from "../components/analytics.astro"
 import { Footer } from "../components/layout/footer.js"
 import { Navbar } from "../components/layout/navbar.js"
+import { listUseCases } from "../lib/landing/use-cases.js"
 
 interface Props {
   title: string
@@ -12,9 +12,10 @@ interface Props {
 }
 
 const site = import.meta.env.SITE
-const useCases = (await getCollection("useCases"))
-  .toSorted((a, b) => a.data.order - b.data.order)
-  .map((entry) => ({ label: entry.data.title, href: `/use-cases/${entry.id}/` }))
+const useCases = (await listUseCases()).map((entry) => ({
+  label: entry.data.title,
+  href: `/use-cases/${entry.id}/`,
+}))
 const title = `${Astro.props.title} | Ren`
 const ogImage = `${site}/og-image.png`
 ---

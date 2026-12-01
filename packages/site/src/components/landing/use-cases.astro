@@ -1,10 +1,10 @@
 ---
-import { getCollection } from "astro:content"
 import { ArrowRightIcon } from "../ui/icons.js"
-import Embed from "./embed.astro"
 import SectionHead from "./section-head.astro"
+import UseCaseEmbed from "./use-case-embed.astro"
+import { listUseCases } from "../../lib/landing/use-cases.js"
 
-const CASES = (await getCollection("useCases")).toSorted((a, b) => a.data.order - b.data.order)
+const CASES = await listUseCases()
 ---
 
 <section id="use-cases" class="l-wrap py-16 lg:py-24">
@@ -22,12 +22,8 @@ const CASES = (await getCollection("useCases")).toSorted((a, b) => a.data.order 
               <ArrowRightIcon />
             </a>
           </div>
-          <Embed
-            src={item.data.embed.src}
-            query={item.data.embed.query}
-            width={544}
-            height={340}
-            label={`${item.data.title}. Animated preview`}
+          <UseCaseEmbed
+            entry={item}
             class="aspect-[544/340] w-full max-w-[544px] rounded-lg lg:w-[48.5%] lg:max-w-none lg:shrink-0"
           />
         </div>

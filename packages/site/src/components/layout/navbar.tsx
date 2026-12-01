@@ -1,18 +1,27 @@
 import { NavigationMenu } from "@base-ui/react/navigation-menu"
 import { IconMenu2, IconX } from "@tabler/icons-react"
-import { type RefObject, useRef, useState } from "react"
-import { demoHref, DISCORD_URL, GITHUB_URL, OPEN_APP_URL, signupHref } from "../../lib/links.js"
+import { type RefObject, useEffect, useRef, useState } from "react"
+import {
+  CHANGELOG_URL,
+  demoHref,
+  DEVELOPER_DOCS_URL,
+  DISCORD_URL,
+  DOCS_URL,
+  GITHUB_URL,
+  OPEN_APP_URL,
+  signupHref,
+  supportHref,
+} from "../../lib/links.js"
 import { cn } from "../../lib/utils.js"
-import { ArrowUpRightIcon, ChevronRightIcon } from "../ui/icons.js"
+import { ChevronRightIcon } from "../ui/icons.js"
+import { SiteLink, type SiteLinkItem } from "./site-link.js"
 
-interface Entry {
+interface Group {
   label: string
-  href?: string
-  external?: boolean
-  columns?: { heading: string; links: Entry[] }[]
+  columns: { heading: string; links: SiteLinkItem[] }[]
 }
 
-const entries = (useCases: Entry[]): Entry[] => [
+const entries = (useCases: SiteLinkItem[]): (Group | SiteLinkItem)[] => [
   {
     label: "Product",
     columns: [
@@ -20,8 +29,8 @@ const entries = (useCases: Entry[]): Entry[] => [
         heading: "Apps",
         links: [
           { label: "Web app", href: signupHref("navbar-product") },
-          { label: "iOS app", href: "mailto:support@renai.build?subject=Ren%20for%20iOS" },
-          { label: "Android app", href: "mailto:support@renai.build?subject=Ren%20for%20Android" },
+          { label: "iOS app", href: supportHref("Ren for iOS") },
+          { label: "Android app", href: supportHref("Ren for Android") },
         ],
       },
       {
@@ -43,73 +52,54 @@ const entries = (useCases: Entry[]): Entry[] => [
       {
         heading: "Learn",
         links: [
-          { label: "Docs", href: "/docs/" },
+          { label: "Docs", href: DOCS_URL },
           { label: "Quickstart", href: "/docs/quickstart/" },
-          { label: "Developer docs", href: "/docs/developers/" },
-          { label: "Blog" },
+          { label: "Developer docs", href: DEVELOPER_DOCS_URL },
         ],
       },
       {
         heading: "Community",
         links: [
-          { label: "Changelog", href: `${GITHUB_URL}/releases`, external: true },
+          { label: "Changelog", href: CHANGELOG_URL, external: true },
           { label: "Discord", href: DISCORD_URL, external: true },
           { label: "GitHub", href: GITHUB_URL, external: true },
         ],
       },
     ],
   },
-  { label: "Docs", href: "/docs/" },
+  { label: "Docs", href: DOCS_URL },
   { label: "Pricing", href: "/pricing/" },
 ]
 
+const LINK = "flex items-center gap-1 text-l-muted transition-colors-quick hover:text-l-fg"
 const ICON_SWAP = "col-start-1 row-start-1 size-5 transition-[opacity,scale,filter] duration-200 ease-(--l-ease-out)"
 const FADE =
   "transition-opacity duration-200 ease-(--l-ease-out) data-ending-style:opacity-0 data-starting-style:opacity-0"
 
-function Anchor(props: { entry: Entry; path: string; className?: string; onClick?: () => void }) {
-  if (!props.entry.href)
-    return <span className={cn("block", props.className, "text-l-muted")}>{props.entry.label}</span>
+function Menu(props: { group: Group }) {
   return (
-    <a
-      href={props.entry.href}
-      target={props.entry.external ? "_blank" : undefined}
-      rel={props.entry.external ? "noopener noreferrer" : undefined}
-      aria-current={props.path.startsWith(props.entry.href) ? "page" : undefined}
-      className={cn(
-        "flex items-center gap-1 transition-colors-quick hover:text-l-fg",
-        props.path.startsWith(props.entry.href) ? "text-l-fg" : "text-l-muted",
-        props.className,
-      )}
-      onClick={props.onClick}
-    >
-      {props.entry.label}
-      {props.entry.external ? <ArrowUpRightIcon /> : null}
-    </a>
-  )
-}
-
-function Menu(props: { entry: Entry; onNavigate: () => void }) {
-  return (
-    <NavigationMenu.Item value={props.entry.label}>
-      <NavigationMenu.Trigger className="flex items-center gap-1 text-l-muted transition-colors-quick hover:text-l-fg data-popup-open:text-l-fg">
-        {props.entry.label}
+    <NavigationMenu.Item value={props.group.label}>
+      <NavigationMenu.Trigger className={cn(LINK, "data-popup-open:text-l-fg")}>
+        {props.group.label}
         <NavigationMenu.Icon className="rotate-90 transition-[rotate] duration-200 ease-(--l-ease-out) data-popup-open:-rotate-90">
           <ChevronRightIcon />
         </NavigationMenu.Icon>
       </NavigationMenu.Trigger>
       <NavigationMenu.Content className={cn("w-(--anchor-width)", FADE)}>
         <div className="l-wrap grid grid-cols-4 gap-8 pt-6 pb-10">
-          {props.entry.columns?.map((column) => (
+          {props.group.columns.map((column) => (
             <div key={column.heading} className="flex flex-col gap-3 l-body">
               <p className="l-small text-l-muted">{column.heading}</p>
               {column.links.map((link) => (
-                <Anchor
+                <NavigationMenu.Link
                   key={link.label}
-                  entry={link}
-                  path=""
-                  className="text-l-fg hover:text-l-muted"
-                  onClick={props.onNavigate}
+                  closeOnClick
+                  render={
+                    <SiteLink
+                      link={link}
+                      className="flex items-center gap-1 text-l-fg transition-colors-quick hover:text-l-muted"
+                    />
+                  }
                 />
               ))}
             </div>
@@ -120,26 +110,19 @@ function Menu(props: { entry: Entry; onNavigate: () => void }) {
   )
 }
 
-function DesktopNav(props: {
-  nav: Entry[]
-  path: string
-  anchor: RefObject<HTMLElement | null>
-  panel: string | null
-  onPanelChange: (panel: string | null) => void
-}) {
+function DesktopNav(props: { nav: (Group | SiteLinkItem)[]; path: string; anchor: RefObject<HTMLElement | null> }) {
   return (
-    <NavigationMenu.Root
-      className="absolute left-1/2 hidden -translate-x-1/2 lg:block"
-      value={props.panel}
-      onValueChange={props.onPanelChange}
-    >
+    <NavigationMenu.Root className="absolute left-1/2 hidden -translate-x-1/2 lg:block">
       <NavigationMenu.List className="flex items-center gap-6 l-small">
         {props.nav.map((entry) =>
-          entry.columns ? (
-            <Menu key={entry.label} entry={entry} onNavigate={() => props.onPanelChange(null)} />
+          "columns" in entry ? (
+            <Menu key={entry.label} group={entry} />
           ) : (
             <NavigationMenu.Item key={entry.label}>
-              <Anchor entry={entry} path={props.path} />
+              <NavigationMenu.Link
+                active={props.path.startsWith(entry.href)}
+                render={<SiteLink link={entry} className={cn(LINK, "data-active:text-l-fg")} />}
+              />
             </NavigationMenu.Item>
           ),
         )}
@@ -170,12 +153,17 @@ function DesktopNav(props: {
   )
 }
 
-function MobileNav(props: { nav: Entry[]; path: string; onNavigate: () => void }) {
+function MobileNav(props: { nav: (Group | SiteLinkItem)[]; path: string; onNavigate: () => void }) {
   return (
-    <nav className="max-h-[calc(100dvh-var(--header-height))] overflow-y-auto overscroll-contain border-t border-l-line transition-[opacity,translate] duration-200 ease-(--l-ease-out) lg:hidden starting:-translate-y-1 starting:opacity-0">
+    <nav
+      className="max-h-[calc(100dvh-var(--header-height))] overflow-y-auto overscroll-contain border-t border-l-line transition-[opacity,translate] duration-200 ease-(--l-ease-out) lg:hidden starting:-translate-y-1 starting:opacity-0"
+      onClick={(event) => {
+        if (event.target instanceof Element && event.target.closest("a")) props.onNavigate()
+      }}
+    >
       <div className="l-wrap flex flex-col pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] l-body">
         {props.nav.map((entry) =>
-          entry.columns ? (
+          "columns" in entry ? (
             <details key={entry.label} className="group">
               <summary className="flex cursor-pointer list-none items-center justify-between py-2.5 text-l-muted [&::-webkit-details-marker]:hidden">
                 {entry.label}
@@ -186,17 +174,16 @@ function MobileNav(props: { nav: Entry[]; path: string; onNavigate: () => void }
               {entry.columns
                 .flatMap((column) => column.links)
                 .map((link) => (
-                  <Anchor
-                    key={link.label}
-                    entry={link}
-                    path=""
-                    className="py-2 pl-4 l-small"
-                    onClick={props.onNavigate}
-                  />
+                  <SiteLink key={link.label} link={link} className={cn(LINK, "py-2 pl-4 l-small")} />
                 ))}
             </details>
           ) : (
-            <Anchor key={entry.label} entry={entry} path={props.path} className="py-2.5" onClick={props.onNavigate} />
+            <SiteLink
+              key={entry.label}
+              link={entry}
+              aria-current={props.path.startsWith(entry.href) ? "page" : undefined}
+              className={cn(LINK, "py-2.5 aria-[current=page]:text-l-fg")}
+            />
           ),
         )}
         <a href={demoHref("navbar-mobile")} className="py-2.5 text-l-fg">
@@ -210,16 +197,36 @@ function MobileNav(props: { nav: Entry[]; path: string; onNavigate: () => void }
   )
 }
 
-export function Navbar(props: { path: string; useCases: { label: string; href: string }[] }) {
+export function Navbar(props: { path: string; useCases: SiteLinkItem[] }) {
   const nav = entries(props.useCases)
   const [isMenuOpen, setIsMenuOpen] = useState(false)
-  const [panel, setPanel] = useState<string | null>(null)
   const header = useRef<HTMLElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (!isMenuOpen) return
+    const desktop = matchMedia("(min-width: 64rem)")
+    const close = () => setIsMenuOpen(false)
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      close()
+      toggle.current?.focus()
+    }
+    addEventListener("keydown", onKey)
+    desktop.addEventListener("change", close)
+    return () => {
+      removeEventListener("keydown", onKey)
+      desktop.removeEventListener("change", close)
+    }
+  }, [isMenuOpen])
 
   return (
     <header
       ref={header}
-      className={cn("sticky top-0 z-(--layer-header) l-root", isMenuOpen || panel ? "bg-l-bg" : null)}
+      className={cn(
+        "sticky top-0 z-(--layer-header) l-root has-data-popup-open:bg-l-bg",
+        isMenuOpen ? "bg-l-bg" : null,
+      )}
     >
       <div aria-hidden className="l-header-fade" />
       <div className="relative l-wrap flex h-(--header-height) items-center justify-between">
@@ -228,7 +235,7 @@ export function Navbar(props: { path: string; useCases: { label: string; href: s
           <span className="text-xl leading-none font-semibold tracking-[-0.02em]">Ren</span>
         </a>
 
-        <DesktopNav nav={nav} path={props.path} anchor={header} panel={panel} onPanelChange={setPanel} />
+        <DesktopNav nav={nav} path={props.path} anchor={header} />
 
         <div className="hidden items-center gap-3 lg:flex">
           <a href={OPEN_APP_URL} className="mr-3 l-label text-l-fg transition-opacity hover:opacity-80">
@@ -249,6 +256,7 @@ export function Navbar(props: { path: string; useCases: { label: string; href: s
             <ChevronRightIcon />
           </a>
           <button
+            ref={toggle}
             type="button"
             className="grid size-9 place-items-center text-l-muted transition-colors-quick hover:text-l-fg"
             onClick={() => setIsMenuOpen(!isMenuOpen)}

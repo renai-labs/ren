@@ -303,7 +303,7 @@ function ColumnHeader({ column, at, now }: { column: ColumnModel; at: number; no
   const backlog = column.stage === "backlog"
   const pending = backlog ? column.cards.length : column.queued
   return (
-    <div className="sticky top-0 z-10 mx-[-14px] mt-[-20px] mb-1 flex flex-col gap-2 bg-(--f-bg-primary) px-[18px] pt-[20px] pb-[14px] shadow-[var(--f-border-1)_0px_-1px_0px_inset]">
+    <div className="mx-[-14px] mb-1 flex flex-col gap-2 px-[18px] pb-[14px] shadow-[var(--f-border-1)_0px_-1px_0px_inset]">
       <div className="flex h-[28px] shrink-0 items-center gap-2">
         <div className="w-max t-base w-semi tracking-[-0.01em] text-(--f-ink)">{STAGE_TITLES[column.stage]}</div>
         <div className="w-max tnum t-base w-med text-(--f-text-2)">{count}</div>
