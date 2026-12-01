@@ -36,12 +36,15 @@ import { LoadMore } from "../../components/load-more.js"
 import { PlaceName } from "../../components/place-name.js"
 import { MappingsTable } from "./mappings-table.js"
 import { MappingDialog } from "./mapping-dialog.js"
+import { RewardToasts } from "../../lib/reward-toasts.js"
 import { RouterContext } from "../../lib/router-context.js"
 
 const route = getRouteApi("/_authed/_shell/settings/channels/$provider")
 
 export function ChannelProviderPage() {
-  const { api, platform } = RouterContext.useRouterContext()
+  const context = RouterContext.useRouterContext()
+  const api = context.api
+  const platform = context.platform
   const params = route.useParams()
   const search = route.useSearch()
   const install = useSuspenseQuery(Channels.installsOptions(api)).data.items.find(
@@ -60,7 +63,10 @@ export function ChannelProviderPage() {
     start.mutate(
       { provider: provider.id },
       {
-        onSuccess: (result) => platform.redirect?.(result.redirectUrl),
+        onSuccess: (result) => {
+          RewardToasts.remember(context)
+          platform.redirect?.(result.redirectUrl)
+        },
         onError: (error) =>
           toast.error(`Couldn’t connect ${provider.title}`, { description: errorMessage(error), duration: Infinity }),
       },

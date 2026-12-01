@@ -5,6 +5,7 @@ import { ChannelProviderPage } from "../../../../../features/channels/channel-pr
 import { errorMessage } from "../../../../../lib/errors.js"
 import { Channels } from "../../../../../lib/channels.js"
 import { Loader } from "../../../../../lib/loader.js"
+import { RewardToasts } from "../../../../../lib/reward-toasts.js"
 
 export const Route = createFileRoute("/_authed/_shell/settings/channels/$provider")({
   head: () => ({ meta: [{ title: "Channels · Ren" }] }),
@@ -26,10 +27,14 @@ export const Route = createFileRoute("/_authed/_shell/settings/channels/$provide
       spaces: Schema.optional(Schema.Array(Schema.String)),
     }),
   ),
-  loaderDeps: (options) => ({ connect: options.search.connect === true }),
+  loaderDeps: (options) => ({ connect: options.search.connect === true, installed: options.search.installed }),
   loader: async (options) => {
     const queryClient = options.context.queryClient
     const params = options.params
+    if (options.deps.installed !== undefined) {
+      RewardToasts.announceReturn(options.context)
+      throw redirect({ to: "/settings/channels/$provider", params, replace: true })
+    }
     Loader.start(
       queryClient.query(options.context.api["channel-connect"]["channel-provider"].list.queryOptions()),
       queryClient.query(Channels.spacesOptions(options.context.client)),
@@ -51,6 +56,7 @@ export const Route = createFileRoute("/_authed/_shell/settings/channels/$provide
           replace: true,
         })
       })
+    RewardToasts.remember(options.context)
     options.context.platform.redirect?.(started.redirectUrl)
   },
   component: ChannelProviderPage,
