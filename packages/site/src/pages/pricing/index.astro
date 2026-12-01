@@ -1,11 +1,73 @@
 ---
+import sans from "@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2?url"
+import Compare from "../../components/pricing/compare.astro"
+import Faq from "../../components/pricing/faq.astro"
+import Plans from "../../components/pricing/plans.astro"
+import { FAQ_ITEMS } from "../../components/pricing/pricing-data.js"
+import Usage from "../../components/pricing/usage.astro"
 import Layout from "../../layouts/layout.astro"
-import { PricingPage } from "../../components/pricing/pricing-page.js"
 ---
 
 <Layout
   title="Pricing"
-  description="Simple, usage-aware pricing for Ren's managed agent infrastructure platform."
+  description="Start free on your own Claude or ChatGPT subscription. Team plans cover AI inference, compute, browser use and apps managed by Ren, from $50 a month."
+  themed
 >
-  <PricingPage client:load />
+  <script
+    type="application/ld+json"
+    set:html={JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: FAQ_ITEMS.map((item) => ({
+        "@type": "Question",
+        name: item.question,
+        acceptedAnswer: { "@type": "Answer", text: item.answer },
+      })),
+    })}
+  />
+
+  <link slot="head" rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+
+  <main class="l-root">
+    <header class="l-wrap pt-16 pb-10 text-center l-rise lg:pt-[120px] lg:pb-14">
+      <h1 class="l-display text-l-fg lg:l-display-lg">Plans and pricing</h1>
+    </header>
+
+    <Plans />
+
+    <section class="l-wrap">
+      <div
+        class="flex flex-col gap-6 border-t border-l-line py-10 l-title-sm lg:flex-row lg:items-center lg:justify-between"
+      >
+        <ul class="flex flex-wrap items-center gap-x-10 gap-y-6">
+          {
+            ["Claude", "ChatGPT", "Gemini", "DeepSeek", "Kimi", "Grok", "Qwen", "Mistral"].map((name) => (
+              <li>
+                <img
+                  src={`/logos/models/${name.toLowerCase()}.svg`}
+                  alt={name}
+                  width="32"
+                  height="32"
+                  loading="lazy"
+                  decoding="async"
+                  class="size-8 l-logo opacity-50"
+                />
+              </li>
+            ))
+          }
+        </ul>
+        <p class="text-l-fg lg:text-right">
+          Models from Anthropic, OpenAI, Google and other providers,
+          <br class="max-lg:hidden" />
+          on Ren credits or your own Claude or ChatGPT subscription.
+        </p>
+      </div>
+    </section>
+
+    <Usage />
+
+    <Compare />
+
+    <Faq />
+  </main>
 </Layout>

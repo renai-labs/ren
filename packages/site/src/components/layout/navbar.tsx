@@ -46,7 +46,7 @@ const entries = (useCases: Entry[]): Entry[] => [
           { label: "Docs", href: "/docs/" },
           { label: "Quickstart", href: "/docs/quickstart/" },
           { label: "Developer docs", href: "/docs/developers/" },
-          { label: "Case studies" },
+          { label: "Blog" },
         ],
       },
       {

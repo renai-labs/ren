@@ -1,0 +1,68 @@
+---
+import { demoHref, signupHref } from "../../lib/links.js"
+import { ENTERPRISE_INCLUDES, FREE_INCLUDES } from "./pricing-data.js"
+import { TeamPlan } from "./team-plan.js"
+
+const BAND = "grid gap-8 rounded-lg bg-l-surface p-6 md:grid-cols-2 lg:p-8 xl:grid-cols-[280fr_700fr_196fr] xl:gap-10"
+const LISTS = "mt-3 grid gap-x-6 gap-y-3 l-small text-l-fg xl:grid-cols-[370fr_306fr]"
+const ACTION = "flex items-center md:max-xl:col-span-2"
+const BUTTON = "l-btn w-full l-btn-soft sm:max-xl:w-[200px]"
+
+const columns = (items: string[]) => [
+  items.slice(0, Math.ceil(items.length / 2)),
+  items.slice(Math.ceil(items.length / 2)),
+]
+---
+
+<section class="l-wrap flex flex-col gap-4 pb-16 l-rise [--i:1] lg:pb-24">
+  <article class={BAND}>
+    <div>
+      <h2 class="l-title-sm text-l-fg">Free</h2>
+      <p class="mt-3 l-display text-l-fg lg:l-display-lg">$0</p>
+      <p class="mt-3 l-body text-l-muted">The full platform, on your own Claude or ChatGPT subscription.</p>
+    </div>
+    <div>
+      <p class="l-small text-l-muted">Includes</p>
+      <div class={LISTS}>
+        {
+          columns(FREE_INCLUDES).map((column) => (
+            <ul class="l-dots">
+              {column.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
+          ))
+        }
+      </div>
+    </div>
+    <div class={ACTION}>
+      <a href={signupHref("pricing-free")} class={BUTTON}>Start free</a>
+    </div>
+  </article>
+
+  <TeamPlan client:load />
+
+  <article class={BAND}>
+    <div>
+      <h2 class="l-title-sm text-l-fg">Enterprise</h2>
+      <p class="mt-3 l-display text-l-fg lg:l-display-lg">Custom</p>
+    </div>
+    <div>
+      <p class="l-small text-l-muted">Everything in Team, plus</p>
+      <div class={LISTS}>
+        {
+          columns(ENTERPRISE_INCLUDES).map((column) => (
+            <ul class="l-dots">
+              {column.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
+          ))
+        }
+      </div>
+    </div>
+    <div class={ACTION}>
+      <a href={demoHref("pricing-enterprise")} class={BUTTON}>Contact sales</a>
+    </div>
+  </article>
+</section>
