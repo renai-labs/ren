@@ -58,7 +58,7 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10 shadow-[inset_0
                       type="button"
                       aria-label={`About ${row.label}`}
                       aria-describedby={`help-${groupIndex}-${rowIndex}`}
-                      class="relative grid size-4 cursor-help place-items-center rounded-full text-l-muted transition-colors-quick before:absolute before:-inset-2 hover:text-l-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-l-fg"
+                      class="relative grid size-4 cursor-help place-items-center rounded-full text-l-muted transition-colors-quick before:absolute before:-inset-2 pointer-coarse:before:-inset-3.5 hover:text-l-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-l-fg"
                     >
                       <HelpIcon />
                     </button>
@@ -112,11 +112,12 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10 shadow-[inset_0
     for (const help of document.querySelectorAll("[data-help][data-open]"))
       if (help !== keep) help.removeAttribute("data-open")
   }
+  addEventListener("pointerdown", (event) => {
+    closeOthers(event.target instanceof Element ? event.target.closest("[data-help]") : null)
+  })
   addEventListener("click", (event) => {
-    const target = event.target instanceof Element ? event.target : null
-    const help = target?.closest("[data-help]") ?? null
-    closeOthers(help)
-    if (target?.closest("button")) help?.toggleAttribute("data-open")
+    const button = event.target instanceof Element ? event.target.closest("[data-help] button") : null
+    button?.closest("[data-help]")?.toggleAttribute("data-open")
   })
   addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return
