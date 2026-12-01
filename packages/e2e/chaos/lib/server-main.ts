@@ -88,6 +88,7 @@ const server = HttpRouter.serve(Routes.layer).pipe(
       Layer.provideMerge(BrainHost.layerCell),
       Layer.provide(DurableRunner.layerEffect),
       Layer.provide(CredentialEnv.layerNone),
+      Layer.provide(Billing.layerNone),
     ),
     RenInferenceRemoval.layer,
     BillingEnrollment.layer.pipe(Layer.provideMerge(Billing.layerNone)),

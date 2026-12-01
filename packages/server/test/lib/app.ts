@@ -155,6 +155,7 @@ export const services = Layer.mergeAll(
 ).pipe(
   Layer.provideMerge(ProviderConnect.layer),
   Layer.provideMerge(Onboarding.layer),
+  Layer.provideMerge(Billing.layerNone),
   Layer.provideMerge(AppProfiles.layer),
   Layer.provideMerge([BrainClient.layer, Settings.layer]),
   Layer.provideMerge([

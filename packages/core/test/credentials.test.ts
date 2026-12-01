@@ -10,6 +10,7 @@ import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
+import { Billing } from "../src/billing.js"
 import { AppProfiles } from "../src/app/profiles.js"
 import { CredentialRefresh } from "../src/credential-refresh.js"
 import { Credentials } from "../src/credentials.js"
@@ -68,6 +69,7 @@ const it = testEffect(
         DurableRunner.layerMemory,
       ),
     ),
+    Layer.provideMerge(Billing.layerNone),
     Layer.provideMerge(Testing.layer),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(

@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm"
 import { ConfigProvider, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
+import { Billing } from "../src/billing.js"
 import { AppProfiles } from "../src/app/profiles.js"
 import { CredentialRefresh } from "../src/credential-refresh.js"
 import { Credentials } from "../src/credentials.js"
@@ -48,6 +49,7 @@ const it = testEffect(
         ),
       ),
     ),
+    Layer.provideMerge(Billing.layerNone),
     Layer.provideMerge(Testing.layer),
     Layer.provide(
       ConfigProvider.layer(

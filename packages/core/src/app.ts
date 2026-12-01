@@ -5,7 +5,7 @@ import { Database } from "@ren/db/database"
 import { App } from "@ren/schema/app"
 import { Pagination } from "@ren/util/pagination"
 import { and, asc, eq, isNull, sql } from "drizzle-orm"
-import { Context, Effect, Layer } from "effect"
+import { Context, Effect, Layer, Record, Struct } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
 import { AppPolicy } from "./app/policy.js"
@@ -13,6 +13,7 @@ import { AppProfilePolicy } from "./app/profile-policy.js"
 import { AppProfiles } from "./app/profiles.js"
 import { AppQueries } from "./app/queries.js"
 import { AppValidation } from "./app/validation.js"
+import { Billing } from "./billing.js"
 import { Onboarding } from "./onboarding.js"
 import { Primitive } from "./primitive.js"
 
@@ -32,6 +33,16 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const access = yield* Access.Service
     const onboarding = yield* Onboarding.Service
+    const billing = yield* Billing.Service
+    // oxlint-disable-next-line ren/no-comments -- Without managed apps in the plan, a registry app shows only the MCPs the organization connects itself.
+    const shownTo = (actor: Actor.Info) =>
+      Effect.map(
+        billing.entitlements(actor.organizationId),
+        (entitlements) => (info: App.Info) =>
+          entitlements.flags.managedApps
+            ? info
+            : Struct.assign(info, { mcps: Record.filter(info.mcps, (mcp) => mcp.transport.type !== "managed") }),
+      )
     const authorize = (actor: Actor.Info, action: string, holds: AppPolicy.Holds) =>
       access.isAllowed({ actor, action, resource: AppPolicy.resource(holds) })
     return Service.of({
@@ -60,16 +71,18 @@ export const layer = Layer.effect(
               rows.filter((row) => authorize(actor, "app.list", row)).map((row) => row.app),
               input,
             )
-            return { ...visible, items: yield* AppQueries.infos(transaction, visible.items) }
+            const shown = yield* shownTo(actor)
+            return { ...visible, items: (yield* AppQueries.infos(transaction, visible.items)).map(shown) }
           }),
         )
       }),
       get: Effect.fn("App.get")(function* (actor, id) {
-        return yield* database.transaction((transaction) =>
+        const info = yield* database.transaction((transaction) =>
           Effect.flatMap(AppQueries.find(transaction, access, actor, id), (row) =>
             AppQueries.info(transaction, row.app),
           ),
         )
+        return (yield* shownTo(actor))(info)
       }),
       skills: Effect.fn("App.skills")(function* (actor, idOrSlug) {
         return yield* database.transaction((transaction) =>

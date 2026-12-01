@@ -2,6 +2,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Shared, StubModel } from "@ren/cell/testing"
 import { Access } from "@ren/core/access"
 import { AppRegistry } from "@ren/core/app/registry"
+import { Billing } from "@ren/core/billing"
 import { Seed, TestDrives } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { TestHand } from "@ren/executor/testing"
@@ -176,7 +177,7 @@ await Effect.runPromise(
       }),
     )
   }).pipe(
-    Effect.provide(AppRegistry.layer.pipe(Layer.provide(Access.layer))),
+    Effect.provide(AppRegistry.layer.pipe(Layer.provide([Access.layer, Billing.layerNone]))),
     Effect.provide(Database.layer.pipe(Layer.provide(PgClient.layer({ url: Redacted.make(database.href) })))),
   ),
 ).catch(failed)

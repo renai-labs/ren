@@ -19,6 +19,7 @@ import { Database } from "@ren/db/database"
 import { Access } from "../../src/access.js"
 import { BrainClient } from "../../src/brain-client.js"
 import { BrainHost } from "../../src/brain-host.js"
+import { Billing } from "../../src/billing.js"
 import { Brains } from "../../src/brains.js"
 import { BrainLifecycle } from "../../src/brain-lifecycle.js"
 import { Bundles } from "../../src/bundles.js"
@@ -110,6 +111,7 @@ interface StackOptions<E, R> {
 export const stack = <E, R>(options: StackOptions<E, R>) =>
   Brains.layer.pipe(
     Layer.provide(CredentialEnv.layerNone),
+    Layer.provide(Billing.layerNone),
     Layer.provideMerge(BrainHost.layerSandbox),
     Layer.provideMerge(
       BrainLifecycle.layer.pipe(
@@ -320,6 +322,7 @@ export const cellLayerWith =
   ) =>
     Layer.fresh(Brains.layer).pipe(
       Layer.provide(CredentialEnv.layerNone),
+      Layer.provide(Billing.layerNone),
       Layer.provideMerge(BrainHost.layerCell),
       Layer.provideMerge(runner),
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),

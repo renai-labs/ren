@@ -1,6 +1,5 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
-import type { Billing as BillingSchema } from "@ren/schema/billing"
 import { Effect, Exit, Layer } from "effect"
 import { Billing } from "../src/billing.js"
 import { InferenceBackend } from "../src/inference-backend.js"
@@ -82,7 +81,7 @@ describe("ModelLists", () => {
         yield* test.setModels("ren", { revision: "1", models })
         yield* test.setModels("owned", { revision: "1", models })
         const organizationId = yield* Seed.organization()
-        const listed = (flags: BillingSchema.Flags) =>
+        const listed = (flags: Billing.Flags) =>
           Effect.flatMap(ModelLists.Service, (lists) => lists.list(organizationId)).pipe(
             Effect.map((entries) => entries.map((entry) => [entry.id, entry.models.map((each) => each.id)])),
             Effect.provide(

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { AppRegistry } from "@ren/core/app/registry"
+import { Billing } from "@ren/core/billing"
 import { Seed } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import type { App } from "@ren/schema/app"
@@ -7,7 +8,7 @@ import { AppProfile } from "@ren/schema/app-profile"
 import { Brain } from "@ren/schema/brain"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Space } from "@ren/schema/space"
-import { Effect, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { ExecutorAdapter } from "../lib/adapters/executor.js"
 import { ExecutorDriver } from "../lib/drivers/executor.js"
@@ -351,7 +352,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
         const marker = crypto.randomUUID()
         const published = await stack().run(
           AppRegistry.Service.use((registry) => registry.publish(batch(marker))).pipe(
-            Effect.provide(AppRegistry.layer),
+            Effect.provide(AppRegistry.layer.pipe(Layer.provide(Billing.layerNone))),
           ),
         )
         const appId = published.apps.at(0)?.appId
@@ -422,7 +423,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
               ],
             }),
           ),
-        ).pipe(Effect.provide(AppRegistry.layer)),
+        ).pipe(Effect.provide(AppRegistry.layer.pipe(Layer.provide(Billing.layerNone)))),
       )
       const suite = published.apps.find((app) => app.slug === "e2e-suite")?.appId
       if (!suite) throw new Error("the bundle was not published")
