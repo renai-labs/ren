@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query"
 import { toast } from "@ren/ui/sonner"
 import { Platform } from "../platform/platform.js"
 import { errorMessage } from "./errors.js"
+import { RewardToasts } from "./reward-toasts.js"
 import { RouterContext } from "./router-context.js"
 
 const closed = (tab: Window) =>
@@ -16,7 +17,7 @@ const closed = (tab: Window) =>
 
 export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: () => void) {
   const platform = Platform.usePlatform()
-  const { api } = RouterContext.useRouterContext()
+  const { api, queryClient } = RouterContext.useRouterContext()
   const connect = useMutation(api["credential-connect"].credential.connect.mutationOptions())
   const wait = useMutation({ mutationFn: closed })
   return {
@@ -26,6 +27,7 @@ export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: 
       item: AppProfileItem,
       tab: Window | null = platform.blankPopup?.() ?? platform.blankTab?.() ?? null,
     ) => {
+      const before = RewardToasts.snapshot({ queryClient, api })
       if (!("mcp" in item.item)) {
         tab?.close()
         onFailed?.()
@@ -41,7 +43,7 @@ export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: 
             }
             if (tab) {
               tab.location.href = result.redirectUrl
-              wait.mutate(tab)
+              wait.mutate(tab, { onSuccess: () => void RewardToasts.announce({ queryClient, api }, before) })
             } else platform.openExternal(result.redirectUrl)
             if (onOpened) onOpened(item)
             else
@@ -51,7 +53,7 @@ export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: 
           },
           onError: (error) => {
             tab?.close()
-            toast.error(`Could not sign in with ${item.name}`, { description: errorMessage(error) })
+            toast.error(`Could not sign in with ${item.name}`, { description: errorMessage(error), duration: Infinity })
             onFailed?.()
           },
         },

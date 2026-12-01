@@ -11,6 +11,7 @@ import { routeTree } from "../route-tree.gen.js"
 import { Auth } from "./auth.js"
 import { OAuthSearch } from "./oauth-search.js"
 import { ProductEvents } from "./product-events.js"
+import { RewardToasts } from "./reward-toasts.js"
 import { pickerPageSize } from "./pagination.js"
 
 export interface Context {
@@ -28,13 +29,15 @@ export function make(platform: Platform.Info) {
   const queryClient: QueryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
     mutationCache: new MutationCache({
-      onSuccess: (_data, _variables, _context, mutation) => {
+      onSuccess: async (_data, _variables, _context, mutation) => {
         const group = mutation.options.mutationKey?.[0]
         if (typeof group !== "string") return
         const groups = Invalidation.affected(group)
-        return queryClient.invalidateQueries({
+        const before = groups.includes("onboarding") ? RewardToasts.snapshot({ queryClient, api }) : undefined
+        await queryClient.invalidateQueries({
           predicate: (query) => groups.some((name) => name === query.queryKey[0]),
         })
+        void RewardToasts.announce({ queryClient, api }, before)
       },
     }),
   })
