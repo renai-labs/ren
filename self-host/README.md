@@ -4,28 +4,43 @@ Run Ren on one machine with Docker. You bring the model keys. This is a preview:
 
 ## Requirements
 
-- A Linux or macOS machine with Docker and Docker Compose, 4 CPUs, 8 GB of memory and 30 GB of free disk.
-- [Bun](https://bun.sh) and Node.js 22 or newer, to build Ren's images.
+- A Linux machine or a Mac with 4 CPUs, 8 GB of memory and 30 GB of free disk. On Linux, the installer adds Docker. On a Mac, install Docker Desktop first.
 - At least one model key: Anthropic, OpenAI or OpenRouter.
+- For HTTPS: a domain whose DNS record points at the machine, and ports 80 and 443 open.
+
+On AWS, a `t3.xlarge` or larger. On Google Cloud, an `e2-standard-4` or larger. Use Ubuntu 24.04, a 30 GB disk, and allow inbound TCP 22, 80 and 443.
 
 ## Start
 
 ```bash
-cd self-host
-./setup.sh --check   # optional: checks Docker, disk and ports, and changes nothing
-./setup.sh
+curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
 ```
 
-`setup.sh` makes `.env` with new secrets, asks for one model key, builds the images, starts Ren and makes your account. Then it prints where to sign in, by default <http://localhost:8080>. It takes about 15 minutes the first time.
+The installer puts Ren's files in `~/ren` and runs `setup.sh`. `setup.sh` asks for:
 
-To run it without questions, put the key in `.env` and set `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`.
+1. A domain. Caddy gets its certificate, and Ren runs at `https://<domain>`. Leave it empty for `http://localhost:8080`.
+2. Your email and a password, for the first account.
+3. One model key.
 
-`setup.sh` is safe to run again. Run it after `git pull` to update Ren.
+Then it makes `.env` with new secrets, pulls Ren's images, starts Ren and makes your account. It takes a few minutes.
+
+To run it without questions, set `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`.
+
+To update Ren, run the installer again. It keeps `.env`, `litellm.yaml` and `ren-settings.json`. `./setup.sh --check` checks Docker, disk and ports, and changes nothing.
 
 People you invite get their sign-up email in Ren's log, unless you set up email below:
 
 ```bash
 docker compose logs server | grep -A8 "Email to"
+```
+
+### From a checkout
+
+To run Ren from your own changes, build the images on the machine. This needs [Bun](https://bun.sh) and Node.js 22, and takes about 15 minutes:
+
+```bash
+git clone https://github.com/renai-labs/ren && cd ren/self-host
+./setup.sh --build
 ```
 
 ## What runs
@@ -63,7 +78,7 @@ browser ──HTTP :8080──▶ web (Caddy) ──/app/──▶ the app's fil
 
 ## A domain with HTTPS
 
-In `.env`:
+`setup.sh` asks for the domain the first time. To add one later, set these in `.env`, point the domain at the machine and run `./setup.sh`:
 
 ```bash
 REN_ADDRESS=ren.example.com
@@ -71,8 +86,6 @@ REN_PUBLIC_URL=https://ren.example.com
 REN_PORT=80
 REN_HTTPS_PORT=443
 ```
-
-Point the domain at the machine, then run `./setup.sh`. Caddy gets the certificate.
 
 ## Email
 
@@ -85,7 +98,7 @@ Point the domain at the machine, then run `./setup.sh`. Caddy gets the certifica
 | Billing and credits                         | Ren Cloud only. You pay your model providers directly.           |
 | Connecting a Claude or ChatGPT subscription | Ren Cloud only. Use API keys in `.env`.                          |
 | Managed apps                                | Ren Cloud only.                                                  |
-| Slack and GitHub                            | Off until you create your own Slack and GitHub apps.             |
+| Slack and GitHub                            | Not available yet.                                               |
 | Sign in with Google                         | Off until you set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. |
 | Pausing idle brains                         | Not built. An idle brain container keeps its memory.             |
 

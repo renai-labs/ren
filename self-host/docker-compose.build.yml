@@ -1,0 +1,17 @@
+# Builds Ren's images from this checkout instead of pulling them (./setup.sh --build). setup.sh
+# builds the app (packages/app/dist) and the machine image first: they need Bun on this machine.
+services:
+  egress:
+    build: ../repos/iron-proxy
+  server:
+    build:
+      context: ..
+      dockerfile: packages/server/Dockerfile
+      args:
+        WITH_DOCKER_CLI: "true"
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+      additional_contexts:
+        app: ../packages/app/dist
