@@ -4,31 +4,16 @@
 <meta charset="utf-8">
 <script src="embed.js"></script>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="assets/fonts/fonts.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PR reviews</title>
 <script src="assets/logos/logos.js"></script>
 <style>
 @font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
-:root{--canvas:#fff;--line:#EBEBEB;--ink:#171717;--muted:#4D4D4D;color-scheme:light;--bd:url(assets/dunes-field/uc1-light.avif);
-  --bg:#f9f9f9;--fg:#1b1b1b;--card:#fff;--sec:rgba(0,0,0,.08);--mut:rgba(0,0,0,.04);--mfg:#5d5d5d;--faint:#8a8a8a;--border:rgba(0,0,0,.08);
-  --sb:#f2f2f2;--sbfg:#464646;--link:#1967d2;--green:#197735;--red:#bd2634;--amber:#8a5700;--violet:#8250df;--azure:#0065cc;
-  --soft:0 1px 2px rgba(0,0,0,.04),0 8px 24px -12px rgba(0,0,0,.14);--add:#e2efe7;--del:#fae3df;
-  --c-k:#d32a61;--c-v:#d47628;--c-p:#636363;--c-t:#a631be;--c-f:#693acf;--c-o:#08c0ef;--tile-sh:0 1px 2px rgba(0,0,0,.05),0 18px 40px rgba(0,0,0,.14)}
-:root[data-theme=dark]{--canvas:#000;--line:#242424;--ink:#EDEDED;--muted:#A1A1A1;color-scheme:dark;--bd:url(assets/dunes-field/uc1-dark.avif);
-  --bg:#151515;--fg:#f1f1f1;--card:#1f1f1f;--sec:rgba(255,255,255,.08);--mut:rgba(255,255,255,.04);--mfg:#a3a3a3;--faint:#777;--border:rgba(255,255,255,.08);
-  --sb:#101010;--sbfg:#c4c4c4;--link:#8ab4f8;--green:#53c878;--red:#f47780;--amber:#e0a33a;--violet:#a371f7;--azure:#268bff;
-  --soft:0 0 #0000;--add:#1f3428;--del:#40201d;
-  --c-k:#ff678d;--c-v:#ffa359;--c-p:#a3a3a3;--c-t:#d568ea;--c-f:#9d6afb;--c-o:#08c0ef;--tile-sh:0 0 0 1px rgba(255,255,255,.06),0 18px 40px rgba(0,0,0,.55)}
+:root{--canvas:#fff;--ink:#171717;--muted:#4D4D4D;color-scheme:light;--bd:url(assets/dunes-field/uc1-light.avif);--bg:#f9f9f9;--fg:#1b1b1b;--card:#fff;--sec:rgba(0,0,0,.08);--faint:#8a8a8a;--border:rgba(0,0,0,.08);--green:#197735;--c-k:#d32a61;--c-v:#d47628;--c-f:#693acf;--tile-sh:0 1px 2px rgba(0,0,0,.05),0 18px 40px rgba(0,0,0,.14)}
+:root[data-theme=dark]{--canvas:#000;--ink:#EDEDED;--muted:#A1A1A1;color-scheme:dark;--bd:url(assets/dunes-field/uc1-dark.avif);--bg:#151515;--fg:#f1f1f1;--card:#1f1f1f;--sec:rgba(255,255,255,.08);--faint:#777;--border:rgba(255,255,255,.08);--green:#53c878;--c-k:#ff678d;--c-v:#ffa359;--c-f:#9d6afb;--tile-sh:0 0 0 1px rgba(255,255,255,.06),0 18px 40px rgba(0,0,0,.55)}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--canvas);color:var(--ink);font:400 14px/20px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.page{max-width:1120px;margin:0 auto;padding:64px 0 96px}
-header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.05em}
-header.top p{color:var(--muted);max-width:680px;font-size:16px;line-height:24px;margin-top:8px}
-.controls{display:flex;gap:8px;margin:24px 0 40px}
-.controls button{font:500 14px/20px Geist;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);cursor:pointer}
-.grid{display:grid;grid-template-columns:544px 544px;gap:56px 32px}
-.tile h3{font:500 16px/24px Geist;margin-top:14px}.tile p{color:var(--muted);font-size:14px;line-height:21px;margin-top:2px}
+body{background:var(--canvas);color:var(--ink);font:400 14px/20px "SF Pro Variable",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.tile h3{font:500 16px/24px "SF Pro Variable",system-ui,sans-serif;margin-top:14px}.tile p{color:var(--muted);font-size:14px;line-height:21px;margin-top:2px}
 .media{position:relative;width:544px;height:340px;overflow:hidden;background:var(--bd) center/cover;isolation:isolate}
 svg{display:block;flex:none}
 .lg{display:inline-grid;flex:none}.lg>*{grid-area:1/1}.lg svg{width:100%;height:100%}
@@ -36,8 +21,7 @@ svg{display:block;flex:none}
 .tilt{position:absolute;inset:0;transform:perspective(1800px) rotateX(8deg) rotateY(-10deg) rotateZ(1.2deg) scale(1.06);transform-origin:52% 50%;transform-style:preserve-3d}
 .tilt.flat{transform:none!important}
 .cam{position:absolute;left:0;top:0;width:1536px;height:768px;transform-origin:0 0;transition:transform 1000ms cubic-bezier(0.65,0,0.35,1)}
-.cam.slow{transition-duration:1700ms}
-.media .cam{opacity:0}.media.open .cam{opacity:1;transition:transform 1000ms cubic-bezier(0.65,0,0.35,1),opacity 320ms ease 180ms}.media.open .cam.slow{transition:transform 1700ms cubic-bezier(0.65,0,0.35,1),opacity 320ms ease 180ms}
+.media .cam{opacity:0}.media.open .cam{opacity:1;transition:transform 1000ms cubic-bezier(0.65,0,0.35,1),opacity 320ms ease 180ms}
 .thumb{position:absolute;inset:0;z-index:5;transition:opacity 140ms ease;pointer-events:none}
 .media.open .thumb{opacity:0;visibility:hidden;transition:none}
 .mcur{position:absolute;left:900px;top:300px;z-index:20;opacity:0;transition:left 750ms cubic-bezier(0.65,0,0.35,1),top 750ms cubic-bezier(0.65,0,0.35,1);pointer-events:none}
@@ -47,216 +31,14 @@ svg{display:block;flex:none}
 @keyframes rin{from{opacity:0;transform:translateY(6px)}}
 .sp{width:13px;height:13px;border-radius:50%;border:1.6px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
-
-.ren{transition:opacity 600ms ease;position:absolute;left:0;top:0;width:1536px;height:768px;background:var(--sb);color:var(--fg);font:400 15px/22px "SF Pro Variable",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.005em;border-radius:14px;overflow:hidden;box-shadow:var(--tile-sh)}
-.rsb{position:absolute;left:0;top:0;bottom:0;width:256px;padding:14px 10px 10px;display:flex;flex-direction:column;color:var(--sbfg)}
-.rlogo{display:flex;align-items:center;gap:9px;height:28px;padding:0 10px;margin-bottom:14px;font-weight:600;font-size:18px;color:var(--fg)}
-.rlogo .s{margin-left:auto;color:var(--sbfg)}
-.rni{display:flex;align-items:center;gap:12px;height:34px;padding:0 10px;border-radius:8px;white-space:nowrap;overflow:hidden}
-.rni svg{width:18px;height:18px;color:var(--sbfg)}.rni.on{background:var(--sec);color:var(--fg)}
-.rsh{display:flex;align-items:center;justify-content:space-between;padding:0 10px;margin:22px 0 4px;font-weight:600;color:var(--mfg);font-size:15px}.rsh svg{width:16px;height:16px}
-.rch{height:33px;line-height:33px;padding:0 10px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rch.on{background:var(--sec);color:var(--fg)}
-.rme{margin-top:auto;display:flex;align-items:center;gap:10px;padding:6px 6px 2px}
-.rme .ava{width:30px;height:30px;border-radius:15px;background:linear-gradient(#b5b5b5,#555);color:#fff;display:grid;place-items:center;font:600 11px ui-rounded,"SF Pro Rounded",sans-serif}
-.rme b{display:block;font-weight:400;color:var(--fg);font-size:14px;line-height:17px}.rme small{color:var(--mfg);font-size:12.5px;line-height:15px}
-.rme .ic{margin-left:auto;display:flex;gap:12px;color:var(--mfg)}.rme .ic svg{width:16px;height:16px}
-.rmain{position:absolute;left:258px;top:8px;right:8px;bottom:8px;background:var(--bg);border:1px solid var(--border);border-radius:12px;display:flex;overflow:hidden}
-.rchat{width:532px;flex:none;display:flex;flex-direction:column;position:relative}
-.rhd{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px 0 30px;white-space:nowrap}
-.rhd svg{width:17px;height:17px}.rhd .t{color:var(--mfg);overflow:hidden;text-overflow:ellipsis}.rhd .gt{color:var(--faint);margin:0 6px}
-.rhd .r{margin-left:auto;display:flex;align-items:center;gap:14px;color:var(--mfg);font-size:14px}.rhd .r .ctx{display:flex;align-items:center;gap:6px}
-.rhd .pt{width:32px;height:32px;border-radius:8px;background:var(--sec);display:grid;place-items:center;color:var(--fg)}
-.rtx{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;gap:18px;padding:0 30px 150px}
-.um{align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;gap:5px;max-width:420px;position:relative;padding-right:0}
-.um .un{color:var(--mfg);font-size:14px}.um .un .via{display:inline-flex;align-items:center;gap:5px;margin-left:6px;color:var(--faint);font-size:12.5px}.um .un .via .lg{width:13px;height:13px}
-.um .ub{background:var(--sec);border-radius:16px;padding:10px 15px;line-height:23px}
-.am{display:flex;flex-direction:column;gap:8px;line-height:24px}
-.am .wk{display:flex;align-items:center;gap:6px;color:var(--mfg);font-size:14px}.am .wk svg{width:13px;height:13px}
-.am code{font:400 13.5px "IBM Plex Mono",ui-monospace,monospace;background:var(--sec);padding:1px 5px;border-radius:5px}
-.shim{color:var(--mfg);font-size:14.5px;background:linear-gradient(90deg,var(--mfg) 30%,var(--fg) 50%,var(--mfg) 70%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:shim 1.2s linear infinite}
-@keyframes shim{from{background-position:150% 0}to{background-position:-50% 0}}
-.rcomp{position:absolute;left:24px;right:24px;bottom:16px;background:var(--card);border-radius:16px;box-shadow:0 0 0 1px var(--border),var(--soft);padding:14px 16px 12px}
-.rcomp .ta{min-height:44px;color:var(--faint)}.rcomp .ta.typing{color:var(--fg)}
-.caret{display:inline-block;width:1.5px;height:17px;background:var(--fg);vertical-align:-3px;margin-left:1px;animation:bl 1s steps(1) infinite}@keyframes bl{50%{opacity:0}}
-.rcomp .rw{display:flex;align-items:center;gap:12px}
-.rcomp .pl{width:30px;height:30px;border-radius:15px;background:var(--sec);display:grid;place-items:center}.rcomp .pl svg{width:16px;height:16px}
-.rcomp .app{display:flex;align-items:center;gap:7px;color:var(--mfg)}.rcomp .app .lg{width:16px;height:16px}
-.rcomp .md{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--fg);font-size:14.5px}.rcomp .md span{color:var(--faint)}.rcomp .md svg{width:13px;height:13px;color:var(--mfg)}
-.rcomp .snd{width:30px;height:30px;border-radius:15px;background:var(--sec);color:var(--faint);display:grid;place-items:center;transition:background 150ms,color 150ms}.rcomp .snd svg{width:15px;height:15px}
-.rcomp .snd.on{background:var(--fg);color:var(--bg)}
-.rv{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);padding:11px 12px 11px 16px}
-.rv .hand{font-size:17px}.rv .rt{flex:1}
-.rv .ap{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:var(--fg);color:var(--bg);font-size:14px;transition:background 200ms,color 200ms}.rv .ap svg{width:14px;height:14px}
-.rv.done .ap{background:var(--sec);color:var(--mfg)}
-.rws{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 10px 10px 8px}
-.rtabs{height:40px;flex:none;display:flex;align-items:center;gap:6px;color:var(--mfg);font-size:14px}
-.rtab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 12px;border-radius:8px;white-space:nowrap;transition:background 200ms,color 200ms}
-.rtab svg,.rtab .lg{width:15px;height:15px}.rtab .x{width:13px;height:13px;opacity:0}
-.rtab.on{background:var(--sec);color:var(--fg)}.rtab.on .x{opacity:.7}
-.rtabs .ad svg{width:17px;height:17px}.rtabs .r{margin-left:auto;display:flex;gap:16px}.rtabs .r svg{width:17px;height:17px}
-.rpanes{position:relative;flex:1;min-height:0;margin-top:8px}
-.rpane{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity 300ms ease;display:flex;flex-direction:column}
-.rpane.on{opacity:1}
-.chh{display:flex;align-items:center;gap:6px;height:36px;margin-bottom:8px;font-size:14.5px;color:var(--fg)}
-.chh .sg{height:32px;padding:0 13px;border-radius:8px;display:flex;align-items:center}.chh .sg.on{background:var(--sec)}
-.chh .br{display:flex;align-items:center;gap:6px;color:var(--mfg);font:400 13.5px "IBM Plex Mono",monospace;margin-left:6px}.chh .br svg{width:14px;height:14px}
-.chh .rf{margin-left:auto;color:var(--mfg)}.chh .rf svg{width:17px;height:17px}
-.chc{flex:1;min-height:0;display:flex;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);overflow:hidden}
-.tree{width:210px;flex:none;border-right:1px solid var(--border);padding:12px 12px;font-size:14.5px}
-.tree .st{color:var(--mfg);margin-bottom:12px}.tree .st b{font-weight:400;color:var(--green)}.tree .st i{font-style:normal;color:var(--red)}
-.tree .fd{display:flex;align-items:center;gap:8px;height:30px}.tree .fd svg{width:14px;height:14px;color:var(--mfg)}.tree .fd .dot{margin-left:auto;width:6px;height:6px;border-radius:3px;background:#5ac8fa}
-.tree .fl{display:flex;align-items:center;gap:8px;height:30px;padding-left:22px;color:#30a5e8}.tree .fl .ts{font:700 8px/1 Inter;color:#3178c6;background:color-mix(in srgb,#3178c6 15%,transparent);padding:3px 2px;border-radius:3px}.tree .fl .m{margin-left:auto;color:#30a5e8}
-.dfw{flex:1;min-width:0;display:flex;flex-direction:column}
-.dtb{height:44px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 12px;border-bottom:1px solid var(--border);color:var(--mfg);font-size:14px}
-.dtb .ib{width:32px;height:30px;border-radius:7px;display:grid;place-items:center}.dtb .ib.on{background:var(--sec)}.dtb svg{width:16px;height:16px}
-.dfh{height:44px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;font-size:14.5px;border-bottom:1px solid var(--border)}
-.dfh svg{width:14px;height:14px;color:var(--mfg)}.dfh .fi{width:16px;height:16px;border-radius:5px;border:2px solid #30a5e8;display:grid;place-items:center}.dfh .fi i{width:6px;height:6px;border-radius:3px;background:#30a5e8}
-.dfh .n{margin-left:auto;font-size:14px}.dfh .n b{font-weight:400;color:var(--green)}.dfh .n i{font-style:normal;color:var(--red)}
-.code{font:400 13.5px/22px "IBM Plex Mono",ui-monospace,monospace;color:var(--fg);padding:4px 0}
-.ln{display:grid;grid-template-columns:4px 44px 1fr;align-items:start;white-space:pre;transition:background 300ms}
-.ln .g{align-self:stretch}.ln .nu{color:var(--faint);text-align:right;padding-right:14px}.ln.a{background:var(--add)}.ln.a .g{background:var(--green)}.ln.a .nu{color:var(--green)}
-.ln.d{background:var(--del)}.ln.d .g{background:repeating-linear-gradient(var(--red) 0 3px,transparent 3px 5px)}.ln.d .nu{color:var(--red)}
-.ln.hl{background:color-mix(in srgb,var(--amber) 16%,transparent)}
-.ln.new{display:none}.ln.new.on{display:grid}
-.k{color:var(--c-k)}.v{color:var(--c-v)}.p{color:var(--c-p)}.t{color:var(--c-t)}.f{color:var(--c-f)}.o{color:var(--c-o)}.str{color:var(--c-v)}
-.acth{height:34px;display:flex;align-items:center;padding:0 10px;font-size:14.5px;border-bottom:1px solid var(--border);margin:0 -2px}
-.acts{display:flex;flex-direction:column;padding:6px 6px}
-.ar{display:flex;align-items:center;gap:12px;min-height:34px;font-size:15px;color:var(--fg)}
-.ar svg{width:16px;height:16px;color:var(--mfg)}.ar .lb{text-decoration:underline;text-decoration-color:var(--border);text-decoration-thickness:2px;text-underline-offset:5px}
-.ar .nm{color:var(--mfg)}.ar .tm{margin-left:auto;color:var(--mfg);font-size:14px}.ar.u .lb{text-decoration:none}
-.bbar{height:38px;flex:none;display:flex;align-items:center;gap:12px;margin-bottom:8px;color:var(--mfg)}.bbar svg{width:16px;height:16px}
-.bbar .u{flex:1;height:32px;border-radius:8px;background:var(--sec);display:flex;align-items:center;gap:8px;padding:0 12px;font-size:14px;color:var(--fg)}.bbar .u span{color:var(--mfg)}
-.bview{flex:1;min-height:0;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--border);position:relative}
-
-:root{--gb:#fff;--gf:#1f2328;--gm:#59636e;--gl:#d1d9e0;--gs:#f6f8fa;--gg:#1f883d;--gp:#8250df;--gli:#0969da;--gy:#9a6700}
-:root[data-theme=dark]{--gb:#0d1117;--gf:#f0f6fc;--gm:#9198a1;--gl:#3d444d;--gs:#151b23;--gg:#238636;--gp:#8957e5;--gli:#4493f8;--gy:#d29922}
+.k{color:var(--c-k)}.f{color:var(--c-f)}.str{color:var(--c-v)}
+:root{--gb:#fff;--gf:#1f2328;--gm:#59636e;--gl:#d1d9e0;--gs:#f6f8fa;--gg:#1f883d;--gy:#9a6700}
+:root[data-theme=dark]{--gb:#0d1117;--gf:#f0f6fc;--gm:#9198a1;--gl:#3d444d;--gs:#151b23;--gg:#238636;--gy:#d29922}
 .gh{position:absolute;inset:0;background:var(--gb);color:var(--gf);font:400 14px/21px -apple-system,"Segoe UI","SF Pro Variable",Helvetica,sans-serif;letter-spacing:0}
-.ghtop{height:64px;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--gs);font-size:14px}
-.ghtop .lg{width:30px;height:30px}.ghtop i{font-style:normal;color:var(--gm)}.ghtop b{font-weight:600}
-.ghnav{display:flex;gap:20px;padding:0 16px;height:46px;align-items:center;background:var(--gs);border-bottom:1px solid var(--gl);font-size:14px;color:var(--gf)}
-.ghnav span{display:flex;align-items:center;gap:7px;height:46px}.ghnav span.on{box-shadow:inset 0 -2px 0 #fd8c73;font-weight:600}.ghnav svg{width:15px;height:15px;color:var(--gm)}
-.ghb{padding:22px 26px}
-.ghb h2{font-weight:400;font-size:28px;line-height:38px}.ghb h2 span{color:var(--gm);font-weight:300}
-.ghm{display:flex;align-items:center;gap:8px;margin:8px 0 18px;color:var(--gm);white-space:nowrap}.ghm b{color:var(--gf);font-weight:600}
-.ghm code{font:12px ui-monospace,SFMono-Regular,monospace;background:color-mix(in srgb,var(--gli) 14%,transparent);color:var(--gli);padding:2px 6px;border-radius:6px}
-.gst{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 13px;border-radius:999px;background:var(--gg);color:#fff;font-weight:500;transition:background 300ms}.gst svg{width:15px;height:15px}.gst.mg{background:var(--gp)}
-.ghtabs{display:flex;gap:2px;border-bottom:1px solid var(--gl);margin-bottom:20px}.ghtabs span{padding:9px 14px;color:var(--gm);border:1px solid transparent;border-bottom:0;border-radius:6px 6px 0 0;margin-bottom:-1px;display:flex;gap:6px;align-items:center}
-.ghtabs .on{color:var(--gf);border-color:var(--gl);background:var(--gb)}.ghtabs i{font-style:normal;font-size:12px;padding:0 7px;border-radius:10px;background:color-mix(in srgb,var(--gm) 18%,transparent);color:var(--gf)}
-.gcm{display:flex;gap:14px;margin-bottom:16px}.gcm img{width:40px;height:40px;border-radius:20px;flex:none}
-.gbx{flex:1;border:1px solid var(--gl);border-radius:6px;overflow:hidden}
-.gbh{display:flex;align-items:center;gap:6px;padding:8px 14px;background:var(--gs);border-bottom:1px solid var(--gl);color:var(--gm);font-size:14px}.gbh b{color:var(--gf);font-weight:600}
-.gbh .bdg{font-size:12px;padding:0 7px;border:1px solid var(--gl);border-radius:12px;line-height:18px}.gbh .rr{margin-left:auto;display:flex;gap:6px}
-.gbb{padding:14px 16px}.gbb a{color:var(--gli);text-decoration:underline;font-weight:600}
-.gbb table{border-collapse:collapse;margin-top:12px;font-size:14px}.gbb th,.gbb td{border:1px solid var(--gl);padding:6px 13px;text-align:left}.gbb th{font-weight:600}.gbb tr:nth-child(2n) td{background:var(--gs)}.gbb td a{font-weight:400}
-.gmg{display:flex;gap:14px}
-.gbig{width:40px;height:40px;border-radius:20px;background:var(--gy);color:#fff;display:grid;place-items:center;flex:none;transition:background 300ms}.gbig svg{width:20px;height:20px}.gmg.ok .gbig{background:var(--gg)}.gmg.mg .gbig{background:var(--gp)}
-.gmt{flex:1;border:1px solid var(--gl);border-radius:6px;padding:14px 16px}.gmt>b{display:block;font-weight:600;font-size:15px}.gmt>small{color:var(--gm);font-size:13px}
-.gck{display:flex;align-items:center;gap:9px;height:30px;font-size:13.5px}.gck b{font-weight:600}.gck em{font-style:normal;margin-left:auto;color:var(--gm)}
-.gck .si{width:16px;height:16px;display:grid;place-items:center;color:var(--gg)}.gck .si svg{width:16px;height:16px}
-.gck.pend .si{color:var(--gy)}.gck.pend .si svg{display:none}.gck.pend .si::after{content:"";width:9px;height:9px;border-radius:5px;background:var(--gy)}
-.gbtn{display:inline-flex;margin-top:10px;height:34px;padding:0 16px;border-radius:6px;background:var(--gg);color:#fff;font-weight:600;align-items:center;opacity:.5;transition:opacity 300ms,background 300ms}.gmg.ok .gbtn{opacity:1}.gmg.mg .gbtn{background:var(--gp);opacity:1}
-
-:root{--sk:#fff;--skf:#1d1c1d;--skm:#616061;--skl:#e2e2e2;--sks:#3f0e40;--skst:#e8dfe8;--skr:#f0f0f0;--skrb:#1d9bd1;--skli:#1264a3;--skc:#f8f8f8;--sko:#e8912d}
-:root[data-theme=dark]{--sk:#1a1d21;--skf:#d1d2d3;--skm:#9a9b9e;--skl:#35373b;--sks:#19171d;--skst:#c9bfc9;--skr:#2c2d30;--skrb:#1d9bd1;--skli:#1d9bd1;--skc:#222529;--sko:#e8912d}
-.sk{position:absolute;background:var(--sk);color:var(--skf);font:400 15px/22px Lato,-apple-system,"SF Pro Variable",sans-serif;border-radius:14px;overflow:hidden;display:flex;box-shadow:var(--tile-sh)}
-.sksb{width:230px;flex:none;background:var(--sks);color:var(--skst);padding:16px 10px;display:flex;flex-direction:column;gap:2px;font-size:15px}
-.sksb b{color:#fff;font-size:18px;font-weight:800;padding:0 10px 16px}
-.sksb small{padding:14px 10px 4px;font-size:14px;opacity:.8}
-.sksb span{height:28px;line-height:28px;padding:0 12px;border-radius:6px;white-space:nowrap;opacity:.9}.sksb span.on{background:#1164a3;color:#fff;font-weight:700;opacity:1}
-.skm{flex:1;min-width:0;display:flex;flex-direction:column;border-right:1px solid var(--skl)}
-.skh{height:56px;flex:none;display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--skl);font-weight:800;font-size:18px}.skh small{margin-left:auto;font-weight:400;font-size:13px;color:var(--skm)}
-.skb{flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding:0 0 14px}
-.sm{display:flex;gap:10px;padding:8px 20px}
-.sm>img,.sm>.av{width:36px;height:36px;border-radius:8px;flex:none;object-fit:cover}
-.sm .av{background:#000;display:grid;place-items:center}.sm .av img{width:28px;height:28px;border-radius:6px}
-.sm .nm{font-weight:900}.sm .nm small{font-weight:400;color:var(--skm);font-size:12.5px;margin-left:6px}.sm .nm i{font-style:normal;font-size:10.5px;font-weight:700;padding:1px 4px;border-radius:3px;background:var(--skr);color:var(--skm);margin-left:5px}
-.skrx{display:flex;gap:5px;margin-top:6px}
-.skrx span{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:13px;background:var(--skr);font-size:13px}
-.skrx span.me{background:color-mix(in srgb,var(--skrb) 16%,transparent);box-shadow:inset 0 0 0 1px var(--skrb)}
-.skrx .hid{display:none}
-.skrp{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:13px;color:var(--skli);font-weight:700}.skrp img{width:22px;height:22px;border-radius:5px}.skrp span{color:var(--skm);font-weight:400}
-.skcomp{margin:0 18px 18px;height:84px;border:1px solid var(--skl);border-radius:8px;color:var(--skm);font-size:14px;padding:12px 14px}
-.skth{width:400px;flex:none;display:flex;flex-direction:column}
-.skth .skh{font-size:18px}
-.skdiv{display:flex;align-items:center;gap:10px;padding:4px 20px;color:var(--skm);font-size:13px}.skdiv::after{content:"";flex:1;height:1px;background:var(--skl)}
-.sktask{margin-top:8px;border:1px solid var(--skl);border-radius:8px;overflow:hidden;max-width:320px}
-.sktask .tt{display:flex;gap:10px;padding:12px 14px}.sktask .tt img{width:34px;height:34px;border-radius:7px}.sktask .tt b{display:block;font-weight:800;font-size:14.5px;line-height:19px}.sktask .tt small{font-size:13px;color:var(--skm)}
-.sktask .kv{display:grid;grid-template-columns:repeat(3,auto);gap:3px 18px;padding:0 14px 12px 58px;font-size:13px;color:var(--skm)}.sktask .kv b{font-weight:400;color:var(--skf);font-size:14px}
-.sktask .kv .st{background:color-mix(in srgb,var(--sko) 16%,transparent);color:var(--sko);padding:0 5px;border-radius:4px;justify-self:start;transition:background 300ms,color 300ms}
-.sktask .kv .st.ok{background:color-mix(in srgb,#2bac76 18%,transparent);color:#2bac76}
-.sktask .ft{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-top:1px solid var(--skl);background:var(--skc);font-size:12.5px;color:var(--skm)}
-.sktask .ft span{border:1px solid var(--skl);border-radius:6px;padding:2px 10px;color:var(--skf);font-weight:700;background:var(--sk)}
-
-:root{--lb:#f7f7f8;--lc:#fff;--lf:#1b1b1f;--lm:#6b6f76;--ll:#e6e6e9;--lin:#5e6ad2}
-:root[data-theme=dark]{--lb:#0f0f11;--lc:#161618;--lf:#e3e4e6;--lm:#8b8f97;--ll:#26272b;--lin:#7c85e3}
-.lq{position:absolute;inset:0;background:var(--lb);color:var(--lf);display:flex;font:400 13px/19px Inter,"SF Pro Variable",sans-serif}
-.lqsb{width:200px;flex:none;padding:12px 10px;display:flex;flex-direction:column;gap:1px;color:var(--lm);font-size:13px}
-.lqsb b{color:var(--lf);font-weight:600;display:flex;align-items:center;gap:8px;padding:0 8px 12px}.lqsb b i{width:20px;height:20px;border-radius:5px;background:#26b5ce;color:#fff;font:700 9px/20px Inter;font-style:normal;text-align:center}
-.lqsb span{height:28px;line-height:28px;padding:0 8px;border-radius:6px;display:flex;align-items:center;gap:8px}.lqsb span.on{background:color-mix(in srgb,var(--lf) 7%,transparent);color:var(--lf)}.lqsb small{padding:12px 8px 3px;font-size:12px}
-.lqmain{flex:1;min-width:0;margin:8px 8px 8px 0;background:var(--lc);border:1px solid var(--ll);border-radius:8px;display:flex;flex-direction:column}
-.lqbar{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;border-bottom:1px solid var(--ll);color:var(--lm);font-size:13px;white-space:nowrap}.lqbar b{color:var(--lf);font-weight:500}.lqbar .r{margin-left:auto}
-.lqbody{flex:1;min-height:0;display:flex}
-.lqc{flex:1;min-width:0;padding:26px 36px;display:flex;flex-direction:column;gap:12px}
-.lqc h3{font:600 24px/30px Inter,sans-serif;letter-spacing:-.01em}.lqc p{color:var(--lf);font-size:14px;line-height:22px;opacity:.85}
-.lqact{margin-top:8px;border-top:1px solid var(--ll);padding-top:16px;display:flex;flex-direction:column;gap:12px}.lqact>b{font-weight:600;font-size:14px}
-.lqev{display:flex;align-items:center;gap:8px;color:var(--lm);font-size:13px}.lqev img{width:18px;height:18px;border-radius:9px}.lqev em{font-style:normal;color:var(--lf);font-weight:500}
-.lqev.cm{flex-direction:column;align-items:stretch;gap:6px;color:var(--lf);border:1px solid var(--ll);border-radius:8px;padding:12px 14px;font-size:14px;line-height:21px}
-.lqev.cm .h{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--lm)}.lqev.cm .h em{color:var(--lf)}
-.lqpr{width:250px;flex:none;padding:16px 14px;display:flex;flex-direction:column;gap:2px}
-.lqcard{border:1px solid var(--ll);border-radius:8px;padding:8px 8px;margin-bottom:10px}.lqcard>small{display:block;color:var(--lm);font-size:12px;padding:2px 6px 6px}
-.lqrow{display:flex;align-items:center;gap:9px;height:30px;padding:0 6px;border-radius:6px;font-size:13px;transition:background 300ms}
-.lqrow.fl{background:color-mix(in srgb,var(--lin) 16%,transparent)}.lqrow img{width:18px;height:18px;border-radius:9px}.lqrow .ls{width:14px;height:14px;display:grid}.lqrow .ls svg{width:14px;height:14px}
-.lqlab{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--ll);font-size:12px}.lqlab i{width:7px;height:7px;border-radius:4px;background:#eb5757}
-.lqlink{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:6px;font-size:13px}.lqlink .lg{width:14px;height:14px}.lqlink em{margin-left:auto;font-style:normal;font-size:11.5px;color:#fff;background:#1f883d;padding:1px 7px;border-radius:9px;transition:background 300ms}.lqlink em.mg{background:#8250df}
-
-:root{--pb:#fff;--pf:#151515;--pm:#5f6368;--pl:#e5e5e0;--ps:#f3f4f0;--po:#f54e00;--py:#f7a501}
-:root[data-theme=dark]{--pb:#232528;--pf:#ececec;--pm:#a3a3a8;--pl:#3a3c40;--ps:#1a1a1c;--po:#f7a501;--py:#f7a501}
-.ph{position:absolute;inset:0;background:var(--pb);color:var(--pf);font:400 13.5px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
-.phh{height:50px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid var(--pl)}
-.phh h4{font-size:17px;font-weight:700}.phh .warn{color:var(--py)}
-.phh .r{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:13.5px}
-.phh .stt{display:flex;align-items:center;gap:6px}.phh .stt i{width:8px;height:8px;border-radius:4px;background:#f7a501;transition:background 300ms}.phh .stt.ok i{background:#2bac76}
-.phh .btn{height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--pl);display:flex;align-items:center;font-weight:600}
-.phh .res{border:1.5px solid var(--py);box-shadow:0 2px 0 var(--py);transition:background 200ms}.phh .res.on{background:color-mix(in srgb,#2bac76 18%,transparent);border-color:#2bac76;box-shadow:0 2px 0 #2bac76}
-.phb{flex:1;min-height:0;display:flex}
-.phl{width:340px;flex:none;border-right:1px solid var(--pl);display:flex;flex-direction:column}
-.phtabs{display:flex;gap:18px;padding:0 14px;height:42px;align-items:center;border-bottom:1px solid var(--pl);font-size:13.5px;color:var(--pm)}.phtabs .on{color:var(--po);box-shadow:inset 0 -2px 0 var(--po);height:42px;display:flex;align-items:center}
-.phst{display:flex;gap:16px;padding:14px 14px 6px;align-items:baseline;color:var(--pm)}.phst b{font-size:19px;color:var(--pf);font-weight:700;margin-right:4px;font-variant-numeric:tabular-nums}
-.phch{height:130px;display:flex;align-items:flex-end;gap:3px;padding:10px 14px 0;position:relative}
-.phch i{flex:1;border-radius:2px 2px 0 0;background:color-mix(in srgb,var(--pm) 40%,transparent);transition:height 500ms cubic-bezier(0.23,1,0.32,1)}.phch i.s{background:var(--py)}.phch i.z{background:#2bac76}
-.phtag{position:absolute;top:2px;font:700 10px/16px Inter;color:#fff;padding:0 5px;border-radius:3px}
-.phx{flex:1;padding:10px 14px;border-top:1px solid var(--pl);margin-top:12px;font-size:12px;color:var(--pm)}.phx b{display:block;color:var(--pf);font-size:13.5px;margin-top:8px}
-.phr{flex:1;min-width:0;display:flex;flex-direction:column}
-.phr .phtabs{justify-content:flex-start}
-.phr .ex{padding:14px 16px 6px}.phr .ex h5{font-size:16px;font-weight:700}.phr .ex small{color:var(--pm)}
-.fr{display:flex;align-items:center;gap:12px;height:34px;margin:0 12px;padding:0 10px;border:1px solid var(--pl);border-top:0;font-size:13px;transition:background 300ms}
-.fr:first-of-type{border-top:1px solid var(--pl)}.fr b{font-weight:600;white-space:nowrap}.fr span{color:var(--pm);font-family:"IBM Plex Mono",monospace;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fr.on{background:var(--ps)}
-.ctx{margin:0 12px;border:1px solid var(--pl);border-top:0;font:400 13px/21px "IBM Plex Mono",ui-monospace,monospace;max-height:0;overflow:hidden;transition:max-height 600ms cubic-bezier(0.77,0,0.175,1)}
-.ctx.on{max-height:200px}.ctx div{display:grid;grid-template-columns:44px 1fr;white-space:pre;padding:0 8px}.ctx div span:first-child{color:var(--pm)}
-.ctx .e{background:color-mix(in srgb,#f04438 14%,transparent)}
-
-.tk{flex:1;min-width:0;padding:22px 30px;display:flex;flex-direction:column}
-.tk h2{font-weight:500;font-size:22px;line-height:28px}
-.tkf{display:flex;align-items:center;gap:6px;margin:18px 0 22px;font-size:15px;color:var(--mfg)}.tkf span{height:34px;padding:0 13px;border-radius:8px;display:flex;align-items:center}.tkf .on{background:var(--sec);color:var(--fg)}
-.tkf .nt{margin-left:auto;background:var(--fg);color:var(--bg);display:flex;gap:6px}
-.tkc{display:flex;gap:20px;flex:1;min-height:0;position:relative}
-.tcol{width:310px;flex:none;display:flex;flex-direction:column;gap:10px}
-.tch{display:flex;align-items:center;gap:10px;height:28px;font-size:15px;padding:0 6px}.tch svg{width:15px;height:15px}.tch small{color:var(--mfg);font-size:14px}
-.tcard{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);padding:14px 14px 12px;display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:21px}
-.tcard .tt{display:flex;gap:10px;align-items:flex-start}.tcard .tt svg{width:16px;height:16px;margin-top:2px;flex:none}.tcard .tt b{font-weight:400;flex:1}
-.tcard .ag{display:flex;align-items:center;gap:6px}.tcard .ag svg{width:15px;height:15px;color:var(--fg)}
-.tcard .av{width:22px;height:22px;border-radius:11px;background:linear-gradient(#b5b5b5,#555);color:#fff;font:600 10px/22px ui-rounded,sans-serif;text-align:center}
-.tcard .chs{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.tchip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:13px;box-shadow:0 0 0 1px var(--border);font-size:13.5px}.tchip i{width:8px;height:8px;border-radius:4px}.tchip svg{width:13px;height:13px}
-.tslot{border-radius:12px;transition:height 500ms cubic-bezier(0.65,0,0.35,1);flex:none}
-.tmove{position:absolute;left:0;top:0;width:310px;z-index:3;transition:transform 900ms cubic-bezier(0.65,0,0.35,1),box-shadow 300ms}
-.tmove.lift{box-shadow:0 0 0 1px var(--border),0 18px 40px rgba(0,0,0,.18)}
-.tst svg{transition:opacity 200ms}
-
+:root{--pb:#fff;--pf:#151515;--pm:#5f6368;--pl:#e5e5e0;--ps:#f3f4f0}
+:root[data-theme=dark]{--pb:#232528;--pf:#ececec;--pm:#a3a3a8;--pl:#3a3c40;--ps:#1a1a1c}
 .tc{position:absolute;left:56px;top:28px;width:520px;height:340px;background:var(--bg);border-radius:14px;box-shadow:0 0 0 1px var(--border),var(--tile-sh);padding:22px;display:flex;flex-direction:column;gap:16px;font:400 13px/19px "SF Pro Variable",-apple-system,sans-serif;color:var(--fg);letter-spacing:-.005em}
 .tc .m{display:flex;gap:10px}.tc .m .av{width:26px;height:26px;border-radius:13px;flex:none;object-fit:cover}
-.tc .m .ap{width:26px;height:26px;border-radius:7px;flex:none;display:grid;place-items:center;background:var(--card);box-shadow:0 0 0 1px var(--border)}.tc .m .ap .lg,.tc .m .ap svg{width:15px;height:15px}
 .tc .w{font-weight:500}.tc .w small{font-weight:400;color:var(--faint);margin-left:6px;font-size:11.5px}
 .tc .b{margin-top:4px;background:var(--sec);border-radius:12px;padding:7px 11px;align-self:flex-start}
 .tc .r{margin-top:4px}
@@ -266,200 +48,36 @@ svg{display:block;flex:none}
 .pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11.5px;font-weight:500;white-space:nowrap;background:color-mix(in srgb,var(--pc) 14%,transparent);color:var(--pc)}
 .tq .qr{display:flex;align-items:center;gap:10px;height:28px;font-size:13px}.tq .qr .qn{flex:1;white-space:nowrap}.tq .qr .qm{color:var(--faint);font-size:12.5px;font-variant-numeric:tabular-nums}
 .tq .ok{width:15px;height:15px;border-radius:8px;background:var(--green);color:var(--card);display:grid;place-items:center;flex:none}.tq .ok svg{width:9px;height:9px}
-.dot{width:15px;height:15px;display:grid;place-items:center;flex:none}.dot i{width:8px;height:8px;border-radius:4px}
-
-.trg{display:flex;flex-direction:column;gap:8px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);padding:12px 14px}
-.trg .th{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--mfg)}.trg .th svg{width:14px;height:14px;color:var(--amber)}.trg .th b{font-weight:500;color:var(--fg)}.trg .th .tm{margin-left:auto}
-.trg .tb{display:flex;align-items:flex-start;gap:10px;font-size:14.5px;line-height:21px}.trg .tb .src{width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 1px var(--border);display:grid;place-items:center;flex:none;background:var(--card)}.trg .tb .src .lg,.trg .tb .src svg{width:14px;height:14px}
-.gar{display:flex;gap:18px;padding:20px 26px}
-.gar .jobs{width:220px;flex:none;display:flex;flex-direction:column;gap:2px;font-size:14px}
-.gar .jobs>small{color:var(--gm);font-size:12.5px;padding:0 10px 6px}
-.gj{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:6px}.gj.on{background:var(--gs)}
-.gx{width:16px;height:16px;border-radius:8px;display:grid;place-items:center;flex:none;color:#fff;background:#cf222e;transition:background 300ms}.gx svg{width:10px;height:10px}
-.gx.ok{background:var(--gg)}.gx.run{background:transparent;box-shadow:inset 0 0 0 2px var(--gy)}
-.glog{flex:1;min-width:0;border:1px solid var(--gl);border-radius:6px;background:var(--gs);overflow:hidden}
-.glog .gh2{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--gl);font-weight:600}.glog .gh2 em{font-style:normal;font-weight:400;color:var(--gm);margin-left:auto;font-size:13px}
-.glog pre{font:400 12.5px/21px ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 0;margin:0;white-space:pre}
-.glog pre div{padding:0 14px;display:grid;grid-template-columns:34px 1fr}.glog pre div span:first-child{color:var(--gm)}
-.glog pre .er{background:color-mix(in srgb,#cf222e 12%,transparent);color:#cf222e}
-:root[data-theme=dark] .glog pre .er{color:#ff7b72}
-.glog pre .okl{color:var(--gg)}
-.garhd{display:flex;align-items:center;gap:12px;padding:20px 26px 0}.garhd h2{font-weight:400;font-size:24px;line-height:32px}
-.garst{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:999px;background:#cf222e;color:#fff;font-size:13.5px;font-weight:500;transition:background 300ms}.garst.ok{background:var(--gg)}
-.garm{padding:6px 26px 0;color:var(--gm);font-size:14px}.garm code{font:12px ui-monospace,monospace;background:color-mix(in srgb,var(--gli) 14%,transparent);color:var(--gli);padding:2px 6px;border-radius:6px}
-
-
 .bw{position:absolute;border-radius:14px;overflow:hidden;box-shadow:var(--tile-sh);background:var(--pb);display:flex;flex-direction:column}
 .bwc{height:44px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--ps);border-bottom:1px solid var(--pl);color:var(--pm);font:400 13px "SF Pro Variable",sans-serif}
 .bwc .tl{display:flex;gap:7px}.bwc .tl i{width:12px;height:12px;border-radius:6px;background:#ff5f57}.bwc .tl i:nth-child(2){background:#febc2e}.bwc .tl i:nth-child(3){background:#28c840}
 .bwc .u{flex:1;max-width:520px;margin:0 auto;height:28px;border-radius:7px;background:var(--pb);display:flex;align-items:center;justify-content:center;gap:6px;color:var(--pf)}.bwc .u span{color:var(--pm)}
 .bwb{flex:1;position:relative}
-.pt{position:absolute;inset:0;background:var(--pb);color:var(--pf);font:400 13.5px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
-.ptb{flex:1;padding:16px 22px;display:flex;flex-direction:column;gap:14px}
-.ptst{display:flex;gap:12px}.ptst div{flex:1;border:1px solid var(--pl);border-radius:8px;padding:10px 14px}.ptst small{display:block;color:var(--pm);font-size:12.5px}.ptst b{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;transition:color 300ms}
-.ptc{flex:1;border:1px solid var(--pl);border-radius:8px;padding:12px 16px 26px;display:flex;flex-direction:column}
-.ptc>small{display:flex;justify-content:space-between;color:var(--pm);font-size:12.5px;margin-bottom:10px}
-.ptch{flex:1;display:flex;align-items:flex-end;gap:5px;position:relative}
-.ptch i{flex:1;border-radius:2px 2px 0 0;background:color-mix(in srgb,var(--pm) 35%,transparent);transition:height 500ms cubic-bezier(0.23,1,0.32,1)}.ptch i.s{background:var(--py)}.ptch i.z{background:#2bac76}
-.ptmk{position:absolute;bottom:-20px;top:0;width:0;border-left:1.5px dashed #2bac76;opacity:0;transition:opacity 300ms}.ptmk.on{opacity:1}
-.ptmk span{position:absolute;top:-2px;left:6px;white-space:nowrap;font:700 11px/18px Inter;color:#fff;background:#2bac76;padding:0 6px;border-radius:4px}
-.ptx{display:flex;justify-content:space-between;color:var(--pm);font-size:11.5px;margin-top:6px}
-.sku{margin-top:8px;max-width:340px;border-left:4px solid var(--skl);padding:2px 0 2px 12px;display:flex;flex-direction:column;gap:2px}
-.sku .h{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--skm)}.sku .h img{width:16px;height:16px;border-radius:4px}
-.sku a{color:var(--skli);font-weight:700;text-decoration:none}.sku small{font-size:13px;color:var(--skm)}
-.sku .btn{margin-top:6px;align-self:flex-start;border:1px solid var(--skl);border-radius:6px;padding:3px 12px;font-weight:700;font-size:13.5px;background:var(--sk)}
-
-
-:root{--qb:#fff;--qh:#f3f4f0;--qf:#151515;--qm:#5f6368;--ql:#e8e8e5;--qs:#f2f2f2;--qa:#f54e00;--qbar:#c7c8c3;--qy:#f7a501;--qhl:#feebee}
-:root[data-theme=dark]{--qb:#232528;--qh:#141416;--qf:#e7e6e7;--qm:#9a9ba0;--ql:#313236;--qs:#1a1a1a;--qa:#f7a501;--qbar:#4b4d52;--qy:#f7a501;--qhl:rgba(240,68,56,.16)}
-.pq{position:absolute;inset:0;background:var(--qb);color:var(--qf);font:400 14px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
-.pqh{height:54px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:var(--qh);border-bottom:1px solid var(--ql)}
-.pqh .bk{color:var(--qm)}.pqh .bk svg{width:15px;height:15px}.pqh .wr{color:var(--qy);width:20px;height:20px;display:grid}
-.pqh h4{font-size:19px;font-weight:700}.pqh .pen{color:var(--qm);width:15px;height:15px;display:grid}
-.pqh .r{margin-left:auto;display:flex;align-items:center;gap:14px;font-size:14px}
-.pqst{display:flex;align-items:center;gap:7px}.pqst i{width:9px;height:9px;border-radius:5px;background:var(--qy);transition:background 300ms}.pqst.ok i{background:#2bac76}
-.pqas{display:flex;align-items:center;gap:6px;color:var(--qf)}.pqas svg{width:14px;height:14px;color:var(--qm)}
-.pqbtn{height:34px;padding:0 12px;border-radius:7px;border:1px solid var(--ql);display:flex;align-items:center;gap:8px;font-weight:600;background:var(--qb);box-shadow:0 2px 0 var(--ql)}
-.pqres{height:34px;display:flex;align-items:center;border-radius:7px;font-weight:600;background:var(--qb);border:1.5px solid var(--qy);box-shadow:0 2px 0 var(--qy);overflow:hidden;transition:background 300ms,border-color 300ms,box-shadow 300ms}
-:root[data-theme=dark] .pqres{background:var(--qy);color:#151515}
-.pqres span{padding:0 12px}.pqres em{font-style:normal;border-left:1px solid color-mix(in srgb,currentColor 25%,transparent);padding:0 8px;display:grid;height:100%;align-items:center}.pqres em svg{width:13px;height:13px}
-.pqres.ok{background:color-mix(in srgb,#2bac76 14%,var(--qb));border-color:#2bac76;box-shadow:0 2px 0 #2bac76;color:var(--qf)}
-.pqb{flex:1;min-height:0;display:flex}
-.pql{width:420px;flex:none;border-right:1px solid var(--ql);display:flex;flex-direction:column}
-.pqt{height:46px;flex:none;display:flex;align-items:center;gap:22px;padding:0 14px;border-bottom:1px solid var(--ql);color:var(--qm);font-size:14.5px;white-space:nowrap}
-.pqt span{display:flex;align-items:center;gap:7px;height:46px}.pqt svg{width:14px;height:14px}.pqt .on{color:var(--qa);box-shadow:inset 0 -2px 0 var(--qa)}
-.pqf{display:flex;gap:10px;padding:12px 10px 0}.pqf>span{height:36px;border:1px solid var(--ql);border-radius:7px;display:flex;align-items:center;gap:8px;padding:0 10px;font-weight:600;font-size:14px;box-shadow:0 2px 0 var(--ql);white-space:nowrap}
-.pqf .tg{margin-left:auto;font-weight:500;font-size:13px}.pqf .tg i{width:26px;height:14px;border-radius:7px;background:var(--ql);position:relative}.pqf .tg i::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:5px;background:var(--qb)}
-.pqsr{margin:10px 10px 0;height:36px;border:1px solid var(--ql);border-radius:7px;display:flex;align-items:center;padding:0 10px;color:var(--qm);font-size:14px}
-.pqn{display:flex;align-items:baseline;gap:6px;padding:16px 12px 4px;color:var(--qm);font-size:13.5px;white-space:nowrap;border-top:1px solid var(--ql);margin-top:12px}.pqn b{font-size:20px;font-weight:700;color:var(--qf);margin-left:8px;font-variant-numeric:tabular-nums}.pqn b:first-child{margin-left:0}
-.pqc{position:relative;height:150px;margin:8px 12px 0;padding-top:30px}
-.pqbars{position:absolute;left:0;right:0;bottom:22px;top:30px;display:flex;align-items:flex-end;gap:3px}
-.pqbars i{flex:1;border-radius:2px 2px 0 0;background:var(--qbar);min-height:6px;transition:height 400ms cubic-bezier(0.23,1,0.32,1)}
-.pqbars i.y{background:repeating-linear-gradient(-45deg,var(--qy) 0 3px,color-mix(in srgb,var(--qy) 70%,transparent) 3px 6px)}
-.pqtag{position:absolute;top:0;font:700 11px/18px Inter,sans-serif;padding:0 6px;border-radius:4px;color:#fff;white-space:nowrap;transition:left 380ms cubic-bezier(0.23,1,0.32,1)}
-.pqtag.fs{background:#1e4bff}.pqtag.cu{background:var(--qy);color:#151515}.pqtag.ls{background:#eb5a1b}
-.pqln{position:absolute;top:18px;bottom:22px;width:1.5px;transition:left 380ms cubic-bezier(0.23,1,0.32,1)}
-.pqx{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;color:var(--qm);font-size:11.5px}
-.pqel{flex:1;border-top:1px solid var(--ql);margin-top:10px;overflow:hidden}
-.pqel>small{display:flex;justify-content:space-between;padding:8px 12px;color:var(--qm);font-size:12px;font-weight:600;letter-spacing:.02em;border-bottom:1px solid var(--ql)}
-.pqe{padding:9px 12px;border-bottom:1px solid var(--ql);font-size:13.5px;line-height:19px}.pqe b{display:block;font-weight:600}.pqe span{color:var(--qm);font-size:12.5px}
-.pqr{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--qs)}
-.pqr .pqt{background:var(--qb);gap:24px}.pqr .pqt .tm{margin-left:auto;color:var(--qm);font-size:13px;display:flex;gap:8px;align-items:center}.pqr .pqt .tm b{background:var(--qy);color:#151515;font-size:11.5px;padding:0 6px;border-radius:4px;line-height:18px}
-.pqfx{height:42px;flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:0 14px;border-bottom:1px solid var(--ql);font-weight:600;font-size:13.5px;background:var(--qs)}.pqfx svg{width:13px;height:13px}
-.pqex{background:var(--qb);flex:1;padding:14px 14px}
-.pqex h5{font-size:18px;font-weight:700;display:flex;align-items:center;gap:8px}.pqex h5 i{font:700 8px/1 Inter;font-style:normal;border:1.5px solid var(--qm);color:var(--qm);border-radius:4px;padding:3px 2px}
-.pqex>span{display:block;color:var(--qf);margin:2px 0 12px}
-.pqfr{display:flex;align-items:center;gap:10px;height:36px;padding:0 10px;border:1px solid var(--ql);border-top:0;font-size:13.5px}.pqfr:first-of-type{border-top:1px solid var(--ql);border-radius:6px 6px 0 0}
-.pqfr b{font-weight:600;white-space:nowrap}.pqfr span{color:var(--qf);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}.pqfr .d{margin-left:auto;color:var(--qm);display:grid;width:16px}
-.pqfr.on{background:var(--qs)}
-.pqcx{border:1px solid var(--ql);border-top:0;font:400 13.5px/22px "IBM Plex Mono",ui-monospace,monospace;padding:4px 0}
-.pqcx div{display:grid;grid-template-columns:46px 1fr;white-space:pre;padding:0 10px}.pqcx div span:first-child{color:var(--qm)}.pqcx .e{background:var(--qhl)}
-.pqcx .kw{color:#c2368d}:root[data-theme=dark] .pqcx .kw{color:#5ab0ff}
-
-.phl-d{display:none}:root[data-theme=dark] .phl-d{display:inline}:root[data-theme=dark] .phl-l{display:none}
-
 .tc{--t-p:#fff;--t-l:#e6e6e6;--t-i:#1e1e1e;--t-m:#757575;--t-f:#8a8a8a;--t-c:rgba(0,0,0,.08);--t-s:rgba(0,0,0,.08)}
 :root[data-theme=dark] .tc{--t-p:#2c2c2c;--t-l:#444;--t-i:#f5f5f5;--t-m:#a8a8a8;--t-f:#777;--t-c:rgba(255,255,255,.08);--t-s:rgba(255,255,255,.08)}
 .tc{background:var(--t-p);color:var(--t-i);box-shadow:0 0 0 1px var(--t-l),0 12px 32px rgba(0,0,0,.1);font:400 12.5px/18px "SF Pro Variable",-apple-system,system-ui,sans-serif}
 .tc .w small{color:var(--t-m);margin-left:5px;font-size:11px}
 .tc .b{border-radius:10px;padding:7px 10px;background:color-mix(in srgb,var(--t-i) 6%,transparent)}
 .tc .b .mn{color:#3b9eff;font-weight:600}:root[data-theme=dark] .tc .b .mn{color:#6cb6ff}
-.tc .m .ap{border-radius:13px;background:var(--t-p);box-shadow:0 0 0 1px var(--t-l)}
 .tq{background:var(--t-p);box-shadow:0 0 0 1px var(--t-c);border:1px solid transparent}
 .tq .qh b{font-size:13px;line-height:18px}.tq .qh small{color:var(--t-f);font-size:11.5px;line-height:16px}
 .tq .qr{height:30px;font-size:12.5px}.tq .qr .qm{color:var(--t-f);font-size:12px}
 .tc .ok{background:#4cc472;color:#fff}
 .tc .pill{font-size:11px}
-
-
-.ghtabs .rvb{margin-left:auto;border:0;align-self:center;padding:0}
 .gfile{border:1px solid var(--gl);border-radius:6px;overflow:hidden;margin-top:6px;background:var(--gb)}
 .gfh{display:flex;align-items:center;gap:10px;height:42px;padding:0 12px;background:var(--gs);border-bottom:1px solid var(--gl);font:600 13px ui-monospace,SFMono-Regular,Menlo,monospace}
-.gfh svg{width:14px;height:14px;color:var(--gm)}.gfh .pm{font:400 12.5px ui-monospace,monospace;color:var(--gm)}.gfh .pm b{color:#1a7f37;font-weight:600}
-.gfh .vw{margin-left:auto;display:flex;align-items:center;gap:6px;font:400 12.5px -apple-system,sans-serif;color:var(--gm);border:1px solid var(--gl);border-radius:6px;padding:2px 8px}
+.gfh svg{width:14px;height:14px;color:var(--gm)}
 .gdl{display:grid;grid-template-columns:46px 46px 20px 1fr;font:12.5px/23px ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;color:var(--gf);transition:background 300ms}
 .gdl .n{color:var(--gm);text-align:right;padding-right:10px}.gdl .sg{color:var(--gm)}
 .gdl.a{background:color-mix(in srgb,#2da44e 14%,transparent)}.gdl.a .n{background:color-mix(in srgb,#2da44e 24%,transparent)}
-.gdl.d{background:color-mix(in srgb,#cf222e 12%,transparent)}.gdl.d .n{background:color-mix(in srgb,#cf222e 22%,transparent)}
-.gdl.hunk{background:color-mix(in srgb,#0969da 9%,transparent);color:var(--gm)}
 .gdl.fl{background:color-mix(in srgb,#bf8700 22%,transparent)}
-.gth2{border-top:1px solid var(--gl);border-bottom:1px solid var(--gl);background:var(--gs);padding:12px 14px 12px 112px}
-.gtc{display:flex;gap:10px;background:var(--gb);border:1px solid var(--gl);border-radius:6px;padding:12px;font-size:13.5px;line-height:20px}
-.gtc>img{width:28px;height:28px;border-radius:14px;flex:none}
-.gtc .hh{display:flex;align-items:center;gap:6px;color:var(--gm);font-size:13px;margin-bottom:4px}.gtc .hh b{color:var(--gf)}
-.gtc .bdg{font-size:11.5px;padding:0 6px;border:1px solid var(--gl);border-radius:10px;line-height:17px}
-.gtc code,.gcv code{font:12px ui-monospace,SFMono-Regular,monospace;background:color-mix(in srgb,var(--gm) 16%,transparent);padding:1px 5px;border-radius:5px}
-.gsug{margin-top:10px;border:1px solid var(--gl);border-radius:6px;overflow:hidden}
-.gsug .h{padding:6px 10px;background:var(--gs);border-bottom:1px solid var(--gl);font-size:12.5px;color:var(--gm)}
-.gsug .gdl{grid-template-columns:40px 18px 1fr}
-.gact{display:flex;gap:8px;margin-top:10px}
-.gact span{height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--gl);background:var(--gs);display:flex;align-items:center;font-weight:600;font-size:13px;transition:background 250ms,color 250ms}
-.gact .pri{background:var(--gg);border-color:transparent;color:#fff}
-.gact .pri.done{background:var(--gs);color:var(--gm);border-color:var(--gl)}
-.gdone{display:none;align-items:center;gap:6px;margin-top:10px;color:var(--gm);font-size:13px}.gdone svg{width:14px;height:14px;color:#8250df}
-.gdone.on{display:flex}
 .grv{display:flex;align-items:center;gap:12px;margin-top:14px;border:1px solid var(--gl);border-radius:6px;padding:12px 14px;background:var(--gb);font-size:14px}
 .grv .ic{width:32px;height:32px;border-radius:16px;display:grid;place-items:center;color:#fff;flex:none;background:#cf222e;transition:background 300ms}.grv .ic svg{width:16px;height:16px}
-.grv.ok .ic{background:var(--gg)}.grv b{font-weight:600}.grv small{display:block;color:var(--gm);font-size:12.5px}
-.gtl2{position:relative;padding-left:20px;margin-left:19px;border-left:2px solid var(--gl)}
-.gev2{position:relative;display:flex;align-items:center;gap:10px;min-height:38px;font-size:13.5px;color:var(--gm);margin-left:-31px}
-.gev2 .dt{width:28px;height:28px;border-radius:14px;display:grid;place-items:center;background:var(--gs);border:2px solid var(--gb);color:var(--gm);flex:none}.gev2 .dt svg{width:14px;height:14px}
-.gev2 .dt.red{background:#cf222e;color:#fff}.gev2 .dt.grn{background:var(--gg);color:#fff}
-.gev2 b{color:var(--gf);font-weight:600}.gev2 code{font:12px ui-monospace,monospace;color:var(--gli)}
-.gcv{margin:8px 0 12px -31px}
-.gcv .gbx{border-color:var(--gl)}
-.gcv table{border-collapse:collapse;margin-top:10px;font-size:13px;width:100%}.gcv th,.gcv td{border:1px solid var(--gl);padding:5px 10px;text-align:left}.gcv th{font-weight:600;background:var(--gs)}
-.sev{display:inline-flex;align-items:center;gap:5px}.sev i{width:8px;height:8px;border-radius:4px}
-.rcm{margin:2px 14px 6px 48px;display:flex;gap:10px;background:var(--card);border-radius:10px;box-shadow:0 0 0 1px var(--border);padding:10px 12px;font:400 14px/20px "SF Pro Variable",sans-serif;color:var(--fg);white-space:normal;transition:opacity 300ms}
-.rcm img{width:22px;height:22px;border-radius:6px;flex:none}.rcm .t{flex:1}.rcm .t b{font-weight:500}.rcm .t small{color:var(--mfg);margin-left:6px;font-size:12.5px}
-.rcm .t code{font:400 13px "IBM Plex Mono",monospace;background:var(--sec);padding:0 4px;border-radius:4px}
-.rcm .st{align-self:flex-start;font-size:12.5px;padding:0 8px;border-radius:999px;line-height:20px;background:color-mix(in srgb,var(--amber) 16%,transparent);color:var(--amber);white-space:nowrap;transition:background 300ms,color 300ms}
-.rcm.ok .st{background:color-mix(in srgb,var(--green) 16%,transparent);color:var(--green)}
-.rcm.ok{opacity:.7}
-.lac{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.lac .it{display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border-radius:6px;font-size:14px;transition:background 300ms}
-.lac .bx{width:16px;height:16px;border-radius:4px;border:1.5px solid var(--lm);display:grid;place-items:center;color:#fff;flex:none;transition:background 200ms,border-color 200ms}.lac .bx svg{width:11px;height:11px;opacity:0}
-.lac .it.ok .bx{background:var(--lin);border-color:var(--lin)}.lac .it.ok .bx svg{opacity:1}
-.lac .it.no{background:color-mix(in srgb,#eb5757 12%,transparent)}.lac .it.no .bx{border-color:#eb5757}
-.lac .it em{margin-left:auto;font-style:normal;font-size:12.5px;color:var(--lm)}
-
-.gmd{font-size:14px;line-height:21px}
-.gmd h4{font-size:16px;font-weight:600;margin:4px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--gl)}
-.gmd h4:not(:first-child){margin-top:14px}
-.gmd p{margin:0 0 6px}.gmd ul{margin:2px 0 8px;padding-left:20px}.gmd li{margin:2px 0;transition:color 300ms}
-.gmd li.fx{color:var(--gm);text-decoration:line-through}
-.gmd table{width:100%;margin-top:4px}.gmd td,.gmd th{font-size:13px}
-.gdt{margin-top:8px;color:var(--gm);font-size:13px}
-.gfind{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--gl);border-radius:6px;padding:8px 10px;font-size:13px;margin-top:4px}
-.gbdg{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 4px}.gbdg span{font-size:12px;padding:1px 8px;border-radius:12px;border:1px solid var(--gl);background:var(--gs)}
-.gres{margin-left:auto;display:none;font-size:12px;padding:0 8px;border-radius:12px;background:#8250df;color:#fff;line-height:20px}.gres.on{display:inline-block}
-.grep{display:none;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid var(--gl);font-size:13px;color:var(--gm)}.grep img{width:20px;height:20px;border-radius:10px}.grep b{color:var(--gf)}
-.grep.on{display:flex!important}
-.gconf{border:1px solid var(--gl);border-radius:6px;padding:10px 12px;margin:8px 0;transition:border-color 300ms}
-.gconf .bar{height:6px;border-radius:3px;background:color-mix(in srgb,var(--gm) 20%,transparent);margin:6px 0 4px;overflow:hidden}
-.gconf .bar i{display:block;height:100%;width:40%;background:#cf222e;border-radius:3px;transition:width 900ms cubic-bezier(0.23,1,0.32,1),background 600ms}
-.gconf.ok .bar i{width:100%;background:var(--gg)}.gconf.ok{border-color:var(--gg)}
-.gconf small{color:var(--gm);font-size:12.5px}
-.gfoot{margin-top:10px;color:var(--gm);font-size:12.5px}.gfoot span{color:var(--gli)}
-.gseq{width:100%;height:auto;margin:6px 0 4px;font:500 12px -apple-system,"Segoe UI",sans-serif}
-.gseq rect{fill:var(--gs);stroke:var(--gl)}.gseq g>text{fill:var(--gf)}.gseq .ll{stroke:var(--gl);stroke-dasharray:3 4}
-.gseq .m{opacity:0;transition:opacity 350ms}.gseq .m.on{opacity:1}
-.gseq .m line{stroke:var(--gf);stroke-width:1.5}.gseq .m path{fill:var(--gf)}.gseq .m text{fill:var(--gf);font-size:12px}
-.gseq .m.bad line{stroke:#cf222e}.gseq .m.bad path,.gseq .m.bad text{fill:#cf222e}
-.gseq .m.good line{stroke:var(--gg)}.gseq .m.good path,.gseq .m.good text{fill:var(--gg)}
-.gck.fail .si{color:#cf222e}.gck.fail em{color:#cf222e}
-.gev2 .dt.ph0{padding:0;overflow:hidden}
-
-
+.grv b{font-weight:600}.grv small{display:block;color:var(--gm);font-size:12.5px}
 .grvw{display:none;align-items:center;gap:7px;margin-left:8px;font:500 12.5px -apple-system,"Segoe UI",sans-serif;color:var(--gm)}.grvw.on{display:inline-flex}
 .grvw img{width:18px;height:18px;border-radius:9px}.grvw .sp{width:11px;height:11px;color:var(--gy)}
-.gcolr{display:none;align-items:center;gap:8px;border:1px solid var(--gl);border-radius:6px;background:var(--gb);padding:9px 12px;font-size:13px;color:var(--gm);flex:1;white-space:nowrap;overflow:hidden}
-.gcolr b{color:var(--gf)}.gcolr .tx{overflow:hidden;text-overflow:ellipsis}.gcolr svg{width:13px;height:13px;flex:none}.gcolr .gres{display:inline-block;margin-left:auto;flex:none}
-.gth2.col .gtc{display:none}.gth2.col .gcolr{display:flex;animation:rin 380ms cubic-bezier(0.23,1,0.32,1)}
 .gdl.ok2{background:color-mix(in srgb,#2da44e 30%,transparent)}
-
 @media (prefers-reduced-motion:reduce){*{transition-duration:0ms!important;animation:none!important}}
-
 .gsim{padding:22px;display:flex;flex-direction:column;gap:14px}
 .gsim .gfile{margin:0;border-radius:10px}.gsim .gfh{height:46px;font:600 14px -apple-system,"SF Pro Variable",sans-serif;gap:8px}.gsim .gfh svg{width:16px;height:16px}
 .gsim .gdl{grid-template-columns:52px 24px 1fr;font-size:15px;line-height:34px}
@@ -475,11 +93,7 @@ svg{display:block;flex:none}
 </style>
 </head>
 <body>
-<div class="page">
-  <header class="top"><h1>PR reviews · in GitHub</h1><p>Five animations where the review happens on the GitHub pull request, in the style of CodeRabbit and Greptile: a walkthrough, inline comments with a committable fix, a confidence score, a sequence diagram, and Ren as a required check. Hover a tile to play it.</p></header>
-  <div class="controls"><button id="theme">Toggle theme</button></div>
-  <div class="grid" id="grid"></div>
-</div>
+<div id="grid"></div>
 <script>
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -487,201 +101,14 @@ const LG=n=>{ const v=LOGOS[n]; return Array.isArray(v)?`<span class="lg"><i cla
 const S=(d,o='')=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" ${o}>${d}</svg>`;
 const SF=(d)=>`<svg viewBox="0 0 24 24" fill="currentColor">${d}</svg>`;
 const I={
-  mark:'<svg viewBox="27 25 94 108" fill="currentColor"><rect x="81" y="27" width="28.4" height="82.7" rx="10"/><path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z"/><path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z"/></svg>',
-  search:S('<circle cx="10" cy="10" r="7"/><path d="M21 21l-6-6"/>'),edit:S('<path d="M7 7H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2v-1"/><path d="M20.4 6.6a2.1 2.1 0 0 0-3-3L9 12v3h3z"/>'),
-  list:S('<path d="M4 6h16M4 10h16M4 14h16M4 18h16"/>'),bolt:SF('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),folder:SF('<path d="M4 4h5l2 2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>'),
-  apps:SF('<rect x="3" y="3" width="8" height="8" rx="2.5"/><rect x="13" y="3" width="8" height="8" rx="2.5"/><rect x="3" y="13" width="8" height="8" rx="2.5"/><rect x="13" y="13" width="8" height="8" rx="2.5"/>'),
-  cube:SF('<path d="M12 2 3 7v10l9 5 9-5V7zm0 2.3L18.7 8 12 11.7 5.3 8z"/>'),lock:SF('<path d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zm2 0h6V7a3 3 0 0 0-6 0z"/>'),
-  filter:SF('<path d="M3 4h18l-7 9v6l-4 2v-8z"/>'),help:SF('<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.1 15.2a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4zM13.3 13v.7h-2.4v-1c0-1.3.8-2 1.6-2.5.7-.4 1.1-.7 1.1-1.3 0-.7-.6-1.2-1.5-1.2s-1.6.6-1.7 1.5H8c.1-2.2 1.8-3.6 4.2-3.6 2.4 0 4 1.3 4 3.2 0 1.3-.7 2.1-1.7 2.7-.8.5-1.2.8-1.2 1.5z"/>'),
-  gear:SF('<path d="M13.9 2l.5 2.5a8 8 0 0 1 2 1.1l2.4-.8 1.9 3.3-1.9 1.7a8 8 0 0 1 0 2.4l1.9 1.7-1.9 3.3-2.4-.8a8 8 0 0 1-2 1.1l-.5 2.5h-3.8l-.5-2.5a8 8 0 0 1-2-1.1l-2.4.8-1.9-3.3 1.9-1.7a8 8 0 0 1 0-2.4L3.3 8.1l1.9-3.3 2.4.8a8 8 0 0 1 2-1.1L10.1 2zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/>'),
-  chev:S('<path d="M9 6l6 6-6 6"/>'),chevd:S('<path d="M6 9l6 6 6-6"/>'),dots:SF('<circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>'),
-  panel:S('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/>'),plus:S('<path d="M12 5v14M5 12h14"/>'),up:S('<path d="M12 19V5M6 11l6-6 6 6"/>'),x:S('<path d="M6 6l12 12M18 6 6 18"/>'),
-  file:SF('<path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7zm-1 1.5L17.5 8H13z"/>'),lines:S('<path d="M4 6h16M4 12h16M4 18h10"/>'),
-  globe:S('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),term:S('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h4"/>'),
-  msg:SF('<path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/>'),prompt:S('<path d="M5 7l5 5-5 5M12 17h7"/>'),
-  max:S('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),refresh:S('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>'),branch:S('<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10M18 9c0 5-6 4-11 8"/>'),
-  arrow:S('<path d="M7 17 17 7M8 7h9v9"/>'),wrap:S('<path d="M4 6h16M4 12h13a3 3 0 0 1 0 6h-4M4 18h5M14 16l-2 2 2 2"/>'),unif:S('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16"/>'),split:S('<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 4v16"/>'),
-  collapse:S('<path d="M12 3v6M9 6l3 3 3-3M12 21v-6M9 18l3-3 3 3M4 12h2M10 12h4M18 12h2"/>'),left:S('<path d="M15 6l-6 6 6 6"/>'),right:S('<path d="M9 6l6 6-6 6"/>'),
-  check:S('<path d="M5 12l5 5L20 7"/>','stroke-width="2.6"'),eye:S('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
-  ast:S('<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>','stroke-width="2.2"'),bars:SF('<rect x="4" y="13" width="3.5" height="7" rx="1"/><rect x="10.2" y="8" width="3.5" height="12" rx="1"/><rect x="16.5" y="4" width="3.5" height="16" rx="1"/>'),
+  lock:SF('<path d="M7 10V7a5 5 0 0 1 10 0v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zm2 0h6V7a3 3 0 0 0-6 0z"/>'),
+  check:S('<path d="M5 12l5 5L20 7"/>','stroke-width="2.6"'),
 };
 const CUR='<svg viewBox="0 0 24 24"><path d="M5 3l14 8.3-6.2 1.3L9.6 19z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
-const PRI='<svg viewBox="0 0 16 16" fill="currentColor"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"/></svg>';
-const MRG='<svg viewBox="0 0 16 16" fill="currentColor"><path d="M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z"/></svg>';
 const GCHK='<svg viewBox="0 0 16 16" fill="currentColor"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg>';
-const PHL='<svg viewBox="0 0 52 28"><image class="phl-l" href="assets/logos/posthog-light.svg" width="52" height="28"/><image class="phl-d" href="assets/logos/posthog-dark.svg" width="52" height="28"/></svg>';
-const RENLOGO='<img src="assets/ren-logo.svg" alt="">';
 const GHL=()=>LG('github');
 
-const CHATS=['Review #2501 · Rate-limit the public orders API','Last Stripe invoice','Add a health check to the orders API','Release notes for v2.14','Trial-to-paid by signup source','Shipping delay tickets this week','Churn dashboard for leadership','Customers with repeat tickets'];
-function sidebar(on='chat'){ return `<aside class="rsb">
-  <div class="rlogo"><span style="width:20px;height:22px;display:grid">${I.mark}</span>Ren<span class="s" style="width:18px;height:18px;display:grid">${I.search}</span></div>
-  ${[['edit','New Chat'],['list','Tasks'],['bolt','Automations'],['folder','Drive'],['apps','Apps']].map(([i,t])=>`<div class="rni${on===t?' on':''}">${I[i]}${t}</div>`).join('')}
-  <div class="rsh">Spaces<span style="display:grid">${I.cube}</span></div>
-  <div class="rni">${I.lock}Maya Shen's Personal Space</div><div class="rni">${I.cube}General Space</div><div class="rni">${I.cube}Engineering</div>
-  <div class="rsh">Chats<span style="display:grid">${I.filter}</span></div>
-  ${CHATS.slice(0,on==='chat'?8:7).map((t,i)=>`<div class="rch${on==='chat'&&i===0?' on':''}">${t}</div>`).join('')}
-  <div class="rme"><span class="ava">MS</span><div><b>Maya Shen</b><small>Acme</small></div><span class="ic">${I.help}${I.gear}</span></div></aside>`; }
-function tabsHTML(tabs,active){ return `<div class="rtabs">${tabs.map(([k,ic,l])=>`<span class="rtab${k===active?' on':''}" data-tab="${k}">${ic}${l}${I.x.replace('<svg','<svg class="x"')}</span>`).join('')}<span class="ad">${I.plus}</span><span class="r">${I.max}${I.panel}</span></div>`; }
-function renApp(o){ return `<div class="ren">${sidebar()}<div class="rmain">
-  <section class="rchat"><div class="rhd">${I.cube}<span>Engineering</span><span class="gt" style="display:grid;width:14px">${I.chev}</span><span class="t">${o.title}</span>
-    <span class="r"><span class="ctx"><svg viewBox="0 0 24 24" style="width:17px;height:17px"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".45"/></svg>${o.ctx||12}</span><span style="display:grid;width:17px">${I.dots}</span><span class="pt">${I.panel}</span></span></div>
-    <div class="rtx" data-tx>${o.msgs}</div>
-    <div class="rcomp"><div class="ta" data-ta>Ask anything, @ to mention</div><div class="rw"><span class="pl">${I.plus}</span><span class="app">${o.chip||LG('linear')+'Linear'}</span><span class="md"><span>Anthropic /</span>Claude Opus 5.5${I.chevd}</span><span class="snd" data-snd>${I.up}</span></div></div></section>
-  <section class="rws">${tabsHTML(o.tabs,o.active)}<div class="rpanes">${o.panes}</div></section></div></div>`; }
-const USER=(name,text,via='')=>`<div class="um"><div class="un">${name}${via?`<span class="via">${via}</span>`:''}</div><div class="ub">${text}</div></div>`;
-const TRIG=(src,via,text,time='9:10 AM',name='Auto-resolve errors')=>`<div class="trg"><div class="th">${I.bolt}<b>${name}</b><span>· ${via}</span><span class="tm">${time}</span></div><div class="tb"><span class="src">${src}</span><span>${text}</span></div></div>`;
-const WORK=`<div class="am rin" data-k="wk"><div class="shim">Working</div></div>`;
-const REPLY=(t,time)=>`<div class="am rin" data-k="rep" style="flex-direction:column"><div class="wk">Worked for ${time}${I.chev}</div><div>${t}</div></div>`;
-
 const C=(c,s)=>`<span class="${c}">${s}</span>`;
-const CODE=[
- [41,'',`${C('k','export')} ${C('k','async')} ${C('k','function')} ${C('f','charge')}${C('p','(')}${C('v','order')}${C('p',':')} ${C('t','Order')}${C('p',') {')}`],
- [42,'',`  ${C('k','const')} ${C('v','account')} ${C('o','=')} ${C('k','await')} ${C('f','getAccount')}${C('p','(')}${C('v','order')}.accountId${C('p',')')}`],
- [43,'',`  ${C('k','const')} ${C('v','amount')} ${C('o','=')} ${C('p','{')}`],
- [44,'',`    ${C('v','value')}${C('p',':')} ${C('v','order')}.total${C('p',',')}`],
- [45,'x',`    ${C('v','currency')}${C('p',':')} ${C('v','order')}.currency${C('p',',')}`],
- [45,'n',`    ${C('v','currency')}${C('p',':')} ${C('v','order')}.currency ${C('o','??')} ${C('v','account')}.currency${C('p',',')}`],
- [46,'',`  ${C('p','}')}`],
- [47,'',`  ${C('k','return')} ${C('v','stripe')}.charges.${C('f','create')}${C('p','({')} amount${C('p',',')} source${C('p',':')} ${C('v','order')}.source ${C('p','})')}`],
- [48,'',`${C('p','}')}`]];
-const changesPane=(on,o={})=>`<div class="rpane${on?' on':''}" data-pane="changes"><div class="chh"><span class="sg${o.edits?'':' on'}">Repository</span><span class="sg${o.edits?' on':''}">Ren’s edits</span><span class="br">${I.branch}${o.branch||'fix/eu-currency'}</span><span class="rf">${I.refresh}</span></div>
-  <div class="chc"><div class="tree"><div class="st">1 file <b>+1</b> <i>−1</i></div><div class="fd">${I.chevd}src/payments<i class="dot"></i></div><div class="fl"><span class="ts">TS</span>charge.ts<span class="m">M</span></div></div>
-  <div class="dfw"><div class="dtb"><span class="ib">${I.wrap}</span><span class="ib on">${I.unif}</span><span class="ib">${I.split}</span><span style="display:flex;align-items:center;gap:6px;margin-left:4px">${I.collapse}Collapse all</span></div>
-  <div class="dfh">${I.chevd}<span class="fi"><i></i></span>src/payments/charge.ts${I.arrow}<span class="n"><b>+1</b> <i>−1</i></span></div>
-  <div class="code" data-code>${CODE.map(([n,t,l])=>`<div class="ln${t==='n'?' a new':''}"${t==='x'?' data-bad':''}><span class="g"></span><span class="nu">${n}</span><span>${l}</span></div>`).join('')}</div></div></div></div>`;
-const ACT=[['file','Reading the alert in #eng-alerts',''],['prompt','Searching the files',''],['file','Reading charge.ts',''],['prompt','Reproducing with an EU test card',''],['file','Editing charge.ts','+1 −1'],['file','Writing charge.test.ts','+18 −0'],['prompt','Running tests',''],['prompt','Opening a pull request','']];
-const activityPane=(on,rows=ACT)=>`<div class="rpane${on?' on':''}" data-pane="activity"><div class="acth">All activity</div><div class="acts">${rows.map(([ic,t,n],i)=>`<div class="ar rin" data-k="ac${i}">${ic==='file'?I.file:I.prompt}<span class="lb">${t}</span>${n?`<span class="nm">${n}</span>`:''}</div>`).join('')}</div></div>`;
-const browserPane=(on,url,body,key='browser')=>`<div class="rpane${on?' on':''}" data-pane="${key}"><div class="bbar">${I.left}${I.right}${I.refresh}<div class="u">${I.lock.replace('<svg','<svg style="width:13px;height:13px;color:var(--mfg)"')}<span data-url>${url}</span></div></div><div class="bview">${body}</div></div>`;
-
-const ghPR=(o={})=>`<div class="gh"><div class="ghtop">${GHL()}<span>acme <i>/</i> <b>web</b></span></div>
-  <div class="ghnav"><span>Code</span><span>Issues</span><span class="on">${PRI}Pull requests <i style="font-style:normal;font-size:12px;padding:0 7px;border-radius:10px;background:color-mix(in srgb,var(--gm) 18%,transparent)">3</i></span><span>Actions</span><span>Projects</span><span>Security</span></div>
-  <div class="ghb"><h2>Fix EU card charges failing at checkout <span>#2496</span></h2>
-  <div class="ghm"><span class="gst" data-gst>${PRI}Open</span><span><b>renagent</b> wants to merge 2 commits into <code>main</code> from <code>fix/eu-currency</code></span></div>
-  <div class="ghtabs"><span class="on">Conversation <i>2</i></span><span>Commits <i>2</i></span><span>Checks <i>3</i></span><span>Files changed <i>2</i></span></div>
-  <div class="gcm"><img src="assets/ren-logo.svg" alt=""><div class="gbx"><div class="gbh"><b>renagent</b><span class="bdg">Bot</span>commented now<span class="rr"><span class="bdg">Contributor</span><span class="bdg">Author</span></span></div>
-    <div class="gbb"><a>ENG-641</a> EU card charges fail at checkout<div style="margin-top:8px"><b>Status:</b> In review · <b>Agent:</b> build</div>
-    <table><tr><th>Phase</th><th>Result</th></tr><tr><td>plan</td><td>EU orders have no currency, so <code>charge.ts:45</code> sends <code>undefined</code></td></tr><tr><td>build</td><td>Fall back to the account’s currency, add a test</td></tr><tr><td>qa</td><td>Checkout passes with EU and US cards</td></tr></table></div></div></div>
-  <div class="gmg" data-gm><span class="gbig">${GCHK}</span><div class="gmt"><b data-gh1>Some checks haven’t completed yet</b><small data-gh2>3 pending checks</small>
-    ${[['e2e / checkout','44s'],['unit','12s'],['lint','9s']].map(([n,t])=>`<div class="gck pend" data-gc="${t}"><span class="si">${GCHK}</span><b>${n}</b><em>Pending</em></div>`).join('')}
-    <span class="gbtn" data-gbtn>Merge pull request</span></div></div></div></div>`;
-async function runChecks(c,on,{merge=true}={}){ for(const g of c.qa('[data-gc]')){ if(!on())return false; g.querySelector('em').textContent='In progress'; await sleep(520); if(!on())return false; g.className='gck'; g.querySelector('em').textContent='Successful in '+g.dataset.gc; }
-  c.q('[data-gm]').classList.add('ok'); c.q('[data-gh1]').textContent='All checks have passed'; c.q('[data-gh2]').textContent='3 successful checks';
-  if(merge){ await sleep(800); if(!on())return false; c.q('[data-gm]').classList.add('mg'); c.q('[data-gbtn]').textContent='Merged'; const s=c.q('[data-gst]'); s.classList.add('mg'); s.innerHTML=MRG+'Merged'; c.q('[data-gh1]').textContent='Pull request successfully merged and closed'; c.q('[data-gh2]').textContent='You’re all set. The fix/eu-currency branch can be deleted.'; } return true; }
-async function writeFix(c,on){ const b=c.q('[data-bad]'); b.classList.add('hl'); await sleep(800); if(!on())return false; b.classList.remove('hl'); b.classList.add('d'); await sleep(450); if(!on())return false; c.q('[data-code] .new').classList.add('on'); await sleep(600); return on(); }
-
-const ghRun=()=>`<div class="gh"><div class="ghtop">${GHL()}<span>acme <i>/</i> <b>web</b></span></div>
-  <div class="ghnav"><span>Code</span><span>Issues</span><span>Pull requests</span><span class="on">Actions</span><span>Projects</span><span>Security</span></div>
-  <div class="garhd"><span class="garst" data-garst>${I.x.replace('<svg','<svg style="width:14px;height:14px"')}Failure</span><h2 data-gart>Add EU pricing to checkout (#2491)</h2></div>
-  <div class="garm" data-garm>CI #4821 · on <code>main</code> · triggered by jon-ortiz</div>
-  <div class="gar"><div class="jobs"><small>Jobs</small>
-    ${[['lint',1],['unit',1],['e2e / checkout',0]].map(([n,ok])=>`<div class="gj${ok?'':' on'}" data-gj><span class="gx${ok?' ok':''}">${ok?GCHK:I.x}</span>${n}</div>`).join('')}</div>
-  <div class="glog" data-glog><div class="gh2">e2e / checkout<em>failed 2 minutes ago in 38s</em></div><pre data-glogb>${[
-    ['Run bunx playwright test checkout',''],['  ✓ charges US card in USD (1.1s)',''],['  ✘ charges EU card in EUR (4.2s)','er'],['    Error: expect(response.status()).toBe(200)','er'],['    Received: 402 · Stripe: Missing required param: currency','er'],
-    ['      at tests/checkout.spec.ts:42:31',''],['  1 failed, 1 passed (5.6s)','er'],['Error: Process completed with exit code 1.','er']].map(([l,c],i)=>`<div class="${c}"${i===4?' data-erl':''}><span>${i+1}</span><span>${l}</span></div>`).join('')}</pre></div></div></div>`;
-const PTB=[3,2,4,3,2,3,4,2,3,5,3,4,2,3,4,3,2,3,4,3,26,48,66,80,92,100,88,94];
-const phTrend=()=>`<div class="pt"><div class="phh"><span class="warn" style="width:18px;height:18px;display:grid">${SF('<path d="M12 3 2 21h20zm-1 6h2v6h-2zm0 8h2v2h-2z"/>')}</span><h4>TypeError</h4><span style="color:var(--pm)">Cannot read properties of undefined (reading 'currency')</span>
-  <span class="r"><span class="stt" data-pst><i></i><span data-pstt>Active</span></span><span class="btn">View recordings</span></span></div>
-  <div class="ptb"><div class="ptst"><div><small>Occurrences, last hour</small><b data-pocc>142</b></div><div><small>Users affected</small><b>38</b></div><div><small>Last seen</small><b data-plast>1 min ago</b></div></div>
-  <div class="ptc"><small><span>Occurrences, every 5 minutes</span><span>charge.ts · formatAmount</span></small><div class="ptch" data-pch>${PTB.map(h=>`<i class="${h>10?'s':''}" style="height:${h}%"></i>`).join('')}<span class="ptmk" data-pmk><span>Deployed #2496</span></span></div>
-  <div class="ptx"><span>8:00 AM</span><span>9:00 AM</span><span>Now</span></div></div></div></div>`;
-const QB=[1,1,1,2,1,1,1,1,2,1,1,1,1,1,2,1,1,1,1,1,1,1,2,1,1,1,1,1,1,1,1,24,58,86,100,92];
-const pqIssue=()=>`<div class="pq"><div class="pqh"><span class="bk">${I.left}</span><span class="wr">${SF('<path d="M12 3 2 21h20zm-1 6h2v6h-2zm0 8h2v2h-2z"/>')}</span><h4>TypeError</h4><span class="pen">${I.edit}</span>
-  <span class="r"><span class="pqst" data-pst><i></i><span data-pstt>Active</span></span><span class="pqas">${S('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>')}Unassigned${I.chevd.replace('<svg','<svg style="width:13px"')}</span>
-  <span class="pqbtn">View recordings${S('<circle cx="12" cy="12" r="9"/><path d="M10 9l5 3-5 3z"/>').replace('<svg','<svg style="width:16px;height:16px"')}</span><span class="pqres" data-pres><span data-prest>Resolve</span><em>${I.chevd}</em></span></span></div>
-  <div class="pqb"><div class="pql"><div class="pqt"><span class="on">${I.list}Exceptions</span><span>${I.filter}Breakdowns</span><span>Autofix</span><span>${I.search}Similar issues</span></div>
-    <div class="pqf"><span>${S('<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>').replace('<svg','<svg style="width:16px;height:16px"')}Last 24 hours${I.chevd.replace('<svg','<svg style="width:13px"')}</span><span class="tg">Filter out internal and test users<i></i></span></div>
-    <div class="pqsr">Add a filter or search...</div>
-    <div class="pqn"><b>142</b>Occurrences<b>51</b>Sessions<b>38</b>Users</div>
-    <div class="pqc"><span class="pqtag fs" style="left:0">First Seen</span><span class="pqtag cu" data-tcu>Current</span><span class="pqtag ls" data-tls>Last Seen</span>
-      <i class="pqln" data-lcu style="background:var(--qy)"></i><i class="pqln" data-lls style="background:#eb5a1b"></i>
-      <div class="pqbars" data-pqb>${QB.map(h=>`<i class="${h>10?'y':''}" style="height:${h}%"></i>`).join('')}</div><div class="pqx"><span>Yesterday</span><span>6 AM</span><span>Now</span></div></div>
-    <div class="pqel"><small><span>EXCEPTION</span><span>LABELS</span></small>
-      <div class="pqe"><b>TypeError</b><span data-l1>Cannot read properties of undefined · 1 minute ago</span></div>
-      <div class="pqe"><b>TypeError</b><span>Cannot read properties of undefined · 2 minutes ago</span></div></div></div>
-  <div class="pqr"><div class="pqt"><span style="color:var(--qf)">${S('<path d="M3 17l4-6 4 4 4-8 6 10"/>').replace('<svg','<svg style="width:16px;height:16px"')}Exception</span><span class="on">Stack Trace</span><span>Properties</span><span>Session</span><span class="tm"><span data-pago>1 minute ago</span><b>Current</b></span></div>
-    <div class="pqfx">${S('<path d="M3 17l4-6 4 4 4-8 6 10"/>')}Open Fix prompt${I.chevd}</div>
-    <div class="pqex"><h5><i>JS</i>TypeError</h5><span>Cannot read properties of undefined (reading 'currency')</span>
-      <div class="pqfr"><b>POST /api/checkout</b><span>/app/dist/server/routes/checkout.js@88</span><span class="d">${I.dots}</span></div>
-      <div class="pqfr"><b>charge</b><span>/app/dist/payments/charge.js@12</span><span class="d">${I.dots}</span></div>
-      <div class="pqfr on"><b>formatAmount</b><span>/app/src/payments/charge.ts@45</span><span class="d">${I.dots}</span></div>
-      <div class="pqcx">${[[42,'  <span class="kw">const</span> account = <span class="kw">await</span> getAccount(order.accountId)'],[43,'  <span class="kw">const</span> amount = {'],[44,'    value: order.total,'],[45,'    currency: order.currency,'],[46,'  }'],[47,'  <span class="kw">return</span> stripe.charges.create({ amount, source })']].map(([n,l])=>`<div class="${n===45?'e':''}"><span>${n}</span><span>${l}</span></div>`).join('')}</div>
-    </div></div></div></div>`;
-const phWin=(x,y)=>`<div class="bw" data-phw style="left:${x}px;top:${y}px;width:1040px;height:620px"><div class="bwc"><span class="tl"><i></i><i></i><i></i></span><span class="u">${I.lock.replace('<svg','<svg style="width:12px;height:12px"')}us.posthog.com<span>/project/2/error_tracking/0198c3f1…</span></span></div><div class="bwb">${pqIssue()}</div></div>`;
-const slackWin=(x,y,o={})=>`<div class="sk" data-slack style="left:${x}px;top:${y}px;width:1060px;height:620px">
-  <div class="sksb"><b>Acme</b><span>Threads</span><span>Activity</span><small>Channels</small><span># general</span><span class="on"># eng-alerts</span><span># support</span><span># releases</span><small>Direct messages</small><span>Maya Shen</span><span>Jon Ortiz</span><small>Apps</small><span>Ren</span></div>
-  <div class="skm"><div class="skh"># eng-alerts<small>18 members</small></div><div class="skb">
-    <div class="sm"><span class="av" style="background:#fff;box-shadow:inset 0 0 0 1px var(--skl)">${PHL.replace('<svg','<svg style="width:24px;height:15px"')}</span><div><div class="nm">PostHog<i>APP</i><small>8:41 AM</small></div><div>Resolved: <b>RangeError</b> in export.ts · 0 events in 1 hour</div></div></div>
-    <div class="sm" data-smsg><span class="av" style="background:#fff;box-shadow:inset 0 0 0 1px var(--skl)">${PHL.replace('<svg','<svg style="width:24px;height:15px"')}</span><div><div class="nm">PostHog<i>APP</i><small>9:10 AM</small></div><div>🔴 <b>New issue: TypeError</b> in <span style="font-family:'IBM Plex Mono',monospace;font-size:13px">charge.ts</span></div><div style="color:var(--skm);font-size:14px">Cannot read properties of undefined (reading 'currency') · 142 events · 38 users</div>
-      <div style="margin-top:8px;display:inline-flex;border:1px solid var(--skl);border-radius:6px;padding:3px 12px;font-weight:700;font-size:13.5px">View issue</div><div class="skrx"><span>😕 3</span><span class="me hid" data-rx1>👀 1</span><span class="me hid" data-rx2>✅ 1</span></div>
-      <div class="skrp" data-rp style="visibility:hidden"><img src="assets/ren-logo.svg" alt=""><b data-rpn>1 reply</b><span>Last reply just now</span></div></div></div>
-  </div><div class="skcomp">Message #eng-alerts</div></div>
-  <div class="skth"><div class="skh">Thread<small># eng-alerts</small></div><div class="skb" style="justify-content:flex-start;padding-top:10px">
-    <div class="sm"><span class="av" style="background:#fff;box-shadow:inset 0 0 0 1px var(--skl)">${PHL.replace('<svg','<svg style="width:24px;height:15px"')}</span><div><div class="nm">PostHog<i>APP</i><small>9:10 AM</small></div><div>🔴 <b>New issue: TypeError</b> in charge.ts · 142 events · 38 users</div></div></div>
-    <div class="skdiv rin" data-k="sd">1 reply</div>
-    ${o.session?`<div class="sm rin" data-k="s1"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>9:10 AM</small></div><div>Picked this up. You can follow along in Ren.</div><div class="sku"><div class="h"><img src="assets/ren-logo.svg" alt="">Ren · Engineering</div><a data-slink>Fix TypeError in charge.ts</a><small>Chat started by Auto-resolve errors</small><span class="btn" data-sopen>Open chat</span></div></div></div>`:''}<div class="sm rin" data-k="${o.session?'s1x':'s1'}"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>9:12 AM</small></div><div>Picked this up. Tracking it as <span style="color:var(--skli);text-decoration:underline">ENG-641</span>.</div>
-      <div class="sktask"><div class="tt"><img src="assets/ren-logo.svg" alt=""><div><b>EU card charges fail at checkout</b><small>Task ENG-641 in Engineering</small></div></div>
-        <div class="kv"><span>Updated</span><span>Status</span><span>Agent</span><b>just now</b><b class="st" data-tst>In progress</b><b data-tag>plan</b></div>
-        <div class="ft"><span style="border:0;background:none;color:var(--skm);font-weight:400;padding:0">As of 9:12 AM</span><span>Open in Ren</span></div></div></div></div>
-    <div class="sm rin" data-k="s2"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>9:31 AM</small></div><div><b>Fixed and deployed.</b> EU orders had no currency, so the charge failed. Merged in <span style="color:var(--skli);text-decoration:underline">acme/web#2496</span>${o.session?', and PostHog shows no new errors since the deploy':''}.</div></div></div>
-  </div></div></div>`;
-
-const LST={triage:['#e8700a','<circle cx="7" cy="7" r="6" fill="none" stroke="#e8700a" stroke-width="1.6" stroke-dasharray="2 2"/>','Triage'],
-  prog:['#f2c94c','<circle cx="7" cy="7" r="6" fill="none" stroke="#f2c94c" stroke-width="1.6"/><path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="#f2c94c"/>','In Progress'],
-  rev:['#4cb782','<circle cx="7" cy="7" r="6" fill="none" stroke="#4cb782" stroke-width="1.6"/><path d="M7 3.5a3.5 3.5 0 1 1-3.5 3.5H7z" fill="#4cb782"/>','In Review'],
-  done:['#5e6ad2','<circle cx="7" cy="7" r="7" fill="#5e6ad2"/><path d="M4.2 7.2l1.9 1.9 3.8-4" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>','Done']};
-const lsvg=k=>`<svg viewBox="0 0 14 14">${LST[k][1]}</svg>`;
-const linearIssue=()=>`<div class="lq"><div class="lqsb"><b><i>AC</i>Acme</b><span>${I.search.replace('<svg','<svg style="width:14px"')}Search</span><span>Inbox</span><span>My issues</span><small>Workspace</small><span>Projects</span><span>Views</span><small>Your teams</small><span>Engineering</span><span class="on" style="padding-left:22px">Issues</span><span style="padding-left:22px">Cycles</span><span style="padding-left:22px">Projects</span></div>
-  <div class="lqmain"><div class="lqbar">Engineering<span style="display:grid;width:12px">${I.chev}</span><b>ENG-641</b>EU card charges fail at checkout<span class="r">1 / 6</span></div>
-  <div class="lqbody"><div class="lqc"><h3>EU card charges fail at checkout</h3><p>TypeError: Cannot read properties of undefined (reading \'currency\') in charge.ts. 142 events from 38 users since 8:52 AM.</p>
-    <div class="lqact"><b>Activity</b>
-      <div class="lqev">${LG('sentry').replace('class="lg"','class="lg" style="width:18px;height:18px"')}<span><em>Sentry</em> created the issue from 142 events · 9:13 AM</span></div>
-      <div class="lqev rin" data-k="l1"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> self-assigned the issue · 9:13 AM</span></div>
-      <div class="lqev rin" data-k="l2"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> changed status from Triage to In Progress</span></div>
-      <div class="lqev cm rin" data-k="l3"><div class="h"><img src="assets/ren-logo.svg" alt=""><em>Ren</em> · 9:19 AM</div>Root cause: EU orders arrive without a currency, so the Stripe charge fails. I’ll fall back to the account’s currency and add a test.</div>
-      <div class="lqev rin" data-k="l4"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> linked acme/web#2496 · moved to In Review</span></div>
-      <div class="lqev rin" data-k="l5"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> changed status from In Review to Done · #2496 merged</span></div>
-    </div></div>
-  <div class="lqpr"><div class="lqcard"><small>Properties</small>
-    <div class="lqrow" data-lst><span class="ls" data-lsi>${lsvg('triage')}</span><span data-lsn>Triage</span></div>
-    <div class="lqrow"><span class="ls"><svg viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#eb5757"/><path d="M7 3.5v4.2M7 9.8v.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg></span>Urgent</div>
-    <div class="lqrow" data-las><span class="ls" data-lai><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 2" opacity=".6"/></svg></span><span data-lan>Assign</span></div></div>
-    <div class="lqcard"><small>Labels</small><div style="padding:2px 6px 4px"><span class="lqlab"><i></i>Bug</span></div></div>
-    <div class="lqcard"><small>Pull requests</small><div class="lqlink rin" data-k="lpr">${GHL()}<span>acme/web#2496</span><em data-lpe>Open</em></div></div>
-  </div></div></div></div>`;
-
-const PBARS=[2,3,2,4,2,3,3,2,4,3,2,3,4,2,3,5,3,2,4,3,2,3,30,62,84,100];
-const phIssue=()=>`<div class="ph"><div class="phh"><span class="warn" style="width:18px;height:18px;display:grid">${SF('<path d="M12 3 2 21h20zm-1 6h2v6h-2zm0 8h2v2h-2z"/>')}</span><h4>TypeError</h4><span style="color:var(--pm)">Cannot read properties of undefined (reading 'currency')</span>
-  <span class="r"><span class="stt" data-pst><i></i><span data-pstt>Active</span></span><span style="color:var(--pm)">Unassigned</span><span class="btn">View recordings</span><span class="btn res" data-pres>Resolve</span></span></div>
-  <div class="phb"><div class="phl"><div class="phtabs"><span class="on">Exceptions</span><span>Breakdowns</span><span>Autofix</span></div>
-    <div class="phst"><span><b data-pocc>142</b>Occurrences</span><span><b>38</b>Users</span></div>
-    <div class="phch" data-pch>${PBARS.map(h=>`<i class="${h>10?'s':''}" style="height:${h}%"></i>`).join('')}<span class="phtag" style="right:14px;background:#f54e00">Last seen</span></div>
-    <div class="phx">EXCEPTION<b>TypeError</b><span>Cannot read properties of undefined · 2 min ago</span><b>TypeError</b><span>Cannot read properties of undefined · 3 min ago</span></div></div>
-  <div class="phr"><div class="phtabs"><span style="display:flex;align-items:center;gap:6px;color:var(--pf)">Exception</span><span class="on">Stack Trace</span><span>Properties</span><span>Session</span></div>
-    <div class="ex"><h5>TypeError</h5><small>Cannot read properties of undefined (reading 'currency')</small></div>
-    <div style="padding-top:6px"><div class="fr"><b>POST /api/checkout</b><span>/app/dist/server/routes/checkout.js@88</span></div>
-    <div class="fr"><b>charge</b><span>/app/dist/payments/charge.js@12</span></div>
-    <div class="fr" data-pfr><b>formatAmount</b><span>/app/src/payments/charge.ts@45</span></div>
-    <div class="ctx" data-pctx>${[[42,'  const account = await getAccount(order.accountId)'],[43,'  const amount = {'],[44,'    value: order.total,'],[45,'    currency: order.currency,'],[46,'  }'],[47,'  return stripe.charges.create({ amount, … })']].map(([n,l])=>`<div class="${n===45?'e':''}"><span>${n}</span><span>${l}</span></div>`).join('')}</div>
-    <div class="fr"><b>?</b><span>node_modules/stripe/lib/StripeResource.js@301</span></div></div></div></div>
-  <div class="mcur-anchor"></div></div>`;
-
-const TCARD=(t,chips,o={})=>`<div class="tcard"${o.attr||''}><div class="tt"><span class="tst" style="display:grid">${o.icon||'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/></svg>'}</span><b>${t}</b><span class="ag">${o.agent?I.ast:''}<span class="av">M</span></span></div>
-  <div class="chs">${chips}<span style="margin-left:auto;color:var(--mfg);width:16px;height:16px;display:grid">${I.bars}</span></div>${o.extra||''}</div>`;
-const CH={eng:`<span class="tchip">${I.cube}Engineering</span>`,bug:`<span class="tchip"><i style="background:#eb5757"></i>bug</span>`,co:`<span class="tchip"><i style="background:#3f6ff2"></i>checkout</span>`,infra:`<span class="tchip"><i style="background:#a371f7"></i>infra</span>`,gr:`<span class="tchip">${I.cube}Growth</span>`};
-const ICO={todo:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/></svg>',
-  prog:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#b7791f" stroke-width="1.5"/><path d="M8 4a4 4 0 0 1 0 8z" fill="#b7791f"/></svg>',
-  rev:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#0065cc" stroke-width="1.5"/><path d="M8 4a4 4 0 1 1-4 4h4z" fill="#0065cc"/></svg>',
-  done:'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="#8250df"/><path d="M5 8.2l2 2 4-4.2" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'};
-const tasksApp=()=>`<div class="ren">${sidebar('Tasks')}<div class="rmain"><div class="tk"><h2>Tasks</h2>
-  <div class="tkf"><span class="on">All</span><span>Active</span><span>Backlog</span><span>Needs review</span><span>My tasks</span><span class="nt">${I.plus.replace('<svg','<svg style="width:15px;height:15px"')}New task</span></div>
-  <div class="tkc" data-board>
-    <div class="tcol"><div class="tch">${ICO.todo}Todo<small data-cn="todo">3</small></div><div class="tslot" data-slot="todo"></div>${TCARD('Move image uploads to signed URLs',CH.eng+CH.infra)}${TCARD('Draft the November newsletter',CH.gr)}</div>
-    <div class="tcol"><div class="tch">${ICO.prog}In progress<small data-cn="prog">2</small></div><div class="tslot" data-slot="prog"></div>${TCARD('Flaky login test on Safari',CH.eng+CH.bug,{icon:ICO.prog,agent:1})}${TCARD('Rate-limit the public orders API',CH.eng+CH.infra,{icon:ICO.prog,agent:1})}</div>
-    <div class="tcol"><div class="tch">${ICO.rev}Needs review<small data-cn="rev">1</small></div><div class="tslot" data-slot="rev"></div>${TCARD('Review: cache product images at the edge',CH.eng+CH.infra,{icon:ICO.rev,agent:1})}</div>
-    <div class="tcol"><div class="tch">${ICO.done}Done<small data-cn="done">5</small></div><div class="tslot" data-slot="done"></div>${TCARD('Order emails show the wrong time zone',CH.eng+CH.bug,{icon:ICO.done})}${TCARD('Search returns archived products',CH.eng+CH.bug,{icon:ICO.done})}</div>
-    <div class="tmove" data-move>${TCARD('EU card charges fail at checkout',CH.eng+CH.bug+CH.co,{agent:1,attr:' data-mcard',extra:'<div class="rin" data-k="tmeta" style="gap:8px;align-items:center;padding-top:8px;border-top:1px solid var(--border);font-size:13.5px;color:var(--mfg)"><span class="sp"></span><span data-mstat>plan is working</span></div>'})}</div>
-  </div></div></div></div>`;
 
 function mount(root,v){ let run=0, cam, tilt, world;
   const render=()=>{ root.innerHTML=`<div class="tilt" data-tilt><div class="cam" data-cam>${v.world()}<div class="mcur" data-mcur>${CUR}</div></div></div><div class="thumb">${v.thumb}</div>`; cam=root.querySelector('[data-cam]'); tilt=root.querySelector('[data-tilt]'); cam.style.transition='none'; v.init&&v.init(ctx); if(v.startAt){ const [x,y]=pt(q(v.startAt[0]),v.startAt[1],v.startAt[2]); shot(x,y,v.startAt[3]); } else shot(...(v.start||[768,384,.354])); cam.offsetWidth; cam.style.transition=''; };
@@ -689,13 +116,10 @@ function mount(root,v){ let run=0, cam, tilt, world;
   const pt=(el,ax=.5,ay=.5)=>{ tilt.classList.add('flat'); const w=cam.getBoundingClientRect(), r=el.getBoundingClientRect(), s=w.width/1536; tilt.classList.remove('flat'); return [(r.left-w.left+r.width*ax)/s,(r.top-w.top+r.height*ay)/s]; };
   const shot=(cx,cy,s,slow)=>{ cam.classList.toggle('slow',!!slow); cam.style.transform=`translate(${272-cx*s}px,${170-cy*s}px) scale(${s})`; };
   const ctx={q,qa,shot,pt,
-    at:(sel,ax=.5,ay=.5,s=.8,slow=true)=>{ const [x,y]=pt(q(sel),ax,ay); shot(x,y,Math.min(1.25,s*1.3),slow); },
     cur:async(el,ax=.5,ay=.5,click=false)=>{ const [x,y]=pt(el,ax,ay); const c=q('[data-mcur]'); c.classList.add('vis'); c.style.left=x+'px'; c.style.top=y+'px'; await sleep(780); if(click){ c.classList.add('click'); await sleep(140); c.classList.remove('click'); } },
     show:k=>{ const e=q(`[data-k="${k}"]`); e&&e.classList.add('on'); }, hide:k=>{ const e=q(`[data-k="${k}"]`); e&&e.classList.remove('on'); },
     tab:k=>{ qa('[data-tab]').forEach(t=>t.classList.toggle('on',t.dataset.tab===k)); qa('[data-pane]').forEach(p=>p.classList.toggle('on',p.dataset.pane===k)); },
-    act:async(n,on,gap=380)=>{ for(let i=0;i<n;i++){ if(!on())return false; if(!q(`[data-k="ac${i}"]`).classList.contains('on')){ ctx.show('ac'+i); await sleep(gap); } } return on(); },
-    async type(text,on){ const ta=q('[data-ta]'); ta.classList.add('typing'); for(let i=1;i<=text.length;i++){ if(!on())return false; ta.innerHTML=text.slice(0,i)+'<span class="caret"></span>'; if(i===1) q('[data-snd]').classList.add('on'); await sleep(30); }
-      await sleep(300); if(!on())return false; q('[data-snd]').classList.remove('on'); ta.classList.remove('typing'); ta.textContent='Ask anything, @ to mention'; return true; }};
+    act:async(n,on,gap=380)=>{ for(let i=0;i<n;i++){ if(!on())return false; if(!q(`[data-k="ac${i}"]`).classList.contains('on')){ ctx.show('ac'+i); await sleep(gap); } } return on(); }};
   render();
   root.addEventListener('mouseenter',async()=>{ if(RM)return; const my=++run; root.classList.add('open'); await sleep(60); if(run===my) v.play(ctx,()=>run===my); });
   root.addEventListener('mouseleave',()=>{ ++run; root.classList.remove('open'); render(); });
@@ -707,154 +131,25 @@ const TH=({av,who,time,ask,ren,title,sub,pill,pc='var(--green)',rows,rtime='9:31
   <div class="m">${av}<div><div class="w">${who}<small>${time}</small></div><div class="b">${ask}</div></div></div>
   <div class="m"><img class="av" src="assets/ren-logo.svg" alt=""><div><div class="w">Ren<small>${rtime}</small></div><div class="r">${ren}</div></div></div>
   <div class="tq"><div class="qh"><div><b>${title}</b><small>${sub}</small></div><span class="pill" style="--pc:${pc}">${pill}</span></div>${rows}</div></div>`;
-const PRSUB=`${GHL()}acme/web #2496 · <span style="color:var(--green)">+19</span> <span style="color:var(--red)">−1</span>`;
-const DOT=c=>`<span class="dot"><i style="background:${c}"></i></span>`;
 
 const KW=s=>C('k',s), FN=s=>C('f',s), STR=s=>C('str',s);
 const LBAD=`  limiter.${FN('check')}(key)`, LFIX=`  ${KW('await')} limiter.${FN('check')}(key)`;
-const RV=[['h',null,null,'@@ -10,6 +10,9 @@ export const routes'],
- ['a',null,11,`${KW('import')} { limiter } ${KW('from')} ${STR('"./limiter"')}`],['',11,12,''],
- ['',12,13,`${KW('export')} ${KW('async')} ${KW('function')} ${FN('createOrder')}(req: Request) {`],
- ['',13,14,`  ${KW('const')} key = req.headers.${FN('get')}(${STR('"x-api-key"')}) ?? ${STR('""')}`],
- ['a',null,15,LBAD],['a',null,16,`  ${KW('const')} body = ${KW('await')} req.${FN('json')}()`],
- ['',14,17,`  ${KW('const')} order = ${KW('await')} orders.${FN('insert')}(body)`],
- ['',15,18,`  ${KW('return')} Response.${FN('json')}(order, { status: 201 })`],['',16,19,'}']];
-const XI=S('<path d="M12 7v6M12 16.5v.5"/>','stroke-width="2.6"');
-const CHK16=GCHK;
+const RV=[['',13,14,`  ${KW('const')} key = req.headers.${FN('get')}(${STR('"x-api-key"')}) ?? ${STR('""')}`],
+ ['a',null,15,LBAD],['a',null,16,`  ${KW('const')} body = ${KW('await')} req.${FN('json')}()`]];
 const WIN=(attr,x,y,w,h,url,body)=>`<div class="bw" ${attr} style="left:${x}px;top:${y}px;width:${w}px;height:${h}px"><div class="bwc"><span class="tl"><i></i><i></i><i></i></span><span class="u">${I.lock.replace('<svg','<svg style="width:12px;height:12px"')}${url}</span></div><div class="bwb">${body}</div></div>`;
-const ghHead=(tab)=>`<div class="ghtop">${GHL()}<span>acme <i>/</i> <b>web</b></span></div>
-  <div class="ghnav"><span>Code</span><span>Issues</span><span class="on">${PRI}Pull requests</span><span>Actions</span><span>Projects</span><span>Security</span></div>
-  <div class="ghb" style="padding:18px 24px"><h2 style="font-size:24px;line-height:32px">Rate-limit the public orders API <span>#2501</span></h2>
-  <div class="ghm"><span class="gst" data-gst>${PRI}Open</span><span><b>jon-ortiz</b> wants to merge <span data-gcm>3</span> commits into <code>main</code> from <code>rate-limit-orders</code></span></div>
-  <div class="ghtabs" style="margin-bottom:12px"><span${tab==='c'?' class="on"':''}>Conversation <i>2</i></span><span>Commits <i>3</i></span><span>Checks <i>3</i></span><span${tab==='f'?' class="on"':''}>Files changed <i>3</i></span></div>`;
-const ghFiles=()=>`<div class="gh">${ghHead('f')}
-  <div class="gfile"><div class="gfh">${I.chevd}src/orders/create.ts<span class="pm"><b>+3</b> −0</span><span class="vw">Viewed</span></div>
-  ${RV.map(([t,a,b,code])=>t==='h'?`<div class="gdl hunk"><span class="n">…</span><span class="n">…</span><span></span><span>${code}</span></div>`:
-    `<div class="gdl ${t}"${b===15?' data-gbad':''}><span class="n">${a??''}</span><span class="n">${b}</span><span class="sg">${t==='a'?'+':''}</span><span data-gc15="${b}">${code}</span></div>`+(b===15?`
-    <div class="gth2 rin" data-k="gth"><div class="gtc" style="flex:1"><img src="assets/ren-logo.svg" alt=""><div style="flex:1"><div class="hh"><b>renagent</b><span class="bdg">Bot</span>commented now</div>
-      <div><code>limiter.check</code> returns a promise and isn’t awaited, so it never blocks. Requests over the limit still create orders.</div>
-      <div class="gsug"><div class="h">Suggested change</div><div class="gdl d"><span class="n">15</span><span class="sg">−</span><span>${LBAD}</span></div><div class="gdl a"><span class="n">15</span><span class="sg">+</span><span>${LFIX}</span></div></div>
-      <div class="gact"><span class="pri" data-commit>Commit suggestion</span><span>Add suggestion to batch</span></div>
-      <div class="gdone" data-gdone>${MRG}<span><b style="color:var(--gf)">jon-ortiz</b> committed this suggestion</span></div></div></div></div>`:'')).join('')}</div>
-  <div class="grv rin" data-k="grv" data-grv><span class="ic" data-grvi>${XI}</span><div><b data-grvt>renagent requested changes</b><small data-grvs>1 blocking comment · no test covers the 429 response</small></div></div></div></div>`;
-const reviewPane=(on)=>`<div class="rpane${on?' on':''}" data-pane="review"><div class="chh"><span class="sg">Repository</span><span class="sg on">Pull request #2501</span><span class="br">${I.branch}rate-limit-orders</span><span class="rf">${I.refresh}</span></div>
-  <div class="chc"><div class="tree"><div class="st">3 files <b>+86</b> <i>−4</i></div><div class="fd">${I.chevd}src/orders<i class="dot"></i></div><div class="fl"><span class="ts">TS</span>create.ts<span class="m">M</span></div><div class="fl"><span class="ts">TS</span>limiter.ts<span class="m">A</span></div><div class="fl"><span class="ts">TS</span>create.test.ts<span class="m">M</span></div></div>
-  <div class="dfw"><div class="dtb"><span class="ib">${I.wrap}</span><span class="ib on">${I.unif}</span><span class="ib">${I.split}</span><span style="display:flex;align-items:center;gap:6px;margin-left:4px">${I.collapse}Collapse all</span></div>
-  <div class="dfh">${I.chevd}<span class="fi"><i></i></span>src/orders/create.ts${I.arrow}<span class="n"><b>+3</b> <i>−0</i></span></div>
-  <div class="code" data-rcode>${RV.filter(r=>r[0]!=='h').map(([t,a,b,code])=>`<div class="ln${t==='a'?' a':''}"${b===15?' data-rbad':''}><span class="g"></span><span class="nu">${b}</span><span data-rc15="${b}">${code}</span></div>`+(b===15?
-    `<div class="rcm rin" data-k="rc1" data-rc1><img src="assets/ren-logo.svg" alt=""><div class="t"><b>review</b><small>create.ts:15</small><div><code>limiter.check</code> isn’t awaited, so the limit never applies.</div></div><span class="st">Blocking</span></div>`:'')).join('')}
-    <div class="rcm rin" data-k="rc2" data-rc2><img src="assets/ren-logo.svg" alt=""><div class="t"><b>review</b><small>create.test.ts</small><div>No test covers the 429 response.</div></div><span class="st">Minor</span></div></div></div></div></div>`;
-const RVACT=[['prompt','Reading pull request #2501',''],['file','Reading create.ts',''],['file','Reading limiter.ts',''],['prompt','Running the orders tests',''],['prompt','Sending 120 requests to the preview',''],['prompt','Posting 2 comments on #2501','']];
-const GHAPP=`<span class="av" style="background:#fff;box-shadow:inset 0 0 0 1px var(--skl)">${LOGOS.github[0].replace('<svg','<svg style="width:24px;height:24px"')}</span>`;
-const skRev=(x,y)=>`<div class="sk" data-slack style="left:${x}px;top:${y}px;width:1060px;height:620px">
-  <div class="sksb"><b>Acme</b><span>Threads</span><span>Activity</span><small>Channels</small><span># general</span><span class="on"># eng-reviews</span><span># eng-alerts</span><span># releases</span><small>Direct messages</small><span>Maya Shen</span><span>Jon Ortiz</span><small>Apps</small><span>GitHub</span><span>Ren</span></div>
-  <div class="skm"><div class="skh"># eng-reviews<small>22 members</small></div><div class="skb">
-    <div class="sm">${GHAPP}<div><div class="nm">GitHub<i>APP</i><small>9:48 AM</small></div><div><b>maya-shen</b> merged #2498 · Cache product images at the edge</div></div></div>
-    <div class="sm" data-smsg>${GHAPP}<div><div class="nm">GitHub<i>APP</i><small>10:02 AM</small></div><div><b>jon-ortiz</b> opened a pull request in acme/web</div>
-      <div class="sku" style="border-left-color:#2da44e"><a>#2501 Rate-limit the public orders API</a><small>3 files · +86 −4 · rate-limit-orders → main</small></div>
-      <div class="skrx"><span class="me hid" data-rx1>👀 1</span><span class="me hid" data-rx2>✅ 1</span></div>
-      <div class="skrp" data-rp style="visibility:hidden"><img src="assets/ren-logo.svg" alt=""><b data-rpn>1 reply</b><span>Last reply just now</span></div></div></div>
-  </div><div class="skcomp">Message #eng-reviews</div></div>
-  <div class="skth"><div class="skh">Thread<small># eng-reviews</small></div><div class="skb" style="justify-content:flex-start;padding-top:10px">
-    <div class="sm">${GHAPP}<div><div class="nm">GitHub<i>APP</i><small>10:02 AM</small></div><div><b>jon-ortiz</b> opened #2501 · Rate-limit the public orders API</div></div></div>
-    <div class="skdiv rin" data-k="sd">1 reply</div>
-    <div class="sm rin" data-k="s1"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>10:02 AM</small></div><div>Reviewing #2501. You can follow along in Ren.</div>
-      <div class="sku"><div class="h"><img src="assets/ren-logo.svg" alt="">Ren · Engineering</div><a>Review #2501 · Rate-limit the public orders API</a><small>Chat started by Review pull requests</small><span class="btn" data-sopen>Open chat</span></div></div></div>
-    <div class="sm rin" data-k="s2"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>10:09 AM</small></div><div><b>Requested changes on #2501.</b></div>
-      <div class="sktask" style="max-width:300px"><div style="padding:10px 14px;display:flex;flex-direction:column;gap:6px;font-size:14px"><div>🔴 <b>Blocking</b> · limiter.check isn’t awaited</div><div>🟡 <b>Minor</b> · no test for the 429</div></div></div></div></div>
-    <div class="sm rin" data-k="s3"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>10:41 AM</small></div><div>Jon fixed both. <b>Approved #2501.</b></div></div></div>
-  </div></div></div>`;
-const LQS=`<div class="lqsb"><b><i>AC</i>Acme</b><span>Inbox</span><span>My issues</span><small>Your teams</small><span>Engineering</span><span class="on" style="padding-left:22px">Issues</span><span style="padding-left:22px">Cycles</span><span style="padding-left:22px">Projects</span></div>`;
-const AC=['100 requests a minute per API key','Over the limit returns 429 with Retry-After','Limits apply to the public API only'];
-const lqSpec=()=>`<div class="lq">${LQS}<div class="lqmain"><div class="lqbar">Engineering<span style="display:grid;width:12px">${I.chev}</span><b>ENG-655</b>Rate-limit the public orders API</div>
-  <div class="lqbody"><div class="lqc"><h3>Rate-limit the public orders API</h3><p>Stop one API key from flooding the orders API.</p>
-    <div style="font-weight:600;font-size:14px;margin-top:4px">Acceptance criteria</div>
-    <div class="lac">${AC.map((t,i)=>`<div class="it" data-ac="${i}"><span class="bx">${GCHK}</span>${t}<em data-ace="${i}"></em></div>`).join('')}</div>
-    <div class="lqact"><b>Activity</b><div class="lqev"><img src="assets/avatars/jon.jpg" alt=""><span><em>Jon Ortiz</em> linked acme/web#2501 · 10:02 AM</span></div>
-      <div class="lqev rin" data-k="l1"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> checked #2501 against the acceptance criteria</span></div>
-      <div class="lqev cm rin" data-k="l2"><div class="h"><img src="assets/ren-logo.svg" alt=""><em>Ren</em> · 10:09 AM</div>2 of 3 met. Requests from the admin app are limited too; I asked for a fix on #2501.</div>
-      <div class="lqev rin" data-k="l3"><img src="assets/ren-logo.svg" alt=""><span><em>Ren</em> · all 3 met after jon-ortiz’s fix · approved #2501</span></div></div></div>
-  <div class="lqpr"><div class="lqcard"><small>Properties</small><div class="lqrow"><span class="ls">${lsvg('rev')}</span>In Review</div><div class="lqrow"><span class="ls"><svg viewBox="0 0 14 14"><rect width="14" height="14" rx="3" fill="#f2994a"/></svg></span>High</div><div class="lqrow"><img src="assets/avatars/jon.jpg" alt="">Jon Ortiz</div></div>
-    <div class="lqcard"><small>Pull requests</small><div class="lqlink">${GHL()}<span>acme/web#2501</span><em data-lpe>Open</em></div></div></div></div></div></div>`;
-const ghConv=()=>`<div class="gh">${ghHead('c')}<div class="gtl2" style="max-width:880px">
-  <div class="gev2"><span class="dt" style="overflow:hidden;padding:0"><img src="assets/avatars/jon.jpg" style="width:100%;height:100%" alt=""></span><span><b>jon-ortiz</b> opened this pull request · 3 files, +86 −4</span></div>
-  <div class="gcv rin" data-k="rv1" style="flex-direction:column"><div class="gcm" style="margin:0"><img src="assets/ren-logo.svg" alt=""><div class="gbx"><div class="gbh"><b>renagent</b><span class="bdg">Bot</span>requested changes · 10:09 AM</div>
-    <div class="gbb" style="font-size:14px">Two findings. One blocks the merge.<table><tr><th>Finding</th><th>File</th><th>Severity</th></tr>
-      <tr><td><code>limiter.check</code> isn’t awaited, so the limit never applies</td><td>create.ts:15</td><td><span class="sev"><i style="background:#cf222e"></i>Blocking</span></td></tr>
-      <tr><td>No test covers the 429 response</td><td>create.test.ts</td><td><span class="sev"><i style="background:#bf8700"></i>Minor</span></td></tr></table></div></div></div></div>
-  <div class="gev2 rin" data-k="e2"><span class="dt">${S('<circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/>')}</span><span><b>jon-ortiz</b> pushed 2 commits · <code>await limiter.check</code> · <code>test the 429 response</code></span></div>
-  <div class="gev2 rin" data-k="e3"><span class="dt grn">${GCHK}</span><span><b>renagent</b> approved these changes · both findings fixed, limit verified with 120 requests</span></div>
-  <div class="gmg" data-gm style="margin:14px 0 0 -31px"><span class="gbig">${GCHK}</span><div class="gmt"><b data-gh1>Some checks haven’t completed yet</b><small data-gh2>3 pending checks</small>
-    ${[['unit','14s'],['e2e / orders','52s'],['lint','9s']].map(([n,t])=>`<div class="gck pend" data-gc="${t}"><span class="si">${GCHK}</span><b>${n}</b><em>Pending</em></div>`).join('')}
-    <span class="gbtn" data-gbtn>Merge pull request</span></div></div></div></div></div>`;
-
-const fade=(c,v)=>{ const r=c.q('.ren'); if(r) r.style.opacity=v; };
-const go=(c,sel,ax,ay,sc)=>{ const [x,y]=c.pt(c.q(sel),ax,ay); c.shot(x,y,sc,true); };
-const RTRIG=(text,time='10:02 AM',src=GHL(),via='Webhook from GitHub')=>TRIG(src,via,text,time,'Review pull requests');
-const PROPEN='jon-ortiz opened <b>#2501</b> · Rate-limit the public orders API. 3 files, +86 −4.';
 const flash=async(el,ms=900)=>{ el.classList.add('fl'); await sleep(ms); el.classList.remove('fl'); };
 const GW=780;
-const BOTH=(meta,k,body,o={})=>`<div class="gcm${k?' rin':''}"${k?` data-k="${k}"`:''} style="margin:${o.m||'0 0 14px -31px'}"><img src="assets/ren-logo.svg" alt=""><div class="gbx"><div class="gbh"><b>renagent</b><span class="bdg">Bot</span><span${o.mid?` ${o.mid}`:''}>${meta}</span><span class="rr"><span class="bdg">Contributor</span></span></div><div class="gbb gmd">${body}</div></div></div>`;
-const EVT=(k,icon,html,cls='')=>`<div class="gev2${k?' rin':''}"${k?` data-k="${k}"`:''}><span class="dt ${cls}">${icon}</span><span>${html}</span></div>`;
-const PUSH=S('<circle cx="12" cy="12" r="3"/><path d="M3 12h6M15 12h6"/>');
-const EYE=S('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>');
-const OPENED=EVT('', '<img src="assets/avatars/jon.jpg" style="width:100%;height:100%;border-radius:50%" alt="">','<b>jon-ortiz</b> opened this pull request · 3 files, +86 −4','ph0');
-const MERGEBOX=(checks)=>`<div class="gmg" data-gm style="margin:6px 0 0 -31px"><span class="gbig">${GCHK}</span><div class="gmt"><b data-gh1>Some checks haven’t completed yet</b><small data-gh2>${checks.length} pending checks</small>
-  ${checks.map(([n,t,id])=>`<div class="gck pend" data-gc="${t}"${id?` data-${id}`:''}><span class="si">${GCHK}</span><b>${n}</b><em>Pending</em></div>`).join('')}<span class="gbtn" data-gbtn>Merge pull request</span></div></div>`;
-const convPage=(inner)=>`<div class="gh">${ghHead('c')}<div class="gtl2">${inner}</div></div></div>`;
-const GWIN=(h,page,url='github.com<span>/acme/web/pull/2501</span>')=>WIN('data-ghw',(1536-GW)/2,40,GW,h,url,page);
-const mergeNow=c=>{ c.q('[data-gm]').classList.add('mg'); c.q('[data-gbtn]').textContent='Merged'; const s=c.q('[data-gst]'); s.classList.add('mg'); s.innerHTML=MRG+'Merged'; c.q('[data-gh1]').textContent='Pull request successfully merged and closed'; c.q('[data-gh2]').textContent='Approved by renagent'; };
-const SC=.7, SC2=.95, cx=()=>768;
-const at=(c,sel,ay=.5,sc=SC)=>{ const [x,y]=c.pt(c.q(sel),.5,ay); c.shot(768,y,sc,true); };
-
-const CRTHREAD=`<div class="gth2 rin" data-k="gth" style="padding-left:20px"><div class="gcolr">${I.right}<b>jon-ortiz</b> marked this conversation as resolved<span class="tx">· <code>limiter.check</code> is never awaited</span><span class="gres">Resolved</span></div><div class="gtc" style="flex:1"><img src="assets/ren-logo.svg" alt=""><div style="flex:1;min-width:0"><div class="hh"><b>renagent</b><span class="bdg">Bot</span>commented now<span class="gres" data-gres>Resolved</span></div>
-  <div class="gbdg"><span>⚠️ Potential issue</span><span>🟠 Major</span><span>Functional Correctness</span></div>
-  <div style="font-weight:600;margin:4px 0 2px"><code>limiter.check</code> is never awaited, so the limit never applies.</div>
-  <div>It returns a promise, so <code>createOrder</code> moves on before the check finishes. Requests over the limit still create orders.</div>
-  <div class="gsug"><div class="h">📝 Committable suggestion</div><div class="gdl d"><span class="n">15</span><span class="sg">−</span><span>${LBAD}</span></div><div class="gdl a"><span class="n">15</span><span class="sg">+</span><span>${LFIX}</span></div></div>
-  <div class="gdt">▸ 🤖 Prompt for AI agents</div>
-  <div class="gact"><span class="pri" data-commit>Commit suggestion</span><span>Add suggestion to batch</span></div>
-  <div class="gdone" data-gdone>${MRG}<span><b style="color:var(--gf)">jon-ortiz</b> committed this suggestion · <code>4f2a9c1</code></span></div>
-  <div class="grep rin" data-k="grep"><img src="assets/ren-logo.svg" alt=""><span><b>renagent</b> ✅ Addressed in commit <code>4f2a9c1</code></span></div></div></div></div>`;
+const GWIN=(h,page,url)=>WIN('data-ghw',(1536-GW)/2,40,GW,h,url,page);
 const SIMTH=`<div class="sth rin" data-k="gth"><div class="sres">${GCHK}<span>Resolved · <b>jon-ortiz</b> committed the fix</span></div><div class="sbody"><div class="shd"><img src="assets/ren-logo.svg" alt=""><b>Ren</b><span>just now</span></div>
   <p><code>limiter.check</code> isn’t awaited, so the limit never applies.</p>
   <div class="ssug"><div class="gdl a"><span class="n">15</span><span class="sg">+</span><span>${LFIX}</span></div></div>
   <span class="sbtn" data-commit>Commit suggestion</span></div></div>`;
 const ghSimple=()=>`<div class="gh gsim"><div class="gfile"><div class="gfh">${GHL()}src/orders/create.ts<span class="grvw" data-grvw><img src="assets/ren-logo.svg" alt=""><span class="sp"></span>Ren is reviewing…</span></div>
-  ${RV.slice(4,7).map(([t,a,b,code])=>`<div class="gdl ${t}"${b===15?' data-gbad':''}><span class="n">${b}</span><span class="sg">${t==='a'?'+':''}</span><span data-gc15="${b}">${code}</span></div>`+(b===15?SIMTH:'')).join('')}</div>
+  ${RV.map(([t,a,b,code])=>`<div class="gdl ${t}"${b===15?' data-gbad':''}><span class="n">${b}</span><span class="sg">${t==='a'?'+':''}</span><span data-gc15="${b}">${code}</span></div>`+(b===15?SIMTH:'')).join('')}</div>
   <div class="grv rin" data-k="grv" data-grv><span class="ic" data-grvi>${GCHK}</span><div><b>Ren approved these changes</b><small>Ready to merge</small></div></div></div>`;
-const ghFilesCR=()=>`<div class="gh">${ghHead('f')}
-  <div class="gfile"><div class="gfh">${I.chevd}src/orders/create.ts<span class="pm"><b>+3</b> −0</span><span class="grvw" data-grvw><img src="assets/ren-logo.svg" alt=""><span class="sp"></span>renagent is reviewing…</span><span class="vw">Viewed</span></div>
-  ${RV.map(([t,a,b,code])=>t==='h'?`<div class="gdl hunk"><span class="n">…</span><span class="n">…</span><span></span><span>${code}</span></div>`:
-    `<div class="gdl ${t}"${b===15?' data-gbad':''}><span class="n">${a??''}</span><span class="n">${b}</span><span class="sg">${t==='a'?'+':''}</span><span data-gc15="${b}">${code}</span></div>`+(b===15?CRTHREAD:'')).join('')}</div>
-  <div class="grv rin" data-k="grv" data-grv><span class="ic" data-grvi>${XI}</span><div><b data-grvt>renagent requested changes</b><small data-grvs>Actionable comments posted: 1</small></div></div></div></div>`;
-
-const SEQ=`<svg class="gseq" viewBox="0 0 640 300" data-seq>
-  ${[['Client',70],['POST /api/orders',230],['limiter',400],['orders db',560]].map(([n,x])=>`<g><rect x="${x-62}" y="8" width="124" height="34" rx="6"/><text x="${x}" y="30" text-anchor="middle">${n}</text><line x1="${x}" y1="42" x2="${x}" y2="292" class="ll"/></g>`).join('')}
-  <g class="m" data-m="0"><line x1="70" y1="78" x2="226" y2="78"/><path d="M226 78l-8-4v8z"/><text x="148" y="70" text-anchor="middle">POST /api/orders</text></g>
-  <g class="m" data-m="1"><line x1="230" y1="122" x2="396" y2="122"/><path d="M396 122l-8-4v8z"/><text x="313" y="114" text-anchor="middle" data-mt1>check(key)</text></g>
-  <g class="m bad" data-m="2"><line x1="400" y1="160" x2="234" y2="160" stroke-dasharray="5 4"/><path d="M234 160l8-4v8z"/><text x="317" y="152" text-anchor="middle" data-mt2>Promise, not awaited</text></g>
-  <g class="m" data-m="3"><line x1="230" y1="206" x2="556" y2="206"/><path d="M556 206l-8-4v8z"/><text x="393" y="198" text-anchor="middle" data-mt3>insert(order), even over the limit</text></g>
-  <g class="m" data-m="4"><line x1="230" y1="252" x2="74" y2="252" stroke-dasharray="5 4"/><path d="M74 252l8-4v8z"/><text x="152" y="244" text-anchor="middle" data-mt4>201 Created</text></g>
-</svg>`;
 
 const V=[
- {name:'G1 · Walkthrough on the PR',note:'Like CodeRabbit. Hover: Ren’s walkthrough lands at the top of the PR with what changed, a file table and the review effort, then “Actionable comments posted: 1”. Jon pushes the fix, Ren approves and the PR merges.',
-  world:()=>GWIN(1500,convPage(OPENED+BOTH('commented · 10:03 AM','w',`<h4>Walkthrough</h4><p>Adds a per-key rate limit to <code>POST /api/orders</code>. A new <code>limiter.ts</code> counts requests per API key in a 60-second window, and <code>createOrder</code> checks it before inserting.</p>
-    <h4>Changes</h4><table><tr><th>File</th><th>Summary</th></tr><tr><td><code>src/orders/limiter.ts</code></td><td>New sliding-window limiter, 100 requests a minute per key</td></tr><tr><td><code>src/orders/create.ts</code></td><td>Calls <code>limiter.check</code> before creating the order</td></tr><tr><td><code>src/orders/create.test.ts</code></td><td>Tests for the happy path</td></tr></table>
-    <h4>Estimated code review effort</h4><p>🎯 2 (Simple) · ⏱️ ~8 minutes</p><div class="gdt">▸ Review details</div>`)
-    +BOTH('requested changes · 10:09 AM','a',`<p><b>Actionable comments posted: 1</b></p><div class="gfind"><span>🟠 Major</span><code>src/orders/create.ts:15</code><span><code>limiter.check</code> is never awaited, so the limit never applies</span></div><div class="gdt">▸ 🧹 Nitpick comments (1) · no test covers the 429 response</div>`)
-    +EVT('e2',PUSH,'<b>jon-ortiz</b> pushed 2 commits · <code>await limiter.check</code> · <code>test the 429 response</code>')
-    +EVT('e3',GCHK,'<b>renagent</b> approved these changes · re-reviewed 2 new commits, no new comments','grn')
-    +MERGEBOX([['unit','14s'],['e2e / orders','52s'],['lint','9s']]))),
-  startAt:['[data-ghw] .ghb',.5,.18,SC],
-  async play(c,on){ await sleep(900); if(!on())return; c.show('w'); await sleep(300); at(c,'[data-k="w"]',.38); await sleep(3000); if(!on())return;
-    c.show('a'); at(c,'[data-k="a"]',.5); await sleep(2600); if(!on())return;
-    c.show('e2'); await sleep(900); c.show('e3'); at(c,'[data-gm]',.3); await sleep(1600); if(!await runChecks(c,on,{merge:false}))return; await sleep(700); if(!on())return; mergeNow(c); },
-  thumb:TH({av:'<img class="av" src="assets/avatars/jon.jpg" alt="">',who:'Jon Ortiz',time:'opened #2501 · 10:02 AM',ask:'Rate-limit the public orders API.',rtime:'10:03 AM',ren:'Posted the walkthrough and one actionable comment.',
-    title:'Walkthrough · #2501',sub:`${GHL()}acme/web · 3 files · +86 −4`,pill:'Approved',rows:ROW(OK,'Changes','3 files summarized')+ROW(OK,'Review effort','2 · ~8 min')+ROW(OK,'Actionable comments','1, fixed')})},
-
- {name:'G2 · Inline comment with a fix',note:'Hover: Ren comments on line 15 with a one-line fix, Jon commits it, the thread resolves and Ren approves.',
+ {name:'G2 · Inline comment with a fix',
   world:()=>GWIN(470,ghSimple(),'github.com<span>/acme/web/pull/2501/files</span>'),
   startAt:['[data-ghw]',.372,.38,.84],
   async play(c,on){ await sleep(700); if(!on())return; c.q('[data-grvw]').classList.add('on'); await sleep(1800); if(!on())return;
@@ -864,63 +159,12 @@ const V=[
     c.q('[data-mcur]').classList.remove('vis'); c.q('[data-k="gth"]').classList.add('col'); await sleep(1300); if(!on())return; c.show('grv'); },
   thumb:TH({av:'<img class="av" src="assets/avatars/jon.jpg" alt="">',who:'Jon Ortiz',time:'on #2501 · 10:02 AM',ask:'<span class="mn">@ren</span> review this PR',rtime:'10:09 AM',ren:'One major issue on line 15, with a committable fix.',
     title:'Potential issue · Major',sub:`${GHL()}src/orders/create.ts:15`,pill:'Resolved',rows:ROW(OK,'limiter.check not awaited','line 15')+ROW(OK,'Suggestion committed','4f2a9c1')+ROW(OK,'Thread','resolved')})},
-
- {name:'G3 · Summary with a confidence score',note:'Like Greptile. Hover: Ren’s summary posts with key points, “Confidence score: 2/5” and the important files. Jon pushes the fix, Ren edits its summary: the score climbs to 5/5 and the critical point is struck through.',
-  world:()=>GWIN(1300,convPage(OPENED+BOTH('commented · <span data-ed>10:09 AM</span>','s',`<h4>Ren summary</h4><p>Adds a per-key rate limit to the public orders API.</p>
-    <ul><li>New sliding-window limiter in <code>limiter.ts</code>, 100 requests a minute per key</li><li data-crit><b>Critical:</b> <code>limiter.check</code> in <code>create.ts</code> is never awaited, so no request is ever blocked</li><li data-crit2>No test covers the 429 response</li></ul>
-    <div class="gconf" data-conf><b>Confidence score: <span data-cs>2/5</span></b><div class="bar"><i data-csb></i></div><small data-cst>Not safe to merge until the limiter is awaited.</small></div>
-    <h4>Important files changed</h4><table><tr><th>Filename</th><th>Overview</th></tr><tr><td><code>create.ts</code></td><td data-f1>Calls the limiter without <code>await</code>; the limit never applies</td></tr><tr><td><code>limiter.ts</code></td><td>Sliding-window counter keyed by API key</td></tr><tr><td><code>create.test.ts</code></td><td data-f3>No case for the 429 response</td></tr></table>
-    <div class="gfoot" data-gfoot>3 files reviewed, 2 comments · <span>Edit review settings</span></div>`)
-    +EVT('e2',PUSH,'<b>jon-ortiz</b> pushed 2 commits · <code>await limiter.check</code> · <code>test the 429 response</code>')
-    +MERGEBOX([['unit','14s'],['e2e / orders','52s']]))),
-  startAt:['[data-ghw] .ghb',.5,.18,SC],
-  async play(c,on){ await sleep(900); if(!on())return; c.show('s'); await sleep(300); at(c,'[data-k="s"]',.36); await sleep(3200); if(!on())return;
-    at(c,'[data-conf]',.5); await sleep(1700); if(!on())return; c.show('e2'); await sleep(1500); if(!on())return;
-    c.q('[data-crit]').classList.add('fx'); c.q('[data-crit2]').classList.add('fx'); c.q('[data-f1]').innerHTML='Awaits the limiter before inserting'; c.q('[data-f3]').innerHTML='Covers the 429 with Retry-After';
-    const cf=c.q('[data-conf]'); cf.classList.add('ok'); c.q('[data-cs]').textContent='5/5'; c.q('[data-cst]').textContent='Safe to merge. Both findings were fixed in 4f2a9c1.'; c.q('[data-gfoot]').innerHTML='3 files reviewed, 0 open comments · <span>Edit review settings</span>'; c.q('[data-ed]').textContent='10:41 AM · edited'; await sleep(2400); if(!on())return;
-    at(c,'[data-gm]',.4); await sleep(1300); if(!await runChecks(c,on,{merge:false}))return; await sleep(600); mergeNow(c); },
-  thumb:TH({av:'<img class="av" src="assets/avatars/jon.jpg" alt="">',who:'Jon Ortiz',time:'opened #2501 · 10:02 AM',ask:'Rate-limit the public orders API.',rtime:'10:41 AM',ren:'Summary updated after the fix. Safe to merge.',
-    title:'Confidence score: 5/5',sub:`${GHL()}acme/web #2501`,pill:'Safe to merge',rows:ROW(OK,'Critical · limiter not awaited','fixed')+ROW(OK,'No test for the 429','fixed')+ROW(OK,'Open comments','0')})},
-
- {name:'G4 · Sequence diagram',note:'Ren’s summary draws the request path. Hover: each call draws in order, the unawaited check turns red and the insert still runs. After Jon’s fix the diagram redraws: the check is awaited and over-limit requests return 429.',
-  world:()=>GWIN(1180,convPage(OPENED+BOTH('commented · 10:09 AM','d',`<h4>Sequence diagram</h4><p>How <code>POST /api/orders</code> flows after this PR.</p>${SEQ}<div class="gfoot" data-dfoot>⚠️ The limiter’s promise isn’t awaited, so <code>insert</code> runs even over the limit.</div>`)
-    +EVT('e2',PUSH,'<b>jon-ortiz</b> pushed 1 commit · <code>await limiter.check</code>')
-    +EVT('e3',GCHK,'<b>renagent</b> approved these changes · the diagram is updated','grn'))),
-  startAt:['[data-ghw] .ghb',.5,.18,SC],
-  async play(c,on){ await sleep(900); if(!on())return; c.show('d'); await sleep(300); at(c,'[data-seq]',.5,.72); await sleep(1300);
-    for(let i=0;i<5;i++){ if(!on())return; c.q(`[data-m="${i}"]`).classList.add('on'); await sleep(i===2?1000:700); }
-    await sleep(1800); if(!on())return; at(c,'[data-k="d"]',.92,.72); c.show('e2'); await sleep(1600); if(!on())return;
-    at(c,'[data-seq]',.5,.72); await sleep(1300); if(!on())return; c.qa('[data-seq] .m').forEach(m=>m.classList.remove('on'));
-    c.q('[data-mt1]').textContent='await check(key)'; c.q('[data-mt2]').textContent='ok, or 429 over the limit'; c.q('[data-m="2"]').classList.replace('bad','good'); c.q('[data-mt3]').textContent='insert(order), only under the limit';
-    await sleep(500); for(let i=0;i<5;i++){ if(!on())return; c.q(`[data-m="${i}"]`).classList.add('on'); await sleep(600); }
-    c.q('[data-dfoot]').innerHTML='✅ The check is awaited, so over-limit requests stop with a 429.'; await sleep(1500); if(!on())return; c.show('e3'); at(c,'[data-k="e3"]',.5,.72); },
-  thumb:TH({av:'<img class="av" src="assets/avatars/jon.jpg" alt="">',who:'Jon Ortiz',time:'opened #2501 · 10:02 AM',ask:'Rate-limit the public orders API.',rtime:'10:09 AM',ren:'Drew the request path. The check isn’t awaited.',
-    title:'Sequence diagram',sub:`${GHL()}acme/web #2501`,pill:'Approved',rows:ROW(OK,'check(key)','now awaited')+ROW(OK,'Over the limit','returns 429')+ROW(OK,'insert(order)','only under the limit')})},
-
- {name:'G5 · Ren as a required check',note:'Ren runs as a status check on the PR. Hover: “Ren review” goes from in progress to 1 issue and blocks the merge, its review shows the hunk inline, Jon pushes, the check re-runs and passes, and the PR merges.',
-  world:()=>GWIN(1240,convPage(OPENED
-    +BOTH('requested changes · 10:09 AM','rv',`<div class="gfile" style="margin:0 0 10px"><div class="gfh" style="height:34px;font-size:12.5px">src/orders/create.ts</div>${RV.slice(4,8).map(([t,a,b,code])=>`<div class="gdl ${t}"><span class="n">${a??''}</span><span class="n">${b}</span><span class="sg">${t==='a'?'+':''}</span><span>${code}</span></div>`).join('')}</div>
-      <div class="gbdg"><span>⚠️ Potential issue</span><span>🟠 Major</span></div><div><code>limiter.check</code> is never awaited, so over-limit requests still create orders. Add <code>await</code>.</div>`)
-    +EVT('e2',PUSH,'<b>jon-ortiz</b> pushed 1 commit · <code>await limiter.check</code>')
-    +EVT('e3',GCHK,'<b>renagent</b> approved these changes','grn')
-    +MERGEBOX([['Ren review','2m','rck'],['unit','14s'],['e2e / orders','52s']]))),
-  init(c){ const g=c.q('[data-rck]'); g.querySelector('b').textContent='Ren review'; c.q('[data-gh2]').textContent='Required check: Ren review'; },
-  startAt:['[data-gm]',.5,.4,SC],
-  async play(c,on){ const rk=c.q('[data-rck]'); const set=(cls,txt)=>{ rk.className='gck '+cls; rk.querySelector('em').textContent=txt; };
-    await sleep(800); if(!on())return; set('pend','In progress · reviewing 3 files'); await sleep(2000); if(!on())return;
-    set('fail','1 issue · merging is blocked'); rk.querySelector('.si').innerHTML=I.x; c.q('[data-gh1]').textContent='Merging is blocked'; c.q('[data-gh2]').textContent='Ren review found 1 issue'; await sleep(1600); if(!on())return;
-    c.show('rv'); at(c,'[data-k="rv"]',.5); await sleep(3000); if(!on())return; c.show('e2'); await sleep(900);
-    at(c,'[data-gm]',.4); await sleep(1300); set('pend','In progress · re-reviewing 1 commit'); rk.querySelector('.si').innerHTML=GCHK; c.q('[data-gh1]').textContent='Some checks haven’t completed yet'; c.q('[data-gh2]').textContent='3 pending checks'; await sleep(1800); if(!on())return;
-    c.show('e3'); if(!await runChecks(c,on,{merge:false}))return; rk.querySelector('em').textContent='Passed · no issues'; await sleep(700); if(!on())return; mergeNow(c); },
-  thumb:TH({av:'<img class="av" src="assets/avatars/jon.jpg" alt="">',who:'Jon Ortiz',time:'opened #2501 · 10:02 AM',ask:'Rate-limit the public orders API.',rtime:'10:41 AM',ren:'Blocked the merge on one issue, then passed after the fix.',
-    title:'Ren review',sub:`${GHL()}Required check · acme/web #2501`,pill:'Passed',rows:ROW(OK,'First run','1 issue, blocked')+ROW(OK,'Re-run','no issues')+ROW(OK,'Merged','#2501')})},
 ];
 
 const grid=document.getElementById('grid'), EH=new URLSearchParams(location.search).get('has');
-document.fonts.ready.then(()=>{ for(const v of V.filter(v=>!EH||v.name.startsWith(EH+' '))){ const el=document.createElement('article'); el.className='tile'; el.innerHTML=`<div class="media"></div><h3>${v.name}</h3><p>${v.note}</p>`; grid.appendChild(el); mount(el.querySelector('.media'),v); } });
+document.fonts.ready.then(()=>{ for(const v of V.filter(v=>!EH||v.name.startsWith(EH+' '))){ const el=document.createElement('article'); el.className='tile'; el.innerHTML=`<div class="media"></div><h3>${v.name}</h3>`; grid.appendChild(el); mount(el.querySelector('.media'),v); } });
 const D=document.documentElement;
 if(!D.dataset.theme) D.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
-document.getElementById('theme').onclick=()=>D.dataset.theme=D.dataset.theme==='dark'?'light':'dark';
 </script>
 </body>
 </html>
