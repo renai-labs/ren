@@ -73,10 +73,10 @@ describe("ModelLists", () => {
           ],
         })
         const models = [
-          TestInferenceBackend.model("claude-sonnet-5-5"),
-          TestInferenceBackend.model("claude-opus-5-5"),
-          { ...TestInferenceBackend.model("vendor/opus-sized"), gateway: "gpt-6-terra" },
-          TestInferenceBackend.model("gpt-6.1-sol"),
+          { ...TestInferenceBackend.model("anthropic/claude-sonnet-5-5"), gateway: "ren/anthropic/claude-sonnet-5-5" },
+          { ...TestInferenceBackend.model("anthropic/claude-opus-5-5"), gateway: "ren/anthropic/claude-opus-5-5" },
+          { ...TestInferenceBackend.model("openai/gpt-6-terra"), gateway: "ren/openai/gpt-6-terra" },
+          { ...TestInferenceBackend.model("openai/gpt-6-terra-pro"), gateway: "ren/openai/gpt-6-terra-pro" },
           { ...TestInferenceBackend.model("vendor/small"), free: true },
         ]
         yield* test.setModels("ren", { revision: "1", models })
@@ -101,8 +101,10 @@ describe("ModelLists", () => {
             ),
           )
         const all = models.map((each) => each.id)
-        expect(yield* listed({ models: ["claude-sonnet-*", "gpt-*-terra*"], managedApps: false })).toEqual([
-          ["ren", ["claude-sonnet-5-5", "vendor/opus-sized", "vendor/small"]],
+        expect(
+          yield* listed({ models: ["anthropic/claude-sonnet-*", "openai/gpt-*-terra"], managedApps: false }),
+        ).toEqual([
+          ["ren", ["anthropic/claude-sonnet-5-5", "openai/gpt-6-terra", "vendor/small"]],
           ["owned", all],
         ])
         expect(yield* listed({ models: "all", managedApps: true })).toEqual([

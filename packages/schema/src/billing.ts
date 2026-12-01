@@ -32,7 +32,7 @@ export interface Flags extends Schema.Schema.Type<typeof Flags> {}
 export const Flags = Schema.Struct({
   models: Schema.Union([Schema.Literal("all"), Schema.Array(Schema.String)]).annotate({
     description:
-      "The paid models of Ren-paid providers that the plan allows: `all`, or glob patterns of model IDs. A free model is always allowed.",
+      "The paid models of Ren-paid providers that the plan allows: `all`, or glob patterns of model IDs, such as `anthropic/claude-sonnet-*`. A free model is always allowed.",
   }),
   managedApps: Schema.Boolean.annotate({ description: "Whether the plan allows managed apps." }),
 }).annotate({ identifier: "Billing.Flags", description: "What the organization’s plan allows." })

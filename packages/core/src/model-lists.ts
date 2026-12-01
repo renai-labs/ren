@@ -94,7 +94,7 @@ export const layer = Layer.effect(
       const allowed = (yield* billing.entitlements(organizationId)).flags.models
       if (allowed === "all") return listed
       const patterns = allowed.map((pattern) => new Bun.Glob(pattern))
-      return listed.filter((model) => model.free || patterns.some((pattern) => pattern.match(inferenceId(model))))
+      return listed.filter((model) => model.free || patterns.some((pattern) => pattern.match(model.id)))
     })
 
     return Service.of({
