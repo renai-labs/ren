@@ -27,7 +27,7 @@ This file has only the rules for all of Ren. Load the other instructions when yo
 - The default branch is `main`.
 - Commits and PR titles use `type(scope): summary` with one of `feat`, `fix`, `docs`, `chore`, `refactor`, `test`. The scope is optional.
 - Branch names are at most three hyphenated words, with no prefix such as `feat/`. A branch for a Ren task starts with the lowercase task ID: `renai-35-github-linkback`.
-- A branch that adds or pulls a git subtree (`repos/effect`, `repos/iron-proxy`) lands on `main` with its history: a fast-forward or a merge commit. Rebase-merge and squash-merge drop the subtree commits; GitHub's rebase also refuses, because a subtree squash commit has no parent and its files sit at the root.
+- `main` takes rebase merges only, and nobody pushes to it directly. The one exception is a git subtree pull (`repos/effect`, `repos/iron-proxy`): its merge commit must stay, because the next `git subtree pull` reads it. Make the pull on the latest `main` in a pull request that changes nothing else. After approval, an admin lands it with `bun script/subtree-land.ts <number>`, which moves `main` to the pull request's commit.
 
 ## Public repository
 
