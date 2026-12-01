@@ -5,85 +5,15 @@
 <script src="embed.js"></script>
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="app-tile.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>D1 thumbnails</title>
 <script src="assets/logos/logos.js"></script>
 <script src="assets/tabler.js"></script>
+<script src="app-tile.js"></script>
 <style>
-@font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
-:root{--canvas:#fff;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--bd:url(assets/dunes-field/uc2-light.avif);color-scheme:light;
-  --ease-out:cubic-bezier(0.23,1,0.32,1);--ease-io:cubic-bezier(0.77,0,0.175,1);--ease-cam:cubic-bezier(0.65,0,0.35,1);
-  --r-outer:#f2f2f2;--r-card:#f9f9f9;--r-sec:#fff;--r-fill:rgba(0,0,0,.04);--r-fill2:rgba(0,0,0,.08);--r-ink:#1b1b1b;--r-ink2:#5d5d5d;--r-ink3:#8a8a8a;--r-line:rgba(0,0,0,.08);--r-inv:#fff;
-  --fg-panel:#ffffff;--fg-canvas:#f5f5f5;--fg-line:#e6e6e6;--fg-ink:#1e1e1e;--fg-mut:#757575;--fg-blue:#0d99ff;
-  --wf-bg:#fff;--wf-line:#e8e8ec;--wf-ink:#1c1c22;--wf-mut:#9a9aa5;--wf-fill:#f1f1f4;--wf-acc:#5b5bd6;
-  --gh-add:#dafbe1;--gh-add-n:#aceebb;--gh-del:#ffebe9;--gh-del-n:#ffcecb;--k:#cf222e;--s:#0a3069;--f:#8250df;
-  --shadow:0 1px 2px rgba(0,0,0,.06),0 16px 40px rgba(0,0,0,.14)}
-:root[data-theme=dark]{--canvas:#000;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--bd:url(assets/dunes-field/uc2-dark.avif);color-scheme:dark;
-  --r-outer:#101010;--r-card:#151515;--r-sec:#1f1f1f;--r-fill:rgba(255,255,255,.04);--r-fill2:rgba(255,255,255,.08);--r-ink:#f1f1f1;--r-ink2:#a3a3a3;--r-ink3:#777;--r-line:rgba(255,255,255,.08);--r-inv:#101010;
-  --fg-panel:#2c2c2c;--fg-canvas:#1e1e1e;--fg-line:#444;--fg-ink:#f5f5f5;--fg-mut:#a8a8a8;
-  --gh-add:rgba(46,160,67,.15);--gh-add-n:rgba(63,185,80,.3);--gh-del:rgba(248,81,73,.1);--gh-del-n:rgba(248,81,73,.3);--k:#ff7b72;--s:#a5d6ff;--f:#d2a8ff;
-  --shadow:0 1px 2px rgba(0,0,0,.4),0 16px 40px rgba(0,0,0,.5)}
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--canvas);color:var(--ink);font:400 16px/24px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.page{max-width:1120px;margin:0 auto;padding:64px 0 96px}
-header.top{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:32px;flex-wrap:wrap}
-header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-0.05em}
-header.top p{color:var(--muted);max-width:520px}
-.controls{display:flex;gap:8px;margin-bottom:24px}
-.controls button{font:500 14px/20px Geist,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);background:var(--canvas);color:var(--ink);cursor:pointer}
-.controls button[aria-pressed=true]{background:var(--ink);color:var(--canvas);border-color:var(--ink)}
-.grid{display:grid;grid-template-columns:544px 544px;gap:56px 32px}
-body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .media{zoom:2}
-.tile h3{font:500 15px/22px Geist,sans-serif;margin-top:14px}.tile p{color:var(--muted);font-size:14px;line-height:20px;max-width:520px}
-.media{position:relative;width:544px;height:340px;overflow:hidden;background:var(--bd) center/cover;isolation:isolate}
-.tilt{position:absolute;inset:0;transform:perspective(1600px) var(--tilt,rotateX(10deg) rotateY(-14deg) rotateZ(2deg));transform-origin:60% 60%;transition:transform 1200ms var(--ease-cam)}
-.media.open .tilt{transform:perspective(1600px) rotateX(0) rotateY(0) rotateZ(0)}
-.media.snap,.media.snap *,.media.snap *::before,.media.snap *::after{transition:none!important}
-.cam{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 1100ms var(--ease-io)}
-.cam.slow{transition-duration:1500ms}
-.measure .tilt,.measure .cam{transform:none!important;transition:none!important}
-
-.app{position:relative;width:1280px;height:760px;background:var(--r-outer);padding:8px;border-radius:14px;box-shadow:var(--shadow);font:400 14px/20px "SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);letter-spacing:-.005em}
-.app svg{flex:none;display:block}
-.rc{height:100%;border:1px solid var(--r-line);border-radius:12px;background:var(--r-card);display:flex;overflow:hidden}
-.chat{position:relative;width:452px;flex:none;display:flex;flex-direction:column}
-.chead{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 16px;white-space:nowrap}
-.chead .c2{color:var(--r-ink2)}
-.cbody{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:0 22px 150px;gap:16px}
-.mu{align-self:flex-end;max-width:86%;background:var(--r-fill);border-radius:12px;border-top-right-radius:8px;padding:8px 14px;line-height:21px}
-.mu .via{display:flex;align-items:center;gap:6px;font-size:11px;line-height:15px;color:var(--r-ink2);margin:1px 0 6px}
-.mu .via .lg,.mu .via svg{width:12px;height:12px}
-.ma{line-height:22px;display:flex;flex-direction:column;gap:6px}
-.tool{display:flex;align-items:center;gap:9px;font-size:13px;color:var(--r-ink2);height:22px}
-.tool .ic{width:15px;height:15px;display:grid;place-items:center;flex:none}.tool .ic svg,.tool .ic .lg svg{width:15px;height:15px}
-.tool .t{text-decoration:underline;text-decoration-color:var(--r-line);text-decoration-thickness:2px;text-underline-offset:4px}
-.tool .n{margin-left:auto;font-variant-numeric:tabular-nums}
-.sp{width:12px;height:12px;border-radius:6px;border:1.5px solid var(--r-ink3);border-top-color:transparent;animation:spin .9s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-.chips{display:flex;gap:6px}.chips span{height:26px;padding:0 10px;border-radius:13px;box-shadow:0 0 0 1px var(--r-line);font-size:12px;line-height:26px;color:var(--r-ink2)}
-.rin{display:none!important}.rin.on{display:block!important;animation:rin 380ms var(--ease-out)}.tool.rin.on,.ma.rin.on,.cm.rin.on,.rin.on[style*="flex-direction"]{display:flex!important}
-.mu.rin.on{display:block!important}
-@keyframes rin{from{opacity:0;transform:translateY(8px)}}
-.comp{position:absolute;left:16px;right:16px;bottom:14px;background:var(--r-sec);border:1px solid var(--r-line);border-radius:16px;box-shadow:0 4px 16px rgba(0,0,0,.05)}
-.comp .ta{min-height:48px;padding:13px 16px 4px;line-height:21px}.comp .ph{color:var(--r-ink3)}
-.caret{display:inline-block;width:1.5px;height:17px;background:var(--r-ink);vertical-align:-3px;margin-left:1px;animation:bl 1s steps(1) infinite}
-@keyframes bl{50%{opacity:0}}
-.comp .rw{display:flex;align-items:center;gap:10px;padding:4px 10px 10px}
-.comp .pl{width:28px;height:28px;border-radius:14px;background:var(--r-fill2);display:grid;place-items:center}
-.comp .md{margin-left:auto;font-size:13px;color:var(--r-ink2)}.comp .md span{color:var(--r-ink3)}
-.comp .send{width:28px;height:28px;border-radius:14px;background:var(--r-fill2);color:var(--r-ink3);display:grid;place-items:center;transition:background 160ms,color 160ms,transform 160ms var(--ease-out)}
-.comp .send.on{background:var(--r-ink);color:var(--r-inv)}.comp .send.pr{transform:scale(.9)}
-.ws{flex:1;min-width:0;border-left:1px solid var(--r-line);display:flex;flex-direction:column;padding:8px}
-.tabs{height:40px;flex:none;display:flex;align-items:center;gap:4px;color:var(--r-ink2)}
-.tab{display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;border-radius:8px;white-space:nowrap;transition:background 200ms,color 200ms}
-.tab.on{background:var(--r-fill2);color:var(--r-ink)}
-.tab .lg,.tab .lg svg{width:14px;height:14px;display:block}
-.tabs .r{margin-left:auto;display:flex;gap:14px;align-items:center;padding-right:6px}
-.live{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--r-ink2)}.live i{width:6px;height:6px;border-radius:3px;background:#3fb866}
-.panes{position:relative;flex:1;min-height:0;margin-top:8px}
-.pane{position:absolute;inset:0;border:1px solid var(--r-line);border-radius:10px;overflow:hidden;opacity:0;transition:opacity 350ms ease}
-.pane.on{opacity:1}
-
+:root{--bd:url(assets/dunes-field/uc2-light.avif);--fg-blue:#0d99ff}
+:root[data-theme=dark]{--bd:url(assets/dunes-field/uc2-dark.avif)}
 .fg{background:var(--fg-canvas);font:400 11px/16px Inter,sans-serif;color:var(--fg-ink)}
 .fpill{position:absolute;display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;border-radius:9px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 2px 8px rgba(0,0,0,.1);z-index:6;white-space:nowrap}
 .fpill .lg,.fpill .lg svg{width:14px;height:14px}
@@ -96,13 +26,11 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .ftool span.on{background:var(--fg-blue);color:#fff}.ftool svg{width:14px;height:14px}
 .frames{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);display:flex;gap:26px}
 .fr{width:214px;position:relative;transition:opacity 500ms ease}
-.fr.dim{opacity:.35}
 .fr .nm{font-size:11px;line-height:15px;color:var(--fg-mut);margin-bottom:6px;white-space:nowrap;display:flex;gap:4px;align-items:center;transition:opacity 300ms ease}
 .fr .nm svg{width:11px;height:11px}
 .fr.sel .nm{color:var(--fg-blue)}
 .box{width:214px;height:283px;position:relative;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.06)}
 .wf{position:absolute;left:0;top:0;width:380px;height:502px;transform:scale(.5632);transform-origin:0 0;background:#fff;color:#1c1c22;font:400 13px/18px Inter,sans-serif;padding:20px;display:flex;flex-direction:column;overflow:hidden;transition:clip-path 900ms var(--ease-io)}
-.fr.undrawn .wf{clip-path:inset(0 100% 100% 0)}.fr.undrawn .nm{opacity:0}
 .wf .hd{display:flex;align-items:center;gap:8px;margin-bottom:12px}
 .wf .hd h5{font:600 18px/24px Inter,sans-serif;letter-spacing:-.01em}
 .wf .hd .btn{margin-left:auto}
@@ -116,8 +44,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .tbody{display:flex;flex-direction:column}
 .wr{display:grid;grid-template-columns:22px 1fr 58px 84px;gap:10px;height:44px;align-items:center;padding:0 8px;border-bottom:1px solid #f0f0f3;transition:background 200ms;flex:none}
 .wr.on{background:#f5f5ff}
-.cb{width:15px;height:15px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #c3c3cc;display:grid;place-items:center;transition:background 200ms,box-shadow 200ms}
-.cb svg{width:10px;height:10px;color:#fff;opacity:0}
 .wr.on .cb{background:#5b5bd6;box-shadow:none}.wr.on .cb svg{opacity:1}
 .mer{display:flex;align-items:center;gap:10px;min-width:0}
 .mer .lo{width:26px;height:26px;border-radius:7px;box-shadow:0 0 0 1px #ececf0;display:grid;place-items:center;flex:none;background:#fff}
@@ -125,7 +51,7 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .mer b{font-weight:500;display:block;white-space:nowrap}.mer small{display:block;color:#8b8b96;font-size:11.5px;line-height:15px}
 .wr .dt{color:#6e6e78;font-size:12.5px}.wr .am{text-align:right;font-variant-numeric:tabular-nums;font-weight:500}.wr .am.in{color:#15803d}
 .selbar{display:flex;align-items:center;gap:6px;height:38px;padding:0 6px 0 12px;border-radius:9px;background:#f4f4f6;margin-bottom:10px;font:500 12.5px/1 Inter}
-.selbar .btn{height:28px;padding:0 9px;background:#fff}.selbar .x{margin-left:auto;color:#6e6e78;font-size:12px}
+.selbar .btn{height:28px;padding:0 9px;background:#fff}
 .btn.dl{color:#c0362c}.btn.dl svg{color:#c0362c}
 .bar{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;height:44px;padding:0 6px 0 14px;border-radius:12px;background:#fff;color:#1c1c22;box-shadow:0 0 0 1px #e4e4e9,0 8px 24px rgba(0,0,0,.12);font:500 13px/1 Inter;white-space:nowrap;transition:background 600ms,color 600ms,box-shadow 600ms,transform 500ms var(--ease-out),opacity 300ms}
 .bar .sep{width:1px;height:18px;background:currentColor;opacity:.16;margin:0 4px}
@@ -133,7 +59,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .bar .bt svg{width:14px;height:14px;opacity:.75}
 .bar .bt.dl{color:#c0362c}.bar .bt.ar{max-width:0;padding:0;opacity:0;overflow:hidden}
 .bar.dark{background:#18181b;color:#fff;box-shadow:0 10px 28px rgba(0,0,0,.3)}.bar.dark .bt.ar{max-width:110px;padding:0 10px;opacity:1}.bar.dark .bt.dl{color:#ff8f86}
-.bar.down{transform:translate(-50%,70px);opacity:0}
 .kb{color:#8b8b96;display:grid;place-items:center}.kb svg{width:16px;height:16px}
 .menu{position:absolute;right:16px;width:168px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px #e4e4e9,0 10px 28px rgba(0,0,0,.14);padding:5px;display:flex;flex-direction:column;gap:1px;font:400 13px/1 Inter;z-index:2}
 .menu span{display:flex;align-items:center;gap:9px;height:32px;padding:0 9px;border-radius:6px}.menu span svg{width:15px;height:15px;color:#6e6e78}
@@ -147,142 +72,8 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .cur{position:absolute;left:0;top:0;pointer-events:none;transition:transform 900ms var(--ease-io);z-index:5}
 .cur svg{width:15px;height:15px;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .cur span{position:absolute;left:12px;top:13px;height:17px;padding:0 6px;border-radius:4px 8px 8px 8px;background:#9747ff;color:#fff;font:600 10px/17px Inter;white-space:nowrap}
-.pin{position:absolute;width:26px;height:26px;border-radius:13px 13px 13px 2px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);padding:2px;z-index:5}
-.pin img{width:100%;height:100%;border-radius:11px;object-fit:cover;display:block}
-.thread{position:absolute;width:236px;background:var(--fg-panel);border-radius:12px;box-shadow:0 0 0 1px var(--fg-line),0 8px 24px rgba(0,0,0,.18);z-index:6;font:400 11px/16px Inter,sans-serif;overflow:hidden}
-.thread .th{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--fg-line);font-weight:600}
-.thread .th .ok{margin-left:auto;width:18px;height:18px;border-radius:9px;display:grid;place-items:center;color:var(--fg-mut);transition:background 300ms,color 300ms}
-.thread .th .ok.on{background:#14ae5c;color:#fff}
-.thread .cm{display:flex;gap:8px;padding:8px 10px}
-.thread .cm .fav{flex:none}.thread .cm b{font-weight:600}.thread .cm small{color:var(--fg-mut);margin-left:4px}
-.noodle{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}
-.noodle path{fill:none;stroke:var(--fg-blue);stroke-width:1.5;stroke-dasharray:200;stroke-dashoffset:200;transition:stroke-dashoffset 900ms var(--ease-io)}
-.noodle.on path{stroke-dashoffset:0}
-.noodle circle{fill:var(--fg-blue);opacity:0;transition:opacity 300ms 600ms}.noodle.on circle{opacity:1}
-.ilabel{position:absolute;height:20px;padding:0 7px;border-radius:5px;background:var(--fg-blue);color:#fff;font:500 10px/20px Inter;white-space:nowrap;opacity:0;transform:translateY(4px);transition:opacity 300ms 700ms,transform 400ms 700ms var(--ease-out);z-index:5}
-.ilabel.on{opacity:1;transform:none}
-.present{position:absolute;inset:0;background:#2c2c2c;display:grid;place-items:center;opacity:0;transition:opacity 500ms ease;z-index:7}
-.present.on{opacity:1}
-.present .pv{transform:scale(1.08)}
-.present .ph2{position:absolute;top:10px;left:12px;color:#fff;font:500 11px Inter;display:flex;gap:8px;align-items:center;opacity:.85}
-.code{background:var(--r-sec);font:400 12px/20px "IBM Plex Mono",ui-monospace,monospace;color:var(--r-ink)}
-.code .fh{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-bottom:1px solid var(--r-line);font:500 13px/1 "SF Pro Variable",sans-serif}
-.code .fh .n{margin-left:auto;font:500 12px "IBM Plex Mono",monospace}
-.gl{display:grid;grid-template-columns:40px 16px 1fr;white-space:pre}
-.gl .ln{color:var(--r-ink3);text-align:right;padding-right:8px}
-.gl.a{background:var(--gh-add)}.gl.a .ln{background:var(--gh-add-n)}
-.k{color:var(--k)}.s{color:var(--s)}.f{color:var(--f)}
-.gl.new{opacity:0}.gl.new.on{opacity:1;transition:opacity 250ms}
-.prev{background:var(--fg-canvas);display:flex;flex-direction:column}
-.prev .url{height:36px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px;background:var(--r-sec);border-bottom:1px solid var(--r-line);font-size:12px;color:var(--r-ink2)}
-.prev .url span{flex:1;height:24px;border-radius:6px;background:var(--r-fill);line-height:24px;padding:0 10px}
-.prev .url em{font-style:normal;color:#16a34a;font-weight:600;display:flex;gap:5px;align-items:center}
-.site2{flex:1;display:flex;justify-content:center;align-items:flex-start;padding-top:28px;background:#f7f7f8}.site2 .wf{box-shadow:0 0 0 1px #e8e8ec,0 12px 32px rgba(0,0,0,.1);border-radius:12px}
-.site{position:relative;flex:1;margin:18px 40px 0;background:#fff;border-radius:10px 10px 0 0;box-shadow:0 0 0 1px #e8e8ec,0 8px 24px rgba(0,0,0,.08);color:#1c1c22;font:400 13px/18px Inter,sans-serif;padding:18px 20px;overflow:hidden}
-.site h4{font:600 18px/24px Inter;margin-bottom:12px}
-.srow{display:grid;grid-template-columns:18px 1fr 90px 80px;gap:12px;align-items:center;height:38px;border-bottom:1px solid #eeeef2;font-size:13px}
-.srow b{width:14px;height:14px;border-radius:4px;box-shadow:inset 0 0 0 1.5px #b4b4bf}
-.srow.on{background:#f5f5ff}.srow.on b{background:#5b5bd6;box-shadow:none}
-.srow .am{text-align:right;font-variant-numeric:tabular-nums}.srow .st{color:#6e6e78}
-.sbar{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;height:40px;padding:0 6px 0 14px;border-radius:12px;background:#1b1b1f;color:#fff;font:500 13px Inter;box-shadow:0 8px 24px rgba(0,0,0,.3);white-space:nowrap}
-.sbar .sep{width:1px;height:16px;background:#fff;opacity:.2}.sbar span{padding:0 9px;height:28px;line-height:28px;border-radius:7px}.sbar .dl{color:#ff8a8a}
-
 .thumb{position:absolute;inset:0;pointer-events:none;transition:opacity 500ms ease,transform 800ms var(--ease-cam);perspective:1200px;z-index:3}
-.media.open .thumb{opacity:0;transform:scale(1.05)}
 .media.hideapp .tilt{opacity:0;transition:opacity 600ms ease 150ms,transform 1200ms var(--ease-cam)}
-.media.hideapp.open .tilt{opacity:1}
-.th{position:absolute;transform-style:preserve-3d}
-.tcard{background:var(--r-card);border:1px solid var(--r-line);border-radius:14px;box-shadow:var(--shadow);font:400 14px/20px "SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);letter-spacing:-.005em;padding:16px;display:flex;flex-direction:column;gap:10px;overflow:hidden}
-.tcard.glass{background:color-mix(in srgb,var(--r-card) 84%,transparent);backdrop-filter:blur(14px) saturate(1.2);-webkit-backdrop-filter:blur(14px)}
-.tcomp{background:var(--r-sec);border:1px solid var(--r-line);border-radius:16px;box-shadow:0 8px 28px rgba(0,0,0,.12);font:400 14px/21px "SF Pro Variable",-apple-system,sans-serif;color:var(--r-ink)}
-.tcomp .ta{padding:13px 16px 4px;min-height:44px}
-.tcomp .rw{display:flex;align-items:center;gap:10px;padding:4px 10px 10px}
-.tcomp .pl{width:28px;height:28px;border-radius:14px;background:var(--r-fill2);display:grid;place-items:center}
-.tcomp .md{margin-left:auto;font-size:13px;color:var(--r-ink2)}.tcomp .md span{color:var(--r-ink3)}
-.tcomp .send{width:28px;height:28px;border-radius:14px;background:var(--r-ink);color:var(--r-inv);display:grid;place-items:center}
-.fcard{background:var(--fg-canvas);border:1px solid var(--r-line);border-radius:12px;box-shadow:var(--shadow);overflow:hidden;font:400 11px/16px Inter,sans-serif;color:var(--fg-ink)}
-.fwin{width:296px;height:336px;border-radius:12px;overflow:hidden;background:var(--fg-canvas);box-shadow:0 0 0 1px var(--fg-line),var(--shadow);font:400 11px/16px Inter,sans-serif;color:var(--fg-ink);display:flex;flex-direction:column}
-.fwin .ftop{white-space:nowrap;height:38px;flex:none;display:flex;align-items:center;gap:7px;padding:0 8px 0 11px;background:var(--fg-panel);border-bottom:1px solid var(--fg-line)}
-.fwin .ftop .lg,.fwin .ftop .lg svg{width:14px;height:14px}.fwin .ftop b{font-weight:600;font-size:12px}.fwin .ftop small{color:var(--fg-mut);font-size:11px}
-.fwin .ftop .rt{margin-left:auto;display:flex;align-items:center}.fwin .share{height:24px;padding:0 9px;margin-left:8px;border-radius:6px;background:var(--fg-blue);color:#fff;font:600 11px/24px Inter}
-.fwin .fcv{flex:1;position:relative;background-image:radial-gradient(circle,color-mix(in srgb,var(--fg-mut) 35%,transparent) 1px,transparent 1.2px);background-size:14px 14px}
-.fwin .fcv .fr{position:absolute;left:30px;top:12px;transform:scale(.82);transform-origin:0 0}
-.fwin .fcv .fr .nm{color:var(--fg-blue)}.fwin .fcv .fr .box{box-shadow:0 0 0 1px var(--fg-blue)}
-.fwin .bar{outline:1.5px solid var(--fg-blue);outline-offset:3px}
-.fwin .bar::after{content:"ActionBar · 236 × 44";position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);font:600 9px/15px Inter;padding:0 5px;border-radius:3px;background:var(--fg-blue);color:#fff;white-space:nowrap}
-.fwin .fsel{position:absolute;border:1.5px solid var(--fg-blue);border-radius:2px}
-.fwin .fsel i{position:absolute;width:6px;height:6px;background:#fff;border:1.5px solid var(--fg-blue)}
-.fwin .fsel i:nth-child(1){left:-4px;top:-4px}.fwin .fsel i:nth-child(2){right:-4px;top:-4px}.fwin .fsel i:nth-child(3){left:-4px;bottom:-4px}.fwin .fsel i:nth-child(4){right:-4px;bottom:-4px}
-.fwin .fsel em{position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);font:600 9.5px/16px Inter;font-style:normal;padding:0 5px;border-radius:3px;background:var(--fg-blue);color:#fff;white-space:nowrap}
-.sth{position:absolute;inset:0;font:400 11px/15px Inter,sans-serif;color:var(--fg-ink)}
-.sth svg.ln{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:color-mix(in srgb,var(--fg-ink) 28%,transparent);stroke-width:1}
-.sth .src{position:absolute;top:26px;width:150px;height:46px;display:flex;align-items:center;gap:9px;padding:0 11px;border-radius:9px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 1px 3px rgba(0,0,0,.06)}
-.sth .src .lg,.sth .src .lg svg{width:16px;height:16px;flex:none}
-.sth .src small{display:block;color:var(--fg-mut);font-size:9.5px;line-height:12px}.sth .src b{display:block;font-weight:500;font-size:11.5px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sth .src>span{min-width:0}
-.lgd .d{display:none}:root[data-theme=dark] .lgd .d{display:block}:root[data-theme=dark] .lgd .l{display:none}
-.sth .pan{position:absolute;left:86px;top:104px;width:480px;height:260px;border-radius:10px 0 0 0;background:var(--fg-canvas);box-shadow:0 0 0 1px var(--fg-line);overflow:hidden;display:flex;flex-direction:column}
-.sth .pt{height:30px;flex:none;display:flex;align-items:center;gap:6px;padding:0 10px;background:var(--fg-panel);border-bottom:1px solid var(--fg-line)}
-.sth .pt .lg,.sth .pt .lg svg{width:12px;height:12px}.sth .pt b{font-weight:600}.sth .pt small{color:var(--fg-mut)}
-.sth .pb{flex:1;display:flex;min-height:0}
-.sth .lay{width:118px;flex:none;background:var(--fg-panel);border-right:1px solid var(--fg-line);padding:6px}
-.sth .lay div{height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;border-radius:5px;color:var(--fg-mut);white-space:nowrap}
-.sth .lay div svg{width:10px;height:10px;flex:none}.sth .lay .on{background:color-mix(in srgb,var(--fg-blue) 14%,transparent);color:var(--fg-ink)}
-.sth .lay .h{color:var(--fg-ink);font-weight:600;padding-top:2px}
-.sth .cv{flex:1;position:relative;background-image:radial-gradient(circle,color-mix(in srgb,var(--fg-mut) 30%,transparent) 1px,transparent 1.2px);background-size:14px 14px}
-.sth .cv>.fr{position:absolute;left:30px;top:8px;transform:scale(.62);transform-origin:0 0}
-.sth .cv .fr .nm{color:var(--fg-blue)}.sth .cv .fr .box{box-shadow:0 0 0 1.5px var(--fg-blue)}
-.sth .sf{position:absolute;transform-origin:0 0}
-.sth .sf .fr .nm{color:color-mix(in srgb,var(--fg-ink) 70%,transparent)}
-.sth .sf.sel .fr .nm{color:var(--fg-blue)}.sth .sf.sel .fr .box{box-shadow:0 0 0 2px var(--fg-blue)}
-.sth .sf.dim{opacity:.55}
-.sth .ann{position:absolute;height:26px;display:flex;align-items:center;gap:6px;padding:0 9px;border-radius:7px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 1px 3px rgba(0,0,0,.06);white-space:nowrap;font-size:11px}
-.sth .ann small{color:var(--fg-mut);font-size:10px}.sth .ann.bl{background:var(--fg-blue);color:#fff;box-shadow:none}.sth .ann.bl small{color:rgba(255,255,255,.75)}
-.sth .ann .lg,.sth .ann .lg svg{width:12px;height:12px}
-.sth svg.ln circle{fill:var(--fg-panel);stroke:color-mix(in srgb,var(--fg-ink) 45%,transparent);stroke-width:1.2}
-.sth .chat{position:absolute;background:var(--fg-panel);border-radius:10px;box-shadow:0 0 0 1px var(--fg-line),0 1px 3px rgba(0,0,0,.06);padding:12px;display:flex;flex-direction:column;gap:10px;font:400 12px/17px "SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--fg-ink)}
-.sth .chat .u{align-self:flex-end;background:color-mix(in srgb,var(--fg-ink) 7%,transparent);border-radius:10px;padding:7px 10px}
-.sth .chat .tl{display:flex;align-items:center;gap:7px;color:var(--fg-mut);font-size:11.5px}.sth .chat .tl .lg,.sth .chat .tl .lg svg{width:12px;height:12px}
-.sth .fpl{position:absolute;display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:8px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 1px 3px rgba(0,0,0,.06);font-size:11px;white-space:nowrap}
-.sth .fpl .lg,.sth .fpl .lg svg{width:12px;height:12px}.sth .fpl b{font-weight:600}.sth .fpl small{color:var(--fg-mut)}
-.dv{position:absolute;inset:0;font:400 12.5px/18px "SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--fg-ink);letter-spacing:-.005em}
-.dv svg.ln{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke:color-mix(in srgb,var(--fg-ink) 30%,transparent);stroke-width:1}
-.dv .glass{position:absolute;text-align:center;padding:10px 18px;border-radius:12px;background:rgba(40,44,52,.42);color:#fff;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13.5px;line-height:19px}
-.dv .dp{position:absolute;background:var(--fg-panel);border-radius:14px;box-shadow:0 0 0 1px var(--fg-line),0 12px 32px rgba(0,0,0,.1);overflow:hidden;display:flex;flex-direction:column}
-.dv .dp.fg{background:var(--fg-canvas);font-family:Inter,sans-serif;font-size:11.5px}
-.dv .ftb{height:36px;flex:none;display:flex;align-items:center;gap:7px;padding:0 12px;background:var(--fg-panel);border-bottom:1px solid var(--fg-line);white-space:nowrap}
-.dv .ftb .lg,.dv .ftb .lg svg{width:14px;height:14px}.dv .ftb b{font-weight:600}.dv .ftb small{color:var(--fg-mut)}
-.dv .ftb .rt{margin-left:auto;display:flex;align-items:center}.dv .ftb .share{height:24px;padding:0 10px;margin-left:8px;border-radius:6px;background:var(--fg-blue);color:#fff;font:600 11px/24px Inter}
-.dv .cvs{flex:1;position:relative;overflow:hidden;background-image:radial-gradient(circle,color-mix(in srgb,var(--fg-mut) 30%,transparent) 1px,transparent 1.2px);background-size:14px 14px}
-.dv .sf{position:absolute;transform-origin:0 0}
-.dv .sf .fr .nm{color:var(--fg-blue)}.dv .sf.sel .fr .box{box-shadow:0 0 0 2px var(--fg-blue)}.dv .sf.dim{opacity:.5}
-.dv .barsel .bar{outline:1.5px solid var(--fg-blue);outline-offset:3px}
-.dv .barsel .bar::after{content:"ActionBar · 236 × 44";position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);font:600 9px/15px Inter;padding:0 5px;border-radius:3px;background:var(--fg-blue);color:#fff;white-space:nowrap}
-.dv .msg{display:flex;gap:10px}.dv .msg .av{width:26px;height:26px;border-radius:13px;flex:none;object-fit:cover}
-.dv .msg .who{font-weight:500}.dv .msg .who small{font-weight:400;color:var(--fg-mut);margin-left:5px;font-size:11px}
-.dv .msg .bub{margin-top:4px;background:color-mix(in srgb,var(--fg-ink) 6%,transparent);border-radius:10px;padding:7px 10px}
-.dv .meta{display:flex;align-items:center;gap:6px;color:var(--fg-mut);font-size:11.5px;margin-left:36px}
-.dv .fcd{margin-left:36px;border-radius:10px;box-shadow:0 0 0 1px var(--fg-line);padding:10px 12px;display:flex;flex-direction:column;gap:3px}
-.dv .fcd b{font-weight:500}.dv .fcd small{color:var(--fg-mut);font-size:11px;display:flex;align-items:center;gap:5px}.dv .fcd .lg,.dv .fcd .lg svg{width:12px;height:12px}
-.dv .dbtn{align-self:flex-start;margin-top:6px;height:26px;padding:0 11px;border-radius:7px;background:var(--r-ink,#1b1b1b);color:var(--fg-panel);font-size:11.5px;line-height:26px;font-weight:500}
-.dv .chip3{position:absolute;top:22px;width:148px;height:52px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:10px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 2px 8px rgba(0,0,0,.06);font-family:Inter,sans-serif}
-.dv .chip3 .lg,.dv .chip3 .lg svg{width:16px;height:16px;flex:none}
-.dv .chip3 small{display:block;color:var(--fg-mut);font-size:9px;line-height:11px}.dv .chip3 b{display:block;font-weight:600;font-size:11px;line-height:14px}
-.dv .nav{width:132px;flex:none;padding:8px 6px;border-right:1px solid var(--fg-line);background:var(--fg-panel);font-size:11px}
-.dv .nav div{height:24px;display:flex;align-items:center;gap:5px;padding:0 8px;border-radius:6px;color:var(--fg-mut);white-space:nowrap}
-.dv .nav div svg{width:10px;height:10px;flex:none}.dv .nav .on{background:color-mix(in srgb,var(--fg-blue) 13%,transparent);color:var(--fg-ink)}.dv .nav .h{color:var(--fg-ink);font-weight:600}
-.dv .cmt{position:absolute;width:214px;background:var(--fg-panel);border-radius:12px;box-shadow:0 0 0 1px var(--fg-line),0 8px 24px rgba(0,0,0,.14);font-family:Inter,sans-serif;font-size:11.5px;line-height:16px}
-.dv .cmt>div{display:flex;gap:8px;padding:10px 12px}.dv .cmt>div+div{border-top:1px solid var(--fg-line)}
-.dv .cmt img,.dv .cmt .rn{width:22px;height:22px;border-radius:11px;flex:none}.dv .cmt b{font-weight:600}.dv .cmt small{color:var(--fg-mut);margin-left:4px}
-.dv .pin{position:absolute;width:26px;height:26px;border-radius:13px 13px 13px 2px;background:var(--fg-panel);box-shadow:0 0 0 1.5px var(--fg-blue),0 2px 6px rgba(0,0,0,.15);overflow:hidden}.dv .pin img{width:100%;height:100%;object-fit:cover}
-.dv .opts{display:flex;gap:12px;padding:4px 0}.dv .opt{display:flex;flex-direction:column;gap:6px;font-family:Inter,sans-serif;font-size:10.5px;color:var(--fg-mut)}
-.dv .opt .ob{width:118px;height:136px;border-radius:8px;overflow:hidden;position:relative;background:var(--fg-canvas);box-shadow:0 0 0 1px var(--fg-line)}
-.dv .opt.on{color:var(--fg-ink);font-weight:600}.dv .opt.on .ob{box-shadow:0 0 0 2px var(--fg-blue)}
-.dv .opt .ob .fr{position:absolute;left:8px;top:-8px;transform:scale(.48);transform-origin:0 0}
-.tcur{position:absolute}.tcur svg{width:15px;height:15px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
-.tcur span{position:absolute;left:12px;top:13px;height:17px;padding:0 6px;border-radius:4px 8px 8px 8px;background:#9747ff;color:#fff;font:600 10px/17px Inter;white-space:nowrap}
-.plane{position:absolute;border-radius:14px;box-shadow:var(--shadow)}
-@media (prefers-reduced-motion:reduce){*{transition-duration:0ms!important;animation:none!important}}
-
 .dv .qac{margin-inline-start:36px;width:340px;border-radius:12px;padding:14px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--r-line);border:1px solid transparent;display:flex;flex-direction:column;gap:4px;font-family:"SF Pro Variable",-apple-system,system-ui,sans-serif}
 .dv .qh{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:8px}
 .dv .qh b{display:block;font-weight:500;font-size:13px;line-height:18px}
@@ -290,25 +81,19 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .dv .qpl{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;background:var(--r-fill2);color:var(--r-ink2);font-size:11px;font-weight:500;white-space:nowrap}
 .dv .qr{display:flex;align-items:center;gap:10px;height:28px;font-size:12.5px}
 .dv .qf{width:15px;height:15px;display:grid;place-items:center;color:var(--r-ink3);flex:none}.dv .qf svg{width:14px;height:14px}
-.dv .qr .qn{flex:1;min-width:0;white-space:nowrap}.dv .qr .qn em{font-style:normal;color:var(--r-ink3);font-size:11.5px;margin-inline-start:6px}
+.dv .qr .qn{flex:1;min-width:0;white-space:nowrap}
 .dv .qr .qm{color:var(--r-ink3);font-size:12px;font-variant-numeric:tabular-nums}
 .dv .qp{display:inline-flex;align-items:center;height:22px;padding-inline:9px;border-radius:11px;background:var(--r-fill2);color:var(--r-ink2);font-size:11.5px}
 </style>
 </head>
 <body>
 <div class="page">
-  <header class="top"><h1>Design and wireframing</h1><p>Ren’s web app with Figma in the workspace panel, side panels hidden so the canvas is the hero. D1, five resting thumbnails. Hover any tile: it plays D1.</p></header>
-  <div class="controls"><button id="theme" aria-pressed="false">Dark</button><button id="all" aria-pressed="false">Play all</button><button id="zoom" aria-pressed="false">2×</button></div>
-  <div class="grid" id="grid"></div>
+  <article class="tile"><div class="media"></div><h3>U6 · Chat only</h3></article>
 </div>
 <script>
-const $=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild;};
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const LG=n=>{ const v=LOGOS[n]; return `<span class="lg">${Array.isArray(v)?v[0]:v}</span>`; };
 const FR='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 4v16M16 4v16M4 8h16M4 16h16"/></svg>';
 const RECT='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="6" width="16" height="12" rx="2"/></svg>';
 const CURSOR=`<svg viewBox="0 0 16 16"><path d="M1 1l5.5 13.5 2-5.5 5.5-2z" fill="#9747ff" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></svg>`;
-const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4v16l13-8z"/></svg>';
 const IC={label:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0-2 0"/><path d="M3 6v5.2a2 2 0 0 0 .6 1.4l7.8 7.8a2 2 0 0 0 2.8 0l5.2-5.2a2 2 0 0 0 0-2.8L11.6 4.6A2 2 0 0 0 10.2 4H5a2 2 0 0 0-2 2z"/></svg>',
  archive:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="4" rx="2"/><path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4"/></svg>',
  trash:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>',
@@ -318,8 +103,6 @@ const IC={label:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
  dl:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
  dots:'<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>',
  ck:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>'};
-const LG0=n=>{ const v=LOGOS[n]; return Array.isArray(v)?v[0]:v; };
-const TX=[['stripe','Stripe','Payout','Dec 2','+$4,120.00',1],['aws','AWS','Cloud','Dec 1','−$1,249.50'],['figma','Figma','Software','Nov 30','−$540.00'],['linear','Linear','Software','Nov 30','−$320.00'],['vercel','Vercel','Hosting','Nov 29','−$180.00'],['notion','Notion','Software','Nov 28','−$96.00'],['slack','Slack','Software','Nov 27','−$87.50'],['github','GitHub','Software','Nov 27','−$84.00']];
 const rows=(on,kebab)=>`<div class="tbody">${TX.map(([k,n,c,d,a,inc],i)=>`<div class="wr${on.includes(i)?' on':''}"><span class="cb">${IC.ck}</span><span class="mer"><span class="lo">${LG0(k)}</span><span><b>${n}</b><small>${c}</small></span></span><span class="dt">${d}</span><span class="am${inc?' in':''}">${kebab===i?`<span class="kb" style="justify-content:end">${IC.dots}</span>`:a}</span></div>`).join('')}</div>`;
 const head=`<div class="hd"><h5>Transactions</h5><span class="btn">${IC.dl}Export</span></div><div class="tools"><span class="search">${IC.search}Search transactions</span><span class="btn">${IC.filter}Filter</span></div>`;
 const thd=`<div class="thd"><span></span><span>MERCHANT</span><span>DATE</span><span>AMOUNT</span></div>`;
@@ -343,7 +126,6 @@ const app=(o)=>`<div class="app"><div class="rc">
   <section class="ws"><div class="tabs">${o.tabs||`<span class="tab">${tb('file',16)}Changes</span><span class="tab">${tb('lines',16)}Activity</span><span class="tab on" data-tab="figma">${LG('figma')}Bulk actions</span>`}${tb('plus',16)}<span class="r"><span class="live"><i></i>Ren is editing</span>${tb('max',16)}</span></div>
     <div class="panes" data-panes>${figma(o.fig||{})}${o.panes||''}</div></section></div></div>`;
 const USER0=`<div class="mu"><div class="via">${LG('linear')}From Linear · ENG-512</div>Design bulk actions for the transactions table. Use our components.</div>`;
-const tool=(ic,t,o={})=>`<div class="tool${o.cls?' '+o.cls:''}"${o.k?` data-k="${o.k}"`:''}><span class="ic"${o.ick?` data-ic="${o.ick}"`:''}>${ic}</span><span class="t">${t}</span>${o.n?`<span class="n">${o.n}</span>`:''}</div>`;
 const R0=`<div class="ma">${tool(tb('file',15),'Read 14 components in packages/ui')}${tool(LG('figma'),'Drew 3 options in Figma')}<div>Three options are open in Figma. <b>B</b> keeps the actions in reach while you scroll a long list.</div></div>`;
 
 function makeTile(root,v){
@@ -371,15 +153,13 @@ function makeTile(root,v){
     v.reset&&v.reset(ctx); shot(...(v.restShot||[650,390,.45])); };
   let run=0;
   const play=async()=>{ const my=++run, on=()=>run===my; root.classList.add('open'); await v.play(ctx,on); };
-  root.addEventListener('mouseenter',()=>{ if(document.body.dataset.all!=='1') play(); });
-  root.addEventListener('mouseleave',()=>{ if(document.body.dataset.all!=='1'){ run++; root.classList.add('snap'); rest(); root.offsetWidth; root.classList.remove('snap'); } });
-  root._play=play; root._rest=()=>{ run++; rest(); };
+  root.addEventListener('mouseenter',play);
+  root.addEventListener('mouseleave',()=>{ run++; root.classList.add('snap'); rest(); root.offsetWidth; root.classList.remove('snap'); });
   requestAnimationFrame(rest);
 }
 const resetFigma=(c)=>{ const q=c.q; const bar=q('[data-bar]'); bar.classList.remove('dark','down'); c.qa('.fr').forEach(f=>f.classList.remove('sel','dim')); };
 
-const V0=[
- {name:'D1 · Ask in chat, Ren edits the frame',note:'Rest: three options in Figma. Hover: “Go with B. Make the bar dark and add Archive.” is typed in chat, the camera moves into Figma, Ren’s cursor selects the bar, turns it dark and adds Archive, then pulls back to Ren’s reply.',
+const D1={hideApp:true,
   app:{msgs:`${USER0}${R0}<div class="mu rin" data-k="u2">Go with B. Make the bar dark and add Archive.</div>
     <div class="ma rin" data-k="a2">${tool('<span class="sp"></span>','Editing B · Floating bar in Figma',{ick:'e'})}<div class="rin" data-k="a2t" style="flex-direction:column;gap:8px"><div>Done. The bar is dark now, with Label, Archive and Delete.</div><div class="chips"><span>Make it clickable</span><span>Hand off to build</span></div></div></div>`},
   points:{fb:['[data-fb]',.5,.62]},
@@ -389,151 +169,7 @@ const V0=[
     shot(P.fb[0],P.fb[1],1.3,true); await sleep(1300); if(!on())return; q('[data-fb]').classList.add('sel'); const bar=q('[data-bar]');
     c.cursorTo(bar); await sleep(950); if(!on())return; c.select(bar,'ActionBar · 236 × 44'); await sleep(450); if(!on())return;
     bar.classList.add('dark'); const iv=setInterval(()=>c.select(bar,'ActionBar · 330 × 44'),16); await sleep(700); clearInterval(iv); if(!on())return;
-    c.cursorTo(bar,1,0,60,-40); await sleep(900); if(!on())return; c.done('e'); c.show('a2t'); shot(500,462,.56); }},
-
- {name:'D2 · The options draw themselves',note:'Rest: just the request in chat and an empty canvas. Hover: the camera moves into Figma and Ren’s cursor draws A, B and C one after another, then pulls back to the chat as each step ticks off.',
-  app:{msgs:`${USER0}<div class="ma">${tool(tb('file',15),'Read 14 components in packages/ui')}${tool('<span class="sp"></span>','Drawing A · Toolbar',{cls:'rin',k:'t1',ick:'1'})}${tool('<span class="sp"></span>','Drawing B · Floating bar',{cls:'rin',k:'t2',ick:'2'})}${tool('<span class="sp"></span>','Drawing C · Row menu',{cls:'rin',k:'t3',ick:'3'})}
-     <div class="rin" data-k="end">Three options, all from your components. <b>B</b> keeps the actions in reach.</div></div>`,fig:{undrawn:true}},
-  points:{fr:['[data-frames]',.5,.5]},
-  reset(c){ resetFigma(c); c.qa('.fr').forEach(f=>f.classList.add('undrawn')); },
-  async play(c,on){ const {q,P,shot}=c; shot(P.fr[0],P.fr[1],.78,true); await sleep(1300);
-    for(const [k,i] of [['fa','1'],['fb','2'],['fc','3']]){ if(!on())return; c.show('t'+i); const f=q(`[data-${k}] .wf`); c.cursorTo(f.parentElement,0,0); await sleep(900); if(!on())return;
-      q(`[data-${k}]`).classList.remove('undrawn'); c.cursorTo(f.parentElement,1,1); c.select(f.parentElement,'380 × 502'); const iv=setInterval(()=>c.select(f.parentElement,'380 × 502'),16); await sleep(950); clearInterval(iv); c.unselect(); c.done(i); }
-    if(!on())return; c.cursorXY(700,120); c.show('end'); shot(520,450,.56); }},
-
- {name:'D3 · Comment in Figma, Ren replies',note:'Rest: Maya’s comment pinned on frame B. Hover: the camera zooms to the thread, Ren answers in the comment, makes the change on the canvas and resolves it. The chat logs it on the left.',
-  app:{msgs:`${USER0}${R0}<div class="ma">${tool(`<img src="assets/avatars/maya.jpg" style="width:15px;height:15px;border-radius:8px">`,'Maya commented on B · Floating bar')}${tool('<span class="sp"></span>','Updating B · Floating bar',{cls:'rin',k:'e',ick:'e'})}<div class="rin" data-k="end">Done in Figma, and I resolved Maya’s comment.</div></div>`,
-    fig:{bExtra:`<div class="pin" style="right:-14px;top:150px"><img src="assets/avatars/maya.jpg" alt=""></div>`}},
-  points:{fb:['[data-fb]',.75,.45]},
-  reset(c){ resetFigma(c); const th=c.q('[data-thread]'); th&&th.remove(); },
-  async play(c,on){ const {q,P,shot}=c; const pane=q('[data-pane="figma"]');
-    const pin=q('.pin'), b=c.local(pin);
-    const th=$(`<div class="thread" data-thread style="left:${b.x+b.w+10}px;top:${b.y-6}px"><div class="th">Comment<span class="ok" data-ok>${tb('x',0).replace('<svg','<svg style="display:none"')}<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span></div>
-      <div class="cm"><span class="fav"><img src="assets/avatars/maya.jpg" alt=""></span><div><b>Maya Shen</b><small>2m</small><div>Can the bar be dark? And add Archive.</div></div></div>
-      <div class="cm rin" data-k="rep" style="border-top:1px solid var(--fg-line)"><span class="fav" style="background:#9747ff">R</span><div><b>Ren</b><small>now</small><div>Done. Dark bar, Archive added. Uses the ActionBar component.</div></div></div></div>`);
-    pane.appendChild(th); shot(P.fb[0]+60,P.fb[1],1.15,true); await sleep(1500); if(!on())return;
-    c.show('e'); const bar=q('[data-bar]'); c.cursorTo(bar); await sleep(950); if(!on())return; c.select(bar,'Bar'); await sleep(350); bar.classList.add('dark'); const iv=setInterval(()=>c.select(bar,'Bar'),16); await sleep(700); clearInterval(iv); if(!on())return;
-    c.unselect(); c.cursorTo(th,.5,.9); await sleep(800); if(!on())return; c.show('rep'); await sleep(900); if(!on())return; c.cursorTo(q('[data-ok]'),.5,.5); await sleep(800); if(!on())return; q('[data-ok]').classList.add('on'); c.done('e'); await sleep(700); if(!on())return;
-    c.show('end'); shot(560,440,.56); }},
-
- {name:'D4 · Pick one, make it clickable',note:'Rest: three options. Hover: “B. Make it clickable.” is sent, A and C fade, Ren wires B up in Prototype mode, then the prototype plays: rows get selected and the bar slides up.',
-  app:{msgs:`${USER0}${R0}<div class="mu rin" data-k="u2">B. Make it clickable.</div><div class="ma rin" data-k="a2">${tool('<span class="sp"></span>','Wiring B · Floating bar in Prototype',{ick:'e'})}<div class="rin" data-k="end" style="flex-direction:column;gap:8px"><div>B is clickable. Select a few rows and the bar slides up.</div><div class="chips"><span>Share preview</span><span>Hand off to build</span></div></div></div>`,
-    fig:{down:true,bRows:[],canvasExtra:`<svg class="noodle" data-nd><path data-np d=""/><circle data-nc r="3"/></svg><span class="ilabel" data-il>On click · Show bar</span>
-      <div class="present" data-pr><div class="ph2">${PLAY.replace('<svg','<svg width="12" height="12"')}B · Floating bar</div><div class="pv" data-pv></div></div>`}},
-  points:{fb:['[data-fb]',.5,.55],comp:['[data-comp]']},
-  reset(c){ resetFigma(c); const q=c.q; q('[data-bar]').classList.add('down'); q('[data-nd]').classList.remove('on'); q('[data-il]').classList.remove('on'); q('[data-pr]').classList.remove('on'); q('[data-pv]').innerHTML=''; c.qa('[data-wfb] .wr').forEach(r=>r.classList.remove('on')); },
-  async play(c,on){ const {q,qa,P,shot}=c; shot(P.comp[0],P.comp[1]-70,1.02); await sleep(1000); if(!on())return; if(!await c.type('B. Make it clickable.',on))return; c.show('u2'); await sleep(400); c.show('a2'); await sleep(400); if(!on())return;
-    shot(P.fb[0],P.fb[1],1.2,true); q('[data-fa]').classList.add('dim'); q('[data-fc]').classList.add('dim'); q('[data-fb]').classList.add('sel'); await sleep(1400); if(!on())return;
-    const row=q('[data-wfb] .wr:nth-of-type(2) .cb'), bar=q('[data-bar]'); const a=c.local(row), bb=c.local(q('[data-wfb]'));
-    c.cursorTo(row,.5,.5); await sleep(900); if(!on())return;
-    const x1=a.x+a.w/2, y1=a.y+a.h/2, x2=bb.x+bb.w+16, y2=bb.y+bb.h-20; q('[data-np]').setAttribute('d',`M${x1} ${y1} C ${x1+90} ${y1}, ${x2+30} ${y2-60}, ${x2} ${y2}`); const nc=q('[data-nc]'); nc.setAttribute('cx',x2); nc.setAttribute('cy',y2);
-    q('[data-nd]').classList.add('on'); const il=q('[data-il]'); il.style.left=x2-50+'px'; il.style.top=y2+10+'px'; il.classList.add('on'); c.cursorXY(x2+6,y2+4); await sleep(1500); if(!on())return;
-    const pv=q('[data-pv]'); pv.innerHTML=q('[data-fb] .box').outerHTML; const pr=q('[data-pr]'); pr.classList.add('on'); shot(P.fb[0],P.fb[1],1.0,true); c.cursorXY(-50,-50); await sleep(800);
-    const pr_rows=[...pv.querySelectorAll('.wr')], pbar=pv.querySelector('[data-bar]');
-    for(const i of [1,2,4]){ if(!on())return; pr_rows[i].classList.add('on'); await sleep(300); if(i===1){ pbar.classList.remove('down'); } }
-    await sleep(900); if(!on())return; c.done('e'); c.show('end'); shot(520,450,.56); }},
-
- {name:'D5 · From frame to code',note:'Rest: the approved frame B in Figma. Hover: “Build it.” is sent, the workspace switches from Figma to Changes as Ren writes the component, then to Preview, where the built page matches the frame.',
-  app:{msgs:`${USER0}${R0}<div class="mu rin" data-k="u2">B looks right. Build it.</div><div class="ma rin" data-k="a2">${tool(LG('figma'),'Reading B · Floating bar')}${tool('<span class="sp"></span>','Writing ActionBar.tsx',{ick:'w',n:'+64'})}${tool('<span class="sp"></span>','Running e2e · bulk-select',{cls:'rin',k:'t3',ick:'t'})}<div class="rin" data-k="end">Built and tested. The preview matches the frame.</div></div>`,
-    fig:{dark:true},
-    tabs:`<span class="tab" data-tab="code">${tb('file',16)}Changes</span><span class="tab on" data-tab="figma">${LG('figma')}Bulk actions</span><span class="tab" data-tab="prev">${tb('max',16)}Preview</span>`,
-    panes:`<div class="pane code" data-pane="code"><div class="fh">${tb('file',15)}src/transactions/ActionBar.tsx<span class="n" style="color:#16a34a">+64</span></div><div data-code>${[
-      ['<span class="k">import</span> { Button, Separator } <span class="k">from</span> <span class="s">\'@northwind/ui\'</span>'],
-      [''],['<span class="k">export function</span> <span class="f">ActionBar</span>({ count, onLabel, onArchive, onDelete }) {'],
-      ['  <span class="k">return</span> ('],['    &lt;<span class="f">div</span> className=<span class="s">"fixed bottom-6 left-1/2 -translate-x-1/2</span>'],['<span class="s">      flex items-center gap-1.5 rounded-xl bg-neutral-900 px-3 py-1.5"</span>&gt;'],
-      ['      &lt;<span class="f">span</span>&gt;{count} selected&lt;/<span class="f">span</span>&gt;'],['      &lt;<span class="f">Separator</span> orientation=<span class="s">"vertical"</span> /&gt;'],
-      ['      &lt;<span class="f">Button</span> variant=<span class="s">"ghost"</span> onClick={onLabel}&gt;Label&lt;/<span class="f">Button</span>&gt;'],['      &lt;<span class="f">Button</span> variant=<span class="s">"ghost"</span> onClick={onArchive}&gt;Archive&lt;/<span class="f">Button</span>&gt;'],
-      ['      &lt;<span class="f">Button</span> variant=<span class="s">"danger"</span> onClick={onDelete}&gt;Delete&lt;/<span class="f">Button</span>&gt;'],['    &lt;/<span class="f">div</span>&gt;'],['  )'],['}']].map(([l],i)=>`<div class="gl a new"><span class="ln">${i+1}</span><span>+</span><span>${l}</span></div>`).join('')}</div></div>
-      <div class="pane prev" data-pane="prev"><div class="url">${tb('lock',13)}<span>localhost:3000/transactions</span><em>${tb('circle',12)}Matches Figma</em></div><div class="site2"><div class="wf" style="position:relative;transform:none">${head}${thd}${rows([0,1,3])}${barHTML(true)}</div></div></div></div>`},
-  points:{ws:['[data-panes]',.5,.5],fb:['[data-fb]',.5,.55]},
-  reset(c){ resetFigma(c); c.q('[data-bar]').classList.add('dark'); c.tabTo('figma'); c.qa('[data-code] .gl').forEach(g=>g.classList.remove('on')); c.q('[data-fb]').classList.add('sel'); },
-  async play(c,on){ const {q,qa,P,shot}=c; shot(P.comp[0],P.comp[1]-70,1.02); await sleep(1000); if(!on())return; if(!await c.type('B looks right. Build it.',on))return; c.show('u2'); await sleep(400); c.show('a2'); await sleep(400); if(!on())return;
-    shot(P.fb[0],P.fb[1],1.1,true); c.cursorTo(q('[data-bar]')); await sleep(1300); if(!on())return; c.select(q('[data-bar]'),'ActionBar'); await sleep(700); if(!on())return;
-    c.tabTo('code'); shot(P.ws[0]-40,P.ws[1]-110,1.0); for(const g of qa('[data-code] .gl')){ if(!on())return; g.classList.add('on'); await sleep(90); } c.done('w'); c.show('t3'); await sleep(700); if(!on())return;
-    c.tabTo('prev'); shot(P.ws[0],P.ws[1]+30,.6,true); await sleep(1700); if(!on())return; c.done('t'); c.show('end'); shot(520,440,.56); }},
-];
-const D1=V0[0];
-const typed=(t)=>`<div class="tcomp"><div class="ta">${t}<span class="caret"></span></div><div class="rw"><span class="pl">${tb('plus',16)}</span><span class="md"><span>Anthropic /</span> Claude Opus 5.5</span><span class="send">${tb('up',16)}</span></div></div>`;
-const tools=`${tool(tb('file',15),'Read 14 components in packages/ui')}${tool(LG('figma'),'Drew 3 options in Figma')}`;
-const reply=`<div>Three options are open in Figma. <b>B</b> keeps the actions in reach while you scroll a long list.</div>`;
-const tcur=(x,y)=>`<div class="tcur" style="left:${x}px;top:${y}px">${CURSOR}<span>Ren</span></div>`;
-const fr=(k,name,inner)=>`<div class="fr"><div class="nm">${FR}${name}</div><div class="box">${inner}</div></div>`;
-const FA=fr('fa','A · Toolbar',`<div class="wf">${head}<div class="selbar">3 selected<span class="btn">${IC.label}Label</span><span class="btn">${IC.archive}Archive</span><span class="btn dl">${IC.trash}Delete</span></div>${thd}${rows([1,2,4])}</div>`);
-const FB=fr('fb','B · Floating bar',`<div class="wf">${head}${thd}${rows([1,2,4])}${barHTML(false)}</div>`);
-const FC=fr('fc','C · Row menu',`<div class="wf">${head}${thd}${rows([2],2)}<div class="menu" style="top:244px"><span class="hv">${IC.label}Label</span><span>${IC.archive}Archive</span><span>${IC.move}Move to…</span><hr><span class="dl">${IC.trash}Delete</span></div></div>`);
-const sf=(x,y,sc,html,cls='')=>`<div class="sf ${cls}" style="left:${x}px;top:${y}px;transform:scale(${sc})">${html}</div>`;
-const FBD=fr('fb','B · Floating bar · v2',`<div class="wf">${head}${thd}${rows([1,2,4])}${barHTML(true)}</div>`);
-const LN=d=>`<svg class="ln" viewBox="0 0 544 340">${d}</svg>`;
-const FPL=(x,y,t='Bulk actions')=>`<div class="fpl" style="left:${x}px;top:${y}px">${LG('figma')}<b>${t}</b></div>`;
-const RENAV=`<img class="av" src="assets/ren-logo.svg" alt="">`;
-const FBSEL=fr('fb','B · Floating bar',`<div class="wf barsel">${head}${thd}${rows([1,2,4])}${barHTML(false)}</div>`);
-const FBDK=fr('fb','B · Floating bar',`<div class="wf">${head}${thd}${rows([1,2,4])}${barHTML(true)}</div>`);
-const FTOP=(t='Bulk actions')=>`<div class="ftb">${LG('figma')}<b>${t}</b>${tb('chevd',12)}<span class="rt"><span class="fav" style="background:#9747ff">R</span><span class="fav" style="margin-left:-8px"><img src="assets/avatars/maya.jpg" alt=""></span><span class="share">Share</span></span></div>`;
-const V=[
- {...D1,name:'T1 · Glass chat over the canvas',note:'Closest to your screenshot. The app sits tilted behind; a frosted chat card is large in front, with the prompt being typed, and the three frames float between them.',
-  thumb:`<div class="th" style="left:286px;top:74px;transform:rotateY(-18deg) rotateX(6deg) scale(.72);transform-origin:0 0;display:flex;gap:16px">${FA}${FB}${FC}</div>
-   <div class="th tcard glass" style="left:26px;top:26px;width:340px">${tools}${reply}${typed('Go with B. Make the bar dark')}</div>`},
- {...D1,hideApp:true,name:'T2 · Three options, fanned',note:'Just the work: B faces you, A and C swing back like cards, the prompt floats in front and Ren’s cursor is already on the bar.',
-  thumb:`<div class="th" style="left:50%;top:8px;width:0;height:0;transform-style:preserve-3d;transform:scale(.8);transform-origin:0 0">
-     <div style="position:absolute;left:-290px;top:16px;transform:rotateY(32deg) translateZ(-60px) scale(.82);transform-origin:100% 50%">${FA}</div>
-     <div style="position:absolute;left:76px;top:16px;transform:rotateY(-32deg) translateZ(-60px) scale(.82);transform-origin:0 50%">${FC}</div>
-     <div style="position:absolute;left:-107px;top:0;transform:translateZ(20px)">${FB}${tcur(150,252)}</div></div>
-   <div class="th" style="left:112px;right:112px;bottom:12px">${typed('Go with B. Make the bar dark')}</div>`},
- {...D1,hideApp:true,name:'T3 · Two panes, like an open book',note:'The two halves of the app turned toward each other: chat on the left, the Figma canvas on the right, each readable on its own.',
-  thumb:`<div class="th tcard" style="left:24px;top:28px;width:236px;height:286px;transform:rotateY(16deg);transform-origin:100% 50%;justify-content:flex-end;font-size:13px;line-height:19px">${tools}${reply}${typed('Go with B…').replace('class="tcomp"','class="tcomp" style="font-size:13px"').replace('<span class="md"><span>Anthropic /</span> Claude Opus 5.5</span>','<span class="md">Opus 5.5</span>')}</div>
-   <div class="th fcard" style="left:272px;top:28px;width:250px;height:286px;transform:rotateY(-16deg);transform-origin:0 50%">
-     <div style="position:absolute;left:18px;top:14px;transform:scale(.98);transform-origin:0 0">${FB}</div>${tcur(150,262)}</div>`},
- {...D1,hideApp:true,name:'T4 · Close on B',note:'The camera is already on frame B with its floating bar. Your message and Ren’s first step float beside it, so it reads as “Ren is about to change this”.',
-  thumb:`<div class="th" style="left:262px;top:-10px;transform:rotateY(-14deg) rotateX(4deg) scale(1.18);transform-origin:0 0">${FB}${tcur(130,256)}</div>
-   <div class="th tcard" style="left:26px;top:58px;width:268px;gap:12px"><div class="mu" style="align-self:flex-end;max-width:100%">Go with B. Make the bar dark and add Archive.</div>${tool('<span class="sp"></span>','Editing B · Floating bar in Figma')}</div>`},
- {...D1,hideApp:true,name:'T4b · Close on B, in Figma',note:'T4 inside a Figma window: file name, collaborators and Share up top, dotted canvas, frame B selected in Figma blue, Ren’s cursor on the bar.',
-  thumb:`<div class="th" style="left:262px;top:6px;transform:rotateY(-14deg) rotateX(4deg);transform-origin:0 0"><div class="fwin">
-    <div class="ftop">${LG('figma')}<b>Bulk actions</b>${tb('chevd',12)}<span class="rt"><span class="fav" style="background:#9747ff">R</span><span class="fav" style="margin-left:-8px"><img src="assets/avatars/maya.jpg" alt=""></span><span class="share">Share</span></span></div>
-    <div class="fcv">${FB}${tcur(172,226)}</div></div></div>
-   <div class="th tcard" style="left:26px;top:58px;width:268px;gap:12px"><div class="mu" style="align-self:flex-end;max-width:100%">Go with B. Make the bar dark and add Archive.</div>${tool('<span class="sp"></span>','Editing B · Floating bar in Figma')}</div>`},
- {...D1,hideApp:true,name:'T6 · Sources into Figma',note:'Flat and simple, like Devin’s wiki tile: the Linear issue, your components and the design system feed into one Figma file, with frame B open.',
-  thumb:`<div class="sth">
-    <svg class="ln" viewBox="0 0 544 340"><path d="M108 72v8a8 8 0 0 0 8 8h148a8 8 0 0 1 8 8v8M436 72v8a8 8 0 0 1-8 8H280a8 8 0 0 0-8 8M272 72v32"/></svg>
-    ${[[33,LG('linear'),'Linear issue','ENG-612'],[197,`<span class="lg lgd"><i class="l">${LOGOS.github[0]}</i><i class="d">${LOGOS.github[1]}</i></span>`,'Components','packages/ui'],[361,LG('figma'),'Design system','Ren UI kit']].map(([x,ic,k,t])=>`<div class="src" style="left:${x}px">${ic}<span><small>${k}</small><b>${t}</b></span></div>`).join('')}
-    <div class="pan"><div class="pt">${LG('figma')}<b>Bulk actions</b><small>· 3 frames</small></div><div class="pb">
-      <div class="lay"><div class="h">Page 1</div><div>${FR}A · Toolbar</div><div class="on">${FR}B · Floating bar</div><div>${FR}C · Row menu</div></div>
-      <div class="cv">${FB}</div></div></div></div>`},
- {...D1,hideApp:true,name:'T7 · One request, three options',note:'The Linear issue at the top branches into the three frames Ren drew. B is selected in Figma blue.',
-  thumb:`<div class="sth">${LN('<path d="M272 72v12M126 102v-6a8 8 0 0 1 8-8h276a8 8 0 0 1 8 8v6M272 84v18"/>')}
-    <div class="src" style="left:197px">${LG('linear')}<span><small>Linear issue</small><b>ENG-612</b></span></div>
-    ${sf(60,108,.62,FA,'dim')}${sf(205,108,.62,FB,'sel')}${sf(350,108,.62,FC,'dim')}</div>`},
- {...D1,hideApp:true,name:'T8 · Chat beside the canvas',note:'Two flat panels: your message to Ren on the left, the Figma canvas it is editing on the right, joined by one line.',
-  thumb:`<div class="sth">${LN('<path d="M222 118h26"/><circle cx="222" cy="118" r="3"/>')}
-    <div class="chat" style="left:24px;top:56px;width:198px"><div class="u">Go with B. Make the bar dark and add Archive.</div><div class="tl"><span class="sp"></span>Editing B in Figma</div></div>
-    <div class="pan" style="left:248px;top:36px;width:320px;height:330px"><div class="pt">${LG('figma')}<b>Bulk actions</b></div><div class="pb"><div class="cv">${sf(34,14,.9,FB,'sel')}</div></div></div></div>`},
- {...D1,hideApp:true,name:'T9 · Annotated frame',note:'Just frame B, large, with three labels pointing at what Ren reused and what it added.',
-  thumb:`<div class="sth">${sf(250,18,1.05,FB)}
-    ${LN('<path d="M142 129h146M168 181h102M128 313h157"/><circle cx="288" cy="129" r="3"/><circle cx="270" cy="181" r="3"/><circle cx="285" cy="313" r="3"/>')}
-    <div class="ann" style="left:30px;top:116px">Table <small>packages/ui</small></div>
-    <div class="ann" style="left:30px;top:168px">Checkbox <small>packages/ui</small></div>
-    <div class="ann bl" style="left:30px;top:300px">ActionBar <small>new</small></div>
-    ${FPL(30,24)}</div>`},
- {...D1,hideApp:true,name:'T10 · Components into the screen',note:'Four of your components on the left flow into frame B, so it reads as “built from your design system”.',
-  thumb:`<div class="sth">${LN(['Table','Checkbox','Button','ActionBar'].map((t,i)=>`<path d="M152 ${66+i*64}C230 ${66+i*64} 220 170 296 170"/>`).join('')+'<circle cx="296" cy="170" r="3"/>')}
-    ${['Table','Checkbox','Button','ActionBar'].map((t,i)=>`<div class="ann${i===3?' bl':''}" style="left:34px;top:${53+i*64}px;width:118px">${t}<small style="margin-left:auto">${i===3?'new':'ui'}</small></div>`).join('')}
-    ${sf(300,22,.97,FB,'sel')}</div>`},
- {...D1,hideApp:true,name:'T11 · Before and after',note:'Frame B as it was and as Ren left it, with your request on the line between them.',
-  thumb:`<div class="sth">${LN('<path d="M256 186h32"/><path d="M282 181l6 5-6 5"/>')}
-    ${sf(40,30,1,FB,'dim')}${sf(290,30,1,FBD,'sel')}
-    <div class="ann" style="left:176px;top:270px">${LG('linear')}Make the bar dark, add Archive</div></div>`},
- {...D1,hideApp:true,name:'U1 · Prompt into Figma',note:'Like Devin’s “Automate” tile: your request floats at the top in a glass bubble, one line drops into the Figma file, and the canvas is cropped close on the new floating bar.',
-  thumb:`<div class="dv"><div class="glass" style="left:92px;top:22px;width:360px">“Design bulk actions for the transactions table. Use our components.”</div>
-    ${LN('<path d="M272 82v18"/>')}
-    <div class="dp fg" style="left:62px;top:100px;width:420px;height:290px">${FTOP()}<div class="cvs">${sf(58,-236,1.42,FBSEL)}</div></div></div>`},
- {...D1,hideApp:true,name:'U2 · Chat over the file',note:'Like Devin’s “Code and test” tile: a large Ren chat with the request, Ren’s reply and a Figma file card; the Figma canvas peeks out behind it.',
-  thumb:`<div class="dv">
-    <div class="dp fg" style="left:24px;top:74px;width:230px;height:230px">${FTOP()}<div class="cvs">${sf(14,14,.42,FA,'dim')}${sf(112,14,.42,FB,'sel')}</div></div>
-    <div class="dp" style="left:178px;top:30px;width:400px;height:340px;padding:18px 18px;gap:12px">
-      <div class="msg"><img class="av" src="assets/avatars/maya.jpg" alt=""><div><div class="who">Maya Shen<small>8:05 PM</small></div><div class="bub">Design bulk actions for the transactions table. Use our components.</div></div></div>
-      <div class="msg">${RENAV}<div><div class="who">Ren<small>8:06 PM</small></div><div style="margin-top:4px">Drew three options in Figma with 14 of your components. B keeps the actions in reach while you scroll.</div></div></div>
-      <div class="meta">${tb('chev',12)}Worked for 2 min · 3 frames</div>
-      <div class="fcd"><b>Bulk actions for transactions</b><small>${LG('figma')}Figma · A, B and C</small><span class="dbtn">Open in Figma</span></div></div></div>`},
- {...D1,hideApp:true,name:'U6 · Chat only',note:'U2 without the Figma canvas behind: just the chat, centred and bleeding off the right edge.',
+    c.cursorTo(bar,1,0,60,-40); await sleep(900); if(!on())return; c.done('e'); c.show('a2t'); shot(500,462,.56); },
   thumb:`<div class="dv">
     <div class="dp" style="left:56px;top:22px;width:520px;height:340px;padding:22px 22px;gap:16px">
       <div class="msg"><img class="av" src="assets/avatars/maya.jpg" alt=""><div><div class="who">Maya Shen<small>8:05 PM</small></div><div class="bub">Design bulk actions for the transactions table.</div></div></div>
@@ -541,38 +177,8 @@ const V=[
       <div class="qac">
         <div class="qh"><div><b>Bulk actions for transactions</b><small>${LG('figma')}Figma · 14 of your components</small></div><span class="qpl">3 options</span></div>
         ${[['A · Toolbar',''],['B · Floating bar','Suggested'],['C · Row menu','']].map(([n,t])=>`<div class="qr"><span class="qf">${FR}</span><span class="qn">${n}</span>${t?`<span class="qm">${t}</span>`:''}<span class="qp">Open</span></div>`).join('')}
-      </div></div></div>`},
- {...D1,hideApp:true,name:'U3 · Sources into the file',note:'Closest to Devin’s “Understand and plan”: three source cards join into one Figma file with its page list on the left and frame B open.',
-  thumb:`<div class="dv">${LN('<path d="M106 74v12a8 8 0 0 0 8 8h150a8 8 0 0 1 8 8v8M438 74v12a8 8 0 0 1-8 8H280a8 8 0 0 0-8 8M272 74v36"/>')}
-    ${[[32,LG('linear'),'linear','ENG-612','Synced just now'],[198,`<span class="lg lgd"><i class="l">${LOGOS.github[0]}</i><i class="d">${LOGOS.github[1]}</i></span>`,'github','packages/ui','14 components'],[364,LG('figma'),'figma','Ren UI kit','Updated 2h ago']].map(([x,ic,a,b,c])=>`<div class="chip3" style="left:${x}px">${ic}<span><small>${a}</small><b>${b}</b><small>${c}</small></span></div>`).join('')}
-    <div class="dp fg" style="left:110px;top:110px;width:460px;height:260px;border-radius:12px 0 0 0;flex-direction:row">
-      <div class="nav"><div class="h">Bulk actions</div><div>${FR}A · Toolbar</div><div class="on">${FR}B · Floating bar</div><div>${FR}C · Row menu</div><div class="h" style="margin-top:6px">Components</div><div>◇ ActionBar</div><div>◇ Table</div></div>
-      <div class="cvs">${sf(30,12,.95,FB)}</div></div></div>`},
- {...D1,hideApp:true,name:'U4 · A comment, resolved',note:'A Figma comment thread on the bar: Maya asks for Archive, Ren replies that it is done, and the bar under it is already dark with Archive.',
-  thumb:`<div class="dv">
-    <div class="dp fg" style="left:34px;top:28px;width:540px;height:340px">${FTOP()}<div class="cvs">${sf(36,-164,1.36,FBDK)}
-      <div class="pin" style="left:338px;top:218px"><img src="assets/avatars/maya.jpg" alt=""></div>
-      <div class="cmt" style="left:278px;top:20px"><div><img src="assets/avatars/maya.jpg" alt=""><span><b>Maya</b><small>2m</small><br>Can the bar archive too? And go dark.</span></div><div><img class="rn" src="assets/ren-logo.svg" alt=""><span><b>Ren</b><small>now</small><br>Done. Archive added, bar is dark.</span></div></div>
-    </div></div></div>`},
- {...D1,hideApp:true,name:'U5 · Three options, one card',note:'Your request in a glass bubble, and below it one card with the three options Ren drew. B is picked; the button opens the file.',
-  thumb:`<div class="dv"><div class="glass" style="left:122px;top:22px;width:300px">“Show me a few ways to do bulk actions.”</div>
-    ${LN('<path d="M272 82v18"/>')}
-    <div class="dp" style="left:64px;top:100px;width:416px;height:270px;padding:16px 18px;gap:12px">
-      <div><b style="font-weight:500">Bulk actions for transactions</b><div style="color:var(--fg-mut);font-size:11.5px;display:flex;align-items:center;gap:5px;margin-top:2px">${LG('figma')}Figma · 14 of your components</div></div>
-      <div class="opts">${[['A · Toolbar',FA,''],['B · Floating bar',FB,' on'],['C · Row menu',FC,'']].map(([n,f,c])=>`<div class="opt${c}"><div class="ob">${f}</div>${n}</div>`).join('')}</div></div></div>`},
- {...D1,hideApp:true,name:'T5 · Exploded layers',note:'Ren’s app taken apart in depth: the app shell at the bottom, the Figma canvas in the middle, the chat on top, like an exploded diagram.',
-  thumb:`<div class="th" style="left:50%;top:50%;width:0;height:0;transform:rotateX(46deg) rotateZ(-22deg);transform-style:preserve-3d">
-     <div class="plane" style="left:-230px;top:-150px;width:460px;height:300px;background:var(--r-outer);border:1px solid var(--r-line);transform:translateZ(-70px)"><div style="position:absolute;left:14px;top:14px;bottom:14px;width:120px;border-radius:10px;background:var(--r-card);border:1px solid var(--r-line)"></div></div>
-     <div class="plane fcard" style="left:-190px;top:-140px;width:420px;height:270px;transform:translateZ(0)"><div style="position:absolute;left:16px;top:20px;transform:scale(.58);transform-origin:0 0;display:flex;gap:16px">${FA}${FB}${FC}</div></div>
-     <div class="plane" style="left:-250px;top:60px;width:290px;transform:translateZ(90px)">${typed('Go with B. Make the bar dark').replace('<span class="md"><span>Anthropic /</span> Claude Opus 5.5</span>','<span class="md">Claude Opus 5.5</span>')}</div></div>`},
-];
-const grid=document.getElementById('grid');
-document.fonts.ready.then(()=>{ const EH=new URLSearchParams(location.search).get('has'); for(const v of V.filter(v=>!EH||v.name.startsWith(EH+' '))){ const el=$(`<article class="tile"><div class="media"></div><h3>${v.name}</h3><p>${v.note}</p></article>`); grid.appendChild(el); makeTile(el.querySelector('.media'),v); } });
-const doc=document.documentElement;
-if(matchMedia('(prefers-color-scheme: dark)').matches){ doc.dataset.theme='dark'; document.getElementById('theme').setAttribute('aria-pressed','true'); }
-document.getElementById('theme').onclick=e=>{ const d=doc.dataset.theme!=='dark'; doc.dataset.theme=d?'dark':'light'; e.currentTarget.setAttribute('aria-pressed',d); };
-document.getElementById('all').onclick=e=>{ const v=document.body.dataset.all!=='1'; document.body.dataset.all=v?'1':'0'; e.currentTarget.setAttribute('aria-pressed',v); document.querySelectorAll('.media').forEach(m=>v?m._play():m._rest()); };
-document.getElementById('zoom').onclick=e=>{ const v=!document.body.classList.contains('zoom'); document.body.classList.toggle('zoom',v); e.currentTarget.setAttribute('aria-pressed',v); };
+      </div></div></div>`};
+document.fonts.ready.then(()=>makeTile(document.querySelector('.media'),D1));
 </script>
 </body>
 </html>

@@ -4,10 +4,8 @@
 <meta charset="utf-8">
 <script src="embed.js"></script>
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="assets/fonts/fonts.css">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tile hovers</title>
-<script src="assets/logos/logos.js"></script>
 <style>
 @font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
 :root{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-io:cubic-bezier(0.77,0,0.175,1);
@@ -20,20 +18,8 @@
   --sh-chip:0 1px 2px rgba(0,0,0,.4);--sh-card:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.4);--sh-card-hi:0 2px 4px rgba(0,0,0,.45),0 14px 32px rgba(0,0,0,.55);
   --live:#53c878;--build:#8EA8D8;--review:#7FB7B5;--tint:.18}
 *{box-sizing:border-box;margin:0}
-body{background:var(--canvas);color:var(--ink);font:400 14px/20px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-.page{max-width:2060px;margin:0 auto;padding:56px 40px 96px}
-header.top{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:24px;flex-wrap:wrap}
-header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-.05em}
-header.top p{color:var(--muted);max-width:560px;font-size:16px;line-height:24px}
-.controls{display:flex;gap:8px;margin-bottom:40px}
-.controls button{font:500 14px/20px Geist,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--canvas);color:var(--ink);cursor:pointer}
-.controls button[aria-pressed=true]{background:var(--ink);color:var(--canvas)}
-section{margin-bottom:56px}
-section h2{font:600 24px/32px Geist,sans-serif;letter-spacing:-.03em}
-section > p{color:var(--muted);margin:4px 0 20px}
-.row{display:grid;grid-template-columns:repeat(5,372px);gap:24px}
-.v h3{font:500 14px/20px Geist,sans-serif;margin-top:12px}
-.v p{color:var(--muted);font-size:13px;line-height:18px;margin-top:2px}
+body{background:var(--canvas);color:var(--ink);font:400 14px/20px system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#root{display:flex;flex-wrap:wrap;gap:24px;padding:40px}
 .t{width:372px;height:280px;position:relative;overflow:hidden;border-radius:8px;box-shadow:0 0 0 1px var(--line);background:var(--bd) center/cover;isolation:isolate;
   font-family:"SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);letter-spacing:-.005em}
 .t.tasks{--bd:url(assets/dunes-field/tasks-light.avif)}.t.autos{--bd:url(assets/dunes-field/autos-light.avif)}.t.apps{--bd:url(assets/dunes-field/apps-light.avif)}
@@ -45,8 +31,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .menu{position:absolute;left:53px;top:44px;width:266px;padding:6px;transition:transform 500ms var(--ease-out),box-shadow 500ms ease}
 .menu .q{height:36px;display:flex;align-items:center;padding:0 10px;font-size:14px;color:var(--r-ink3);border-bottom:1px solid var(--r-line);margin:0 -6px 6px;padding-left:16px}
 .menu .q b{font-weight:400;color:var(--r-ink)}
-.caret{display:inline-block;width:1.5px;height:16px;background:var(--r-ink);margin-left:1px;vertical-align:-3px;animation:blink 1s steps(1) infinite}
-@keyframes blink{50%{opacity:0}}
 .rows{position:relative}
 .hl{position:absolute;left:0;right:0;top:0;height:36px;border-radius:8px;background:var(--r-fill2);transition:transform 420ms var(--ease-io)}
 .hl.step{transition-duration:150ms;transition-timing-function:ease-out}
@@ -59,9 +43,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .ag svg{width:12px;height:12px;transition:transform 300ms var(--ease-out)}
 .ag.build{color:var(--build);background:color-mix(in srgb,var(--build) calc(var(--tint)*100%),transparent)}
 .ag.review{color:var(--review);background:color-mix(in srgb,var(--review) calc(var(--tint)*100%),transparent)}
-.menu.ring .ag.build{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--build) 45%,transparent)}
-.menu.ring .ag.review{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--review) 45%,transparent)}
-.lift{transform:translateY(-2px);box-shadow:0 0 0 1px var(--r-line),var(--sh-card-hi)}
 
 .rout{position:absolute;left:36px;top:33px;width:300px;height:214px}
 .rout .card{position:absolute;left:0;width:300px;padding:12px 14px;transition:transform 600ms var(--ease-out),box-shadow 500ms ease}
@@ -72,13 +53,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .pile .pc{width:18px;height:18px;border-radius:9px;background:var(--r-sec);box-shadow:0 0 0 1.5px var(--r-sec);display:grid;place-items:center;margin-left:-4px;transition:margin 420ms var(--ease-out),transform 420ms var(--ease-out)}
 .pile .pc:first-child{margin-left:0}.pile .pc .lg{width:12px;height:12px}
 .pile em{font-style:normal;font-size:12px;color:var(--r-ink2);margin-left:6px;transition:transform 420ms var(--ease-out)}
-.fan .pc{margin-left:3px}.fan .pc:first-child{margin-left:0}
-.st{margin-left:auto;display:grid;font-size:12px;font-weight:400;color:var(--r-ink2);font-variant-numeric:tabular-nums}
-.st>*{grid-area:1/1;justify-self:end;display:flex;align-items:center;gap:6px;transition:opacity 260ms ease,transform 320ms var(--ease-out)}
-.st .off{opacity:0;transform:translateY(4px)}
-.dot{width:6px;height:6px;border-radius:3px;background:var(--live);position:relative}
-.dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--live);opacity:.3;animation:pulse 1.6s ease-out infinite}
-@keyframes pulse{from{transform:scale(.5);opacity:.4}to{transform:scale(1.6);opacity:0}}
 
 .box{position:absolute;inset:0}
 .lanes{position:absolute;left:0;right:0;top:44px;height:152px;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 22%,#000 78%,transparent 100%)}
@@ -99,15 +73,10 @@ section > p{color:var(--muted);margin:4px 0 20px}
 </style>
 </head>
 <body>
-<div class="page">
-  <header class="top"><h1>Tile hovers</h1><p>Five quiet hover ideas for each small tile. Hover a tile to see it. They sit on the continuous dunes, same as the page.</p></header>
-  <div class="controls"><button id="theme" aria-pressed="false">Dark</button></div>
-  <div id="root"></div>
-</div>
+<div id="root"></div>
 <script>
 const $=h=>{const t=document.createElement('template');t.innerHTML=h.trim();return t.content.firstElementChild;};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const lerp=(a,b,k)=>a+(b-a)*k;
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOGO=n=>{ const v=LOGOS[n]; return Array.isArray(v)?`<span class="lg"><i class="l">${v[0]}</i><i class="d">${v[1]}</i></span>`:`<span class="lg"><i>${v}</i></span>`; };
 const CHECK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
@@ -123,123 +92,46 @@ function menu(t,q='Assign to…'){
   const at=i=>hl.style.transform=`translateY(${i*36}px)`; const pick=i=>ck.forEach((c,j)=>c.classList.toggle('on',j===i));
   return {el,rows,hl,ck,at,pick,q:el.querySelector('[data-q]')};
 }
-const TASKS=[
- {name:'T1 · Glide to the agent',note:'The highlight glides from Maya up to the build agent and the check follows.',build(t){
-   const m=menu(t);
-   return {async enter(on){ m.at(0); await sleep(260); if(on()) m.pick(0); }, leave(){ m.at(2); m.pick(2); }};}},
- {name:'T2 · Arrow keys',note:'The highlight steps up one row at a time, like someone pressing ↑ twice and Enter.',build(t){
-   const m=menu(t); m.hl.classList.add('step');
-   return {async enter(on){ for(const i of [1,0]){ await sleep(230); if(!on())return; m.at(i); } await sleep(260); if(on()) m.pick(0); }, leave(){ m.at(2); m.pick(2); }};}},
- {name:'T3 · Lift and ring',note:'The menu rises 2px and the two agents get a thin ring in their own colour, showing they can take work.',build(t){
-   const m=menu(t);
-   return {enter(){ m.el.classList.add('lift','ring'); }, leave(){ m.el.classList.remove('lift','ring'); }};}},
- {name:'T4 · Agents stir',note:'Nothing is reassigned. The hammer taps once and the eye blinks, so the agents feel present.',build(t){
-   const m=menu(t); const [hb,eb]=[m.rows[0],m.rows[1]].map(r=>r.querySelector('.ag svg')); let an=[];
-   return {enter(){ an=[hb.animate([{transform:'rotate(0)'},{transform:'rotate(-22deg)',offset:.35},{transform:'rotate(6deg)',offset:.7},{transform:'rotate(0)'}],{duration:520,delay:80,easing:'ease-out'}),
-       eb.animate([{transform:'scaleY(1)'},{transform:'scaleY(.12)',offset:.45},{transform:'scaleY(1)'}],{duration:260,delay:420,easing:'ease-in-out'})]; },
-     leave(){ an.forEach(a=>a.cancel()); }};}},
- {name:'T5 · Type to filter',note:'“bu” is typed into the field, other rows dim and build is picked.',build(t){
-   const m=menu(t);
-   const rest=()=>{ m.q.innerHTML='Assign to…'; m.rows.forEach(r=>r.style.opacity=''); m.at(2); m.pick(2); };
-   return {async enter(on){ m.q.innerHTML='<span class="caret"></span>'; for(const s of ['b','bu']){ await sleep(170); if(!on())return; m.q.innerHTML=`<b>${s}</b><span class="caret"></span>`; }
-       m.rows.forEach((r,i)=>r.style.opacity=i===0?'':'.35'); m.at(0); await sleep(240); if(on()) m.pick(0); }, leave:rest};}},
-];
-
-const ROUT=[['Morning finance digest','Failed payments and refunds, posted to #finance',['stripe','slack','gmail'],2,'9:00'],['Weekly churn summary','Trial-to-paid and churn for leadership',['stripe','notion','googlesheets'],3,'Mon']];
-function routines(t,status){
-  const el=$(`<div class="rout">${ROUT.map(([b,s,a,n,tm])=>`<div class="card"><b>${b}${status?`<span class="st"><span>${tm}</span><span class="off"><i class="dot"></i>Running</span></span>`:''}</b><small>${s}</small><div class="pile">${a.map(k=>`<span class="pc">${LOGO(k)}</span>`).join('')}<em>+${n}</em></div></div>`).join('')}</div>`);
+const ROUT=[['Morning finance digest','Failed payments and refunds, posted to #finance',['stripe','slack','gmail'],2],['Weekly churn summary','Trial-to-paid and churn for leadership',['stripe','notion','googlesheets'],3]];
+function routines(t){
+  const el=$(`<div class="rout">${ROUT.map(([b,s,a,n])=>`<div class="card"><b>${b}</b><small>${s}</small><div class="pile">${a.map(k=>`<span class="pc">${LOGO(k)}</span>`).join('')}<em>+${n}</em></div></div>`).join('')}</div>`);
   t.appendChild(el); return {el,cards:[...el.querySelectorAll('.card')]};
 }
-const hi=(c,y)=>{ c.style.transform=y?`translateY(${y}px)`:''; c.style.boxShadow=y?'0 0 0 1px var(--r-line),var(--sh-card-hi)':''; };
-const AUTO=[
- {name:'A1 · Lift',note:'The top routine lifts 4px with a deeper shadow. The plainest option.',build(t){
-   const r=routines(t); return {enter(){ hi(r.cards[0],-4); }, leave(){ hi(r.cards[0],0); }};}},
- {name:'A2 · Breathe apart',note:'The two cards ease 5px apart, as if the stack loosens.',build(t){
-   const r=routines(t); return {enter(){ hi(r.cards[0],-5); hi(r.cards[1],5); }, leave(){ hi(r.cards[0],0); hi(r.cards[1],0); }};}},
- {name:'A3 · Apps fan out',note:'The app piles spread so each logo reads on its own.',build(t){
-   const r=routines(t); const p=[...r.el.querySelectorAll('.pile')];
-   return {enter(){ p.forEach(x=>x.classList.add('fan')); }, leave(){ p.forEach(x=>x.classList.remove('fan')); }};}},
- {name:'A4 · It runs',note:'The morning digest’s time turns into a live “Running” dot.',build(t){
-   const r=routines(t,true); const st=r.cards[0].querySelector('.st').children;
-   const go=on=>{ st[0].classList.toggle('off',on); st[1].classList.toggle('off',!on); };
-   return {async enter(on){ await sleep(120); if(on()) go(true); }, leave(){ go(false); }};}},
- {name:'A5 · Next up',note:'The weekly summary slides to the top, the next one due takes the front.',build(t){
-   const r=routines(t); const [a,b]=r.cards;
-   return {enter(){ a.style.transform='translateY(120px)'; b.style.transform='translateY(-120px)'; a.style.zIndex=1; b.style.zIndex=2; }, leave(){ a.style.transform=''; b.style.transform=''; a.style.zIndex=''; b.style.zIndex=''; }};}},
-];
-
 const NAMES={salesforce:'Salesforce',shopify:'Shopify',oracle:'Oracle',sap:'SAP',snowflake:'Snowflake',hubspot:'HubSpot',datadog:'Datadog',github:'GitHub',slack:'Slack',jira:'Jira',linear:'Linear',notion:'Notion',postgresql:'PostgreSQL',gmail:'Gmail',stripe:'Stripe',aws:'AWS',figma:'Figma',zendesk:'Zendesk',vercel:'Vercel',okta:'Okta',mongodb:'MongoDB',sentry:'Sentry',googlesheets:'Google Sheets',msteams:'Microsoft Teams'};
 const LANES=[['hubspot','salesforce','oracle','sap','shopify','snowflake'],['datadog','github','slack','jira','linear','notion'],['postgresql','gmail','stripe','aws','figma','zendesk'],['vercel','okta','mongodb','sentry','googlesheets','msteams']];
 const chip=k=>`<span class="chip" data-k="${k}">${LOGO(k)}${NAMES[k]}</span>`;
-function apps(t,{loop=false}={}){
-  const el=$(`<div class="box"><div class="lanes">${LANES.map(l=>`<div class="lane">${(loop?[...l,...l,...l]:l).map(chip).join('')}</div>`).join('')}</div>
+function apps(t){
+  const el=$(`<div class="box"><div class="lanes">${LANES.map(l=>`<div class="lane">${l.map(chip).join('')}</div>`).join('')}</div>
     <div class="last"><span class="chip"><span class="mc">${MCP}</span>Your MCP server</span><span class="chip"><span class="mp">${['googledrive','zoom','asana'].map(k=>`<span class="pc">${LOGO(k)}</span>`).join('')}</span><span class="num">350+ more</span></span></div></div>`);
   t.appendChild(el);
   const lanes=[...el.querySelectorAll('.lane')];
-  const base=lanes.map((ln,i)=>{ const w=loop?ln.scrollWidth/3:ln.scrollWidth; const x=Math.round((372-w)/2+(i%2?-26:26))-(loop?w:0); ln.style.top=(i*40)+'px'; ln.style.transform=`translateX(${x}px)`; return {x,w}; });
-  return {el,lanes,base,chips:[...el.querySelectorAll('.chip')],pile:el.querySelector('.mp')};
+  const base=lanes.map((ln,i)=>{ const x=Math.round((372-ln.scrollWidth)/2+(i%2?-26:26)); ln.style.top=(i*40)+'px'; ln.style.transform=`translateX(${x}px)`; return {x}; });
+  return {el,lanes,base,pile:el.querySelector('.mp')};
 }
-const APPS=[
- {name:'P1 · Drift',note:'Rows slide 28px in alternating directions, slowly. This is the Figma hover.',build(t){
-   const a=apps(t); a.lanes.forEach(l=>l.classList.add('drift'));
-   const set=k=>a.lanes.forEach((l,i)=>l.style.transform=`translateX(${a.base[i].x+k*(i%2?28:-28)}px)`);
-   return {enter(){ set(1); }, leave(){ set(0); }};}},
- {name:'P2 · Slow conveyor',note:'Rows creep along on a loop while you stay, then ease to a stop where they are.',build(t){
-   const a=apps(t,{loop:true}); let off=a.lanes.map(()=>0), v=0, target=0, raf=0, last=0;
-   const tick=now=>{ const dt=Math.min(48,now-last); last=now; v=lerp(v,target,1-Math.pow(.004,dt/1000));
-     a.lanes.forEach((l,i)=>{ const {x,w}=a.base[i]; off[i]=(off[i]+(i%2?1:-1)*v*dt/1000)%w; l.style.transform=`translateX(${x+off[i]}px)`; });
-     if(target>0||v>.2) raf=requestAnimationFrame(tick); else raf=0; };
-   return {enter(){ target=RM?0:16; if(!raf){ last=performance.now(); raf=requestAnimationFrame(tick); } }, leave(){ target=0; }};}},
- {name:'P3 · Parallax',note:'Rows follow the cursor a few pixels, each at its own depth.',build(t){
-   const a=apps(t); const D=[10,-14,8,-12]; let cx=0, tx=0, raf=0;
-   const tick=()=>{ cx=lerp(cx,tx,.12); a.lanes.forEach((l,i)=>l.style.transform=`translateX(${a.base[i].x+cx*D[i]}px)`); raf=Math.abs(cx-tx)>.001?requestAnimationFrame(tick):0; };
-   const kick=()=>{ if(!raf) raf=requestAnimationFrame(tick); };
-   return {enter(){}, move(e){ if(RM)return; const r=t.getBoundingClientRect(); tx=(e.clientX-r.left)/r.width-.5; kick(); }, leave(){ tx=0; kick(); }};}},
- {name:'P4 · Spotlight',note:'Chips near the cursor rise 2px and their edge brightens. Nothing else moves.',build(t){
-   const a=apps(t);
-   return {enter(){}, move(e){ for(const c of a.chips){ const r=c.getBoundingClientRect(); const dx=e.clientX-Math.max(r.left,Math.min(e.clientX,r.right)), dy=e.clientY-Math.max(r.top,Math.min(e.clientY,r.bottom));
-       c.style.setProperty('--p',Math.max(0,1-Math.hypot(dx,dy)/56).toFixed(2)); } }, leave(){ a.chips.forEach(c=>c.style.setProperty('--p',0)); }};}},
- {name:'P5 · Rolling pile',note:'The “350+ more” logos roll through other apps, like an odometer, while you stay.',build(t){
-   const a=apps(t); const POOL=['googledrive','zoom','asana','snowflake','hubspot','okta','datadog','zendesk','mongodb','jira','shopify','postgresql'];
-   const slots=[...a.pile.children]; let idx=3, on=false;
-   const roll=async s=>{ const cur=s.querySelector('.lg:not(.out)'); const nx=$(LOGO(POOL[idx++%POOL.length])); nx.classList.add('in'); s.appendChild(nx);
-     requestAnimationFrame(()=>requestAnimationFrame(()=>{ nx.classList.remove('in'); cur.classList.add('out'); })); setTimeout(()=>cur.remove(),420); };
-   const loop=async()=>{ while(on){ for(const s of slots){ if(!on)return; roll(s); await sleep(110); } await sleep(900); } };
-   return {enter(){ if(RM)return; on=true; loop(); }, leave(){ on=false; }};}},
-];
-
-
+const E=new URLSearchParams(location.search).get('embed');
 const PICK=[
- {cls:'tasks',...TASKS[1],name:'Tasks · T2 Arrow keys'},
- {cls:'autos',...AUTO[4],name:'Automations · A5 Next up'},
- {cls:'apps',name:'Apps · Rolling pile + Drift',note:'The pile rolls on its own all the time. Hover drifts the rows 28px.',build(t){
-   const a=apps(t); a.lanes.forEach(l=>l.classList.add('drift'));
+ {cls:'tasks',build(t){
+   const m=menu(t); m.hl.classList.add('step');
+   return {async enter(on){ for(const i of [1,0]){ await sleep(230); if(!on())return; m.at(i); } await sleep(260); if(on()) m.pick(0); }, leave(){ m.at(2); m.pick(2); }};}},
+ {cls:'autos',logos:true,build(t){
+   const r=routines(t); const [a,b]=r.cards;
+   return {enter(){ a.style.transform='translateY(120px)'; b.style.transform='translateY(-120px)'; a.style.zIndex=1; b.style.zIndex=2; }, leave(){ a.style.transform=''; b.style.transform=''; a.style.zIndex=''; b.style.zIndex=''; }};}},
+ {cls:'apps',logos:true,build(t){
+   const a=apps(t);
    const set=k=>a.lanes.forEach((l,i)=>l.style.transform=`translateX(${a.base[i].x+k*(i%2?28:-28)}px)`);
    const POOLS=[['googledrive','twilio','gitlab','dropbox'],['zoom','cloudflare','supabase','loom'],['asana','clickup','discord','trello']];
    const slots=[...a.pile.children], ix=[1,1,1];
    const roll=(s,i)=>{ const cur=s.querySelector('.lg:not(.out)'); const nx=$(LOGO(POOLS[i][ix[i]++%4])); nx.classList.add('in'); s.appendChild(nx);
      requestAnimationFrame(()=>requestAnimationFrame(()=>{ nx.classList.remove('in'); cur.classList.add('out'); })); setTimeout(()=>cur.remove(),420); };
    const loop=async()=>{ while(true){ await sleep(1600); for(let i=0;i<3;i++){ roll(slots[i],i); await sleep(110); } } };
-   return {enter(){ set(1); }, leave(){ set(0); }, auto(){ if(!RM) loop(); }};}},
-];
+   return {enter(){ a.lanes.forEach(l=>l.classList.add('drift')); set(1); }, leave(){ set(0); }, auto(){ if(!RM) loop(); }};}},
+].map(v=>({...v,t:$(`<div class="t ${v.cls}"></div>`)})).filter(v=>!E||v.t.matches(E));
 const root=document.getElementById('root');
-document.fonts.ready.then(()=>{
-{ const s=$(`<section><h2>Picked</h2><p>T2, A5, and the rolling pile with drift on hover.</p><div class="row"></div></section>`); root.appendChild(s);
-  for(const v of PICK){ const w=$(`<div class="v"><div class="t ${v.cls}"></div><h3>${v.name}</h3><p>${v.note}</p></div>`); s.querySelector('.row').appendChild(w);
-    const t=w.querySelector('.t'); const api=v.build(t); let run=0; if(api.auto) api.auto();
-    t.addEventListener('mouseenter',()=>{ const my=++run; api.enter(()=>run===my); }); t.addEventListener('mouseleave',()=>{ run++; api.leave(); }); } }
-for(const [title,cap,cls,list] of [['Tasks','Work that people and agents share, from backlog to review.','tasks',TASKS],['Automations','Start or continue chats on a schedule or custom external events.','autos',AUTO],['Apps','Connect your agents to 350+ apps or to custom ones you own.','apps',APPS]]){
-  const s=$(`<section><h2>${title}</h2><p>${cap}</p><div class="row"></div></section>`); root.appendChild(s);
-  for(const v of list){ const w=$(`<div class="v"><div class="t ${cls}"></div><h3>${v.name}</h3><p>${v.note}</p></div>`); s.querySelector('.row').appendChild(w);
-    const t=w.querySelector('.t'); const api=v.build(t); let run=0;
-    t.addEventListener('mouseenter',()=>{ const my=++run; api.enter(()=>run===my); });
-    t.addEventListener('mousemove',e=>api.move&&api.move(e));
-    t.addEventListener('mouseleave',()=>{ run++; api.leave(); }); }
-}
+const start=()=>document.fonts.ready.then(()=>{
+  for(const v of PICK){ const t=root.appendChild(v.t); const api=v.build(t); let run=0; if(api.auto) api.auto();
+    t.addEventListener('mouseenter',()=>{ const my=++run; api.enter(()=>run===my); }); t.addEventListener('mouseleave',()=>{ run++; api.leave(); }); }
 });
-const doc=document.documentElement;
-if(matchMedia('(prefers-color-scheme: dark)').matches){ doc.dataset.theme='dark'; document.getElementById('theme').setAttribute('aria-pressed','true'); }
-document.getElementById('theme').onclick=e=>{ const d=doc.dataset.theme!=='dark'; doc.dataset.theme=d?'dark':'light'; e.currentTarget.setAttribute('aria-pressed',d); };
+if(PICK.some(v=>v.logos)){ const s=document.createElement('script'); s.src='assets/logos/logos.js'; s.onload=start; document.head.appendChild(s); } else start();
 </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 ---
 title: End-to-end tests on web and mobile
-summary: "Ren writes, runs and maintains end-to-end tests for your web and mobile apps, and QAs every pull request with screen recordings."
+summary: "Ren writes, runs and maintains end-to-end tests for your web and mobile apps, and QAs every PR with screen recordings."
 order: 3
 link: Explore testing
 embed:
@@ -21,25 +21,25 @@ faq:
     answer: "A few minutes. Send useren.ai/onboard to your coding agent. It sets Ren up from your repository, and asks before it changes anything."
 ---
 
-Ren tests each pull request on web and mobile. It works out which flows the change touches, runs them in a browser and in a phone simulator, and leaves a report on the pull request with recordings.
+Ren tests each PR on web and mobile. It works out which flows the change touches, runs them in a browser and in a phone simulator, and leaves a report on the PR with recordings.
 
 ## What you hand off
 
-| Hand off            | What Ren does                                                                      |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| Test coverage       | Writes end-to-end tests for new features and for the flows your product depends on |
-| Flaky tests         | Finds why a test is flaky and fixes the cause                                      |
-| QA on pull requests | Tests every pull request on web and mobile, with recordings as proof               |
+| Hand off      | What Ren does                                                                      |
+| ------------- | ---------------------------------------------------------------------------------- |
+| Test coverage | Writes end-to-end tests for new features and for the flows your product depends on |
+| Flaky tests   | Finds why a test is flaky and fixes the cause                                      |
+| QA on PRs     | Tests every PR on web and mobile, with recordings as proof                         |
 
 ## How it works
 
-1. A pull request is ready for testing.
+1. A PR is ready for testing.
 2. Ren starts a machine for each platform.
 3. It reads the change, and lists the happy path and the edge cases to test. You decide what goes on that list.
 4. It runs the tests for your stack.
-5. It leaves one comment on the pull request with before and after proof, and can tell people in Slack or Linear.
+5. It leaves one comment on the PR with before and after proof, and can tell people in Slack or Linear.
 
-In a [factory](/docs/factory/), a second agent fixes the regressions that the tests find. The two hand the task back and forth until the pull request is ready to merge.
+In a [factory](/docs/factory/), a second agent fixes the regressions that the tests find. The two hand the task back and forth until the PR is ready to merge.
 
 ## You stay in charge
 
