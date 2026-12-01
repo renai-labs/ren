@@ -98,18 +98,6 @@ Point your domain's A record at the address, connect with SSH and run the instal
 
 Run the install command again, or `./setup.sh` in `~/ren`. It pulls the newest images and keeps `.env`, `litellm.yaml` and `ren-settings.json`. To stay on one version, set `REN_VERSION` in `.env` to a commit hash of `main`.
 
-### What is different from Ren Cloud
-
-| Part                                       | Self-hosted                                                               |
-| ------------------------------------------ | ------------------------------------------------------------------------- |
-| Models                                     | The models in `litellm.yaml`, on your keys. You pay the providers.        |
-| Billing, credits, Claude and ChatGPT plans | Not available                                                             |
-| [Apps](https://useren.ai/docs/apps/)       | Not available                                                             |
-| Slack and GitHub                           | Not available yet                                                         |
-| Sign in with Google                        | Off until you set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env` |
-| Email                                      | Written to the server's log until you set a Postmark token in `.env`      |
-| Idle machines                              | Keep running                                                              |
-
 ### Security
 
 - Each chat's machine is a Docker container with no route out. All its traffic goes through Ren's egress proxy, which blocks Postgres, your private network and cloud metadata addresses.
