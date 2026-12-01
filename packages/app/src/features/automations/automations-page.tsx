@@ -52,6 +52,7 @@ export function NewAutomationPage() {
       slug="new"
       scoped={false}
       defaultSpace={search.space}
+      defaultTrigger={search.trigger}
       tab={search.tab ?? "settings"}
       onTab={(tab) => void navigate({ search: (previous) => ({ ...previous, tab: editorTab(tab) }) })}
       onOpenRun={(session) => void navigate({ search: (previous) => ({ ...previous, session }) })}

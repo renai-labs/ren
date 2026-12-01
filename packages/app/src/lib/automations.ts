@@ -21,6 +21,7 @@ const EditorSearchSchema = Schema.Struct({
   tab: Schema.optional(Schema.Literals(["settings", "runs"])),
   space: Schema.optional(Schema.String),
   session: Schema.optional(Schema.String),
+  trigger: Schema.optional(Schema.Literals(["schedule", "webhook"])),
 })
 
 export type EditorSearch = typeof EditorSearchSchema.Type
@@ -153,7 +154,12 @@ export const presetKey = (preset: PresetRef) => `${preset.appId}/${preset.preset
 
 export const presetOfDraft = (draft: Draft) => (draft.trigger?.kind === "webhook" ? draft.trigger.preset : null)
 
-export const draftOf = (automation: Automation | undefined, spaceId: string, zone: string): Draft => {
+export const draftOf = (
+  automation: Automation | undefined,
+  spaceId: string,
+  zone: string,
+  trigger?: "schedule" | "webhook",
+): Draft => {
   if (!automation)
     return {
       spaceId,
@@ -161,7 +167,10 @@ export const draftOf = (automation: Automation | undefined, spaceId: string, zon
       message: "",
       agent: Webhooks.defaultAgent,
       active: true,
-      trigger: undefined,
+      trigger:
+        trigger === "webhook"
+          ? { kind: "webhook", preset: null }
+          : trigger && { kind: "schedule", cadence: startCadence("daily", zone, undefined) },
       target: "new-chat",
       fallback: null,
     }
