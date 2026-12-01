@@ -33,7 +33,6 @@ export const isMissing = (stderr: string) => /no such (container|object)/iu.test
 
 const isNameTaken = (stderr: string) => /is already in use/u.test(stderr)
 
-// oxlint-disable-next-line ren/no-comments -- Runs the docker CLI with these arguments, and `stdin` as its input, and gives its trimmed output and exit code.
 export const cli = Effect.map(
   ChildProcessSpawner.ChildProcessSpawner,
   (spawner) =>
@@ -77,7 +76,7 @@ const containerOf = (runDocker: Cli, name: string) =>
     Effect.map((inspected) => (inspected.exitCode === 0 ? Option.some(inspected.stdout) : Option.none())),
   )
 
-// oxlint-disable-next-line ren/no-comments -- The id of the container with this name, which `docker run --detach` makes from these arguments unless it exists. Two calls for one name give one container.
+// oxlint-disable-next-line ren/no-comments -- One container per name, even when two calls race.
 export const runNamed = Effect.fnUntraced(function* (runDocker: Cli, name: string, args: ReadonlyArray<string>) {
   const existing = yield* containerOf(runDocker, name)
   if (Option.isSome(existing)) return existing.value
@@ -85,7 +84,7 @@ export const runNamed = Effect.fnUntraced(function* (runDocker: Cli, name: strin
   if (started.exitCode === 0) return started.stdout
   if (!isNameTaken(started.stderr))
     return yield* new MachineProvider.Failed({ message: `docker run ${args.at(-1) ?? ""}: ${started.stderr}` })
-  // oxlint-disable-next-line ren/no-comments -- Another call holds the name; Docker shows its container only after it is made.
+  // oxlint-disable-next-line ren/no-comments -- Another call holds the name: wait until its container shows.
   return yield* containerOf(runDocker, name).pipe(
     Effect.flatMap(
       Option.match({
@@ -123,7 +122,7 @@ export const provider = Effect.gen(function* () {
     id: MachineProvider.ID.make("docker"),
     title: "Docker",
     description:
-      "A container on the machine that runs Ren, made from an image that runs Ren’s executor. For development and self-hosting: its executor listens on 127.0.0.1, so the brain must run on the same machine.",
+      "A container on the machine that runs Ren, made from an image that runs Ren’s executor. For development: its executor listens on 127.0.0.1, so the brain must run on the same machine.",
     // oxlint-disable-next-line ren/no-comments -- A Docker environment has no egress yet, so its processes get no placeholders.
     canEgress: false,
     canMount: false,

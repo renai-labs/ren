@@ -4,10 +4,9 @@ import { Brain } from "@ren/schema/brain"
 import { Space } from "@ren/schema/space"
 import { ConfigProvider, Effect, Layer, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { LiteLLMBackend } from "../src/inference-backend/litellm.js"
+import { SelfHostLiteLLM } from "../src/inference-backend/self-host-litellm.js"
 import { testEffect } from "./lib/effect.js"
 
-// oxlint-disable-next-line ren/no-comments -- The body of LiteLLM's /model/info for the shipped config: `ren` is the config's own model_info, which LiteLLM returns as it is.
 const modelInfo = {
   data: [
     {
@@ -47,9 +46,9 @@ const it = testEffect(
     FetchHttpClient.layer,
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
-        LITELLM_URL: `http://127.0.0.1:${litellm.port}`,
-        LITELLM_KEY: "sk-master",
-        LITELLM_BRAIN_URL: "http://litellm:4000",
+        SELF_HOST_LITELLM_URL: `http://127.0.0.1:${litellm.port}`,
+        SELF_HOST_LITELLM_KEY: "sk-master",
+        SELF_HOST_LITELLM_BRAIN_URL: "http://litellm:4000",
       }),
     ),
   ),
@@ -58,10 +57,10 @@ const it = testEffect(
 describe("the LiteLLM inference backend", () => {
   it.live("offers LiteLLM's models with the protocol of each, and gives brains LiteLLM's key", () =>
     Effect.gen(function* () {
-      const backend = yield* LiteLLMBackend.backend
+      const backend = yield* SelfHostLiteLLM.backend
       expect(backend.baseUrl).toBe("http://litellm:4000/v1")
       expect((yield* backend.providers).map((provider) => provider.auth)).toEqual([[{ _tag: "operator" }]])
-      expect((yield* backend.models(LiteLLMBackend.id)).models).toEqual([
+      expect((yield* backend.models(SelfHostLiteLLM.id)).models).toEqual([
         {
           id: "claude-sonnet-5-5",
           type: "chat",

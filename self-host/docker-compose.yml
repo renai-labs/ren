@@ -1,14 +1,8 @@
-# A self-hosted Ren on one machine. setup.sh starts it; docker-compose.build.yml builds the
-# images from a checkout instead of pulling them.
-#
-# Networks: brain containers join only ren-sandbox, which has no route out;
-# the egress is their one way to the internet and to ren-services. Postgres is
-# on ren-data, which no brain and not the egress can reach.
+# Brains join only ren-sandbox, which has no route out except the egress. Postgres is on ren-data, which they cannot reach.
 name: ren-self-host
 
 services:
-  # The mTLS certificates between Ren and the egress, and the CA that brains
-  # trust for the egress. Made once, kept in the certificates volume.
+  # The egress's certificates, made once.
   certificates:
     image: oven/bun:1.4.5
     entrypoint: ["sh", "-c", "test -s /certs/leaf.pem || bun /opt/certificates.ts /certs"]
@@ -104,8 +98,7 @@ services:
       retries: 30
     restart: unless-stopped
 
-  # Ren's API. It starts each brain as a container of DOCKER_IMAGE through the
-  # host's Docker, so it holds the Docker socket: root on this machine.
+  # Holds the Docker socket to start brain containers: root on this machine.
   server:
     image: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-server:${REN_VERSION:-latest}
     depends_on:
@@ -125,12 +118,11 @@ services:
       BETTER_AUTH_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
       TRUSTED_ORIGINS: ${REN_PUBLIC_URL:-http://localhost:8080}
       APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
-      # Browsers reach a brain through web, which forwards /brains/<container>/ to it.
-      BRAIN_CLIENT_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/brains
+      SELF_HOST_BRAIN_PROXY_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/brains
       # Google sign-in is off; the server needs a value.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-none}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-none}
-      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-log}
+      SELF_HOST_LOG_EMAILS: "true"
       POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
       EMAIL_FROM: ${EMAIL_FROM:-Ren <ren@localhost>}
       SIGNUP_MX_CHECK: ${SIGNUP_MX_CHECK:-true}
@@ -142,11 +134,10 @@ services:
       DRIVE_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
       DRIVE_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
       DRIVE_ROLE_ARN: arn:aws:iam::000000000000:role/drive
-      SANDBOX_PROVIDER: docker
-      DOCKER_IMAGE: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-machine:${REN_VERSION:-latest}
-      DOCKER_NETWORK: ren-sandbox
-      DOCKER_OWNER: ren-self-host
-      # Brains reach Ren through the egress, on ren-services.
+      SANDBOX_PROVIDER: self-host
+      SELF_HOST_MACHINE_IMAGE: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-machine:${REN_VERSION:-latest}
+      SELF_HOST_DOCKER_NETWORK: ren-sandbox
+      SELF_HOST_DOCKER_OWNER: ren-self-host
       REN_URL: http://ren:4100
       EGRESS_PROXY_ADDRESS: egress:1080
       EGRESS_CA_FILE: /certs/mitm-ca.pem
@@ -158,8 +149,8 @@ services:
       EGRESS_CONTROL_TLS_CERT: /certs/leaf.pem
       EGRESS_CONTROL_TLS_KEY: /certs/leaf.key
       EGRESS_CONTROL_TLS_CA: /certs/ca.pem
-      LITELLM_URL: http://litellm:4000
-      LITELLM_KEY: ${LITELLM_MASTER_KEY}
+      SELF_HOST_LITELLM_URL: http://litellm:4000
+      SELF_HOST_LITELLM_KEY: ${LITELLM_MASTER_KEY}
     volumes:
       - certificates:/certs:ro
       - /var/run/docker.sock:/var/run/docker.sock
@@ -172,7 +163,7 @@ services:
         aliases: [ren]
     restart: unless-stopped
 
-  # The app at /app/ and the API on every other path, on one origin.
+  # The app and the API on one origin.
   web:
     image: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-web:${REN_VERSION:-latest}
     depends_on:

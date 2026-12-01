@@ -1,8 +1,5 @@
 #!/bin/sh
-# Installs a self-hosted Ren on a fresh Linux machine or a Mac, with no checkout and no Bun:
-#   curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
-# It installs Docker on Linux when it is missing, downloads this folder's files to ~/ren (REN_DIR),
-# then runs setup.sh. Run it again to update Ren; it keeps .env, litellm.yaml and ren-settings.json.
+# Installs or updates a self-hosted Ren in ~/ren; keeps .env, litellm.yaml and ren-settings.json.
 set -eu
 
 main() {

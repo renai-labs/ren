@@ -8,7 +8,7 @@ import { FetchHttpClient } from "effect/http"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DockerSandbox } from "../src/machine-provider/docker-sandbox.js"
+import { SelfHostDocker } from "../src/machine-provider/self-host-docker.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { testEffect } from "./lib/effect.js"
 
@@ -16,9 +16,9 @@ const hasDocker = Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: 
 
 const owner = `ren-test-${crypto.randomUUID().slice(0, 8)}`
 
-// oxlint-disable-next-line ren/no-comments -- A machine image with the real start.sh, whose start.js is a brain that answers with its REN_BRAIN_ID: the provider's contract is start.sh's, not the brain's.
+// oxlint-disable-next-line ren/no-comments -- The real start.sh with a stub brain that answers with its REN_BRAIN_ID.
 const image = Effect.promise(async () => {
-  const context = await mkdtemp(join(tmpdir(), "ren-docker-sandbox-"))
+  const context = await mkdtemp(join(tmpdir(), "ren-self-host-docker-"))
   await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../../cell/machine/start.sh")))
   await Bun.write(
     join(context, "start.js"),
@@ -34,7 +34,7 @@ ENV BRAIN_PORT=4800
 CMD ["/opt/ren/start.sh"]
 `,
   )
-  const tag = `ren-docker-sandbox-test:${owner}`
+  const tag = `ren-self-host-docker-test:${owner}`
   const built = Bun.spawnSync(["docker", "build", "--quiet", "--tag", tag, context], { stderr: "pipe" })
   if (built.exitCode !== 0) throw new Error(`docker build: ${built.stderr.toString()}`)
   return tag
@@ -42,7 +42,7 @@ CMD ["/opt/ren/start.sh"]
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer))
 
-describe.skipIf(!hasDocker)("the Docker sandbox provider", () => {
+describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
   it.live(
     "makes one container for a brain's generation however often it is asked, starts its brain with the variables Ren gives, a new one for the next generation, and destroys it",
     () =>
@@ -51,8 +51,12 @@ describe.skipIf(!hasDocker)("the Docker sandbox provider", () => {
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => Bun.spawnSync(["docker", "image", "rm", "--force", tag], { stdout: "ignore" })),
         )
-        const provider = yield* DockerSandbox.provider.pipe(
-          Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ DOCKER_IMAGE: tag, DOCKER_OWNER: owner }))),
+        const provider = yield* SelfHostDocker.provider.pipe(
+          Effect.provide(
+            ConfigProvider.layer(
+              ConfigProvider.fromUnknown({ SELF_HOST_MACHINE_IMAGE: tag, SELF_HOST_DOCKER_OWNER: owner }),
+            ),
+          ),
         )
         const brainId = Brain.ID.create()
         const input = {

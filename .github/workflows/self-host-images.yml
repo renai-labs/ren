@@ -1,12 +1,10 @@
 name: self-host images
 
-# Publishes the images of a self-hosted Ren (self-host/) to ghcr.io/renai-labs for each push to
-# main: ren-server, ren-machine, ren-web and ren-egress, for x64 and arm64, tagged with the commit's
-# hash and latest. Each CPU builds on its own runner, then one tag joins both.
+# Publishes the self-hosting images to ghcr.io/renai-labs for x64 and arm64, for each release tag or on demand.
 
 on:
   push:
-    branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
 
 concurrency:
@@ -19,6 +17,7 @@ permissions:
 
 env:
   REN_IMAGES: ghcr.io/renai-labs
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
 
 jobs:
   build:
@@ -34,7 +33,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      REN_VERSION: ${{ github.sha }}-${{ matrix.arch }}
+      REN_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}-${{ matrix.arch }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -51,13 +50,14 @@ jobs:
         working-directory: self-host
         run: |
           set -euo pipefail
-          bun run --cwd ../packages/cell image:docker "$REN_IMAGES/ren-machine"
+          bun run --cwd ../packages/cell image:self-host "$REN_IMAGES/ren-machine"
           docker tag "$REN_IMAGES/ren-machine:latest" "$REN_IMAGES/ren-machine:$REN_VERSION"
           VITE_REN_VERSION="$GITHUB_SHA" bun run --cwd ../packages/app build
-          # Compose checks every variable of the file, even for a build: these values are never used.
+          # Compose requires these variables even to build; the values are unused.
           export POSTGRES_PASSWORD=- DRIVE_ACCESS_KEY_ID=- DRIVE_SECRET_ACCESS_KEY=- LITELLM_MASTER_KEY=- \
             BETTER_AUTH_SECRET=- ENVELOPE_KEYS=- BRAIN_KEYS=- ENVIRONMENT_KEYS=-
-          docker compose -f docker-compose.yml -f docker-compose.build.yml build --build-arg "REN_VERSION=$GITHUB_SHA"
+          docker build --file ../packages/server/Dockerfile --build-arg "REN_VERSION=$VERSION" --tag "$REN_IMAGES/ren-server-base:$REN_VERSION" ..
+          docker compose -f docker-compose.yml -f docker-compose.build.yml build
 
       - name: Push the images
         run: |
@@ -82,6 +82,6 @@ jobs:
           set -euo pipefail
           for image in ren-server ren-machine ren-web ren-egress; do
             docker buildx imagetools create \
-              --tag "$REN_IMAGES/$image:$GITHUB_SHA" --tag "$REN_IMAGES/$image:latest" \
-              "$REN_IMAGES/$image:$GITHUB_SHA-amd64" "$REN_IMAGES/$image:$GITHUB_SHA-arm64"
+              --tag "$REN_IMAGES/$image:$VERSION" --tag "$REN_IMAGES/$image:latest" \
+              "$REN_IMAGES/$image:$VERSION-amd64" "$REN_IMAGES/$image:$VERSION-arm64"
           done

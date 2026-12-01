@@ -1,10 +1,5 @@
 #!/bin/sh
-# Starts a self-hosted Ren on this machine: checks it, asks for a model key, a domain and the first
-# account, makes .env with new secrets, pulls Ren's images, starts every service and makes the first
-# account. Safe to run again: it updates Ren to the latest images.
-#   ./setup.sh           set up or update Ren
-#   ./setup.sh --check   check this machine; changes nothing
-#   ./setup.sh --build   build Ren's images from this checkout instead (needs Bun and Node.js 22)
+# Sets up or updates a self-hosted Ren: ./setup.sh [--check | --build]. Safe to run again.
 # Without a terminal, it reads REN_MODEL_KEY, REN_DOMAIN, REN_OWNER_EMAIL and REN_OWNER_PASSWORD.
 set -eu
 cd "$(dirname "$0")"
@@ -15,7 +10,6 @@ fail() {
   exit 1
 }
 
-# The value of a name in .env, without the quotes setup.sh puts around JSON.
 get() { [ -f .env ] && sed -n "s/^$1=//p" .env | tail -n 1 | sed "s/^'\(.*\)'\$/\1/" || true; }
 
 put() {
@@ -26,7 +20,7 @@ put() {
   printf '%s=%s\n' "$1" "$2" >>.env
 }
 
-# ask <variable> <question> [hidden]: the variable's value when it is set, else the answer.
+# ask <variable> <question> [hidden]: the variable if set, else the typed answer.
 ask() {
   answer=$(printenv "$1" || true)
   [ -n "$answer" ] && return 0
@@ -67,7 +61,6 @@ line() {
   [ "$1" != FAIL ] || failed=1
 }
 
-# Ports are free when Docker can publish them, or when Ren holds them already.
 ports() {
   running=$(docker compose ps --quiet web 2>/dev/null || true)
   for port in "$@"; do
@@ -81,7 +74,7 @@ ports() {
   done
 }
 
-# What Ren needs of this machine. Docker's own disk counts: on macOS Docker keeps images in its VM.
+# Docker's own disk counts: on macOS, images live in its VM.
 if info=$(docker info --format '{{.MemTotal}} {{.Architecture}}' 2>/dev/null); then
   line ok "Docker runs: ${info#* }"
   memory=$(printf '%s' "${info%% *}" | awk '{ printf "%.1f", $1 / 1073741824 }')
@@ -96,7 +89,6 @@ if compose=$(docker compose version --short 2>/dev/null); then line ok "Docker C
 [ "$failed" = 0 ] || exit 1
 [ "$mode" = --check ] && exit 0
 
-# The questions come first, so the rest runs without anyone watching.
 if [ ! -f .env ]; then
   ask REN_DOMAIN "Domain for Ren, pointed at this machine (empty: http://localhost:8080)"
   domain=$answer
@@ -140,8 +132,9 @@ fi
 
 if [ "$mode" = --build ]; then
   say "Building Ren's images: about 15 minutes"
-  bun run --cwd ../packages/cell image:docker "$images/ren-machine" >/dev/null
+  bun run --cwd ../packages/cell image:self-host "$images/ren-machine" >/dev/null
   bun run --cwd ../packages/app build >/dev/null
+  docker build --quiet --file ../packages/server/Dockerfile --tag "$images/ren-server-base:$version" .. >/dev/null
   docker compose -f docker-compose.yml -f docker-compose.build.yml build
 else
   say "Pulling Ren's images: a few minutes"

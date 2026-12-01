@@ -13,7 +13,7 @@ const AgentFile = Schema.Struct({
 
 const directory = new URL("../ren/", import.meta.url).pathname
 
-// oxlint-disable-next-line ren/no-comments -- A deployment with other models (a self-hosted Ren) passes its own settings file; the agents stay Ren's.
+// oxlint-disable-next-line ren/no-comments -- A self-hosted Ren passes its own settings file.
 const settingsFile = Bun.argv.at(2) ?? `${directory}settings.json`
 
 const decode = <S extends Schema.Top>(schema: S, path: string) =>

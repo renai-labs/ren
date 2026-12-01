@@ -1,4 +1,4 @@
-// oxlint-disable-next-line ren/no-comments -- The steps of self-host/setup.sh that need Ren's code. It runs them in the ren-server image, so the machine needs no Bun: `secrets` prints new secrets for .env; `owner` reads an email and a password, one per line, and makes the first account.
+// oxlint-disable-next-line ren/no-comments -- The steps of self-host/setup.sh that need Ren's code; they run in the ren-server image.
 import { Auth } from "@ren/schema/auth"
 import { Signature } from "@ren/schema/signature"
 import { SQL } from "bun"
@@ -33,7 +33,7 @@ const secrets = async () => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Signs up the first person and marks the email as verified, since nobody else can verify it yet; Ren makes their organization at their first sign-in. Later people sign up and verify as usual.
+// oxlint-disable-next-line ren/no-comments -- Nobody can verify the first person's email yet, so it is marked verified.
 const owner = async () => {
   const lines = (await Bun.stdin.text()).split("\n")
   const email = Auth.normalizeEmail(lines.at(0) ?? "")

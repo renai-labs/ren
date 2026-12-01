@@ -1,6 +1,6 @@
 import { Session } from "@ren/core/session"
 import { InvalidRequestError, NotFoundError, TooLargeError, UnavailableError } from "@ren/protocol/errors"
-import { Effect } from "effect"
+import { Config, Effect, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
 import { Primitive } from "../../primitive.js"
@@ -8,11 +8,18 @@ import { Primitive } from "../../primitive.js"
 export const ChatHandler = HttpApiBuilder.group(Api, "chat", (handlers) =>
   Effect.gen(function* () {
     const sessions = yield* Session.Service
+    // oxlint-disable-next-line ren/no-comments -- Self-hosted brains have Docker-internal addresses; clients reach them through this proxy.
+    const brainProxy = yield* Config.option(Config.String("SELF_HOST_BRAIN_PROXY_URL"))
     return handlers
       .handle("chat.access", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) =>
           sessions.access(actor, request.params.id, { unreachable: request.query.unreachable === "true" }),
         ).pipe(
+          Effect.map((access) =>
+            access.status === "ready" && Option.isSome(brainProxy)
+              ? { ...access, url: `${brainProxy.value}/${new URL(access.url).hostname}` }
+              : access,
+          ),
           Effect.catchTag("Primitive.NotFound", (error) => Effect.fail(new NotFoundError({ message: error.message }))),
         ),
       )
