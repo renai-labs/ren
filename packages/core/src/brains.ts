@@ -30,7 +30,21 @@ import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
-import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
+import {
+  Cause,
+  Clock,
+  Config,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect"
 import { HttpClientError } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
@@ -194,6 +208,10 @@ export const layer = Layer.effect(
     const drives = yield* Drives.Service
     const brainHost = yield* BrainHost.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
+    // oxlint-disable-next-line ren/no-comments -- Where clients reach brains, when it is not where Ren does. A self-hosted Ren's brains have addresses only inside Docker, and its web server forwards <BRAIN_CLIENT_URL>/<the brain's host>/ to the brain. Unset: the brain's own URL, as on E2B.
+    const clientUrl = yield* Config.option(
+      Config.String("BRAIN_CLIENT_URL").pipe(Config.map((url) => url.replace(/\/+$/u, ""))),
+    )
     const prepared = new Map<Brain.ID, number>()
     const rejectedListeners = yield* Ref.make<ReadonlyArray<(sessionId: Session.ID) => Effect.Effect<void>>>([])
 
@@ -506,7 +524,10 @@ export const layer = Layer.effect(
         })
         return {
           status: "ready",
-          url: state.target.url,
+          url: Option.match(clientUrl, {
+            onNone: () => state.target.url,
+            onSome: (base) => `${base}/${new URL(state.target.url).hostname}`,
+          }),
           token: signed.token,
           expiresAt: DateTime.makeUnsafe(signed.exp * 1000),
         } satisfies Session.ClientAccess
