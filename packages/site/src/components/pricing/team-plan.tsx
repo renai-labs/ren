@@ -67,13 +67,13 @@ export function TeamPlan() {
             largeStep={4}
             thumbAlignment="edge"
           >
-            <Slider.Control className="relative flex h-4 cursor-pointer touch-none items-center select-none before:absolute before:inset-x-0 before:-inset-y-3">
+            <Slider.Control className="relative flex h-4 cursor-pointer touch-pan-y items-center select-none before:absolute before:inset-x-0 before:-inset-y-3 pointer-coarse:pointer-events-none">
               <Slider.Track className="relative h-1 w-full rounded-full bg-l-soft select-none">
                 <Slider.Indicator className="rounded-full bg-l-fg select-none" />
                 <Slider.Thumb
                   aria-label="Monthly plan"
                   getAriaValueText={(_, value) => `$${count(tierAt(value))} per month`}
-                  className="size-4 rounded-full bg-l-fg transition-[scale] duration-150 ease-(--l-ease-out) select-none has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-l-fg data-dragging:scale-110"
+                  className="size-4 rounded-full bg-l-fg transition-[scale] duration-150 ease-(--l-ease-out) select-none before:absolute before:-inset-3.5 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-l-fg data-dragging:scale-110 pointer-coarse:pointer-events-auto"
                 />
               </Slider.Track>
             </Slider.Control>
