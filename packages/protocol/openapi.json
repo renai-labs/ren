@@ -157,6 +157,14 @@
             "required": false
           },
           {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Space.Kind"
+            },
+            "required": false
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {

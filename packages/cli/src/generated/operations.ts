@@ -9,8 +9,8 @@ export const SpaceList = (input: Command.Command.Config.Infer<typeof Commands.Sp
   Operation.run(
     ClientApi.groups["space"].endpoints["space.list"],
     {
-      query: { joined: input["joined"], page: input["page"], pageSize: input["pageSize"] },
-      labels: { joined: "--joined", page: "--page", pageSize: "--page-size" },
+      query: { joined: input["joined"], kind: input["kind"], page: input["page"], pageSize: input["pageSize"] },
+      labels: { joined: "--joined", kind: "--kind", page: "--page", pageSize: "--page-size" },
     },
     (client, request) => client["space"]["list"]({ ...request.query }),
   )

@@ -510,7 +510,7 @@ export function make(options: ClientOptions) {
           {
             method: "GET",
             path: `/spaces`,
-            query: { joined: input["joined"], page: input["page"], pageSize: input["pageSize"] },
+            query: { joined: input["joined"], kind: input["kind"], page: input["page"], pageSize: input["pageSize"] },
             successStatus: 200,
             declaredStatuses: [401, 403],
             empty: false,

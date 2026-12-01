@@ -270,7 +270,11 @@ export const layer = Layer.effect(
             if (!access.isAllowed({ actor, action: actions.list, resource: Access.organization })) {
               return { items: [], page: input.page, pageSize: input.pageSize, total: 0 }
             }
-            const where = and(visibleTo(actor), input.joined ? isNotNull(SpaceQueries.membership.id) : undefined)
+            const where = and(
+              visibleTo(actor),
+              input.joined ? isNotNull(SpaceQueries.membership.id) : undefined,
+              input.kind ? eq(Database.Schema.space.kind, input.kind) : undefined,
+            )
             const rows = yield* select(transaction, actor)
               .where(where)
               .orderBy(asc(Database.Schema.space.created_at), asc(Database.Schema.space.id))

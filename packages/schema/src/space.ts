@@ -136,6 +136,7 @@ export const Info = Schema.Struct({
 export interface ListInput extends Schema.Schema.Type<typeof ListInput> {}
 export const ListInput = Schema.Struct({
   joined: Schema.optional(Schema.Boolean),
+  kind: Schema.optional(Kind),
   ...Pagination.fields(50),
 }).annotate({ identifier: "Space.ListInput" })
 
