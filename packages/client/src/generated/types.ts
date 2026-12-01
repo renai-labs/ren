@@ -2154,6 +2154,10 @@ export type UnavailableError = {
 export const isUnavailableError = (value: unknown): value is UnavailableError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "UnavailableError"
 
+export type InsufficientCreditsError = { readonly _tag: "InsufficientCreditsError"; readonly message: string }
+export const isInsufficientCreditsError = (value: unknown): value is InsufficientCreditsError =>
+  typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "InsufficientCreditsError"
+
 export type TooLargeError = { readonly _tag: "TooLargeError"; readonly message: string }
 export const isTooLargeError = (value: unknown): value is TooLargeError =>
   typeof value === "object" && value !== null && "_tag" in value && value["_tag"] === "TooLargeError"

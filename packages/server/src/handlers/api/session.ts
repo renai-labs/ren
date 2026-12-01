@@ -1,4 +1,5 @@
 import { Session } from "@ren/core/session"
+import { InsufficientCreditsError } from "@ren/protocol/errors"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
@@ -15,6 +16,8 @@ export const SessionHandler = HttpApiBuilder.group(Api, "session", (handlers) =>
           Effect.catchTags({
             ...Primitive.failures,
             "Models.Unavailable": () => Primitive.unavailable({ message: "Ren can’t reach models right now." }),
+            "Billing.InsufficientCredits": (error) =>
+              Effect.fail(new InsufficientCreditsError({ message: error.message })),
           }),
         ),
       )

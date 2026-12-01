@@ -15,6 +15,14 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("Billing.Unav
 
 export type Flags = Billing.Flags
 
+export type Credit = Billing.Credit
+
+export class InsufficientCredits extends Schema.TaggedError<InsufficientCredits>()("Billing.InsufficientCredits", {
+  message: Schema.String,
+}) {}
+
+export const insufficientCredits = new InsufficientCredits({ message: "Not enough credits." })
+
 export type Failure = Primitive.Invalid | Primitive.Conflict | Primitive.NotFound | Unavailable
 
 export const Customer = Schema.Struct({

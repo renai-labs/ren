@@ -8,6 +8,7 @@ import { Deferred, Effect, Fiber, Layer, Option, Ref, Schedule } from "effect"
 import { ArtifactCloudflare } from "../src/artifact-provider/cloudflare.js"
 import { Access } from "../src/access.js"
 import { Artifacts } from "../src/artifacts.js"
+import { Billing } from "../src/billing.js"
 import { ArtifactProvider } from "../src/artifact-provider.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { ObjectStorage } from "../src/object-storage.js"
@@ -27,6 +28,7 @@ setDefaultTimeout(600_000)
 
 const it = testEffect(
   Artifacts.layer.pipe(
+    Layer.provide(Billing.layerNone),
     Layer.provide([ArtifactCloudflare.layer, Access.layer, Onboarding.layer]),
     Layer.provideMerge(
       Host.cellLayerWith(DurableRunner.layerEffect)(
