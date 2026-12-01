@@ -15,6 +15,10 @@ export const onboarding = pgTable(
       .$type<Auth.UserID>()
       .references(() => user.id, { onDelete: "cascade" }),
     steps: jsonb().$type<Readonly<Record<string, string>>>().notNull().default({}),
+    rewards: jsonb()
+      .$type<Readonly<Record<string, { readonly microUsd: number; readonly userId: Auth.UserID | null }>>>()
+      .notNull()
+      .default({}),
     dismissed_at: timestamp(),
     updated_at: timestamp().defaultNow().notNull(),
   },

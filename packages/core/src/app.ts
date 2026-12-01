@@ -130,7 +130,11 @@ export const layer = Layer.effect(
             return yield* AppQueries.info(transaction, row)
           }),
         )
-        yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.customAppCreated)
+        yield* onboarding.record(
+          actor.organizationId,
+          Onboarding.steps.organization.customAppCreated,
+          Onboarding.actorOf(actor),
+        )
         return created
       }),
       // oxlint-disable-next-line ren/no-comments -- An edit replaces the whole definition and raises the revision; a stale revision is refused, never merged.

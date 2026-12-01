@@ -372,7 +372,11 @@ export const layer = Layer.effect(
           }),
         )
         if ((input.factory?.agents.length ?? 0) >= 2)
-          yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.factoryCreated)
+          yield* onboarding.record(
+            actor.organizationId,
+            Onboarding.steps.organization.factoryCreated,
+            Onboarding.actorOf(actor),
+          )
         return saved
       }),
       changeSlug: Effect.fn("Space.changeSlug")(function* (actor: Actor.Info, id: Space.ID, slug: string) {

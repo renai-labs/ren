@@ -13,6 +13,7 @@ import { ChannelMappingPolicy } from "./channel-mapping/policy.js"
 import { CredentialPolicy } from "./credential/policy.js"
 import { MemoryPolicy } from "./memory/policy.js"
 import { OAuthAppPolicy } from "./oauth-app/policy.js"
+import { OnboardingPolicy } from "./onboarding/policy.js"
 import { OrganizationInviteLinkPolicy } from "./organization-invite-link/policy.js"
 import { AppPolicy } from "./app/policy.js"
 import { AppProfilePolicy } from "./app/profile-policy.js"
@@ -122,6 +123,7 @@ export const documents = Schema.decodeUnknownEffect(Policy.Documents)([
   ...InfraPolicy.documents,
   ...BillingPolicy.documents,
   ...InsightsPolicy.documents,
+  ...OnboardingPolicy.documents,
 ])
 
 export const layer = Layer.effect(

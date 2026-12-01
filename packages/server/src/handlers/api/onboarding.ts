@@ -15,7 +15,9 @@ export const OnboardingHandler = HttpApiBuilder.group(Api, "onboarding", (handle
         ),
       )
       .handle("onboarding.dismiss", (request) =>
-        Effect.flatMap(Primitive.currentActor, (actor) => onboarding.dismiss(actor, request.payload.checklist)),
+        Effect.flatMap(Primitive.currentActor, (actor) => onboarding.dismiss(actor, request.payload.checklist)).pipe(
+          Effect.catchTag("Primitive.Forbidden", Primitive.forbidden),
+        ),
       )
   }),
 )

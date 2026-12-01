@@ -22,7 +22,6 @@ export const steps = {
     githubStarred: "github.starred",
     gmailConnected: "gmail.connected",
     granolaConnected: "granola.connected",
-    githubAppConnected: "github.app.connected",
     driveConnected: "drive.connected",
     appsConnected: "apps.connected",
     memoryImported: "memory.imported",
@@ -32,7 +31,6 @@ export const steps = {
 export const appSteps = {
   gmail: steps.personal.gmailConnected,
   granola: steps.personal.granolaConnected,
-  github: steps.personal.githubAppConnected,
   "google-drive": steps.personal.driveConnected,
 } as const satisfies Readonly<Record<string, string>>
 
@@ -58,10 +56,32 @@ export const ChecklistKind = Schema.Literals(["organization", "personal"]).annot
 })
 export type ChecklistKind = typeof ChecklistKind.Type
 
+export const RepeatableStep = Schema.Literals([steps.organization.memberJoined]).annotate({
+  identifier: "Onboarding.RepeatableStep",
+  description: "A step that pays once for each occurrence, such as each member who joins.",
+})
+export type RepeatableStep = typeof RepeatableStep.Type
+
+export interface Reward extends Schema.Schema.Type<typeof Reward> {}
+export const Reward = Schema.Struct({
+  microUsd: Schema.Int.annotate({ description: "Credits, in micro-USD, that one completion pays." }),
+  upTo: Schema.optionalKey(Schema.Int).annotate({
+    description: "How many completions pay. Only a repeatable step has it, such as each member who joins.",
+  }),
+}).annotate({ identifier: "Onboarding.Reward", description: "The credits a step offers now." })
+
 export interface StepState extends Schema.Schema.Type<typeof StepState> {}
 export const StepState = Schema.Struct({
   step: Step,
   completedAt: Schema.NullOr(Schema.DateTimeUtc).annotate({ description: "Null while the step is not done." }),
+  reward: Schema.NullOr(Reward).annotate({ description: "The credits the step offers now. Null when it offers none." }),
+  earnedMicroUsd: Schema.Int.annotate({
+    description:
+      "Credits, in micro-USD, Ren granted for the step so far, each at the amount offered when it completed.",
+  }),
+  earnedByCallerMicroUsd: Schema.Int.annotate({
+    description: "The part of earnedMicroUsd that the caller’s own actions earned.",
+  }),
 }).annotate({ identifier: "Onboarding.StepState" })
 
 export interface Checklist extends Schema.Schema.Type<typeof Checklist> {}

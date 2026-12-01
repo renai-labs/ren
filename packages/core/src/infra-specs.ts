@@ -1218,7 +1218,11 @@ export const layer = Layer.effect(
         const applying = result.steps.filter((entry) => entry.verdict === "apply" || entry.verdict === "conflict")
         yield* Effect.forEach(applying, (entry) => entry.step.run.pipe(at(entry.step.change.path)), { discard: true })
         if (applying.length > 0)
-          yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.iacApplied)
+          yield* onboarding.record(
+            actor.organizationId,
+            Onboarding.steps.organization.iacApplied,
+            Onboarding.actorOf(actor),
+          )
         const after = yield* load(actor, input)
         const settled = liveResources(after, diff(actor, after, input).aliases)
         return {

@@ -71,10 +71,10 @@ describe("Onboarding", () => {
       )
       yield* onboarding.recordPersonal(grace, Onboarding.appSteps["google-drive"])
       expect(yield* appsConnected(ada)).toBeNull()
-      yield* onboarding.recordPersonal(ada, Onboarding.appSteps.github)
+      yield* onboarding.recordPersonal(ada, Onboarding.appSteps["google-drive"])
       const first = yield* appsConnected(ada)
       expect(first).not.toBeNull()
-      yield* onboarding.recordPersonal(ada, Onboarding.appSteps["google-drive"])
+      yield* onboarding.recordPersonal(ada, Onboarding.appSteps.gmail)
       expect(yield* appsConnected(ada)).toEqual(first)
       expect(yield* appsConnected(grace)).toBeNull()
     }),
@@ -121,6 +121,9 @@ describe("Onboarding", () => {
             step === Onboarding.steps.organization.slackConnected
               ? DateTime.makeUnsafe("2026-02-01T00:00:00.000Z")
               : null,
+          reward: null,
+          earnedMicroUsd: 0,
+          earnedByCallerMicroUsd: 0,
         })),
         dismissedAt: null,
       })
@@ -135,13 +138,25 @@ describe("Onboarding", () => {
       const grace = yield* Seed.actor(organizationId, "member")
       const first = (yield* onboarding.dismiss(ada, "organization")).organization.dismissedAt
       expect(first).not.toBeNull()
-      expect((yield* onboarding.dismiss(grace, "organization")).organization.dismissedAt).toEqual(first)
+      expect((yield* onboarding.dismiss(ada, "organization")).organization.dismissedAt).toEqual(first)
+      expect((yield* onboarding.get(grace)).organization.dismissedAt).toEqual(first)
       const graces = yield* onboarding.dismiss(grace, "personal")
       expect(graces.personal.dismissedAt).not.toBeNull()
       expect((yield* onboarding.get(ada)).personal.dismissedAt).toBeNull()
       expect(
         (yield* onboarding.get(yield* Seed.actor(yield* Seed.organization(), "owner"))).organization.dismissedAt,
       ).toBeNull()
+    }),
+  )
+
+  it.live("lets only an admin hide the organization's checklist", () =>
+    Effect.gen(function* () {
+      const onboarding = yield* Onboarding.Service
+      const organizationId = yield* Seed.organization()
+      const ada = yield* Seed.actor(organizationId, "owner")
+      const grace = yield* Seed.actor(organizationId, "member")
+      expect((yield* Effect.flip(onboarding.dismiss(grace, "organization")))._tag).toBe("Primitive.Forbidden")
+      expect((yield* onboarding.get(ada)).organization.dismissedAt).toBeNull()
     }),
   )
 })
