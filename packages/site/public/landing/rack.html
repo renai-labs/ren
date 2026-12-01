@@ -309,4 +309,13 @@ function linkCallouts(root, P, anchors, st) {
     root.querySelectorAll("[data-led]").forEach((n) => n.toggleAttribute("data-on", +n.dataset.led === st.active));
   };
   stackMount(root, cfg);
-}</script><script>(()=>{const page=document.querySelector(".ren-page");const send=()=>parent.postMessage({rackHeight:Math.ceil(page.getBoundingClientRect().height)},"*");new ResizeObserver(send).observe(page);addEventListener("load",send)})();</script></body></html>
+}</script><script>
+const rack = document.querySelector(".ren-page")
+const sendRackHeight = () => parent.postMessage({ rackHeight: Math.ceil(rack.getBoundingClientRect().height) }, location.origin)
+new ResizeObserver(sendRackHeight).observe(rack)
+addEventListener("load", async () => {
+  await document.fonts.ready
+  sendRackHeight()
+  parent.postMessage({ embedReady: true }, location.origin)
+})
+</script></body></html>

@@ -2,10 +2,24 @@
 interface Props {
   src: string
   label: string
+  poster: string
+  compactPoster?: string
   query?: string
   width?: number
   height?: number
   class?: string | undefined
+}
+
+const posters = import.meta.glob<string>("../../assets/landing/posters/*.webp", {
+  eager: true,
+  query: "?url&no-inline",
+  import: "default",
+})
+
+function poster(name: string, theme: "light" | "dark") {
+  const url = posters[`../../assets/landing/posters/${name}-${theme}.webp`]
+  if (!url) throw new Error(`Missing ${theme} poster for ${name}`)
+  return `url("${url}")`
 }
 ---
 
@@ -18,6 +32,16 @@ interface Props {
   data-height={Astro.props.height}
   data-label={Astro.props.label}
 >
+  <span
+    class="l-embed-poster"
+    aria-hidden="true"
+    style={{
+      "--poster-dark": poster(Astro.props.poster, "dark"),
+      "--poster-light": poster(Astro.props.poster, "light"),
+      "--poster-compact-dark": Astro.props.compactPoster && poster(Astro.props.compactPoster, "dark"),
+      "--poster-compact-light": Astro.props.compactPoster && poster(Astro.props.compactPoster, "light"),
+    }}
+  ></span>
 </div>
 
 <script>
