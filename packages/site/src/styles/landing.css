@@ -407,12 +407,49 @@
     left: 0;
     border: 0;
     transform-origin: 0 0;
-    opacity: 0;
-    transition: opacity 400ms var(--l-ease-out);
+    visibility: hidden;
   }
 
   &[data-ready] iframe {
-    opacity: 1;
+    visibility: visible;
+  }
+
+  & .l-embed-poster {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: var(--l-media) var(--poster-dark) center / cover no-repeat;
+    transition: opacity 240ms var(--l-ease-out);
+
+    :root[data-theme="light"] & {
+      background-image: var(--poster-light);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      transition-duration: 0ms;
+    }
+  }
+
+  &[data-ready] .l-embed-poster {
+    opacity: 0;
+  }
+
+  &:not([data-width]) {
+    container-type: inline-size;
+
+    & .l-embed-poster {
+      background-color: var(--l-bg);
+      background-size: contain;
+
+      @container (width <= 980px) {
+        background-image: var(--poster-compact-dark, var(--poster-dark));
+
+        :root[data-theme="light"] & {
+          background-image: var(--poster-compact-light, var(--poster-light));
+        }
+      }
+    }
   }
 }
 

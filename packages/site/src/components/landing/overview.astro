@@ -7,6 +7,7 @@ const TILES = [
     title: "Agent factory.",
     body: "Set up agents that hand tasks to each other, and step in when they need you.",
     src: "working-card.html",
+    poster: "agent",
     query: "embed=article[data-v=lanes] .media&bd=agent",
     big: true,
   },
@@ -14,6 +15,7 @@ const TILES = [
     title: "Anywhere.",
     body: "Message Ren from WhatsApp, Slack, email or the mobile app, and pick up the same chat on the web.",
     src: "anywhere-desk.html",
+    poster: "anywhere",
     query: "embed=article[data-theme] .media&bd=anywhere&w=559&h=359",
     big: true,
   },
@@ -21,18 +23,21 @@ const TILES = [
     title: "Tasks.",
     body: "A single task board for your team and the agents that clear your backlog.",
     src: "hover-tiles.html",
+    poster: "tasks",
     query: "embed=.t.tasks",
   },
   {
     title: "Automations.",
     body: "Start or continue chats on a schedule or custom external events.",
     src: "hover-tiles.html",
+    poster: "automations",
     query: "embed=.t.autos",
   },
   {
     title: "Apps.",
     body: "Connect your agents to 350+ apps or to custom ones you own.",
     src: "hover-tiles.html",
+    poster: "apps",
     query: "embed=.t.apps",
   },
 ]
@@ -51,6 +56,7 @@ const TILES = [
         <article class:list={["col-span-6 flex flex-col bg-l-bg", tile.big ? "lg:col-span-3" : "md:col-span-2"]}>
           <Embed
             src={tile.src}
+            poster={tile.poster}
             query={tile.query}
             width={tile.big ? 559 : 372}
             height={tile.big ? 359 : 280}

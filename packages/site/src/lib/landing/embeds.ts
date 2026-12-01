@@ -16,15 +16,11 @@ const resized = new ResizeObserver((entries) => {
   for (const entry of entries) if (entry.target instanceof HTMLElement) fit(entry.target)
 })
 const near = new IntersectionObserver(
-  (entries) => {
+  (entries, observer) => {
     for (const entry of entries) {
       const host = entry.target
-      if (!(host instanceof HTMLElement) || entry.isIntersecting === Boolean(host.firstElementChild)) continue
-      if (!entry.isIntersecting) {
-        host.replaceChildren()
-        delete host.dataset.ready
-        continue
-      }
+      if (!entry.isIntersecting || !(host instanceof HTMLElement)) continue
+      observer.unobserve(host)
       const frame = document.createElement("iframe")
       const query = new URLSearchParams(host.dataset.query)
       query.set("theme", theme())
@@ -47,16 +43,17 @@ for (const host of document.querySelectorAll("[data-embed]")) {
 }
 
 addEventListener("message", (event: MessageEvent<unknown>) => {
+  if (event.origin !== location.origin) return
   const frame = frames().find((item) => item.contentWindow === event.source)
   const data = event.data
   if (!frame?.parentElement || typeof data !== "object" || !data) return
   if ("rackHeight" in data && typeof data.rackHeight === "number")
     frame.parentElement.style.height = `${data.rackHeight}px`
-  if (!("rackHeight" in data || "embedReady" in data)) return
+  if (!("embedReady" in data) || data.embedReady !== true) return
   frame.parentElement.dataset.ready = ""
-  frame.contentWindow?.postMessage({ theme: theme() }, "*")
+  frame.contentWindow?.postMessage({ theme: theme() }, location.origin)
 })
 
 document.addEventListener("ren-theme", () => {
-  for (const frame of frames()) frame.contentWindow?.postMessage({ theme: theme() }, "*")
+  for (const frame of frames()) frame.contentWindow?.postMessage({ theme: theme() }, location.origin)
 })
