@@ -1,0 +1,21 @@
+# One of the two maintainers reviews every change.
+*                          @kashikarparth @shreyansh073
+
+# The egress: all sandbox traffic and its credentials go through it.
+/repos/iron-proxy/         @kashikarparth @shreyansh073
+
+# Database migrations change production data.
+/packages/db/migration/    @kashikarparth @shreyansh073
+
+# Rules for people and agents, and the git hooks.
+AGENTS.md                  @kashikarparth @shreyansh073
+/.opencode/                @kashikarparth @shreyansh073
+/.husky/                   @kashikarparth @shreyansh073
+/script/signoff/           @kashikarparth @shreyansh073
+
+# The deployment boundary: these run with production credentials.
+# This file is inside it, so changing the owners also needs @kashikarparth.
+/.github/                  @kashikarparth
+/infra/                    @kashikarparth
+/packages/cell/e2b/        @kashikarparth
+/packages/cell/machine/    @kashikarparth
