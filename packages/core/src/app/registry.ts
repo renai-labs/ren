@@ -76,10 +76,8 @@ const listedDependencies = Effect.fnUntraced(function* (
     })
 })
 
-// oxlint-disable-next-line ren/no-comments -- An app whose every MCP is managed. An app without MCPs is not.
 const isOnlyManaged = sql`(exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' = 'managed') and not exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' <> 'managed'))`
 
-// oxlint-disable-next-line ren/no-comments -- Without managed apps in the plan, the registry lists no app that only Ren's managed MCPs serve, and no app as managed.
 const entry = (
   row: {
     readonly app: typeof Database.Schema.app.$inferSelect

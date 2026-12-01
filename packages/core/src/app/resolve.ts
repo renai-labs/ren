@@ -37,7 +37,7 @@ export const layer = Layer.effect(
 
     const isSetUp = (provider: string) => Effect.map(Effect.option(registry.get(provider)), Option.isSome)
 
-    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide), the reached profiles' credentials, the brain's egress, the providers this Ren has, where its managed MCPs run and whether the plan allows them.
+    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide), the reached profiles' credentials, the brain's egress, the providers this Ren has and where its managed MCPs run.
     const inputs = Effect.fnUntraced(function* (scope: Credentials.Scope) {
       if (scope.workload.kind === "brain") {
         const space = (yield* database.db

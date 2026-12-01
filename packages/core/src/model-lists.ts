@@ -81,7 +81,6 @@ export const layer = Layer.effect(
       return Object.fromEntries(all.flatMap((found) => Object.entries(found)))
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A provider that Ren pays for lists only the paid models the organization's plan allows; a free model is always listed.
     const models = Effect.fn("ModelLists.models")(function* (
       organizationId: Auth.OrganizationID,
       owned: InferenceBackend.Owned,
