@@ -34,7 +34,6 @@ export const layer = Layer.effect(
     const access = yield* Access.Service
     const onboarding = yield* Onboarding.Service
     const billing = yield* Billing.Service
-    // oxlint-disable-next-line ren/no-comments -- Without managed apps in the plan, a registry app shows only the MCPs the organization connects itself.
     const shownTo = (actor: Actor.Info) =>
       Effect.map(
         billing.entitlements(actor.organizationId),

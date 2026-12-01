@@ -88,7 +88,6 @@ const refusals: Record<typeof Code.Type, Primitive.Invalid | Primitive.Conflict 
 
 const ErrorBody = Schema.Struct({ error: Code })
 
-// oxlint-disable-next-line ren/no-comments -- When billing never answered for an organization since this process started: only free models, no managed apps, no paid work. Ren keeps no copy of a plan's allowlist.
 const unanswered: Billing.Entitlements = { credit: "stale", flags: { models: [], managedApps: false } }
 
 const unavailable = (cause: unknown) =>
@@ -134,7 +133,6 @@ export const layerRenCloud = Layer.effect(
       return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(success))(json).pipe(Effect.mapError(unavailable))
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Each read asks billing, so a brain's pull after a plan change sees the new plan on every server instance. The last answer is only for when billing does not answer.
     const lastEntitlements = new Map<Auth.OrganizationID, Billing.Entitlements>()
 
     return Service.of({
@@ -218,7 +216,7 @@ export const layerRenCloud = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- With no billing service, every organization is on Free with no credit and no plans to pick, and nothing is gated.
+// oxlint-disable-next-line ren/no-comments -- With no billing service, every organization is on Free with no credit and no plans to pick.
 export const none = Service.of({
   ensureCustomer: () => Effect.void,
   summary: () =>
