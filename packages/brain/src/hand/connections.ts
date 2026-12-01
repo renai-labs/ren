@@ -56,7 +56,7 @@ export interface Connection {
   readonly egress: Hand.Access["egress"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- The env vars of each pull (README §6.5, C21): real values, and ren:<LABEL> placeholders that only an egress makes work (R19).
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work.
 export interface Env {
   readonly variables: Readonly<Record<string, string>>
   readonly placeholders: Readonly<Record<string, string>>

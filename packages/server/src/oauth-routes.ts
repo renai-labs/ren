@@ -48,7 +48,7 @@ const ended = /[.!?]$/u
 
 const sentence = (reason: string) => reasons[reason] ?? (ended.test(reason) ? reason : `${reason}.`)
 
-// oxlint-disable-next-line ren/no-comments -- owner-access §8 and §9 rule 3: the callback has no login check, because `state` is the authentication; a browser session must be the initiator's. The client metadata document lets a server that supports it take Ren's client without a registration (A33).
+// oxlint-disable-next-line ren/no-comments -- The callback has no login check, because `state` is the authentication; a browser session must be the initiator's. The client metadata document lets a server that supports it take Ren's client without a registration.
 // oxlint-disable-next-line react-hooks/rules-of-hooks -- Effect's HttpRouter.use, not a React hook
 export const layer = HttpRouter.use((router) =>
   Effect.gen(function* () {
@@ -82,7 +82,7 @@ export const layer = HttpRouter.use((router) =>
           {
             state,
             ...(code && { code }),
-            // ast-grep-ignore: no-nullish-comparison, -- an empty `iss` is present and must fail the issuer check (K7)
+            // ast-grep-ignore: no-nullish-comparison, -- an empty `iss` is present and must fail the issuer check
             ...(iss !== undefined && { iss }),
             ...(error && { error }),
             ...(errorDescription && { errorDescription }),

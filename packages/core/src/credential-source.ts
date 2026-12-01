@@ -48,7 +48,7 @@ export type Value =
       readonly sessionToken: Redacted.Redacted
     }
 
-// oxlint-disable-next-line ren/no-comments -- expiresAt is when the value stops working upstream; the egress never sends it after that (C37).
+// oxlint-disable-next-line ren/no-comments -- expiresAt is when the value stops working upstream; the egress never sends it after that.
 export interface Sourced {
   readonly value: Value
   readonly expiresAt?: DateTime.Utc
@@ -79,7 +79,7 @@ export class Minted extends Context.Service<Minted, Source>()("@ren/core/Credent
 
 export class Service extends Context.Service<Service, Source>()("@ren/core/CredentialSource") {}
 
-// oxlint-disable-next-line ren/no-comments -- A sign-in and a client-credentials exchange inject their access token as a key. A `route` value comes from `layerProvider`; a cleared one injects nothing (connections.md §5).
+// oxlint-disable-next-line ren/no-comments -- A sign-in and a client-credentials exchange inject their access token as a key. A `route` value comes from `layerProvider`; a cleared one injects nothing.
 const staticValue = (value: Credentials.Sealed): Option.Option<Value> => {
   if (value.type === "key" || value.type === "basic" || value.type === "fields") return Option.some(value)
   if (value.type === "oauth" || value.type === "client_credentials")
@@ -87,7 +87,7 @@ const staticValue = (value: Credentials.Sealed): Option.Option<Value> => {
   return Option.none()
 }
 
-// oxlint-disable-next-line ren/no-comments -- Pasted values and sign-ins: Ren opens the stored row with Envelope. A provider is another source (README §5).
+// oxlint-disable-next-line ren/no-comments -- Pasted values and sign-ins: Ren opens the stored row with Envelope. A provider is another source.
 export const layerStatic = Layer.effect(
   Static,
   Effect.gen(function* () {
@@ -109,7 +109,7 @@ export const layerStatic = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- connections.md §10 rule 7 (K25), profiles.md §14: a `route` value is what the credential's provider routes its sealed state to: an upstream URL and headers, with an optional expiry. Neither reaches the workload.
+// oxlint-disable-next-line ren/no-comments -- A `route` value is what the credential's provider routes its sealed state to: an upstream URL and headers, with an optional expiry. Neither reaches the workload.
 export const layerProvider = Layer.effect(
   Provider,
   Effect.gen(function* () {
@@ -148,7 +148,7 @@ const ren = "REN"
 const models = "MODELS"
 const person = Models.personLabel
 
-// oxlint-disable-next-line ren/no-comments -- Ren mints REN, MODELS, PERSON (space members only, AC4), DRIVE (a brain's space and org drives, read-only) and INTEGRATIONS (a brain in a space, for the managed MCPs); one mint at a time per workload (C29).
+// oxlint-disable-next-line ren/no-comments -- Ren mints REN, MODELS, PERSON (space members only), DRIVE (a brain's space and org drives, read-only) and INTEGRATIONS (a brain in a space, for the managed MCPs); one mint at a time per workload.
 export const layerMinted = Layer.effect(
   Minted,
   Effect.gen(function* () {
@@ -468,7 +468,7 @@ export const layerMinted = Layer.effect(
           ...(found.apiKey.expiresAt && { expiresAt: found.apiKey.expiresAt }),
         }))
       }),
-      // oxlint-disable-next-line ren/no-comments -- After an upstream 401 on REN, MODELS or INTEGRATIONS, the next request mints again (§9 rule 7).
+      // oxlint-disable-next-line ren/no-comments -- After an upstream 401 on REN, MODELS or INTEGRATIONS, the next request mints again.
       forget: Effect.fn("CredentialSource.minted.forget")(function* (
         candidate: Credentials.Candidate,
         scope: Credentials.Scope,

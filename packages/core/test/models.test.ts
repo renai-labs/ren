@@ -24,7 +24,7 @@ const brainIn = (organizationId: Auth.OrganizationID) => [Brain.ID.create(), org
 
 const keyOf = (access: Models.Access) => access.endpoints.map((endpoint) => Redacted.value(endpoint.apiKey.key))
 
-describe("Models.layer (Providers §6.1, §7.1)", () => {
+describe("Models.layer", () => {
   it.effect(
     "a pull carries each provider that needs no connection, at its inference backend's address, without a key",
     () =>

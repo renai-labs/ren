@@ -28,7 +28,7 @@ const variables = {
   "ren-integrations": "REN_INTEGRATIONS_KEYS",
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- Keys are listed newest first. A token for a workload is signed with the newest key that the workload already holds (`holders`), so a new key signs only after workloads got it in a pull (E45).
+// oxlint-disable-next-line ren/no-comments -- Keys are listed newest first. A token for a workload is signed with the newest key that the workload already holds (`holders`), so a new key signs only after workloads got it in a pull.
 export const layerLocal = Layer.effect(
   Service,
   Effect.gen(function* () {

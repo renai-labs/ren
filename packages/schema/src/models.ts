@@ -116,7 +116,7 @@ export const Info = Schema.Struct({
       cost: Schema.optionalKey(Schema.Boolean).annotate({ description: "False: the client shows no cost." }),
     }),
   ).annotate({
-    description: "Client settings a brain applies to the model, such as those of a ChatGPT seat (providers §7.2).",
+    description: "Client settings a brain applies to the model, such as those of a ChatGPT seat.",
   }),
 }).annotate({ identifier: "Models.Info" })
 

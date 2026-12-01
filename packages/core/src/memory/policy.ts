@@ -16,7 +16,7 @@ const facts = {
   elsewhere: "memory.elsewhere",
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- memory M4 to M6: a person edits the memory they can read, admins edit the organization’s; an agent reads both and edits only its own space’s.
+// oxlint-disable-next-line ren/no-comments -- A person edits the memory they can read, admins edit the organization’s; an agent reads both and edits only its own space’s.
 export const documents = [
   {
     resource,

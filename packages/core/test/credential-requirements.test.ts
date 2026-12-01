@@ -47,7 +47,7 @@ const single = Effect.fnUntraced(function* (definition: Parameters<typeof Seed.a
   return { organizationId, ana, app, profile }
 })
 
-describe("profile items (§9 rule 4, §12)", () => {
+describe("profile items", () => {
   it.live(
     "binding hash: a URL path change, a new scope and a header key moved to the query give reconnect; a header rename and a dropped scope do not",
     () =>

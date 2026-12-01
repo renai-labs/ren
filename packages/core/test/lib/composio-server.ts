@@ -1,6 +1,6 @@
 export * as ComposioServer from "./composio-server.js"
 
-// oxlint-disable-next-line ren/no-comments -- A local Composio REST v3.1 server at the wire level (connections.md §15). Each test sets account states and failures and reads what Ren sent.
+// oxlint-disable-next-line ren/no-comments -- A local Composio REST v3.1 server at the wire level. Each test sets account states and failures and reads what Ren sent.
 import { Option, Schema } from "effect"
 
 const Body = Schema.Struct({

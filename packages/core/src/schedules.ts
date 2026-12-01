@@ -25,7 +25,7 @@ import { Onboarding } from "./onboarding.js"
 
 export type Interface = Primitive.Interface<typeof Schedule.definition> & {
   readonly runs: Primitive.Interface<typeof ScheduleRun.definition>["list"]
-  // oxlint-disable-next-line ren/no-comments -- One pass of the ticker (S1); the layer runs it every 30 seconds.
+  // oxlint-disable-next-line ren/no-comments -- One pass of the ticker; the layer runs it every 30 seconds.
   readonly tick: Effect.Effect<void>
 }
 
@@ -58,7 +58,7 @@ const actions = {
   runs: Primitive.action(ScheduleRun.definition, "list"),
 }
 
-// oxlint-disable-next-line ren/no-comments -- S4: a delay is stored as one time.
+// oxlint-disable-next-line ren/no-comments -- A delay is stored as one time.
 const storedOf = (when: Schedule.WhenInput, at: Date) => {
   if ("in" in when)
     return {
@@ -160,7 +160,7 @@ const lastRuns = (client: Pick<Database.Transaction, "selectDistinctOn">, ids: R
 const infoOf = (client: Pick<Database.Transaction, "selectDistinctOn">, row: Row) =>
   Effect.map(lastRuns(client, [row.id]), (last) => toInfo(row, last.get(row.id)))
 
-// oxlint-disable-next-line ren/no-comments -- S22: "Daily report · Oct 28, 09:00" in the schedule's time zone; a one-time schedule has none, so UTC.
+// oxlint-disable-next-line ren/no-comments -- "Daily report · Oct 28, 09:00" in the schedule's time zone; a one-time schedule has none, so UTC.
 const titleOf = (row: Row, scheduledAt: Date) =>
   `${row.name} · ${new Intl.DateTimeFormat("en-US", {
     month: "short",
@@ -244,7 +244,7 @@ export const layer = Layer.effect(
       return found ? Option.some({ isGlobal: !found.organizationId }) : Option.none()
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S20: `this-chat` is the root of the calling agent's chat; a chat must be live and in the space.
+    // oxlint-disable-next-line ren/no-comments -- `this-chat` is the root of the calling agent's chat; a chat must be live and in the space.
     const targetOf = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       actor: Actor.Info,
@@ -275,7 +275,7 @@ export const layer = Layer.effect(
       return stored
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S35: at most 50 schedules per space that are not archived and not ended. The space row lock orders concurrent creates.
+    // oxlint-disable-next-line ren/no-comments -- At most 50 schedules per space that are not archived and not ended. The space row lock orders concurrent creates.
     const full = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
       yield* transaction
         .select({ id: Database.Schema.space.id })
@@ -304,7 +304,7 @@ export const layer = Layer.effect(
         Effect.catchCause((cause) => Effect.logError(`The schedule run ${runId} could not be stored`, cause)),
       )
 
-    // oxlint-disable-next-line ren/no-comments -- S1: the trigger records due fires; every pending run then gets its durable run, also one that a crash left without one.
+    // oxlint-disable-next-line ren/no-comments -- The trigger records due fires; every pending run then gets its durable run, also one that a crash left without one.
     const tick = Effect.gen(function* () {
       yield* trigger.claim
       const at = yield* now
@@ -313,7 +313,7 @@ export const layer = Layer.effect(
         .from(run)
         .innerJoin(schedule, eq(schedule.id, run.schedule_id))
         .where(eq(run.status, "pending"))
-      // oxlint-disable-next-line ren/no-comments -- S34: a run still pending 5 minutes past its deadline lost its durable run's result; it fails, so S3 stops counting it.
+      // oxlint-disable-next-line ren/no-comments -- A run still pending 5 minutes past its deadline lost its durable run's result; it fails, so it no longer counts as pending.
       const stuck = pending.filter(
         (row) =>
           ScheduleTime.deadlineOf(row.schedule, {
@@ -347,7 +347,7 @@ export const layer = Layer.effect(
         })
         .where(and(eq(run.id, runId), eq(run.status, "pending")))
 
-    // oxlint-disable-next-line ren/no-comments -- S36: the last 5 runs that were not skipped all failed.
+    // oxlint-disable-next-line ren/no-comments -- The last 5 runs that were not skipped all failed.
     const failing = Effect.fnUntraced(function* (scheduleId: Schedule.ID) {
       const recent = yield* database.db
         .select({ status: run.status })
@@ -380,7 +380,7 @@ export const layer = Layer.effect(
       yield* Effect.forEach(failed, (row) => afterFailure(row.scheduleId), { discard: true })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S3, S15: a pending earlier run, or the chat of the latest earlier run while it works.
+    // oxlint-disable-next-line ren/no-comments -- A pending earlier run, or the chat of the latest earlier run while it works.
     const previousBusy = Effect.fnUntraced(function* (current: RunRow) {
       const previous = (yield* database.db
         .select()
@@ -400,7 +400,7 @@ export const layer = Layer.effect(
       return Option.isSome(chat) && chat.value.status === "busy"
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S28, S37: a chat target that is gone archives the schedule; a recurring schedule skips while its chat works.
+    // oxlint-disable-next-line ren/no-comments -- A chat target that is gone archives the schedule; a recurring schedule skips while its chat works.
     const chatBlocked = Effect.fnUntraced(function* (current: RunRow, row: Row, sessionId: Session.ID) {
       const chat = (yield* database.db
         .select({ id: Database.Schema.agent_session.id })
@@ -411,7 +411,7 @@ export const layer = Layer.effect(
       if (chat) {
         if (!row.cron || current.trigger !== "timed") return Option.none<ScheduleRun.Reason>()
         const target = yield* runner.get(sessionId).pipe(Effect.option)
-        // oxlint-disable-next-line ren/no-comments -- S37: a recurring schedule skips a fire while its chat works; a one-time follow-up still queues.
+        // oxlint-disable-next-line ren/no-comments -- A recurring schedule skips a fire while its chat works; a one-time follow-up still queues.
         return Option.exists(target, (found) => found.status === "busy")
           ? Option.some<ScheduleRun.Reason>("previous_run_busy")
           : Option.none<ScheduleRun.Reason>()
@@ -424,7 +424,7 @@ export const layer = Layer.effect(
       return Option.some<ScheduleRun.Reason>("chat_archived")
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S10, S11, S28, S3, S27: why a run must not start now; a schedule whose owner, agent or chat is gone changes as it skips.
+    // oxlint-disable-next-line ren/no-comments -- Why a run must not start now; a schedule whose owner, agent or chat is gone changes as it skips.
     const blocked = Effect.fnUntraced(function* (current: RunRow, row: Row) {
       if (row.archived_at) return Option.some<ScheduleRun.Reason>("archived")
       if (row.paused_reason && current.trigger === "timed") return Option.some<ScheduleRun.Reason>("paused")
@@ -445,7 +445,7 @@ export const layer = Layer.effect(
       return Option.none<ScheduleRun.Reason>()
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S8, S12, S13, S22: the run's message, as the owner, into a new non-interactive chat or the target chat.
+    // oxlint-disable-next-line ren/no-comments -- The run's message, as the owner, into a new non-interactive chat or the target chat.
     const deliver = Effect.fnUntraced(function* (current: RunRow, row: Row) {
       const sender = {
         userId: row.owner_id,
@@ -479,7 +479,7 @@ export const layer = Layer.effect(
         .pipe(Effect.catchTag("SessionRunner.AlreadyExists", () => Effect.void))
     })
 
-    // oxlint-disable-next-line ren/no-comments -- One try of a run, on the live schedule (S27). A refusal by the brain fails, and the caller tries again.
+    // oxlint-disable-next-line ren/no-comments -- One try of a run, on the live schedule. A refusal by the brain fails, and the caller tries again.
     const attempt = Effect.fnUntraced(function* (runId: ScheduleRun.ID) {
       const found = (yield* database.db
         .select({ run, schedule })
@@ -493,7 +493,7 @@ export const layer = Layer.effect(
       return Option.some<Outcome>({ status: "started" })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- S15: a refusal is tried again until the next fire time, or for an hour for a one-time or manual run.
+    // oxlint-disable-next-line ren/no-comments -- A refusal is tried again until the next fire time, or for an hour for a one-time or manual run.
     const fire = Effect.fnUntraced(function* (runId: ScheduleRun.ID) {
       const deadline = Effect.gen(function* () {
         const found = (yield* database.db
@@ -547,7 +547,7 @@ export const layer = Layer.effect(
       ),
     )
 
-    // oxlint-disable-next-line ren/no-comments -- S32: the brain refused a start after the run counted it as started.
+    // oxlint-disable-next-line ren/no-comments -- The brain refused a start after the run counted it as started.
     yield* runner.onStartRejected((sessionId) =>
       database.db
         .update(run)

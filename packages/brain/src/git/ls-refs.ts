@@ -5,14 +5,14 @@ import { HttpClientRequest, type HttpClientResponse } from "effect/http"
 
 export const commitPattern = /^[0-9a-f]{40}$/u
 
-// oxlint-disable-next-line ren/no-comments -- R9: anonymous is a read without Authorization; placeholder is a read with ren:<LABEL>, which the egress replaces with the token of the space.
+// oxlint-disable-next-line ren/no-comments -- Anonymous is a read without Authorization; placeholder is a read with ren:<LABEL>, which the egress replaces with the token of the space.
 export type Access = "anonymous" | "placeholder"
 
 const encoder = new TextEncoder()
 
 const pktLine = (line: string) => `${(encoder.encode(line).length + 4).toString(16).padStart(4, "0")}${line}`
 
-// oxlint-disable-next-line ren/no-comments -- R34: git protocol v2 ls-refs with ref-prefix, so the host sends only these refs and not every pull request ref. "0001" ends the command, "0000" ends the request.
+// oxlint-disable-next-line ren/no-comments -- Git protocol v2 ls-refs with ref-prefix, so the host sends only these refs and not every pull request ref. "0001" ends the command, "0000" ends the request.
 const body = (ref: string | undefined) =>
   [
     pktLine("command=ls-refs\n"),
@@ -47,7 +47,7 @@ const listed = (bytes: Uint8Array) => {
   return refs
 }
 
-// oxlint-disable-next-line ren/no-comments -- ref-prefix matches by prefix, so the names are compared exactly. A 40-character commit is its own answer (R33).
+// oxlint-disable-next-line ren/no-comments -- ref-prefix matches by prefix, so the names are compared exactly. A 40-character commit is its own answer.
 export const commitOf = (bytes: Uint8Array, ref: string | undefined) => {
   const refs = listed(bytes)
   if (!ref) return refs.get("HEAD")
@@ -55,7 +55,7 @@ export const commitOf = (bytes: Uint8Array, ref: string | undefined) => {
   return refs.get(`refs/heads/${ref}`) ?? refs.get(`refs/tags/${ref}`)
 }
 
-// oxlint-disable-next-line ren/no-comments -- R9: the request goes without Authorization first; after a 401 or a 404 it goes again with the placeholder in `authorization`.
+// oxlint-disable-next-line ren/no-comments -- The request goes without Authorization first; after a 401 or a 404 it goes again with the placeholder in `authorization`.
 export const request = <E>(
   send: (request: HttpClientRequest.HttpClientRequest) => Effect.Effect<HttpClientResponse.HttpClientResponse, E>,
   input: { readonly url: string; readonly ref: string | undefined; readonly authorization: string },

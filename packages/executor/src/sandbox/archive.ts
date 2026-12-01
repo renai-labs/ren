@@ -19,7 +19,7 @@ const joined = (parts: ReadonlyArray<Uint8Array>) => {
   return out
 }
 
-// oxlint-disable-next-line ren/no-comments -- R40: an entry under the folder arrives as start, its bytes chunk by chunk, then end, so a large file never sits in memory.
+// oxlint-disable-next-line ren/no-comments -- An entry under the folder arrives as start, its bytes chunk by chunk, then end, so a large file never sits in memory.
 type Event =
   | { readonly type: "start"; readonly path: string; readonly entry: string }
   | { readonly type: "bytes"; readonly bytes: Uint8Array }
@@ -175,7 +175,7 @@ export const pack = (workspace: string) =>
     if (!response.ok) return yield* failed(`The upload answered ${response.status}`)
   })
 
-// oxlint-disable-next-line ren/no-comments -- Downloads into a staging folder beside the path and renames it at the end, so the path exists only with every file in it. R41: one download runs for each path; a second unpack waits for it, and downloads itself when the first was interrupted.
+// oxlint-disable-next-line ren/no-comments -- Downloads into a staging folder beside the path and renames it at the end, so the path exists only with every file in it. One download runs for each path; a second unpack waits for it, and downloads itself when the first was interrupted.
 export const unpack = (workspace: string) => {
   const running = new Map<string, Deferred.Deferred<Exit.Exit<void, HandApi.ArchiveError | HandApi.FileSystemError>>>()
   const download = (input: HandApi.UnpackInput, target: string) =>

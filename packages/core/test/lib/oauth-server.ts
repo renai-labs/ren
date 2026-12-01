@@ -1,6 +1,6 @@
 export * as OAuthServer from "./oauth-server.js"
 
-// oxlint-disable-next-line ren/no-comments -- A local MCP server and OAuth authorization server on 127.0.0.1 (connections.md §15). Each test sets what it answers and reads what Ren sent.
+// oxlint-disable-next-line ren/no-comments -- A local MCP server and OAuth authorization server on 127.0.0.1. Each test sets what it answers and reads what Ren sent.
 export interface Options {
   challenge?: { resourceMetadata?: boolean; scope?: string } | "none" | "open"
   resourceMetadata?: "path" | "root" | "none"

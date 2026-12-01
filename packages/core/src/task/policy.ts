@@ -26,7 +26,7 @@ const every = SpacePolicy.organizationRoles
 
 const labelWrites = Primitive.actions(Label.definition, ["create", "update", "archive"])
 
-// oxlint-disable-next-line ren/no-comments -- access §6: tasks are for space members; org labels for admins, space labels for members.
+// oxlint-disable-next-line ren/no-comments -- Tasks are for space members; org labels for admins, space labels for members.
 export const documents = [
   {
     resource: Task.definition.name,

@@ -69,7 +69,7 @@ const decode = (field: string) =>
     Effect.mapError(() => new Tampered({ message: "The sealed value is not base64." })),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Each value gets a random data key (AES-256-GCM, the context as additional data); the newest master key wraps the data key, bound to the same context. The master key id stays on the row, so older keys still open it (§6.8).
+// oxlint-disable-next-line ren/no-comments -- Each value gets a random data key (AES-256-GCM, the context as additional data); the newest master key wraps the data key, bound to the same context. The master key id stays on the row, so older keys still open it.
 export const layerLocal = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -123,7 +123,7 @@ export const layerLocal = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- During a move of master keys, rows of both key sets open; every seal and rewrap uses the target (§6.8, `envelope-rewrap` run).
+// oxlint-disable-next-line ren/no-comments -- During a move of master keys, rows of both key sets open; every seal and rewrap uses the target (`envelope-rewrap` run).
 export const layerMove = <E1, R1, E2, R2>(from: Layer.Layer<Service, E1, R1>, to: Layer.Layer<Service, E2, R2>) =>
   Layer.effect(
     Service,

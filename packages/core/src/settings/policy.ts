@@ -9,7 +9,7 @@ import { SpacePolicy } from "../space/policy.js"
 
 const facts = { spaceMember: "space.member" } as const
 
-// oxlint-disable-next-line ren/no-comments -- access §3, §11: org settings for admins, space settings for members.
+// oxlint-disable-next-line ren/no-comments -- Org settings for admins, space settings for members.
 export const documents = [
   {
     resource: OrganizationSettings.definition.name,

@@ -18,7 +18,7 @@ export const actions = {
   send: `${Session.definition.name}.send`,
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- access §5: a chat belongs to its space and its members.
+// oxlint-disable-next-line ren/no-comments -- A chat belongs to its space and its members.
 export const documents = [
   {
     resource: Session.definition.name,

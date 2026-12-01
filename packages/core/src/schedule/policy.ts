@@ -14,7 +14,7 @@ export const facts = { spaceMember: "schedule.spaceMember" } as const
 
 export const membership = alias(Database.Schema.space_member, "schedule_membership")
 
-// oxlint-disable-next-line ren/no-comments -- schedules S9: every member of a schedule's space can do everything with it, as with chats (access §5).
+// oxlint-disable-next-line ren/no-comments -- Every member of a schedule's space can do everything with it, as with chats.
 export const documents = [
   {
     resource: Schedule.definition.name,

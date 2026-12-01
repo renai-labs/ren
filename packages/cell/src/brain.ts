@@ -35,7 +35,7 @@ const prefix = "/ren"
 
 export const owns = (pathname: string) => pathname === prefix || pathname.startsWith(`${prefix}/`)
 
-// oxlint-disable-next-line ren/no-comments -- E60, HR14: a brain without a valid host token or without a model list pulls and reads the models at once, then answers.
+// oxlint-disable-next-line ren/no-comments -- A brain without a valid host token or without a model list pulls and reads the models at once, then answers.
 const check = Effect.gen(function* () {
   const models = yield* ModelCatalog.Service
   const info = yield* Cell.Info

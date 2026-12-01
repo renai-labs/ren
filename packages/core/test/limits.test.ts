@@ -141,7 +141,7 @@ const withBackend = <A, E, R>(body: (test: Effect.Success<typeof plugin>) => Eff
 const get = (actor: Parameters<Limits.Interface["get"]>[0], id: Session.ID) =>
   Limits.Service.use((limits) => limits.get(actor, id))
 
-describe("Limits.get (Providers §9.3)", () => {
+describe("Limits.get", () => {
   it.live("a seat model shows the windows of its provider's seat that served the chat last", () =>
     withBackend((test) =>
       Effect.gen(function* () {

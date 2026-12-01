@@ -17,7 +17,7 @@ export interface Interface {
   readonly resolve: (pointer: Pointer) => Effect.Effect<Resolved, Failed>
 }
 
-// oxlint-disable-next-line ren/no-comments -- R20, R54: a skill reads through the git hosts, as a reference does.
+// oxlint-disable-next-line ren/no-comments -- A skill reads through the git hosts, as a reference does.
 export const make = (hosts: GitHosts.Interface): Interface => ({
   resolve: Effect.fn("SkillSource.resolve")(function* (pointer: Pointer) {
     const failed = (error: GitHosts.Failed) => new Failed({ message: error.message })

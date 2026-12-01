@@ -102,7 +102,7 @@ export const keepMessages = Effect.fnUntraced(function* (
     )
 })
 
-// oxlint-disable-next-line ren/no-comments -- The brain notes a chat whose workspace files were lost with a synthetic message (E105); Ren keeps its time for the app's notice (E117).
+// oxlint-disable-next-line ren/no-comments -- The brain notes a chat whose workspace files were lost with a synthetic message; Ren keeps its time for the app's notice.
 export const filesResetAt = Effect.fnUntraced(function* (transaction: Database.Transaction, sessionId: Session.ID) {
   const delivered = yield* transaction
     .select({

@@ -10,7 +10,7 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/cell/CredentialEnv") {}
 
-// oxlint-disable-next-line ren/no-comments -- HR18: the env vars of each pull apply at once, a removal too. A process reads them when it starts, so a running one keeps its copy.
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull apply at once, a removal too. A process reads them when it starts, so a running one keeps its copy.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

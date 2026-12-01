@@ -36,14 +36,14 @@ export const failed = (unavailable: GitHost.Unavailable) =>
 
 export const answerWithin = Duration.seconds(15)
 
-// oxlint-disable-next-line ren/no-comments -- R35: the limit is inside each read, so a slow host fails the read and a cache keeps its last good result (a caller that stops waiting would remove the cache entry).
+// oxlint-disable-next-line ren/no-comments -- The limit is inside each read, so a slow host fails the read and a cache keeps its last good result (a caller that stops waiting would remove the cache entry).
 export const within = (name: string) =>
   Effect.timeoutOrElse({
     duration: answerWithin,
     orElse: () => Effect.fail(failed({ reason: "timeout", name, detail: Duration.format(answerWithin) })),
   })
 
-// oxlint-disable-next-line ren/no-comments -- R51: one git host, such as GitHub. A second host is a new implementation of this interface.
+// oxlint-disable-next-line ren/no-comments -- One git host, such as GitHub. A second host is a new implementation of this interface.
 export interface Host {
   readonly kind: GitHost.Kind
   readonly name: Effect.Effect<string>

@@ -34,7 +34,7 @@ const naming = (reserved: ReadonlyArray<string> = []): AppCatalog.Naming => ({
 })
 
 describe("AppCatalog.nameConflicts", () => {
-  test("MCP names are keyed by server, so two profiles of one app do not clash (§8 rule 2)", () => {
+  test("MCP names are keyed by server, so two profiles of one app do not clash", () => {
     expect(
       AppCatalog.nameConflicts(
         catalog([mcp("gmail__acme", "gmail", "acme"), mcp("gmail__globex", "gmail", "globex")]),

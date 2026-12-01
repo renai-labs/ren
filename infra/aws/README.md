@@ -93,7 +93,7 @@ to reach the bucket endpoint for presigned uploads and downloads.
 Plan and apply the stack, then use the release workflow to deploy the server
 image and updated task configuration. Applying Terraform does not move the ECS
 service to the new task revision. Verify the complete chat-to-public-artifact
-flow after deployment; see `docs/artifact-cloudflare.md`.
+flow after deployment.
 
 Each artifact is served at `https://<label>.<domain>/`. Switching configuration
 does not migrate existing artifacts between providers, accounts, namespaces or

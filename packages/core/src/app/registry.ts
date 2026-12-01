@@ -189,7 +189,7 @@ export const layer = Layer.effect(
           : []
         ).map((app) => [app.slug, app]),
       )
-      // oxlint-disable-next-line ren/no-comments -- P37: a publication writes registry apps only; a custom app's slug is refused, never written onto.
+      // oxlint-disable-next-line ren/no-comments -- A publication writes registry apps only; a custom app's slug is refused, never written onto.
       const custom = [...locked.values()].find((app) => app.organization_id)
       if (custom)
         return yield* new Primitive.Conflict({

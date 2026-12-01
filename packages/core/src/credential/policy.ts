@@ -42,7 +42,7 @@ const every = SpacePolicy.organizationRoles
 
 const admins = SpacePolicy.administratorRoles
 
-// oxlint-disable-next-line ren/no-comments -- access §10: who writes, moves and sees each credential owner.
+// oxlint-disable-next-line ren/no-comments -- Who writes, moves and sees each credential owner.
 export const documents = [
   {
     resource: Credential.definition.name,
@@ -75,7 +75,7 @@ export interface Context {
   readonly isFenced: boolean
 }
 
-// oxlint-disable-next-line ren/no-comments -- The facts of a target owner; a fenced agent is not the person (AC18).
+// oxlint-disable-next-line ren/no-comments -- The facts of a target owner; a fenced agent is not the person.
 export const resource = (owner: Credential.Owner, context: Context): Access.Resource => {
   if (owner.kind === "org") return { facts: [facts.org] }
   if (owner.kind === "space") return { facts: context.isSpaceMember ? [facts.spaceMember] : [] }

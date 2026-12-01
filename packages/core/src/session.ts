@@ -140,7 +140,7 @@ const toInfo = (row: Row): Session.Info => ({
 
 const modelNotFound = new Primitive.NotFound({ message: "Model not found." })
 
-// oxlint-disable-next-line ren/no-comments -- Saved history read limits (E111).
+// oxlint-disable-next-line ren/no-comments -- Saved history read limits.
 const historyReads = 4
 
 const historyWaiting = 16

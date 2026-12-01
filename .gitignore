@@ -49,4 +49,5 @@ packages/mobile/android/build/
 packages/mobile/android/app/build/
 
 # Local notes, never committed
-specs/editions.md
+/specs/
+/docs/

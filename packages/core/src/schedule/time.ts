@@ -12,7 +12,7 @@ const offsetAt = (instant: number, zone: DateTime.TimeZone) =>
 
 const wallOf = (instant: number, zone: DateTime.TimeZone) => instant + offsetAt(instant, zone)
 
-// oxlint-disable-next-line ren/no-comments -- S30, as Temporal Schedules: a local time maps to no instant in the spring-forward gap, and to two in the repeated fall-back hour.
+// oxlint-disable-next-line ren/no-comments -- As Temporal Schedules: a local time maps to no instant in the spring-forward gap, and to two in the repeated fall-back hour.
 const instantsOf = (wall: number, zone: DateTime.TimeZone) => {
   const guess = wall - offsetAt(wall, zone)
   return [...new Set([guess - 3 * hour, guess + 3 * hour].map((probe) => wall - offsetAt(probe, zone)))]
@@ -72,7 +72,7 @@ export const nextFire = (row: Pick<Row, "cron" | "time_zone" | "until_at" | "run
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- S2: the latest fire that is due; the earlier missed fires do not run.
+// oxlint-disable-next-line ren/no-comments -- The latest fire that is due; the earlier missed fires do not run.
 export const latestFire = (row: Row, now: Date) => {
   if (row.run_at) return row.run_at
   const end = row.until_at && row.until_at.getTime() < now.getTime() ? row.until_at : now
@@ -85,7 +85,7 @@ export const latestFire = (row: Row, now: Date) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- S33: the shortest time between the next fires of a cron, over its next 100 fires.
+// oxlint-disable-next-line ren/no-comments -- The shortest time between the next fires of a cron, over its next 100 fires.
 export const shortestGap = (row: Pick<Row, "cron" | "time_zone" | "until_at" | "run_at">, after: Date) =>
   Array.from({ length: 100 }).reduce<{ readonly last: Option.Option<Date>; readonly gap: number }>(
     (state) =>
@@ -105,7 +105,7 @@ export const shortestGap = (row: Pick<Row, "cron" | "time_zone" | "until_at" | "
     { last: nextFire(row, after), gap: Number.POSITIVE_INFINITY },
   ).gap
 
-// oxlint-disable-next-line ren/no-comments -- S15: a timed run of a cron retries until the cron's next fire after the run was claimed (a missed fire is claimed late, S2); a one-time or manual run for an hour.
+// oxlint-disable-next-line ren/no-comments -- A timed run of a cron retries until the cron's next fire after the run was claimed (a missed fire is claimed late); a one-time or manual run for an hour.
 export const deadlineOf = (
   row: Pick<Row, "cron" | "time_zone" | "until_at" | "run_at">,
   run: { readonly scheduledAt: Date; readonly claimedAt: Date; readonly trigger: "timed" | "manual" },

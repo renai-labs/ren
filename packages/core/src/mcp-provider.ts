@@ -31,7 +31,7 @@ export class Failed extends Schema.TaggedError<Failed>()("McpProvider.Failed", {
   isFatal: Schema.optional(Schema.Boolean).annotate({ description: "The account is gone; a retry cannot help." }),
 }) {}
 
-// oxlint-disable-next-line ren/no-comments -- The provider's own state for one credential. Core seals it and never reads it (P39).
+// oxlint-disable-next-line ren/no-comments -- The provider's own state for one credential. Core seals it and never reads it.
 export const State = Schema.Json
 export type State = typeof State.Type
 
@@ -44,7 +44,7 @@ export interface Route {
   readonly expiresAt?: DateTime.Utc
 }
 
-// oxlint-disable-next-line ren/no-comments -- profiles.md §14, in Ren words only (P39). `account` is the provider's id for the person's account; each credential pins one, so the provider never picks one (K24). `remove` counts "already gone" as done.
+// oxlint-disable-next-line ren/no-comments -- In Ren words only. `account` is the provider's id for the person's account; each credential pins one, so the provider never picks one. `remove` counts "already gone" as done.
 export interface Provider {
   readonly id: Credential.Provider
   readonly connect: (input: {
@@ -76,7 +76,7 @@ export const registryOf = (providers: ReadonlyArray<Provider>): RegistryInterfac
   },
 })
 
-// oxlint-disable-next-line ren/no-comments -- §14 rule 1 (P38): the deployment's providers. A provider layer adds itself to the registry it finds; with none, every provider id is Unavailable and apps still decode.
+// oxlint-disable-next-line ren/no-comments -- The deployment's providers. A provider layer adds itself to the registry it finds; with none, every provider id is Unavailable and apps still decode.
 export class Registry extends Context.Reference<RegistryInterface>("@ren/core/McpProvider/Registry", {
   defaultValue: () => registryOf([]),
 }) {}
@@ -111,7 +111,7 @@ const composioStatus = (status: string): AccountStatus => {
   return "gone"
 }
 
-// oxlint-disable-next-line ren/no-comments -- connections.md §10 (K20 to K24): COMPOSIO_API_KEY stays in Ren; without it the layer adds nothing. The auth config is found or created at run time per toolkit and kept in memory. The Composio user is the credential id; each session enables one toolkit, pins the account, and turns off connection management, the workbench, proxy execute and instant tools. Calls go to REST v3.1 with Effect's HttpClient. An ACTIVE status is kept 5 minutes.
+// oxlint-disable-next-line ren/no-comments -- COMPOSIO_API_KEY stays in Ren; without it the layer adds nothing. The auth config is found or created at run time per toolkit and kept in memory. The Composio user is the credential id; each session enables one toolkit, pins the account, and turns off connection management, the workbench, proxy execute and instant tools. Calls go to REST v3.1 with Effect's HttpClient. An ACTIVE status is kept 5 minutes.
 export const composio = Effect.gen(function* () {
   const key = yield* Config.option(Config.Redacted("COMPOSIO_API_KEY"))
   const base = (yield* Config.String("COMPOSIO_URL").pipe(Config.withDefault("https://backend.composio.dev"))).replace(
@@ -214,7 +214,7 @@ export const composio = Effect.gen(function* () {
       const found = yield* stateOf(state)
       return { upstream: Redacted.make(found.url), headers: [{ name: "x-api-key", value: apiKey }] }
     }),
-    // oxlint-disable-next-line ren/no-comments -- K29: a new session for the same account; the caller cleans up the old one.
+    // oxlint-disable-next-line ren/no-comments -- A new session for the same account; the caller cleans up the old one.
     renew: Effect.fn("McpProvider.composio.renew")(function* (state) {
       const found = yield* stateOf(state)
       yield* Cache.invalidate(statuses, found.account)
@@ -239,7 +239,7 @@ export const composio = Effect.gen(function* () {
 
 export const layerComposio = layer([composio])
 
-// oxlint-disable-next-line ren/no-comments -- K23: wait until the account is active, once per second for at most 10 seconds.
+// oxlint-disable-next-line ren/no-comments -- Wait until the account is active, once per second for at most 10 seconds.
 export const waitActive = (provider: Provider, account: string) =>
   provider.status(account).pipe(
     Effect.repeat({
@@ -293,7 +293,7 @@ const CleanupRun = DurableRunner.make("McpProviderCleanup", {
     `${payload.provider}-cleanup:${payload.account ?? payload.sealed?.credentialId ?? JSON.stringify(payload.state ?? null)}`,
 })
 
-// oxlint-disable-next-line ren/no-comments -- connections.md §10 rule 9 (K27): remove the state, then the account; one already gone counts as done. A failure retries with a backoff from 1 minute to 1 hour; after 24 hours it stops, logs and alerts.
+// oxlint-disable-next-line ren/no-comments -- Remove the state, then the account; one already gone counts as done. A failure retries with a backoff from 1 minute to 1 hour; after 24 hours it stops, logs and alerts.
 export const cleanUp = Effect.fnUntraced(function* (
   provider: Provider,
   leftover: { readonly state?: State | undefined; readonly account?: string | undefined },

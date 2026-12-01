@@ -114,7 +114,7 @@ it.live(
 )
 
 it.live(
-  "each mutation of §11 changes the fingerprint of the spaces it reaches, and clears the egress cache where the table says so; members and other spaces never change a reach (private-spaces rule 17)",
+  "each mutation changes the fingerprint of the spaces it reaches, and clears the egress cache where the table says so; members and other spaces never change a reach (private-spaces rule 17)",
   () =>
     Effect.gen(function* () {
       const apps = yield* App.Service

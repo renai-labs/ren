@@ -213,5 +213,5 @@ export const permissionSessions = (state: State) => asking(state.permissions)
 
 export const formSessions = (state: State) => asking(state.forms)
 
-// oxlint-disable-next-line ren/no-comments -- Questions whose turn stopped before an answer (E129); an answer goes as a message that quotes them.
+// oxlint-disable-next-line ren/no-comments -- Questions whose turn stopped before an answer; an answer goes as a message that quotes them.
 export const expiredForms = (state: State, sessionID: string) => state.expired[sessionID] ?? none

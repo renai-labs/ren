@@ -72,7 +72,7 @@ export const environment = pgTable(
       .$type<MachineTemplate.ID>()
       .notNull()
       .references(() => environment_template.id, { onDelete: "cascade" }),
-    // oxlint-disable-next-line ren/no-comments -- private-spaces PS8: one space per environment; null on older ones.
+    // oxlint-disable-next-line ren/no-comments -- One space per environment; null on older ones.
     space_id: text()
       .$type<Space.ID>()
       .references(() => space.id, { onDelete: "cascade" }),

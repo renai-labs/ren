@@ -44,7 +44,7 @@ export const joinRequestActions = {
   cancel: Primitive.action(SpaceJoinRequest.definition, "cancel"),
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- access §4: `get` is the list entry, `read` is what is inside.
+// oxlint-disable-next-line ren/no-comments -- `get` is the list entry, `read` is what is inside.
 export const documents = [
   {
     resource: Space.definition.name,

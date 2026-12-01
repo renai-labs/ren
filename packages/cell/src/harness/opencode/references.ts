@@ -13,7 +13,7 @@ import type { OpenCodeCopies } from "./copies.js"
 
 const writes = new Set(["edit", "write", "patch"])
 
-// oxlint-disable-next-line ren/no-comments -- R2, R49: one root in the folder that every session on the environment shares.
+// oxlint-disable-next-line ren/no-comments -- One root in the folder that every session on the environment shares.
 export const rootsOf = (directory: string) =>
   [Repositories.root, Drives.root].map((root) => `${Hand.sharedDirectoryOf({ directory })}/${root}`)
 
@@ -24,7 +24,7 @@ export const make = Effect.fnUntraced(function* (input: {
   readonly references: Effect.Effect<ReadonlyArray<Reference.Info>>
   readonly drives: () => Drive.Availability | undefined
 }) {
-  // oxlint-disable-next-line ren/no-comments -- R7: a chat without an environment cannot read a reference, so it gets none.
+  // oxlint-disable-next-line ren/no-comments -- A chat without an environment cannot read a reference, so it gets none.
   if (!input.hasWorkspace) return { refresh: Effect.void, items: (): ReadonlyArray<OpenCodeCopies.Item> => [] }
   const shared = Hand.sharedDirectoryOf({ directory: input.context.location.directory })
   const sources = [

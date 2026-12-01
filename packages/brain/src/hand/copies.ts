@@ -34,7 +34,7 @@ export interface Failure<I extends Item = Item> {
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Failed mounts and setups retain their explanation until the next turn or destination; other failed copies can retry immediately.
   readonly ensure: <I extends Item>(items: ReadonlyArray<I>) => Effect.Effect<ReadonlyArray<Failure<I>>>
-  // oxlint-disable-next-line ren/no-comments -- R44: the next call copies every item again; the executor answers at once for a folder that exists.
+  // oxlint-disable-next-line ren/no-comments -- The next call copies every item again; the executor answers at once for a folder that exists.
   readonly turnStarted: Effect.Effect<void>
 }
 

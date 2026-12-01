@@ -31,7 +31,7 @@ const signedWith = (value: CredentialSource.Value): Result.Result<ReadonlyArray<
       ])
     : Result.fail("invalid_value")
 
-// oxlint-disable-next-line ren/no-comments -- Pure: where one credential's value goes in a request, as the ops an egress knows (C36). The egress encodes each replaced value for its location; Ren refuses a value that would break a header (README §6.3 rule 6).
+// oxlint-disable-next-line ren/no-comments -- Pure: where one credential's value goes in a request, as the ops an egress knows. The egress encodes each replaced value for its location; Ren refuses a value that would break a header.
 export const plan = (
   candidate: Credentials.Candidate,
   value: CredentialSource.Value,

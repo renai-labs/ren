@@ -42,7 +42,7 @@ interface Destroyed {
   readonly wasAlive: boolean
 }
 
-// oxlint-disable-next-line ren/no-comments -- The local provider, with the faults a seed turns on: a status and samples that fail (I11), a list that shows only part of the machines (I12). It records each destroy with the row it saw, and lists the real machines for the checks.
+// oxlint-disable-next-line ren/no-comments -- The local provider, with the faults a seed turns on: a status and samples that fail, a list that shows only part of the machines. It records each destroy with the row it saw, and lists the real machines for the checks.
 const faulty = () => {
   const faults = { status: false, partialList: false, recording: true }
   const destroyed: Array<Destroyed> = []

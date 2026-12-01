@@ -104,7 +104,7 @@ export const organizationMember = Effect.fnUntraced(function* (
   return rows.at(0)
 })
 
-// oxlint-disable-next-line ren/no-comments -- access AC12: a private space's archive takes its agents and apps.
+// oxlint-disable-next-line ren/no-comments -- A private space's archive takes its agents and apps.
 export const archiveOwned = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
   const agents = transaction
     .select({ id: Database.Schema.agent.id })
@@ -123,7 +123,7 @@ export const archiveOwned = Effect.fnUntraced(function* (transaction: Database.T
     .where(and(eq(Database.Schema.app.owner_space_id, spaceId), isNull(Database.Schema.app.archived_at)))
 })
 
-// oxlint-disable-next-line ren/no-comments -- Whether a person may send a turn in a space (access §13).
+// oxlint-disable-next-line ren/no-comments -- Whether a person may send a turn in a space.
 export const actsIn = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   access: Access.Interface,

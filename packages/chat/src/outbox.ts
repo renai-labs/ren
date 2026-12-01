@@ -20,7 +20,7 @@ export interface Prompt {
   readonly uploads?: ReadonlyArray<SessionMessage.DriveFile>
 }
 
-// oxlint-disable-next-line ren/no-comments -- A message the brain has not accepted yet, as the host keeps it in browser storage per chat (E118).
+// oxlint-disable-next-line ren/no-comments -- A message the brain has not accepted yet, as the host keeps it in browser storage per chat.
 export interface Kept extends Schema.Schema.Type<typeof Kept> {}
 export const Kept = Schema.Struct({
   id: SessionMessage.ID,

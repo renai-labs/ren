@@ -28,7 +28,7 @@ export interface Discovery {
   readonly info: OAuthServerInfo
 }
 
-// oxlint-disable-next-line ren/no-comments -- credentials §7 rules 2, 3 and 12 (K9, S6): the challenge of an initialize without a token, then protected-resource metadata and the server's metadata in the RFC 8414 and OpenID orders (MCP SDK, which also checks that the metadata names the issuer it was asked for).
+// oxlint-disable-next-line ren/no-comments -- The challenge of an initialize without a token, then protected-resource metadata and the server's metadata in the RFC 8414 and OpenID orders (MCP SDK, which also checks that the metadata names the issuer it was asked for).
 export const discover = (fetch: OAuthFetch.Fetch, url: string, challenge: Response) => {
   const params = extractWWWAuthenticateParams(challenge)
   return Effect.tryPromise({
@@ -41,7 +41,7 @@ export const discover = (fetch: OAuthFetch.Fetch, url: string, challenge: Respon
   }).pipe(Effect.map((info): Discovery => ({ challengeScope: Option.fromNullishOr(params.scope), info })))
 }
 
-// oxlint-disable-next-line ren/no-comments -- credentials §7 rule 4 (A17, A33): Ren's client metadata document, then dynamic registration (deprecated in MCP 2026-07-28, so the last resort), else an org OAuth app.
+// oxlint-disable-next-line ren/no-comments -- Ren's client metadata document, then dynamic registration (deprecated in MCP 2026-07-28, so the last resort), else an org OAuth app.
 export const clientOf = (metadata: AuthorizationServerMetadata | undefined): McpInspection.Client => {
   if (
     metadata?.client_id_metadata_document_supported === true &&

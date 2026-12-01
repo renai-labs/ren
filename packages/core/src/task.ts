@@ -97,7 +97,7 @@ const identifier = /^(?<prefix>.+)-(?<number>\d+)$/u
 
 const iso = (date: Date | null) => date && DateTime.formatIso(DateTime.fromDateUnsafe(date))
 
-// oxlint-disable-next-line ren/no-comments -- access AC8: a new name becomes a space label; a space label wins over an org one.
+// oxlint-disable-next-line ren/no-comments -- A new name becomes a space label; a space label wins over an org one.
 const setLabels = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   task: TaskTrail.Target & { readonly spaceId: Space.ID },
@@ -494,7 +494,7 @@ export const layer = Layer.effect(
           }
           const moved: Array<Task.ID> = []
           if (next.spaceId !== row.task.space_id) {
-            // oxlint-disable-next-line ren/no-comments -- access AC8: a moved task drops the labels of the space it leaves.
+            // oxlint-disable-next-line ren/no-comments -- A moved task drops the labels of the space it leaves.
             yield* transaction.delete(Database.Schema.task_label).where(
               and(
                 inArray(

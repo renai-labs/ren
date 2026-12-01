@@ -20,7 +20,7 @@ const spaces = Database.Schema.space
 
 const profiles = Database.Schema.app_profile
 
-// oxlint-disable-next-line ren/no-comments -- `providers` are the deleted `route` credentials whose session and account at the provider Ren cleans up (§10 rule 9).
+// oxlint-disable-next-line ren/no-comments -- `providers` are the deleted `route` credentials whose session and account at the provider Ren cleans up.
 export interface Removed {
   readonly labels: ReadonlyArray<string>
   readonly workloads: ReadonlyArray<{ readonly kind: "brain"; readonly id: string }>
@@ -123,7 +123,7 @@ export const forSpaceMember = Effect.fnUntraced(function* (
   } satisfies Removed
 })
 
-// oxlint-disable-next-line ren/no-comments -- An archived space leaves every access list (profiles.md §11).
+// oxlint-disable-next-line ren/no-comments -- An archived space leaves every access list.
 export const forSpace = Effect.fnUntraced(function* (transaction: Database.Transaction, spaceId: Space.ID) {
   const removed = yield* remove(transaction, and(eq(table.owner, "space"), eq(table.space_id, spaceId)))
   yield* transaction
@@ -161,7 +161,7 @@ export const forWorkload = Effect.fnUntraced(function* (
   return { ...removed, workloads: [workload] }
 })
 
-// oxlint-disable-next-line ren/no-comments -- After the delete: clear each egress copy (README §6.4 rule 6), and clean up deleted provider credentials at the provider (§10 rule 9).
+// oxlint-disable-next-line ren/no-comments -- After the delete: clear each egress copy, and clean up deleted provider credentials at the provider.
 export const invalidate = Effect.fnUntraced(function* (removed: Removed) {
   const control = yield* EgressControl.Service
   const cleanup = yield* McpProvider.Cleanup

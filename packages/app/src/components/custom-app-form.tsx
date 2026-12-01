@@ -616,7 +616,7 @@ function SourceField(props: {
           aria-invalid={invalid}
           placeholder="https://mcp.example.com/mcp"
           spellCheck={false}
-          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens to the URL field (S2)
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens to the URL field
           autoFocus={props.first && !form.state.editing}
           value={mcp.source}
           onChange={(event) => change((each) => ({ ...each, source: event.target.value }))}

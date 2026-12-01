@@ -15,7 +15,7 @@ export interface Hosts {
 
 const trimmed = (url: string) => url.replace(/\/$/u, "")
 
-// oxlint-disable-next-line ren/no-comments -- R31, R62: Ren sends GITHUB_URL and GITHUB_API_URL in each pull. Without them the brain reads github.com.
+// oxlint-disable-next-line ren/no-comments -- Ren sends GITHUB_URL and GITHUB_API_URL in each pull. Without them the brain reads github.com.
 export const hostsOf = (variables: Readonly<Record<string, string>>): Hosts => {
   const git = trimmed(variables.GITHUB_URL ?? "https://github.com")
   const host = URL.parse(git)?.hostname ?? "github.com"
@@ -32,7 +32,7 @@ const placeholder = GitHost.placeholder("github")
 const bearer = (access: LsRefs.Access): Readonly<Record<string, string>> =>
   access === "placeholder" ? { authorization: `Bearer ${placeholder}` } : {}
 
-// oxlint-disable-next-line ren/no-comments -- R11: each answer to the placeholder has one reason, except a repository that does not exist, which GitHub answers as a private one.
+// oxlint-disable-next-line ren/no-comments -- Each answer to the placeholder has one reason, except a repository that does not exist, which GitHub answers as a private one.
 const reasonOf = (response: HttpClientResponse.HttpClientResponse, name: string, url: string): GitHost.Unavailable => {
   const egress = response.headers["x-ren-egress"]
   if (response.status === 403 && egress === "credential_missing") return { reason: "no_credential", name }

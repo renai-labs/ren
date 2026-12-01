@@ -8,7 +8,7 @@ import { SpacePolicy } from "../space/policy.js"
 
 const writeActions = Primitive.actions(ChannelMapping.definition, ["create", "remove"])
 
-// oxlint-disable-next-line ren/no-comments -- access §13: members map their space; admins map shared spaces only.
+// oxlint-disable-next-line ren/no-comments -- Members map their space; admins map shared spaces only.
 export const documents = [
   {
     resource: ChannelMapping.definition.name,

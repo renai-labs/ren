@@ -1,6 +1,6 @@
 # infra/cloudflare
 
-Terraform for the domain that serves artifacts. The design is in [specs/runtime/artifact-sites.md](../../specs/runtime/artifact-sites.md).
+Terraform for the domain that serves artifacts.
 
 ```
 browser ──HTTPS <label>.<domain>──▶ route *.<domain>/* ──▶ dispatcher ──ARTIFACTS.get(<label>)──▶ artifact Worker in ren-artifacts

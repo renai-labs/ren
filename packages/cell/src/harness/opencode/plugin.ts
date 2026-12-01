@@ -502,7 +502,7 @@ export const make = (
           apps: (yield* Ref.get(applied)).apps,
           onPrompt: Effect.flatten(Ref.get(refreshSkills)),
         })
-        // oxlint-disable-next-line ren/no-comments -- R53: one record of copies for the chat's apps' setup, references and skills.
+        // oxlint-disable-next-line ren/no-comments -- One record of copies for the chat's apps' setup, references and skills.
         const copySources: Array<() => ReadonlyArray<OpenCodeCopies.Item>> = [
           () =>
             Option.match(

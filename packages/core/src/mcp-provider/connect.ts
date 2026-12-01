@@ -54,7 +54,7 @@ const SealedJson = Schema.fromJsonString(Credentials.Sealed)
 const sessions = Database.Schema.oauth_session
 const credentials = Database.Schema.credential
 
-// oxlint-disable-next-line ren/no-comments -- connections.md §10 rules 4, 5 and 8 (K22, K23, K26), profiles.md §14: the provider's user is the credential id; its connect link returns to Ren's callback with `state`. At the callback, wait until the account is active, open its state, save on the same row, then clean up what the save replaced. An account that never gets active, or a save that another connect won, is cleaned up too.
+// oxlint-disable-next-line ren/no-comments -- The provider's user is the credential id; its connect link returns to Ren's callback with `state`. At the callback, wait until the account is active, open its state, save on the same row, then clean up what the save replaced. An account that never gets active, or a save that another connect won, is cleaned up too.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -186,7 +186,7 @@ export const layer = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- connections.md §10 rule 11 (K29): after a 401, the provider renews the state for the same account, and Ren cleans up the old state after the save. A failed renew is fatal.
+// oxlint-disable-next-line ren/no-comments -- After a 401, the provider renews the state for the same account, and Ren cleans up the old state after the save. A failed renew is fatal.
 export const layerRefresher = Layer.effect(
   CredentialRefresh.Refreshers,
   Effect.gen(function* () {

@@ -47,6 +47,13 @@ Test databases are named `ren_test_clone_<uuid>`, cloned from a cached migrated 
 - `bun run test` runs files in isolated parallel workers and waits, or runs fewer workers, when free memory or the machine's memory budget is short. `bun run check`, `bun run lint` and `bun run typecheck` share the budget. Set `REN_TEST_WORKERS=1` for a serial run and `REN_TEST_PROFILE=1` to print setup, body and cleanup timings.
 - `bun run memory` shows who holds the budget. Run another heavy command, such as a build, with `bun run memory queue -- <cmd>`.
 
+## Screenshots and recordings
+
+- Put images and recordings for a PR, an issue or a design on the `qa-evidence` branch: never on `main`, on another branch or under a custom ref. Never merge `qa-evidence`.
+- Path: `<kind>-<number>/<short sha>/<name>.png`, where kind is `pr`, `issue`, `design`, `plan` or `build`.
+- Link: `https://github.com/renai-labs/ren/blob/qa-evidence/<path>?raw=true`.
+- The branch is public: follow "Public repository" in the root AGENTS.md. No customer data, no real accounts, no screens of the private services.
+
 ## Generated code
 
 After changing the protocol, server HttpApi, Better Auth or design tokens, run `bun run generate` from the repo root. Include the generated changes with their source changes.

@@ -35,7 +35,7 @@ export interface Interface {
   ) => Effect.Effect<void>
 }
 
-// oxlint-disable-next-line ren/no-comments -- HR12: a push never waits more than 2 s for a brain, and a failure is ignored: the brain's next timed pull brings the change.
+// oxlint-disable-next-line ren/no-comments -- A push never waits more than 2 s for a brain, and a failure is ignored: the brain's next timed pull brings the change.
 const notifyWithin = Duration.seconds(2)
 
 const pushTo = (

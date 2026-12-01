@@ -138,7 +138,7 @@ export const access = (
   })),
 })
 
-// oxlint-disable-next-line ren/no-comments -- A catalog change reloads OpenCode's servers in the background (HR19); a test that needs the new tools waits for that reload.
+// oxlint-disable-next-line ren/no-comments -- A catalog change reloads OpenCode's servers in the background; a test that needs the new tools waits for that reload.
 export const appsSettled = (instance: Pick<Harness.Instance, "configuration">) =>
   instance.configuration.pipe(
     Effect.repeat({

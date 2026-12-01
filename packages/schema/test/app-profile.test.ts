@@ -6,14 +6,14 @@ const isEnv = Schema.is(Credential.Env)
 const decodeCreate = Schema.decodeUnknownExit(Credential.CreateInput)
 
 describe("AppProfile", () => {
-  test("an app env key has at most 94 characters and holds no __, so every __ in a label marks the slug (§8 rule 4)", () => {
+  test("an app env key has at most 94 characters and holds no __, so every __ in a label marks the slug", () => {
     const env = (name: string) => ({ kind: "env", name, optional: false })
     expect(isEnv(env(`A${"B".repeat(93)}`))).toBe(true)
     expect(isEnv(env(`A${"B".repeat(94)}`))).toBe(false)
     expect(isEnv(env("SHOPIFY__TOKEN"))).toBe(false)
   })
 
-  test("a loose label with __ is refused, because __ belongs to profiles (§8 rule 10)", () => {
+  test("a loose label with __ is refused, because __ belongs to profiles", () => {
     const loose = (label: string) =>
       decodeCreate({
         owner: { kind: "org" },

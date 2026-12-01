@@ -55,7 +55,7 @@ export const make = Effect.fnUntraced(function* (input: {
       Effect.fnUntraced(function* (entry) {
         const declaration = entry.declaration
         if (declaration.type === "content") {
-          // oxlint-disable-next-line ren/no-comments -- An app has one definition (profiles.md P2), so a content skill is named by its content: an edit gives a new directory.
+          // oxlint-disable-next-line ren/no-comments -- An app has one definition, so a content skill is named by its content: an edit gives a new directory.
           const identity = Math.abs(Hash.string(JSON.stringify(declaration))).toString(36)
           const directory = `${root}/${entry.slug}/${identity}`
           const hasFiles = Object.keys(declaration.files).length > 0

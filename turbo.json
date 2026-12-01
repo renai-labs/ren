@@ -22,7 +22,7 @@
       "dependsOn": ["^transit"]
     },
     "//#lint:root": {
-      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!specs/**", "!**/*.md"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
       "outputs": []
     },
     "//#lint:rules": {
@@ -38,7 +38,7 @@
       "outputs": []
     },
     "//#lint:unused": {
-      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!specs/**", "!**/*.md"],
+      "inputs": ["$TURBO_DEFAULT$", "!**/*.md"],
       "outputs": []
     },
     "//#format:check": {

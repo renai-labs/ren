@@ -1,5 +1,5 @@
-# The Postgres instance that Ren, the inference service and the integrations service use. Its
-# password was set when it was made and lives in each service's secret; Terraform never changes it.
+# The Postgres instance. Its password was set when it was made and lives in each service's secret;
+# Terraform never changes it.
 
 resource "aws_db_subnet_group" "database" {
   name        = "${var.database_identifier}-subnets"

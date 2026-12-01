@@ -24,7 +24,7 @@ export const layerNone = Layer.succeed(
   Service.of({ proxyFor: () => Effect.succeedNone, retire: () => Effect.void, enabled: false }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- A machine, a brain's or a remote hand's, sends all its traffic through the egress with a proxy login of its generation (C2). A resume reuses the login; a replace retires it at once, so a sandbox whose destroy failed gets nothing while the next one waits (C40, §8 Replace).
+// oxlint-disable-next-line ren/no-comments -- A machine, a brain's or a remote hand's, sends all its traffic through the egress with a proxy login of its generation. A resume reuses the login; a replace retires it at once, so a sandbox whose destroy failed gets nothing while the next one waits.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -41,7 +41,7 @@ export const layer = Layer.effect(
     const callers = yield* CredentialCallers.Service
     const control = yield* EgressControl.Service
     const envelope = yield* Envelope.Service
-    // oxlint-disable-next-line ren/no-comments -- Every proxy login is sealed; without a key every create would fail at use and the brain would wait in creating with no failure (M3).
+    // oxlint-disable-next-line ren/no-comments -- Every proxy login is sealed; without a key every create would fail at use and the brain would wait in creating with no failure.
     yield* envelope
       .seal(Redacted.make("ren"), {
         organizationId: Auth.OrganizationID.make("org_ren"),

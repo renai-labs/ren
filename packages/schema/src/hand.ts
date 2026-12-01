@@ -36,6 +36,6 @@ export const Access = Schema.Struct({
   }),
 }).annotate({ identifier: "Environment.Access" })
 
-// oxlint-disable-next-line ren/no-comments -- R49: an older server sends no sharedDirectory; its sessions sit in one folder, so .ren beside them is shared.
+// oxlint-disable-next-line ren/no-comments -- An older server sends no sharedDirectory; its sessions sit in one folder, so.ren beside them is shared.
 export const sharedDirectoryOf = (access: Pick<Access, "directory" | "sharedDirectory">) =>
   access.sharedDirectory ?? `${access.directory.slice(0, access.directory.lastIndexOf("/")) || ""}/.ren`

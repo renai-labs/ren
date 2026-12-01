@@ -6,7 +6,7 @@ import { Space } from "./space.js"
 
 export const root = "memory.md"
 
-// oxlint-disable-next-line ren/no-comments -- memory M9: the part of a root file that goes in every turn's context; the agent reads the rest with the read tool.
+// oxlint-disable-next-line ren/no-comments -- The part of a root file that goes in every turn's context; the agent reads the rest with the read tool.
 export const injectedLength = 16_000
 
 const description = `A file path relative to the memory root, such as \`${root}\` or \`people/ana.md\`.`

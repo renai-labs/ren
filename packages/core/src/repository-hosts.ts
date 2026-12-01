@@ -10,11 +10,11 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("RepositoryHo
   message: Schema.String,
 }) {}
 
-// oxlint-disable-next-line ren/no-comments -- R58: one git host as Ren's server sees it. A second host (GitLab) is a new entry.
+// oxlint-disable-next-line ren/no-comments -- One git host as Ren's server sees it. A second host (GitLab) is a new entry.
 export interface Host {
   readonly kind: GitHost.Kind
   readonly host: string
-  // oxlint-disable-next-line ren/no-comments -- R13: the reason that the org cannot read the repository, or none when it can or when the host does not answer.
+  // oxlint-disable-next-line ren/no-comments -- The reason that the org cannot read the repository, or none when it can or when the host does not answer.
   readonly check: (organizationId: Auth.OrganizationID, url: URL) => Effect.Effect<Option.Option<GitHost.Unavailable>>
   readonly list: (organizationId: Auth.OrganizationID) => Effect.Effect<GitHost.Listing, Unavailable>
 }
@@ -43,7 +43,7 @@ const Repositories = Schema.Struct({ total_count: Schema.Number, repositories: S
 
 const answerWithin = "10 seconds"
 
-// oxlint-disable-next-line ren/no-comments -- R13, R26: GitHub reads a repository with the org's installation, or with no token when the org has none. Only a 404 refuses it; a GitHub that does not answer does not block a save.
+// oxlint-disable-next-line ren/no-comments -- GitHub reads a repository with the org's installation, or with no token when the org has none. Only a 404 refuses it; a GitHub that does not answer does not block a save.
 export const github = Effect.gen(function* () {
   const app = yield* GitHubApp.Service
   const http = yield* HttpClient.HttpClient

@@ -49,7 +49,7 @@ export interface Interface extends MachineAccess.Interface<Brain.ID, BrainClient
   ) => Effect.Effect<BrainClient.Target, MachineLifecycle.Unavailable | MachineLifecycle.Starting>
   readonly awake: (brainId: Brain.ID) => Effect.Effect<Option.Option<BrainClient.Target>>
   readonly observe: (brainId: Brain.ID, sessions: ReadonlyArray<PullSession>) => Effect.Effect<void>
-  // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its chats' hand. It is behind the egress when its brain is (R19).
+  // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its chats' hand. It is behind the egress when its brain is.
   readonly hand: (brainId: Brain.ID) => Effect.Effect<Option.Option<Hands.Hand>>
   readonly refreshNetwork: (brainId: Brain.ID) => Effect.Effect<void>
   readonly cleanup: Effect.Effect<void>
@@ -415,7 +415,7 @@ export const layer = Layer.effect(
       target: targetOf,
       boot: Effect.fnUntraced(function* (target, within) {
         const api = yield* client.brain(target)
-        // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready (M1). The last try's reason is the one reported. An older brain does not report pulledAt.
+        // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready. The last try's reason is the one reported. An older brain does not report pulledAt.
         const booted = yield* api.brain["brain.state"]().pipe(
           Effect.mapError(() => `The brain did not answer within ${Duration.format(within)}`),
           Effect.flatMap((found) =>
@@ -444,7 +444,7 @@ export const layer = Layer.effect(
         )
         if (Option.isSome(woke))
           return yield* update(target.brainId, { last_pulled_at: yield* now }).pipe(Effect.as(true))
-        // oxlint-disable-next-line ren/no-comments -- A slow wake is not a dead brain: Ren replaces it only when /ren/state does not answer either (E132).
+        // oxlint-disable-next-line ren/no-comments -- A slow wake is not a dead brain: Ren replaces it only when /ren/state does not answer either.
         const answers = yield* api.brain["brain.state"]().pipe(Effect.timeoutOption("10 seconds"), Effect.option)
         if (Option.isNone(answers) || Option.isNone(answers.value)) {
           yield* Effect.logWarning(
@@ -596,7 +596,7 @@ export const layer = Layer.effect(
       Effect.forkScoped,
     )
 
-    // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its server token carries Ren's current address (E119). Asleep brains learn it at their wake.
+    // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its server token carries Ren's current address. Asleep brains learn it at their wake.
     yield* Effect.gen(function* () {
       const running = yield* database.db
         .select()

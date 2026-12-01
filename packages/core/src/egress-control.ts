@@ -20,7 +20,7 @@ export const workloadPrefix = (workload: { readonly kind: string; readonly id: s
 
 export const layerNone = Layer.succeed(Service, Service.of({ invalidate: () => Effect.void }))
 
-// oxlint-disable-next-line ren/no-comments -- Ren tells every egress copy to drop the answers it keeps (C40). The first call is awaited; a copy that does not answer is retried in the background, and its 30 s answer lifetime bounds the delay.
+// oxlint-disable-next-line ren/no-comments -- Ren tells every egress copy to drop the answers it keeps. The first call is awaited; a copy that does not answer is retried in the background, and its 30 s answer lifetime bounds the delay.
 export const layerHttp = Layer.effect(
   Service,
   Effect.gen(function* () {

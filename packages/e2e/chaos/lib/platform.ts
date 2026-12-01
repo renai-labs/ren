@@ -29,13 +29,6 @@ export const live = unless({
   reason: "live model cases run under chaos:live or chaos:deployed with CHAOS_LIVE_MODEL set",
 })
 
-export const litellm = unless({
-  met: Boolean(
-    process.env.CHAOS_LITELLM_ADMIN_URL && process.env.CHAOS_LITELLM_ADMIN_KEY && process.env.CHAOS_INFERENCE_URL,
-  ),
-  reason: "Gateway key cases need CHAOS_LITELLM_ADMIN_URL, CHAOS_LITELLM_ADMIN_KEY and CHAOS_INFERENCE_URL",
-})
-
 export const e2b = unless({
   met: mode === "deployed" && Boolean(process.env.E2B_API_KEY && process.env.CHAOS_E2B_TEMPLATE),
   reason: "E2B cases run under chaos:deployed with E2B_API_KEY and CHAOS_E2B_TEMPLATE",
@@ -56,4 +49,4 @@ export const soak = unless({
   reason: "soak cases run with CHAOS_SOAK_MS set to a duration",
 })
 
-export const unmet = { wrangler, docker, github, live, litellm, e2b, cloudflare, slow, soak }
+export const unmet = { wrangler, docker, github, live, e2b, cloudflare, slow, soak }

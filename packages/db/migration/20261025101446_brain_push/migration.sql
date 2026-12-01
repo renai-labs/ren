@@ -1,4 +1,4 @@
--- HR10, HR11, HR23, HR25: a write that a running brain must see at once sends NOTIFY ren_brains with the scope of the brains it reaches: 'space:<id>', 'org:<id>' or 'all'. Postgres sends it at commit and folds the same payload in one transaction into one notification.
+-- A write that a running brain must see at once sends NOTIFY ren_brains with the scope of the brains it reaches: 'space:<id>', 'org:<id>' or 'all'. Postgres sends it at commit and folds the same payload in one transaction into one notification.
 CREATE FUNCTION ren_notify_brains() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   r record;

@@ -39,12 +39,12 @@ export const refreshAfter = Duration.days(1)
 
 export const retryAfter = Duration.minutes(1)
 
-// oxlint-disable-next-line ren/no-comments -- R45: the lookups and the last good commits of one brain are bounded; the oldest goes first.
+// oxlint-disable-next-line ren/no-comments -- The lookups and the last good commits of one brain are bounded; the oldest goes first.
 export const capacity = 1000
 
 const keyOf = (key: Key) => `${key.repository}#${key.branch ?? ""}`
 
-// oxlint-disable-next-line ren/no-comments -- R3: one lookup per reference and day for the whole brain. A failed lookup is tried again after a minute and keeps the last good commit until then; a commit in the branch never changes.
+// oxlint-disable-next-line ren/no-comments -- One lookup per reference and day for the whole brain. A failed lookup is tried again after a minute and keeps the last good commit until then; a commit in the branch never changes.
 export const make = Effect.fnUntraced(function* (
   hosts: GitHosts.Interface,
   options: { readonly refresh: Duration.Input; readonly retry: Duration.Input } = {
@@ -125,7 +125,7 @@ export const make = Effect.fnUntraced(function* (
     chat: Effect.fnUntraced(function* (input) {
       const current = yield* Ref.make<ReadonlyArray<References.Prepared>>([])
       const lookups = yield* Semaphore.make(1)
-      // oxlint-disable-next-line ren/no-comments -- R36, R37: one lookup at a time for the chat. The start and a settings change look up in the background; a prompt waits.
+      // oxlint-disable-next-line ren/no-comments -- One lookup at a time for the chat. The start and a settings change look up in the background; a prompt waits.
       const lookUp = lookups.withPermit(
         Effect.gen(function* () {
           const next = yield* prepare(yield* input.references)

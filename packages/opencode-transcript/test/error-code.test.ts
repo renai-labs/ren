@@ -11,7 +11,7 @@ const failed = (error: Record<string, unknown>) =>
     (event) => ("error" in event.data ? event.data.error : undefined),
   )
 
-describe("a model error reaches the chat with Ren's code (providers §9.4)", () => {
+describe("a model error reaches the chat with Ren's code", () => {
   test("the gateway's refusal names the code, whether to retry and the reset, from the body on the chat completions route", () => {
     const body = JSON.stringify({
       error: {

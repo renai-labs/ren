@@ -11,7 +11,7 @@ export interface Remote {
   readonly sendsSpeaker: boolean
 }
 
-// oxlint-disable-next-line ren/no-comments -- §6.4 rule 3: a sign-in sends its token as a Bearer placeholder, a bearer or header MCP its pasted field in its header. A basic credential needs no placeholder: the egress sets its header by host. A managed MCP sends the integrations placeholder. A provider MCP names its credential only in its path (rule 4); the egress refuses a placeholder that its route leaves behind.
+// oxlint-disable-next-line ren/no-comments -- A sign-in sends its token as a Bearer placeholder, a bearer or header MCP its pasted field in its header. A basic credential needs no placeholder: the egress sets its header by host. A managed MCP sends the integrations placeholder. A provider MCP names its credential only in its path; the egress refuses a placeholder that its route leaves behind.
 const headersOf = (entry: AppCatalog.McpEntry): Readonly<Record<string, string>> => {
   const auth = entry.declaration.auth
   if (!entry.label || entry.declaration.transport.type === "provider") return {}
@@ -31,7 +31,7 @@ const urlOf = (entry: AppCatalog.McpEntry, url: string) => {
   return withKey.toString()
 }
 
-// oxlint-disable-next-line ren/no-comments -- How a brain calls an MCP that does not run in its environment. A managed MCP also sends its speaker (integrations spec §5.1).
+// oxlint-disable-next-line ren/no-comments -- How a brain calls an MCP that does not run in its environment. A managed MCP also sends its speaker.
 export const remoteOf = (entry: AppCatalog.McpEntry): Option.Option<Remote> => {
   const transport = entry.declaration.transport
   const url = Mcp.Transport.match(transport, {

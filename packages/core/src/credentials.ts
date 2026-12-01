@@ -45,10 +45,10 @@ import { Primitive } from "./primitive.js"
 
 export type OwnerKind = Credential.OwnerKind | "workload"
 
-// oxlint-disable-next-line ren/no-comments -- The order applies to loose keys; a profile label is unique among the credentials a workload reaches (profiles.md §13 rule 3).
+// oxlint-disable-next-line ren/no-comments -- The order applies to loose keys; a profile label is unique among the credentials a workload reaches.
 export const lookupOrder: ReadonlyArray<OwnerKind> = ["workload", "profile", "person", "space", "org"]
 
-// oxlint-disable-next-line ren/no-comments -- The scope of a workload (README §6.4 rule 2, A37).
+// oxlint-disable-next-line ren/no-comments -- The scope of a workload.
 export interface Scope {
   readonly organizationId: Auth.OrganizationID
   readonly workload: Workload.Info
@@ -56,7 +56,7 @@ export interface Scope {
   readonly person: Option.Option<Auth.UserID>
 }
 
-// oxlint-disable-next-line ren/no-comments -- `revision` is set when Ren can renew the value after an upstream 401: sign-ins, client credentials and provider routes at their stored revision, minted values at 0 (K16, §9 rule 7).
+// oxlint-disable-next-line ren/no-comments -- `revision` is set when Ren can renew the value after an upstream 401: sign-ins, client credentials and provider routes at their stored revision, minted values at 0.
 export interface Candidate {
   readonly id: string
   readonly source: string
@@ -105,7 +105,7 @@ const allowsHost = (candidate: Candidate, request: Request) =>
 const byOrder = (candidates: ReadonlyArray<Candidate>) =>
   candidates.toSorted((left, right) => lookupOrder.indexOf(left.owner) - lookupOrder.indexOf(right.owner))
 
-// oxlint-disable-next-line ren/no-comments -- README §6.3. A placeholder takes the first credential of its label in the lookup order; that credential must allow the host. A credential goes in only by its placeholder, so a request without one gets none, and the egress sends it without asking Ren.
+// oxlint-disable-next-line ren/no-comments -- A placeholder takes the first credential of its label in the lookup order; that credential must allow the host. A credential goes in only by its placeholder, so a request without one gets none, and the egress sends it without asking Ren.
 export const match = (candidates: ReadonlyArray<Candidate>, request: Request): Match => {
   const ordered = byOrder(candidates)
   const placeholders = request.placeholders.flatMap((text) => {
@@ -128,7 +128,7 @@ export const match = (candidates: ReadonlyArray<Candidate>, request: Request): M
 
 const Token = Schema.RedactedFromValue(Schema.String)
 
-// oxlint-disable-next-line ren/no-comments -- What a credential's `value` holds once opened. Core only: refresh data, Composio session URLs and cleared values never reach `@ren/schema` (connections.md §6.1).
+// oxlint-disable-next-line ren/no-comments -- What a credential's `value` holds once opened. Core only: refresh data, Composio session URLs and cleared values never reach `@ren/schema`.
 export const Sealed = Schema.Union([
   ...Credential.Pasted.members,
   Schema.Struct({
@@ -221,7 +221,7 @@ const listed = Database.Schema.app_profile_space
 
 const fence = (actor: Actor.Info) => Actor.fenced(actor, members.space_id) ?? sql`true`
 
-// oxlint-disable-next-line ren/no-comments -- A workload acts for one space: a brain's, a co-located hand's (its brain's), or a remote hand's (one space per environment, PS8).
+// oxlint-disable-next-line ren/no-comments -- A workload acts for one space: a brain's, a co-located hand's (its brain's), or a remote hand's (one space per environment).
 export const scopeOf = Effect.fnUntraced(function* (
   client: Pick<Database.Transaction, "select">,
   workload: Workload.Info,
@@ -300,7 +300,7 @@ const ownerColumns = (owner: Credential.Owner) => ({
 
 const labelConstraints: ReadonlyArray<string> = Object.values(Database.Schema.credentialOwnerLabelConstraints)
 
-// oxlint-disable-next-line ren/no-comments -- A second credential with one label on one owner is an error, never a silent replace (README §6.4 rule 5, `LabelTaken`).
+// oxlint-disable-next-line ren/no-comments -- A second credential with one label on one owner is an error, never a silent replace (`LabelTaken`).
 const labelTaken = (error: EffectDrizzleQueryError) => {
   const failure = Cause.isCause(error.cause) ? Cause.findErrorOption(error.cause) : Option.none()
   return Option.isSome(failure) &&
@@ -322,7 +322,7 @@ export const layer = Layer.effect(
     const control = yield* EgressControl.Service
     const http = yield* OAuthFetch.Service
 
-    // oxlint-disable-next-line ren/no-comments -- §10c rules 1 and 3 (K42): Ren exchanges once before it saves; a failed exchange fails the write with the provider's code.
+    // oxlint-disable-next-line ren/no-comments -- Ren exchanges once before it saves; a failed exchange fails the write with the provider's code.
     const exchange = Effect.fnUntraced(function* (value: Sealed) {
       if (value.type !== "client_credentials") return { value, expiresAt: null }
       const answered = yield* OAuthToken.exchangeClientCredentials(http.fetch, value).pipe(
@@ -452,7 +452,7 @@ export const layer = Layer.effect(
     const isAllowed = (actor: Actor.Info, action: string, resource: Access.Resource) =>
       access.isAllowed({ actor, action, resource })
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §10: anyone who sees a shared profile connects its items (P27); a private profile's person only.
+    // oxlint-disable-next-line ren/no-comments -- Anyone who sees a shared profile connects its items; a private profile's person only.
     const profileOf = Effect.fnUntraced(function* (actor: Actor.Info, profileId: AppProfile.ID) {
       const row = (yield* database.db
         .select({
@@ -500,7 +500,7 @@ export const layer = Layer.effect(
         return yield* new Primitive.Forbidden({ message: `You cannot ${verb} credentials for this owner.` })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A39: a by-host credential for any host would go on every request, and a profile item's host names its MCP URL.
+    // oxlint-disable-next-line ren/no-comments -- A by-host credential for any host would go on every request, and a profile item's host names its MCP URL.
     const checkAnyHost = (owner: Credential.Owner, hosts: ReadonlyArray<string>, inject: Credential.Inject) =>
       hosts.includes(Credential.anyHost) && (owner.kind === "profile" || inject.op !== "replace")
         ? Effect.fail(
@@ -522,7 +522,7 @@ export const layer = Layer.effect(
         return yield* new Primitive.Forbidden({ message: "You cannot choose delivered for this owner." })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A24: the count runs under a lock on the owner's row, so two creates at 99 cannot both pass.
+    // oxlint-disable-next-line ren/no-comments -- The count runs under a lock on the owner's row, so two creates at 99 cannot both pass.
     const lockOwner = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       organizationId: Auth.OrganizationID,
@@ -728,7 +728,7 @@ export const layer = Layer.effect(
           Effect.provideService(EgressControl.Service, control),
         )
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §13 rule 2: of the given profiles' credentials, only the labels of items the app declares now count; the egress refuses an unused one.
+    // oxlint-disable-next-line ren/no-comments -- Of the given profiles' credentials, only the labels of items the app declares now count; the egress refuses an unused one.
     const currentOf = Effect.fnUntraced(function* (scope: Scope, profileIds: ReadonlyArray<AppProfile.ID>) {
       if (!profileIds.length) return []
       const rows = yield* database.db
@@ -1040,7 +1040,7 @@ export const layer = Layer.effect(
         }))
       }),
 
-      // oxlint-disable-next-line ren/no-comments -- A35: each key that reaches the workload is an env var that holds its placeholder; a delivered key holds its value (C9). Placeholders are a list of their own, because they work only behind the egress (R19). The first owner in the lookup order wins a label. Each connected env item of a reached profile is `LABEL=ren:LABEL` (profiles.md §13 rule 4).
+      // oxlint-disable-next-line ren/no-comments -- Each key that reaches the workload is an env var that holds its placeholder; a delivered key holds its value. Placeholders are a list of their own, because they work only behind the egress. The first owner in the lookup order wins a label. Each connected env item of a reached profile is `LABEL=ren:LABEL`.
       environment: Effect.fn("Credentials.environment")(function* (
         scope: Scope,
         profileIds: ReadonlyArray<AppProfile.ID>,
@@ -1114,8 +1114,8 @@ export const layer = Layer.effect(
         }))
       }),
 
-      // oxlint-disable-next-line ren/no-comments -- At most one refresh per credential every 5 minutes after a 401, and only for the revision the egress injected (K18).
-      // oxlint-disable-next-line ren/no-comments -- README §6.4 rule 3: a connect checks the owner rules before the consent screen.
+      // oxlint-disable-next-line ren/no-comments -- At most one refresh per credential every 5 minutes after a 401, and only for the revision the egress injected.
+      // oxlint-disable-next-line ren/no-comments -- A connect checks the owner rules before the consent screen.
       authorize: (actor, owner) => checkTarget(actor, owner, "connect"),
 
       profile: (actor, profileId) => profileOf(actor, profileId),
@@ -1140,7 +1140,7 @@ export const layer = Layer.effect(
         return claimed.length > 0
       }),
 
-      // oxlint-disable-next-line ren/no-comments -- K47: a 403 insufficient_scope records the scopes the upstream asked for; the next reconnect asks for them too. It changes no status and starts no sign-in.
+      // oxlint-disable-next-line ren/no-comments -- A 403 insufficient_scope records the scopes the upstream asked for; the next reconnect asks for them too. It changes no status and starts no sign-in.
       addWantedScopes: Effect.fn("Credentials.addWantedScopes")(function* (
         id: Credential.ID,
         scopes: ReadonlyArray<string>,

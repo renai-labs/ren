@@ -33,7 +33,7 @@ const published = "1 second"
 
 const checks = Schedule.spaced("25 millis")
 
-// oxlint-disable-next-line ren/no-comments -- profiles.md §6.4 rule 7 (P47): after a failure, Ren connects its failed servers again 10 s, 1 min and 5 min later.
+// oxlint-disable-next-line ren/no-comments -- After a failure, Ren connects its failed servers again 10 s, 1 min and 5 min later.
 const retryDelays: ReadonlyArray<Duration.Input> = ["10 seconds", "1 minute", "5 minutes"]
 
 interface Server {
@@ -98,7 +98,7 @@ export const servers = (apps: Option.Option<AppCatalog.Info>, options: Options):
 
 const namespace = (name: string) => name.replaceAll(/[^A-Za-z0-9_-]/gu, "_")
 
-// oxlint-disable-next-line ren/no-comments -- HR20: the profile of a server goes into the description of its tool namespace; OpenCode sends a change of the tool catalog as a short message, so the system prompt and its cache stay.
+// oxlint-disable-next-line ren/no-comments -- The profile of a server goes into the description of its tool namespace; OpenCode sends a change of the tool catalog as a short message, so the system prompt and its cache stay.
 const namespaces = (apps: Option.Option<AppCatalog.Info>, options: { readonly local: boolean }) =>
   entries(apps).flatMap((entry) =>
     options.local || entry.declaration.transport.type !== "local"
@@ -118,7 +118,7 @@ const bundleNotes = (catalog: AppCatalog.Catalog) =>
       : [],
   )
 
-// oxlint-disable-next-line ren/no-comments -- §6.4 rule 9 (P47): the env keys of each app's profiles, from the catalog only and in its order, so one catalog gives the same bytes.
+// oxlint-disable-next-line ren/no-comments -- The env keys of each app's profiles, from the catalog only and in its order, so one catalog gives the same bytes.
 const envNotes = (catalog: AppCatalog.Catalog) =>
   catalog.apps.flatMap((app) => {
     const profiles = app.profiles.flatMap((profile) => {
@@ -148,7 +148,7 @@ export const notes = (apps: Option.Option<AppCatalog.Info>) =>
 
 const isDown = (status: string) => status === "failed" || status === "needs_auth"
 
-// oxlint-disable-next-line ren/no-comments -- §6.4 rule 7: each delay, if a server is still down, connect it again; the loop stops once none is down.
+// oxlint-disable-next-line ren/no-comments -- Each delay, if a server is still down, connect it again; the loop stops once none is down.
 export const retrying = (input: { readonly down: Effect.Effect<boolean>; readonly retry: Effect.Effect<void> }) =>
   Effect.forEach(
     retryDelays,
@@ -222,7 +222,7 @@ export const make = Effect.fnUntraced(function* (input: {
       })),
     ]
   })
-  // oxlint-disable-next-line ren/no-comments -- integrations spec §5.1: a managed server names its chat and its speaker, as a model call does; the egress puts in the integrations token and checks the member.
+  // oxlint-disable-next-line ren/no-comments -- A managed server names its chat and its speaker, as a model call does; the egress puts in the integrations token and checks the member.
   const speakerHeaders = Effect.map(Ref.get(speaker), (current) =>
     UsageClaims.speakerHeaders({
       rootSession: input.sessionId,
@@ -266,7 +266,7 @@ export const make = Effect.fnUntraced(function* (input: {
       .filter((name) => isDown(all.get(name) ?? "pending")),
   )
 
-  // oxlint-disable-next-line ren/no-comments -- Until the catalog's servers connect or time out and OpenCode's tool list has their tools and not the removed ones. HR19: only the first turn waits for it; after a change it runs in the background.
+  // oxlint-disable-next-line ren/no-comments -- Until the catalog's servers connect or time out and OpenCode's tool list has their tools and not the removed ones. Only the first turn waits for it; after a change it runs in the background.
   const ready = Effect.fnUntraced(function* (before: ReadonlyArray<Server>, only?: ReadonlyArray<string>) {
     const after = Ref.getUnsafe(applied).filter((server) => !only || only.includes(server.name))
     const connecting = yield* statuses.pipe(
@@ -345,7 +345,7 @@ export const make = Effect.fnUntraced(function* (input: {
       )
       .pipe(Effect.withErrorReporting, Effect.forkScoped({ startImmediately: true }))
   }
-  // oxlint-disable-next-line ren/no-comments -- A turn calls Ren MCP and the servers that send their speaker as its speaker: when the speaker changes, the prompt waits for their new headers, so no step runs as the previous speaker. Other changes reload in the background (HR19).
+  // oxlint-disable-next-line ren/no-comments -- A turn calls Ren MCP and the servers that send their speaker as its speaker: when the speaker changes, the prompt waits for their new headers, so no step runs as the previous speaker. Other changes reload in the background.
   yield* input.context.session.hook("prompt", (event) =>
     Effect.gen(function* () {
       const named = OpenCodeChat.speakerOf(event.metadata)
@@ -368,7 +368,7 @@ export const make = Effect.fnUntraced(function* (input: {
     }),
   )
   return {
-    // oxlint-disable-next-line ren/no-comments -- HR1, HR19: a catalog change reloads OpenCode's servers in the background, so the caller (a pull) never waits for a server. A running call on a changed or removed server ends.
+    // oxlint-disable-next-line ren/no-comments -- A catalog change reloads OpenCode's servers in the background, so the caller (a pull) never waits for a server. A running call on a changed or removed server ends.
     apply: Effect.fnUntraced(function* (
       apps: Option.Option<AppCatalog.Info>,
       providers: ReadonlyArray<Channel.Provider>,

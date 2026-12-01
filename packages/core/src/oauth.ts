@@ -115,7 +115,7 @@ type Existing = {
 
 const invalid = (message: string) => new Primitive.Invalid({ message })
 
-// oxlint-disable-next-line ren/no-comments -- §7 rule 5 (S5, K46, K47): the challenge's scope, else the resource's, else the org app's or the declaration's. A reconnect adds the granted and wanted scopes; `offline_access` is added when the server lists it.
+// oxlint-disable-next-line ren/no-comments -- The challenge's scope, else the resource's, else the org app's or the declaration's. A reconnect adds the granted and wanted scopes; `offline_access` is added when the server lists it.
 const scopesOf = (
   discovery: Option.Option<McpInspect.Discovery>,
   app: Option.Option<OrgApp>,
@@ -156,7 +156,7 @@ const appIssues = (metadata: AuthorizationServerMetadata | undefined, url: strin
 const firstOf = (...values: ReadonlyArray<string | null | undefined>) =>
   values.find((value) => typeof value === "string")
 
-// oxlint-disable-next-line ren/no-comments -- §7 rules 3, 6 and 7 (K8, K9, K10): an org app's own endpoints, else live discovery, else the declared ones. `resource` is the resource metadata's, else the MCP URL without a trailing slash. A server that lists PKCE methods without S256 is refused.
+// oxlint-disable-next-line ren/no-comments -- An org app's own endpoints, else live discovery, else the declared ones. `resource` is the resource metadata's, else the MCP URL without a trailing slash. A server that lists PKCE methods without S256 is refused.
 interface Endpoints {
   readonly metadata: AuthorizationServerMetadata | undefined
   readonly authorizationEndpoint: string
@@ -196,7 +196,7 @@ const endpointsOf = (
   })
 }
 
-// oxlint-disable-next-line ren/no-comments -- §10a rule 4: an OAuth MCP item signs in here; a provider MCP item is section 10; an env key or a bearer, header, query or basic MCP takes a pasted value.
+// oxlint-disable-next-line ren/no-comments -- An OAuth MCP item signs in here; a provider MCP item is section 10; an env key or a bearer, header, query or basic MCP takes a pasted value.
 interface Target {
   readonly declaration: Mcp.Declaration
   readonly auth: OAuthDeclaration
@@ -274,7 +274,7 @@ export const layer = Layer.effect(
       return Option.fromNullishOr(rows.at(0)).pipe(Option.map((row): Existing => row))
     })
 
-    // oxlint-disable-next-line ren/no-comments -- §7 rule 4 (A17, A33): an org app when the MCP requires one, then a borrowed client, then Ren's metadata document, then dynamic registration (deprecated in MCP 2026-07-28, so the last resort).
+    // oxlint-disable-next-line ren/no-comments -- An org app when the MCP requires one, then a borrowed client, then Ren's metadata document, then dynamic registration (deprecated in MCP 2026-07-28, so the last resort).
     const orgAppOf = Effect.fnUntraced(function* (actor: Actor.Info, declaration: Mcp.Declaration) {
       const name = declaration.requiredCredentials
         .flatMap((requirement) => (requirement.kind === "oauth_app" ? [requirement.name] : []))
@@ -327,7 +327,7 @@ export const layer = Layer.effect(
     const register = (info: OAuthServerInfo, metadata: AuthorizationServerMetadata) =>
       Effect.tryPromise({
         try: () =>
-          // oxlint-disable-next-line typescript/no-deprecated -- §7 rule 4: dynamic registration is deprecated in MCP 2026-07-28 and stays the last resort, after the metadata document.
+          // oxlint-disable-next-line typescript/no-deprecated -- Dynamic registration is deprecated in MCP 2026-07-28 and stays the last resort, after the metadata document.
           registerClient(info.authorizationServerUrl, {
             metadata,
             clientMetadata: {
@@ -380,7 +380,7 @@ export const layer = Layer.effect(
       return yield* invalid("This server lets Ren register no client; set up an OAuth app (AppNotConfigured).")
     })
 
-    // oxlint-disable-next-line ren/no-comments -- connections.md §7 rules 1 to 8, profiles.md §9 rules 5 and 7 (P18, P34): the profile rules run before consent; the session records the credential id, profile, label, name, hosts and binding hash, and the client, endpoints, issuer, scope and resource it chose, so the callback looks nothing up again.
+    // oxlint-disable-next-line ren/no-comments -- The profile rules run before consent; the session records the credential id, profile, label, name, hosts and binding hash, and the client, endpoints, issuer, scope and resource it chose, so the callback looks nothing up again.
     const connect = Effect.fn("OAuth.connect")(function* (actor: Actor.Info, input: Credential.ConnectInput) {
       const found = yield* store.profile(actor, input.profileId)
       const declaration = found.app.mcps[input.item.mcp]
@@ -502,9 +502,9 @@ export const layer = Layer.effect(
       return Result.fail(seen.length > 0 ? "StateInvalid: used" : "StateInvalid: unknown")
     })
 
-    // oxlint-disable-next-line ren/no-comments -- K7 (MCP 2026-07-28, RFC 9207): `iss` is checked before anything else of the answer, errors included, with plain string equality. A server that says it sends `iss` must send it. On a mismatch, no provider text is used.
+    // oxlint-disable-next-line ren/no-comments -- MCP 2026-07-28 and RFC 9207: `iss` is checked before anything else of the answer, errors included, with plain string equality. A server that says it sends `iss` must send it. On a mismatch, no provider text is used.
     const checkAnswer = (taken: Session, discovered: Discovered, input: Callback): Option.Option<string> => {
-      // ast-grep-ignore: no-nullish-comparison, -- an empty `iss` is present and must be compared (K7)
+      // ast-grep-ignore: no-nullish-comparison, -- an empty `iss` is present and must be compared
       if (input.iss === undefined ? discovered.issSupported : input.iss !== taken.issuer)
         return Option.some("The sign-in answer came from another server than the one Ren asked.")
       if (input.error) return Option.some(input.errorDescription ?? input.error)
@@ -537,7 +537,7 @@ export const layer = Layer.effect(
       }),
     })
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §9 rule 8: the callback fails, and a provider account is cleaned up, when the profile is gone, the initiator can no longer see it, or the app no longer declares the item.
+    // oxlint-disable-next-line ren/no-comments -- The callback fails, and a provider account is cleaned up, when the profile is gone, the initiator can no longer see it, or the app no longer declares the item.
     const stillValid = Effect.fnUntraced(function* (taken: Session) {
       if (!taken.profile_id) return Result.fail("This profile was deleted.")
       const roles = (yield* database.db
@@ -595,7 +595,7 @@ export const layer = Layer.effect(
       return Result.map(saved, () => subjectHash)
     })
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §9 rule 12 (K41): the same account in the same item of another profile of the app completes with a warning. Only shared profiles and the person's own private profiles count.
+    // oxlint-disable-next-line ren/no-comments -- The same account in the same item of another profile of the app completes with a warning. Only shared profiles and the person's own private profiles count.
     const sameAccount = Effect.fnUntraced(function* (
       taken: Session,
       found: { readonly app: { readonly id: App.ID }; readonly mcp: string },
@@ -675,7 +675,7 @@ export const layer = Layer.effect(
       }
     })
 
-    // oxlint-disable-next-line ren/no-comments -- §7 rule 9: `state` is consumed once; an expired or another person's sign-in fails. A provider session goes to ProviderConnect (profiles.md §14 rule 5).
+    // oxlint-disable-next-line ren/no-comments -- `state` is consumed once; an expired or another person's sign-in fails. A provider session goes to ProviderConnect.
     const callback = Effect.fn("OAuth.callback")(function* (input: Callback, browser: Option.Option<Auth.UserID>) {
       const now = yield* Clock.currentTimeMillis
       const consumed = yield* consume(input.state, now)
@@ -791,7 +791,7 @@ export const layer = Layer.effect(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- §8: the `oauth` refresher. No refresh token: nothing to do before expiry, `reconnect` after (K6). The issuer's metadata is read first and kept 1 h; another issuer is fatal and sends no token request; unreadable metadata uses the recorded endpoint (K7). A missing refresh token or scope in the answer keeps the old one (§8 rule 4).
+// oxlint-disable-next-line ren/no-comments -- The `oauth` refresher. No refresh token: nothing to do before expiry, `reconnect` after. The issuer's metadata is read first and kept 1 h; another issuer is fatal and sends no token request; unreadable metadata uses the recorded endpoint. A missing refresh token or scope in the answer keeps the old one.
 export const layerRefresher = Layer.effect(
   CredentialRefresh.Refreshers,
   Effect.gen(function* () {
@@ -861,7 +861,7 @@ export const layerRefresher = Layer.effect(
         })
       }),
     }
-    // oxlint-disable-next-line ren/no-comments -- §10c rule 4 (K43): exchange the stored id and secret again; `invalid_client` or `unauthorized_client` with 400 or 401 means the secret was rotated.
+    // oxlint-disable-next-line ren/no-comments -- Exchange the stored id and secret again; `invalid_client` or `unauthorized_client` with 400 or 401 means the secret was rotated.
     const clientCredentials: CredentialRefresh.Refresher = {
       refresh: Effect.fnUntraced(function* (current) {
         const value = current.value

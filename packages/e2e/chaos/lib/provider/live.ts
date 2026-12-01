@@ -1,8 +1,27 @@
 export * as LiveModel from "./live.js"
 
-import { LiteLLM } from "./litellm.js"
 import { Models } from "@ren/schema/models"
 import { Redacted, Result, Schema, Struct } from "effect"
+
+const Listed = Schema.Struct({ data: Schema.Array(Schema.Struct({ id: Schema.String })) })
+
+const listed = async (baseUrl: string, key: string): Promise<Models.Catalog> => {
+  const root = baseUrl.replace(/\/v1\/?$/u, "").replace(/\/$/u, "")
+  const response = await fetch(`${root}/v1/models`, { headers: { authorization: `Bearer ${key}` } })
+  if (!response.ok) throw new Error(`The inference service's model list answered ${response.status}`)
+  const found = Schema.decodeUnknownSync(Listed)(await response.json())
+  return {
+    endpoints: [
+      {
+        id: "ren",
+        name: "Ren",
+        protocol: "openai-chat",
+        baseUrl: `${root}/v1`,
+        models: found.data.map((model) => ({ id: model.id, type: "chat" as const, protocol: "openai-chat" as const })),
+      },
+    ],
+  }
+}
 
 const ProviderConfig = Schema.Struct({
   package: Schema.optional(Schema.String),
@@ -151,7 +170,7 @@ export const select = async (selection: string | undefined) => {
 
 export const named = async (selected: Selected) => {
   const own = { access: access(selected), model: { endpointId: selected.providerId, modelId: selected.modelId } }
-  const catalog = await LiteLLM.listed(selected.baseUrl, Redacted.value(selected.apiKey)).catch(() => undefined)
+  const catalog = await listed(selected.baseUrl, Redacted.value(selected.apiKey)).catch(() => undefined)
   if (!catalog) return own
   const model = catalog.endpoints
     .flatMap((endpoint) =>

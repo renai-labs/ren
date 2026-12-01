@@ -708,7 +708,7 @@ describe("brain runs", () => {
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- Live: calls E2B with the development key (README §7). script/test.ts removes E2B_ variables, so run it with `E2B_API_KEY=… bun test test/brain-lifecycle.slow.test.ts -t E2B`.
+// oxlint-disable-next-line ren/no-comments -- Live: calls E2B with the development key. script/test.ts removes E2B_ variables, so run it with `E2B_API_KEY=… bun test test/brain-lifecycle.slow.test.ts -t E2B`.
 describe.skipIf(!process.env.E2B_API_KEY)("an E2B brain", () => {
   test("E2B: a template tag that E2B does not have fails with the tag in the reason, and the third failure gives failed (G4, E81)", async () => {
     const found = await runs.seeded()

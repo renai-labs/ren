@@ -25,7 +25,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     beforeAll(async () => {
       lane.live = await LiveModel.named(await select(process.env.CHAOS_LIVE_MODEL))
-      // oxlint-disable-next-line ren/no-comments -- Ren's inference URL comes from this grant (HR16), so brains read the live model list; no test providers in the cell's OpenCode config shadow it.
+      // oxlint-disable-next-line ren/no-comments -- Ren's inference URL comes from this grant, so brains read the live model list; no test providers in the cell's OpenCode config shadow it.
       lane.stack = await RealStack.start({
         environments: [{ label: "live" }],
         models: lane.live.access,

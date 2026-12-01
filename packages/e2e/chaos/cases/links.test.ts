@@ -80,7 +80,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       expect(await failed(session.configureModels(stack.access(key), hostToken))).toBe(true)
       fault.expectApplied()
       expect((await session.configureModels(stack.access(key), hostToken)).status).toBe(204)
-      // oxlint-disable-next-line ren/no-comments -- A wake does not replace a model key that has not expired (HR29); the brain keeps answering with its own.
+      // oxlint-disable-next-line ren/no-comments -- A wake does not replace a model key that has not expired; the brain keeps answering with its own.
       const turn = await session.turn([ModelProvider.text("configured")])
       expect((await turn.script.called(1)).key).toBeString()
       expect(SessionDriver.assistantTexts(await session.settled()).join("")).toBe("configured")

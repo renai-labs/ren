@@ -30,7 +30,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Cr
 
 const chats = Database.Schema.agent_session
 
-// oxlint-disable-next-line ren/no-comments -- profiles.md P15: the composer pill. A chat reaches what its brain's scope reaches (§7 rule 6); a new chat reaches what its space reaches. Each profile comes with its gaps; one the caller may not see is left out.
+// oxlint-disable-next-line ren/no-comments -- The composer pill. A chat reaches what its brain's scope reaches; a new chat reaches what its space reaches. Each profile comes with its gaps; one the caller may not see is left out.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -38,7 +38,7 @@ export const layer = Layer.effect(
     const access = yield* Access.Service
     const profiles = yield* AppProfiles.Service
 
-    // oxlint-disable-next-line ren/no-comments -- access AC14: a private space's reach is its owner's only.
+    // oxlint-disable-next-line ren/no-comments -- A private space's reach is its owner's only.
     const space = Effect.fnUntraced(function* (
       actor: Actor.Info,
       spaceId: Space.ID,

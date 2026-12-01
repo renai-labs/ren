@@ -7,9 +7,7 @@ const loopback = new Set(["127.0.0.1", "localhost", "[::1]", "::1"])
 const hostOf = (value: string | undefined) => (value ? [new URL(value.replace("{name}", "x")).hostname] : [])
 
 const allowed = new Set([
-  ...(Platform.mode === "live"
-    ? [...hostOf(process.env.CHAOS_LIVE_BASE_URL), ...hostOf(process.env.CHAOS_LITELLM_ADMIN_URL)]
-    : []),
+  ...(Platform.mode === "live" ? hostOf(process.env.CHAOS_LIVE_BASE_URL) : []),
   ...(Platform.mode === "deployed"
     ? [...hostOf(process.env.CHAOS_E2B_API ?? "https://api.e2b.dev"), ...hostOf(process.env.CHAOS_CLOUDFLARE_URL)]
     : []),

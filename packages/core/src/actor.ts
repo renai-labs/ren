@@ -24,7 +24,7 @@ export interface Info {
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- access AC18: the sender's private space, hidden from an agent whose chat is elsewhere.
+// oxlint-disable-next-line ren/no-comments -- The sender's private space, hidden from an agent whose chat is elsewhere.
 export const isFenced = (actor: Info) => Boolean(actor.agent?.fence)
 
 export const fenced = (actor: Info, spaceId: SQLWrapper): SQL | undefined =>

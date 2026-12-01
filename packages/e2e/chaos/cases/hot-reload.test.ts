@@ -5,7 +5,7 @@ import { ModelProvider } from "../lib/provider/model.js"
 import { RealStack } from "../lib/real-stack.js"
 import { Wait } from "../lib/wait.js"
 
-// oxlint-disable-next-line ren/no-comments -- spec §9.1: the lane pulls every 5 s, longer than a held tool call, so a change that reaches the next step of that call came by push.
+// oxlint-disable-next-line ren/no-comments -- The lane pulls every 5 s, longer than a held tool call, so a change that reaches the next step of that call came by push.
 const pullIntervalMs = 5000
 
 const heldMs = 3000
@@ -19,7 +19,7 @@ const pushes = /^POST \/ren\/pull$/
 const pulls = /^POST \/host\/pull$/
 
 describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined)(
-  "hot reload on the real chain: write, trigger, NOTIFY, BrainPush, /ren/pull, pull, OpenCode (spec §9.1)",
+  "hot reload on the real chain: write, trigger, NOTIFY, BrainPush, /ren/pull, pull, OpenCode",
   () => {
     const lane: { stack?: RealStack.Instance } = {}
 
@@ -235,7 +235,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
           state.last = rule()
           await instruct(state.last)
         }
-        // ast-grep-ignore: no-test-sleep -- I1: 30 s after the last write every open brain has Ren's state
+        // ast-grep-ignore: no-test-sleep -- 30 s after the last write every open brain has Ren's state
         await Bun.sleep(30_000)
         await session.idle(60_000)
         const check = await session.turn([ModelProvider.text("check")])

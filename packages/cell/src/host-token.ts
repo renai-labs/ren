@@ -35,7 +35,7 @@ export const client = (url: string) =>
 
 export const withToken = (token: string) => Effect.provideService(PresentedToken, token)
 
-// oxlint-disable-next-line ren/no-comments -- Behind an egress the brain holds no host token: it sends the placeholder, and the egress puts the real token in on each call to Ren's host (C8, token-removal.md).
+// oxlint-disable-next-line ren/no-comments -- Behind an egress the brain holds no host token: it sends the placeholder, and the egress puts the real token in on each call to Ren's host (token-removal.md).
 const placeholder = "ren:REN"
 
 export const layerEgress = Layer.succeed(

@@ -13,7 +13,7 @@ const it = testEffect(Testing.layer)
 const modelIds = (entries: ReadonlyArray<ModelLists.Entry>) =>
   entries.flatMap((entry) => entry.models.map((each) => each.id))
 
-describe("InferenceBackend.registry (Providers §6.1)", () => {
+describe("InferenceBackend.registry", () => {
   it.effect("refuses two providers with the same id", () =>
     Effect.gen(function* () {
       const one = yield* TestInferenceBackend.make({ id: "one", providers: [TestInferenceBackend.provider("ren")] })
@@ -24,7 +24,7 @@ describe("InferenceBackend.registry (Providers §6.1)", () => {
   )
 })
 
-describe("ModelLists (Providers §6.4, P26)", () => {
+describe("ModelLists", () => {
   it.live("Ren core stores no list: each pull asks the inference service and gets its current models", () =>
     Effect.gen(function* () {
       const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren")] })

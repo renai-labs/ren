@@ -34,7 +34,7 @@ const isLabelTaken = (cause: unknown) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- profiles.md §9 rules 7 and 9, P27: a reconnect writes the same row and makes its person the holder; a first connect inserts the row from the session alone. When another first connect saved the item meanwhile, this one fails and names that holder.
+// oxlint-disable-next-line ren/no-comments -- A reconnect writes the same row and makes its person the holder; a first connect inserts the row from the session alone. When another first connect saved the item meanwhile, this one fails and names that holder.
 export const save: (
   db: Database.Interface["db"],
   taken: Session,

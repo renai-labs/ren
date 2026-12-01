@@ -95,7 +95,7 @@ export const layer = Layer.effect(
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
       yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
-      // oxlint-disable-next-line ren/no-comments -- HR9: Ren sends the full state; each store compares it with what it has, and the harness gets only the parts that changed.
+      // oxlint-disable-next-line ren/no-comments -- Ren sends the full state; each store compares it with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps
             .save(reply.apps)
@@ -143,7 +143,7 @@ export const layer = Layer.effect(
               ...(settingsChanged && { settings: { layers: yield* settings.layers, chats: yield* settings.chats } }),
             })
           yield* opened.refreshModels
-          // oxlint-disable-next-line ren/no-comments -- HR22: a chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted (E109, E114).
+          // oxlint-disable-next-line ren/no-comments -- A chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted.
           yield* Effect.forEach(
             reply.deleted,
             (id) =>
@@ -172,7 +172,7 @@ export const layer = Layer.effect(
 
     const locked = pulls.withPermit(pull)
     const scope = yield* Effect.scope
-    // oxlint-disable-next-line ren/no-comments -- HR13: a push during a running pull marks one more pull, which starts when the running one ends; more pushes in that time add nothing. The caller never waits.
+    // oxlint-disable-next-line ren/no-comments -- A push during a running pull marks one more pull, which starts when the running one ends; more pushes in that time add nothing. The caller never waits.
     const state = yield* Ref.make({ running: false, again: false })
     const next = Ref.modify(state, (found) =>
       found.again ? [true, { running: true, again: false }] : [false, { running: false, again: false }],
@@ -191,7 +191,7 @@ export const layer = Layer.effect(
     return Service.of({
       pull: locked,
       push,
-      // oxlint-disable-next-line ren/no-comments -- HR17: an open harness pulls every PULL_INTERVAL_MS; the alarm starts the pull and does not wait for it.
+      // oxlint-disable-next-line ren/no-comments -- An open harness pulls every PULL_INTERVAL_MS; the alarm starts the pull and does not wait for it.
       tick: Effect.gen(function* () {
         if (!(yield* harness.state).isOpen) return
         const last = yield* Ref.get(activity.pulledAt)

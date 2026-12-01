@@ -50,7 +50,7 @@ const mimeOf = (path: string) => {
   return type === "application/octet-stream" ? "text/markdown" : type
 }
 
-// oxlint-disable-next-line ren/no-comments -- memory M8: the root files that a brain’s chats get, from the organization’s memory and its space’s.
+// oxlint-disable-next-line ren/no-comments -- The root files that a brain’s chats get, from the organization’s memory and its space’s.
 export const roots = Effect.fnUntraced(function* (
   db: Database.Interface["db"],
   owner: { readonly organizationId: Auth.OrganizationID; readonly spaceId: Space.ID },
@@ -127,7 +127,7 @@ export const layer = Layer.effect(
     const read = (actor: Actor.Info, spaceId: Space.ID | undefined) =>
       database.transaction((transaction) => find(transaction, actor, spaceId))
 
-    // oxlint-disable-next-line ren/no-comments -- memory M3: each write locks its memory’s row, so two writes to different files of one memory both land.
+    // oxlint-disable-next-line ren/no-comments -- Each write locks its memory’s row, so two writes to different files of one memory both land.
     const change = <E>(
       actor: Actor.Info,
       spaceId: Space.ID | undefined,

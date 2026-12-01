@@ -245,7 +245,7 @@ const guardRequests = (input: Input) =>
 
 const LeftMember = Schema.Struct({ id: Schema.String, organizationId: Schema.String, userId: Schema.String })
 
-// oxlint-disable-next-line ren/no-comments -- access AC2: Better Auth's leave runs no hook, so Ren offboards here.
+// oxlint-disable-next-line ren/no-comments -- Better Auth's leave runs no hook, so Ren offboards here.
 const offboardLeaves = (input: Input) =>
   createAuthMiddleware(async (ctx) => {
     if (ctx.path !== "/organization/leave") return

@@ -35,7 +35,7 @@ export const layer = Layer.effect(
 
     const isSetUp = (provider: string) => Effect.map(Effect.option(registry.get(provider)), Option.isSome)
 
-    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide, P25), the reached profiles' credentials (P23), the brain's egress (C53), the providers this Ren has (P38) and where its managed MCPs run.
+    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide), the reached profiles' credentials, the brain's egress, the providers this Ren has and where its managed MCPs run.
     const inputs = Effect.fnUntraced(function* (scope: Credentials.Scope) {
       if (scope.workload.kind === "brain") {
         const space = (yield* database.db
@@ -103,7 +103,7 @@ export const layer = Layer.effect(
         integrationsUrl: Option.getOrNull(Option.map(found.integrationsUrl, (url) => url.href)),
       })
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §6.1, §8: each reached profile gives one server per connected MCP item (`<mcp>__<slug>`) and its local MCPs whose required keys are connected; an MCP with auth none is one server per app (P22). An item without a credential is absent (P23). A part that an older app in the org names is skipped (P25). Without a provider layer or an egress, a credential-backed server is listed as unavailable.
+    // oxlint-disable-next-line ren/no-comments -- Each reached profile gives one server per connected MCP item (`<mcp>__<slug>`) and its local MCPs whose required keys are connected; an MCP with auth none is one server per app. An item without a credential is absent. A part that an older app in the org names is skipped. Without a provider layer or an egress, a credential-backed server is listed as unavailable.
     const build = (found: Effect.Success<ReturnType<typeof inputs>>): AppCatalog.Catalog => {
       const apps = new Map([...found.claims.members.values()].map((member) => [member.row.id, member.row]))
       const skipped = (appId: App.ID, kind: "mcps" | "skills" | "env", slug: string) =>
@@ -174,7 +174,7 @@ export const layer = Layer.effect(
         if (transport.type === "provider" && !available.has(transport.provider)) return "provider"
         return found.egress ? undefined : "egress"
       }
-      // oxlint-disable-next-line ren/no-comments -- §6.4 rule 4 (K25): a provider MCP is called on its credential's host, with the label as the first path segment.
+      // oxlint-disable-next-line ren/no-comments -- A provider MCP is called on its credential's host, with the label as the first path segment.
       const addressOf = (transport: Mcp.Transport, key: string | null) => {
         const label = key?.split("/").at(1)
         return transport.type === "provider" && key && label

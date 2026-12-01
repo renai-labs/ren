@@ -10,7 +10,7 @@ CREATE TABLE "memory" (
 ALTER TABLE "memory" ADD CONSTRAINT "memory_organization_id_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "memory" ADD CONSTRAINT "memory_space_id_space_id_fkey" FOREIGN KEY ("space_id") REFERENCES "space"("id") ON DELETE CASCADE;
 --> statement-breakpoint
--- memory M10: a memory write pushes to the brains of its space, or of its organization for the organization's memory.
+-- A memory write pushes to the brains of its space, or of its organization for the organization's memory.
 CREATE OR REPLACE FUNCTION ren_notify_brains() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   r record;

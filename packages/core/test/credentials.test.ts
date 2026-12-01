@@ -143,7 +143,7 @@ const accountCredential = Effect.fnUntraced(function* (
 
 const failure = <A, E>(exit: Exit.Exit<A, E>) => (Exit.isFailure(exit) ? JSON.stringify(exit.cause) : "success")
 
-describe("Credentials: who may do what (owner-access §4)", () => {
+describe("Credentials: who may do what", () => {
   it.live(
     "members write org and space credentials; an admin outside a space does not see its credentials (AC4); space B stays hidden",
     () =>
@@ -342,7 +342,7 @@ describe("Credentials: store rules", () => {
   )
 })
 
-describe("Credentials: client credentials (§10c, test 30)", () => {
+describe("Credentials: client credentials", () => {
   it.live(
     "a create exchanges once; the sweep exchanges again 20 minutes before expiry; invalid_client needs a reconnect; a rotate fixes it; a person owner is refused",
     () =>
@@ -422,7 +422,7 @@ describe("Credentials: client credentials (§10c, test 30)", () => {
   )
 })
 
-describe("Credentials: move and copy (owner-access §4 rules 2 to 4)", () => {
+describe("Credentials: move and copy", () => {
   it.live(
     "only the holder moves an account credential, and only to a space they are in; a copy works for pasted keys only",
     () =>
@@ -517,7 +517,7 @@ describe("Credentials: move and copy (owner-access §4 rules 2 to 4)", () => {
   )
 })
 
-describe("Credentials: lookup (README §6.3, §6.4)", () => {
+describe("Credentials: lookup", () => {
   const candidate = (
     label: string,
     owner: Credentials.OwnerKind,
@@ -631,7 +631,7 @@ describe("Credentials: lookup (README §6.3, §6.4)", () => {
   )
 })
 
-describe("Credentials: offboarding (owner-access §11)", () => {
+describe("Credentials: offboarding", () => {
   it.live(
     "leaving a space removes the account credentials there and keeps a pasted key; the chat's brain still serves the space (AC6)",
     () =>

@@ -19,7 +19,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Re
 
 export const layerNone = Layer.succeed(Service, Service.of({ check: () => Effect.void }))
 
-// oxlint-disable-next-line ren/no-comments -- R13, R26, R58: a save asks the host of each new reference whether the org can read it. A URL that no host owns is refused.
+// oxlint-disable-next-line ren/no-comments -- A save asks the host of each new reference whether the org can read it. A URL that no host owns is refused.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

@@ -5,7 +5,7 @@ End-to-end tests across server, client, CLI and app (Playwright), and the chaos 
 ## What belongs here
 
 - Flows that cross package boundaries: API through the generated client, CLI against a live server, and app flows in a browser.
-- Chaos cases that need a fault on a real link between components, a real platform (Docker, Wrangler, E2B, Cloudflare), a live model or the model gateway, or a seeded sequence of faults across components.
+- Chaos cases that need a fault on a real link between components, a real platform (Docker, Wrangler, E2B, Cloudflare), a live model, or a seeded sequence of faults across components.
 
 ## What does not
 
@@ -43,7 +43,7 @@ chaos/
     faults/      the fault proxy that sits on every link
     adapters/    executor (local process, Docker), E2B, Cloudflare
     drivers/     Hand API client, Brain API and OpenCode session driver over TestCell
-    provider/    scripted model provider, test issuer, live model selection, the model gateway key admin,
+    provider/    scripted model provider, test issuer, live model selection,
                  and the chaos environment providers that read the lane's containers from a file
     server-main.ts  the Ren server with the chaos environment providers in place of Docker
     platform.ts  one skip reason per platform or credential, computed once
@@ -64,7 +64,7 @@ A case that needs a platform or a credential uses `describe.skipIf` or `test.ski
 ```sh
 bun run test               # Playwright; needs `docker compose up -d`
 bun run chaos              # the local lane: Wrangler, Docker; live and deployed cases skip
-bun run chaos:live         # live-model and model gateway cases; needs CHAOS_LIVE_MODEL
+bun run chaos:live         # live-model cases; needs CHAOS_LIVE_MODEL
 bun run chaos:deployed     # e2b and soak cases; needs E2B and Cloudflare credentials
 bun run chaos:template     # bundle the executor and build the E2B template
 bun typecheck
@@ -76,13 +76,9 @@ bun typecheck
 | `CHAOS_SLOW`                                                                                                     | Runs the cases that wait out OpenCode's retry schedule.                                                                                           |
 | `CHAOS_SOAK_MS`                                                                                                  | How long the soak cycles run.                                                                                                                     |
 | `CHAOS_LIVE_MODEL`, `CHAOS_LIVE_MODEL_ALT`                                                                       | One or two small models from the effective OpenCode config, such as `ren/anthropic/claude-haiku-5-5`.                                             |
-| `CHAOS_LIVE_BASE_URL`                                                                                            | The bridge host the test process may call in live mode.                                                                                           |
-| `CHAOS_LIVE_CONFIG_DIR`                                                                                          | A folder whose `opencode.json` defines the live model's provider, such as a local model gateway.                                                        |
+| `CHAOS_LIVE_BASE_URL`                                                                                            | The inference host the test process may call in live mode.                                                                                        |
+| `CHAOS_LIVE_CONFIG_DIR`                                                                                          | A folder whose `opencode.json` defines the live model's provider, such as a local inference service.                                              |
 | `CHAOS_LIVE_API_KEY`                                                                                             | The live model's key, when the OpenCode config holds it as a literal that `opencode debug config` masks.                                          |
-| `CHAOS_LITELLM_ADMIN_URL`, `CHAOS_LITELLM_ADMIN_KEY`                                                             | An isolated model gateway key-management credential.                                                                                                    |
-| `CHAOS_LITELLM_TEAM`                                                                                             | The model gateway team of the keys the lane makes, when the model gateway's budget gate needs one.                                                                |
 | `E2B_API_KEY`, `E2B_VCPU_SECOND_MICRO_USD`, `E2B_GIB_SECOND_MICRO_USD`, `CHAOS_E2B_TEMPLATE`, `CHAOS_E2B_DOMAIN` | Deployed environments.                                                                                                                            |
-| `CHAOS_REN_TUNNEL_URL`, `CHAOS_REN_TUNNEL_PORT`                                                                  | A public URL that reaches this machine's port (default 4111), where the E2B hot reload cases serve Ren.                                           |
-| `CHAOS_LITELLM_TUNNEL_URL`                                                                                       | A public URL that reaches the local model gateway, for E2B brains.                                                                                      |
 | `CHAOS_EGRESS_PUBLIC`, `CHAOS_EGRESS_PORT`                                                                       | A public TCP address (for example an ngrok TCP tunnel) that reaches the egress's tunnel port (default 4222); runs the E2B case behind the egress. |
 | `CHAOS_CLOUDFLARE_URL`                                                                                           | The deployed Worker URL, with `{name}` for the per-run Worker name.                                                                               |

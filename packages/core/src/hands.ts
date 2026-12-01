@@ -177,7 +177,7 @@ export const layer = Layer.effect(
         ),
       )
     const registry = yield* HandProvider.Registry
-    // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work (C2).
+    // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
     const sandboxEgress = yield* SandboxEgress.Service
     const isBehindEgress = (provider: MachineProvider.Provider) => sandboxEgress.enabled && provider.canEgress
     const sandboxVariables = yield* Deployment.sandboxVariables
@@ -660,7 +660,7 @@ export const layer = Layer.effect(
         expiresAt: DateTime.makeUnsafe(exp * 1000),
         generation: target.generation,
         egress: target.egress,
-        // oxlint-disable-next-line ren/no-comments -- R49, R59: the folder beside the session folders, which every session on the environment shares.
+        // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the environment shares.
         sharedDirectory: `${workspaceIn(provider)}/.ren`,
       } satisfies Hand.Access
     })

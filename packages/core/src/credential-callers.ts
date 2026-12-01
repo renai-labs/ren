@@ -62,7 +62,7 @@ const hash = (password: string) =>
     Effect.map((digest) => Buffer.from(digest).toString("hex")),
   )
 
-// oxlint-disable-next-line ren/no-comments -- One row per workload and generation. Issuing a generation revokes the older ones of that workload, so a replaced machine's proof fails at once with generation_retired (§8 Replace).
+// oxlint-disable-next-line ren/no-comments -- One row per workload and generation. Issuing a generation revokes the older ones of that workload, so a replaced machine's proof fails at once with generation_retired.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -93,7 +93,7 @@ export const layer = Layer.effect(
         const login =
           kind === "ProxyLogin" ? { username: `ren-${Random.token(12)}`, password: Random.token(32) } : undefined
         const passwordHash = login ? yield* hash(login.password) : null
-        // oxlint-disable-next-line ren/no-comments -- The provider needs the login again on every resume and network update (C38); Ren keeps it sealed, and checks proofs against the hash.
+        // oxlint-disable-next-line ren/no-comments -- The provider needs the login again on every resume and network update; Ren keeps it sealed, and checks proofs against the hash.
         const passwordSealed = login
           ? yield* envelope.seal(Redacted.make(login.password), contextOf(caller)).pipe(Effect.orDie)
           : null

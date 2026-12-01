@@ -15,7 +15,7 @@ export const facts = {
 
 const every = SpacePolicy.organizationRoles
 
-// oxlint-disable-next-line ren/no-comments -- access §7: agents belong to their owner space.
+// oxlint-disable-next-line ren/no-comments -- Agents belong to their owner space.
 export const documents = [
   {
     resource: Agent.definition.name,

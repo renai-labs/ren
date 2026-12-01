@@ -11,6 +11,8 @@ Prefer to explain WHY something was done from an end user perspective instead of
 
 Do not write generic messages like "improved agent experience". Be very specific about what user-facing changes were made.
 
+The repository is public: follow the "Public repository" section of the root AGENTS.md.
+
 If there are conflicts DO NOT FIX THEM. Notify me and I will fix them.
 
 ## GIT DIFF

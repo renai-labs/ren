@@ -175,7 +175,7 @@ const attempt = async (description: string, command: Promise<{ readonly exitCode
   if ((await command).exitCode !== 0) process.stderr.write(`${description} failed; the machine goes on without it\n`)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed (C44). Docker reads only the system store and Chromium only its NSS store; the full template has both.
+// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store and Chromium only its NSS store; the full template has both.
 const trustEgress = async (home: string): Promise<Readonly<Record<string, string>>> => {
   const ca = join(home, ".ren", "egress-ca.pem")
   if (!(await exists(ca))) return {}

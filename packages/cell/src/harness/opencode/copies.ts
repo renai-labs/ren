@@ -7,11 +7,11 @@ import { Effect, Option, Predicate, Semaphore } from "effect"
 import { OpenCodeHandTools } from "./hand-tools.js"
 
 export interface Item extends HandCopies.Item {
-  // oxlint-disable-next-line ren/no-comments -- The line that the tool result gets when the copy fails (R38).
+  // oxlint-disable-next-line ren/no-comments -- The line that the tool result gets when the copy fails.
   readonly note: (message: string) => string
 }
 
-// oxlint-disable-next-line ren/no-comments -- R38, R44, R56: before an environment tool, the references and the loaded skills are copied; a copy that fails does not fail the tool, its cause goes into the result. Each prompt copies again.
+// oxlint-disable-next-line ren/no-comments -- Before an environment tool, the references and the loaded skills are copied; a copy that fails does not fail the tool, its cause goes into the result. Each prompt copies again.
 export const make = Effect.fnUntraced(function* (input: {
   readonly context: Pick<Plugin.Context, "tool" | "session">
   readonly copies: Option.Option<HandCopies.Interface>

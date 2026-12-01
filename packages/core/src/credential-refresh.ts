@@ -29,7 +29,7 @@ export interface Current {
   readonly providerAccountId: Option.Option<string>
 }
 
-// oxlint-disable-next-line ren/no-comments -- A refresher reads and returns; only the sweep writes (K11). `scopes` keeps the old scopes when absent (§8 rule 4); `saved` runs after the write, for example a Composio cleanup of the old session.
+// oxlint-disable-next-line ren/no-comments -- A refresher reads and returns; only the sweep writes. `scopes` keeps the old scopes when absent; `saved` runs after the write, for example a Composio cleanup of the old session.
 export interface Renewed {
   readonly value: Credentials.Sealed
   readonly expiresAt: Option.Option<Date>
@@ -37,7 +37,7 @@ export interface Renewed {
   readonly saved?: Effect.Effect<void>
 }
 
-// oxlint-disable-next-line ren/no-comments -- `none` means there is nothing to do now, for example a token without a refresh token before its expiry (§8 rule 5).
+// oxlint-disable-next-line ren/no-comments -- `none` means there is nothing to do now, for example a token without a refresh token before its expiry.
 export interface Refresher {
   readonly refresh: (current: Current) => Effect.Effect<Option.Option<Renewed>, Fatal | Transient>
 }
@@ -77,7 +77,7 @@ const SealedJson = Schema.fromJsonString(Credentials.Sealed)
 const encodeSealed = Schema.encodeSync(SealedJson)
 const decodeSealed = Schema.decodeUnknownOption(SealedJson)
 
-// oxlint-disable-next-line ren/no-comments -- C51: one sweep for all Ren copies every 5 minutes, for credentials that expire within 20 minutes (K12). One lease per credential, so one refresh runs at a time. The write checks the revision that was read, so a reconnect that saved meanwhile wins (K11, U3). A fatal answer keeps the row with status `reconnect` and a cleared value (K13); a temporary one counts and alerts after 3 in a row (K14).
+// oxlint-disable-next-line ren/no-comments -- One sweep for all Ren copies every 5 minutes, for credentials that expire within 20 minutes. One lease per credential, so one refresh runs at a time. The write checks the revision that was read, so a reconnect that saved meanwhile wins. A fatal answer keeps the row with status `reconnect` and a cleared value; a temporary one counts and alerts after 3 in a row.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

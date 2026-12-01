@@ -133,7 +133,7 @@ export const layer = Layer.effect(
         yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.customAppCreated)
         return created
       }),
-      // oxlint-disable-next-line ren/no-comments -- profiles.md §12 rule 1 (P2): an edit replaces the whole definition and raises the revision; a stale revision is refused, never merged.
+      // oxlint-disable-next-line ren/no-comments -- An edit replaces the whole definition and raises the revision; a stale revision is refused, never merged.
       update: Effect.fn("App.update")(function* (actor, id, input) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
@@ -180,7 +180,7 @@ export const layer = Layer.effect(
           }),
         )
       }),
-      // oxlint-disable-next-line ren/no-comments -- P11: archive is never refused for use; the app's profiles stay, are not reached, and come back at unarchive.
+      // oxlint-disable-next-line ren/no-comments -- Archive is never refused for use; the app's profiles stay, are not reached, and come back at unarchive.
       archive: Effect.fn("App.archive")(function* (actor, id) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {

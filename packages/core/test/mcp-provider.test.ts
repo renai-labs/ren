@@ -26,7 +26,7 @@ const sessionOf = (found: Effect.Success<ReturnType<typeof ComposioTest.stored>>
 const sent = (path: string, method = "POST") =>
   server.requests.filter((request) => request.path === path && request.method === method)
 
-describe("Composio connect (§10, test 20 and 21)", () => {
+describe("Composio connect", () => {
   it.live("a connect that names where to return gets it back from the callback", () =>
     Effect.gen(function* () {
       server.activeAfterReads = 1
@@ -267,7 +267,7 @@ describe("Composio cleanup (test 22, K27)", () => {
   )
 })
 
-describe("provider registry (§14, P38, P39)", () => {
+describe("provider registry", () => {
   const opened: Array<unknown> = []
   // oxlint-disable-next-line ren/no-comments -- A second provider in its own layer: Ren needs no change outside it. Its state has a shape Core has never seen.
   const relay = Effect.succeed(

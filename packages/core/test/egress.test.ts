@@ -84,7 +84,7 @@ const refreshers = Layer.succeed(
 
 const expiresAt = DateTime.makeUnsafe("2030-01-01T00:00:00Z")
 
-// oxlint-disable-next-line ren/no-comments -- A provider whose route carries a short-lived Bearer token, as Pipedream's does (§14 rule 3).
+// oxlint-disable-next-line ren/no-comments -- A provider whose route carries a short-lived Bearer token, as Pipedream's does.
 const timed = Effect.succeed(
   Option.some<McpProvider.Provider>({
     id: "timed",
@@ -879,7 +879,7 @@ describe("Egress.unauthorized", () => {
       }),
   )
 
-  it.live("a provider route's expiry bounds the life of the egress answer (§14 rule 3)", () =>
+  it.live("a provider route's expiry bounds the life of the egress answer", () =>
     Effect.gen(function* () {
       const resolver = yield* Egress.Service
       const database = yield* Database.Service

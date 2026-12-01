@@ -30,7 +30,7 @@ import { TaskPolicy } from "./task/policy.js"
 import { ViewPolicy } from "./view/policy.js"
 import { WebhookPolicy } from "./webhook/policy.js"
 
-// oxlint-disable-next-line ren/no-comments -- access §2: services pass facts; only policy documents decide.
+// oxlint-disable-next-line ren/no-comments -- Services pass facts; only policy documents decide.
 export interface Resource {
   readonly facts: ReadonlyArray<string>
   // oxlint-disable-next-line ren/no-comments -- Null for Ren's own records; a rule with no facts reaches only the actor's org.

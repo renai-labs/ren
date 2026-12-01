@@ -11,7 +11,7 @@ export const FireRun = DurableRunner.make("ScheduleFire", {
   idempotencyKey: (payload) => payload.runId,
 })
 
-// oxlint-disable-next-line ren/no-comments -- S1, S14: one pending run per fire, with its chat and message ids chosen once; a timed fire that already has a run inserts nothing.
+// oxlint-disable-next-line ren/no-comments -- One pending run per fire, with its chat and message ids chosen once; a timed fire that already has a run inserts nothing.
 export const insert = (
   transaction: Pick<Database.Transaction, "insert">,
   scheduleId: Schedule.ID,

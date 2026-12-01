@@ -1,3 +1,5 @@
+<!-- This repository is public. No customer data, no internals of the private services, no internal links. See "Public repository" in AGENTS.md. -->
+
 ### Issue for this PR
 
 Closes renai-labs/ren#
@@ -13,6 +15,7 @@ What ran, and what did not.
 ### Before / after
 
 Only for a change people see, or a motion that text cannot show: proof of the final state.
+Images go on the `qa-evidence` branch (see the `ren-dev` skill), or attach them here.
 
 ### Checklist
 

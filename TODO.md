@@ -10,7 +10,6 @@ Work deferred during scaffolding. Pick items up when they become relevant, and m
 
 ## Migration
 
-- [ ] Write the migration plan in `specs/v1-migration.md`.
 - [ ] Migrate the domains into `schema` / `protocol` / `db` / `core` / `server`, one at a time.
 - [ ] Migrate the remaining packages: `registry`, `qa`, `media`.
 

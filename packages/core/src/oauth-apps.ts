@@ -49,7 +49,7 @@ const nameTaken = Primitive.uniqueConflict(
   "The org already has an OAuth app with this name (NameTaken).",
 )
 
-// oxlint-disable-next-line ren/no-comments -- owner-access §7 and §11: an org's own OAuth clients. The secret is sealed with the app id; Ren never returns it. An app is archived, never deleted, because MCPs name it; an archive while credentials use it needs `force`, which deletes them.
+// oxlint-disable-next-line ren/no-comments -- An org's own OAuth clients. The secret is sealed with the app id; Ren never returns it. An app is archived, never deleted, because MCPs name it; an archive while credentials use it needs `force`, which deletes them.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

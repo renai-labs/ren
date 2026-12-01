@@ -129,7 +129,7 @@ export const visibleSpace = Effect.fnUntraced(function* (
       ),
     )
     .for("share", { of: Database.Schema.space })).at(0)
-  // oxlint-disable-next-line ren/no-comments -- access AC4: members only.
+  // oxlint-disable-next-line ren/no-comments -- Members only.
   if (!row?.membershipId) return yield* new Primitive.NotFound({ message: "Space not found." })
   return { isMember: true, membershipId: row.membershipId, name: row.name }
 })

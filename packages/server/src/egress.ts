@@ -7,7 +7,7 @@ import { Config, Effect, Layer, Option } from "effect"
 import { HttpRouter } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
-// oxlint-disable-next-line ren/no-comments -- Ren's own egress reaches this listener only with a client certificate signed by EGRESS_TLS_CA, so every caller is Ren's egress (README §6.6 rule 1).
+// oxlint-disable-next-line ren/no-comments -- Ren's own egress reaches this listener only with a client certificate signed by EGRESS_TLS_CA, so every caller is Ren's egress.
 const ren: Egress.Principal = { kind: "ren", orgs: "all" }
 
 const EgressHandler = HttpApiBuilder.group(EgressApi.Api, "egress", (handlers) =>
@@ -25,7 +25,7 @@ const EgressHandler = HttpApiBuilder.group(EgressApi.Api, "egress", (handlers) =
 
 export const layer = HttpApiBuilder.layer(EgressApi.Api).pipe(Layer.provide(EgressHandler))
 
-// oxlint-disable-next-line ren/no-comments -- An internal mTLS listener beside the public API, started only when EGRESS_PORT is set (C10, C22).
+// oxlint-disable-next-line ren/no-comments -- An internal mTLS listener beside the public API, started only when EGRESS_PORT is set.
 export const serve = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* Config.all({

@@ -28,6 +28,7 @@ What NOT to include:
 - Things already in an AGENTS.md
 - Verbose explanations
 - Session-specific details
+- Anything the "Public repository" section of the root AGENTS.md forbids
 
 Process:
 

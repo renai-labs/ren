@@ -45,7 +45,7 @@ const see = [actions.list, actions.get, actions.connect, actions.delete]
 
 const manage = [actions.update, actions.link, actions.access]
 
-// oxlint-disable-next-line ren/no-comments -- access §9: who sees, connects and lists a profile.
+// oxlint-disable-next-line ren/no-comments -- Who sees, connects and lists a profile.
 export const documents = [
   {
     resource: AppProfile.definition.name,

@@ -251,7 +251,7 @@ const http = (login: string, password: string) =>
 
 const at = (path: string, host = "api.stripe.test") => `'http://${host}:${upstream.port}${path}'`
 
-// oxlint-disable-next-line ren/no-comments -- profiles.md §1: two profiles of one app that a space reaches, each with its own sign-in, and one profile the space does not reach.
+// oxlint-disable-next-line ren/no-comments -- Two profiles of one app that a space reaches, each with its own sign-in, and one profile the space does not reach.
 const profiles = Effect.fnUntraced(function* (found: Effect.Success<ReturnType<typeof setup>>) {
   const database = yield* Database.Service
   const envelope = yield* Envelope.Service

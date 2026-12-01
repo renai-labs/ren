@@ -19,7 +19,7 @@ const envFile = "/home/user/.ren/brain.env"
 
 export const caFile = "/home/user/.ren/egress-ca.pem"
 
-// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name (README §11a rows 1 and 2). A host list allows only its hosts, and `*.x.com` also allows `x.com`. An update replaces the whole config, so each one repeats the proxy. None: E2B's default, any host.
+// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. An update replaces the whole config, so each one repeats the proxy. None: E2B's default, any host.
 const networkOf = (network: MachineProvider.Network) => {
   if (Option.isNone(network.proxy) && Option.isNone(network.hosts)) return Option.none()
   const allowOut = Option.match(network.hosts, {

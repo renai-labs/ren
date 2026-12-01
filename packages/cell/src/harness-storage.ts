@@ -50,7 +50,7 @@ export const layerDurableObject = (storage: DurableObjectStorage) =>
     }),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Runs before the harness opens its database. The database of another harness version is cleared only when that version flushed sync, so Postgres holds every chat (E100).
+// oxlint-disable-next-line ren/no-comments -- Runs before the harness opens its database. The database of another harness version is cleared only when that version flushed sync, so Postgres holds every chat.
 export const prepare = Effect.fnUntraced(function* (version: string) {
   const storage = yield* BrainStorage.Service
   const harness = yield* Service

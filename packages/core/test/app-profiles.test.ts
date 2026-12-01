@@ -12,7 +12,7 @@ const it = testEffect(ProfilesFixture.layer)
 
 const page = { page: 1, pageSize: 50 }
 
-// oxlint-disable-next-line ren/no-comments -- The example of profiles.md §7: app google with Acme (sales), Globex (finance), Org mail (every space), and Ana's and Bob's private profiles.
+// oxlint-disable-next-line ren/no-comments -- An example: app google with Acme (sales), Globex (finance), Org mail (every space), and Ana's and Bob's private profiles.
 const org = Effect.fnUntraced(function* () {
   const profiles = yield* AppProfiles.Service
   const organizationId = yield* Seed.organization()

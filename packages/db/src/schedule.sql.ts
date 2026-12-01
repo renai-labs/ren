@@ -80,7 +80,7 @@ export const schedule_run = pgTable(
     created_at: timestamp().defaultNow().notNull(),
   },
   (table) => [
-    // oxlint-disable-next-line ren/no-comments -- One timed run per fire, also when two Ren servers tick at once (schedules S1).
+    // oxlint-disable-next-line ren/no-comments -- One timed run per fire, also when two Ren servers tick at once.
     uniqueIndex(scheduleRunTimedConstraint)
       .on(table.schedule_id, table.scheduled_at)
       .where(sql`${table.trigger} = 'timed'`),

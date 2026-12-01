@@ -108,7 +108,7 @@ export interface Sample {
   readonly disk: number
 }
 
-// oxlint-disable-next-line ren/no-comments -- Where the machine's outbound traffic goes, with the proxy login that names its workload, and the egress CA it must trust (README C2, C38, C44). The provider gives the login to its platform; the machine never sees it.
+// oxlint-disable-next-line ren/no-comments -- Where the machine's outbound traffic goes, with the proxy login that names its workload, and the egress CA it must trust. The provider gives the login to its platform; the machine never sees it.
 export interface Proxy {
   readonly address: string
   readonly username: string
@@ -120,7 +120,7 @@ interface Definition<Config, Binding> {
   readonly id: ID
   readonly title: string
   readonly description: string
-  // oxlint-disable-next-line ren/no-comments -- Whether this provider can send a machine's traffic through the egress with a proxy login (E2B BYOP, HTTPS_PROXY locally), which replaces ren:<LABEL> placeholders (R19, R57).
+  // oxlint-disable-next-line ren/no-comments -- Whether this provider can send a machine's traffic through the egress with a proxy login (E2B BYOP, HTTPS_PROXY locally), which replaces ren:<LABEL> placeholders.
   readonly canEgress: boolean
   readonly canMount: boolean
   // oxlint-disable-next-line ren/no-comments -- The hosts its machines answer on, such as `*.e2b.app`: a brain with a host list reaches its remote hands there.
@@ -319,7 +319,7 @@ const caVariables = [
   "AWS_CA_BUNDLE",
 ] as const
 
-// oxlint-disable-next-line ren/no-comments -- For a host where the workload itself names the proxy (local development, README §7): every client reads HTTPS_PROXY or HTTP_PROXY; traffic to the brain's own hand and server stays local (README §6.10 rule 4); every CA variable names the egress CA (C44).
+// oxlint-disable-next-line ren/no-comments -- For a host where the workload itself names the proxy (local development): every client reads HTTPS_PROXY or HTTP_PROXY; traffic to the brain's own hand and server stays local; every CA variable names the egress CA.
 export const proxyEnv = (proxy: Proxy, caPath: string): Readonly<Record<string, string>> => {
   const url = `http://${encodeURIComponent(proxy.username)}:${encodeURIComponent(Redacted.value(proxy.password))}@${proxy.address}`
   return {

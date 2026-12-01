@@ -159,7 +159,7 @@ describe("ProviderSettings (Providers P7, P17, P29)", () => {
       }),
   )
 
-  it.live("a provider that is on without a key never reaches the organization's list (Providers §6.4.1)", () =>
+  it.live("a provider that is on without a key never reaches the organization's list", () =>
     Effect.gen(function* () {
       const found = yield* setup
       yield* found.providers.update(found.admin, "groq", { enabled: true })

@@ -282,7 +282,7 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
 
 export type Client = Effect.Success<ReturnType<typeof make>>
 
-// oxlint-disable-next-line ren/no-comments -- R21: raw.githubusercontent.com serves the files of github.com only, so a GitHub Enterprise token never goes there.
+// oxlint-disable-next-line ren/no-comments -- Raw.githubusercontent.com serves the files of github.com only, so a GitHub Enterprise token never goes there.
 export const hosts = (app: Settings) => {
   const web = new URL(app.web).hostname
   return [

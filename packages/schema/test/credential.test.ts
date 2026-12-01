@@ -48,7 +48,7 @@ describe("Credential.CreateInput", () => {
     expect(decodeCreate({ ...base, label: "MCP_GMAIL", hosts, value })._tag).toBe("Failure")
     expect(decodeCreate({ ...base, label: "MCP", hosts, value })._tag).toBe("Success")
   })
-  test("a client_credentials value takes a client id, a secret and an https token endpoint (§10c)", () => {
+  test("a client_credentials value takes a client id, a secret and an https token endpoint", () => {
     const value = { type: "client_credentials", clientId: "id", clientSecret: "secret" }
     const hosts = ["acme.myshopify.com"]
     const tokenEndpoint = "https://acme.myshopify.com/admin/oauth/access_token"

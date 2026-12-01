@@ -205,7 +205,7 @@ export const installDependenciesInEach = Effect.fnUntraced(function* (
   )
 })
 
-// oxlint-disable-next-line ren/no-comments -- P13: a custom app's first profile is shared, lists only its owner space, and takes the owner space's name.
+// oxlint-disable-next-line ren/no-comments -- A custom app's first profile is shared, lists only its owner space, and takes the owner space's name.
 export const createOwner = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   input: {
@@ -375,7 +375,7 @@ export const layer = Layer.effect(
       return Option.isSome(yield* Effect.option(registry.get(provider)))
     })
 
-    // oxlint-disable-next-line ren/no-comments -- connections.md K28: a provider account that is no longer active needs a reconnect; Ren records it and drops the egress answers that used it.
+    // oxlint-disable-next-line ren/no-comments -- A provider account that is no longer active needs a reconnect; Ren records it and drops the egress answers that used it.
     const health = Effect.fnUntraced(function* (row: typeof credentials.$inferSelect) {
       if (row.type !== "route" || !row.provider || !row.provider_account_id) return "ok" as const
       const provider = yield* Effect.option(registry.get(row.provider))
@@ -592,7 +592,7 @@ export const layer = Layer.effect(
       return info
     })
 
-    // oxlint-disable-next-line ren/no-comments -- §11: a reach change drops the egress answers for the labels of the profile's items, and those of the profiles it links to, connected or not.
+    // oxlint-disable-next-line ren/no-comments -- A reach change drops the egress answers for the labels of the profile's items, and those of the profiles it links to, connected or not.
     const labelsOf = Effect.fnUntraced(function* (client: Pick<Database.Transaction, "select">, id: AppProfile.ID) {
       const found = new Set([id])
       let pending = [id]
@@ -627,7 +627,7 @@ export const layer = Layer.effect(
     const invalidate = (labels: ReadonlyArray<string>) =>
       Effect.forEach([...new Set(labels)], (label) => control.invalidate({ label }), { discard: true })
 
-    // oxlint-disable-next-line ren/no-comments -- access AC15: each listed space is checked as its own resource.
+    // oxlint-disable-next-line ren/no-comments -- Each listed space is checked as its own resource.
     const checkSpaces = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       actor: Actor.Info,
@@ -661,7 +661,7 @@ export const layer = Layer.effect(
         return yield* new Primitive.Forbidden({ message: "You cannot change this space in the profile’s list." })
     })
 
-    // oxlint-disable-next-line ren/no-comments -- P20: a private profile lists no spaces; only admins choose every space; a member's new shared profile lists the member's spaces unless they name some.
+    // oxlint-disable-next-line ren/no-comments -- A private profile lists no spaces; only admins choose every space; a member's new shared profile lists the member's spaces unless they name some.
     const listOf = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       actor: Actor.Info,
@@ -681,7 +681,7 @@ export const layer = Layer.effect(
       return spaceIds
     })
 
-    // oxlint-disable-next-line ren/no-comments -- §9 rule 10 (P8): a link names a profile of a dependency app. A shared profile links shared profiles only; a private profile also links the person's own private profiles.
+    // oxlint-disable-next-line ren/no-comments -- A link names a profile of a dependency app. A shared profile links shared profiles only; a private profile also links the person's own private profiles.
     const checkLink = Effect.fnUntraced(function* (
       transaction: Database.Transaction,
       actor: Actor.Info,

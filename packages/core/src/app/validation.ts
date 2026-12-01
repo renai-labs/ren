@@ -153,7 +153,7 @@ const namesOf = (row: Pick<Row, "mcps" | "skills" | "required_credentials">) => 
   ).flatMap((item) => ("env" in item.item ? [{ kind: "env" as const, slug: item.item.env }] : [])),
 ]
 
-// oxlint-disable-next-line ren/no-comments -- §8 rules 6 and 7 (P24, P25, P35): the apps in an org are the apps with a profile there and the apps they depend on. Each MCP slug, skill slug and env key belongs to the oldest of them, by its first profile in the org; a dependency is as old as its oldest dependent. A newer app's parts with a taken name are skipped.
+// oxlint-disable-next-line ren/no-comments -- The apps in an org are the apps with a profile there and the apps they depend on. Each MCP slug, skill slug and env key belongs to the oldest of them, by its first profile in the org; a dependency is as old as its oldest dependent. A newer app's parts with a taken name are skipped.
 export const claims = Effect.fnUntraced(function* (
   client: Pick<Database.Transaction, "select">,
   organizationId: Auth.OrganizationID,
@@ -220,7 +220,7 @@ export const claims = Effect.fnUntraced(function* (
 
 const kinds = { mcps: "MCP", skills: "Skill", env: "Env key" } as const
 
-// oxlint-disable-next-line ren/no-comments -- §8 rule 6: a write that Ren can refuse gives a clash in its own app; clashes that a registry publish left between other apps stay skipped (P25).
+// oxlint-disable-next-line ren/no-comments -- A write that Ren can refuse gives a clash in its own app; clashes that a registry publish left between other apps stay skipped.
 export const names = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   organizationId: Auth.OrganizationID,

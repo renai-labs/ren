@@ -19,7 +19,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Sc
 
 const schedule = Database.Schema.schedule
 
-// oxlint-disable-next-line ren/no-comments -- S1, S2: the schedule row is the only copy; a claim takes due rows FOR UPDATE SKIP LOCKED, so two Ren servers record each fire once.
+// oxlint-disable-next-line ren/no-comments -- The schedule row is the only copy; a claim takes due rows FOR UPDATE SKIP LOCKED, so two Ren servers record each fire once.
 export const layerPostgres = Layer.effect(
   Service,
   Effect.gen(function* () {

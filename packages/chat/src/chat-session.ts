@@ -58,14 +58,14 @@ export const sendRetry = Schedule.exponential(startingPollMs).pipe(
   Schedule.upTo({ duration: retryLimit }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- Ren refuses a page of saved history over its size limit with 413 (E111); the runtime asks again for fewer messages.
+// oxlint-disable-next-line ren/no-comments -- Ren refuses a page of saved history over its size limit with 413; the runtime asks again for fewer messages.
 export const savedPageSizes = [messagePageLimit, 5, 1]
 
 const savedRetries = 3
 
 const prepareEveryMs = 5 * 60_000
 
-// oxlint-disable-next-line ren/no-comments -- The sandbox provider's proxy answers 502 or 504 when it cannot reach the sandbox, for example after the sandbox was killed (E123).
+// oxlint-disable-next-line ren/no-comments -- The sandbox provider's proxy answers 502 or 504 when it cannot reach the sandbox, for example after the sandbox was killed.
 const gateway = new Set([502, 504])
 
 const isEvent = (frame: SessionEvent.Frame): frame is SessionEvent.Event => SessionEvent.types.has(frame.type)
@@ -78,7 +78,7 @@ const httpErrorOf = (error: unknown) =>
 const isUnauthorized = (error: unknown) =>
   Option.exists(httpErrorOf(error), (cause) => "response" in cause.reason && cause.reason.response.status === 401)
 
-// oxlint-disable-next-line ren/no-comments -- The brain did not answer, its sandbox is gone, or it refused a token of an old generation: the message stays pending and is sent again with the same id after new access; the brain skips an id it has (E126).
+// oxlint-disable-next-line ren/no-comments -- The brain did not answer, its sandbox is gone, or it refused a token of an old generation: the message stays pending and is sent again with the same id after new access; the brain skips an id it has.
 const isUnreachable = (error: unknown) =>
   isUnauthorized(error) ||
   Option.exists(
@@ -88,7 +88,7 @@ const isUnreachable = (error: unknown) =>
       ("response" in cause.reason && gateway.has(cause.reason.response.status)),
   )
 
-// oxlint-disable-next-line ren/no-comments -- The answer to a question whose turn stopped, as a message that quotes each question (E129).
+// oxlint-disable-next-line ren/no-comments -- The answer to a question whose turn stopped, as a message that quotes each question.
 export const quote = (form: Form.Info, answer: Form.Answer) =>
   [
     `An answer to an earlier question, "${form.title}":`,
@@ -249,7 +249,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const cached: { current: Option.Option<{ readonly access: Session.ReadyAccess; readonly client: Client }> } = {
     current: Option.none(),
   }
-  // oxlint-disable-next-line ren/no-comments -- A request to the brain's URL that got no answer: the next access asks Ren to check the sandbox (E123).
+  // oxlint-disable-next-line ren/no-comments -- A request to the brain's URL that got no answer: the next access asks Ren to check the sandbox.
   const reach = { unreachable: false }
 
   const lost = Effect.sync(() => {
@@ -284,7 +284,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
   }
 
-  // oxlint-disable-next-line ren/no-comments -- While the brain starts, the chat shows the history Ren saved; the brain's read replaces it at ready, so each message shows once (E108).
+  // oxlint-disable-next-line ren/no-comments -- While the brain starts, the chat shows the history Ren saved; the brain's read replaces it at ready, so each message shows once.
   const shown = { saved: false }
   const showSaved = Effect.suspend(() => {
     if (!options.saved || shown.saved) return Effect.void
@@ -595,7 +595,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     onStatus: (next) =>
       Effect.sync(() => {
         if (next !== "connected") reads.invalidate()
-        // oxlint-disable-next-line ren/no-comments -- A parked brain may be asleep or gone: the next read or send asks Ren first, which wakes it (E128).
+        // oxlint-disable-next-line ren/no-comments -- A parked brain may be asleep or gone: the next read or send asks Ren first, which wakes it.
         if (next === "reconnecting" || next === "parked") cached.current = Option.none()
       }),
   })
@@ -1116,7 +1116,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     Effect.forEach([...settling.values()], (fiber) => Fiber.interrupt(fiber), { discard: true }),
   )
 
-  // oxlint-disable-next-line ren/no-comments -- Typing in a parked chat asks Ren for access, which wakes its brain before the send; at most once per 5 minutes (E130).
+  // oxlint-disable-next-line ren/no-comments -- Typing in a parked chat asks Ren for access, which wakes its brain before the send; at most once per 5 minutes.
   const prepared = { at: Number.NEGATIVE_INFINITY }
   const typing = Effect.gen(function* () {
     if ((yield* SubscriptionRef.get(connection.status)) !== "parked") return
@@ -1126,7 +1126,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     yield* client.pipe(Effect.ignore, Effect.forkIn(scope))
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Messages kept before a reload go again with their ids; the brain skips an id it already has (E118).
+  // oxlint-disable-next-line ren/no-comments -- Messages kept before a reload go again with their ids; the brain skips an id it already has.
   yield* Effect.forEach(yield* Ref.get(kept), (item) => prompt(item).pipe(Effect.catch(report)), {
     discard: true,
   }).pipe(Effect.forkIn(scope))

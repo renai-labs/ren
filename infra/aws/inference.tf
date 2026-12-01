@@ -1,11 +1,5 @@
-# The Ren Inference Service: the API and the model gateway (with the bridge) in one task, in the cluster,
-# behind the load balancer. Its code and images live in renai-labs/inference; its deploy workflow
+# The Ren Inference Service: one task in the cluster, behind the load balancer. Its deploy workflow
 # registers each release as a new revision with only the images changed.
-#
-# browser ──HTTPS inference.<domain>──▶ load balancer ──▶ inference :4097
-# brain (through the egress) ──HTTPS llm.<domain>──▶ load balancer ──▶ litellm :4000
-#                  llm.<domain>/v1/catalog, /v1/search, /v1/search/providers ──▶ inference :4097
-# Ren server ──HTTP inference.<name>.internal:4097──▶ inference
 
 resource "aws_ecr_repository" "inference" {
   for_each = toset(["inference", "litellm"])
@@ -172,9 +166,7 @@ resource "aws_lb_listener_rule" "inference" {
   }
 }
 
-# The model gateway host is a client's one entry point: the normalized catalog and search routes go to
-# the API, every other path (model execution, with streaming, uploads and websockets) goes to the model gateway
-# unchanged. The API serves these routes for whichever host the request named.
+# The model host is a client's one entry point.
 resource "aws_lb_listener_rule" "gateway_api" {
   listener_arn = aws_lb_listener.https.arn
   priority     = 25

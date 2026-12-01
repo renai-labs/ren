@@ -91,7 +91,7 @@ export const layer = Layer.effect(
                         brain: target.brainId,
                         gen: target.generation,
                         exp: issued + BrainToken.lifetimes.server,
-                        // oxlint-disable-next-line ren/no-comments -- A brain behind the egress holds no host token and keeps REN_URL as Ren's address: the egress injects the token on calls to that host (C8, C49).
+                        // oxlint-disable-next-line ren/no-comments -- A brain behind the egress holds no host token and keeps REN_URL as Ren's address: the egress injects the token on calls to that host.
                         ...Option.match(target.egress ? Option.none() : config.address, {
                           onNone: () => ({}),
                           onSome: (ren) => ({ ren }),

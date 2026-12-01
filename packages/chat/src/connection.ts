@@ -143,7 +143,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     const count = yield* Ref.get(attempt)
     const fiber = yield* FiberHandle.run(current, connect(count === 0))
     const exit = yield* Fiber.await(fiber)
-    // oxlint-disable-next-line ren/no-comments -- closing: the client token expired (E49), so the runtime reconnects at once with new access; only idle parks (E127).
+    // oxlint-disable-next-line ren/no-comments -- closing: the client token expired, so the runtime reconnects at once with new access; only idle parks.
     if (Exit.isSuccess(exit) && exit.value === "closing") {
       yield* Ref.set(attempt, 1)
       return yield* setStatus("reconnecting")

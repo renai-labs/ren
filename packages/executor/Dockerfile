@@ -6,7 +6,7 @@ RUN apt-get update \
 
 COPY executor.js /opt/ren/executor.js
 
-# A hand trusts the system store; the egress CA goes there at provision (C44).
+# A hand trusts the system store; the egress CA goes there at provision.
 ENV PORT=4100 \
   SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
   REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \

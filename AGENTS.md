@@ -13,8 +13,6 @@ This file has only the rules for all of Ren. Load the other instructions when yo
 | Change a UI component or the theme      | `packages/ui/AGENTS.md` and the `shadcn` skill.                              |
 | Change lint rules or `oxlint.config.ts` | `script/AGENTS.md`.                                                          |
 | Change Turborepo config                 | `docs/` in the installed `turbo` package. Its behaviour differs from memory. |
-| Write a spec                            | `specs/README.md`.                                                           |
-| Add a feature flag                      | `specs/runtime/README.md`.                                                   |
 
 ## Vocabulary
 
@@ -30,6 +28,17 @@ This file has only the rules for all of Ren. Load the other instructions when yo
 - Commits and PR titles use `type(scope): summary` with one of `feat`, `fix`, `docs`, `chore`, `refactor`, `test`. The scope is optional.
 - Branch names are at most three hyphenated words, with no prefix such as `feat/`. A branch for a Ren task starts with the lowercase task ID: `renai-35-github-linkback`.
 - A branch that adds or pulls a git subtree (`repos/effect`, `repos/iron-proxy`) lands on `main` with its history: a fast-forward or a merge commit. Rebase-merge and squash-merge drop the subtree commits; GitHub's rebase also refuses, because a subtree squash commit has no parent and its files sit at the root.
+
+## Public repository
+
+This repository is public. Code, comments, docs, tests, fixtures, commit messages, pull requests and issues are public. Never write these into any of them:
+
+- Customer data: the names of customers and their people, their files, domains or usage, and any value read from production.
+- The private services. Call them only "the inference service" and "the integrations service". Do not name their repositories, files, hosts, accounts, vendors, prices or counts, and do not describe how they work inside.
+- How a model provider's subscription is used inside: sign-in methods, scopes, client IDs, headers, refusal codes.
+- Earlier Ren products and other Ren repositories.
+- Specs, design notes and runbooks. Keep them outside the repository; `/specs/` and `/docs/` are ignored.
+- Links to internal tools: design files, Slack messages, dashboards.
 
 ## Layering
 

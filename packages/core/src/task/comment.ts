@@ -26,7 +26,7 @@ const actions = {
 
 type Row = typeof Database.Schema.task_comment.$inferSelect
 
-// oxlint-disable-next-line ren/no-comments -- An agent acts as its sender (AC17).
+// oxlint-disable-next-line ren/no-comments -- An agent acts as its sender.
 const isAuthor = (actor: Actor.Info, row: Row) => row.author_user_id === actor.userId
 
 export const toInfo =

@@ -19,7 +19,7 @@ const decodeClaims = Schema.decodeUnknownOption(
 export const sha256 = (text: string, encoding: "hex" | "base64url") =>
   new Bun.CryptoHasher("sha256").update(text).digest(encoding)
 
-// oxlint-disable-next-line ren/no-comments -- §8 rule 6 and §10c rule 4: these codes with HTTP 400 or 401 are fatal.
+// oxlint-disable-next-line ren/no-comments -- These codes with HTTP 400 or 401 are fatal.
 export const refreshFatal: ReadonlyArray<string> = ["invalid_grant", "invalid_client", "bad_refresh_token"]
 
 export const clientCredentialsFatal: ReadonlyArray<string> = ["invalid_client", "unauthorized_client"]
@@ -53,19 +53,19 @@ const decodeAnswer = Schema.decodeUnknownOption(Answer)
 
 const text = (value: unknown) => Option.liftPredicate(value, (found): found is string => typeof found === "string")
 
-// oxlint-disable-next-line ren/no-comments -- §8 rule 6: the code is a string or `{ error: { code } }`; anything else is an unknown code.
+// oxlint-disable-next-line ren/no-comments -- The code is a string or `{ error: { code } }`; anything else is an unknown code.
 const errorCodeOf = (error: unknown) =>
   Option.orElse(text(error), () =>
     error && typeof error === "object" && "code" in error ? text(error.code) : Option.none(),
   )
 
-// oxlint-disable-next-line ren/no-comments -- §7 rule 10: a number or a numeric string; zero, negative or anything else is missing.
+// oxlint-disable-next-line ren/no-comments -- A number or a numeric string; zero, negative or anything else is missing.
 const secondsOf = (raw: unknown) => {
   const seconds = typeof raw === "string" && /^\d+$/u.test(raw) ? Number(raw) : raw
   return typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0 ? Option.some(seconds) : Option.none()
 }
 
-// oxlint-disable-next-line ren/no-comments -- K41: the account id is the ID token's `sub`, else a profile id in the answer. It is only compared, so the ID token is not verified.
+// oxlint-disable-next-line ren/no-comments -- The account id is the ID token's `sub`, else a profile id in the answer. It is only compared, so the ID token is not verified.
 const subjectOf = (answer: typeof Answer.Type) => {
   const payload = Option.flatMap(text(answer.id_token), (token) => Option.fromNullishOr(token.split(".").at(1)))
   const claims = Option.flatMap(payload, (part) => decodeClaims(Buffer.from(part, "base64url").toString()))
@@ -75,7 +75,7 @@ const subjectOf = (answer: typeof Answer.Type) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- §7 rule 10 (K5, K6): a refresh token is optional; a 2xx with `error` and no `access_token` is an error; `token_type` is Bearer in any case, or missing.
+// oxlint-disable-next-line ren/no-comments -- A refresh token is optional; a 2xx with `error` and no `access_token` is an error; `token_type` is Bearer in any case, or missing.
 export const readToken = (status: number, body: unknown): Result.Result<Token, TokenError> => {
   const empty: typeof Answer.Type = {}
   const answer = Option.getOrElse(decodeAnswer(body), () => empty)
@@ -110,7 +110,7 @@ export const isFatal = (error: TokenError, codes: ReadonlyArray<string>) =>
   (error.status === 400 || error.status === 401 || (error.status === 200 && error.code === "bad_refresh_token")) &&
   codes.includes(error.code)
 
-// oxlint-disable-next-line ren/no-comments -- §7 rules 15 and 16, §8 rule 11: one token request for sign-in and refresh. Every request carries `client_id`; the secret goes only to this endpoint, in the way the client was registered.
+// oxlint-disable-next-line ren/no-comments -- One token request for sign-in and refresh. Every request carries `client_id`; the secret goes only to this endpoint, in the way the client was registered.
 export const post = (
   fetch: OAuthFetch.Fetch,
   endpoint: string,
@@ -138,7 +138,7 @@ export const post = (
     catch: (cause) => new Error(`The token endpoint did not answer: ${String(cause)}`),
   })
 
-// oxlint-disable-next-line ren/no-comments -- §10c (RFC 6749 §4.4): an exchange of the stored client id and secret, at the stored token endpoint only.
+// oxlint-disable-next-line ren/no-comments -- RFC 6749 §4.4: an exchange of the stored client id and secret, at the stored token endpoint only.
 export const exchangeClientCredentials = (
   fetch: OAuthFetch.Fetch,
   value: {

@@ -306,7 +306,7 @@ test.todo("a command another member runs names its speaker to the model, and the
     }),
   ))
 
-test("each model in the list names its provider, method, price and whether it is free, from Ren's list (Providers §5.3)", () =>
+test("each model in the list names its provider, method, price and whether it is free, from Ren's list", () =>
   live(
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()

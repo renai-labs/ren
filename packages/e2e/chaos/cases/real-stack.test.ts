@@ -284,7 +284,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await after.dispose()
     }, 600_000)
 
-    // oxlint-disable-next-line ren/no-comments -- D48 finds a replaced sandbox only when the old one stops answering; one at the same URL answers, so the folder is missing until the next refresh.
+    // oxlint-disable-next-line ren/no-comments -- Ren finds a replaced sandbox only when the old one stops answering; one at the same URL answers, so the folder is missing until the next refresh.
     test.todo("a container replaced at the same URL runs the next call in the new, empty workspace", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo old > old.txt; ls" })).toBe("old.txt\n")

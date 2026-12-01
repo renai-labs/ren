@@ -11,7 +11,7 @@ export const label = (kind: Kind) => ({ github: "GITHUB" })[kind]
 
 export const placeholder = (kind: Kind) => Credential.placeholder(label(kind))
 
-// oxlint-disable-next-line ren/no-comments -- R11, R47: why a repository is not available. Each reason has one text.
+// oxlint-disable-next-line ren/no-comments -- Why a repository is not available. Each reason has one text.
 export const Reason = Schema.Literals([
   "other_host",
   "not_repository",
@@ -58,7 +58,7 @@ export const Repository = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
 }).annotate({ identifier: "GitHost.Repository" })
 
-// oxlint-disable-next-line ren/no-comments -- R60: the repositories that an org can pick on one host. `installed` is false when the org has not connected the host (for GitHub: the GitHub App).
+// oxlint-disable-next-line ren/no-comments -- The repositories that an org can pick on one host. `installed` is false when the org has not connected the host (for GitHub: the GitHub App).
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
 export const Listing = Schema.Struct({
   kind: Kind,

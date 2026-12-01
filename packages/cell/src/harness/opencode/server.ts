@@ -178,7 +178,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   const updates = yield* Semaphore.make(1)
   const locations = yield* Ref.make<ReadonlyArray<HarnessConfig.Location>>([])
   const credentials = Context.get(services, Credential.Service)
-  // oxlint-disable-next-line ren/no-comments -- A 401 renews the endpoint's key at once (E58); the caller retries the request one time.
+  // oxlint-disable-next-line ren/no-comments -- A 401 renews the endpoint's key at once; the caller retries the request one time.
   const renew = Effect.fnUntraced(function* (endpointId: string) {
     const endpoint = (yield* Ref.get(desired)).models.find((each) => each.id === endpointId)
     if (!endpoint) return false

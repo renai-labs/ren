@@ -30,7 +30,7 @@ export interface Row {
 const hash = (fields: ReadonlyArray<string | null>) =>
   new Bun.CryptoHasher("sha256").update(JSON.stringify(fields)).digest("hex")
 
-// oxlint-disable-next-line ren/no-comments -- §12 rule 3 (P34): the parts of a declaration that a token is bound to. A header rename or a new scope is not among them; the auth type is, because a pasted key's row keeps where the egress puts it (header or query).
+// oxlint-disable-next-line ren/no-comments -- The parts of a declaration that a token is bound to. A header rename or a new scope is not among them; the auth type is, because a pasted key's row keeps where the egress puts it (header or query).
 export const madeFor = (declaration: Mcp.Declaration | undefined) => {
   if (!declaration) return hash(["env"])
   const auth = declaration.auth
@@ -55,7 +55,7 @@ const kindOf = (declaration: Mcp.Declaration): Credential.RequirementKind | unde
 const scopesOf = (declaration: Mcp.Declaration) =>
   declaration.auth.type === "oauth" ? (declaration.auth.scopes ?? []) : []
 
-// oxlint-disable-next-line ren/no-comments -- §9 rule 4: one item per MCP whose auth is not none, sorted by slug, then one per env key of the app, its skills and its local MCPs, merged by name. A key is optional only when every declaration of it is.
+// oxlint-disable-next-line ren/no-comments -- One item per MCP whose auth is not none, sorted by slug, then one per env key of the app, its skills and its local MCPs, merged by name. A key is optional only when every declaration of it is.
 export const declared = (definition: Pick<App.Definition, "mcps" | "skills" | "requiredCredentials">, slug: string) => {
   const mcps = Object.entries(definition.mcps).toSorted(([left], [right]) => left.localeCompare(right))
   const envs = [
@@ -99,7 +99,7 @@ export const oauthApps = (definition: Pick<App.Definition, "mcps" | "requiredCre
   ),
 ]
 
-// oxlint-disable-next-line ren/no-comments -- §12 rules 4 to 7: another binding hash or a declared scope the credential lacks gives reconnect; a dropped scope changes nothing. A declared field the credential lacks gives missing.
+// oxlint-disable-next-line ren/no-comments -- Another binding hash or a declared scope the credential lacks gives reconnect; a dropped scope changes nothing. A declared field the credential lacks gives missing.
 export const statusOf = (
   item: Declared,
   row: Row | undefined,

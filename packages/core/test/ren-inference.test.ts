@@ -80,9 +80,9 @@ const renCard = {
   models: "shared",
 }
 
-describe("RenInferenceBackend with the Ren Inference Service (Providers §6.2, §10)", () => {
+describe("RenInferenceBackend with the Ren Inference Service", () => {
   it.live(
-    "reads the providers and a shared provider's models Ren-wide, and grants each provider the brains' LiteLLM URL with a brain key",
+    "reads the providers and a shared provider's models Ren-wide, and grants each provider the brains' model URL with a brain key",
     () =>
       Effect.gen(function* () {
         const models = yield* Models.Service
@@ -209,7 +209,7 @@ const call = Effect.fnUntraced(function* (input: {
   })
 })
 
-describe("subscription sign-in (Providers §5.1)", () => {
+describe("subscription sign-in", () => {
   it.live(
     "a member signs in from the dialog: the address comes from the service, and their code goes to it as theirs",
     () =>

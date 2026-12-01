@@ -26,7 +26,7 @@ const RetentionRun = DurableRunner.make("Retention", {
 
 const chats = Database.Schema.agent_session
 
-// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal (E101, E102); a schedule run goes 30 days after its time (schedules S18); the rows of a durable run go 7 days after it ended.
+// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal; a schedule run goes 30 days after its time; the rows of a durable run go 7 days after it ended.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

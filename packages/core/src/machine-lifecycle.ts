@@ -291,7 +291,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   const ready = (row: R) =>
     update(row.id, { phase: "ready", failures: 0, failure: null, retries: 0, retry_at: null, unanswered_since: null })
 
-  // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure (E88): the machine shows "waiting for capacity", and the step that hit it runs again after Retry-After.
+  // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure: the machine shows "waiting for capacity", and the step that hit it runs again after Retry-After.
   const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
     yield* Effect.logWarning(`Waiting for capacity: ${error.message}`)
     yield* report(row, error)
@@ -313,7 +313,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const proxy = yield* proxyOf(row, provider)
     const desired = yield* definition.desiredSetup(row)
     const startup = yield* definition.startup(row)
-    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token (C8, C49).
+    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token.
     const variables = { ...startup.variables, ...(Option.isSome(proxy) && { REN_EGRESS: "1" }) }
     const created = yield* provider
       .create({
@@ -371,7 +371,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   const resume = Effect.fnUntraced(function* (row: R) {
     if (!row.binding) return yield* update(row.id, { phase: "creating" }).pipe(Effect.as(false))
     const provider = yield* definition.providerOf(row)
-    // oxlint-disable-next-line ren/no-comments -- An asleep machine on another image moves to the desired one at its wake: in place when its template's steps can, or by a replace (E120). Only this step checks, so a running machine is never changed for its image.
+    // oxlint-disable-next-line ren/no-comments -- An asleep machine on another image moves to the desired one at its wake: in place when its template's steps can, or by a replace. Only this step checks, so a running machine is never changed for its image.
     const desired = yield* definition.desiredSetup(row)
     const steps = stepsInPlace(row, desired, provider)
     if (Option.isNone(steps)) {
@@ -380,7 +380,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       )
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    // oxlint-disable-next-line ren/no-comments -- A machine built for the other egress mode would get the wrong keys; it moves to the current one by a replace, as for a build (E120).
+    // oxlint-disable-next-line ren/no-comments -- A machine built for the other egress mode would get the wrong keys; it moves to the current one by a replace, as for a build.
     if (row.egress !== isBehindEgress(provider)) {
       yield* Effect.logInfo(
         `${noun} ${row.id} was created ${row.egress ? "behind" : "without"} the egress; Ren replaces it`,
@@ -553,7 +553,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (Option.isNone(status)) return
     if (status.value === "gone") return yield* forceReplace(row, "its machine is gone")
     if (row.phase !== "ready") return
-    // oxlint-disable-next-line ren/no-comments -- A paused machine wakes; it is never replaced here (E123).
+    // oxlint-disable-next-line ren/no-comments -- A paused machine wakes; it is never replaced here.
     if (status.value === "paused") return yield* update(row.id, { phase: "resuming" })
     if (yield* isSilent(row)) return yield* forceReplace(row, `it gave no answer for ${Duration.format(timing.silent)}`)
     yield* replaceIfFrozen(row, row.binding, provider)
@@ -685,7 +685,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     access,
     ensure,
     check,
-    // oxlint-disable-next-line ren/no-comments -- HR12: reads the row only. It never calls ensure or touch, so it never resumes a paused machine or extends a keep-alive. A machine past its keep-alive may be paused, so it has no target.
+    // oxlint-disable-next-line ren/no-comments -- Reads the row only. It never calls ensure or touch, so it never resumes a paused machine or extends a keep-alive. A machine past its keep-alive may be paused, so it has no target.
     awake: Effect.fn(`${name}.awake`)(function* (id: Id) {
       const row = yield* read(id)
       const at = yield* now

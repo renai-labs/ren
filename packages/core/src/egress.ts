@@ -13,7 +13,7 @@ import { Credentials } from "./credentials.js"
 import { EgressControl } from "./egress-control.js"
 import { Injection } from "./injection.js"
 
-// oxlint-disable-next-line ren/no-comments -- Ren's own egress authenticates with mTLS and may name a connection by the login it checked (`Login` proof). Another proxy is limited to its orgs (README §6.6).
+// oxlint-disable-next-line ren/no-comments -- Ren's own egress authenticates with mTLS and may name a connection by the login it checked (`Login` proof). Another proxy is limited to its orgs.
 export interface Principal {
   readonly kind: "ren" | "registered"
   readonly orgs: "all" | ReadonlyArray<Auth.OrganizationID>
@@ -33,7 +33,7 @@ export type Authenticated =
   | { readonly ok: true; readonly workload: string }
   | { readonly ok: false; readonly reason: "unknown_workload" | "generation_retired" | "principal_scope" }
 
-// oxlint-disable-next-line ren/no-comments -- What an egress reports after an upstream answered 401, or 403 with `insufficient_scope`, to a request with refreshable labels (§6.3, K44).
+// oxlint-disable-next-line ren/no-comments -- What an egress reports after an upstream answered 401, or 403 with `insufficient_scope`, to a request with refreshable labels.
 export interface Report {
   readonly login: string
   readonly host: string
@@ -59,7 +59,7 @@ const isOutsider = (label: string, value: CredentialSource.Value, field: Option.
 const deny = (reason: Injection.DenyReason, label?: string): Injection.Reply =>
   label ? { allow: false, reason, label } : { allow: false, reason }
 
-// oxlint-disable-next-line ren/no-comments -- README §6.3 and C36: who (CredentialCallers), what it reaches (AppProfiles), which (Credentials.match), value (CredentialSource), where (Injection.plan). Logs hold labels, never values (C31, C50).
+// oxlint-disable-next-line ren/no-comments -- Who (CredentialCallers), what it reaches (AppProfiles), which (Credentials.match), value (CredentialSource), where (Injection.plan). Logs hold labels, never values.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -70,7 +70,7 @@ export const layer = Layer.effect(
     const control = yield* EgressControl.Service
     const profiles = yield* AppProfiles.Service
 
-    // oxlint-disable-next-line ren/no-comments -- profiles.md §13 rule 1 (P41): reach decides which profiles' credentials are candidates; Credentials never reads reach.
+    // oxlint-disable-next-line ren/no-comments -- Reach decides which profiles' credentials are candidates; Credentials never reads reach.
     const candidatesOf = Effect.fnUntraced(function* (scope: Credentials.Scope) {
       const reached = yield* profiles.reachable(scope)
       return yield* sources.candidates(
@@ -200,7 +200,7 @@ export const layer = Layer.effect(
         }
       }),
 
-      // oxlint-disable-next-line ren/no-comments -- §9: Ren finds each label as a resolve would. A newer stored revision means the 401 belongs to a value that is gone, so only the caches clear (U1). The same revision refreshes once per 5 minutes; a 401 never changes the status (K18). A 403 on a sign-in records the wanted scopes (K47).
+      // oxlint-disable-next-line ren/no-comments -- Ren finds each label as a resolve would. A newer stored revision means the 401 belongs to a value that is gone, so only the caches clear. The same revision refreshes once per 5 minutes; a 401 never changes the status. A 403 on a sign-in records the wanted scopes.
       unauthorized: Effect.fn("Egress.unauthorized")(function* (principal: Principal, report: Report) {
         const found = yield* caller(principal, { kind: "Login", username: report.login })
         if (Result.isFailure(found)) {

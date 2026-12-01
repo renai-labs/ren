@@ -56,7 +56,7 @@ export const make = (): {
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- HR1, HR19: a change applies at once; only a drain that starts while boot work runs (the first wait for app MCP servers) waits for it.
+// oxlint-disable-next-line ren/no-comments -- A change applies at once; only a drain that starts while boot work runs (the first wait for app MCP servers) waits for it.
 export interface Boundary {
   readonly run: <A, E, R>(work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
   readonly holdUntil: (work: Effect.Effect<void>) => Effect.Effect<void>

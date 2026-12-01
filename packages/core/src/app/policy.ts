@@ -16,7 +16,7 @@ export const facts = {
 
 const every = SpacePolicy.organizationRoles
 
-// oxlint-disable-next-line ren/no-comments -- access §8: org apps belong to their owner space; registry apps are read-only.
+// oxlint-disable-next-line ren/no-comments -- Org apps belong to their owner space; registry apps are read-only.
 export const documents = [
   {
     resource: App.definition.name,

@@ -9,7 +9,7 @@ export interface Info {
   readonly description: string
 }
 
-// oxlint-disable-next-line ren/no-comments -- R28: a reference is a read-only copy, so the copy never promises changes.
+// oxlint-disable-next-line ren/no-comments -- A reference is a read-only copy, so the copy never promises changes.
 export const copy = "Ren reads a copy of these repositories."
 
 export interface Parsed {
@@ -24,7 +24,7 @@ const sshUser = /^[^/@]+@/u
 
 const sshPath = /^([^/:]+):(?!\d+(?:\/|$))/u
 
-// oxlint-disable-next-line ren/no-comments -- R61: the segments where a browse link leaves the repository path: GitLab's "-" and GitHub's views. A host such as GitLab nests groups, so every segment before them stays.
+// oxlint-disable-next-line ren/no-comments -- The segments where a browse link leaves the repository path: GitLab's "-" and GitHub's views. A host such as GitLab nests groups, so every segment before them stays.
 const views = new Set([
   "-",
   "tree",
@@ -41,7 +41,7 @@ const views = new Set([
   "wiki",
 ])
 
-// oxlint-disable-next-line ren/no-comments -- §5a step 3, parseGitRepository: a browse link becomes https://<host>/<path…>; only /tree/<ref> (GitLab /-/tree/<ref>) keeps its branch.
+// oxlint-disable-next-line ren/no-comments -- parseGitRepository: a browse link becomes https://<host>/<path…>; only /tree/<ref> (GitLab /-/tree/<ref>) keeps its branch.
 export const parse = (input: string): Parsed | undefined => {
   const trimmed = input.trim().split(/[?#]/u).at(0) ?? ""
   const parts = trimmed.replace(scheme, "").replace(sshUser, "").replace(sshPath, "$1/").split("/")
@@ -61,7 +61,7 @@ export const keyOf = (repository: string) => repository.toLowerCase()
 
 export const readable = (parsed: Parsed) => /^https:\/\/github\.com\/[^/]+\/[^/]+$/u.test(parsed.repository)
 
-// oxlint-disable-next-line ren/no-comments -- §5a step 4: the repository name in lower case, and -2, -3 for a taken one. An alias has no slash, backslash, space, backtick or comma (Reference.Alias).
+// oxlint-disable-next-line ren/no-comments -- The repository name in lower case, and -2, -3 for a taken one. An alias has no slash, backslash, space, backtick or comma (Reference.Alias).
 export const aliasFor = (name: string, taken: Iterable<string>) => {
   const used = new Set(taken)
   const base =

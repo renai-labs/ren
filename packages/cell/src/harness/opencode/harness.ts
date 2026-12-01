@@ -353,7 +353,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
     defaultModels: override.defaultModels,
   })
   const environmentDirectory = yield* environmentDirectoryOf(server, input, session)
-  // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost (E105).
+  // oxlint-disable-next-line ren/no-comments -- The folder on the brain's own hand exists from the start, so a restore that finds it missing knows its files were lost.
   if (Option.getOrElse(environmentDirectory, () => directory) === directory) yield* server.makeDirectory(directory)
   const permissions = deniedActions(input).map((action) => ({
     action,
@@ -708,7 +708,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     transcript: {
       drop: (chat) =>
         mutations.withPermit(client.session.remove({ sessionID: Session.ID.make(chat) }).pipe(Effect.ignore)),
-      // oxlint-disable-next-line ren/no-comments -- Only a folder on the brain's own hand is on this disk; a hand Ren did not create is never touched (E114).
+      // oxlint-disable-next-line ren/no-comments -- Only a folder on the brain's own hand is on this disk; a hand Ren did not create is never touched.
       removeFolder: (chat) =>
         server.hasEnvironmentConnections
           ? Effect.promise(() => rm(server.directoryOf(chat), { recursive: true, force: true }))
@@ -731,7 +731,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             ),
           )
           .pipe(Effect.asVoid),
-      // oxlint-disable-next-line ren/no-comments -- The in-process import keeps the chat's workspace link, so its tools stay on its hand (E104); OpenCode's import route drops it.
+      // oxlint-disable-next-line ren/no-comments -- The in-process import keeps the chat's workspace link, so its tools stay on its hand; OpenCode's import route drops it.
       restore: (data) =>
         mutations.withPermit(
           Effect.gen(function* () {
@@ -745,7 +745,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 Effect.map((item) => ({ id: SessionMessage.ID.make(row.id), item })),
               ),
             )
-            // oxlint-disable-next-line ren/no-comments -- Only the brain's own hand is on this disk: its folder is made before the import, and a folder that was gone means its files were lost (E105, E113).
+            // oxlint-disable-next-line ren/no-comments -- Only the brain's own hand is on this disk: its folder is made before the import, and a folder that was gone means its files were lost.
             const directory = restoredDirectory(server, data, info.location.directory)
             const isOwnHand = Boolean(directory) && directory === server.directoryOf(data.chat.id)
             const isLost =
@@ -777,7 +777,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               const chats = (yield* settings.value.chats).filter((chat) => chat.id === data.chat.id)
               if (chats.length) yield* configure({ settings: { layers: yield* settings.value.layers, chats } })
             }
-            // oxlint-disable-next-line ren/no-comments -- Queued messages go back in the chat's inbox with their ids and order, and start no turn (E110).
+            // oxlint-disable-next-line ren/no-comments -- Queued messages go back in the chat's inbox with their ids and order, and start no turn.
             yield* Effect.forEach(
               inbox,
               Effect.fnUntraced(function* (queued) {
@@ -816,7 +816,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                 metadata: { source: filesReset },
                 resume: false,
               })
-            // oxlint-disable-next-line ren/no-comments -- A revert that was staged, not committed, stays staged (E112).
+            // oxlint-disable-next-line ren/no-comments -- A revert that was staged, not committed, stays staged.
             if (data.chat.revertMessageId)
               yield* client.session.revert.stage({
                 sessionID: info.id,

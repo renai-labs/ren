@@ -150,7 +150,7 @@ const reset = (options: OAuthServer.Options = {}) =>
     invalidated.length = 0
   })
 
-describe("OAuth.connect: discovery (§7 rule 2, test 8)", () => {
+describe("OAuth.connect: discovery", () => {
   it.live("resource_metadata from WWW-Authenticate, then the server metadata; the authorize URL uses it", () =>
     Effect.gen(function* () {
       yield* reset({ challenge: { scope: "read" } })
@@ -256,7 +256,7 @@ describe("OAuth.connect: client, scope, resource and PKCE (tests 9, 10, 11, 32)"
   )
 })
 
-describe("OAuth.connect: org apps (test 9, owner-access §7)", () => {
+describe("OAuth.connect: org apps", () => {
   it.live(
     "an org app comes first and a static one skips discovery; a missing one is AppNotConfigured; archive needs force while in use",
     () =>
@@ -388,38 +388,36 @@ describe("OAuth.callback (tests 12, 13, 27, 29, 32)", () => {
     }),
   )
 
-  it.live(
-    "the callback fails when the profile is gone, the initiator lost it, or the app dropped the MCP (§9 rule 8)",
-    () =>
-      Effect.gen(function* () {
-        yield* reset()
-        const service = yield* OAuth.Service
-        const profiles = yield* AppProfiles.Service
-        const apps = yield* App.Service
-        const database = yield* Database.Service
-        const callback = (url: URL) =>
-          service.callback({ state: url.searchParams.get("state") ?? "", code: "c" }, Option.none())
-        const gone = yield* setup()
-        const deleted = yield* connect(gone)
-        yield* profiles.delete(gone.actor, gone.profile.id)
-        expect(yield* callback(deleted)).toMatchObject({ ok: false, reason: "This profile was deleted." })
-        const lost = yield* setup()
-        const started = yield* connect(lost)
-        yield* database.db.delete(Database.Schema.member).where(eq(Database.Schema.member.userId, lost.actor.userId))
-        expect(yield* callback(started)).toMatchObject({ ok: false, reason: "You can no longer use this profile." })
-        const dropped = yield* setup()
-        const before = yield* connect(dropped)
-        yield* apps.update(dropped.actor, dropped.app.id, {
-          requiredCredentials: [],
-          mcps: {},
-          skills: {},
-          webhooks: {},
-          dependsOn: [],
-          expectedRevision: dropped.app.revision,
-        })
-        expect(yield* callback(before)).toMatchObject({ ok: false, reason: "The app no longer declares this MCP." })
-        expect(yield* stored(LABEL)).toBeUndefined()
-      }),
+  it.live("the callback fails when the profile is gone, the initiator lost it, or the app dropped the MCP", () =>
+    Effect.gen(function* () {
+      yield* reset()
+      const service = yield* OAuth.Service
+      const profiles = yield* AppProfiles.Service
+      const apps = yield* App.Service
+      const database = yield* Database.Service
+      const callback = (url: URL) =>
+        service.callback({ state: url.searchParams.get("state") ?? "", code: "c" }, Option.none())
+      const gone = yield* setup()
+      const deleted = yield* connect(gone)
+      yield* profiles.delete(gone.actor, gone.profile.id)
+      expect(yield* callback(deleted)).toMatchObject({ ok: false, reason: "This profile was deleted." })
+      const lost = yield* setup()
+      const started = yield* connect(lost)
+      yield* database.db.delete(Database.Schema.member).where(eq(Database.Schema.member.userId, lost.actor.userId))
+      expect(yield* callback(started)).toMatchObject({ ok: false, reason: "You can no longer use this profile." })
+      const dropped = yield* setup()
+      const before = yield* connect(dropped)
+      yield* apps.update(dropped.actor, dropped.app.id, {
+        requiredCredentials: [],
+        mcps: {},
+        skills: {},
+        webhooks: {},
+        dependsOn: [],
+        expectedRevision: dropped.app.revision,
+      })
+      expect(yield* callback(before)).toMatchObject({ ok: false, reason: "The app no longer declares this MCP." })
+      expect(yield* stored(LABEL)).toBeUndefined()
+    }),
   )
 
   it.live(
@@ -568,7 +566,7 @@ describe("OAuth.callback (tests 12, 13, 27, 29, 32)", () => {
   )
 })
 
-describe("OAuth refresher (§8; tests 3, 5, 6, 7, 10)", () => {
+describe("OAuth refresher", () => {
   const signedIn = Effect.fnUntraced(function* (token: () => { status: number; body: unknown }) {
     yield* reset({ token })
     const service = yield* OAuth.Service

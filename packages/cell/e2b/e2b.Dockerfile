@@ -29,7 +29,7 @@ COPY start.js /opt/ren/
 RUN chmod 0755 /opt/ren/start.sh \
   && git config --system url."https://github.com/".insteadOf "git@github.com:"
 
-# Every client trusts the system store, which start.js extends with the egress CA (C44).
+# Every client trusts the system store, which start.js extends with the egress CA.
 ENV BRAIN_PORT=4800 EXECUTOR_PORT=4100 \
   SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
   REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
