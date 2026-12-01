@@ -30,6 +30,7 @@ export function HomePage(props: {
   draftKey: string
   initialDraft: Composer.Draft
   artifact?: Artifacts.Mention | undefined
+  onStarted?: (() => void) | undefined
 }) {
   const { api, platform } = RouterContext.useRouterContext()
   const me = useMe()
@@ -97,6 +98,7 @@ export function HomePage(props: {
       created,
       message: { id: message.id, text: message.text, ...(files.length > 0 && { files }) },
     })
+    void created.then(props.onStarted, () => undefined)
     setDraft(Composer.empty)
     if (draft.model && model) writeDraft(Drafts.session(sessionId), Composer.withModel(Composer.empty, model))
     if (options.alternative) {
