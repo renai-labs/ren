@@ -1,3 +1,10 @@
+<p align="right">
+  <a href="https://useren.ai"><img src=".github/assets/icons/website.svg" alt="Website" width="20"></a>&nbsp;&nbsp;
+  <a href="https://discord.gg/JwUnbrvNmR"><img src=".github/assets/icons/discord.svg" alt="Discord" width="20"></a>&nbsp;&nbsp;
+  <a href="https://x.com/renaibuild"><img src=".github/assets/icons/x.svg" alt="X" width="20"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/111228943/"><img src=".github/assets/icons/linkedin.svg" alt="LinkedIn" width="20"></a>
+</p>
+
 <p align="center">
   <a href="https://useren.ai">
     <img src="packages/site/public/ren_logo_dark.svg" alt="Ren" width="72">
@@ -5,12 +12,6 @@
 </p>
 <h1 align="center">Ren</h1>
 <p align="center">Define agents and chain them into workflows your team shares.</p>
-<p align="center">
-  <a href="https://useren.ai">Website</a> ·
-  <a href="https://useren.ai/docs">Docs</a> ·
-  <a href="https://discord.gg/JwUnbrvNmR">Discord</a> ·
-  <a href="#self-hosting">Self-hosting</a>
-</p>
 
 [![Ren](.github/assets/screenshot.png)](https://useren.ai)
 
@@ -22,17 +23,13 @@ A factory chains the agents of a space: each agent hands the task to the next, a
 
 [![A factory of six agents](.github/assets/factory.png)](https://useren.ai/docs/factory/)
 
-### Get started
-
-Use Ren at [useren.ai](https://useren.ai), or [host it yourself](#self-hosting).
-
 ### Self-hosting
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
 ```
 
-Recommended machine:
+Recommended instance:
 
 |         | AWS                                     | Google Cloud                                    |
 | ------- | --------------------------------------- | ----------------------------------------------- |
@@ -41,16 +38,12 @@ Recommended machine:
 | Inbound | TCP 22, 80, 443                         | TCP 22, 80, 443                                 |
 | Address | Elastic IP, with your domain's A record | Static external IP, with your domain's A record |
 
-[self-host/README.md](self-host/README.md) has the details.
+[self-host/README.md](self-host/README.md) has the implementation details.
 
 ### Documentation
 
-[useren.ai/docs](https://useren.ai/docs)
+The [product docs](https://useren.ai/docs) explain chats, tasks, agents and factories. The [developer docs](https://useren.ai/docs/developers/) cover the CLI, the API, deploying agents as code and the MCP server.
 
 ### Contributing
 
-Ren does not accept outside contributions. To report a bug or request a feature, [open an issue](https://github.com/renai-labs/ren/issues/new/choose).
-
----
-
-**Join our community** on [Discord](https://discord.gg/JwUnbrvNmR).
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a bug, suggest a feature or send a pull request.
