@@ -1,14 +1,8 @@
+import { CHANGELOG_URL, DEVELOPER_DOCS_URL, DISCORD_URL, DOCS_URL, GITHUB_URL } from "../../lib/links.js"
 import { GithubIcon } from "../ui/github-icon.js"
-import { ArrowUpRightIcon } from "../ui/icons.js"
-import { DISCORD_URL, GITHUB_URL } from "../../lib/links.js"
+import { SiteLink, type SiteLinkItem } from "./site-link.js"
 
-interface FooterLink {
-  label: string
-  href?: string
-  external?: boolean
-}
-
-const columns = (useCases: FooterLink[]): { heading?: string; links: FooterLink[] }[] => [
+const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkItem[] }[] => [
   {
     heading: "Features",
     links: [
@@ -23,28 +17,21 @@ const columns = (useCases: FooterLink[]): { heading?: string; links: FooterLink[
   {
     heading: "Resources",
     links: [
-      { label: "Docs", href: "/docs/" },
-      { label: "Developer docs", href: "/docs/developers/" },
-      { label: "Case studies" },
-      { label: "Blueprints" },
-      { label: "Changelog", href: `${GITHUB_URL}/releases`, external: true },
-      { label: "Blog" },
+      { label: "Docs", href: DOCS_URL },
+      { label: "Developer docs", href: DEVELOPER_DOCS_URL },
+      { label: "Changelog", href: CHANGELOG_URL, external: true },
       { label: "Community", href: DISCORD_URL, external: true },
     ],
   },
   {
     heading: "Company",
-    links: [
-      { label: "About", href: "/why/" },
-      { label: "Careers", external: true },
-    ],
+    links: [{ label: "About", href: "/why/" }],
   },
   {
     links: [
       { label: "Pricing", href: "/pricing/" },
       { label: "Terms of service", href: "/terms/" },
       { label: "Privacy policy", href: "/privacy/" },
-      { label: "Status", external: true },
     ],
   },
 ]
@@ -73,28 +60,7 @@ const SOCIAL_LINKS = [
 
 const YEAR = new Date().getFullYear()
 
-function Link(props: FooterLink) {
-  if (!props.href)
-    return (
-      <span className="inline-flex items-center gap-1">
-        {props.label}
-        {props.external ? <ArrowUpRightIcon /> : null}
-      </span>
-    )
-  return (
-    <a
-      href={props.href}
-      target={props.external ? "_blank" : undefined}
-      rel={props.external ? "noopener noreferrer" : undefined}
-      className="inline-flex items-center gap-1 transition-colors-quick hover:text-l-muted"
-    >
-      {props.label}
-      {props.external ? <ArrowUpRightIcon /> : null}
-    </a>
-  )
-}
-
-export function Footer(props: { useCases: FooterLink[] }) {
+export function Footer(props: { useCases: SiteLinkItem[] }) {
   return (
     <footer className="l-wrap w-full l-root">
       <div className="grid grid-cols-2 gap-x-6 gap-y-10 pt-16 md:grid-cols-5 lg:pt-24">
@@ -104,7 +70,10 @@ export function Footer(props: { useCases: FooterLink[] }) {
             <ul className="flex flex-col gap-[9px]">
               {column.links.map((link) => (
                 <li key={link.label} className="l-small text-l-fg">
-                  <Link {...link} />
+                  <SiteLink
+                    link={link}
+                    className="inline-flex items-center gap-1 transition-colors-quick hover:text-l-muted"
+                  />
                 </li>
               ))}
             </ul>

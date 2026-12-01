@@ -6,7 +6,15 @@ export const CALENDLY_URL = "https://calendly.com/shrey-renai/30min"
 
 export const GITHUB_URL = "https://github.com/renai-labs/ren"
 
+export const CHANGELOG_URL = `${GITHUB_URL}/releases`
+
 export const DISCORD_URL = "https://discord.gg/TYKUU4peY"
+
+export const DOCS_URL = "/docs/"
+
+export const DEVELOPER_DOCS_URL = "/docs/developers/"
+
+export const supportHref = (subject: string) => `mailto:support@renai.build?subject=${encodeURIComponent(subject)}`
 
 const withSource = (url: string, source: string) => {
   const link = new URL(url)

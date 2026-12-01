@@ -1,6 +1,6 @@
 ---
 title: Auto-resolve issues
-summary: "Ren picks up bug reports from PostHog, Slack or Linear, finds the root cause and opens merge-ready, end-to-end tested PRs."
+summary: "Ren picks up bug reports from PostHog, Slack or Linear, finds the root cause and opens merge-ready, end-to-end tested pull requests."
 order: 4
 link: Explore issues
 embed:

@@ -1,0 +1,18 @@
+---
+import type { CollectionEntry } from "astro:content"
+import Embed from "./embed.astro"
+
+interface Props {
+  entry: CollectionEntry<"useCases">
+  class?: string
+}
+---
+
+<Embed
+  src={Astro.props.entry.data.embed.src}
+  query={Astro.props.entry.data.embed.query}
+  width={544}
+  height={340}
+  label={`${Astro.props.entry.data.title}. Animated preview`}
+  class={Astro.props.class}
+/>

@@ -13,7 +13,7 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
 <section class="l-wrap py-16 lg:py-24">
   <SectionHead first="Your agent factory," second="defined in code.">
     <p class="l-lead text-l-muted">
-      Keep your organization’s Ren setup as files in Git, plan and review changes with your team before changing the harness.
+      Keep your organization’s Ren setup as files in Git. Plan and review each change with your team before it applies.
     </p>
     <a href="/docs/developers/iac/" class="mt-4 l-link">
       Read the infrastructure as code docs
@@ -49,6 +49,7 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
             ></path>
           </svg>
         </button>
+        <span data-copied role="status" class="sr-only"></span>
       </div>
       {
         FILES.map((file) => (
@@ -110,8 +111,13 @@ const CONSTANT = /^ ?(?:-?\d+(?:\.\d+)?|true|false|null)$/u
   copy?.addEventListener("click", async () => {
     const lines = [...document.querySelectorAll("[data-pane]:not([hidden]) .line")]
     await navigator.clipboard.writeText(lines.map((line) => line.textContent).join("\n"))
+    const status = document.querySelector("[data-copied]")
     copy.dataset.done = ""
-    setTimeout(() => delete copy.dataset.done, 1400)
+    status?.replaceChildren("Copied")
+    setTimeout(() => {
+      delete copy.dataset.done
+      status?.replaceChildren()
+    }, 1400)
   })
 
   for (const row of document.querySelectorAll<HTMLElement>("[data-tree] button"))

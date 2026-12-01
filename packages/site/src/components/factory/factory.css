@@ -1,7 +1,6 @@
 @utility factory {
   --f-bg-primary: #151515;
   --f-bg-secondary: #1f1f1f;
-  --f-bg-tertiary: #101010;
   --f-fill-1: rgb(255 255 255 / 4%);
   --f-fill-2: rgb(255 255 255 / 8%);
   --f-fill-strong: rgb(255 255 255 / 14%);
@@ -13,19 +12,9 @@
   --f-border-2: #777;
   --f-accent: #268bff;
   --f-success: #53c878;
-  --f-warning: #e0a33a;
-  --f-light-success: #197735;
-  --f-light-warning: #8a5700;
-  --f-light-text-2: #5d5d5d;
 
   --f-plan: #a496e6;
   --f-build: #8ea8d8;
-  --f-review: #7fb7b5;
-  --f-qa: #86be9a;
-  --f-release: #9a9a9a;
-  --f-monitor: #c9b27c;
-  --f-human: #7a7a7a;
-
   --f-amber: #d2ae6e;
   --f-teal: #7fb7b5;
   --f-green: #86be9a;
@@ -38,12 +27,6 @@
   --f-slack-blue: #36c5f0;
   --f-slack-green: #2eb67d;
   --f-slack-yellow: #ecb22e;
-
-  --f-grid-0: rgb(255 255 255 / 6%);
-  --f-grid-1: #1c3a27;
-  --f-grid-2: #22623a;
-  --f-grid-3: #33985a;
-  --f-grid-4: #53c878;
 
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 
@@ -63,11 +46,6 @@
 
 @utility t-xs {
   font-size: 12px;
-  line-height: 16px;
-}
-
-@utility t-13 {
-  font-size: 13px;
   line-height: 16px;
 }
 

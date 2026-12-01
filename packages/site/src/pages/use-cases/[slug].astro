@@ -1,14 +1,15 @@
 ---
 import type { InferGetStaticPropsType } from "astro"
-import { getCollection, render } from "astro:content"
+import { render } from "astro:content"
 import Cta from "../../components/landing/cta.astro"
-import Embed from "../../components/landing/embed.astro"
 import FinalCta from "../../components/landing/final-cta.astro"
+import UseCaseEmbed from "../../components/landing/use-case-embed.astro"
 import { ArrowRightIcon } from "../../components/ui/icons.js"
 import Layout from "../../layouts/layout.astro"
+import { listUseCases } from "../../lib/landing/use-cases.js"
 
 export const getStaticPaths = async () => {
-  const cases = (await getCollection("useCases")).toSorted((a, b) => a.data.order - b.data.order)
+  const cases = await listUseCases()
   return cases.map((entry) => ({
     params: { slug: entry.id },
     props: { entry, others: cases.filter((item) => item.id !== entry.id) },
@@ -44,12 +45,8 @@ const content = await render(entry)
         <Cta source={`use-case-${entry.id}`} demo class="mt-8 justify-center" />
       </header>
 
-      <Embed
-        src={entry.data.embed.src}
-        query={entry.data.embed.query}
-        width={544}
-        height={340}
-        label={`${entry.data.title}. Animated preview`}
+      <UseCaseEmbed
+        entry={entry}
         class="mx-auto mt-12 aspect-[544/340] w-full max-w-[896px] rounded-lg l-rise [--i:1] lg:mt-16"
       />
 
@@ -73,14 +70,7 @@ const content = await render(entry)
         {
           Astro.props.others.map((item) => (
             <div>
-              <Embed
-                src={item.data.embed.src}
-                query={item.data.embed.query}
-                width={544}
-                height={340}
-                label={`${item.data.title}. Animated preview`}
-                class="aspect-[544/340] w-full rounded-lg"
-              />
+              <UseCaseEmbed entry={item} class="aspect-[544/340] w-full rounded-lg" />
               <h3 class="mt-5 l-body font-medium text-l-fg">{item.data.title}</h3>
               <p class="mt-2 l-small text-l-muted">{item.data.summary}</p>
               <a href={`/use-cases/${item.id}/`} class="mt-4 l-link">

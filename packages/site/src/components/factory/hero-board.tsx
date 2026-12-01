@@ -18,7 +18,7 @@ export function HeroBoard() {
     <FactoryBoard
       compact={compact}
       startAt="plan"
-      timeline={{ playFrom: PLAY_FROM, speed: 20, keyboard: false, loop: true, maxIdleMs: 1200 }}
+      timeline={{ playFrom: PLAY_FROM, speed: 20, loop: true, maxIdleMs: 1200 }}
     />
   )
 }

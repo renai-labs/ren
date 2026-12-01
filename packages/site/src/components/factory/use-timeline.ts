@@ -1,21 +1,16 @@
 import { animate, useReducedMotion, type AnimationPlaybackControls } from "motion/react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { DAY, HOUR } from "../../lib/factory/time.js"
+import { HOUR } from "../../lib/factory/time.js"
 
 export type TimelineMode = "live" | "paused" | "playing"
 export const SPEEDS = [0.5, 1, 2, 4, 8] as const
 export type Speed = (typeof SPEEDS)[number]
 const PLAYBACK_HOURS_PER_SECOND = 1 / 3600
 export const SNAP = 6 * HOUR
-const ARROWS = new Map<string, -1 | 1>([
-  ["ArrowLeft", -1],
-  ["ArrowRight", 1],
-])
 
 export type TimelineOptions = {
   playFrom?: number
   speed?: number
-  keyboard?: boolean
   loop?: boolean
   maxIdleMs?: number
 }
@@ -31,16 +26,7 @@ function firstAfter(moments: readonly number[], t: number) {
   return moments[lo]
 }
 
-function isEditable(target: HTMLElement | null) {
-  return Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable))
-}
-
-function handlesSpace(target: HTMLElement | null) {
-  return Boolean(target && (target.tagName === "BUTTON" || target.getAttribute("role") === "link"))
-}
-
 export function useTimeline(start: number, now: number, options: TimelineOptions = {}, moments?: readonly number[]) {
-  const keyboard = options.keyboard ?? true
   const momentsRef = useRef(moments)
   const optionsRef = useRef(options)
   useEffect(() => {
@@ -205,29 +191,6 @@ export function useTimeline(start: number, now: number, options: TimelineOptions
     },
     [reduceMotion],
   )
-
-  useEffect(() => {
-    if (!keyboard) return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof HTMLElement ? event.target : null
-      if (event.metaKey || event.ctrlKey || event.altKey || isEditable(target)) return
-      const direction = ARROWS.get(event.key)
-      if (direction) {
-        event.preventDefault()
-        step(direction, event.shiftKey ? DAY : SNAP, { animated: false })
-        return
-      }
-      if (event.key === " ") {
-        if (handlesSpace(target)) return
-        event.preventDefault()
-        togglePlay()
-        return
-      }
-      if (event.key.toLowerCase() === "l") goLive(false)
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [goLive, keyboard, step, togglePlay])
 
   return {
     mode,
