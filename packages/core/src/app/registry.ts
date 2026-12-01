@@ -6,7 +6,7 @@ import { App } from "@ren/schema/app"
 import type { AppListing } from "@ren/schema/app-listing"
 import { AppRegistry } from "@ren/schema/app-registry"
 import { Pagination } from "@ren/util/pagination"
-import { and, asc, eq, ilike, inArray, isNull, not, sql } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, isNull, sql } from "drizzle-orm"
 import { Context, Data, DateTime, Effect, Layer } from "effect"
 import { Access } from "../access.js"
 import type { Actor } from "../actor.js"
@@ -76,7 +76,10 @@ const listedDependencies = Effect.fnUntraced(function* (
     })
 })
 
-const isOnlyManaged = sql`(exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' = 'managed') and not exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' <> 'managed'))`
+const isOnlyManaged = (app: typeof Database.Schema.app.$inferSelect) => {
+  const mcps = Object.values(app.mcps)
+  return mcps.length > 0 && mcps.every((mcp) => mcp.transport.type === "managed")
+}
 
 const entry = (
   row: {
@@ -359,15 +362,12 @@ export const layer = Layer.effect(
       const row = (yield* database.transaction((transaction) =>
         browse(
           transaction,
-          and(
-            idOrSlug.startsWith("app_")
-              ? eq(Database.Schema.app.id, App.ID.make(idOrSlug))
-              : eq(Database.Schema.app.slug, idOrSlug),
-            flags.managedApps ? undefined : not(isOnlyManaged),
-          ),
+          idOrSlug.startsWith("app_")
+            ? eq(Database.Schema.app.id, App.ID.make(idOrSlug))
+            : eq(Database.Schema.app.slug, idOrSlug),
         ),
       )).at(0)
-      if (!row) return yield* notFound
+      if (!row || (!flags.managedApps && isOnlyManaged(row.app))) return yield* notFound
       return row
     })
     return Service.of({
@@ -377,7 +377,7 @@ export const layer = Layer.effect(
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const page = Pagination.page(
-              yield* browse(
+              (yield* browse(
                 transaction,
                 and(
                   Database.search(input.search, (pattern) => [
@@ -389,9 +389,8 @@ export const layer = Layer.effect(
                     ? sql`exists (select 1 from jsonb_each(${Database.Schema.app_listing.categories}) as entry(key, value) where entry.value @> ${JSON.stringify([input.category])}::jsonb)`
                     : undefined,
                   input.slugs ? inArray(Database.Schema.app.slug, [...input.slugs]) : undefined,
-                  flags.managedApps ? undefined : not(isOnlyManaged),
                 ),
-              ),
+              )).filter((row) => flags.managedApps || !isOnlyManaged(row.app)),
               input,
             )
             return { ...page, items: page.items.map((row) => entry(row, flags)) }
