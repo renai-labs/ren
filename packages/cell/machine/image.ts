@@ -49,6 +49,11 @@ export const build = async (options: { readonly name: string }) => {
   const tag = `${options.name}:${version}`
   await Bun.$`docker build --tag ${tag} --tag ${options.name}:latest ${context}`
   await rm(context, { recursive: true, force: true })
+  // oxlint-disable-next-line ren/no-comments -- Each build is about 1.6 GB. Older builds go, except one that a brain container still runs: Docker refuses to remove it.
+  const older = (await Bun.$`docker images ${options.name} --format {{.Tag}}`.text())
+    .split("\n")
+    .filter((each) => /^[0-9a-f]{16}$/u.test(each) && `${options.name}:${each}` !== tag)
+  if (older.length > 0) await Bun.$`docker image rm ${older.map((each) => `${options.name}:${each}`)}`.nothrow().quiet()
   return tag
 }
 

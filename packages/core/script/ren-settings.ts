@@ -13,9 +13,12 @@ const AgentFile = Schema.Struct({
 
 const directory = new URL("../ren/", import.meta.url).pathname
 
+// oxlint-disable-next-line ren/no-comments -- A deployment with other models (a self-hosted Ren) passes its own settings file; the agents stay Ren's.
+const settingsFile = Bun.argv.at(2) ?? `${directory}settings.json`
+
 const decode = <S extends Schema.Top>(schema: S, path: string) =>
   Effect.flatMap(
-    Effect.promise(() => Bun.file(`${directory}${path}`).text()),
+    Effect.promise(() => Bun.file(path).text()),
     Schema.decodeUnknownEffect(Schema.fromJsonString(schema)),
   )
 
@@ -23,12 +26,12 @@ const program = Effect.gen(function* () {
   const database = yield* Database.Service
   const files = yield* Effect.promise(() => readdir(`${directory}agents`))
   const defaults = {
-    settings: yield* decode(Settings.Info, "settings.json"),
+    settings: yield* decode(Settings.Info, settingsFile),
     agents: yield* Effect.forEach(
       files.filter((file) => file.endsWith(".json")),
       (file) =>
         Effect.gen(function* () {
-          const agent = yield* decode(AgentFile, `agents/${file}`)
+          const agent = yield* decode(AgentFile, `${directory}agents/${file}`)
           return { ...agent, name: file.slice(0, -".json".length) }
         }),
     ),
