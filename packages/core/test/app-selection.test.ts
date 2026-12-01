@@ -31,6 +31,7 @@ const select = (input: Partial<Parameters<typeof AppSelection.select>[0]>) =>
     declared: [candidate("kernel-managed", "kernel")],
     integrationsUrl: Option.some(new URL("https://mcp.useren.ai")),
     egress: true,
+    managedApps: true,
     ...input,
   })
 
@@ -46,6 +47,14 @@ describe("AppSelection.select", () => {
           url: "https://mcp.useren.ai/kernel",
         },
       ],
+      unavailable: [],
+    })
+  })
+
+  test("without managed apps in the plan, the managed server is absent, not unavailable", () => {
+    const connected = official("main")
+    expect(select({ resolved: [connected], declared: [candidate("search")], managedApps: false })).toEqual({
+      mcps: [connected],
       unavailable: [],
     })
   })

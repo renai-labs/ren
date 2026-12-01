@@ -8,6 +8,7 @@ import { ConfigProvider, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../../src/access.js"
 import { App } from "../../src/app.js"
+import { Billing } from "../../src/billing.js"
 import { AppProfiles } from "../../src/app/profiles.js"
 import { CredentialRefresh } from "../../src/credential-refresh.js"
 import { Credentials } from "../../src/credentials.js"
@@ -25,6 +26,7 @@ import { Onboarding } from "../../src/onboarding.js"
 export const layer = (server: ComposioServer.Instance, invalidated: Array<string>) =>
   Layer.mergeAll(OAuth.layer, CredentialRefresh.layer, App.layer, AppProfiles.layer).pipe(
     Layer.provideMerge(Onboarding.layer),
+    Layer.provideMerge(Billing.layerNone),
     Layer.provideMerge(ProviderConnect.layerRefresher),
     Layer.provideMerge(OAuth.layerRefresher),
     Layer.provideMerge(ProviderConnect.layer),

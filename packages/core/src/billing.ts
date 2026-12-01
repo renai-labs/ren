@@ -13,6 +13,8 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("Billing.Unav
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
+export type Flags = Billing.Flags
+
 export type Failure = Primitive.Invalid | Primitive.Conflict | Primitive.NotFound | Unavailable
 
 export const Customer = Schema.Struct({

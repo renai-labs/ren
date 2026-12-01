@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import { BunHttpServer } from "@effect/platform-bun"
 import { Access } from "@ren/core/access"
 import { AppRegistry } from "@ren/core/app/registry"
+import { Billing } from "@ren/core/billing"
 import { testEffect } from "@ren/core/testing"
 import { Testing } from "@ren/db/testing"
 import { Effect, Layer, Schema } from "effect"
@@ -15,7 +16,7 @@ const it = testEffect(
       Layer.provide(services),
       Layer.provide(FetchHttpClient.layer),
     ),
-    AppRegistry.layer.pipe(Layer.provide(Access.layer)),
+    AppRegistry.layer.pipe(Layer.provide([Access.layer, Billing.layerNone])),
   ).pipe(Layer.provideMerge(BunHttpServer.layerTest), Layer.provideMerge(Testing.layer), Layer.provide(environment())),
 )
 

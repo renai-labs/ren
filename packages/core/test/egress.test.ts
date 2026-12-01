@@ -15,6 +15,7 @@ import { ConfigProvider, DateTime, Effect, Layer, Logger, Option, Redacted, Ref,
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
+import { Billing } from "../src/billing.js"
 import { AppProfiles } from "../src/app/profiles.js"
 import { BrainClient } from "../src/brain-client.js"
 import { CredentialCallers } from "../src/credential-callers.js"
@@ -177,6 +178,7 @@ const it = testEffect(
         GitHubApp.layer,
       ),
     ),
+    Layer.provideMerge(Billing.layerNone),
     Layer.provideMerge(Testing.layer),
     Layer.provideMerge(audited),
     Layer.provide(FetchHttpClient.layer),

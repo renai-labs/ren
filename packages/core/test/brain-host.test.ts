@@ -35,6 +35,7 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
+import { Billing } from "../src/billing.js"
 import { BrainClient } from "../src/brain-client.js"
 import { Brains } from "../src/brains.js"
 import { Credentials } from "../src/credentials.js"
@@ -303,7 +304,13 @@ describe("BrainHost pull", () => {
         ).pipe(
           Layer.provideMerge(Credentials.layer),
           Layer.provideMerge(
-            Layer.mergeAll(Access.layer, Envelope.layerLocal, OAuthFetch.layerUnchecked, EgressControl.layerNone),
+            Layer.mergeAll(
+              Access.layer,
+              Billing.layerNone,
+              Envelope.layerLocal,
+              OAuthFetch.layerUnchecked,
+              EgressControl.layerNone,
+            ),
           ),
         ),
       ),

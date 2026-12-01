@@ -3,6 +3,7 @@ import { Database } from "@ren/db/database"
 import { Postgres } from "@ren/db/postgres"
 import { Effect, Layer, Schema } from "effect"
 import { Access } from "../src/access.js"
+import { Billing } from "../src/billing.js"
 import { AppRegistry } from "../src/app/registry.js"
 
 const usage = `Usage:
@@ -45,6 +46,7 @@ await Effect.runPromise(
   program.pipe(
     Effect.provide(AppRegistry.layer),
     Effect.provide(Access.layer),
+    Effect.provide(Billing.layerNone),
     Effect.provide(Database.layer.pipe(Layer.provide(Postgres.layer))),
   ),
 )

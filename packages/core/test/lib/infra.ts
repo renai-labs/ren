@@ -14,6 +14,7 @@ import { Agent } from "../../src/agent.js"
 import { BrainProvider } from "../../src/brain-provider.js"
 import { AgentMembership } from "../../src/agent/membership.js"
 import { App } from "../../src/app.js"
+import { Billing } from "../../src/billing.js"
 import { AppProfiles } from "../../src/app/profiles.js"
 import { ChannelMappings } from "../../src/channel-mappings.js"
 import type { ChannelProvider } from "../../src/channel-provider.js"
@@ -91,7 +92,7 @@ export const layer = (channels: Layer.Layer<ChannelProvider.Registry>) =>
         ),
       ),
     ),
-    Layer.provideMerge(Layer.mergeAll(Space.layer, SpaceMember.layer, Credentials.layer)),
+    Layer.provideMerge(Layer.mergeAll(Space.layer, SpaceMember.layer, Credentials.layer, Billing.layerNone)),
     Layer.provideMerge(
       Layer.mergeAll(
         Access.layer,
