@@ -1,0 +1,54 @@
+// A stand-in for github.com and api.github.com, for local QA of the GitHub link flow.
+// It approves (or denies) the OAuth request, checks PKCE, and answers /user.
+import { createHash } from "node:crypto"
+
+const codes = new Map<string, { challenge: string; profile: { id: number; login: string } }>()
+const tokens = new Map<string, { id: number; login: string }>()
+const state = { deny: false, profile: { id: 41_000_001, login: "shreyansh-demo" } }
+const log: Array<string> = []
+
+Bun.serve({
+  hostname: "127.0.0.1",
+  port: 4999,
+  async fetch(request) {
+    const url = new URL(request.url)
+    log.push(`${request.method} ${url.pathname}`)
+    if (url.pathname === "/__mode") {
+      state.deny = url.searchParams.get("deny") === "1"
+      const login = url.searchParams.get("login")
+      const id = url.searchParams.get("id")
+      if (login && id) state.profile = { id: Number(id), login }
+      return Response.json(state)
+    }
+    if (url.pathname === "/__log") return Response.json(log)
+    if (url.pathname === "/login/oauth/authorize") {
+      const back = new URL(url.searchParams.get("redirect_uri") ?? "")
+      back.searchParams.set("state", url.searchParams.get("state") ?? "")
+      if (state.deny) {
+        back.searchParams.set("error", "access_denied")
+        return Response.redirect(back.href, 302)
+      }
+      const code = crypto.randomUUID()
+      codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", profile: state.profile })
+      back.searchParams.set("code", code)
+      return Response.redirect(back.href, 302)
+    }
+    if (url.pathname === "/login/oauth/access_token") {
+      const body = (await request.json()) as { code: string; code_verifier?: string }
+      const found = codes.get(body.code)
+      codes.delete(body.code)
+      const proven =
+        found && createHash("sha256").update(body.code_verifier ?? "").digest("base64url") === found.challenge
+      if (!found || !proven) return Response.json({ error: "bad_verification_code" })
+      const token = `gho_${crypto.randomUUID()}`
+      tokens.set(token, found.profile)
+      return Response.json({ access_token: token, token_type: "bearer", expires_in: 28800 })
+    }
+    if (url.pathname === "/user") {
+      const profile = tokens.get(request.headers.get("authorization")?.replace(/^Bearer /u, "") ?? "")
+      return profile ? Response.json({ ...profile, name: null }) : new Response(null, { status: 401 })
+    }
+    return new Response(null, { status: 404 })
+  },
+})
+console.log("fake github on http://127.0.0.1:4999")

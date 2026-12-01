@@ -1,0 +1,8 @@
+bun test v1.4.5 (a7733435c)
+test/github-link.test.ts:
+[16:42:31.252] INFO (#596): Email to bob-d4b64100-7a5f-4ede-bb8f-16bd06c9ed2e@acme.test: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S7S1EHV6BW1WN9YWG9NZ9N
+ 6 pass
+ 0 fail
+ 30 expect() calls
+Ran 6 tests across 1 file. [3.71s]

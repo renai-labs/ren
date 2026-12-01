@@ -1,0 +1,21 @@
+bun test v1.4.5 (a7733435c)
+test/me.test.ts:
+[16:28:30.882] INFO (#496): Email to grace@gmail.com: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S6ZCRZ8F88J7BDHMCMPGZ7
+[16:28:31.310] INFO (#535): Email to katherine@gmail.com: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S6ZD6DAYDZC4WQWSTRX0MD
+[16:28:31.652] INFO (#584): Email to turing@gmail.com: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S6ZDH3KG28K4F14MRV4RZZ
+[16:28:31.948] INFO (#617): Email to deleted@gmail.com: We’ve received your request to delete your Ren account
+We’ve received your request to delete your Ren account. You’re signed out everywhere and can’t sign in again. We’ll delete your account and its data within 7 days, and we’ll email you again when it’s done. If you didn’t ask for this, contact support@renai.build. {
+  "user.id": "usr_01M8S6ZDPFZZ1JPDZZAVYKDPRM",
+  "ren.organization.id": "org_01M8S6ZDPQ1NVD1V36ZSBERW1G",
+}
+[16:28:32.269] INFO (#651): Email to teammate@gmail.com: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S6ZE4BD6ZRAZCJ01QFWX02
+[16:28:32.411] INFO (#670): Email to sophie@gmail.com: You have been invited to join a Ren organization
+You have been invited to join a Ren organization. Please click on the link below to accept the invitation. http://localhost:5173/app/signup?invitationId=inv_01M8S6ZE8TSBR7BYTWR3D2PHSM
+ 7 pass
+ 0 fail
+ 19 expect() calls
+Ran 7 tests across 1 file. [3.71s]

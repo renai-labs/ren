@@ -1,0 +1,7 @@
+bun test v1.4.5 (a7733435c)
+test/channels.test.ts:
+[16:28:28.436] WARN (#482): A slack delivery failed verification: bad signature
+ 2 pass
+ 0 fail
+ 9 expect() calls
+Ran 2 tests across 1 file. [2.09s]

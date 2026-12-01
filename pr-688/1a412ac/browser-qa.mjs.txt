@@ -1,0 +1,152 @@
+// Local QA of GitHub account linking: drives the real app and API against a fake GitHub.
+import { execFileSync } from "node:child_process"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { chromium } from "<repo>/node_modules/.bun/playwright-core@1.63.0/node_modules/playwright-core/index.mjs"
+
+const app = "http://localhost:5173"
+const api = "http://localhost:4000"
+const gh = "http://127.0.0.1:4999"
+const out = "/tmp/qa/shots"
+mkdirSync(out, { recursive: true })
+const run = Date.now().toString(36)
+const ghId = 40_000_000 + (Date.now() % 1_000_000)
+const notes = []
+const note = (line) => {
+  notes.push(line)
+  console.log(line)
+}
+
+const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] })
+
+const person = async (name) => {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: "light" })
+  const email = `${name.toLowerCase()}-${run}@acme.test`
+  const response = await context.request.post(`${api}/auth/sign-up/email`, {
+    headers: { origin: app, "content-type": "application/json" },
+    data: { email, password: "correct horse battery staple", name },
+  })
+  if (!response.ok()) throw new Error(`sign-up ${name}: ${response.status()} ${await response.text()}`)
+  const me = await (await context.request.get(`${api}/me`, { headers: { origin: app } })).json()
+  return { context, email, page: await context.newPage(), organizationId: me.organization.id, name }
+}
+
+const authPost = (who, path, data) =>
+  who.context.request.post(`${api}/auth${path}`, { headers: { origin: app, "content-type": "application/json" }, data })
+
+const shot = async (page, name) => {
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `${out}/${name}.png` })
+  note(`shot ${name}: ${page.url()}`)
+}
+
+const mode = (query) => fetch(`${gh}/__mode?${query}`)
+
+const ana = await person("Ana")
+const bob = await person("Bob")
+const invitation = await (await authPost(ana, "/organization/invite-member", { email: bob.email, role: "member" })).json()
+await authPost(bob, "/organization/accept-invitation", { invitationId: invitation.id })
+await authPost(bob, "/organization/set-active", { organizationId: bob.organizationId })
+
+// 1. Repositories tab keeps the install flow and discloses the personal link
+await ana.page.goto(`${app}/settings/channels/github`)
+await ana.page.getByText("Connect GitHub so people").waitFor()
+await shot(ana.page, "01-repositories-tab")
+
+// 2. Accounts tab, not linked
+await ana.page.getByRole("tab", { name: "Accounts" }).click()
+await ana.page.getByRole("button", { name: "Link GitHub account" }).waitFor()
+await shot(ana.page, "02-accounts-not-linked-admin")
+
+// 3. Link: fake GitHub approves; Ren returns to Accounts with a persistent status row
+await mode(`deny=0&login=ana-private&id=${ghId}`)
+await ana.page.getByRole("button", { name: "Link GitHub account" }).click()
+await ana.page.waitForURL(/linked=ana-private/u)
+await ana.page.getByText("GitHub linked").waitFor()
+await shot(ana.page, "03-linked-return")
+note(`fake GitHub saw: ${JSON.stringify(await (await fetch(`${gh}/__log`)).json())}`)
+
+// 4. Member (Bob) deep-linked from the bot reply with Ana's org: Ren switches org, stays on Accounts, no roster
+await bob.page.goto(`${app}/settings/channels/github?tab=accounts&org=${ana.organizationId}`)
+await bob.page.waitForURL((url) => !url.search.includes("org="))
+await bob.page.getByRole("button", { name: "Link GitHub account" }).waitFor()
+const bobMe = await (await bob.context.request.get(`${api}/me`, { headers: { origin: app } })).json()
+note(`bob active org after deep link: ${bobMe.organization.id} (expected ${ana.organizationId})`)
+note(`bob roster status: ${(await bob.context.request.get(`${api}/github/members`, { headers: { origin: app } })).status()}`)
+await shot(bob.page, "04-deep-link-org-switch-member-view")
+
+// 5. Bob cancels on GitHub: inline error, link unchanged
+await mode("deny=1")
+await bob.page.getByRole("button", { name: "Link GitHub account" }).click()
+await bob.page.waitForURL(/error=/u)
+await bob.page.getByText("Couldn’t link GitHub").waitFor()
+await shot(bob.page, "05-cancelled")
+
+// 6. Bob links the GitHub account Ana already owns: refused without naming Ana
+await mode(`deny=0&login=ana-private&id=${ghId}`)
+await bob.page.getByRole("button", { name: "Link GitHub account" }).click()
+await bob.page.waitForURL(/error=/u)
+await bob.page.getByText("linked to another Ren account").first().waitFor()
+await shot(bob.page, "06-conflict")
+
+// 7. Admin roster after reload
+await ana.page.goto(`${app}/settings/channels/github?tab=accounts`)
+await ana.page.getByText("of 2 linked").waitFor()
+await shot(ana.page, "07-admin-roster")
+
+// 8. A stale session must confirm identity before unlinking
+execFileSync("docker", [
+  "compose",
+  "-f",
+  "<repo>/docker-compose.yml",
+  "exec",
+  "-T",
+  "postgres",
+  "psql",
+  "-U",
+  "ren",
+  "-c",
+  `update session set created_at = now() - interval '20 minutes' where user_id = (select id from "user" where email = '${ana.email}')`,
+])
+await ana.page.reload()
+await ana.page.getByRole("button", { name: "Unlink" }).click()
+await ana.page.getByText("Confirm it’s you").waitFor()
+await shot(ana.page, "08-confirm-identity")
+await ana.page.getByLabel("Password").fill("correct horse battery staple")
+await ana.page.getByRole("button", { name: "Confirm with password" }).click()
+await ana.page.getByText("Unlink GitHub?").waitFor()
+await shot(ana.page, "09-unlink-confirm")
+await ana.page.getByRole("button", { name: "Unlink GitHub" }).click()
+await ana.page.getByRole("button", { name: "Link GitHub account" }).waitFor()
+await shot(ana.page, "10-unlinked")
+
+// 9. A non-member deep-linked to Ana's org
+const dave = await person("Dave")
+await dave.page.goto(`${app}/settings/channels/github?tab=accounts&org=${ana.organizationId}`)
+await dave.page.getByText("You don’t have access to this Ren organization.").waitFor()
+note(`dave roster status (his own org, where he is owner): ${(await dave.context.request.get(`${api}/github/members`, { headers: { origin: app } })).status()}`)
+await shot(dave.page, "11-non-member")
+
+// 10. Signed out: the deep link survives sign-in
+const anon = await browser.newContext({ viewport: { width: 1280, height: 860 } })
+const anonPage = await anon.newPage()
+await anonPage.goto(`${app}/settings/channels/github?tab=accounts&org=${ana.organizationId}`)
+await anonPage.waitForURL(/login/u)
+await shot(anonPage, "12-signed-out-login")
+
+// 11. Slack has no Accounts tab
+await ana.page.goto(`${app}/settings/channels/slack`)
+await ana.page.waitForTimeout(800)
+note(`slack accounts tab count: ${await ana.page.getByRole("tab", { name: "Accounts" }).count()}`)
+await shot(ana.page, "13-slack-no-accounts-tab")
+
+// Dark mode of the linked state
+const dark = await browser.newContext({ viewport: { width: 1280, height: 860 }, colorScheme: "dark" })
+await dark.addCookies(await ana.context.cookies())
+const darkPage = await dark.newPage()
+await darkPage.goto(`${app}/settings/channels/github?tab=accounts`)
+await darkPage.getByRole("heading", { name: "Your GitHub account" }).waitFor()
+await darkPage.waitForTimeout(800)
+await shot(darkPage, "14-dark-mode")
+
+writeFileSync(`${out}/notes.txt`, `${notes.join("\n")}\n`)
+await browser.close()

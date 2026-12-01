@@ -1,0 +1,169 @@
+bun test v1.4.5 (a7733435c)
+test/channels.test.ts:
+[16:28:12.783] ERROR (#1729): 342 |           ],
+343 |         })
+344 |         yield* ChannelFixture.receive(ChannelFixture.delivery(found))
+345 |         const sent = (yield* ChannelFixture.accepted(1)).at(0)
+346 |         const folder = `chats/${sent?.sessionId}/uploads/${sent?.messageId}`
+347 |         expect(sent?.prompt).toEqual({
+      ^
+error: expect(received).toEqual(expected)
+@@ -1,3 +1,3 @@
+  {
+-   "fallback": [
++   "files": [
+      {
+@@ -9,12 +9,2 @@
+        "url": "data:text/plain;base64,YWE=",
+-     },
+-   ],
+-   "files": [
+-     {
+-       "name": "notes.txt",
+-       "path": "chats/ses_01M8S6YTWCVQWR471Q34ZBM2EY/uploads/msg_01M8S6YTWCVQWR471Q34ZBM2EZ/notes.txt",
+-     },
+-     {
+-       "name": "notes (2).txt",
+-       "path": "chats/ses_01M8S6YTWCVQWR471Q34ZBM2EY/uploads/msg_01M8S6YTWCVQWR471Q34ZBM2EZ/notes (2).txt",
+      },
+- Expected  - 11
++ Received  + 1
+      at toEqual (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:347:30
+342 |           ],
+343 |         })
+344 |         yield* ChannelFixture.receive(ChannelFixture.delivery(found))
+345 |         const sent = (yield* ChannelFixture.accepted(1)).at(0)
+346 |         const folder = `chats/${sent?.sessionId}/uploads/${sent?.messageId}`
+347 |         expect(sent?.prompt).toEqual({
+      ^
+error: expect(received).toEqual(expected)
+@@ -1,3 +1,3 @@
+  {
+-   "fallback": [
++   "files": [
+      {
+@@ -9,12 +9,2 @@
+        "url": "data:text/plain;base64,YWE=",
+-     },
+-   ],
+-   "files": [
+-     {
+-       "name": "notes.txt",
+-       "path": "chats/ses_01M8S6YTWCVQWR471Q34ZBM2EY/uploads/msg_01M8S6YTWCVQWR471Q34ZBM2EZ/notes.txt",
+-     },
+-     {
+-       "name": "notes (2).txt",
+-       "path": "chats/ses_01M8S6YTWCVQWR471Q34ZBM2EY/uploads/msg_01M8S6YTWCVQWR471Q34ZBM2EZ/notes (2).txt",
+      },
+- Expected  - 11
++ Received  + 1
+      at toEqual (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:347:30
+      at ~effect/Effect/successCont (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1017:28)
+      at runLoop (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:476:88)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:425:23)
+      at runInAsyncScope (node:async_hooks:207:23)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:414:29)
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:836:17
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1175:9
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:446:19)
+(fail) Channels > a channel file goes to the space's drive under its chat and message, and reaches the brain by its path with an inline copy; a file that cannot be read is dropped with a note [342.16ms]
+[16:28:13.168] ERROR (#1850): 370 |       yield* ChannelFixture.receive(
+371 |         ChannelFixture.delivery(ChannelFixture.event((yield* ChannelFixture.routed).install, { files: [notes] })),
+372 |       )
+373 |       const sent = (yield* ChannelFixture.accepted(1)).at(0)
+374 |       const folder = `chats/${sent?.sessionId}/uploads/${sent?.messageId}`
+375 |       expect(sent?.prompt.files).toEqual([
+      ^
+error: expect(received).toEqual(expected)
+@@ -3,3 +3,3 @@
+      "name": "notes.txt",
+-     "path": "chats/ses_01M8S6YV7QSZ1NXZXHZ3MTGJY0/uploads/msg_01M8S6YV7QSZ1NXZXHZ3MTGJY1/notes.txt",
++     "url": "data:text/plain;base64,YWFh",
+    },
+@@ -7,3 +7,3 @@
+      "name": "shot.png",
+-     "path": "chats/ses_01M8S6YV7QSZ1NXZXHZ3MTGJY0/uploads/msg_01M8S6YV7QSZ1NXZXHZ3MTGJY1/shot.png",
++     "url": "data:image/png;base64,YWFhYQ==",
+    },
+- Expected  - 2
++ Received  + 2
+      at toEqual (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:375:34
+370 |       yield* ChannelFixture.receive(
+371 |         ChannelFixture.delivery(ChannelFixture.event((yield* ChannelFixture.routed).install, { files: [notes] })),
+372 |       )
+373 |       const sent = (yield* ChannelFixture.accepted(1)).at(0)
+374 |       const folder = `chats/${sent?.sessionId}/uploads/${sent?.messageId}`
+375 |       expect(sent?.prompt.files).toEqual([
+      ^
+error: expect(received).toEqual(expected)
+@@ -3,3 +3,3 @@
+      "name": "notes.txt",
+-     "path": "chats/ses_01M8S6YV7QSZ1NXZXHZ3MTGJY0/uploads/msg_01M8S6YV7QSZ1NXZXHZ3MTGJY1/notes.txt",
++     "url": "data:text/plain;base64,YWFh",
+    },
+@@ -7,3 +7,3 @@
+      "name": "shot.png",
+-     "path": "chats/ses_01M8S6YV7QSZ1NXZXHZ3MTGJY0/uploads/msg_01M8S6YV7QSZ1NXZXHZ3MTGJY1/shot.png",
++     "url": "data:image/png;base64,YWFhYQ==",
+    },
+- Expected  - 2
++ Received  + 2
+      at toEqual (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:375:34
+      at ~effect/Effect/successCont (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1017:28)
+      at runLoop (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:476:88)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:425:23)
+      at runInAsyncScope (node:async_hooks:207:23)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:414:29)
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:836:17
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1175:9
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:446:19)
+(fail) Channels > the files of earlier thread messages go to the drive after the message's own, and a file in both once [384.11ms]
+[16:28:13.956] ERROR (#1970): 389 |           { url: "bytes:11000000", name: "long.txt", mime: "text/plain" },
+390 |         ],
+391 |       })
+392 |       yield* ChannelFixture.receive(ChannelFixture.delivery(found))
+393 |       const accepted = yield* ChannelFixture.accepted(1)
+394 |       expect(accepted[0]?.prompt.text).toBe(found.text)
+      ^
+error: expect(received).toBe(expected)
+- "the deploy failed"
++ "the deploy failed
++ (second.bin is not attached; it is in the space’s drive. Inline files: an image or other file 20 MiB, a PDF or a text file 10 MiB, 20 MiB per message.)
++ (long.txt is not attached; it is in the space’s drive. Inline files: an image or other file 20 MiB, a PDF or a text file 10 MiB, 20 MiB per message.)"
+- Expected  - 1
++ Received  + 3
+      at toBe (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:394:40
+389 |           { url: "bytes:11000000", name: "long.txt", mime: "text/plain" },
+390 |         ],
+391 |       })
+392 |       yield* ChannelFixture.receive(ChannelFixture.delivery(found))
+393 |       const accepted = yield* ChannelFixture.accepted(1)
+394 |       expect(accepted[0]?.prompt.text).toBe(found.text)
+      ^
+error: expect(received).toBe(expected)
+- "the deploy failed"
++ "the deploy failed
++ (second.bin is not attached; it is in the space’s drive. Inline files: an image or other file 20 MiB, a PDF or a text file 10 MiB, 20 MiB per message.)
++ (long.txt is not attached; it is in the space’s drive. Inline files: an image or other file 20 MiB, a PDF or a text file 10 MiB, 20 MiB per message.)"
+- Expected  - 1
++ Received  + 3
+      at toBe (unknown:1:1)
+      at <repo>/packages/core/test/channels.test.ts:394:40
+      at ~effect/Effect/successCont (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1017:28)
+      at runLoop (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:476:88)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:425:23)
+      at runInAsyncScope (node:async_hooks:207:23)
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:414:29)
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:836:17
+      at <repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:1175:9
+      at evaluate (<repo>/node_modules/.bun/effect@4.1.0/node_modules/effect/dist/internal/effect.js:446:19)
+(fail) Channels > every file goes to the drive, and inline copies stop at each kind's limit and at 20 MiB in total [788.30ms]
+ 48 pass
+ 3 fail
+ 141 expect() calls
+Ran 51 tests across 1 file. [13.49s]

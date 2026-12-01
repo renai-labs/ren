@@ -1,0 +1,19 @@
+shot 01-repositories-tab: http://localhost:5173/settings/channels/github
+shot 02-accounts-not-linked-admin: http://localhost:5173/settings/channels/github?tab=accounts
+shot 03-linked-return: http://localhost:5173/settings/channels/github?tab=accounts&linked=ana-private
+fake GitHub saw: ["GET /__mode","GET /__mode","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /user","GET /__log","GET /__mode","GET /login/oauth/authorize","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /user","GET /__log","GET /__mode","GET /login/oauth/authorize","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /user","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /__mode","GET /login/oauth/authorize","POST /login/oauth/access_token","GET /user","GET /user","GET /__log"]
+bob active org after deep link: org_01M8S7NW991C8CP1MFWNV4GNQX (expected org_01M8S7NW991C8CP1MFWNV4GNQX)
+bob roster status: 403
+shot 04-deep-link-org-switch-member-view: http://localhost:5173/settings/channels/github?tab=accounts
+shot 05-cancelled: http://localhost:5173/settings/channels/github?tab=accounts&error=GitHub+didn%E2%80%99t+link%3A+the+request+was+cancelled.+Your+GitHub+link+didn%E2%80%99t+change.
+shot 06-conflict: http://localhost:5173/settings/channels/github?tab=accounts&error=This+GitHub+account+is+linked+to+another+Ren+account.
+shot 07-admin-roster: http://localhost:5173/settings/channels/github?tab=accounts
+shot 08-confirm-identity: http://localhost:5173/settings/channels/github?tab=accounts
+shot 09-unlink-confirm: http://localhost:5173/settings/channels/github?tab=accounts
+shot 10-unlinked: http://localhost:5173/settings/channels/github?tab=accounts
+dave roster status (his own org, where he is owner): 200
+shot 11-non-member: http://localhost:5173/settings/channels/github?tab=accounts&denied=true
+shot 12-signed-out-login: http://localhost:5173/login?redirect=%2Fsettings%2Fchannels%2Fgithub%3Ftab%3Daccounts%26org%3Dorg_01M8S7NW991C8CP1MFWNV4GNQX
+slack accounts tab count: 0
+shot 13-slack-no-accounts-tab: http://localhost:5173/settings/channels/slack
+shot 14-dark-mode: http://localhost:5173/settings/channels/github?tab=accounts
