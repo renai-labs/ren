@@ -25,11 +25,11 @@ Give Ren a feature request, and it replies with wireframe options and a clickabl
 
 ## What you hand off
 
-| Hand off       | What Ren does                                                                             |
-| -------------- | ----------------------------------------------------------------------------------------- |
-| Wireframes     | Turns a feature request into wireframes, with options to choose from                      |
-| Prototypes     | Builds a clickable prototype with your components, and sends you a link to it             |
-| Design to code | Hands the design you approve to the agents that build it, test it and open a pull request |
+| Hand off       | What Ren does                                                                   |
+| -------------- | ------------------------------------------------------------------------------- |
+| Wireframes     | Turns a feature request into wireframes, with options to choose from            |
+| Prototypes     | Builds a clickable prototype with your components, and sends you a link to it   |
+| Design to code | Hands the design you approve to the agents that build it, test it and open a PR |
 
 ## How it works
 
@@ -37,7 +37,7 @@ Give Ren a feature request, and it replies with wireframe options and a clickabl
 2. Ren reads your codebase, your component library and your design tokens.
 3. It replies in Slack with wireframe options and a link to the prototype.
 4. Reply in the same Slack thread to ask for changes.
-5. Approve a design. The [factory](/docs/factory/) builds it, reviews it and tests it, then opens a pull request with screenshots and test results.
+5. Approve a design. The [factory](/docs/factory/) builds it, reviews it and tests it, then opens a PR with screenshots and test results.
 
 ## You stay in charge
 

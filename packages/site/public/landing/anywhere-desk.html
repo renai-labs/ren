@@ -21,18 +21,8 @@
   --win:#1A1A1A;--win-line:#2A2A2A;--win-ink:#8F8F8F;--win-shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.45)}
 *{box-sizing:border-box;margin:0}
 body{background:#fff;color:#171717;font:400 16px/24px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-body.dark{background:#000;color:#EDEDED}
 .page{max-width:1120px;margin:0 auto;padding:64px 0 96px}
 @media (max-width:1180px){.page{padding:48px 16px 80px}}
-header.top{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:40px;flex-wrap:wrap}
-header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-0.05em}
-header.top p{opacity:.72;max-width:520px}
-.controls{display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap}
-.controls button{font:500 14px/20px Geist,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1px solid #DEDEDE;background:transparent;color:inherit;cursor:pointer;transition:transform 160ms var(--ease-out)}
-body.dark .controls button{border-color:#2E2E2E}
-.controls button:active{transform:scale(0.97)}
-.controls button[aria-pressed="true"]{background:currentColor}
-.controls button[aria-pressed="true"] span{color:#fff;mix-blend-mode:difference}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:24px}
 @media (max-width:900px){.grid{grid-template-columns:1fr}}
 .tile{background:var(--canvas);color:var(--ink);display:flex;flex-direction:column;min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}
@@ -40,16 +30,9 @@ body.dark .controls button{border-color:#2E2E2E}
 .stage{position:absolute;inset:0;transition:transform 700ms var(--ease-cam);transform:perspective(1600px) translate3d(0,0,0) rotateX(0) rotateY(0) rotateZ(0) scale(1)}
 .tile.open .stage{transform:perspective(1600px) translate3d(0,0,30px) rotateX(12deg) rotateY(-14deg) rotateZ(2deg) scale(.96);transition-duration:1300ms}
 .world{position:absolute;left:50%;top:50%;width:0;height:0}
-.caption{padding:20px 24px 24px;color:var(--muted)}
-.caption b{color:var(--ink);font-weight:500}
-.notes{margin-top:32px;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:20px;opacity:.75;max-width:760px}
-.notes ul{padding-left:18px;display:flex;flex-direction:column;gap:6px}
 
 .obj{position:absolute;left:0;top:0;transform-origin:0 0;transition:transform 900ms var(--ease-in-out),opacity 600ms ease,filter 600ms ease}
 .obj.back{opacity:0;pointer-events:none}
-.tag{position:absolute;left:0;top:0;z-index:10;display:inline-flex;gap:6px;align-items:center;font:400 12px/16px 'Geist Mono',ui-monospace,monospace;color:var(--ink);background:var(--win);border-radius:6px;padding:4px 8px;box-shadow:0 0 0 1px var(--win-line),var(--win-shadow);transition:transform 900ms var(--ease-in-out),opacity 300ms ease;white-space:nowrap}
-.tag img{width:14px;height:14px}
-.tag.hidden{opacity:0}
 
 .phone{width:417px;height:876px;border-radius:68px;background:#111;padding:12px;box-shadow:0 0 0 1px var(--win-line),0 0 0 1.5px #2E2E2E inset,var(--win-shadow)}
 .screen{position:relative;width:393px;height:852px;border-radius:56px;overflow:hidden;background:var(--wa-bg) var(--wa-wall) 0 0/393px auto repeat;font-family:"SF Pro Variable",-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--wa-ink);-webkit-font-smoothing:antialiased}
@@ -222,32 +205,18 @@ body.dark .controls button{border-color:#2E2E2E}
 .ract .rw.m{padding-left:10px}.ract .rw.m .t{text-decoration:none}
 .ract .rw.m .time{margin-left:auto;color:var(--r-ink2);font-variant-numeric:tabular-nums}
 .ract .rw.link::after{content:"";position:absolute;left:24px;top:31px;width:1.5px;height:10px;background:var(--r-line)}
-@media (prefers-reduced-motion:reduce){.stage,.obj,.tag,.b.show,.sl-thread,.sl-in{transition-duration:0ms !important}}
+@media (prefers-reduced-motion:reduce){.stage,.obj,.b.show,.sl-thread,.sl-in{transition-duration:0ms !important}}
 </style>
 </head>
 <body>
 <div class="page">
-  <header class="top">
-    <h1>A2 · Anywhere</h1>
-    <p>1 Desk, light and dark. At rest: the web app, Slack and the phone stacked. On hover they come forward one at a time: WhatsApp, then the Slack tag, then the Ren web app where it all lands. Leaving resets it.</p>
-  </header>
-  <div class="controls">
-    <button id="openall" aria-pressed="false"><span>Open both</span></button>
-    <button id="slow" aria-pressed="false"><span>Slow motion</span></button>
-    <button id="page" aria-pressed="false"><span>Dark page</span></button>
-  </div>
   <div class="grid">
-    <article class="tile" data-theme="light"><div class="media"><div class="stage"><div class="world"></div></div></div>
-      <p class="caption"><b>Light.</b> Works from anywhere: text Ren on WhatsApp, tag it in Slack, or open the web app.</p></article>
+    <article class="tile" data-theme="light"><div class="media"><div class="stage"><div class="world"></div></div></div></article>
   </div>
-  <div class="notes"><ul>
-    <li>Slack dark is rebuilt from Slack's current desktop layout (Mobbin): purple chrome, dark sidebar with the selected channel in purple, bookmark bar, date divider, formatting composer.</li>
-    <li>Hover order: WhatsApp (Maya's chat plays), Slack (👀 on the tag, thread opens with Ren's reply), then the web app. Only the one in front is fully visible; the rest fade back.</li>
-  </ul></div>
 </div>
 <script>
-const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; let SPEED=1;
-const sleep=ms=>new Promise(r=>setTimeout(r,ms/SPEED));
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const h=(html)=>{ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; };
 const I={
   back:'<svg width="13" height="22" viewBox="0 0 13 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2 2 11l9 9"/></svg>',
@@ -313,7 +282,7 @@ function phone(){
     const b=h(`<div class="b ${m.who}${tail?' tail':''}${gap?' gap':''}" style="--mw:${m.who==='out'?76:56}px">${m.t}<span class="sp"></span><span class="meta">${m.at}${m.who==='out'?I.ticks:''}</span></div>`); list.appendChild(b); return b; });
   const set=k=>bubbles.forEach((b,i)=>{ b.style.display=i<k?'':'none'; b.classList.remove('pre','show'); });
   const reveal=k=>{ const h0=list.offsetHeight; const b=bubbles[k]; b.style.display=''; b.classList.add('pre'); const h1=list.offsetHeight;
-    list.animate([{transform:`translateY(${h1-h0}px)`},{transform:'translateY(0)'}],{duration:300/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)'});
+    list.animate([{transform:`translateY(${h1-h0}px)`},{transform:'translateY(0)'}],{duration:300,easing:'cubic-bezier(0.23,1,0.32,1)'});
     requestAnimationFrame(()=>requestAnimationFrame(()=>{ b.classList.add('show'); b.classList.remove('pre'); })); };
   set(WA.length);
   return {el, rest(){ set(WA.length); }, async play(on,start=3,step=760){ set(start); for(let k=start;k<WA.length;k++){ await sleep(k===start?450:(WA[k].who==='in'&&WA[k-1].who==='in'?560:step)); if(!on()) return; reveal(k); } } };
@@ -376,7 +345,7 @@ const ACT=[
 ];
 function actRow(r,next){ const [k,ic,t,n]=r; const link=k==='t'&&next&&next[0]==='t';
   return h(`<div class="rw ${k==='m'?'m':''}${link?' link':''}">${tb(ic,18)}<span class="t">${t}</span>${k==='m'?`<span class="time">${n}</span>`:(n?`<span class="n">${n}</span>`:'')}</div>`); }
-function desk(isDark){
+function desk(){
   const el=h(`<div class="obj"><div class="desk panel"><div class="chrome"><span>useren.ai/app</span><span>Ren</span></div>
     <div class="ren">
       <aside class="rs">
@@ -417,7 +386,7 @@ function desk(isDark){
   const rest=()=>{ list.innerHTML=''; ACT.forEach((r,i)=>list.appendChild(actRow(r,ACT[i+1]))); q('ta').innerHTML='<span class="ph">Ask anything, @ to mention</span>'; q('send').classList.remove('on','press');
     q('u2').classList.remove('on'); q('u2').style.display='none'; q('a2').style.display='none'; q('a2t').innerHTML=''; };
   rest();
-  const flip=(box,fn)=>{ const h0=box.offsetHeight; fn(); const h1=box.offsetHeight; box.animate([{transform:`translateY(${h1-h0}px)`},{transform:'none'}],{duration:340/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)'}); };
+  const flip=(box,fn)=>{ const h0=box.offsetHeight; fn(); const h1=box.offsetHeight; box.animate([{transform:`translateY(${h1-h0}px)`},{transform:'none'}],{duration:340,easing:'cubic-bezier(0.23,1,0.32,1)'}); };
   const addAct=(r,next)=>flip(list,()=>{ const prev=list.lastElementChild; if(prev&&r[0]==='t'&&!prev.classList.contains('m')) prev.classList.add('link'); const row=actRow(r,next); row.classList.add('rin'); list.appendChild(row); requestAnimationFrame(()=>requestAnimationFrame(()=>row.classList.add('on'))); });
   return {el, rest,
     async type(on){ const ta=q('ta'); for(let i=1;i<=PROMPT.length;i++){ if(!on()) return; ta.innerHTML=PROMPT.slice(0,i)+'<span class="caret"></span>'; if(i===1) q('send').classList.add('on'); await sleep(34); } },
@@ -430,10 +399,9 @@ function desk(isDark){
 }
 
 const put=(o,x,y,s)=>{ o.el.style.transform=`translate3d(${x}px,${y}px,0) scale(${s})`; };
-const tput=(t,x,y)=>{ t.style.transform=`translate3d(${x}px,${y}px,0)`; };
 
-function build(world,isDark){
-  const d=desk(isDark), s=slack(), p=phone(); [d,s,p].forEach(o=>world.appendChild(o.el));
+function build(world){
+  const d=desk(), s=slack(), p=phone(); [d,s,p].forEach(o=>world.appendChild(o.el));
   const REST={d:[-92,-114,.44],s:[-268,-40,.36],p:[-187,-82,.33]};
   const order=(front)=>{ const z={d:1,s:2,p:3}; if(front) z[front]=5; d.el.style.zIndex=z.d; s.el.style.zIndex=z.s; p.el.style.zIndex=z.p; };
   const focus=(k)=>{
@@ -456,16 +424,12 @@ function build(world,isDark){
   } };
 }
 
-document.querySelectorAll('.tile').forEach(tile=>{ const v=build(tile.querySelector('.world'),tile.dataset.theme==='dark'); let run=0;
+document.querySelectorAll('.tile').forEach(tile=>{ const v=build(tile.querySelector('.world')); let run=0;
   const open=()=>{ if(tile.classList.contains('open')) return; tile.classList.add('open'); if(reduce) return; const my=++run; v.play(()=>run===my&&tile.classList.contains('open')); };
   const close=()=>{ run++; tile.classList.remove('open'); v.rest(); };
-  tile.addEventListener('mouseenter',()=>{ if(matchMedia('(hover:hover) and (pointer:fine)').matches) open(); });
-  tile.addEventListener('mouseleave',()=>{ if(document.body.dataset.open!=='true') close(); });
-  tile._open=open; tile._close=close; });
-document.getElementById('openall').onclick=e=>{ const v=document.body.dataset.open!=='true'; document.body.dataset.open=v; e.currentTarget.setAttribute('aria-pressed',v); document.querySelectorAll('.tile').forEach(t=>v?t._open():t._close()); };
-document.getElementById('slow').onclick=e=>{ SPEED=SPEED===1?0.25:1; e.currentTarget.setAttribute('aria-pressed',SPEED!==1); };
-document.getElementById('page').onclick=e=>{ const d=document.body.classList.toggle('dark'); e.currentTarget.setAttribute('aria-pressed',d); };
-if(matchMedia('(prefers-color-scheme: dark)').matches) document.body.classList.add('dark');
+  const live=e=>!e.isTrusted||matchMedia('(hover:hover) and (pointer:fine)').matches;
+  tile.addEventListener('mouseenter',e=>{ if(live(e)) open(); });
+  tile.addEventListener('mouseleave',e=>{ if(live(e)) close(); }); });
 </script>
 </body>
 </html>

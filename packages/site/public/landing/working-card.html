@@ -29,13 +29,6 @@
 body{background:var(--canvas);color:var(--ink);font:400 16px/24px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .page{max-width:1120px;margin:0 auto;padding:64px 0 96px}
 @media (max-width:1180px){.page{padding:48px 16px 80px}}
-header.top{display:flex;justify-content:space-between;align-items:baseline;gap:24px;margin-bottom:40px;flex-wrap:wrap}
-header.top h1{font-size:40px;line-height:48px;font-weight:600;letter-spacing:-0.05em}
-header.top p{color:var(--muted);max-width:456px}
-.controls{display:flex;gap:8px;margin-bottom:24px;flex-wrap:wrap}
-.controls button{font:500 14px/20px Geist,sans-serif;height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--line-2);background:var(--canvas);color:var(--ink);cursor:pointer;transition:transform 160ms var(--ease-out)}
-.controls button:active{transform:scale(0.97)}
-.controls button[aria-pressed="true"]{background:var(--ink);color:var(--canvas);border-color:var(--ink)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 @media (max-width:900px){.grid{grid-template-columns:1fr}}
 .tile{background:var(--canvas);display:flex;flex-direction:column;min-width:0}
@@ -43,12 +36,6 @@ header.top p{color:var(--muted);max-width:456px}
 .stage{position:absolute;inset:0;transition:transform 700ms var(--ease-cam);transform-origin:50% 50%;transform:perspective(1400px) translate3d(0,0,0) scale(1)}
 .tile.open .stage{transform:var(--cam) var(--open,scale(.64));transition-duration:1300ms}
 .world{position:absolute;left:50%;top:50%;width:380px;height:108px;margin:-54px 0 0 -190px}
-.caption{padding:20px 24px 24px;color:var(--muted)}
-.caption b{color:var(--ink);font-weight:500}
-.caption .ref{display:block;margin-top:8px;font-size:13px;line-height:18px}
-.notes{padding:32px;display:flex;flex-direction:column;gap:14px;color:var(--muted);font-size:14px;line-height:20px;background:var(--canvas)}
-.notes h2{font-size:20px;line-height:26px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}
-.notes ul{padding-left:18px;display:flex;flex-direction:column;gap:6px}
 
 .slot{position:absolute;left:0;top:0;width:380px;transition:transform 480ms var(--ease-in-out),opacity 300ms ease}
 .slot.main{z-index:5}
@@ -105,38 +92,13 @@ header.top p{color:var(--muted);max-width:456px}
 </head>
 <body>
 <div class="page">
-  <header class="top">
-    <h1>A1 · Working card</h1>
-    <p>The working card at rest. Hover a tile: the camera angles, the card opens into the factory, and tasks move up and down. Five ways to open it.</p>
-  </header>
-  <div class="controls">
-    <button id="theme" aria-pressed="false">Dark</button>
-    <button id="angled" aria-pressed="false">Open all</button>
-    <button id="slow" aria-pressed="false">Slow motion</button>
-  </div>
   <div class="grid">
-    <article class="tile" data-v="stack"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,40px) rotateX(18deg) rotateY(-22deg) rotateZ(3deg)"><div class="world" style="--open:scale(.6)"></div></div></div>
-      <p class="caption"><b>1 Stack.</b> The other tasks slide out from behind the card, two above and two below, and swap places as their order changes.<span class="ref">Cards: card.tsx. Tasks: site factory catalog.</span></p></article>
-    <article class="tile" data-v="column"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,40px) rotateX(16deg) rotateY(20deg) rotateZ(-3deg)"><div class="world" style="--open:scale(.6) translateY(70px)"></div></div></div>
-      <p class="caption"><b>2 Column.</b> The card becomes the top of the build column. Below it the queue moves up: a finished task leaves, a new one joins.<span class="ref">column.tsx header, board.tsx order</span></p></article>
-    <article class="tile" data-v="reorder"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,40px) rotateX(20deg) rotateY(-18deg) rotateZ(2deg)"><div class="world" style="--open:scale(.6)"></div></div></div>
-      <p class="caption"><b>3 Reorder.</b> Five tasks change state and resort, waiting on top, then working, review and queued. The card itself moves up and down.<span class="ref">card.tsx phases: waiting, working, review, queued</span></p></article>
-    <article class="tile" data-v="lanes"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,40px) rotateX(24deg) rotateY(-24deg) rotateZ(4deg)"><div class="world" style="--open:scale(.62) translate(10px,-6px)"></div></div></div>
-      <p class="caption"><b>4 Lanes.</b> Plan, build, review and qa open as lanes on their own board. The card travels down them, back up once when review sends it back, and ends at the merge gate: Merge, then Merged.<span class="ref">factory agent colors, Software Factory routes</span></p></article>
-    <article class="tile" data-v="wheel"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,30px) rotateX(10deg) rotateY(-28deg) rotateZ(2deg)"><div class="world" style="--open:scale(.72);perspective:900px"></div></div></div>
-      <p class="caption"><b>5 Wheel.</b> The tasks sit on a drum behind the card and roll up into view one by one, like a departures board.<span class="ref">Same cards on a 3D drum</span></p></article>
-    <aside class="notes"><h2>Notes</h2><ul>
-      <li>At rest every tile shows the same working card, with its activity line changing and metrics ticking.</li>
-      <li>Hover angles the camera over 1.3s and opens the factory; leaving is faster, 0.7s.</li>
-      <li>Cards are drawn at real size and only scaled down when open, so text stays sharp at an angle.</li>
-      <li>Moves use ease-in-out (0.77, 0, 0.175, 1); only transform and opacity animate.</li>
-    </ul></aside>
+    <article class="tile" data-v="lanes"><div class="media"><div class="stage" style="--cam:perspective(1400px) translate3d(0,0,40px) rotateX(24deg) rotateY(-24deg) rotateZ(4deg)"><div class="world" style="--open:scale(.62) translate(10px,-6px)"></div></div></div></article>
   </div>
 </div>
 <script>
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let SPEED=1;
-const wait=ms=>new Promise(r=>setTimeout(r,ms/SPEED));
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const RING=[[0,0],[1,0],[2,0],[2,1],[2,2],[1,2],[0,2],[0,1]], RI=new Map(RING.map(([x,y],i)=>[`${x},${y}`,i]));
 function lattice(){ const el=document.createElement('span'); el.className='f-lattice'; for(let i=0;i<9;i++){ const x=i%3,y=Math.floor(i/3),c=document.createElement('span'); c.className='f-cell'; c.style.left=x*5+'px'; c.style.top=y*5+'px'; const r=RI.get(`${x},${y}`); if(r===undefined) c.dataset.still=''; else c.style.animationDelay=(-(((8-r)%8)/8)*1700)+'ms'; el.appendChild(c);} return el; }
 const LABEL={api:'var(--f-green)',billing:'var(--f-teal)',bug:'var(--f-amber)',feature:'var(--f-teal)',web:'var(--f-amber)',perf:'var(--f-green)','ren-improve':'var(--f-green)'};
@@ -167,46 +129,22 @@ function cardHTML(t){
     <div class="f-activity"><div class="roll"><div class="ln">${t.act||'In the queue'}</div></div></div>
     <div class="f-row"><span class="f-pill"><i style="background:${LABEL[t.label]}"></i>${t.label}</span>${row}</div></div>`; }
 function makeSlot(world,t){ const s=document.createElement('div'); s.className='slot'+(t.id==='main'?' main':' hide'); s.dataset.id=t.id; s.innerHTML=cardHTML(t); s.querySelectorAll('.lat').forEach(l=>l.appendChild(lattice())); world.appendChild(s); return s; }
-function setPhase(slot,t,phase){ t.phase=phase; if(phase==='queued') t.act=''; if(phase==='done') t.act='Merged'; slot.innerHTML=cardHTML(t); slot.querySelectorAll('.lat').forEach(l=>l.appendChild(lattice())); }
 const place=(s,x,y,sc=1,op=1,extra='')=>{ s.style.transform=`translate3d(${x}px,${y}px,0) scale(${sc}) ${extra}`; s.style.opacity=op; };
 function setActivity(slot,text,instant){ const a=slot.querySelector('.f-activity'); if(!a) return; let roll=a.querySelector('.roll'); if(!roll){ a.innerHTML='<div class="roll"><div class="ln"></div></div>'; roll=a.querySelector('.roll'); }
   const old=roll.querySelector('.ln:last-child'); if(old&&old.textContent===text) return;
   if(instant||reduce){ roll.innerHTML=`<div class="ln">${text}</div>`; roll.getAnimations().forEach(x=>x.cancel()); return; }
   const n=document.createElement('div'); n.className='ln'; n.textContent=text; roll.appendChild(n); while(roll.children.length>2) roll.firstElementChild.remove();
   const first=roll.firstElementChild; first.style.opacity=0;
-  const anim=roll.animate([{transform:'translateY(0)'},{transform:'translateY(-16px)'}],{duration:360/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)',fill:'forwards'});
+  const anim=roll.animate([{transform:'translateY(0)'},{transform:'translateY(-16px)'}],{duration:360,easing:'cubic-bezier(0.23,1,0.32,1)',fill:'forwards'});
   anim.onfinish=()=>{ if(roll.children.length>1&&roll.firstElementChild===first){ first.remove(); anim.cancel(); } }; }
 const ACTS=['Adding a per-turn cache to SpaceInstructions','Clearing the cache when the space edits them','Running bun test packages/core','Pushing to the pull request','Reading the space instructions loader'];
 function animateMain(slot){ let i=0,s=252,c=.83,k=128;
   const paint=()=>{ const q=c=>slot.querySelector(c); if(q('.m-t')){ q('.m-t').textContent=`${Math.floor(s/60)}m ${String(s%60).padStart(2,'0')}s`; q('.m-c').textContent=c.toFixed(2); q('.m-k').textContent=Math.round(k)+'k'; } };
-  setInterval(()=>{ if(slot.dataset.lock) return; s++; c+=.004; k+=.6; paint(); },1000/SPEED);
+  setInterval(()=>{ if(slot.dataset.lock) return; s++; c+=.004; k+=.6; paint(); },1000);
   (async()=>{ for(;;){ await wait(2400); if(slot.dataset.lock||slot.dataset.hold) continue; i=(i+1)%ACTS.length; setActivity(slot,ACTS[i]); } })();
   slot._reset=()=>{ i=0; s=252; c=.83; k=128; paint(); setActivity(slot,ACTS[0],true); }; }
 
-const H=116;
 const VARIANTS={
-  stack(world,tile){ const order=['a','b','main','c','d']; const S={}; TASKS.slice(0,5).forEach(t=>S[t.id]=makeSlot(world,t));
-    const layout=()=>order.forEach((id,i)=>{ if(id==='main'){ place(S.main,0,(i-2)*H); return; } place(S[id],0,(i-2)*H,.97,1); });
-    const rest=()=>{ for(const id of order) if(id!=='main') place(S[id],0,0,.92,0); };
-    rest(); const swaps=[[0,1],[3,4],[1,3],[0,4],[2,1],[1,2]]; let k=0;
-    return { open(){ for(const id in S) S[id].classList.remove('hide'); layout(); }, close(){ rest(); setTimeout(()=>{ if(!tile.classList.contains('open')) for(const id in S) if(id!=='main') S[id].classList.add('hide'); },700); },
-      async step(){ const [a,b]=swaps[k++%swaps.length]; [order[a],order[b]]=[order[b],order[a]]; layout(); } }; },
-  column(world,tile){ const chrome=document.createElement('div'); chrome.className='chrome colbox'; Object.assign(chrome.style,{left:'-24px',top:'-64px',width:'428px',height:'640px'}); chrome.innerHTML='<div class="colhead" style="padding:20px 24px"><i style="background:var(--f-build)"></i>build <em class="cnt">4</em></div>'; world.appendChild(chrome);
-    const queue=['b','d','e','f']; const S={main:makeSlot(world,TASKS[0])}; for(const id of ['b','d','e','f','a']) S[id]=makeSlot(world,TASKS.find(t=>t.id===id));
-    const layout=()=>{ place(S.main,0,0); queue.forEach((id,i)=>{ if(i<4) place(S[id],0,(i+1)*H,1,1); else place(S[id],0,(i+1)*H,1,0); }); };
-    const rest=()=>{ for(const id of queue) place(S[id],0,24,.94,0); };
-    rest();
-    return { open(){ for(const id in S) S[id].classList.remove('hide'); layout(); }, close(){ rest(); },
-      async step(){ const top=queue.shift(); place(S[top],0,H*0.2,.96,0); await wait(500); queue.push(top); const t=TASKS.find(x=>x.id===top); setPhase(S[top],t,'queued'); place(S[top],0,5*H,1,0); layout(); } }; },
-  reorder(world,tile){ const ids=['c','main','b','a','d']; const S={}; ids.forEach(id=>S[id]=makeSlot(world,TASKS.find(t=>t.id===id)));
-    const rank={waiting:0,working:1,review:2,queued:3,done:4};
-    const sorted=()=>ids.slice().sort((a,b)=>rank[TASKS.find(t=>t.id===a).phase]-rank[TASKS.find(t=>t.id===b).phase]);
-    const layout=()=>{ const o=sorted(); const mi=o.indexOf('main'); o.forEach((id,i)=>place(S[id],0,(i-mi)*H, id==='main'?1:.97, 1)); };
-    const rest=()=>{ for(const id of ids) if(id!=='main') place(S[id],0,0,.92,0); };
-    rest(); const script=[['d','working'],['main','review'],['c','working'],['b','waiting'],['a','done'],['main','working'],['d','review'],['b','working'],['a','queued'],['c','waiting'],['d','queued']]; let k=0;
-    return { open(){ for(const id in S) S[id].classList.remove('hide'); layout(); }, close(){ rest(); },
-      async step(){ const [id,ph]=script[k++%script.length]; const t=TASKS.find(x=>x.id===id); if(id==='main'&&ph==='working') t.act='Clearing the cache when the space edits them'; else if(id==='main') t.act='Waiting on review'; else if(ph==='working') t.act='Writing the change'; else if(ph==='review') t.act='Reviewing the pull request'; else if(ph==='waiting') t.act='Waiting for your go-ahead'; else if(ph==='done') t.act='Merged';
-        setPhase(S[id],t,ph); layout(); } }; },
   lanes(world,tile){ const AG=['plan','build','review','qa']; const LH=128; const labs={};
     const laneY=a=>(AG.indexOf(a)-1.5)*LH;
     const box=document.createElement('div'); box.className='chrome lanesbox'; Object.assign(box.style,{left:'-260px',top:(laneY('plan')-60)+'px',width:'1000px',height:(4*LH+140)+'px'}); world.appendChild(box);
@@ -228,28 +166,17 @@ const VARIANTS={
         if(s_==='gate'){ main.dataset.lock='1'; lat.style.display='none'; swapEl(st,THREE); setActivity(main,'Ready to merge: renai-labs/ren#2481'); gate.classList.add('in'); return; }
         if(s_==='merge'){ const b=gate.querySelector('.mg'); b.classList.add('press'); await wait(150); b.classList.remove('press'); await wait(120);
           gate.classList.remove('in'); swapEl(st,ICON.done); swapEl(chip,`${MERGE}Merged`); setActivity(main,'Merged renai-labs/ren#2481 into main'); AG.forEach(a=>labs[a].classList.remove('on')); return 'done'; } } }; },
-  wheel(world,tile){ const wheel=document.createElement('div'); wheel.className='wheel'; world.appendChild(wheel); const ids=['main','b','a','c','d','e','f']; const S={}; ids.forEach(id=>S[id]=makeSlot(wheel,TASKS.find(t=>t.id===id)));
-    const R=200, STEP=32; let front=0;
-    const layout=(open)=>ids.forEach((id,i)=>{ let d=((i-front)%ids.length+ids.length)%ids.length; if(d>ids.length/2) d-=ids.length; const ang=-d*STEP; const vis=open?(Math.abs(d)<=2?1:0):(d===0?1:0); S[id].style.transform=`rotateX(${open?ang:ang*0.4}deg)`; S[id].style.opacity=vis*(d===0?1:.8); });
-    ids.forEach(id=>{ S[id].style.transformOrigin=`50% 50% ${-R}px`; }); layout(false);
-    return { open(){ for(const id in S) S[id].classList.remove('hide'); layout(true); }, close(){ front=0; layout(false); },
-      async step(){ front=(front+1)%ids.length; layout(true); } }; },
 };
 document.querySelectorAll('.tile[data-v]').forEach(tile=>{
   const world=tile.querySelector('.world'); const v=VARIANTS[tile.dataset.v](world,tile);
   animateMain(world.querySelector('.slot.main'));
   let token=0;
-  const open=async()=>{ if(tile.classList.contains('open')) return; tile.classList.add('open'); v.open(); if(reduce) return; const my=++token; await wait(700); while(token===my&&tile.classList.contains('open')){ const r=await v.step(); if(r==='done') break; await wait(tile.dataset.v==='lanes'?1000:1500); } };
+  const open=async()=>{ if(tile.classList.contains('open')) return; tile.classList.add('open'); v.open(); if(reduce) return; const my=++token; await wait(700); while(token===my&&tile.classList.contains('open')){ const r=await v.step(); if(r==='done') break; await wait(1000); } };
   const close=()=>{ token++; tile.classList.remove('open'); v.close(); };
-  tile.addEventListener('mouseenter',()=>{ if(matchMedia('(hover:hover) and (pointer:fine)').matches) open(); });
-  tile.addEventListener('mouseleave',()=>{ if(document.body.dataset.open!=='true') close(); });
-  tile._open=open; tile._close=close;
+  const live=e=>!e.isTrusted||matchMedia('(hover:hover) and (pointer:fine)').matches;
+  tile.addEventListener('mouseenter',e=>{ if(live(e)) open(); });
+  tile.addEventListener('mouseleave',e=>{ if(live(e)) close(); });
 });
-const root=document.documentElement;
-if(matchMedia('(prefers-color-scheme: dark)').matches){ root.dataset.theme='dark'; document.getElementById('theme').setAttribute('aria-pressed','true'); }
-document.getElementById('theme').onclick=e=>{ const d=root.dataset.theme!=='dark'; root.dataset.theme=d?'dark':'light'; e.currentTarget.setAttribute('aria-pressed',d); };
-document.getElementById('angled').onclick=e=>{ const v=document.body.dataset.open!=='true'; document.body.dataset.open=v; e.currentTarget.setAttribute('aria-pressed',v); document.querySelectorAll('.tile[data-v]').forEach(t=>v?t._open():t._close()); };
-document.getElementById('slow').onclick=e=>{ SPEED=SPEED===1?0.25:1; e.currentTarget.setAttribute('aria-pressed',SPEED!==1); document.getAnimations().forEach(x=>x.playbackRate=SPEED); };
 </script>
 </body>
 </html>

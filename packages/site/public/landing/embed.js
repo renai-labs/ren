@@ -1,7 +1,7 @@
 (()=>{
 const P=new URLSearchParams(location.search), sel=P.get('embed'); if(!sel) return;
 const D=document.documentElement, has=P.get('has'), idx=+(P.get('i')||0), W=P.get('w'), H=P.get('h'), bd=P.get('bd');
-let theme=P.get('theme')||'light', target=null;
+let theme=P.get('theme')||'light', target=null, tries=0;
 D.classList.add('embed');
 const st=document.createElement('style');
 st.textContent=`html.embed,html.embed body{background:transparent!important;overflow:hidden!important}
@@ -15,11 +15,11 @@ const setTheme=t=>{ theme=t; D.dataset.theme=t; D.classList.toggle('edark',t==='
 setTheme(theme);
 addEventListener('message',e=>{ if(e.data&&e.data.theme) setTheme(e.data.theme); });
 const find=()=>{ let list=[...document.querySelectorAll(sel)]; if(has) list=list.filter(el=>{ const a=el.closest('article,.v,section')||el; return (a.querySelector(':scope > h3')||a.querySelector('h3')||a).textContent.includes(has); }); return list[idx]; };
-const fix=()=>{ const el=find(); if(!el) return setTimeout(fix,100);
+const fix=()=>{ const el=find(); if(!el) return ++tries<50?setTimeout(fix,100):console.warn('embed: no element matches',sel);
   const r=el.getBoundingClientRect(); el.style.width=(W||r.width)+'px'; el.style.height=(H||r.height)+'px';
   el.classList.add('embed-t'); target=el; setTheme(theme);
   if(matchMedia('(hover: none)').matches) new IntersectionObserver(([e])=>{ for(let n=el;n&&n!==document.body;n=n.parentElement) n.dispatchEvent(new MouseEvent(e.isIntersecting?'mouseenter':'mouseleave')); },{threshold:.6}).observe(el);
   for(let n=el;n!==document.body&&n.parentElement;n=n.parentElement) for(const s of n.parentElement.children) if(s!==n&&!/^(script|style|link|svg)$/i.test(s.tagName)) s.style.setProperty('display','none','important');
-  parent.postMessage({embedReady:P.get('id'),w:r.width,h:r.height},'*'); };
+  parent.postMessage({embedReady:true},'*'); };
 addEventListener('load',()=>document.fonts.ready.then(()=>setTimeout(fix,250)));
 })();
