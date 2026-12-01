@@ -1,11 +1,20 @@
-import { useId, useState } from "react"
+import { Fragment, useId, useState } from "react"
 import type { BillingPlan, BillingSummary } from "@ren/client"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { IconCircleCheck } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@ren/ui/dialog"
 import { Loading } from "@ren/ui/loading"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@ren/ui/select"
 import { toast } from "@ren/ui/sonner"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { Spinner } from "@ren/ui/spinner"
@@ -20,7 +29,6 @@ import { RouterContext } from "../../lib/router-context.js"
 import { Platform } from "../../platform/platform.js"
 import {
   confirmCopy,
-  defaultTiers,
   freePlan,
   planCards,
   planName,
@@ -66,14 +74,14 @@ export function PlansTable(props: {
   loading: boolean
 }) {
   const shapeId = useShapeId("plans")
-  const [chosen, setChosen] = useState<Readonly<Record<string, string>>>({})
+  const [chosen, setChosen] = useState<string | null>(null)
   const [confirming, setConfirming] = useState<{ key: string; transition: PlanTransition } | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const plans = props.loading ? samplePlans : props.plans
   const all = planCards({
     billing: props.billing,
     plans,
-    tiers: { ...defaultTiers(plans, props.billing.plan), ...chosen },
+    tier: chosen,
     formatDate,
   })
   const paid = all.filter((card) => card.paid)
@@ -86,7 +94,7 @@ export function PlansTable(props: {
       <Loading id={shapeId} loading={props.loading} label="Loading plans">
         <PlansComparison
           cards={cards}
-          onTier={(name, key) => setChosen((previous) => ({ ...previous, [name]: key }))}
+          onTier={setChosen}
           onAction={(key, transition) => setConfirming({ key, transition })}
         />
       </Loading>
@@ -382,9 +390,10 @@ const column = (card: PlanCard) => cn("px-3 sm:px-6", card.paid && "border-x bg-
 
 function PlansComparison(props: {
   cards: ReadonlyArray<PlanCard>
-  onTier: (name: string, key: string) => void
+  onTier: (key: string) => void
   onAction: (key: string, transition: PlanTransition) => void
 }) {
+  const id = (card: PlanCard) => (card.paid ? "paid" : card.key)
   return (
     <Table
       className={cn(
@@ -395,7 +404,7 @@ function PlansComparison(props: {
       <colgroup>
         <col />
         {props.cards.map((card) => (
-          <col key={card.name} className="w-36 sm:w-60" />
+          <col key={id(card)} className="w-36 sm:w-60" />
         ))}
       </colgroup>
       <thead>
@@ -403,7 +412,7 @@ function PlansComparison(props: {
           <td aria-hidden />
           {props.cards.map((card) => (
             <th
-              key={card.name}
+              key={id(card)}
               scope="col"
               aria-current={card.current ? "true" : undefined}
               className={cn(
@@ -429,15 +438,15 @@ function PlansComparison(props: {
         <tr>
           <td aria-hidden />
           {props.cards.map((card) => (
-            <td key={card.name} className={cn("py-2.5", column(card))}>
-              <PlanOption card={card} onTier={(key) => props.onTier(card.name, key)} />
+            <td key={id(card)} className={cn("py-2.5", column(card))}>
+              <PlanOption card={card} onTier={props.onTier} />
             </td>
           ))}
         </tr>
         <tr>
           <td aria-hidden />
           {props.cards.map((card) => (
-            <td key={card.name} className={cn("pt-4 pb-2", column(card))}>
+            <td key={id(card)} className={cn("pt-4 pb-2", column(card))}>
               <PlanAction card={card} onAction={(transition) => props.onAction(card.key, transition)} />
             </td>
           ))}
@@ -450,7 +459,7 @@ function PlansComparison(props: {
               {section.title}
             </th>
             {props.cards.map((card) => (
-              <td aria-hidden key={card.name} className={column(card)} />
+              <td aria-hidden key={id(card)} className={column(card)} />
             ))}
           </tr>
           {section.features.map((feature) => (
@@ -462,7 +471,7 @@ function PlansComparison(props: {
                 </span>
               </th>
               {props.cards.map((card) => (
-                <td key={card.name} className={cn("border-b py-2.75 group-last/row:border-b-0", column(card))}>
+                <td key={id(card)} className={cn("border-b py-2.75 group-last/row:border-b-0", column(card))}>
                   <FeatureValue included={card.paid || !feature.paidOnly} />
                 </td>
               ))}
@@ -474,7 +483,7 @@ function PlansComparison(props: {
         <tr>
           <td aria-hidden className="h-5" />
           {props.cards.map((card) => (
-            <td aria-hidden key={card.name} className={cn(column(card), card.paid && "rounded-b-xl border-b")} />
+            <td aria-hidden key={id(card)} className={cn(column(card), card.paid && "rounded-b-xl border-b")} />
           ))}
         </tr>
       </tbody>
@@ -529,21 +538,29 @@ function PlanOption(props: { card: PlanCard; onTier: (key: string) => void }) {
   if (!card.tiers) return null
   return (
     <Select
-      items={card.tiers.map((tier) => ({ value: tier.key, label: tier.label }))}
+      items={card.tiers.flatMap((group) =>
+        group.tiers.map((tier) => ({ value: tier.key, label: `${group.name} · ${tier.label}` })),
+      )}
       value={card.key}
       onValueChange={(key) => props.onTier(String(key))}
     >
-      <SelectTrigger aria-label={`${card.name} monthly amount`} className="w-full tabular-nums">
+      <SelectTrigger aria-label="Plan and monthly amount" className="w-full tabular-nums">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
-        <SelectGroup>
-          {card.tiers.map((tier) => (
-            <SelectItem key={tier.key} value={tier.key}>
-              {tier.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
+        {card.tiers.map((group, index) => (
+          <Fragment key={group.name}>
+            {index > 0 ? <SelectSeparator /> : null}
+            <SelectGroup>
+              <SelectLabel>{group.name}</SelectLabel>
+              {group.tiers.map((tier) => (
+                <SelectItem key={tier.key} value={tier.key}>
+                  {tier.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </Fragment>
+        ))}
       </SelectContent>
     </Select>
   )

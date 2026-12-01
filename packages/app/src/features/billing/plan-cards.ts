@@ -10,7 +10,10 @@ export type PlanCard = {
   readonly paid: boolean
   readonly status: string | null
   readonly current: boolean
-  readonly tiers: ReadonlyArray<{ readonly key: string; readonly label: string }> | null
+  readonly tiers: ReadonlyArray<{
+    readonly name: string
+    readonly tiers: ReadonlyArray<{ readonly key: string; readonly label: string }>
+  }> | null
   readonly action: { readonly label: string; readonly transition: PlanTransition } | null
 }
 
@@ -50,19 +53,10 @@ export function cheapestFamily(plans: ReadonlyArray<BillingPlan> | undefined) {
 const sorted = (plans: ReadonlyArray<BillingPlan> | undefined) =>
   (plans ?? []).toSorted((a, b) => a.sortOrder - b.sortOrder)
 
-export function defaultTiers(plans: ReadonlyArray<BillingPlan> | undefined, current: string) {
-  return Object.fromEntries(
-    families(sorted(plans)).flatMap((family) => {
-      const chosen = family.tiers.find((tier) => tier.key === current) ?? family.tiers.at(0)
-      return chosen ? [[family.name, chosen.key]] : []
-    }),
-  )
-}
-
 export function planCards(input: {
   readonly billing: Pick<BillingSummary, "plan" | "planStatus" | "renewsAt">
   readonly plans: ReadonlyArray<BillingPlan> | undefined
-  readonly tiers: Readonly<Record<string, string>>
+  readonly tier: string | null
   readonly formatDate: (value: string) => string
 }): ReadonlyArray<PlanCard> {
   const paid = sorted(input.plans)
@@ -95,21 +89,24 @@ export function planCards(input: {
   }
 
   const free = resolve({ key: freePlan, name: "Free", price: "$0", paid: false, tiers: null })
+  const selected =
+    paid.find((plan) => plan.key === input.tier) ?? paid.find((plan) => plan.key === current) ?? paid.at(0)
+  if (!selected) return [free]
+  const low = wholeDollars(Math.min(...paid.map((plan) => plan.priceCents)))
   return [
     free,
-    ...families(paid).map((family) => {
-      const selected = family.tiers.find((tier) => tier.key === input.tiers[family.name]) ?? family.tiers[0]
-      const low = wholeDollars(Math.min(...family.tiers.map((tier) => tier.priceCents)))
-      return resolve({
-        key: selected?.key ?? family.name,
-        name: family.name,
-        price: family.tiers.length > 1 ? `From ${low}` : low,
-        paid: true,
-        tiers:
-          family.tiers.length > 1
-            ? family.tiers.map((tier) => ({ key: tier.key, label: monthly(tier.priceCents) }))
-            : null,
-      })
+    resolve({
+      key: selected.key,
+      name: selected.name,
+      price: paid.length > 1 ? `From ${low}` : low,
+      paid: true,
+      tiers:
+        paid.length > 1
+          ? families(paid).map((family) => ({
+              name: family.name,
+              tiers: family.tiers.map((tier) => ({ key: tier.key, label: monthly(tier.priceCents) })),
+            }))
+          : null,
     }),
   ]
 }
