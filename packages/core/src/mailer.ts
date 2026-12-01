@@ -28,9 +28,13 @@ export const layer = Layer.effect(
       yield* Config.option(Config.Redacted("POSTMARK_SERVER_TOKEN")),
       (value) => Redacted.value(value) !== "",
     )
+    // oxlint-disable-next-line ren/no-comments -- A self-hosted Ren without an email service sets EMAIL_TRANSPORT=log: each email, with its links, goes to the server's log for an admin to pass on.
+    const isLogged = (yield* Config.String("EMAIL_TRANSPORT").pipe(Config.withDefault("postmark"))) === "log"
     if (Option.isNone(token)) {
-      if (!(yield* Hand.local)) {
-        return yield* Effect.die(new Error("POSTMARK_SERVER_TOKEN is required outside development/test"))
+      if (!isLogged && !(yield* Hand.local)) {
+        return yield* Effect.die(
+          new Error("POSTMARK_SERVER_TOKEN is required outside development/test, unless EMAIL_TRANSPORT=log"),
+        )
       }
       return Service.of({
         send: Effect.fn("Mailer.send")(function* (email: Email) {
