@@ -1,3 +1,4 @@
+import { appendFile } from "fs/promises"
 import { parseArgs } from "util"
 import { Budget } from "@ren/test-harness/budget"
 import { Memory } from "@ren/test-harness/memory"
@@ -6,7 +7,9 @@ const usage = `Usage:
   bun run memory                              free memory and who holds the budget
   bun run memory queue [--mib=1536] [--units=1] -- <cmd>
                                               run cmd once the budget has room for at least one unit of mib,
-                                              with TURBO_CONCURRENCY set to the units it got
+                                              with TURBO_CONCURRENCY set to the units it got; with
+                                              REN_MEMORY_TIMINGS set to a file, add one JSON line of
+                                              { script, waitedMs, ranMs } to it
   bun run memory profile -- <cmd>             run cmd and print how much memory it took at its peak`
 
 const args = parseArgs({
@@ -37,11 +40,21 @@ if (action === "status") {
   if (!Number.isSafeInteger(mib) || mib < 1) throw new Error("--mib must be a positive whole number")
   const units = Number(args.values.units)
   if (!Number.isSafeInteger(units) || units < 1) throw new Error("--units must be a positive whole number")
+  const asked = performance.now()
   const lease = await Budget.acquire({ purpose: command.join(" "), unitMiB: mib, units, onWait: console.error })
+  const waitedMs = Math.round(performance.now() - asked)
+  if (waitedMs >= 1000) console.error(`Waited ${Math.round(waitedMs / 1000)}s for memory`)
   if (lease.units < units) console.error(`Running ${lease.units} of ${units} tasks at a time to fit the memory budget`)
   process.env.TURBO_CONCURRENCY = String(lease.units)
+  const started = performance.now()
   process.exitCode = await run(command)
   lease.release()
+  const timings = process.env.REN_MEMORY_TIMINGS
+  if (timings !== undefined)
+    await appendFile(
+      timings,
+      `${JSON.stringify({ script: process.env.npm_lifecycle_event ?? command.join(" "), waitedMs, ranMs: Math.round(performance.now() - started) })}\n`,
+    )
 } else if (action === "profile" && command.length > 0) {
   const baseline = await Memory.read()
   let lowest = baseline.availableMiB
