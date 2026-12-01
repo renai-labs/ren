@@ -10,7 +10,6 @@
 <script src="assets/logos/logos.js"></script>
 <style>
 @font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
-/* ---------- Ren tokens: packages/ui/src/styles/index.css ---------- */
 :root{--canvas:#fff;--line:#EBEBEB;--ink:#171717;--muted:#4D4D4D;color-scheme:light;--bd:url(assets/dunes-field/uc4-light.avif);
   --bg:#f9f9f9;--fg:#1b1b1b;--card:#fff;--sec:rgba(0,0,0,.08);--mut:rgba(0,0,0,.04);--mfg:#5d5d5d;--faint:#8a8a8a;--border:rgba(0,0,0,.08);
   --sb:#f2f2f2;--sbfg:#464646;--link:#1967d2;--green:#197735;--red:#bd2634;--amber:#8a5700;--violet:#8250df;--azure:#0065cc;
@@ -34,7 +33,6 @@ header.top p{color:var(--muted);max-width:680px;font-size:16px;line-height:24px;
 svg{display:block;flex:none}
 .lg{display:inline-grid;flex:none}.lg>*{grid-area:1/1}.lg svg{width:100%;height:100%}
 .lg .d{display:none}:root[data-theme=dark] .lg .d{display:block}:root[data-theme=dark] .lg .l{display:none}
-/* camera */
 .tilt{position:absolute;inset:0;transform:perspective(1800px) rotateX(8deg) rotateY(-10deg) rotateZ(1.2deg) scale(1.06);transform-origin:52% 50%;transform-style:preserve-3d}
 .tilt.flat{transform:none!important}
 .cam{position:absolute;left:0;top:0;width:1536px;height:768px;transform-origin:0 0;transition:transform 1000ms cubic-bezier(0.65,0,0.35,1)}
@@ -50,7 +48,6 @@ svg{display:block;flex:none}
 .sp{width:13px;height:13px;border-radius:50%;border:1.6px solid currentColor;border-top-color:transparent;animation:spin .8s linear infinite;flex:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* ---------- Ren app (1536×768, from chats/overview-split.png) ---------- */
 .ren{transition:opacity 600ms ease;position:absolute;left:0;top:0;width:1536px;height:768px;background:var(--sb);color:var(--fg);font:400 15px/22px "SF Pro Variable",ui-sans-serif,system-ui,sans-serif;letter-spacing:-.005em;border-radius:14px;overflow:hidden;box-shadow:var(--tile-sh)}
 .rsb{position:absolute;left:0;top:0;bottom:0;width:256px;padding:14px 10px 10px;display:flex;flex-direction:column;color:var(--sbfg)}
 .rlogo{display:flex;align-items:center;gap:9px;height:28px;padding:0 10px;margin-bottom:14px;font-weight:600;font-size:18px;color:var(--fg)}
@@ -87,12 +84,10 @@ svg{display:block;flex:none}
 .rcomp .md{margin-left:auto;display:flex;align-items:center;gap:5px;color:var(--fg);font-size:14.5px}.rcomp .md span{color:var(--faint)}.rcomp .md svg{width:13px;height:13px;color:var(--mfg)}
 .rcomp .snd{width:30px;height:30px;border-radius:15px;background:var(--sec);color:var(--faint);display:grid;place-items:center;transition:background 150ms,color 150ms}.rcomp .snd svg{width:15px;height:15px}
 .rcomp .snd.on{background:var(--fg);color:var(--bg)}
-/* review card (tasks/review.png) */
 .rv{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);padding:11px 12px 11px 16px}
 .rv .hand{font-size:17px}.rv .rt{flex:1}
 .rv .ap{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:8px;background:var(--fg);color:var(--bg);font-size:14px;transition:background 200ms,color 200ms}.rv .ap svg{width:14px;height:14px}
 .rv.done .ap{background:var(--sec);color:var(--mfg)}
-/* workspace panel */
 .rws{flex:1;min-width:0;display:flex;flex-direction:column;padding:8px 10px 10px 8px}
 .rtabs{height:40px;flex:none;display:flex;align-items:center;gap:6px;color:var(--mfg);font-size:14px}
 .rtab{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px 0 12px;border-radius:8px;white-space:nowrap;transition:background 200ms,color 200ms}
@@ -102,7 +97,6 @@ svg{display:block;flex:none}
 .rpanes{position:relative;flex:1;min-height:0;margin-top:8px}
 .rpane{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity 300ms ease;display:flex;flex-direction:column}
 .rpane.on{opacity:1}
-/* Changes */
 .chh{display:flex;align-items:center;gap:6px;height:36px;margin-bottom:8px;font-size:14.5px;color:var(--fg)}
 .chh .sg{height:32px;padding:0 13px;border-radius:8px;display:flex;align-items:center}.chh .sg.on{background:var(--sec)}
 .chh .br{display:flex;align-items:center;gap:6px;color:var(--mfg);font:400 13.5px "IBM Plex Mono",monospace;margin-left:6px}.chh .br svg{width:14px;height:14px}
@@ -125,18 +119,15 @@ svg{display:block;flex:none}
 .ln.hl{background:color-mix(in srgb,var(--amber) 16%,transparent)}
 .ln.new{display:none}.ln.new.on{display:grid}
 .k{color:var(--c-k)}.v{color:var(--c-v)}.p{color:var(--c-p)}.t{color:var(--c-t)}.f{color:var(--c-f)}.o{color:var(--c-o)}.str{color:var(--c-v)}
-/* Activity (chats/activity.png) */
 .acth{height:34px;display:flex;align-items:center;padding:0 10px;font-size:14.5px;border-bottom:1px solid var(--border);margin:0 -2px}
 .acts{display:flex;flex-direction:column;padding:6px 6px}
 .ar{display:flex;align-items:center;gap:12px;min-height:34px;font-size:15px;color:var(--fg)}
 .ar svg{width:16px;height:16px;color:var(--mfg)}.ar .lb{text-decoration:underline;text-decoration-color:var(--border);text-decoration-thickness:2px;text-underline-offset:5px}
 .ar .nm{color:var(--mfg)}.ar .tm{margin-left:auto;color:var(--mfg);font-size:14px}.ar.u .lb{text-decoration:none}
-/* Browser tab */
 .bbar{height:38px;flex:none;display:flex;align-items:center;gap:12px;margin-bottom:8px;color:var(--mfg)}.bbar svg{width:16px;height:16px}
 .bbar .u{flex:1;height:32px;border-radius:8px;background:var(--sec);display:flex;align-items:center;gap:8px;padding:0 12px;font-size:14px;color:var(--fg)}.bbar .u span{color:var(--mfg)}
 .bview{flex:1;min-height:0;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px var(--border);position:relative}
 
-/* ---------- GitHub (Mobbin GitHub PR screens) ---------- */
 :root{--gb:#fff;--gf:#1f2328;--gm:#59636e;--gl:#d1d9e0;--gs:#f6f8fa;--gg:#1f883d;--gp:#8250df;--gli:#0969da;--gy:#9a6700}
 :root[data-theme=dark]{--gb:#0d1117;--gf:#f0f6fc;--gm:#9198a1;--gl:#3d444d;--gs:#151b23;--gg:#238636;--gp:#8957e5;--gli:#4493f8;--gy:#d29922}
 .gh{position:absolute;inset:0;background:var(--gb);color:var(--gf);font:400 14px/21px -apple-system,"Segoe UI","SF Pro Variable",Helvetica,sans-serif;letter-spacing:0}
@@ -165,7 +156,6 @@ svg{display:block;flex:none}
 .gck.pend .si{color:var(--gy)}.gck.pend .si svg{display:none}.gck.pend .si::after{content:"";width:9px;height:9px;border-radius:5px;background:var(--gy)}
 .gbtn{display:inline-flex;margin-top:10px;height:34px;padding:0 16px;border-radius:6px;background:var(--gg);color:#fff;font-weight:600;align-items:center;opacity:.5;transition:opacity 300ms,background 300ms}.gmg.ok .gbtn{opacity:1}.gmg.mg .gbtn{background:var(--gp);opacity:1}
 
-/* ---------- Slack (docs/channels/slack-thread.png + Mobbin Slack) ---------- */
 :root{--sk:#fff;--skf:#1d1c1d;--skm:#616061;--skl:#e2e2e2;--sks:#3f0e40;--skst:#e8dfe8;--skr:#f0f0f0;--skrb:#1d9bd1;--skli:#1264a3;--skc:#f8f8f8;--sko:#e8912d}
 :root[data-theme=dark]{--sk:#1a1d21;--skf:#d1d2d3;--skm:#9a9b9e;--skl:#35373b;--sks:#19171d;--skst:#c9bfc9;--skr:#2c2d30;--skrb:#1d9bd1;--skli:#1d9bd1;--skc:#222529;--sko:#e8912d}
 .sk{position:absolute;background:var(--sk);color:var(--skf);font:400 15px/22px Lato,-apple-system,"SF Pro Variable",sans-serif;border-radius:14px;overflow:hidden;display:flex;box-shadow:var(--tile-sh)}
@@ -197,7 +187,6 @@ svg{display:block;flex:none}
 .sktask .ft{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-top:1px solid var(--skl);background:var(--skc);font-size:12.5px;color:var(--skm)}
 .sktask .ft span{border:1px solid var(--skl);border-radius:6px;padding:2px 10px;color:var(--skf);font-weight:700;background:var(--sk)}
 
-/* ---------- Linear (Mobbin Linear issue screens) ---------- */
 :root{--lb:#f7f7f8;--lc:#fff;--lf:#1b1b1f;--lm:#6b6f76;--ll:#e6e6e9;--lin:#5e6ad2}
 :root[data-theme=dark]{--lb:#0f0f11;--lc:#161618;--lf:#e3e4e6;--lm:#8b8f97;--ll:#26272b;--lin:#7c85e3}
 .lq{position:absolute;inset:0;background:var(--lb);color:var(--lf);display:flex;font:400 13px/19px Inter,"SF Pro Variable",sans-serif}
@@ -220,7 +209,6 @@ svg{display:block;flex:none}
 .lqlab{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:11px;border:1px solid var(--ll);font-size:12px}.lqlab i{width:7px;height:7px;border-radius:4px;background:#eb5757}
 .lqlink{display:flex;align-items:center;gap:8px;height:32px;padding:0 8px;border-radius:6px;font-size:13px}.lqlink .lg{width:14px;height:14px}.lqlink em{margin-left:auto;font-style:normal;font-size:11.5px;color:#fff;background:#1f883d;padding:1px 7px;border-radius:9px;transition:background 300ms}.lqlink em.mg{background:#8250df}
 
-/* ---------- PostHog (posthog.com error tracking issue view) ---------- */
 :root{--pb:#fff;--pf:#151515;--pm:#5f6368;--pl:#e5e5e0;--ps:#f3f4f0;--po:#f54e00;--py:#f7a501}
 :root[data-theme=dark]{--pb:#232528;--pf:#ececec;--pm:#a3a3a8;--pl:#3a3c40;--ps:#1a1a1c;--po:#f7a501;--py:#f7a501}
 .ph{position:absolute;inset:0;background:var(--pb);color:var(--pf);font:400 13.5px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
@@ -248,7 +236,6 @@ svg{display:block;flex:none}
 .ctx.on{max-height:200px}.ctx div{display:grid;grid-template-columns:44px 1fr;white-space:pre;padding:0 8px}.ctx div span:first-child{color:var(--pm)}
 .ctx .e{background:color-mix(in srgb,#f04438 14%,transparent)}
 
-/* ---------- Ren Tasks board (tasks/board.png) ---------- */
 .tk{flex:1;min-width:0;padding:22px 30px;display:flex;flex-direction:column}
 .tk h2{font-weight:500;font-size:22px;line-height:28px}
 .tkf{display:flex;align-items:center;gap:6px;margin:18px 0 22px;font-size:15px;color:var(--mfg)}.tkf span{height:34px;padding:0 13px;border-radius:8px;display:flex;align-items:center}.tkf .on{background:var(--sec);color:var(--fg)}
@@ -267,7 +254,6 @@ svg{display:block;flex:none}
 .tmove.lift{box-shadow:0 0 0 1px var(--border),0 18px 40px rgba(0,0,0,.18)}
 .tst svg{transition:opacity 200ms}
 
-/* ---------- thumbnails (real tokens) ---------- */
 .tc{position:absolute;left:56px;top:28px;width:520px;height:340px;background:var(--bg);border-radius:14px;box-shadow:0 0 0 1px var(--border),var(--tile-sh);padding:22px;display:flex;flex-direction:column;gap:16px;font:400 13px/19px "SF Pro Variable",-apple-system,sans-serif;color:var(--fg);letter-spacing:-.005em}
 .tc .m{display:flex;gap:10px}.tc .m .av{width:26px;height:26px;border-radius:13px;flex:none;object-fit:cover}
 .tc .m .ap{width:26px;height:26px;border-radius:7px;flex:none;display:grid;place-items:center;background:var(--card);box-shadow:0 0 0 1px var(--border)}.tc .m .ap .lg,.tc .m .ap svg{width:15px;height:15px}
@@ -282,11 +268,9 @@ svg{display:block;flex:none}
 .tq .ok{width:15px;height:15px;border-radius:8px;background:var(--green);color:var(--card);display:grid;place-items:center;flex:none}.tq .ok svg{width:9px;height:9px}
 .dot{width:15px;height:15px;display:grid;place-items:center;flex:none}.dot i{width:8px;height:8px;border-radius:4px}
 
-/* automation trigger (chat started by a webhook, no person) */
 .trg{display:flex;flex-direction:column;gap:8px;background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--border);padding:12px 14px}
 .trg .th{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--mfg)}.trg .th svg{width:14px;height:14px;color:var(--amber)}.trg .th b{font-weight:500;color:var(--fg)}.trg .th .tm{margin-left:auto}
 .trg .tb{display:flex;align-items:flex-start;gap:10px;font-size:14.5px;line-height:21px}.trg .tb .src{width:22px;height:22px;border-radius:6px;box-shadow:0 0 0 1px var(--border);display:grid;place-items:center;flex:none;background:var(--card)}.trg .tb .src .lg,.trg .tb .src svg{width:14px;height:14px}
-/* GitHub Actions run */
 .gar{display:flex;gap:18px;padding:20px 26px}
 .gar .jobs{width:220px;flex:none;display:flex;flex-direction:column;gap:2px;font-size:14px}
 .gar .jobs>small{color:var(--gm);font-size:12.5px;padding:0 10px 6px}
@@ -305,13 +289,11 @@ svg{display:block;flex:none}
 .garm{padding:6px 26px 0;color:var(--gm);font-size:14px}.garm code{font:12px ui-monospace,monospace;background:color-mix(in srgb,var(--gli) 14%,transparent);color:var(--gli);padding:2px 6px;border-radius:6px}
 
 
-/* standalone browser window */
 .bw{position:absolute;border-radius:14px;overflow:hidden;box-shadow:var(--tile-sh);background:var(--pb);display:flex;flex-direction:column}
 .bwc{height:44px;flex:none;display:flex;align-items:center;gap:14px;padding:0 14px;background:var(--ps);border-bottom:1px solid var(--pl);color:var(--pm);font:400 13px "SF Pro Variable",sans-serif}
 .bwc .tl{display:flex;gap:7px}.bwc .tl i{width:12px;height:12px;border-radius:6px;background:#ff5f57}.bwc .tl i:nth-child(2){background:#febc2e}.bwc .tl i:nth-child(3){background:#28c840}
 .bwc .u{flex:1;max-width:520px;margin:0 auto;height:28px;border-radius:7px;background:var(--pb);display:flex;align-items:center;justify-content:center;gap:6px;color:var(--pf)}.bwc .u span{color:var(--pm)}
 .bwb{flex:1;position:relative}
-/* PostHog trend */
 .pt{position:absolute;inset:0;background:var(--pb);color:var(--pf);font:400 13.5px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
 .ptb{flex:1;padding:16px 22px;display:flex;flex-direction:column;gap:14px}
 .ptst{display:flex;gap:12px}.ptst div{flex:1;border:1px solid var(--pl);border-radius:8px;padding:10px 14px}.ptst small{display:block;color:var(--pm);font-size:12.5px}.ptst b{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;transition:color 300ms}
@@ -322,14 +304,12 @@ svg{display:block;flex:none}
 .ptmk{position:absolute;bottom:-20px;top:0;width:0;border-left:1.5px dashed #2bac76;opacity:0;transition:opacity 300ms}.ptmk.on{opacity:1}
 .ptmk span{position:absolute;top:-2px;left:6px;white-space:nowrap;font:700 11px/18px Inter;color:#fff;background:#2bac76;padding:0 6px;border-radius:4px}
 .ptx{display:flex;justify-content:space-between;color:var(--pm);font-size:11.5px;margin-top:6px}
-/* Slack session unfurl */
 .sku{margin-top:8px;max-width:340px;border-left:4px solid var(--skl);padding:2px 0 2px 12px;display:flex;flex-direction:column;gap:2px}
 .sku .h{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--skm)}.sku .h img{width:16px;height:16px;border-radius:4px}
 .sku a{color:var(--skli);font-weight:700;text-decoration:none}.sku small{font-size:13px;color:var(--skm)}
 .sku .btn{margin-top:6px;align-self:flex-start;border:1px solid var(--skl);border-radius:6px;padding:3px 12px;font-weight:700;font-size:13.5px;background:var(--sk)}
 
 
-/* PostHog error tracking issue view, after posthog.com/docs screenshots */
 :root{--qb:#fff;--qh:#f3f4f0;--qf:#151515;--qm:#5f6368;--ql:#e8e8e5;--qs:#f2f2f2;--qa:#f54e00;--qbar:#c7c8c3;--qy:#f7a501;--qhl:#feebee}
 :root[data-theme=dark]{--qb:#232528;--qh:#141416;--qf:#e7e6e7;--qm:#9a9ba0;--ql:#313236;--qs:#1a1a1a;--qa:#f7a501;--qbar:#4b4d52;--qy:#f7a501;--qhl:rgba(240,68,56,.16)}
 .pq{position:absolute;inset:0;background:var(--qb);color:var(--qf);font:400 14px/20px -apple-system,"SF Pro Variable",Inter,sans-serif;display:flex;flex-direction:column}
@@ -378,7 +358,6 @@ svg{display:block;flex:none}
 
 .phl-d{display:none}:root[data-theme=dark] .phl-d{display:inline}:root[data-theme=dark] .phl-l{display:none}
 
-/* thumbnails: same values as the Design (U6) and E2E (E1) cards */
 .tc{--t-p:#fff;--t-l:#e6e6e6;--t-i:#1e1e1e;--t-m:#757575;--t-f:#8a8a8a;--t-c:rgba(0,0,0,.08);--t-s:rgba(0,0,0,.08)}
 :root[data-theme=dark] .tc{--t-p:#2c2c2c;--t-l:#444;--t-i:#f5f5f5;--t-m:#a8a8a8;--t-f:#777;--t-c:rgba(255,255,255,.08);--t-s:rgba(255,255,255,.08)}
 .tc{background:var(--t-p);color:var(--t-i);box-shadow:0 0 0 1px var(--t-l),0 12px 32px rgba(0,0,0,.1);font:400 12.5px/18px "SF Pro Variable",-apple-system,system-ui,sans-serif}
@@ -433,7 +412,6 @@ const PHL='<svg viewBox="0 0 52 28"><image class="phl-l" href="assets/logos/post
 const RENLOGO='<img src="assets/ren-logo.svg" alt="">';
 const GHL=()=>LG('github');
 
-/* ---------- Ren app ---------- */
 const CHATS=['EU card charges fail at checkout','Last Stripe invoice','Add a health check to the orders API','Release notes for v2.14','Trial-to-paid by signup source','Shipping delay tickets this week','Churn dashboard for leadership','Customers with repeat tickets'];
 function sidebar(on='chat'){ return `<aside class="rsb">
   <div class="rlogo"><span style="width:20px;height:22px;display:grid">${I.mark}</span>Ren<span class="s" style="width:18px;height:18px;display:grid">${I.search}</span></div>
@@ -455,7 +433,6 @@ const TRIG=(src,via,text,time='9:10 AM')=>`<div class="trg"><div class="th">${I.
 const WORK=`<div class="am rin" data-k="wk"><div class="shim">Working</div></div>`;
 const REPLY=(t,time)=>`<div class="am rin" data-k="rep" style="flex-direction:column"><div class="wk">Worked for ${time}${I.chev}</div><div>${t}</div></div>`;
 
-/* code: src/payments/charge.ts */
 const C=(c,s)=>`<span class="${c}">${s}</span>`;
 const CODE=[
  [41,'',`${C('k','export')} ${C('k','async')} ${C('k','function')} ${C('f','charge')}${C('p','(')}${C('v','order')}${C('p',':')} ${C('t','Order')}${C('p',') {')}`],
@@ -476,7 +453,6 @@ const ACT=[['file','Reading the alert in #eng-alerts',''],['prompt','Searching t
 const activityPane=(on,rows=ACT)=>`<div class="rpane${on?' on':''}" data-pane="activity"><div class="acth">All activity</div><div class="acts">${rows.map(([ic,t,n],i)=>`<div class="ar rin" data-k="ac${i}">${ic==='file'?I.file:I.prompt}<span class="lb">${t}</span>${n?`<span class="nm">${n}</span>`:''}</div>`).join('')}</div></div>`;
 const browserPane=(on,url,body,key='browser')=>`<div class="rpane${on?' on':''}" data-pane="${key}"><div class="bbar">${I.left}${I.right}${I.refresh}<div class="u">${I.lock.replace('<svg','<svg style="width:13px;height:13px;color:var(--mfg)"')}<span data-url>${url}</span></div></div><div class="bview">${body}</div></div>`;
 
-/* GitHub PR */
 const ghPR=(o={})=>`<div class="gh"><div class="ghtop">${GHL()}<span>acme <i>/</i> <b>web</b></span></div>
   <div class="ghnav"><span>Code</span><span>Issues</span><span class="on">${PRI}Pull requests <i style="font-style:normal;font-size:12px;padding:0 7px;border-radius:10px;background:color-mix(in srgb,var(--gm) 18%,transparent)">3</i></span><span>Actions</span><span>Projects</span><span>Security</span></div>
   <div class="ghb"><h2>Fix EU card charges failing at checkout <span>#2496</span></h2>
@@ -531,7 +507,6 @@ const pqIssue=()=>`<div class="pq"><div class="pqh"><span class="bk">${I.left}</
       <div class="pqcx">${[[42,'  <span class="kw">const</span> account = <span class="kw">await</span> getAccount(order.accountId)'],[43,'  <span class="kw">const</span> amount = {'],[44,'    value: order.total,'],[45,'    currency: order.currency,'],[46,'  }'],[47,'  <span class="kw">return</span> stripe.charges.create({ amount, source })']].map(([n,l])=>`<div class="${n===45?'e':''}"><span>${n}</span><span>${l}</span></div>`).join('')}</div>
     </div></div></div></div>`;
 const phWin=(x,y)=>`<div class="bw" data-phw style="left:${x}px;top:${y}px;width:1040px;height:620px"><div class="bwc"><span class="tl"><i></i><i></i><i></i></span><span class="u">${I.lock.replace('<svg','<svg style="width:12px;height:12px"')}us.posthog.com<span>/project/2/error_tracking/0198c3f1…</span></span></div><div class="bwb">${pqIssue()}</div></div>`;
-/* Slack window */
 const slackWin=(x,y,o={})=>`<div class="sk" data-slack style="left:${x}px;top:${y}px;width:1060px;height:620px">
   <div class="sksb"><b>Acme</b><span>Threads</span><span>Activity</span><small>Channels</small><span># general</span><span class="on"># eng-alerts</span><span># support</span><span># releases</span><small>Direct messages</small><span>Maya Shen</span><span>Jon Ortiz</span><small>Apps</small><span>Ren</span></div>
   <div class="skm"><div class="skh"># eng-alerts<small>18 members</small></div><div class="skb">
@@ -550,7 +525,6 @@ const slackWin=(x,y,o={})=>`<div class="sk" data-slack style="left:${x}px;top:${
     <div class="sm rin" data-k="s2"><span class="av">${RENLOGO}</span><div><div class="nm">Ren<i>APP</i><small>9:31 AM</small></div><div><b>Fixed and deployed.</b> EU orders had no currency, so the charge failed. Merged in <span style="color:var(--skli);text-decoration:underline">acme/web#2496</span>${o.session?', and PostHog shows no new errors since the deploy':''}.</div></div></div>
   </div></div></div>`;
 
-/* Linear issue */
 const LST={triage:['#e8700a','<circle cx="7" cy="7" r="6" fill="none" stroke="#e8700a" stroke-width="1.6" stroke-dasharray="2 2"/>','Triage'],
   prog:['#f2c94c','<circle cx="7" cy="7" r="6" fill="none" stroke="#f2c94c" stroke-width="1.6"/><path d="M7 3.5a3.5 3.5 0 0 1 0 7z" fill="#f2c94c"/>','In Progress'],
   rev:['#4cb782','<circle cx="7" cy="7" r="6" fill="none" stroke="#4cb782" stroke-width="1.6"/><path d="M7 3.5a3.5 3.5 0 1 1-3.5 3.5H7z" fill="#4cb782"/>','In Review'],
@@ -575,7 +549,6 @@ const linearIssue=()=>`<div class="lq"><div class="lqsb"><b><i>AC</i>Acme</b><sp
     <div class="lqcard"><small>Pull requests</small><div class="lqlink rin" data-k="lpr">${GHL()}<span>acme/web#2496</span><em data-lpe>Open</em></div></div>
   </div></div></div></div>`;
 
-/* PostHog issue */
 const PBARS=[2,3,2,4,2,3,3,2,4,3,2,3,4,2,3,5,3,2,4,3,2,3,30,62,84,100];
 const phIssue=()=>`<div class="ph"><div class="phh"><span class="warn" style="width:18px;height:18px;display:grid">${SF('<path d="M12 3 2 21h20zm-1 6h2v6h-2zm0 8h2v2h-2z"/>')}</span><h4>TypeError</h4><span style="color:var(--pm)">Cannot read properties of undefined (reading 'currency')</span>
   <span class="r"><span class="stt" data-pst><i></i><span data-pstt>Active</span></span><span style="color:var(--pm)">Unassigned</span><span class="btn">View recordings</span><span class="btn res" data-pres>Resolve</span></span></div>
@@ -592,7 +565,6 @@ const phIssue=()=>`<div class="ph"><div class="phh"><span class="warn" style="wi
     <div class="fr"><b>?</b><span>node_modules/stripe/lib/StripeResource.js@301</span></div></div></div></div>
   <div class="mcur-anchor"></div></div>`;
 
-/* Ren Tasks board */
 const TCARD=(t,chips,o={})=>`<div class="tcard"${o.attr||''}><div class="tt"><span class="tst" style="display:grid">${o.icon||'<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".7"/></svg>'}</span><b>${t}</b><span class="ag">${o.agent?I.ast:''}<span class="av">M</span></span></div>
   <div class="chs">${chips}<span style="margin-left:auto;color:var(--mfg);width:16px;height:16px;display:grid">${I.bars}</span></div>${o.extra||''}</div>`;
 const CH={eng:`<span class="tchip">${I.cube}Engineering</span>`,bug:`<span class="tchip"><i style="background:#eb5757"></i>bug</span>`,co:`<span class="tchip"><i style="background:#3f6ff2"></i>checkout</span>`,infra:`<span class="tchip"><i style="background:#a371f7"></i>infra</span>`,gr:`<span class="tchip">${I.cube}Growth</span>`};
@@ -610,7 +582,6 @@ const tasksApp=()=>`<div class="ren">${sidebar('Tasks')}<div class="rmain"><div 
     <div class="tmove" data-move>${TCARD('EU card charges fail at checkout',CH.eng+CH.bug+CH.co,{agent:1,attr:' data-mcard',extra:'<div class="rin" data-k="tmeta" style="gap:8px;align-items:center;padding-top:8px;border-top:1px solid var(--border);font-size:13.5px;color:var(--mfg)"><span class="sp"></span><span data-mstat>plan is working</span></div>'})}</div>
   </div></div></div></div>`;
 
-/* ---------- engine ---------- */
 function mount(root,v){ let run=0, cam, tilt, world;
   const render=()=>{ root.innerHTML=`<div class="tilt" data-tilt><div class="cam" data-cam>${v.world()}<div class="mcur" data-mcur>${CUR}</div></div></div><div class="thumb">${v.thumb}</div>`; cam=root.querySelector('[data-cam]'); tilt=root.querySelector('[data-tilt]'); cam.style.transition='none'; v.init&&v.init(ctx); if(v.startAt){ const [x,y]=pt(q(v.startAt[0]),v.startAt[1],v.startAt[2]); shot(x,y,v.startAt[3]); } else shot(...(v.start||[768,384,.354])); cam.offsetWidth; cam.style.transition=''; };
   const q=s=>root.querySelector(s), qa=s=>[...root.querySelectorAll(s)];
@@ -629,7 +600,6 @@ function mount(root,v){ let run=0, cam, tilt, world;
   root.addEventListener('mouseleave',()=>{ ++run; root.classList.remove('open'); render(); });
 }
 
-/* ---------- thumbnails ---------- */
 const OK=`<span class="ok">${I.check.replace('stroke-width="1.9"','stroke-width="3.2"')}</span>`;
 const ROW=(ic,n,m)=>`<div class="qr">${ic}<span class="qn">${n}</span>${m?`<span class="qm">${m}</span>`:''}</div>`;
 const TH=({av,who,time,ask,ren,title,sub,pill,pc='var(--green)',rows})=>`<div class="tc">
@@ -639,7 +609,6 @@ const TH=({av,who,time,ask,ren,title,sub,pill,pc='var(--green)',rows})=>`<div cl
 const PRSUB=`${GHL()}acme/web #2496 · <span style="color:var(--green)">+19</span> <span style="color:var(--red)">−1</span>`;
 const DOT=c=>`<span class="dot"><i style="background:${c}"></i></span>`;
 
-/* ---------- the five ---------- */
 const V=[
  {name:'R1 · From an alert in Slack',note:'PostHog posts a new error in #eng-alerts and nobody asks Ren. Hover: in the thread Ren picks it up with its task card; one pan into Ren’s chat, one to the workspace where Activity, the fix in Changes and the merged PR follow on the spot; then back to Slack, where the card flips to Done.',
   world:()=>slackWin(-1140,74)+renApp({title:'EU card charges fail at checkout',chip:LG('slack')+'Slack',
@@ -649,17 +618,13 @@ const V=[
   init(c){ c.q('.ren').style.opacity='0'; },
   startAt:['[data-slack] .skth',.5,.38,.8],
   async play(c,on){ const go=(sel,ax,ay,sc)=>{ const [x,y]=c.pt(c.q(sel),ax,ay); c.shot(x,y,sc,true); };
-    /* 1 · Slack thread: the alert, then Ren picks it up */
     await sleep(900); if(!on())return; c.q('[data-rx1]').classList.remove('hid'); c.show('sd'); c.show('s1'); c.q('[data-rp]').style.visibility='visible'; await sleep(2600); if(!on())return;
-    /* 2 · Ren chat */
     c.q('.ren').style.opacity='1'; c.shot(524,560,1.0,true); await sleep(1900); if(!on())return; c.show('wk'); await sleep(1700); if(!on())return;
-    /* 3 · workspace: Activity → Changes → PR, camera still */
     c.shot(1092,196,.82,true); await sleep(1900); if(!on())return;
     if(!await c.act(4,on,560))return; await sleep(300);
     c.tab('changes'); await sleep(900); if(!await writeFix(c,on))return; await sleep(500);
     c.tab('activity'); await sleep(500); if(!await c.act(8,on,520))return; await sleep(400);
     c.tab('browser'); await sleep(900); c.shot(1092,380,.82,true); await sleep(1400); if(!await runChecks(c,on))return; c.hide('wk'); c.show('rep'); await sleep(1600); if(!on())return;
-    /* 4 · back in Slack: the card flips to Done */
     c.q('.ren').style.opacity='0'; go('[data-slack] .skth',.5,.6,.74); await sleep(1900); if(!on())return;
     const st=c.q('[data-tst]'); st.textContent='Done'; st.classList.add('ok'); c.q('[data-tag]').textContent='qa'; await sleep(700); if(!on())return;
     c.show('s2'); c.q('[data-rpn]').textContent='2 replies'; c.q('[data-rx2]').classList.remove('hid'); },
@@ -673,15 +638,12 @@ const V=[
     panes:activityPane(true,[['prompt','Reading the alert in #eng-alerts',''],['prompt','Reading the issue in PostHog',''],['prompt','Searching the files',''],['file','Reading charge.ts',''],['file','Editing charge.ts','+1 −1'],['file','Writing charge.test.ts','+18 −0'],['prompt','Running tests',''],['prompt','Merging #2496',''],['prompt','Deploying to production','']])+changesPane(false)})+phWin(1640,74),
   start:[-610,384,.5],
   async play(c,on){ const go=(sel,ax,ay,sc)=>{ const [x,y]=c.pt(c.q(sel),ax,ay); c.shot(x,y,sc,true); };
-    /* 1 · Slack thread, held */
     go('[data-slack] .skth',.5,.3,1.0); await sleep(1700); if(!on())return;
     c.show('sd'); c.show('s1'); c.q('[data-rp]').style.visibility='visible'; c.q('[data-rx1]').classList.remove('hid'); await sleep(1900); if(!on())return;
     await c.cur(c.q('[data-sopen]'),.5,.55,true); if(!on())return; await sleep(300);
-    /* 2 · Ren: chat + Activity, one framing */
     c.q('[data-mcur]').classList.remove('vis'); c.shot(700,420,.66,true); await sleep(1800); if(!on())return;
     c.show('wk'); await sleep(600); if(!await c.act(9,on,620))return; await sleep(500);
     c.hide('wk'); c.show('rep'); await sleep(2400); if(!on())return;
-    /* 3 · PostHog: errors stop */
     go('[data-pqb]',.62,.35,.8); await sleep(1900); if(!on())return;
     const bars=c.q('[data-pqb]'); const place=()=>{ const all=[...bars.children]; const last=all.map(x=>x.classList.contains('y')).lastIndexOf(true); const w=bars.clientWidth/all.length; const x=last*w+w/2;
       c.q('[data-lls]').style.left=x+'px'; c.q('[data-tls]').style.left=Math.max(0,x-40)+'px'; c.q('[data-lcu]').style.left=(bars.clientWidth-2)+'px'; c.q('[data-tcu]').style.left=Math.min(x-104,bars.clientWidth-120)+'px'; };
@@ -689,7 +651,6 @@ const V=[
     for(let i=0;i<10;i++){ if(!on())return; bars.firstElementChild.remove(); const bi=document.createElement('i'); if(i<1){ bi.className='y'; bi.style.height='40%'; } else bi.style.height='0%'; bars.appendChild(bi); place(); await sleep(420); }
     c.q('[data-l1]').textContent='Cannot read properties of undefined · 18 minutes ago'; c.q('[data-pago]').textContent='18 minutes ago';
     c.q('[data-pres]').classList.add('ok'); c.q('[data-prest]').textContent='Resolved'; c.q('[data-pst]').classList.add('ok'); c.q('[data-pstt]').textContent='Resolved'; await sleep(2000); if(!on())return;
-    /* 4 · back to the Slack thread */
     go('[data-slack] .skth',.5,.5,1.0); await sleep(1700); if(!on())return;
     c.show('s2'); c.q('[data-rpn]').textContent='2 replies'; c.q('[data-rx2]').classList.remove('hid'); },
   thumb:TH({av:`<span class="ap">${PHL.replace('<svg','<svg style="width:18px;height:10px"')}</span>`,who:'PostHog in #eng-alerts',time:'9:10 AM',ask:'New issue: TypeError in charge.ts, 142 events.',ren:'Picked it up and fixed it. Merged in #2496.',

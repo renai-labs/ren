@@ -42,7 +42,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .lg svg{width:100%;height:100%;display:block}.lg .d{display:none}:root[data-theme=dark] .lg .d{display:block}:root[data-theme=dark] .lg .l{display:none}
 .card{background:var(--r-sec);border-radius:12px;box-shadow:0 0 0 1px var(--r-line),var(--sh-card)}
 
-/* ---------- Tasks ---------- */
 .menu{position:absolute;left:53px;top:44px;width:266px;padding:6px;transition:transform 500ms var(--ease-out),box-shadow 500ms ease}
 .menu .q{height:36px;display:flex;align-items:center;padding:0 10px;font-size:14px;color:var(--r-ink3);border-bottom:1px solid var(--r-line);margin:0 -6px 6px;padding-left:16px}
 .menu .q b{font-weight:400;color:var(--r-ink)}
@@ -64,7 +63,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .menu.ring .ag.review{box-shadow:0 0 0 1.5px color-mix(in srgb,var(--review) 45%,transparent)}
 .lift{transform:translateY(-2px);box-shadow:0 0 0 1px var(--r-line),var(--sh-card-hi)}
 
-/* ---------- Automations ---------- */
 .rout{position:absolute;left:36px;top:33px;width:300px;height:214px}
 .rout .card{position:absolute;left:0;width:300px;padding:12px 14px;transition:transform 600ms var(--ease-out),box-shadow 500ms ease}
 .rout .card:nth-child(1){top:0;z-index:2}.rout .card:nth-child(2){top:120px}
@@ -82,7 +80,6 @@ section > p{color:var(--muted);margin:4px 0 20px}
 .dot::after{content:"";position:absolute;inset:-3px;border-radius:50%;background:var(--live);opacity:.3;animation:pulse 1.6s ease-out infinite}
 @keyframes pulse{from{transform:scale(.5);opacity:.4}to{transform:scale(1.6);opacity:0}}
 
-/* ---------- Apps ---------- */
 .box{position:absolute;inset:0}
 .lanes{position:absolute;left:0;right:0;top:44px;height:152px;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22%,#000 78%,transparent 100%);mask-image:linear-gradient(90deg,transparent 0,#000 22%,#000 78%,transparent 100%)}
 .lane{position:absolute;left:0;display:flex;gap:8px;width:max-content;will-change:transform}
@@ -118,7 +115,6 @@ const MCP='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 const GLY={build:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.414 10l-7.383 7.418a2.091 2.091 0 0 0 0 2.967a2.11 2.11 0 0 0 2.976 0l7.407 -7.385"/><path d="M18.121 15.293l2.586 -2.586a1 1 0 0 0 0 -1.414l-7.586 -7.586a1 1 0 0 0 -1.414 0l-2.586 2.586a1 1 0 0 0 0 1.414l7.586 7.586a1 1 0 0 0 1.414 0"/></svg>',
  review:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0"/><path d="M11.102 17.957c-3.204 -.307 -5.904 -2.294 -8.102 -5.957c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6a19.5 19.5 0 0 1 -.663 1.032"/><path d="M15 19l2 2l4 -4"/></svg>'};
 
-/* ---------------- Tasks ---------------- */
 const PEOPLE=[['build','agent'],['review','agent'],['Maya Shen','maya'],['Jon Ortiz','jon']];
 function menu(t,q='Assign to…'){
   const el=$(`<div class="card menu"><div class="q" data-q>${q}</div><div class="rows"><div class="hl" style="transform:translateY(72px)"></div>${PEOPLE.map(([n,k])=>`<div class="tr">${k==='agent'?`<span class="ag ${n}">${GLY[n]}</span>`:`<img class="av" src="assets/avatars/${k}.jpg" alt="">`}<span>${n}</span>${k==='agent'?'<span class="badge">Agent</span>':''}<span class="ck${n==='Maya Shen'?' on':''}">${CHECK}</span></div>`).join('')}</div></div>`);
@@ -149,7 +145,6 @@ const TASKS=[
        m.rows.forEach((r,i)=>r.style.opacity=i===0?'':'.35'); m.at(0); await sleep(240); if(on()) m.pick(0); }, leave:rest};}},
 ];
 
-/* ---------------- Automations ---------------- */
 const ROUT=[['Morning finance digest','Failed payments and refunds, posted to #finance',['stripe','slack','gmail'],2,'9:00'],['Weekly churn summary','Trial-to-paid and churn for leadership',['stripe','notion','googlesheets'],3,'Mon']];
 function routines(t,status){
   const el=$(`<div class="rout">${ROUT.map(([b,s,a,n,tm])=>`<div class="card"><b>${b}${status?`<span class="st"><span>${tm}</span><span class="off"><i class="dot"></i>Running</span></span>`:''}</b><small>${s}</small><div class="pile">${a.map(k=>`<span class="pc">${LOGO(k)}</span>`).join('')}<em>+${n}</em></div></div>`).join('')}</div>`);
@@ -173,7 +168,6 @@ const AUTO=[
    return {enter(){ a.style.transform='translateY(120px)'; b.style.transform='translateY(-120px)'; a.style.zIndex=1; b.style.zIndex=2; }, leave(){ a.style.transform=''; b.style.transform=''; a.style.zIndex=''; b.style.zIndex=''; }};}},
 ];
 
-/* ---------------- Apps ---------------- */
 const NAMES={salesforce:'Salesforce',shopify:'Shopify',oracle:'Oracle',sap:'SAP',snowflake:'Snowflake',hubspot:'HubSpot',datadog:'Datadog',github:'GitHub',slack:'Slack',jira:'Jira',linear:'Linear',notion:'Notion',postgresql:'PostgreSQL',gmail:'Gmail',stripe:'Stripe',aws:'AWS',figma:'Figma',zendesk:'Zendesk',vercel:'Vercel',okta:'Okta',mongodb:'MongoDB',sentry:'Sentry',googlesheets:'Google Sheets',msteams:'Microsoft Teams'};
 const LANES=[['hubspot','salesforce','oracle','sap','shopify','snowflake'],['datadog','github','slack','jira','linear','notion'],['postgresql','gmail','stripe','aws','figma','zendesk'],['vercel','okta','mongodb','sentry','googlesheets','msteams']];
 const chip=k=>`<span class="chip" data-k="${k}">${LOGO(k)}${NAMES[k]}</span>`;
@@ -182,7 +176,6 @@ function apps(t,{loop=false}={}){
     <div class="last"><span class="chip"><span class="mc">${MCP}</span>Your MCP server</span><span class="chip"><span class="mp">${['googledrive','zoom','asana'].map(k=>`<span class="pc">${LOGO(k)}</span>`).join('')}</span><span class="num">350+ more</span></span></div></div>`);
   t.appendChild(el);
   const lanes=[...el.querySelectorAll('.lane')];
-  // base position: centred on the first copy, nudged ±26 like the Figma tile
   const base=lanes.map((ln,i)=>{ const w=loop?ln.scrollWidth/3:ln.scrollWidth; const x=Math.round((372-w)/2+(i%2?-26:26))-(loop?w:0); ln.style.top=(i*40)+'px'; ln.style.transform=`translateX(${x}px)`; return {x,w}; });
   return {el,lanes,base,chips:[...el.querySelectorAll('.chip')],pile:el.querySelector('.mp')};
 }
@@ -216,7 +209,6 @@ const APPS=[
 ];
 
 
-/* ---------------- picked ---------------- */
 const PICK=[
  {cls:'tasks',...TASKS[1],name:'Tasks · T2 Arrow keys'},
  {cls:'autos',...AUTO[4],name:'Automations · A5 Next up'},
@@ -230,7 +222,6 @@ const PICK=[
    const loop=async()=>{ while(true){ await sleep(1600); for(let i=0;i<3;i++){ roll(slots[i],i); await sleep(110); } } };
    return {enter(){ set(1); }, leave(){ set(0); }, auto(){ if(!RM) loop(); }};}},
 ];
-/* ---------------- mount ---------------- */
 const root=document.getElementById('root');
 document.fonts.ready.then(()=>{
 { const s=$(`<section><h2>Picked</h2><p>T2, A5, and the rolling pile with drift on hover.</p><div class="row"></div></section>`); root.appendChild(s);

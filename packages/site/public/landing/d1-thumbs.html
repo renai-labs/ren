@@ -43,7 +43,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .cam.slow{transition-duration:1500ms}
 .measure .tilt,.measure .cam{transform:none!important;transition:none!important}
 
-/* ---------- Ren web app ---------- */
 .app{position:relative;width:1280px;height:760px;background:var(--r-outer);padding:8px;border-radius:14px;box-shadow:var(--shadow);font:400 14px/20px "SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);letter-spacing:-.005em}
 .app svg{flex:none;display:block}
 .rc{height:100%;border:1px solid var(--r-line);border-radius:12px;background:var(--r-card);display:flex;overflow:hidden}
@@ -85,7 +84,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .pane{position:absolute;inset:0;border:1px solid var(--r-line);border-radius:10px;overflow:hidden;opacity:0;transition:opacity 350ms ease}
 .pane.on{opacity:1}
 
-/* ---------- Figma canvas, UI minimised ---------- */
 .fg{background:var(--fg-canvas);font:400 11px/16px Inter,sans-serif;color:var(--fg-ink)}
 .fpill{position:absolute;display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;border-radius:9px;background:var(--fg-panel);box-shadow:0 0 0 1px var(--fg-line),0 2px 8px rgba(0,0,0,.1);z-index:6;white-space:nowrap}
 .fpill .lg,.fpill .lg svg{width:14px;height:14px}
@@ -149,7 +147,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .cur{position:absolute;left:0;top:0;pointer-events:none;transition:transform 900ms var(--ease-io);z-index:5}
 .cur svg{width:15px;height:15px;display:block;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
 .cur span{position:absolute;left:12px;top:13px;height:17px;padding:0 6px;border-radius:4px 8px 8px 8px;background:#9747ff;color:#fff;font:600 10px/17px Inter;white-space:nowrap}
-/* Figma comments */
 .pin{position:absolute;width:26px;height:26px;border-radius:13px 13px 13px 2px;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.2);padding:2px;z-index:5}
 .pin img{width:100%;height:100%;border-radius:11px;object-fit:cover;display:block}
 .thread{position:absolute;width:236px;background:var(--fg-panel);border-radius:12px;box-shadow:0 0 0 1px var(--fg-line),0 8px 24px rgba(0,0,0,.18);z-index:6;font:400 11px/16px Inter,sans-serif;overflow:hidden}
@@ -158,7 +155,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .thread .th .ok.on{background:#14ae5c;color:#fff}
 .thread .cm{display:flex;gap:8px;padding:8px 10px}
 .thread .cm .fav{flex:none}.thread .cm b{font-weight:600}.thread .cm small{color:var(--fg-mut);margin-left:4px}
-/* prototype */
 .noodle{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:visible}
 .noodle path{fill:none;stroke:var(--fg-blue);stroke-width:1.5;stroke-dasharray:200;stroke-dashoffset:200;transition:stroke-dashoffset 900ms var(--ease-io)}
 .noodle.on path{stroke-dashoffset:0}
@@ -169,7 +165,6 @@ body.zoom .grid{grid-template-columns:1088px;justify-content:center}body.zoom .m
 .present.on{opacity:1}
 .present .pv{transform:scale(1.08)}
 .present .ph2{position:absolute;top:10px;left:12px;color:#fff;font:500 11px Inter;display:flex;gap:8px;align-items:center;opacity:.85}
-/* code + preview panes */
 .code{background:var(--r-sec);font:400 12px/20px "IBM Plex Mono",ui-monospace,monospace;color:var(--r-ink)}
 .code .fh{display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-bottom:1px solid var(--r-line);font:500 13px/1 "SF Pro Variable",sans-serif}
 .code .fh .n{margin-left:auto;font:500 12px "IBM Plex Mono",monospace}
@@ -351,7 +346,6 @@ const USER0=`<div class="mu"><div class="via">${LG('linear')}From Linear · ENG-
 const tool=(ic,t,o={})=>`<div class="tool${o.cls?' '+o.cls:''}"${o.k?` data-k="${o.k}"`:''}><span class="ic"${o.ick?` data-ic="${o.ick}"`:''}>${ic}</span><span class="t">${t}</span>${o.n?`<span class="n">${o.n}</span>`:''}</div>`;
 const R0=`<div class="ma">${tool(tb('file',15),'Read 14 components in packages/ui')}${tool(LG('figma'),'Drew 3 options in Figma')}<div>Three options are open in Figma. <b>B</b> keeps the actions in reach while you scroll a long list.</div></div>`;
 
-/* ---------- shared tile engine ---------- */
 function makeTile(root,v){
   root.innerHTML=`<div class="tilt" style="${v.tilt?`--tilt:${v.tilt}`:''}"><div class="cam" data-cam>${app(v.app)}</div></div>${v.thumb?`<div class="thumb">${v.thumb.replace(/ data-[a-z0-9]+(="[^"]*")?/g,'')}</div>`:''}`; if(v.hideApp) root.classList.add('hideapp');
   const q=k=>root.querySelector(k), qa=k=>[...root.querySelectorAll(k)], cam=q('[data-cam]'), appEl=q('.app');
@@ -384,7 +378,6 @@ function makeTile(root,v){
 }
 const resetFigma=(c)=>{ const q=c.q; const bar=q('[data-bar]'); bar.classList.remove('dark','down'); c.qa('.fr').forEach(f=>f.classList.remove('sel','dim')); };
 
-/* ---------- the five ---------- */
 const V0=[
  {name:'D1 · Ask in chat, Ren edits the frame',note:'Rest: three options in Figma. Hover: “Go with B. Make the bar dark and add Archive.” is typed in chat, the camera moves into Figma, Ren’s cursor selects the bar, turns it dark and adds Archive, then pulls back to Ren’s reply.',
   app:{msgs:`${USER0}${R0}<div class="mu rin" data-k="u2">Go with B. Make the bar dark and add Archive.</div>
@@ -435,7 +428,6 @@ const V0=[
     c.cursorTo(row,.5,.5); await sleep(900); if(!on())return;
     const x1=a.x+a.w/2, y1=a.y+a.h/2, x2=bb.x+bb.w+16, y2=bb.y+bb.h-20; q('[data-np]').setAttribute('d',`M${x1} ${y1} C ${x1+90} ${y1}, ${x2+30} ${y2-60}, ${x2} ${y2}`); const nc=q('[data-nc]'); nc.setAttribute('cx',x2); nc.setAttribute('cy',y2);
     q('[data-nd]').classList.add('on'); const il=q('[data-il]'); il.style.left=x2-50+'px'; il.style.top=y2+10+'px'; il.classList.add('on'); c.cursorXY(x2+6,y2+4); await sleep(1500); if(!on())return;
-    // play the prototype
     const pv=q('[data-pv]'); pv.innerHTML=q('[data-fb] .box').outerHTML; const pr=q('[data-pr]'); pr.classList.add('on'); shot(P.fb[0],P.fb[1],1.0,true); c.cursorXY(-50,-50); await sleep(800);
     const pr_rows=[...pv.querySelectorAll('.wr')], pbar=pv.querySelector('[data-bar]');
     for(const i of [1,2,4]){ if(!on())return; pr_rows[i].classList.add('on'); await sleep(300); if(i===1){ pbar.classList.remove('down'); } }

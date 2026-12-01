@@ -1,6 +1,6 @@
 ---
 title: Review pull requests
-summary: "Ren reviews every pull request in GitHub, comments on the lines that matter with fixes you can commit, and approves once they’re addressed."
+summary: "Ren reviews every pull request in GitHub with your favorite models and a custom harness, within your budget."
 order: 1
 link: Explore reviews
 embed:
