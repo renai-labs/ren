@@ -89,7 +89,7 @@ const versionOf = async (tree: string) =>
   )
 
 // oxlint-disable-next-line ren/no-comments -- Builds the three bundles into out as the deploy stores them under the bucket's bundles/ folder, with current.json. The dependencies are the install for the machines' platform, with the manifests that the brain and the executor read at run time only, so their version changes only when what the machines run changes, not with each lockfile change (bun.lock changed 92 times in 30 days). A machine copies the dependencies' tree and unpacks a source bundle into the copy.
-// oxlint-disable-next-line ren/no-comments -- The dependencies are for the machine's CPU: E2B's is x64; a Docker image's is its host's.
+// oxlint-disable-next-line ren/no-comments -- E2B machines are x64; a self-hosted image uses its host's CPU.
 export const build = async (repository: string, out: string, options: { readonly cpu?: "x64" | "arm64" } = {}) => {
   await mkdir(out, { recursive: true })
   const work = await mkdtemp(join(tmpdir(), "ren-bundles-"))

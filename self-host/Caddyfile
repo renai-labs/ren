@@ -1,9 +1,5 @@
-# The app and Ren's API on one origin. The app's pages are at the root (/sessions/<id>) and its files
-# at /app/, as on useren.ai; the API's paths are at the root too. A page load (Sec-Fetch-Mode:
-# navigate) gets the app, except the API's own pages: sign-in and OAuth callbacks, artifact links.
-# /brains/<container>/ goes to that brain's Chat API (BRAIN_CLIENT_URL), as an E2B sandbox's own
-# address does on Ren Cloud. Every other request goes to the API. REN_ADDRESS is the site address: :80 for plain HTTP, or a
-# domain name for automatic HTTPS.
+# Page loads get the app (except the API's own pages), /brains/<container>/ goes to a brain, the rest to the API.
+# REN_ADDRESS is :80 for plain HTTP, or a domain for automatic HTTPS.
 {$REN_ADDRESS::80} {
 	root * /srv
 	redir /app /

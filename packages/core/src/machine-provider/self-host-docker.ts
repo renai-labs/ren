@@ -1,4 +1,4 @@
-export * as DockerSandbox from "./docker-sandbox.js"
+export * as SelfHostDocker from "./self-host-docker.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Workload } from "@ren/schema/workload"
@@ -6,7 +6,7 @@ import { Config, Effect, Option, Schema, Struct } from "effect"
 import { MachineProvider } from "../machine-provider.js"
 import { Docker } from "./docker.js"
 
-// oxlint-disable-next-line ren/no-comments -- The machine's user and paths, as in E2B's template: the image runs start.sh, which waits for brain.env and then starts the brain and its executor.
+// oxlint-disable-next-line ren/no-comments -- Same user and paths as E2B's template.
 const home = "/home/user"
 
 const workspace = `${home}/workspace`
@@ -22,15 +22,15 @@ const quote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`
 
 export const provider = Effect.gen(function* () {
   const config = yield* Config.all({
-    image: Config.String("DOCKER_IMAGE").pipe(Config.withDefault("ren-machine")),
-    network: Config.option(Config.String("DOCKER_NETWORK")),
-    owner: Config.String("DOCKER_OWNER").pipe(Config.withDefault("ren")),
+    image: Config.String("SELF_HOST_MACHINE_IMAGE").pipe(Config.withDefault("ren-machine")),
+    network: Config.option(Config.String("SELF_HOST_DOCKER_NETWORK")),
+    owner: Config.String("SELF_HOST_DOCKER_OWNER").pipe(Config.withDefault("ren")),
     port: Config.Int("BRAIN_PORT").pipe(Config.withDefault(4800)),
   })
   const runDocker = yield* Docker.cli
   const brainPort = `${config.port}/tcp`
   const failed = (message: string) => new MachineProvider.Failed({ message })
-  // oxlint-disable-next-line ren/no-comments -- Ren reaches a brain by its container's name on Ren's own Docker network (DOCKER_NETWORK), or else at the port Docker publishes on 127.0.0.1.
+  // oxlint-disable-next-line ren/no-comments -- By container name on Ren's network, else on a port published on 127.0.0.1.
   const urlOf = Effect.fnUntraced(function* (binding: Binding) {
     if (Option.isSome(config.network)) return `http://${binding.name}:${config.port}`
     const published = yield* runDocker(["port", binding.containerId, brainPort])
@@ -39,7 +39,7 @@ export const provider = Effect.gen(function* () {
       return yield* failed(`The container ${binding.containerId} publishes no brain port: ${published.stderr}`)
     return `http://127.0.0.1:${hostPort}`
   })
-  // oxlint-disable-next-line ren/no-comments -- Writes a file as the machine's user, whole or not at all: start.sh reads brain.env as soon as it is not empty. Each write has its own part file, because two creates of one machine write at once.
+  // oxlint-disable-next-line ren/no-comments -- Atomic write: start.sh starts as soon as brain.env is not empty.
   const write = Effect.fnUntraced(function* (binding: Binding, path: string, content: string) {
     const written = yield* runDocker(
       [
@@ -58,7 +58,7 @@ export const provider = Effect.gen(function* () {
     )
     if (written.exitCode !== 0) return yield* failed(`Writing ${path} in ${binding.name}: ${written.stderr}`)
   })
-  // oxlint-disable-next-line ren/no-comments -- The machine gets its variables from brain.env, as on E2B. Docker has no proxy of its own, so the machine names the egress itself (HTTPS_PROXY), as a local brain does. The CA goes before brain.env, because start.sh installs it once brain.env exists.
+  // oxlint-disable-next-line ren/no-comments -- Docker has no egress proxy of its own, so the machine names it in HTTPS_PROXY.
   const configure = Effect.fnUntraced(function* (
     binding: Binding,
     variables: Readonly<Record<string, string>>,
@@ -66,7 +66,9 @@ export const provider = Effect.gen(function* () {
   ) {
     const ca = Option.flatMap(proxy, (found) => found.ca)
     if (Option.isSome(ca)) yield* write(binding, caFile, ca.value)
-    const env = {
+    const env: Readonly<Record<string, string>> = {
+      // oxlint-disable-next-line ren/no-comments -- The image holds Ren's code, so there is nothing to download.
+      REN_BUNDLES: "[]",
       ...Option.match(proxy, { onNone: () => ({}), onSome: (found) => MachineProvider.proxyEnv(found, caFile) }),
       ...variables,
     }
@@ -87,18 +89,18 @@ export const provider = Effect.gen(function* () {
     )
 
   return MachineProvider.make({
-    id: MachineProvider.ID.make("docker-sandbox"),
-    title: "Docker sandbox",
+    id: MachineProvider.ID.make("self-host-docker"),
+    title: "Self-hosted Docker",
     description:
       "A container on the machine that runs Ren, with a brain and its tools, made from Ren’s machine image. For self-hosting.",
     canEgress: true,
     canMount: false,
     systemImage: config.image,
     workspace,
-    config: Schema.Struct(Struct.omit(Docker.Config.fields, ["image"])).annotate({ title: "Docker sandbox" }),
+    config: Schema.Struct(Struct.omit(Docker.Config.fields, ["image"])).annotate({ title: "Self-hosted Docker" }),
     binding: Binding,
-    create: Effect.fn("DockerSandbox.create")(function* (input) {
-      // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a replace whose destroy failed never gets the old container back.
+    create: Effect.fn("SelfHostDocker.create")(function* (input) {
+      // oxlint-disable-next-line ren/no-comments -- One container per id and generation, so a failed destroy never comes back.
       const name = `ren-${input.labels.id}-${input.labels.generation}`
       const containerId = yield* Docker.runNamed(runDocker, name, [
         "--init",
@@ -124,7 +126,7 @@ export const provider = Effect.gen(function* () {
       yield* configure(binding, input.variables, input.network.proxy)
       return { binding, url: yield* urlOf(binding) }
     }),
-    connect: Effect.fn("DockerSandbox.connect")(function* (binding) {
+    connect: Effect.fn("SelfHostDocker.connect")(function* (binding) {
       const state = yield* stateOf(binding)
       if (Option.isNone(state))
         return yield* new MachineProvider.Gone({ message: `The container ${binding.name} no longer exists` })
@@ -134,17 +136,17 @@ export const provider = Effect.gen(function* () {
       }
       return { url: yield* urlOf(binding) }
     }),
-    destroy: Effect.fn("DockerSandbox.destroy")(function* (binding) {
+    destroy: Effect.fn("SelfHostDocker.destroy")(function* (binding) {
       const removed = yield* runDocker(["rm", "--force", binding.containerId])
       if (removed.exitCode !== 0 && !Docker.isMissing(removed.stderr)) return yield* failed(removed.stderr)
     }),
-    status: Effect.fn("DockerSandbox.status")(function* (binding) {
+    status: Effect.fn("SelfHostDocker.status")(function* (binding) {
       const state = yield* stateOf(binding)
       if (Option.isNone(state)) return "gone" as const
       return state.value === "paused" ? ("paused" as const) : ("running" as const)
     }),
     hand: () => ({ url: `http://127.0.0.1:${HandApi.port}`, workspace }),
-    // oxlint-disable-next-line ren/no-comments -- Only this Ren's containers (DOCKER_OWNER): several Rens can share one Docker.
+    // oxlint-disable-next-line ren/no-comments -- Only this Ren's containers: several Rens can share one Docker.
     list: Effect.gen(function* () {
       const listed = yield* runDocker([
         "ps",

@@ -1,16 +1,11 @@
-# The egress of a self-hosted Ren. Brain containers reach it at egress:1080 on
-# ren-sandbox, the only network they join. It calls Ren at ren:4443 (mTLS) for
-# the real values of ren:<LABEL> placeholders.
+# Brains reach the egress at egress:1080; it gets placeholder values from Ren at ren:4443.
 dns:
   enabled: false
 proxy:
   http_listen: "127.0.0.1:8080"
   https_listen: "127.0.0.1:8443"
   tunnel_listen: "0.0.0.0:1080"
-  # Every private, loopback and link-local range except ren-services
-  # (172.31.200.0/24: Ren, LiteLLM, RustFS). Agents reach the internet and
-  # those services, never Postgres, the host's network or cloud metadata.
-  # Change it with the subnet of ren-services in docker-compose.yml.
+  # Every private range except ren-services (172.31.200.0/24, set in docker-compose.yml).
   upstream_deny_cidrs:
     - "0.0.0.0/8"
     - "10.0.0.0/8"
@@ -33,8 +28,7 @@ proxy:
     - "::1/128"
     - "fc00::/7"
     - "fe80::/10"
-  # A server that answers after 30 s, the default, gets 502. Streamed answers
-  # send their headers at once.
+  # Model calls can take minutes; the default 30 s would cut them off.
   upstream_response_header_timeout: "5m"
 tls:
   ca_cert: "/certs/mitm-ca.pem"

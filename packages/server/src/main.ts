@@ -43,13 +43,13 @@ import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { DurableRunner } from "@ren/core/durable-runner"
 import { HandProvider } from "@ren/core/hand-provider"
 import { Docker } from "@ren/core/machine-provider/docker"
-import { DockerSandbox } from "@ren/core/machine-provider/docker-sandbox"
+import { SelfHostDocker } from "@ren/core/machine-provider/self-host-docker"
 import { Hands } from "@ren/core/hands"
 import { Mailer } from "@ren/core/mailer"
 import { ModelLists } from "@ren/core/model-lists"
 import { InferenceBackend } from "@ren/core/inference-backend"
 import { RenInferenceBackend } from "@ren/core/inference-backend/ren"
-import { LiteLLMBackend } from "@ren/core/inference-backend/litellm"
+import { SelfHostLiteLLM } from "@ren/core/inference-backend/self-host-litellm"
 import { Models } from "@ren/core/models"
 import { Onboarding } from "@ren/core/onboarding"
 import { OnboardingRewards } from "@ren/core/onboarding-rewards"
@@ -91,8 +91,8 @@ import { EgressControl } from "@ren/core/egress-control"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { AppResolve } from "@ren/core/app/resolve"
 
-// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, Docker containers (self-hosting), or cells. One setting picks the brain host, the machine providers and the egress.
-const sandboxProvider = Config.Literals(["local", "e2b", "docker", "cell"], "SANDBOX_PROVIDER").pipe(
+// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, self-hosted Docker containers, or cells. One setting picks the brain host, the machine providers and the egress.
+const sandboxProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "SANDBOX_PROVIDER").pipe(
   Config.withDefault("local"),
 )
 
@@ -121,7 +121,7 @@ const brainProviders = Layer.unwrap<
     const provider = yield* sandboxProvider
     if (provider === "cell") return BrainProvider.layer([])
     if (provider === "e2b") return BrainProvider.layer([E2BSandbox.provider])
-    if (provider === "docker") return BrainProvider.layer([DockerSandbox.provider])
+    if (provider === "self-host") return BrainProvider.layer([SelfHostDocker.provider])
     const root = yield* Config.String("LOCAL_BRAIN_ROOT").pipe(Config.withDefault(join(tmpdir(), "ren-brains")))
     const entry = yield* Config.String("LOCAL_BRAIN_ENTRY").pipe(
       Config.withDefault(join(import.meta.dir, "../../cell/src/bun.ts")),
@@ -182,14 +182,14 @@ const artifactProvider = Layer.unwrap(
 )
 
 const models = Layer.unwrap(
-  Effect.map(Effect.all({ ren: RenInferenceBackend.configured, litellm: LiteLLMBackend.configured }), (configured) =>
+  Effect.map(Effect.all({ ren: RenInferenceBackend.configured, selfHost: SelfHostLiteLLM.configured }), (configured) =>
     Models.layer.pipe(
       Layer.provideMerge(ProviderSettings.layer),
       Layer.provideMerge(ModelLists.layer),
       Layer.provideMerge(
         InferenceBackend.layer<Config.ConfigError, RenInference.Service | HttpClient.HttpClient>([
           ...(configured.ren ? [RenInferenceBackend.backend] : []),
-          ...(configured.litellm ? [LiteLLMBackend.backend] : []),
+          ...(configured.selfHost ? [SelfHostLiteLLM.backend] : []),
         ]),
       ),
     ),

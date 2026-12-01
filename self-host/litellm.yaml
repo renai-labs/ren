@@ -1,6 +1,4 @@
-# The models of a self-hosted Ren. Ren lists every model here when it starts:
-# restart Ren after a change (docker compose restart server).
-#
+# Ren reads these models at start: run docker compose restart server after a change.
 # model_name is the id agents use. model_info.ren is what Ren needs of a model:
 #   protocol  anthropic-messages, openai-responses or openai-chat (default)
 #   context   context window, in tokens (with output)

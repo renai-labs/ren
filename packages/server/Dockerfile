@@ -12,11 +12,8 @@ RUN bun install --frozen-lockfile --filter '@ren/server' --filter '@ren/db'
 FROM oven/bun:1.4.2-slim AS runtime
 WORKDIR /repo
 
-# A self-hosted Ren starts brain containers through the host's Docker (SANDBOX_PROVIDER=docker).
-ARG WITH_DOCKER_CLI=false
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates libstdc++6 \
- && if [ "$WITH_DOCKER_CLI" = "true" ]; then apt-get install -y --no-install-recommends docker-cli; fi \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=deps /repo ./

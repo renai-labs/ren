@@ -89,7 +89,7 @@ REN_HTTPS_PORT=443
 
 ## Email
 
-`EMAIL_TRANSPORT=log` writes emails to the server's log. To send them, set `EMAIL_TRANSPORT=postmark`, `POSTMARK_SERVER_TOKEN` and `EMAIL_FROM`.
+Emails go to the server's log until you set `POSTMARK_SERVER_TOKEN` and `EMAIL_FROM` in `.env`.
 
 ## Not in a self-hosted Ren
 

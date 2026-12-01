@@ -1,14 +1,13 @@
-# Builds Ren's images from this checkout instead of pulling them (./setup.sh --build). setup.sh
-# builds the app (packages/app/dist) and the machine image first: they need Bun on this machine.
+# Builds the images from this checkout: ./setup.sh --build.
 services:
   egress:
     build: ../repos/iron-proxy
   server:
     build:
-      context: ..
-      dockerfile: packages/server/Dockerfile
+      context: .
+      dockerfile: server.Dockerfile
       args:
-        WITH_DOCKER_CLI: "true"
+        SERVER_IMAGE: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-server-base:${REN_VERSION:-latest}
   web:
     build:
       context: .
