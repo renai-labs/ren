@@ -11,6 +11,8 @@ export const session = (sessionId: string) => `session.${sessionId}`
 
 export const space = (spaceId: string) => `new.space.${spaceId}`
 
+export const named = (spaceId: string | undefined, name: string) => `new.space.${spaceId ?? ""}.draft.${name}`
+
 export const prefilled = (text: string) =>
   Composer.withText(Composer.empty, text.trim() === "" ? "" : `${text.trimEnd()} `)
 
