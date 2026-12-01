@@ -7,24 +7,12 @@ export type PlanCard = {
   readonly key: string
   readonly name: string
   readonly price: string
-  readonly cadence: string | null
-  readonly featuresLabel: string
-  readonly features: ReadonlyArray<string>
+  readonly paid: boolean
   readonly status: string | null
   readonly current: boolean
   readonly tiers: ReadonlyArray<{ readonly key: string; readonly label: string }> | null
   readonly action: { readonly label: string; readonly transition: PlanTransition } | null
 }
-
-const microUsdPerUsd = 1_000_000
-
-const freeFeatures = [
-  "Bring your own Claude and ChatGPT subscriptions",
-  "Agents in Slack and GitHub",
-  "Session traces for every run",
-]
-
-const scaleFeatures = ["Higher monthly credit allowances", "Priority support"]
 
 export const freePlan = "free"
 
@@ -42,7 +30,7 @@ const grouped = (whole: number) => String(whole).replaceAll(/\B(?=(\d{3})+(?!\d)
 
 export const wholeDollars = (cents: number) => `$${grouped(Math.round(cents / 100))}`
 
-const creditsLine = (microUsd: number) => `${wholeDollars((microUsd / microUsdPerUsd) * 100)} in credits every month`
+export const monthly = (cents: number) => `${wholeDollars(cents)} a month`
 
 function families(plans: ReadonlyArray<BillingPlan>) {
   return plans.reduce<Array<{ name: string; tiers: Array<BillingPlan> }>>((found, plan) => {
@@ -51,6 +39,12 @@ function families(plans: ReadonlyArray<BillingPlan>) {
     else found.push({ name: plan.name, tiers: [plan] })
     return found
   }, [])
+}
+
+export function cheapestFamily(plans: ReadonlyArray<BillingPlan> | undefined) {
+  const family = families(sorted(plans)).at(0)
+  if (!family) return null
+  return { name: family.name, fromCents: Math.min(...family.tiers.map((tier) => tier.priceCents)) }
 }
 
 const sorted = (plans: ReadonlyArray<BillingPlan> | undefined) =>
@@ -88,9 +82,9 @@ export function planCards(input: {
     if (cancelScheduled)
       return { ...base, current: false, status: base.key === freePlan && date ? `Starts ${date}` : null, action: null }
     if (base.key === freePlan)
-      return { ...base, current: false, status: null, action: { label: "Cancel plan", transition: "cancel" } }
+      return { ...base, current: false, status: null, action: { label: "Switch to Free", transition: "cancel" } }
     if (current === freePlan)
-      return { ...base, current: false, status: null, action: { label: "Subscribe", transition: "subscribe" } }
+      return { ...base, current: false, status: null, action: { label: "Upgrade", transition: "subscribe" } }
     const upgrade = price(base.key) > price(current)
     return {
       ...base,
@@ -100,29 +94,20 @@ export function planCards(input: {
     }
   }
 
-  const free = resolve({
-    key: freePlan,
-    name: "Free",
-    price: "Free",
-    cadence: null,
-    featuresLabel: "Includes:",
-    features: freeFeatures,
-    tiers: null,
-  })
+  const free = resolve({ key: freePlan, name: "Free", price: "$0", paid: false, tiers: null })
   return [
     free,
-    ...families(paid).map((family, index, all) => {
+    ...families(paid).map((family) => {
       const selected = family.tiers.find((tier) => tier.key === input.tiers[family.name]) ?? family.tiers[0]
+      const low = wholeDollars(Math.min(...family.tiers.map((tier) => tier.priceCents)))
       return resolve({
         key: selected?.key ?? family.name,
         name: family.name,
-        price: wholeDollars(selected?.priceCents ?? 0),
-        cadence: "/month",
-        featuresLabel: `Everything in ${all[index - 1]?.name ?? "Free"}, plus:`,
-        features: [creditsLine(selected?.creditsMicroUsd ?? 0), ...(index === 0 ? [] : scaleFeatures)],
+        price: family.tiers.length > 1 ? `From ${low}` : low,
+        paid: true,
         tiers:
           family.tiers.length > 1
-            ? family.tiers.map((tier) => ({ key: tier.key, label: `${wholeDollars(tier.priceCents)}/month` }))
+            ? family.tiers.map((tier) => ({ key: tier.key, label: monthly(tier.priceCents) }))
             : null,
       })
     }),
