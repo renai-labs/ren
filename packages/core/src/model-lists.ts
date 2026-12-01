@@ -5,6 +5,7 @@ import { Postgres } from "@ren/db/postgres"
 import { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
 import { Context, Duration, Effect, Exit, Layer, Struct } from "effect"
+import { Billing } from "./billing.js"
 import { InferenceBackend } from "./inference-backend.js"
 
 export interface Entry {
@@ -67,6 +68,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const registry = yield* InferenceBackend.Registry
     const pg = yield* PgClient.PgClient
+    const billing = yield* Billing.Service
 
     const providers = yield* Effect.cachedWithTTL(registry.providers, (exit) =>
       Exit.isSuccess(exit) ? providersLifetime : Duration.zero,
@@ -79,11 +81,21 @@ export const layer = Layer.effect(
       return Object.fromEntries(all.flatMap((found) => Object.entries(found)))
     })
 
-    const models = (organizationId: Auth.OrganizationID, owned: InferenceBackend.Owned) =>
-      Effect.map(
-        owned.backend.models(owned.provider.id, shared(owned.provider) ? undefined : organizationId),
-        (listed) => listed.models,
-      )
+    // oxlint-disable-next-line ren/no-comments -- A provider that Ren pays for lists only the paid models the organization's plan allows; a free model is always listed.
+    const models = Effect.fn("ModelLists.models")(function* (
+      organizationId: Auth.OrganizationID,
+      owned: InferenceBackend.Owned,
+    ) {
+      const listed = (yield* owned.backend.models(
+        owned.provider.id,
+        shared(owned.provider) ? undefined : organizationId,
+      )).models
+      if (owned.provider.payer !== "ren") return listed
+      const allowed = (yield* billing.entitlements(organizationId)).flags.models
+      if (allowed === "all") return listed
+      const patterns = allowed.map((pattern) => new Bun.Glob(pattern))
+      return listed.filter((model) => model.free || patterns.some((pattern) => pattern.match(inferenceId(model))))
+    })
 
     return Service.of({
       providers,

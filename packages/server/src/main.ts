@@ -194,7 +194,12 @@ const models = Layer.unwrap(
       ),
     ),
   ),
-).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(RenInference.layerConfig), Layer.provide(Access.layer))
+).pipe(
+  Layer.provide(Billing.layerConfig),
+  Layer.provide(FetchHttpClient.layer),
+  Layer.provideMerge(RenInference.layerConfig),
+  Layer.provide(Access.layer),
+)
 
 const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
   Layer.provideMerge(ProviderConnect.layer),

@@ -54,6 +54,7 @@ export interface Interface {
   readonly portal: (organizationId: Auth.OrganizationID) => Effect.Effect<Billing.Link, Failure>
   readonly price: (organizationId: Auth.OrganizationID, costs: Costs) => Effect.Effect<Priced>
   readonly grant: (organizationId: Auth.OrganizationID, input: Grant) => Effect.Effect<void, Failure>
+  readonly entitlements: (organizationId: Auth.OrganizationID) => Effect.Effect<Billing.Entitlements>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Billing") {}
@@ -84,6 +85,9 @@ const refusals: Record<typeof Code.Type, Primitive.Invalid | Primitive.Conflict 
 }
 
 const ErrorBody = Schema.Struct({ error: Code })
+
+// oxlint-disable-next-line ren/no-comments -- When billing never answered for an organization since this process started: only free models, no managed apps, no paid work. Ren keeps no copy of a plan's allowlist.
+const unanswered: Billing.Entitlements = { credit: "stale", flags: { models: [], managedApps: false } }
 
 const unavailable = (cause: unknown) =>
   new Unavailable({ message: "Billing is not available now. Try again later.", cause })
@@ -127,6 +131,9 @@ export const layerRenCloud = Layer.effect(
       const json = yield* response.json.pipe(Effect.mapError(unavailable))
       return yield* Schema.decodeUnknownEffect(Schema.toCodecJson(success))(json).pipe(Effect.mapError(unavailable))
     })
+
+    // oxlint-disable-next-line ren/no-comments -- Each read asks billing, so a brain's pull after a plan change sees the new plan on every server instance. The last answer is only for when billing does not answer.
+    const lastEntitlements = new Map<Auth.OrganizationID, Billing.Entitlements>()
 
     return Service.of({
       price: (_organizationId, costs) => Effect.succeed({ ...costs, source: "provider" }),
@@ -190,11 +197,26 @@ export const layerRenCloud = Layer.effect(
           HttpClientRequest.post("/billing/v1/grants").pipe(HttpClientRequest.bodyJsonUnsafe(input)),
         )
       }),
+      entitlements: Effect.fn("Billing.entitlements")(function* (organizationId) {
+        return yield* call(
+          organizationId,
+          HttpClientRequest.get("/billing/v1/entitlements"),
+          Billing.Entitlements,
+        ).pipe(
+          Effect.tap((answer) => Effect.sync(() => lastEntitlements.set(organizationId, answer))),
+          Effect.catch((error) =>
+            Effect.as(
+              Effect.logWarning("Billing did not answer entitlements", error),
+              lastEntitlements.get(organizationId) ?? unanswered,
+            ),
+          ),
+        )
+      }),
     })
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- With no billing service, every organization is on Free with no credit and no plans to pick.
+// oxlint-disable-next-line ren/no-comments -- With no billing service, every organization is on Free with no credit and no plans to pick, and nothing is gated.
 export const none = Service.of({
   ensureCustomer: () => Effect.void,
   summary: () =>
@@ -215,6 +237,7 @@ export const none = Service.of({
   portal: () => Effect.succeed({ url: "" }),
   price: (_organizationId, costs) => Effect.succeed({ ...costs, source: "provider" }),
   grant: () => Effect.void,
+  entitlements: () => Effect.succeed({ credit: "ok", flags: { models: "all", managedApps: true } }),
 })
 
 export const layerNone = Layer.succeed(Service, none)

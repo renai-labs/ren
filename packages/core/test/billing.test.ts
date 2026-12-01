@@ -89,6 +89,25 @@ describe("Billing.layerRenCloud", () => {
     }),
   )
 
+  it.live(
+    "entitlements: billing's answer; when billing fails, the last answer, or no paid work when billing never answered",
+    () =>
+      Effect.gen(function* () {
+        const service = yield* Billing.Service
+        const other = Auth.OrganizationID.create()
+        const answer = { credit: "ok" as const, flags: { models: ["claude-sonnet-*"], managedApps: false } }
+        reply = () => Response.json(answer)
+        const answered = yield* service.entitlements(customer.organizationId)
+        reply = () => new Response(null, { status: 503 })
+
+        expect([
+          answered,
+          yield* service.entitlements(customer.organizationId),
+          yield* service.entitlements(other),
+        ]).toEqual([answer, answer, { credit: "stale", flags: { models: [], managedApps: false } }])
+      }),
+  )
+
   it.live("fails with Billing.Unavailable when billing does not answer 204", () =>
     Effect.gen(function* () {
       const service = yield* Billing.Service

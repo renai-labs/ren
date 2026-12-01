@@ -22,6 +22,33 @@ export const Summary = Schema.Struct({
   grantedMicroUsd: MicroUsd.annotate({ description: "The credit the organization was given." }),
 }).annotate({ identifier: "Billing.Summary", description: "The organization’s plan and credit." })
 
+export const Credit = Schema.Literals(["ok", "insufficient_credits", "stale"]).annotate({
+  identifier: "Billing.Credit",
+  description: "Whether new paid work can start. `stale`: billing has not run for 15 minutes.",
+})
+export type Credit = typeof Credit.Type
+
+export interface Flags extends Schema.Schema.Type<typeof Flags> {}
+export const Flags = Schema.Struct({
+  models: Schema.Union([Schema.Literal("all"), Schema.Array(Schema.String)]).annotate({
+    description:
+      "The paid models of Ren-paid providers that the plan allows: `all`, or glob patterns of model IDs. A free model is always allowed.",
+  }),
+  managedApps: Schema.Boolean.annotate({ description: "Whether the plan allows managed apps." }),
+}).annotate({ identifier: "Billing.Flags", description: "What the organization’s plan allows." })
+
+export interface Entitlements extends Schema.Schema.Type<typeof Entitlements> {}
+export const Entitlements = Schema.Struct({ credit: Credit, flags: Flags }).annotate({
+  identifier: "Billing.Entitlements",
+  description: "What the organization can use now: its plan’s flags and whether it has credit.",
+})
+
+export interface Changed extends Schema.Schema.Type<typeof Changed> {}
+export const Changed = Schema.Struct({ organizationId: Schema.NonEmptyString }).annotate({
+  identifier: "Billing.Changed",
+  description: "One organization’s plan changed.",
+})
+
 export interface Plan extends Schema.Schema.Type<typeof Plan> {}
 export const Plan = Schema.Struct({
   key: PlanKey,
