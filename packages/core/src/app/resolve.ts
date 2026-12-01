@@ -7,6 +7,7 @@ import { Credential } from "@ren/schema/credential"
 import type { Mcp } from "@ren/schema/mcp"
 import { and, eq, inArray } from "drizzle-orm"
 import { Context, Effect, Layer, Option } from "effect"
+import { Billing } from "../billing.js"
 import type { Credentials } from "../credentials.js"
 import { Integrations } from "../integrations.js"
 import { McpProvider } from "../mcp-provider.js"
@@ -32,10 +33,11 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const registry = yield* McpProvider.Registry
     const integrationsUrl = yield* Integrations.url
+    const billing = yield* Billing.Service
 
     const isSetUp = (provider: string) => Effect.map(Effect.option(registry.get(provider)), Option.isSome)
 
-    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide), the reached profiles' credentials, the brain's egress, the providers this Ren has and where its managed MCPs run.
+    // oxlint-disable-next-line ren/no-comments -- What a catalog depends on: the reached profiles, the org's apps and their revisions (names clash org-wide), the reached profiles' credentials, the brain's egress, the providers this Ren has, where its managed MCPs run and whether the plan allows them.
     const inputs = Effect.fnUntraced(function* (scope: Credentials.Scope) {
       if (scope.workload.kind === "brain") {
         const space = (yield* database.db
@@ -83,7 +85,8 @@ export const layer = Layer.effect(
         ),
       ].toSorted()
       const available = yield* Effect.filter(providers, isSetUp)
-      return { reached, claims, connected, egress, available, integrationsUrl }
+      const managedApps = (yield* billing.entitlements(scope.organizationId)).flags.managedApps
+      return { reached, claims, connected, egress, available, integrationsUrl, managedApps }
     })
 
     const fingerprintOf = (found: Effect.Success<ReturnType<typeof inputs>>) =>
@@ -101,6 +104,7 @@ export const layer = Layer.effect(
         egress: found.egress,
         available: found.available,
         integrationsUrl: Option.getOrNull(Option.map(found.integrationsUrl, (url) => url.href)),
+        managedApps: found.managedApps,
       })
 
     // oxlint-disable-next-line ren/no-comments -- Each reached profile gives one server per connected MCP item (`<mcp>__<slug>`) and its local MCPs whose required keys are connected; an MCP with auth none is one server per app. An item without a credential is absent. A part that an older app in the org names is skipped. Without a provider layer or an egress, a credential-backed server is listed as unavailable.
@@ -229,6 +233,7 @@ export const layer = Layer.effect(
         ),
         integrationsUrl: found.integrationsUrl,
         egress: found.egress,
+        managedApps: found.managedApps,
       })
       return {
         apps: ordered.flatMap(place).flatMap((row): ReadonlyArray<AppCatalog.AppEntry> => {

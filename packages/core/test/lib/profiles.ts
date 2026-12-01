@@ -15,6 +15,7 @@ import { FetchHttpClient } from "effect/http"
 import { Access } from "../../src/access.js"
 import type { Actor } from "../../src/actor.js"
 import { App } from "../../src/app.js"
+import { Billing } from "../../src/billing.js"
 import { AppProfiles } from "../../src/app/profiles.js"
 import { AppRegistry } from "../../src/app/registry.js"
 import { AppResolve } from "../../src/app/resolve.js"
@@ -44,6 +45,7 @@ export const layer = Layer.mergeAll(
   Layer.provideMerge(
     Layer.mergeAll(
       Access.layer,
+      Billing.layerNone,
       Envelope.layerLocal,
       OAuthFetch.layerUnchecked,
       Layer.succeed(

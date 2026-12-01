@@ -6,10 +6,11 @@ import { App } from "@ren/schema/app"
 import type { AppListing } from "@ren/schema/app-listing"
 import { AppRegistry } from "@ren/schema/app-registry"
 import { Pagination } from "@ren/util/pagination"
-import { and, asc, eq, ilike, inArray, isNull, sql } from "drizzle-orm"
+import { and, asc, eq, ilike, inArray, isNull, not, sql } from "drizzle-orm"
 import { Context, Data, DateTime, Effect, Layer } from "effect"
 import { Access } from "../access.js"
 import type { Actor } from "../actor.js"
+import { Billing } from "../billing.js"
 import { Primitive } from "../primitive.js"
 import { AppQueries } from "./queries.js"
 import { AppValidation } from "./validation.js"
@@ -75,10 +76,17 @@ const listedDependencies = Effect.fnUntraced(function* (
     })
 })
 
-const entry = (row: {
-  readonly app: typeof Database.Schema.app.$inferSelect
-  readonly listing: typeof Database.Schema.app_listing.$inferSelect
-}): AppRegistry.Info => ({
+// oxlint-disable-next-line ren/no-comments -- An app whose every MCP is managed. An app without MCPs is not.
+const isOnlyManaged = sql`(exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' = 'managed') and not exists (select 1 from jsonb_each(${Database.Schema.app.mcps}) as mcp(slug, value) where mcp.value->'transport'->>'type' <> 'managed'))`
+
+// oxlint-disable-next-line ren/no-comments -- Without managed apps in the plan, the registry lists no app that only Ren's managed MCPs serve, and no app as managed.
+const entry = (
+  row: {
+    readonly app: typeof Database.Schema.app.$inferSelect
+    readonly listing: typeof Database.Schema.app_listing.$inferSelect
+  },
+  flags: Billing.Flags,
+): AppRegistry.Info => ({
   id: row.app.id,
   slug: row.app.slug,
   name: row.app.name,
@@ -90,7 +98,7 @@ const entry = (row: {
     examplePrompts: row.listing.example_prompts,
     toolCounts: Object.fromEntries(Object.entries(row.listing.tools).map(([mcp, tools]) => [mcp, tools.length])),
   },
-  managed: Object.values(row.app.mcps).some((mcp) => mcp.transport.type === "managed"),
+  managed: flags.managedApps && Object.values(row.app.mcps).some((mcp) => mcp.transport.type === "managed"),
   revision: row.app.revision,
 })
 
@@ -152,6 +160,9 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const database = yield* Database.Service
     const access = yield* Access.Service
+    const billing = yield* Billing.Service
+    const flagsOf = (actor: Actor.Info) =>
+      Effect.map(billing.entitlements(actor.organizationId), (entitlements) => entitlements.flags)
     const browse = (transaction: Database.Transaction, filter: ReturnType<typeof and>) =>
       transaction
         .select({ app: Database.Schema.app, listing: Database.Schema.app_listing })
@@ -345,14 +356,17 @@ export const layer = Layer.effect(
         }),
       }
     })
-    const find = Effect.fnUntraced(function* (actor: Actor.Info, idOrSlug: string) {
+    const find = Effect.fnUntraced(function* (actor: Actor.Info, idOrSlug: string, flags: Billing.Flags) {
       if (!isAllowed(actor, "get")) return yield* notFound
       const row = (yield* database.transaction((transaction) =>
         browse(
           transaction,
-          idOrSlug.startsWith("app_")
-            ? eq(Database.Schema.app.id, App.ID.make(idOrSlug))
-            : eq(Database.Schema.app.slug, idOrSlug),
+          and(
+            idOrSlug.startsWith("app_")
+              ? eq(Database.Schema.app.id, App.ID.make(idOrSlug))
+              : eq(Database.Schema.app.slug, idOrSlug),
+            flags.managedApps ? undefined : not(isOnlyManaged),
+          ),
         ),
       )).at(0)
       if (!row) return yield* notFound
@@ -361,6 +375,7 @@ export const layer = Layer.effect(
     return Service.of({
       list: Effect.fn("AppRegistry.list")(function* (actor, input) {
         if (!isAllowed(actor, "list")) return Pagination.page([], input)
+        const flags = yield* flagsOf(actor)
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const page = Pagination.page(
@@ -376,19 +391,21 @@ export const layer = Layer.effect(
                     ? sql`exists (select 1 from jsonb_each(${Database.Schema.app_listing.categories}) as entry(key, value) where entry.value @> ${JSON.stringify([input.category])}::jsonb)`
                     : undefined,
                   input.slugs ? inArray(Database.Schema.app.slug, [...input.slugs]) : undefined,
+                  flags.managedApps ? undefined : not(isOnlyManaged),
                 ),
               ),
               input,
             )
-            return { ...page, items: page.items.map(entry) }
+            return { ...page, items: page.items.map((row) => entry(row, flags)) }
           }),
         )
       }),
       get: Effect.fn("AppRegistry.get")(function* (actor, idOrSlug) {
-        return entry(yield* find(actor, idOrSlug))
+        const flags = yield* flagsOf(actor)
+        return entry(yield* find(actor, idOrSlug, flags), flags)
       }),
       tools: Effect.fn("AppRegistry.tools")(function* (actor, idOrSlug) {
-        return (yield* find(actor, idOrSlug)).listing.tools
+        return (yield* find(actor, idOrSlug, yield* flagsOf(actor))).listing.tools
       }),
       publish: Effect.fn("AppRegistry.publish")(function* (batch, options) {
         return yield* database

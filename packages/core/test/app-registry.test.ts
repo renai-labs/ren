@@ -1,9 +1,10 @@
 import { expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Mcp } from "@ren/schema/mcp"
-import { Effect, Result, Schema } from "effect"
+import { Effect, Layer, Result, Schema } from "effect"
 import { App } from "../src/app.js"
 import { AppRegistry } from "../src/app/registry.js"
+import { Billing } from "../src/billing.js"
 import { testEffect } from "./lib/effect.js"
 import { ProfilesFixture } from "./lib/profiles.js"
 import { Seed } from "./lib/seed.js"
@@ -157,6 +158,52 @@ it.live("browsing lists active listings by text, category and slugs", () =>
     expect(yield* slugs({ slugs: ["notion", "unlisted", "linear"] })).toEqual(["linear", "notion"])
     expect((yield* Effect.flip(registry.get(reader, "unlisted")))._tag).toBe("Primitive.NotFound")
   }),
+)
+
+it.live(
+  "without managed apps in the plan, the registry hides apps that only managed MCPs serve and lists none as managed",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* AppRegistry.Service
+      const reader = yield* Seed.actor(yield* Seed.organization(), "member")
+      yield* registry.publish({
+        apps: [
+          publication("linear"),
+          publication("notion", { mcps: { notion: ProfilesFixture.managed("Notion") } }),
+          publication("kernel", {
+            mcps: {
+              kernel: remote("https://kernel.example.com/mcp"),
+              browser: ProfilesFixture.managed("Kernel"),
+            },
+          }),
+        ],
+      })
+      const free = Layer.fresh(AppRegistry.layer).pipe(
+        Layer.provide(
+          Layer.succeed(
+            Billing.Service,
+            Billing.Service.of({
+              ...Billing.none,
+              entitlements: () => Effect.succeed({ credit: "ok", flags: { models: [], managedApps: false } }),
+            }),
+          ),
+        ),
+      )
+      const seen = yield* Effect.gen(function* () {
+        const listed = yield* AppRegistry.Service
+        return {
+          items: (yield* listed.list(reader, page)).items.map((item) => [item.slug, item.managed] as const),
+          notion: (yield* Effect.flip(listed.get(reader, "notion")))._tag,
+        }
+      }).pipe(Effect.provide(free))
+      expect(seen).toEqual({
+        items: [
+          ["kernel", false],
+          ["linear", false],
+        ],
+        notion: "Primitive.NotFound",
+      })
+    }),
 )
 
 it.live("publications racing from one expected revision give one edit", () =>

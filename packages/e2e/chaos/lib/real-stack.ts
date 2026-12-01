@@ -18,6 +18,7 @@ import { Access } from "@ren/core/access"
 import { Agent } from "@ren/core/agent"
 import { BrainHost } from "@ren/core/brain-host"
 import { BrainProvider } from "@ren/core/brain-provider"
+import { Billing } from "@ren/core/billing"
 import { Brains } from "@ren/core/brains"
 import { DurableRunner } from "@ren/core/durable-runner"
 import { Hands } from "@ren/core/hands"
@@ -280,6 +281,7 @@ export const start = async (options: {
       Layer.provideMerge(
         Layer.fresh(Brains.layer).pipe(
           Layer.provide(CredentialEnv.layerNone),
+          Layer.provide(Billing.layerNone),
           Layer.provide(BrainHost.layerCell),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)), Settings.layer]),
