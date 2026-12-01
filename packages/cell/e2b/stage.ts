@@ -19,7 +19,7 @@ const Options = Schema.Struct({
   E2B_TEMPLATE_OWNER: Schema.optionalKey(Schema.String),
   E2B_TEMPLATE_SEED: Schema.optionalKey(Schema.String).annotate({
     description:
-      "A folder of Ren’s bundles (bun machine/bundle.ts <folder>). The image then holds their dependencies, so a new machine downloads only the sources. They do not name the image: a template with the same system is not built again.",
+      "A folder of Ren’s bundles (bun machine/bundle.ts <folder>). The image then holds their dependencies, so a new machine downloads only the sources. Their version is part of the template’s tag, so new dependencies build a new template.",
   }),
 })
 
@@ -76,12 +76,6 @@ if (import.meta.main) {
     /^bun@/,
     "",
   )
-  const version = BundleBuild.hash([
-    ...entries,
-    { path: "bun", content: new TextEncoder().encode(bun) },
-    { path: "size", content: new TextEncoder().encode(`${size.cpuCount}/${size.memoryMB}`) },
-  ])
-  const tag = `${name}:${version}`
   const seed = options.E2B_TEMPLATE_SEED
   const dependencies =
     seed === undefined
@@ -94,6 +88,16 @@ if (import.meta.main) {
           ),
           (bundle) => ({ file: join(seed, Bundle.keyOf(bundle)), tree: Bundle.treeOf([bundle], "dependencies") }),
         )
+  const version = BundleBuild.hash([
+    ...entries,
+    { path: "bun", content: new TextEncoder().encode(bun) },
+    { path: "size", content: new TextEncoder().encode(`${size.cpuCount}/${size.memoryMB}`) },
+    ...Option.match(dependencies, {
+      onNone: () => [],
+      onSome: (found) => [{ path: "seed", content: new TextEncoder().encode(found.tree) }],
+    }),
+  ])
+  const tag = `${name}:${version}`
   const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
   const tags = (await Template.exists(name)) ? await Template.getTags(name) : []
   if (tags.some((each) => each.tag === version)) {
