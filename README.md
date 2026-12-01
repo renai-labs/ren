@@ -1,17 +1,17 @@
 <p align="right">
-  <a href="https://useren.ai"><img src=".github/assets/icons/website.svg" alt="Website" width="20"></a>&nbsp;&nbsp;
-  <a href="https://discord.gg/JwUnbrvNmR"><img src=".github/assets/icons/discord.svg" alt="Discord" width="20"></a>&nbsp;&nbsp;
-  <a href="https://x.com/renaibuild"><img src=".github/assets/icons/x.svg" alt="X" width="20"></a>&nbsp;&nbsp;
-  <a href="https://www.linkedin.com/company/111228943/"><img src=".github/assets/icons/linkedin.svg" alt="LinkedIn" width="20"></a>
+  <a href="https://useren.ai"><img src=".github/assets/icons/website.svg" alt="Website" width="20" height="20"></a>&nbsp;&nbsp;
+  <a href="https://discord.gg/JwUnbrvNmR"><img src=".github/assets/icons/discord.svg" alt="Discord" width="20" height="20"></a>&nbsp;&nbsp;
+  <a href="https://x.com/renaibuild"><img src=".github/assets/icons/x.svg" alt="X" width="20" height="20"></a>&nbsp;&nbsp;
+  <a href="https://www.linkedin.com/company/111228943/"><img src=".github/assets/icons/linkedin.svg" alt="LinkedIn" width="20" height="20"></a>
 </p>
 
 <p align="center">
   <a href="https://useren.ai">
-    <img src="packages/site/public/ren_logo_dark.svg" alt="Ren" width="72">
+    <img src="packages/site/public/ren_logo_dark.svg" alt="Ren" width="72" height="73">
   </a>
 </p>
 <h1 align="center">Ren</h1>
-<p align="center">Define agents and chain them into workflows your team shares.</p>
+<p align="center">Ren is a platform to build agent factories. Delegate your first task, then scale from a single chat into an autonomous factory your whole team runs on.</p>
 
 [![Ren](.github/assets/screenshot.png)](https://useren.ai)
 
