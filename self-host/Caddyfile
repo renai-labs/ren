@@ -1,0 +1,16 @@
+# The app at /app/, Ren's API on every other path. REN_ADDRESS is the site
+# address: :80 for plain HTTP, or a domain name for automatic HTTPS.
+{$REN_ADDRESS::80} {
+	redir / /app/
+	redir /app /app/
+	handle /app/* {
+		root * /srv
+		try_files {path} /app/index.html
+		file_server
+	}
+	handle {
+		reverse_proxy server:4100 {
+			flush_interval -1
+		}
+	}
+}

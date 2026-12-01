@@ -78,7 +78,127 @@ services:
     networks:
       - services
 
+  # The models: litellm.yaml, with the keys in .env.
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.106.6
+    command: ["--config", "/app/config.yaml", "--port", "4000"]
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?run setup.sh}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    volumes:
+      - ${LITELLM_CONFIG:-./litellm.yaml}:/app/config.yaml:ro
+    networks:
+      - services
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health/liveliness')",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # Ren's API. It starts each brain as a container of DOCKER_IMAGE through the
+  # host's Docker, so it holds the Docker socket: root on this machine.
+  server:
+    build:
+      context: ..
+      dockerfile: packages/server/Dockerfile
+      args:
+        WITH_DOCKER_CLI: "true"
+    image: ren-server
+    depends_on:
+      postgres:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+      egress:
+        condition: service_started
+      rustfs-setup:
+        condition: service_completed_successfully
+    environment:
+      NODE_ENV: production
+      PORT: "4100"
+      DATABASE_URL: postgres://ren:${POSTGRES_PASSWORD}@postgres:5432/ren
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run setup.sh}
+      BETTER_AUTH_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
+      TRUSTED_ORIGINS: ${REN_PUBLIC_URL:-http://localhost:8080}
+      APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/app
+      # Google sign-in is off; the server needs a value.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-none}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-none}
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-log}
+      POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
+      EMAIL_FROM: ${EMAIL_FROM:-Ren <ren@localhost>}
+      SIGNUP_MX_CHECK: ${SIGNUP_MX_CHECK:-true}
+      ENVELOPE_KEYS: ${ENVELOPE_KEYS:?run setup.sh}
+      BRAIN_KEYS: ${BRAIN_KEYS:?run setup.sh}
+      ENVIRONMENT_KEYS: ${ENVIRONMENT_KEYS:?run setup.sh}
+      DRIVE_BUCKET: ren-drives
+      DRIVE_ENDPOINT: http://rustfs:9000
+      DRIVE_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
+      DRIVE_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
+      DRIVE_ROLE_ARN: arn:aws:iam::000000000000:role/drive
+      SANDBOX_PROVIDER: docker
+      DOCKER_IMAGE: ${DOCKER_IMAGE:-ren-machine:latest}
+      DOCKER_NETWORK: ren-sandbox
+      DOCKER_OWNER: ren-self-host
+      # Brains reach Ren through the egress, on ren-services.
+      REN_URL: http://ren:4100
+      EGRESS_PROXY_ADDRESS: egress:1080
+      EGRESS_CA_FILE: /certs/mitm-ca.pem
+      EGRESS_PORT: "4443"
+      EGRESS_TLS_CERT: /certs/leaf.pem
+      EGRESS_TLS_KEY: /certs/leaf.key
+      EGRESS_TLS_CA: /certs/ca.pem
+      EGRESS_CONTROL_URLS: https://egress:9443
+      EGRESS_CONTROL_TLS_CERT: /certs/leaf.pem
+      EGRESS_CONTROL_TLS_KEY: /certs/leaf.key
+      EGRESS_CONTROL_TLS_CA: /certs/ca.pem
+      LITELLM_URL: http://litellm:4000
+      LITELLM_KEY: ${LITELLM_MASTER_KEY}
+    volumes:
+      - certificates:/certs:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./ren-settings.json:/etc/ren/settings.json:ro
+    networks:
+      front: {}
+      data: {}
+      sandbox: {}
+      services:
+        aliases: [ren]
+    restart: unless-stopped
+
+  # The app at /app/ and the API on every other path, on one origin.
+  web:
+    build:
+      context: .
+      dockerfile: web.Dockerfile
+      additional_contexts:
+        app: ../packages/app/dist
+    image: ren-web
+    depends_on:
+      - server
+    environment:
+      REN_ADDRESS: ${REN_ADDRESS:-:80}
+    ports:
+      - "${REN_PORT:-8080}:80"
+      - "${REN_HTTPS_PORT:-8443}:443"
+    volumes:
+      - caddy:/data
+    networks:
+      - front
+    restart: unless-stopped
+
 networks:
+  front:
+    name: ren-front
   sandbox:
     name: ren-sandbox
     internal: true
@@ -92,6 +212,7 @@ networks:
     internal: true
 
 volumes:
+  caddy:
   certificates:
   postgres:
   rustfs:
