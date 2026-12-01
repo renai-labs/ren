@@ -1,4 +1,5 @@
-# A self-hosted Ren on one machine. Run from this folder: docker compose up -d
+# A self-hosted Ren on one machine. setup.sh starts it; docker-compose.build.yml builds the
+# images from a checkout instead of pulling them.
 #
 # Networks: brain containers join only ren-sandbox, which has no route out;
 # the egress is their one way to the internet and to ren-services. Postgres is
@@ -12,13 +13,12 @@ services:
     image: oven/bun:1.4.5
     entrypoint: ["sh", "-c", "test -s /certs/leaf.pem || bun /opt/certificates.ts /certs"]
     volumes:
-      - ../repos/iron-proxy/script/certificates.ts:/opt/certificates.ts:ro
+      - ./certificates.ts:/opt/certificates.ts:ro
       - certificates:/certs
     network_mode: none
 
   egress:
-    build: ../repos/iron-proxy
-    image: ren-egress
+    image: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-egress:${REN_VERSION:-latest}
     command: ["--config", "/etc/ren-egress/egress.yaml"]
     depends_on:
       certificates:
@@ -107,12 +107,7 @@ services:
   # Ren's API. It starts each brain as a container of DOCKER_IMAGE through the
   # host's Docker, so it holds the Docker socket: root on this machine.
   server:
-    build:
-      context: ..
-      dockerfile: packages/server/Dockerfile
-      args:
-        WITH_DOCKER_CLI: "true"
-    image: ren-server
+    image: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-server:${REN_VERSION:-latest}
     depends_on:
       postgres:
         condition: service_healthy
@@ -129,7 +124,9 @@ services:
       BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run setup.sh}
       BETTER_AUTH_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
       TRUSTED_ORIGINS: ${REN_PUBLIC_URL:-http://localhost:8080}
-      APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/app
+      APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
+      # Browsers reach a brain through web, which forwards /brains/<container>/ to it.
+      BRAIN_CLIENT_URL: ${REN_PUBLIC_URL:-http://localhost:8080}/brains
       # Google sign-in is off; the server needs a value.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-none}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-none}
@@ -146,7 +143,7 @@ services:
       DRIVE_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
       DRIVE_ROLE_ARN: arn:aws:iam::000000000000:role/drive
       SANDBOX_PROVIDER: docker
-      DOCKER_IMAGE: ${DOCKER_IMAGE:-ren-machine:latest}
+      DOCKER_IMAGE: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-machine:${REN_VERSION:-latest}
       DOCKER_NETWORK: ren-sandbox
       DOCKER_OWNER: ren-self-host
       # Brains reach Ren through the egress, on ren-services.
@@ -177,12 +174,7 @@ services:
 
   # The app at /app/ and the API on every other path, on one origin.
   web:
-    build:
-      context: .
-      dockerfile: web.Dockerfile
-      additional_contexts:
-        app: ../packages/app/dist
-    image: ren-web
+    image: ${REN_IMAGES:-ghcr.io/renai-labs}/ren-web:${REN_VERSION:-latest}
     depends_on:
       - server
     environment:
@@ -194,6 +186,7 @@ services:
       - caddy:/data
     networks:
       - front
+      - sandbox
     restart: unless-stopped
 
 networks:

@@ -1,0 +1,87 @@
+name: self-host images
+
+# Publishes the images of a self-hosted Ren (self-host/) to ghcr.io/renai-labs for each push to
+# main: ren-server, ren-machine, ren-web and ren-egress, for x64 and arm64, tagged with the commit's
+# hash and latest. Each CPU builds on its own runner, then one tag joins both.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: self-host-images
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REN_IMAGES: ghcr.io/renai-labs
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    if: github.repository == 'renai-labs/ren'
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      REN_VERSION: ${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
+      - name: Sign in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build the images
+        working-directory: self-host
+        run: |
+          set -euo pipefail
+          bun run --cwd ../packages/cell image:docker "$REN_IMAGES/ren-machine"
+          docker tag "$REN_IMAGES/ren-machine:latest" "$REN_IMAGES/ren-machine:$REN_VERSION"
+          VITE_REN_VERSION="$GITHUB_SHA" bun run --cwd ../packages/app build
+          # Compose checks every variable of the file, even for a build: these values are never used.
+          export POSTGRES_PASSWORD=- DRIVE_ACCESS_KEY_ID=- DRIVE_SECRET_ACCESS_KEY=- LITELLM_MASTER_KEY=- \
+            BETTER_AUTH_SECRET=- ENVELOPE_KEYS=- BRAIN_KEYS=- ENVIRONMENT_KEYS=-
+          docker compose -f docker-compose.yml -f docker-compose.build.yml build --build-arg "REN_VERSION=$GITHUB_SHA"
+
+      - name: Push the images
+        run: |
+          set -euo pipefail
+          for image in ren-server ren-machine ren-web ren-egress; do
+            docker push --quiet "$REN_IMAGES/$image:$REN_VERSION"
+          done
+
+  publish:
+    name: publish
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Sign in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Tag both CPUs as the commit and latest
+        run: |
+          set -euo pipefail
+          for image in ren-server ren-machine ren-web ren-egress; do
+            docker buildx imagetools create \
+              --tag "$REN_IMAGES/$image:$GITHUB_SHA" --tag "$REN_IMAGES/$image:latest" \
+              "$REN_IMAGES/$image:$GITHUB_SHA-amd64" "$REN_IMAGES/$image:$GITHUB_SHA-arm64"
+          done
