@@ -69,14 +69,6 @@ export function TeamPlan() {
           >
             <Slider.Control className="relative flex h-4 cursor-pointer touch-none items-center select-none before:absolute before:inset-x-0 before:-inset-y-3">
               <Slider.Track className="relative h-1 w-full rounded-full bg-l-soft select-none">
-                {TEAM_TIERS.slice(1).map((stop, index) => (
-                  <span
-                    key={stop}
-                    aria-hidden
-                    className="absolute top-1/2 size-1 -translate-1/2 rounded-full bg-l-muted"
-                    style={{ left: `calc(8px + (100% - 16px) * ${index + 1} / ${LAST})` }}
-                  />
-                ))}
                 <Slider.Indicator className="rounded-full bg-l-fg select-none" />
                 <Slider.Thumb
                   aria-label="Monthly plan"
