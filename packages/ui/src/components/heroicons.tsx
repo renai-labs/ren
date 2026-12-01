@@ -106,6 +106,7 @@ import {
   QuestionMarkCircleIcon,
   QueueListIcon,
   RectangleStackIcon,
+  RocketLaunchIcon,
   ServerIcon,
   ShieldCheckIcon,
   ShieldExclamationIcon,
@@ -379,6 +380,7 @@ export const IconProgress = wrap(ArrowPathIcon)
 export const IconRefresh = wrap(ArrowPathIcon)
 export const IconRepeat = wrap(ArrowPathRoundedSquareIcon)
 export const IconRestore = wrap(ArrowUturnLeftIcon)
+export const IconRocket = wrap(RocketLaunchIcon)
 export const IconRosetteDiscountCheck = wrap(CheckBadgeIcon)
 export const IconRosetteDiscountCheckFilled = wrap(CheckBadgeIcon)
 export const IconRoute = wrap(MapIcon)
