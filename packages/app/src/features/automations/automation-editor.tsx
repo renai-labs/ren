@@ -502,6 +502,7 @@ function SpaceRow(props: {
 function Editor(props: {
   automation: Automation | undefined
   initialSpace: string
+  initialTrigger?: "schedule" | "webhook" | undefined
   scope: Scope
   tab: EditorTab
   onTab: (tab: EditorTab) => void
@@ -510,7 +511,7 @@ function Editor(props: {
   const navigate = useNavigate()
   const actions = useAutomationActions()
   const [initial, setInitial] = useState(() =>
-    Automations.draftOf(props.automation, props.initialSpace, localTimeZone()),
+    Automations.draftOf(props.automation, props.initialSpace, localTimeZone(), props.initialTrigger),
   )
   const [draft, setDraft] = useState(initial)
   const automation = props.automation
@@ -623,6 +624,7 @@ export function AutomationEditor(props: {
   onTab: (tab: EditorTab) => void
   onOpenRun: (sessionId: string) => void
   defaultSpace?: string | undefined
+  defaultTrigger?: "schedule" | "webhook" | undefined
 }) {
   const spaces = useSpaces()
   const scope = { scoped: props.scoped, spaceId: props.spaceId }
@@ -631,6 +633,7 @@ export function AutomationEditor(props: {
       <Editor
         automation={undefined}
         initialSpace={props.spaceId ?? props.defaultSpace ?? spaces.joined.at(0)?.id ?? ""}
+        initialTrigger={props.defaultTrigger}
         scope={scope}
         tab={props.tab}
         onTab={props.onTab}
