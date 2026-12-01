@@ -38,13 +38,14 @@ const adaptGroupInvitation = (raw: RawClient["invitation"]) => ({ preview: Endpo
 type SpaceListRequest = Parameters<RawClient["space"]["space.list"]>[0]
 type SpaceListInput = {
   readonly joined?: SpaceListRequest["query"]["joined"]
+  readonly kind?: SpaceListRequest["query"]["kind"]
   readonly page: SpaceListRequest["query"]["page"]
   readonly pageSize: SpaceListRequest["query"]["pageSize"]
 }
 const EndpointSpaceList = (raw: RawClient["space"]) => (input: SpaceListInput) =>
-  raw["space.list"]({ query: { joined: input["joined"], page: input["page"], pageSize: input["pageSize"] } }).pipe(
-    Effect.mapError(mapClientError),
-  )
+  raw["space.list"]({
+    query: { joined: input["joined"], kind: input["kind"], page: input["page"], pageSize: input["pageSize"] },
+  }).pipe(Effect.mapError(mapClientError))
 
 type SpaceGetRequest = Parameters<RawClient["space"]["space.get"]>[0]
 type SpaceGetInput = { readonly idOrSlug: SpaceGetRequest["params"]["idOrSlug"] }

@@ -154,6 +154,11 @@ describe("Space", () => {
         if (!own) return yield* Effect.die(new Error("expected Ada's private space"))
         yield* provisioning.createInitialMemberships(organizationId, { id: ada.userId, name: "Ada", email: ada.email })
         expect((yield* spaces.list(ada, page)).items.filter((space) => space.kind === "private")).toHaveLength(1)
+        expect(
+          (yield* spaces.list(admin, { ...page, kind: "private", joined: true })).items.map(
+            (space) => space.ownerUserId,
+          ),
+        ).toEqual([admin.userId])
         const two = yield* spaces.create(ada, { name: "Two" })
         const second = yield* Effect.exit(
           database.db

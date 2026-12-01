@@ -7,6 +7,10 @@ const operations = () => import("./operations.js")
 
 export const SpaceList = {
   joined: Flag.Boolean("joined").pipe(Flag.optional),
+  kind: Flag.Literals("kind", ["shared", "private"]).pipe(
+    Flag.optional,
+    Flag.withDescription("A shared space belongs to its members."),
+  ),
   page: Flag.Finite("page").pipe(Flag.optional),
   pageSize: Flag.Finite("page-size").pipe(Flag.optional),
 }

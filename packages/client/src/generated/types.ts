@@ -2178,12 +2178,25 @@ export type InvitationPreviewOutput = InvitationPreview
 export type SpaceListInput = {
   readonly joined?: {
     readonly joined?: boolean | undefined
+    readonly kind?: ("shared" | "private") | undefined
     readonly page: number
     readonly pageSize: number
   }["joined"]
-  readonly page: { readonly joined?: boolean | undefined; readonly page: number; readonly pageSize: number }["page"]
+  readonly kind?: {
+    readonly joined?: boolean | undefined
+    readonly kind?: ("shared" | "private") | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["kind"]
+  readonly page: {
+    readonly joined?: boolean | undefined
+    readonly kind?: ("shared" | "private") | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["page"]
   readonly pageSize: {
     readonly joined?: boolean | undefined
+    readonly kind?: ("shared" | "private") | undefined
     readonly page: number
     readonly pageSize: number
   }["pageSize"]
