@@ -118,6 +118,7 @@ if [ -z "$(get ANTHROPIC_API_KEY)$(get OPENAI_API_KEY)$(get OPENROUTER_API_KEY)"
   esac
   say "Saved the key in .env."
 fi
+if [ -n "${REN_VERSION:-}" ] && [ "$(get REN_VERSION)" != "$REN_VERSION" ]; then put REN_VERSION "$REN_VERSION"; fi
 images=$(get REN_IMAGES | grep . || echo ghcr.io/renai-labs)
 version=$(get REN_VERSION | grep . || echo latest)
 if [ -z "$(get BETTER_AUTH_SECRET)" ]; then

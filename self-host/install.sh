@@ -3,7 +3,14 @@
 set -eu
 
 main() {
-  ref=${REN_REF:-main}
+  # The files and the images of one release, so they always match.
+  latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/renai-labs/ren/releases/latest | sed -n 's#.*/releases/tag/##p')
+  ref=${REN_REF:-$latest}
+  [ -n "$ref" ] || {
+    echo "Ren has no release yet. To run it from source: git clone https://github.com/renai-labs/ren && ren/self-host/setup.sh --build" >&2
+    exit 1
+  }
+  export REN_VERSION="${REN_VERSION:-$ref}"
   dir=${REN_DIR:-$HOME/ren}
   source=${REN_SOURCE:-https://raw.githubusercontent.com/renai-labs/ren/$ref}
 
