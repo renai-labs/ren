@@ -1,5 +1,3 @@
-/* Embed shim: ?embed=<selector>&has=<text>&i=<n>&w=&h=&bd=<dunes slice>&theme=light|dark
-   Shows one tile's media alone at 0,0 so the landing page can iframe it. */
 (()=>{
 const P=new URLSearchParams(location.search), sel=P.get('embed'); if(!sel) return;
 const D=document.documentElement, has=P.get('has'), idx=+(P.get('i')||0), W=P.get('w'), H=P.get('h'), bd=P.get('bd');

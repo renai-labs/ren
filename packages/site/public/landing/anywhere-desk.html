@@ -11,13 +11,11 @@
 :root{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-in-out:cubic-bezier(0.77,0,0.175,1);--ease-cam:cubic-bezier(0.65,0,0.35,1)}
 [data-theme]{--canvas:#fff;--surface:#FAFAFA;--line:#EBEBEB;--line-2:#DEDEDE;--ink:#171717;--muted:#4D4D4D;--dunes:url(assets/dunes-field/anywhere-light.avif);color-scheme:light;
   --wa-bg:#F4F1EC;--wa-wall:url(assets/wa-wall-light.webp);--wa-bar:#F2F1EC;--wa-pill:#FDFCF9;--wa-in:#FFFFFF;--wa-out:#D9FDD3;--wa-ink:#0B0B0B;--wa-time:#6B6B6B;--wa-field:#FFFFFF;--wa-field-line:#D3D0C8;--wa-day:#FFFFFF;
-  /* Slack desktop, Aubergine theme, light (sampled from Mobbin) */
   --sl-chrome:linear-gradient(180deg,#4A154B 0%,#3F0E40 100%);--sl-side:#512A56;--sl-side-ink:rgba(255,255,255,.72);--sl-side-head:#fff;--sl-sel:rgba(255,255,255,.92);--sl-sel-ink:#3F0E40;--sl-sel-icon:#3F0E40;--sl-edge:rgba(255,255,255,.1);
   --sl-main:#FFFFFF;--sl-ink:#1D1C1D;--sl-muted:#616061;--sl-line:#E2E2E2;--sl-pill:#FFFFFF;--sl-mention-bg:rgba(29,155,209,.1);--sl-mention:#1264A3;--sl-react:rgba(29,28,29,.06);--sl-badge:rgba(29,28,29,.13);--sl-field:#FFFFFF;--sl-field-line:#BBBABB;--sl-btn-line:#D3D3D3;--sl-code:#E01E5A;--sl-code-bg:rgba(29,28,29,.04);--sl-code-line:rgba(29,28,29,.13);--sl-link:#1264A3;
   --win:#FAFAFA;--win-line:#EBEBEB;--win-ink:#666666;--win-shadow:0 1px 2px rgba(0,0,0,.04),0 12px 32px rgba(0,0,0,.10)}
 [data-theme="dark"]{--canvas:#000;--surface:#0A0A0A;--line:#242424;--line-2:#2E2E2E;--ink:#EDEDED;--muted:#A1A1A1;--dunes:url(assets/dunes-field/anywhere-dark.avif);color-scheme:dark;
   --wa-bg:#0B0C0C;--wa-wall:url(assets/wa-wall-dark.webp);--wa-bar:#0B0C0C;--wa-pill:#1F2121;--wa-in:#242626;--wa-out:#144D37;--wa-ink:#FFFFFF;--wa-time:rgba(255,255,255,.6);--wa-field:#1F2121;--wa-field-line:#2E3030;--wa-day:#242626;
-  /* Slack desktop, Aubergine theme, dark (sampled from Mobbin) */
   --sl-chrome:linear-gradient(180deg,#3B1544 0%,#2A0B30 55%,#1F0423 100%);--sl-side:linear-gradient(180deg,#1E1123 0%,#190E1C 100%);--sl-side-ink:rgba(232,232,232,.72);--sl-side-head:#E8E8E8;--sl-sel:#743D81;--sl-sel-ink:#FFFFFF;--sl-sel-icon:#FFFFFF;--sl-edge:rgba(255,255,255,.08);
   --sl-main:#1C1D21;--sl-ink:#D1D2D3;--sl-muted:#ABABAD;--sl-line:#2F3034;--sl-pill:#1C1D21;--sl-mention-bg:rgba(29,155,209,.18);--sl-mention:#59B4DF;--sl-react:rgba(232,232,232,.08);--sl-badge:rgba(232,232,232,.13);--sl-field:#242529;--sl-field-line:#434448;--sl-btn-line:#434448;--sl-code:#E8912D;--sl-code-bg:rgba(232,232,232,.04);--sl-code-line:rgba(232,232,232,.13);--sl-link:#59B4DF;
   --win:#1A1A1A;--win-line:#2A2A2A;--win-ink:#8F8F8F;--win-shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.45)}
@@ -53,7 +51,6 @@ body.dark .controls button{border-color:#2E2E2E}
 .tag img{width:14px;height:14px}
 .tag.hidden{opacity:0}
 
-/* ---------- iPhone ---------- */
 .phone{width:417px;height:876px;border-radius:68px;background:#111;padding:12px;box-shadow:0 0 0 1px var(--win-line),0 0 0 1.5px #2E2E2E inset,var(--win-shadow)}
 .screen{position:relative;width:393px;height:852px;border-radius:56px;overflow:hidden;background:var(--wa-bg) var(--wa-wall) 0 0/393px auto repeat;font-family:"SF Pro Variable",-apple-system,"SF Pro Text",Inter,system-ui,sans-serif;color:var(--wa-ink);-webkit-font-smoothing:antialiased}
 .island{position:absolute;left:134px;top:11px;width:125px;height:37px;border-radius:20px;background:#000;z-index:5}
@@ -89,7 +86,6 @@ body.dark .controls button{border-color:#2E2E2E}
 .home-ind{position:absolute;left:130px;bottom:8px;width:134px;height:5px;border-radius:3px;background:var(--wa-ink);opacity:.9}
 
 
-/* ---------- Slack desktop (2024 layout: rail + sidebar + channel, from Mobbin refs) ---------- */
 .slackwin{width:920px}
 .slack{width:920px;height:500px;overflow:hidden;background:var(--sl-chrome);display:grid;grid-template-columns:66px 1fr;grid-template-rows:38px 1fr;font-family:Lato,"Slack-Lato",system-ui,sans-serif;color:var(--sl-ink)}
 .sl-bar{grid-column:1/3;display:flex;align-items:center;padding:0 12px}
@@ -159,10 +155,8 @@ body.dark .controls button{border-color:#2E2E2E}
 .sl-in{opacity:0;transform:translateY(6px);transition:opacity 260ms var(--ease-out),transform 300ms var(--ease-out)}
 .sl-in.on{opacity:1;transform:none}
 
-/* ---------- browser window with the real Ren web app ---------- */
 .panel{border-radius:12px;overflow:hidden;background:var(--win);box-shadow:0 0 0 1px var(--win-line),var(--win-shadow)}
 .panel .chrome{height:36px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;border-bottom:1px solid var(--win-line);background:var(--win);font:400 12px/16px 'Geist Mono',ui-monospace,monospace;color:var(--win-ink)}
-/* ---------- Ren web app, rebuilt from packages/ui tokens + conversation-shell (SF Pro / IBM Plex Mono) ---------- */
 @font-face{font-family:"SF Pro Variable";font-style:normal;font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
 [data-theme]{--r-outer:#f2f2f2;--r-card:#f9f9f9;--r-sec:#ffffff;--r-fill:rgba(0,0,0,.04);--r-fill2:rgba(0,0,0,.08);--r-ink:#1b1b1b;--r-ink2:#5d5d5d;--r-ink3:#8a8a8a;--r-line:rgba(0,0,0,.08);--r-inv:#ffffff}
 [data-theme="dark"]{--r-outer:#101010;--r-card:#151515;--r-sec:#1f1f1f;--r-fill:rgba(255,255,255,.04);--r-fill2:rgba(255,255,255,.08);--r-ink:#f1f1f1;--r-ink2:#a3a3a3;--r-ink3:#777777;--r-line:rgba(255,255,255,.08);--r-inv:#101010}
@@ -255,7 +249,7 @@ body.dark .controls button{border-color:#2E2E2E}
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches; let SPEED=1;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms/SPEED));
 const h=(html)=>{ const t=document.createElement('template'); t.innerHTML=html.trim(); return t.content.firstElementChild; };
-const I={ /* SF-symbol-like strokes */
+const I={
   back:'<svg width="13" height="22" viewBox="0 0 13 22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 2 2 11l9 9"/></svg>',
   video:'<svg width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="1.5" y="2" width="17" height="16" rx="4"/><path d="M18.5 8 26 3.5v13L18.5 12z"/></svg>',
   phone:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M5.5 2.5h3l1.8 4.6-2.3 1.6a12 12 0 0 0 7.3 7.3l1.6-2.3 4.6 1.8v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 3.5 4.7a2 2 0 0 1 2-2.2z"/></svg>',
@@ -295,7 +289,6 @@ Object.assign(I,{
 });
 const REN='assets/ren-logo.svg';
 
-/* WhatsApp: Maya's lines are the ones in the docs' web activity (20:03:28, 20:03:58, 20:04:28). */
 const WA=[
   {who:'out',t:'Do order emails still show prices in dollars?',at:'8:02 PM'},
   {who:'in',t:'Checking.',at:'8:02 PM'},
@@ -326,7 +319,6 @@ function phone(){
   return {el, rest(){ set(WA.length); }, async play(on,start=3,step=760){ set(start); for(let k=start;k<WA.length;k++){ await sleep(k===start?450:(WA[k].who==='in'&&WA[k-1].who==='in'?560:step)); if(!on()) return; reveal(k); } } };
 }
 
-/* Slack: Maya tags @Ren in #engineering; Ren adds 👀 and answers in the thread (slack/reply.ts). */
 function slack(){
   const ms=`<span class="sl-av"><img src="assets/avatars/maya.jpg" alt=""></span>`;
   const ask=`<span class="mention">@Ren</span> the CSV export still writes <code>$1249.50</code>. Can it write a plain number and add a currency column?`;
@@ -372,11 +364,10 @@ function slack(){
 
 const TB={"file": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2l.117 .007a1 1 0 0 1 .876 .876l.007 .117v4l.005 .15a2 2 0 0 0 1.838 1.844l.157 .006h4l.117 .007a1 1 0 0 1 .876 .876l.007 .117v9a3 3 0 0 1 -2.824 2.995l-.176 .005h-10a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-14a3 3 0 0 1 2.824 -2.995l.176 -.005zm3 14h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m0 -4h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m-5 -4h-1a1 1 0 1 0 0 2h1a1 1 0 0 0 0 -2\" /> <path d=\"M19 7h-4l-.001 -4.001z\" />", "msg": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M18 3a4 4 0 0 1 4 4v8a4 4 0 0 1 -4 4h-4.724l-4.762 2.857a1 1 0 0 1 -1.508 -.743l-.006 -.114v-2h-1a4 4 0 0 1 -3.995 -3.8l-.005 -.2v-8a4 4 0 0 1 4 -4zm-4 9h-6a1 1 0 0 0 0 2h6a1 1 0 0 0 0 -2m2 -4h-8a1 1 0 1 0 0 2h8a1 1 0 0 0 0 -2\" />", "bolt": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M13 2l.018 .001l.016 .001l.083 .005l.011 .002h.011l.038 .009l.052 .008l.016 .006l.011 .001l.029 .011l.052 .014l.019 .009l.015 .004l.028 .014l.04 .017l.021 .012l.022 .01l.023 .015l.031 .017l.034 .024l.018 .011l.013 .012l.024 .017l.038 .034l.022 .017l.008 .01l.014 .012l.036 .041l.026 .027l.006 .009c.12 .147 .196 .322 .218 .513l.001 .012l.002 .041l.004 .064v6h5a1 1 0 0 1 .868 1.497l-.06 .091l-8 11c-.568 .783 -1.808 .38 -1.808 -.588v-6h-5a1 1 0 0 1 -.868 -1.497l.06 -.091l8 -11l.01 -.013l.018 -.024l.033 -.038l.018 -.022l.009 -.008l.013 -.014l.04 -.036l.028 -.026l.008 -.006a1 1 0 0 1 .402 -.199l.011 -.001l.027 -.005l.074 -.013l.011 -.001l.041 -.002z\" />", "folder": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 3a1 1 0 0 1 .608 .206l.1 .087l2.706 2.707h6.586a3 3 0 0 1 2.995 2.824l.005 .176v8a3 3 0 0 1 -2.824 2.995l-.176 .005h-14a3 3 0 0 1 -2.995 -2.824l-.005 -.176v-11a3 3 0 0 1 2.824 -2.995l.176 -.005h4z\" />", "grid": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 3a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M19 3a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M9 13a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" /> <path d=\"M19 13a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-4a2 2 0 0 1 -2 -2v-4a2 2 0 0 1 2 -2z\" />", "lock": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2a5 5 0 0 1 5 5v3a3 3 0 0 1 3 3v6a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-6a3 3 0 0 1 3 -3v-3a5 5 0 0 1 5 -5m0 12a2 2 0 0 0 -1.995 1.85l-.005 .15a2 2 0 1 0 2 -2m0 -10a3 3 0 0 0 -3 3v3h6v-3a3 3 0 0 0 -3 -3\" />", "filter": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M20 3h-16a1 1 0 0 0 -1 1v2.227l.008 .223a3 3 0 0 0 .772 1.795l4.22 4.641v8.114a1 1 0 0 0 1.316 .949l6 -2l.108 -.043a1 1 0 0 0 .576 -.906v-6.586l4.121 -4.12a3 3 0 0 0 .879 -2.123v-2.171a1 1 0 0 0 -1 -1z\" />", "help": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 2c5.523 0 10 4.477 10 10a10 10 0 0 1 -19.995 .324l-.005 -.324l.004 -.28c.148 -5.393 4.566 -9.72 9.996 -9.72zm0 13a1 1 0 0 0 -.993 .883l-.007 .117l.007 .127a1 1 0 0 0 1.986 0l.007 -.117l-.007 -.127a1 1 0 0 0 -.993 -.883zm1.368 -6.673a2.98 2.98 0 0 0 -3.631 .728a1 1 0 0 0 1.44 1.383l.171 -.18a.98 .98 0 0 1 1.11 -.15a1 1 0 0 1 -.34 1.886l-.232 .012a1 1 0 0 0 .111 1.994a3 3 0 0 0 1.371 -5.673z\" />", "gear": "F<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M14.647 4.081a.724 .724 0 0 0 1.08 .448c2.439 -1.485 5.23 1.305 3.745 3.744a.724 .724 0 0 0 .447 1.08c2.775 .673 2.775 4.62 0 5.294a.724 .724 0 0 0 -.448 1.08c1.485 2.439 -1.305 5.23 -3.744 3.745a.724 .724 0 0 0 -1.08 .447c-.673 2.775 -4.62 2.775 -5.294 0a.724 .724 0 0 0 -1.08 -.448c-2.439 1.485 -5.23 -1.305 -3.745 -3.744a.724 .724 0 0 0 -.447 -1.08c-2.775 -.673 -2.775 -4.62 0 -5.294a.724 .724 0 0 0 .448 -1.08c-1.485 -2.439 1.305 -5.23 3.744 -3.745a.722 .722 0 0 0 1.08 -.447c.673 -2.775 4.62 -2.775 5.294 0zm-2.647 4.919a3 3 0 1 0 0 6a3 3 0 0 0 0 -6\" />", "term": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M5 7l5 5l-5 5\" /> <path d=\"M12 19l7 0\" />", "edit": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1\" /> <path d=\"M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415\" /> <path d=\"M16 5l3 3\" />", "list": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 6l11 0\" /> <path d=\"M9 12l11 0\" /> <path d=\"M9 18l11 0\" /> <path d=\"M5 6l0 .01\" /> <path d=\"M5 12l0 .01\" /> <path d=\"M5 18l0 .01\" />", "search": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0\" /> <path d=\"M21 21l-6 -6\" />", "side": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12\" /> <path d=\"M15 4l0 16\" />", "dots": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" /> <path d=\"M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" /> <path d=\"M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0\" />", "up": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 5l0 14\" /> <path d=\"M18 11l-6 -6\" /> <path d=\"M6 11l6 -6\" />", "plus": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M12 5l0 14\" /> <path d=\"M5 12l14 0\" />", "chev": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M9 6l6 6l-6 6\" />", "chevd": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M6 9l6 6l6 -6\" />", "x": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M18 6l-12 12\" /> <path d=\"M6 6l12 12\" />", "max": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 8v-2a2 2 0 0 1 2 -2h2\" /> <path d=\"M4 16v2a2 2 0 0 0 2 2h2\" /> <path d=\"M16 4h2a2 2 0 0 1 2 2v2\" /> <path d=\"M16 20h2a2 2 0 0 0 2 -2v-2\" />", "circle": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0\" />", "lines": "O<path stroke=\"none\" d=\"M0 0h24v24H0z\" fill=\"none\" /> <path d=\"M4 6l16 0\" /> <path d=\"M4 12l10 0\" /> <path d=\"M4 18l14 0\" />", "cube": "F<path d=\"M12 2.2 3.6 6.6 12 11l8.4-4.4z\"/><path d=\"M3 7.9v8.9l8.3 4.6v-9z\"/><path d=\"M21 7.9l-8.3 4.5v9l8.3-4.6z\"/>"};
 const tb=(k,s=20)=>{const v=TB[k];const f=v[0]==="F";return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" ${f?"fill=\"currentColor\" stroke=\"none\"":"fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\""}>${v.slice(1)}</svg>`;};
-/* Ren web app: Maya's WhatsApp message, Ren's real answer (docs screenshot), then a prompt typed in the web composer. */
 const REN_MARK='<svg width="20" height="20" viewBox="0 0 148 151" fill="currentColor"><rect x="81" y="27" width="28.4" height="82.7" rx="10"/><path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z"/><path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z"/></svg>';
 const PROMPT='Looks good. Commit the invoice change too.';
 const REPLY='Committed as <b>Invoice PDF in the buyer’s currency</b>. The tests pass, and the CSV export is still on your list.';
-const ACT=[ // from the docs screenshot, oldest first
+const ACT=[
   ['t','file','Writing shipping-update.ts','+16 −0'],['t','term','Installing dependencies'],['t','file','Writing money.ts','+4 −0'],
   ['t','file','Editing order-confirmation.ts','+1 −0'],['t','file','Editing order-confirmation.ts','+5 −5'],['t','file','Writing order-confirmation.test.ts','+14 −0'],['t','term','Running tests'],
   ['m','msg','Yes, change the shipping email too.','20:03:28'],['t','file','Editing shipping-update.ts','+1 −0'],['t','file','Writing shipping-update.test.ts','+8 −0'],['t','term','Running tests'],
@@ -443,23 +434,19 @@ const tput=(t,x,y)=>{ t.style.transform=`translate3d(${x}px,${y}px,0)`; };
 
 function build(world,isDark){
   const d=desk(isDark), s=slack(), p=phone(); [d,s,p].forEach(o=>world.appendChild(o.el));
-  /* rest: the composition (phone 417x876, slack 820x500, desk 1200x640) */
   const REST={d:[-92,-114,.44],s:[-268,-40,.36],p:[-187,-82,.33]};
   const order=(front)=>{ const z={d:1,s:2,p:3}; if(front) z[front]=5; d.el.style.zIndex=z.d; s.el.style.zIndex=z.s; p.el.style.zIndex=z.p; };
-  const focus=(k)=>{ // k in d|s|p or null
+  const focus=(k)=>{
     [['d',d],['s',s],['p',p]].forEach(([n,o])=>o.el.classList.toggle('back',!!k&&n!==k)); order(k); };
   const rest=()=>{ put(d,...REST.d); put(s,...REST.s); put(p,...REST.p); focus('p'); d.el.classList.remove('back'); s.rest(); p.rest(); d.rest(); };
   rest();
-  const PH={big:[-154,-453,.74]}; // phone zoomed in, chat bottom + input in view
+  const PH={big:[-154,-453,.74]};
   return {rest, async play(on){
-    // 1 WhatsApp: come forward, then zoom in on the chat and let it play
     focus('p'); put(p,-88,-184,.42); put(s,-290,-20,.32); put(d,-260,-180,.33);
     await sleep(700); if(!on()) return; put(p,...PH.big); await sleep(650); if(!on()) return;
     await p.play(on,3); if(!on()) return; await sleep(1100); if(!on()) return;
-    // 2 Slack
     focus('s'); put(p,150,-150,.32); put(s,-494,-254,.82); put(d,-250,-190,.33);
     await sleep(700); if(!on()) return; await s.play(on); if(!on()) return; await sleep(1500); if(!on()) return;
-    // 3 the web app: whole window, then zoom into the composer, type and send, pan to Activity, back for the reply
     focus('d'); put(s,-290,0,.3); put(p,150,-150,.32); put(d,-274,-159,.38);
     await sleep(800); if(!on()) return;
     put(d,-518,-458,.8); await sleep(950); if(!on()) return;

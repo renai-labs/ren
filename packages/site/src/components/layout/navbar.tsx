@@ -234,7 +234,7 @@ export function Navbar(props: { path: string; useCases: { label: string; href: s
           <a href={OPEN_APP_URL} className="mr-3 l-label text-l-fg transition-opacity hover:opacity-80">
             Log in
           </a>
-          <a href={demoHref("navbar")} className="l-btn l-btn-soft max-xl:hidden">
+          <a href={demoHref("navbar")} className="l-btn-soft l-btn max-xl:hidden">
             Book a demo
           </a>
           <a href={signupHref("navbar")} className="l-btn l-btn-solid">

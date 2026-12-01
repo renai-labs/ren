@@ -50,18 +50,15 @@ header.top p{color:var(--muted);max-width:456px}
 .notes h2{font-size:20px;line-height:26px;font-weight:600;letter-spacing:-0.02em;color:var(--ink)}
 .notes ul{padding-left:18px;display:flex;flex-direction:column;gap:6px}
 
-/* slots: every card is absolutely placed; transform moves it (FLIP-style) */
 .slot{position:absolute;left:0;top:0;width:380px;transition:transform 480ms var(--ease-in-out),opacity 300ms ease}
 .slot.main{z-index:5}
 .slot.hide{opacity:0;pointer-events:none}
 
-/* lattice (lattice.tsx + factory.css) */
 .f-lattice{--rest:.25;position:relative;display:inline-block;width:14px;height:14px;color:var(--f-text-2)}
 .f-cell{position:absolute;width:4px;height:4px;border-radius:.7px;background:currentColor;opacity:var(--rest);animation:f-orb-comet 1.7s cubic-bezier(0.22,1,0.36,1) infinite both}
 .f-cell[data-still]{animation:none;opacity:.12}
 @keyframes f-orb-comet{0%{opacity:.9;transform:scale(1.12);animation-timing-function:linear}45%,100%{opacity:var(--rest);transform:scale(1)}}
 
-/* factory card (card.tsx) */
 .f-card{border-radius:10px;background:var(--f-bg-secondary);box-shadow:var(--shadow);padding:16px 14px;display:flex;flex-direction:column;gap:8px;color:var(--f-text-1);font:400 12px/16px Geist,sans-serif;min-height:108px}
 .f-btnrow{display:flex;gap:6px;padding:10px 0 0 22px}
 .f-btn{flex:1;display:flex;align-items:center;justify-content:center;gap:4px;height:24px;border-radius:6px;font-weight:500;color:var(--f-ink);transition:transform 140ms var(--ease-out)}
@@ -90,7 +87,6 @@ header.top p{color:var(--muted);max-width:456px}
 .grow{flex:1}
 .muted{color:var(--f-text-2)}
 
-/* column / lanes chrome */
 .chrome{position:absolute;transition:opacity 500ms ease,transform 900ms var(--ease-in-out);opacity:0;pointer-events:none}
 .tile.open .chrome{opacity:1}
 .colbox{border-radius:14px;background:var(--f-bg-tertiary);box-shadow:inset 0 0 0 1px var(--f-ring)}
@@ -155,7 +151,6 @@ const ICON={
   clock:'<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>',
   dollar:'<svg class="ico" viewBox="0 0 24 24"><path d="M16.7 8A3 3 0 0 0 14 6h-4a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6h-4a3 3 0 0 1-2.7-2M12 3v3m0 12v3"/></svg>',
   tok:'<svg class="ico" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>'};
-/* tasks: titles and labels from packages/site/src/lib/factory/catalog.ts */
 const TASKS=[
   {id:'main',title:'Cache space instructions per turn',label:'perf',ref:2481,phase:'working',act:'Adding a per-turn cache to SpaceInstructions',m:['4m 12s','0.83','128k']},
   {id:'a',title:'Webhook delivery log',label:'feature',ref:2476,phase:'review',act:'Reviewing 6 files',m:['9m 02s','1.41','184k']},
@@ -174,7 +169,6 @@ function cardHTML(t){
 function makeSlot(world,t){ const s=document.createElement('div'); s.className='slot'+(t.id==='main'?' main':' hide'); s.dataset.id=t.id; s.innerHTML=cardHTML(t); s.querySelectorAll('.lat').forEach(l=>l.appendChild(lattice())); world.appendChild(s); return s; }
 function setPhase(slot,t,phase){ t.phase=phase; if(phase==='queued') t.act=''; if(phase==='done') t.act='Merged'; slot.innerHTML=cardHTML(t); slot.querySelectorAll('.lat').forEach(l=>l.appendChild(lattice())); }
 const place=(s,x,y,sc=1,op=1,extra='')=>{ s.style.transform=`translate3d(${x}px,${y}px,0) scale(${sc}) ${extra}`; s.style.opacity=op; };
-/* the activity line scrolls up: the old line rises and fades, the new one comes up from below */
 function setActivity(slot,text,instant){ const a=slot.querySelector('.f-activity'); if(!a) return; let roll=a.querySelector('.roll'); if(!roll){ a.innerHTML='<div class="roll"><div class="ln"></div></div>'; roll=a.querySelector('.roll'); }
   const old=roll.querySelector('.ln:last-child'); if(old&&old.textContent===text) return;
   if(instant||reduce){ roll.innerHTML=`<div class="ln">${text}</div>`; roll.getAnimations().forEach(x=>x.cancel()); return; }
@@ -182,7 +176,6 @@ function setActivity(slot,text,instant){ const a=slot.querySelector('.f-activity
   const first=roll.firstElementChild; first.style.opacity=0;
   const anim=roll.animate([{transform:'translateY(0)'},{transform:'translateY(-16px)'}],{duration:360/SPEED,easing:'cubic-bezier(0.23,1,0.32,1)',fill:'forwards'});
   anim.onfinish=()=>{ if(roll.children.length>1&&roll.firstElementChild===first){ first.remove(); anim.cancel(); } }; }
-/* the main card is alive at rest: activity + metrics, and can reset */
 const ACTS=['Adding a per-turn cache to SpaceInstructions','Clearing the cache when the space edits them','Running bun test packages/core','Pushing to the pull request','Reading the space instructions loader'];
 function animateMain(slot){ let i=0,s=252,c=.83,k=128;
   const paint=()=>{ const q=c=>slot.querySelector(c); if(q('.m-t')){ q('.m-t').textContent=`${Math.floor(s/60)}m ${String(s%60).padStart(2,'0')}s`; q('.m-c').textContent=c.toFixed(2); q('.m-k').textContent=Math.round(k)+'k'; } };
@@ -190,8 +183,7 @@ function animateMain(slot){ let i=0,s=252,c=.83,k=128;
   (async()=>{ for(;;){ await wait(2400); if(slot.dataset.lock||slot.dataset.hold) continue; i=(i+1)%ACTS.length; setActivity(slot,ACTS[i]); } })();
   slot._reset=()=>{ i=0; s=252; c=.83; k=128; paint(); setActivity(slot,ACTS[0],true); }; }
 
-/* each variant: open(), close(), loop while open */
-const H=116; // card height + gap
+const H=116;
 const VARIANTS={
   stack(world,tile){ const order=['a','b','main','c','d']; const S={}; TASKS.slice(0,5).forEach(t=>S[t.id]=makeSlot(world,t));
     const layout=()=>order.forEach((id,i)=>{ if(id==='main'){ place(S.main,0,(i-2)*H); return; } place(S[id],0,(i-2)*H,.97,1); });

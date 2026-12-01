@@ -1,6 +1,6 @@
 ---
 title: End-to-end tests on web and mobile
-summary: "Ren writes, runs and maintains end-to-end tests for your web and mobile apps, and QAs every PR with recordings."
+summary: "Ren writes, runs and maintains end-to-end tests for your web and mobile apps, and QAs every PR with screen recordings."
 order: 3
 link: Explore testing
 embed:

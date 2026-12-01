@@ -135,7 +135,6 @@ export function FactoryBoard({
   const [ids, setIds] = useState<BoardIds>(() => ({ previous: new Set(), current: currentIds }))
   if (ids.current !== currentIds) setIds({ previous: ids.current, current: currentIds })
   const columnRefs = useRef<Partial<Record<Stage, HTMLDivElement | null>>>({})
-  const [scrolled, setScrolled] = useState(false)
 
   const [focused, setFocused] = useState<Stage>(startAt ?? "backlog")
   const offsetOf = (stage: Stage) => {
@@ -149,7 +148,6 @@ export function FactoryBoard({
     element.scrollLeft = Math.max(0, offsetOf(startAt))
   }, [startAt, compact])
   const onScroll = (element: HTMLDivElement) => {
-    setScrolled(element.scrollTop > 0)
     if (!compact) return
     const nearest = STAGES.reduce((best, stage) =>
       Math.abs(offsetOf(stage) - element.scrollLeft) < Math.abs(offsetOf(best) - element.scrollLeft) ? stage : best,
@@ -192,13 +190,10 @@ export function FactoryBoard({
           <motion.div
             ref={scroller}
             layoutScroll
-            data-scrolled={scrolled ? "" : undefined}
             onScroll={(event) => onScroll(event.currentTarget)}
             className={cn(
-              "group/scroll absolute inset-0 f-scroll",
-              compact
-                ? "snap-x snap-mandatory scroll-pl-3 overflow-x-auto overflow-y-hidden overscroll-x-contain"
-                : "overflow-auto overscroll-contain",
+              "absolute inset-0 f-scroll overflow-x-auto overflow-y-hidden overscroll-x-contain",
+              compact && "snap-x snap-mandatory scroll-pl-3",
             )}
           >
             <div className={cn("flex min-h-full w-max pt-[20px] pb-10", compact ? "gap-4 px-3" : "gap-[28px] px-6")}>
