@@ -8,6 +8,14 @@ const it = testEffect(ApiFixture.layer)
 
 const json = (response: Response) => Effect.promise<unknown>(() => response.json())
 
+const notDone = (step: string) => ({
+  step,
+  completedAt: null,
+  reward: null,
+  earnedMicroUsd: 0,
+  earnedByCallerMicroUsd: 0,
+})
+
 it.live("a member reads both onboarding checklists and hides each one", () =>
   Effect.gen(function* () {
     const owner = yield* ApiFixture.owner()
@@ -15,11 +23,11 @@ it.live("a member reads both onboarding checklists and hides each one", () =>
     expect(read.status).toBe(200)
     expect(yield* json(read)).toEqual({
       organization: {
-        steps: Onboarding.OrganizationStep.literals.map((step) => ({ step, completedAt: null })),
+        steps: Onboarding.OrganizationStep.literals.map(notDone),
         dismissedAt: null,
       },
       personal: {
-        steps: Onboarding.PersonalStep.literals.map((step) => ({ step, completedAt: null })),
+        steps: Onboarding.PersonalStep.literals.map(notDone),
         dismissedAt: null,
       },
     })
@@ -42,7 +50,7 @@ it.live(
         const marked = yield* owner.request("POST", "/onboarding/complete", { step })
         expect(marked.status).toBe(200)
         expect(yield* json(marked)).toMatchObject({
-          personal: { steps: expect.arrayContaining([{ step, completedAt: expect.any(String) }]) },
+          personal: { steps: expect.arrayContaining([{ ...notDone(step), completedAt: expect.any(String) }]) },
         })
       }
       for (const step of ["gmail.connected", "slack.connected", "apps.connected"])

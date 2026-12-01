@@ -649,7 +649,11 @@ export const layer = Layer.effect(
             return yield* written(transaction, rows)
           }),
         )
-        yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.webhookCreated)
+        yield* onboarding.record(
+          actor.organizationId,
+          Onboarding.steps.organization.webhookCreated,
+          Onboarding.actorOf(actor),
+        )
         return created
       }),
       update: Effect.fn("Webhooks.update")(function* (actor: Actor.Info, id: Webhook.ID, input: Webhook.UpdateInput) {

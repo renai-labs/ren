@@ -113,6 +113,45 @@ describe("OnboardingRewards", () => {
     }),
   )
 
+  it.live("shows each step's offer, what its completions earned, and what the caller's own actions earned", () =>
+    Effect.gen(function* () {
+      const onboarding = yield* Onboarding.Service
+      const organizationId = yield* Seed.organization()
+      const ada = yield* Seed.actor(organizationId, "owner")
+      const grace = yield* Seed.actor(organizationId, "member")
+      yield* onboarding.record(organizationId, Onboarding.steps.organization.slackConnected, { actor: ada.userId })
+      yield* Effect.forEach(["usr_ada", "usr_grace", "usr_joan"], (who) =>
+        onboarding.record(organizationId, Onboarding.steps.organization.memberJoined, { occurrence: who }),
+      )
+      yield* Queue.takeN(grants, 3)
+      const state = (info: Onboarding.Info, step: Onboarding.Step) =>
+        [...info.organization.steps, ...info.personal.steps].find((each) => each.step === step)
+      const adas = yield* onboarding.get(ada)
+      expect(state(adas, Onboarding.steps.organization.slackConnected)).toMatchObject({
+        reward: { microUsd: 3_000_000 },
+        earnedMicroUsd: 3_000_000,
+        earnedByCallerMicroUsd: 3_000_000,
+      })
+      expect(state(adas, Onboarding.steps.organization.memberJoined)).toMatchObject({
+        reward: { microUsd: 1_000_000, upTo: 2 },
+        earnedMicroUsd: 2_000_000,
+        earnedByCallerMicroUsd: 0,
+      })
+      expect(state(adas, Onboarding.steps.personal.appsConnected)).toMatchObject({
+        reward: { microUsd: 3_000_000 },
+        earnedMicroUsd: 0,
+      })
+      expect(state(adas, Onboarding.steps.organization.artifactCreated)).toMatchObject({
+        reward: null,
+        earnedMicroUsd: 0,
+      })
+      expect(state(yield* onboarding.get(grace), Onboarding.steps.organization.slackConnected)).toMatchObject({
+        earnedMicroUsd: 3_000_000,
+        earnedByCallerMicroUsd: 0,
+      })
+    }),
+  )
+
   it.live("gives nothing for a step completed before its reward was configured", () =>
     Effect.gen(function* () {
       const organizationId = yield* Seed.organization()
@@ -120,18 +159,64 @@ describe("OnboardingRewards", () => {
       yield* Effect.flatMap(Onboarding.Service, (onboarding) =>
         Effect.all([
           onboarding.record(organizationId, Onboarding.steps.organization.slackConnected),
-          ...(["gmail", "granola", "github"] as const).map((slug) =>
+          ...(["gmail", "granola", "google-drive"] as const).map((slug) =>
             onboarding.recordPersonal(ada, Onboarding.appSteps[slug]),
           ),
         ]),
       ).pipe(Effect.provide(Layer.fresh(Onboarding.layer)))
       const onboarding = yield* Onboarding.Service
       yield* onboarding.record(organizationId, Onboarding.steps.organization.slackConnected)
-      yield* onboarding.recordPersonal(ada, Onboarding.appSteps["google-drive"])
+      yield* onboarding.recordPersonal(ada, Onboarding.appSteps.gmail)
       yield* onboarding.record(organizationId, Onboarding.steps.organization.githubConnected)
       expect(yield* Queue.take(grants)).toEqual(grant(organizationId, 3_000_000, "onboarding:github.connected"))
       expect(yield* Queue.size(grants)).toBe(0)
+      const info = yield* onboarding.get(ada)
+      expect(
+        [...info.organization.steps, ...info.personal.steps]
+          .filter((state) => state.step !== Onboarding.steps.organization.githubConnected)
+          .every((state) => state.earnedMicroUsd === 0),
+      ).toBe(true)
     }),
+  )
+
+  it.live("keeps what a completion earned after its reward changes", () =>
+    Effect.gen(function* () {
+      const onboarding = yield* Onboarding.Service
+      const organizationId = yield* Seed.organization()
+      const ada = yield* Seed.actor(organizationId, "owner")
+      yield* onboarding.record(organizationId, Onboarding.steps.organization.slackConnected)
+      yield* Queue.take(grants)
+      const read = (rewards: Readonly<Partial<Record<Onboarding.Step, Onboarding.Reward>>>) =>
+        Effect.flatMap(Onboarding.Service, (changed) => changed.get(ada)).pipe(
+          Effect.map((info) =>
+            info.organization.steps.find((state) => state.step === Onboarding.steps.organization.slackConnected),
+          ),
+          Effect.provide(Layer.fresh(Onboarding.layer).pipe(Layer.provide(Layer.succeed(Onboarding.Rewards, rewards)))),
+        )
+      expect(yield* read({ [Onboarding.steps.organization.slackConnected]: { microUsd: 5_000_000 } })).toMatchObject({
+        reward: { microUsd: 5_000_000 },
+        earnedMicroUsd: 3_000_000,
+      })
+      expect(yield* read({})).toMatchObject({ reward: null, earnedMicroUsd: 3_000_000 })
+    }),
+  )
+
+  testEffect(layer({ [Onboarding.steps.organization.slackConnected]: { microUsd: 1_000_000, upTo: 5 } })).live(
+    "offers and pays a one-time step once, even when its reward names a limit",
+    () =>
+      Effect.gen(function* () {
+        const onboarding = yield* Onboarding.Service
+        const organizationId = yield* Seed.organization()
+        const ada = yield* Seed.actor(organizationId, "owner")
+        yield* onboarding.record(organizationId, Onboarding.steps.organization.slackConnected)
+        expect(yield* Queue.take(grants)).toEqual(grant(organizationId, 1_000_000, "onboarding:slack.connected"))
+        const slack = (yield* onboarding.get(ada)).organization.steps.find(
+          (state) => state.step === Onboarding.steps.organization.slackConnected,
+        )
+        expect(slack?.reward).toEqual({ microUsd: 1_000_000 })
+        expect(slack?.earnedMicroUsd).toBe(1_000_000)
+        expect(yield* Queue.size(grants)).toBe(0)
+      }),
   )
 
   testEffect(
@@ -149,6 +234,10 @@ describe("OnboardingRewards", () => {
       yield* onboarding.record(organizationId, Onboarding.steps.organization.slackConnected)
       expect(yield* Queue.take(grants)).toEqual(grant(organizationId, 2, "onboarding:slack.connected"))
       expect(yield* Queue.size(grants)).toBe(0)
+      const info = yield* onboarding.get(ada)
+      expect(
+        info.personal.steps.find((state) => state.step === Onboarding.steps.personal.memoryImported),
+      ).toMatchObject({ reward: null })
     }),
   )
 })

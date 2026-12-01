@@ -500,10 +500,11 @@ export type OnboardingPersonalStep =
   | "github.starred"
   | "gmail.connected"
   | "granola.connected"
-  | "github.app.connected"
   | "drive.connected"
   | "apps.connected"
   | "memory.imported"
+
+export type OnboardingReward = { microUsd: number; upTo?: number }
 
 export type ChannelInstallID = string
 
@@ -1664,7 +1665,13 @@ export type LimitsInfo = { limits: Array<LimitsLimit>; credit: LimitsCredit | nu
 
 export type BillingInvoicePage = { invoices: Array<BillingInvoice>; nextPage: number | null }
 
-export type OnboardingStepState = { step: OnboardingStep; completedAt: string | null }
+export type OnboardingStepState = {
+  step: OnboardingStep
+  completedAt: string | null
+  reward: OnboardingReward | null
+  earnedMicroUsd: number
+  earnedByCallerMicroUsd: number
+}
 
 export type ChannelInstallPage = { items: Array<ChannelInstallInfo>; page: number; pageSize: number; total: number }
 

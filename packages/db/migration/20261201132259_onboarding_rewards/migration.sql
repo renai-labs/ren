@@ -1,0 +1,1 @@
+ALTER TABLE "onboarding" ADD COLUMN "rewards" jsonb DEFAULT '{}' NOT NULL;

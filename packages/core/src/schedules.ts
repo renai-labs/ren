@@ -697,7 +697,11 @@ export const layer = Layer.effect(
           }),
         )
         yield* trigger.changed(info.id)
-        yield* onboarding.record(actor.organizationId, Onboarding.steps.organization.scheduleCreated)
+        yield* onboarding.record(
+          actor.organizationId,
+          Onboarding.steps.organization.scheduleCreated,
+          Onboarding.actorOf(actor),
+        )
         return info
       }),
       update: Effect.fn("Schedules.update")(function* (

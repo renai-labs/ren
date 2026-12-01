@@ -345,7 +345,7 @@ export const layer = Layer.effect(
                 if (outcome.ok && installer?.credential)
                   yield* people.save(row.organization_id, row.initiator_user_id, installer.credential)
                 const step = outcome.ok ? channelSteps[outcome.provider] : undefined
-                if (step) yield* onboarding.record(row.organization_id, step)
+                if (step) yield* onboarding.record(row.organization_id, step, { actor: row.initiator_user_id })
               }),
             ),
             Effect.catchTag("ChannelProvider.InstallFailed", (error) => Effect.succeed(failed(error.message))),

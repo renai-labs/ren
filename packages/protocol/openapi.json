@@ -15561,7 +15561,7 @@
             }
           }
         },
-        "description": "Hide the organization’s checklist for every member, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
+        "description": "Hide the organization’s checklist for every member, which only admins do, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
         "summary": "Hide an onboarding checklist",
         "requestBody": {
           "content": {
@@ -24844,7 +24844,6 @@
           "github.starred",
           "gmail.connected",
           "granola.connected",
-          "github.app.connected",
           "drive.connected",
           "apps.connected",
           "memory.imported"
@@ -24855,6 +24854,26 @@
         "type": "string",
         "enum": ["github.starred", "memory.imported"],
         "description": "A personal step the app marks done when the person does it. It pays no reward."
+      },
+      "Onboarding.Reward": {
+        "type": "object",
+        "properties": {
+          "microUsd": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Credits, in micro-USD, that one completion pays."
+          },
+          "upTo": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many completions pay. Only a repeatable step has it, such as each member who joins."
+          }
+        },
+        "required": ["microUsd"],
+        "additionalProperties": false,
+        "description": "The credits a step offers now."
       },
       "Onboarding.Step": {
         "anyOf": [
@@ -24882,9 +24901,32 @@
               }
             ],
             "description": "Null while the step is not done."
+          },
+          "reward": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Onboarding.Reward"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The credits the step offers now. Null when it offers none."
+          },
+          "earnedMicroUsd": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Credits, in micro-USD, Ren granted for the step so far, each at the amount offered when it completed."
+          },
+          "earnedByCallerMicroUsd": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "The part of earnedMicroUsd that the caller’s own actions earned."
           }
         },
-        "required": ["step", "completedAt"],
+        "required": ["step", "completedAt", "reward", "earnedMicroUsd", "earnedByCallerMicroUsd"],
         "additionalProperties": false
       },
       "OrganizationInviteLink.CreateInput": {

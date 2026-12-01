@@ -43,7 +43,7 @@ export const OnboardingGroup = HttpApiGroup.make("onboarding")
         identifier: "onboarding.dismiss",
         summary: "Hide an onboarding checklist",
         description:
-          "Hide the organization’s checklist for every member, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
+          "Hide the organization’s checklist for every member, which only admins do, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
       }),
     ),
   )
