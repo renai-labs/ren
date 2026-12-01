@@ -33,7 +33,7 @@ export function TeamPlan() {
 
       <div>
         <p className="l-small text-l-muted">Everything in Free, plus</p>
-        <ul className="mt-3 l-dots l-small text-l-fg">
+        <ul className="l-dots mt-3 l-small text-l-fg">
           <li>
             Up to <strong className="font-medium tabular-nums">${count(tier)}</strong> of AI inference, at API prices
           </li>

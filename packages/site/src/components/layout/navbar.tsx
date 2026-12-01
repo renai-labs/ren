@@ -155,6 +155,7 @@ function DesktopNav(props: { nav: (Group | SiteLinkItem)[]; path: string; anchor
 
 function MobileNav(props: { nav: (Group | SiteLinkItem)[]; path: string; onNavigate: () => void }) {
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions, jsx-a11y/click-events-have-key-events -- closes the menu when a link inside is followed; links fire click on Enter too
     <nav
       className="max-h-[calc(100dvh-var(--header-height))] overflow-y-auto overscroll-contain border-t border-l-line transition-[opacity,translate] duration-200 ease-(--l-ease-out) lg:hidden starting:-translate-y-1 starting:opacity-0"
       onClick={(event) => {
