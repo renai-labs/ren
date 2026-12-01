@@ -30,7 +30,7 @@ const LAYERS: Layer[] = [
 export function ArchitectureDiagram() {
   return (
     <LayerDiagram
-      colors="[--diagram-fg:var(--color-foreground)] [--diagram-muted:var(--color-muted-foreground)]"
+      colors="[--diagram-fg:var(--l-fg)] [--diagram-muted:var(--l-muted)]"
       viewBox="0 100 1280 360"
       layers={LAYERS}
       start={{ text: "Company", x: 40 }}

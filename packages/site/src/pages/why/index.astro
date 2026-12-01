@@ -1,6 +1,4 @@
 ---
-import "@fontsource-variable/fraunces/opsz.css"
-import "@fontsource-variable/jetbrains-mono/index.css"
 import Layout from "../../layouts/layout.astro"
 import { ArchitectureDiagram } from "../../components/architecture-diagram.js"
 import { CALENDLY_URL } from "../../lib/links.js"
@@ -10,8 +8,8 @@ import { CALENDLY_URL } from "../../lib/links.js"
   title="Towards L5 autonomy"
   description="The journey from L0 to L5 autonomous companies, and why we built Ren — managed infrastructure for companies to build, deploy and work with agents across every business function."
 >
-  <div class="sphere-page">
-    <div class="page">
+  <main class="sphere-page l-root">
+    <div class="page l-wrap">
       <div class="hero">
         <div class="hero-canvas-wrap">
           <canvas></canvas>
@@ -19,9 +17,9 @@ import { CALENDLY_URL } from "../../lib/links.js"
       </div>
 
       <div class="title-block">
-        <div class="eyebrow">Ren · Manifesto</div>
-        <h1>Towards L5 autonomous companies</h1>
-        <p class="lede">
+        <p class="font-l-mono text-[13px]/5 text-l-muted uppercase">Ren · Manifesto</p>
+        <h1 class="mt-5 l-display text-l-fg lg:l-display-lg">Towards L5 autonomous companies</h1>
+        <p class="mt-6 max-w-[700px] l-lead text-l-muted">
          In the next few years, every company will become an L5 autonomous company. This is what the journey from L0 → L5 would look like: 
         </p>
       </div>
@@ -29,8 +27,11 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="0"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L0</span> Static Workflows</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L0</span>
+            Static Workflows
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            You’ve glued together no-code tools and scripts. They keep breaking the moment you go beyond 10 nodes. Most of the processes are still manual. 
           </p>
         </div>
@@ -39,8 +40,11 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="1"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L1</span> Chatbots</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L1</span>
+            Chatbots
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            You prompt an agent, ask questions, automate one off tasks. Every session starts from scratch. You are still doing most of the work with occasional help from the AI. This is equivalent of copy pasting on chatgpt / claude. 
           </p>
         </div>
@@ -49,8 +53,11 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="2"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L2</span> Agents</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L2</span>
+            Agents
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            You delegate tasks to agents. You go from prompt → automation. But you still need to prompt everytime, trigger workflows manually. Every agent session starts from scratch. Agents keep breaking, require decent engineering effort to keep running. Things are still messy, only a few AI pilled people in your company know how to make agents work. They run in silos while the rest of the company is playing catch-up. 
           </p>
         </div>
@@ -59,8 +66,11 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="3"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L3</span> Proactive intelligence</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L3</span>
+            Proactive intelligence
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            Agents are omnipresent, perform scheduled tasks, react to messages and events. They don’t just handle chores, they go through analytics to surface insights, alerts before systems start breaking. This is when you start feeling the magic - tasks get automated end to end. Agents tell you what to work on. Your primary task becomes to unblock agents. 
           </p>
         </div>
@@ -69,8 +79,11 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="4"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L4</span> Recursive self improvement</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L4</span>
+            Recursive self improvement
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            Agents share knowledge of past interactions, decisions, facts. They self reflect, write code and improve workflows with minimal human interaction. Sales, marketing, engineering, ops work on a shared knowledge substrate - better, faster decisions. You define taste, strategy and take critical decisions - agents handle execution. 
           </p>
         </div>
@@ -79,16 +92,19 @@ import { CALENDLY_URL } from "../../lib/links.js"
       <div class="section">
         <div class="section-sphere"><canvas data-level="5"></canvas></div>
         <div class="section-content">
-          <h2><span class="lvl">L5</span> Compounding growth</h2>
-          <p>
+          <h2 class="flex items-baseline gap-3.5 l-title-sm text-l-fg">
+            <span class="font-l-mono text-[13px]/5 text-l-muted">L5</span>
+            Compounding growth
+          </h2>
+          <p class="mt-3 max-w-[620px] l-body text-l-muted">
            Society of agents - coordinate with each other to achieve the final outcome. The system grows with you - compounding knowledge and wealth over time. Teams equipped with L5 autonomous systems achieve escape velocity. 
           </p>
         </div>
       </div>
 
-      <div class="closing">
+      <div class="closing l-prose">
         <p>
-          This isn’t science fiction - we are already seeing flavours of this setup with claude code, openclaw, codex, etc. Engineers are trying their best to keep their agents running for as long as possible. The bottleneck for companies to go from L2 → L5 isn’t intelligence (we’re already here) - its <em>infrastructure.</em>
+          This isn’t science fiction - we are already seeing flavours of this setup with claude code, openclaw, codex, etc. Engineers are trying their best to keep their agents running for as long as possible. The bottleneck for companies to go from L2 → L5 isn’t intelligence (we’re already here) - its <strong>infrastructure.</strong>
         </p>
         <p>
           For a multi-human-AI collaborative workspace, you need to manage inference, agent harness, sandbox execution,
@@ -96,18 +112,18 @@ import { CALENDLY_URL } from "../../lib/links.js"
           don't have the bandwidth to manage this.
         </p>
         <p>
-          That's why we built Ren - <span class="text-foreground">managed infrastructure for companies to build, deploy and work with
+          That's why we built Ren - <span class="text-l-fg">managed infrastructure for companies to build, deploy and work with
           agents across every business function, without engineering overhead.</span>
         </p>
         <figure class="diagram">
           <ArchitectureDiagram />
         </figure>
         <p>
-          If you're trying to build an AI native company, we'd love to <a href={CALENDLY_URL} class="chat-link">chat</a>.
+          If you're trying to build an AI native company, we'd love to <a href={CALENDLY_URL}>chat</a>.
         </p>
       </div>
     </div>
-  </div>
+  </main>
 </Layout>
 
 <script>
@@ -122,26 +138,15 @@ import { CALENDLY_URL } from "../../lib/links.js"
 
 <style>
   .sphere-page {
-    --bg: #000000;
-    --fg: #ffffff;
-    --dim: rgba(255, 255, 255, 0.45);
-    --faint: rgba(255, 255, 255, 0.12);
-    background: var(--bg);
-    color: var(--fg);
-    font-family: var(--font-sans);
-    font-weight: 400;
-    font-optical-sizing: none;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
   }
   .page {
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 80px 32px 160px;
+    max-width: 944px;
+    padding-top: 80px;
+    padding-bottom: 160px;
   }
   .hero {
-    height: 70vh;
+    height: 70svh;
     min-height: 540px;
     display: flex;
     flex-direction: column;
@@ -167,95 +172,27 @@ import { CALENDLY_URL } from "../../lib/links.js"
   .title-block {
     margin-bottom: 96px;
   }
-  .eyebrow {
-    font-family: "JetBrains Mono Variable", monospace;
-    font-size: 11px;
-    letter-spacing: 0.24em;
-    text-transform: uppercase;
-    color: var(--dim);
-    margin-bottom: 24px;
-  }
-  h1 {
-    font-family: "Fraunces Variable", serif;
-    font-optical-sizing: auto;
-    font-weight: 400;
-    font-size: clamp(40px, 6vw, 64px);
-    line-height: 1.05;
-    letter-spacing: -0.02em;
-    margin-bottom: 32px;
-    color: var(--fg);
-  }
-  .lede {
-    font-size: 19px;
-    line-height: 1.55;
-    color: rgba(255, 255, 255, 0.78);
-    max-width: 700px;
-  }
   .section {
     display: grid;
     grid-template-columns: 96px 1fr;
     gap: 28px;
     align-items: start;
     padding: 36px 0;
-    border-top: 1px solid var(--faint);
+    border-top: 1px solid var(--l-line);
   }
   .section-sphere {
     width: 96px;
     height: 96px;
     position: sticky;
-    top: 40px;
+    top: calc(var(--header-height) + 16px);
   }
   .section-sphere canvas {
     width: 100%;
     height: 100%;
     display: block;
   }
-  .section-content h2 {
-    font-family: "Fraunces Variable", serif;
-    font-optical-sizing: auto;
-    font-weight: 500;
-    font-size: 26px;
-    letter-spacing: -0.01em;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: baseline;
-    gap: 14px;
-    color: var(--fg);
-  }
-  .lvl {
-    font-family: "JetBrains Mono Variable", monospace;
-    font-size: 11px;
-    letter-spacing: 0.2em;
-    color: var(--dim);
-    text-transform: uppercase;
-    font-weight: 400;
-  }
-  .section-content p {
-    font-size: 16.5px;
-    line-height: 1.65;
-    color: rgba(255, 255, 255, 0.72);
-    max-width: 620px;
-  }
   .closing {
     margin-top: 96px;
-  }
-  .closing p {
-    font-size: 16.5px;
-    line-height: 1.65;
-    color: rgba(255, 255, 255, 0.78);
-    margin-bottom: 20px;
-  }
-  .closing p:last-child {
-    margin-bottom: 0;
-  }
-  .closing em {
-    font-style: italic;
-    color: var(--fg);
-  }
-  .chat-link {
-    color: rgba(255, 255, 255, 0.5);
-    text-decoration: underline;
-    text-underline-offset: 3px;
   }
   .diagram {
     margin: 48px 0;
@@ -266,7 +203,8 @@ import { CALENDLY_URL } from "../../lib/links.js"
 
   @media (max-width: 640px) {
     .page {
-      padding: 48px 20px 100px;
+      padding-top: 48px;
+      padding-bottom: 100px;
     }
     .hero {
       height: auto;
@@ -284,12 +222,6 @@ import { CALENDLY_URL } from "../../lib/links.js"
     .section-sphere {
       width: 64px;
       height: 64px;
-    }
-    h1 {
-      font-size: 38px;
-    }
-    .section-content h2 {
-      font-size: 22px;
     }
   }
 </style>
