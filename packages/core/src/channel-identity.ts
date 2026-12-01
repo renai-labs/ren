@@ -41,7 +41,7 @@ export const layer = Layer.effect(
             .where(and(eq(account.providerId, event.provider), eq(account.accountId, event.sender.accountId)))
             .pipe(Effect.orDie),
         )
-        if (Option.isSome(linked)) return linked
+        if (Option.isSome(linked) || event.provider === "github") return linked
         const provider = registry.get(event.provider)
         if (Option.isNone(provider)) return Option.none()
         const email = yield* provider.value.email(event.install, event.sender).pipe(Effect.result)

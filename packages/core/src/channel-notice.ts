@@ -15,6 +15,14 @@ export interface Notice {
   readonly target: ChannelProvider.Target
   readonly reason: Channel.FailureReason
   readonly sessionId?: Session.ID
+  readonly organizationId?: string
+}
+
+export const accountsUrl = (app: string, organizationId: string) => {
+  const url = new URL(`${app}/settings/channels/github`)
+  url.searchParams.set("tab", "accounts")
+  url.searchParams.set("org", organizationId)
+  return url.href
 }
 
 export interface Review {
@@ -37,7 +45,10 @@ const textOf = (notice: Notice, app: string) => {
     ? `[pick another model](${app}/sessions/${notice.sessionId})`
     : "pick another model in Ren"
   const texts: Readonly<Record<Channel.FailureReason, string>> = {
-    unlinked: `Link your account to Ren so I can respond here. [Link your account](${app}/settings/preferences).`,
+    unlinked:
+      notice.provider === "github" && notice.organizationId
+        ? `I couldn’t match your GitHub account to a member of this Ren organization. [Link your GitHub account in Ren](${accountsUrl(app, notice.organizationId)}), then mention me again.`
+        : `Link your account to Ren so I can respond here. [Link your account](${app}/settings/preferences).`,
     not_member: "You need access to this channel’s space in Ren. Ask a space member to invite you.",
     fallback_gone: `I can’t respond here until this channel’s access is updated. Ask a space member to [update the channel settings](${app}/settings/channels/${notice.provider}).`,
     no_private_space:

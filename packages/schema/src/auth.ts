@@ -75,6 +75,11 @@ export const SignInProviders = Schema.Struct({ items: Schema.Array(SignInProvide
 export const Role = Schema.Literals(["owner", "admin", "member"]).annotate({ identifier: "Auth.Role" })
 export type Role = typeof Role.Type
 
+export const recentSignInMinutes = 10
+
+export const isRecentSignIn = (authenticatedAt: number | undefined, now: number) =>
+  typeof authenticatedAt === "number" && now - authenticatedAt <= recentSignInMinutes * 60_000
+
 export const administratorRoles = ["owner", "admin"] as const satisfies ReadonlyArray<Role>
 
 export const roles = (role: string) =>

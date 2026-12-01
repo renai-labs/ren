@@ -12,6 +12,7 @@ import { Effect, Option, Schedule } from "effect"
 import { ChannelIdentity } from "../src/channel-identity.js"
 import { ChannelInstalls } from "../src/channel-installs.js"
 import { ChannelMappings } from "../src/channel-mappings.js"
+import { ChannelNotice } from "../src/channel-notice.js"
 import { ChannelRoute } from "../src/channel-route.js"
 import { ChannelTurns } from "../src/channel-turns.js"
 import { ChannelEventRun } from "../src/channel-event-run.js"
@@ -646,6 +647,100 @@ describe("ChannelIdentity", () => {
             ChannelFixture.event(subject.install, { sender: { accountId: "U02", name: "Bob" } }),
           ),
         ).toEqual(Option.none())
+      }),
+  )
+
+  it.live(
+    "a GitHub sender matches only by linked ID, never by email, and a link grants no membership in another organization",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* ChannelFixture.routed
+        const identity = yield* ChannelIdentity.Service
+        const outbox = yield* ChannelFixture.Outbox
+        const workspace = yield* githubInstall(subject.owner)
+        const ana = yield* person(subject.owner.organizationId)
+        const outsider = yield* person(yield* Seed.organization())
+        const mention = (accountId: string, handle: string) =>
+          identity.find(subject.owner.organizationId, {
+            provider: "github",
+            install: workspace,
+            sender: { accountId, name: handle, handle },
+          })
+        outbox.emails.set("583231", ana.email)
+        expect(yield* mention("583231", "ana")).toEqual(Option.none())
+        yield* linkGitHub(ana.id, "583231")
+        yield* linkGitHub(outsider.id, "900")
+        outbox.emails.set("777", ana.email)
+        expect(yield* mention("583231", "ana-renamed")).toEqual(Option.some(ana.id))
+        expect(yield* mention("777", "ana-impostor")).toEqual(Option.none())
+        expect(yield* mention("900", "outsider")).toEqual(Option.none())
+        expect(outbox.lookups).toEqual([])
+      }),
+  )
+})
+
+const githubInstall = Effect.fnUntraced(function* (owner: {
+  readonly organizationId: Auth.OrganizationID
+  readonly createdBy: Auth.UserID
+}) {
+  const database = yield* Database.Service
+  const workspace = String(Math.floor(Math.random() * 1_000_000_000))
+  yield* database.db.insert(Database.Schema.channel_install).values({
+    id: ChannelInstall.ID.create(),
+    organization_id: owner.organizationId,
+    provider: "github",
+    workspace,
+    name: "acme",
+    installed_by: owner.createdBy,
+  })
+  return workspace
+})
+
+const linkGitHub = (userId: Auth.UserID, accountId: string) =>
+  Effect.flatMap(Database.Service, (database) =>
+    database.db.insert(Database.Schema.account).values({
+      id: Auth.AccountID.create(),
+      providerId: "github",
+      accountId,
+      userId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }),
+  )
+
+describe("ChannelNotice", () => {
+  it.live(
+    "an unlinked GitHub sender is sent to the Accounts tab of the organization that installed GitHub; Slack keeps its reply",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* ChannelFixture.routed
+        const routes = yield* ChannelRoute.Service
+        const notices = yield* ChannelNotice.Service
+        const outbox = yield* ChannelFixture.Outbox
+        const workspace = yield* githubInstall(subject.owner)
+        const place = { id: "R07", kind: "channel", name: "acme/app", anyoneCanWrite: true } as const
+        const refused = yield* Effect.flip(
+          routes.resolve(
+            ChannelFixture.event(workspace, {
+              provider: "github",
+              place,
+              sender: { accountId: "583231", name: "shrey", handle: "shrey" },
+            }),
+          ),
+        )
+        expect(refused).toMatchObject({ reason: "unlinked", organizationId: subject.owner.organizationId })
+        const target = { install: workspace, place: "acme/app", thread: "acme/app#1", message: "1" }
+        yield* notices.notice({
+          provider: "github",
+          target,
+          reason: "unlinked",
+          organizationId: subject.owner.organizationId,
+        })
+        yield* notices.notice({ provider: "slack", target, reason: "unlinked" })
+        expect(outbox.sent.map((sent) => sent.text)).toEqual([
+          `I couldn’t match your GitHub account to a member of this Ren organization. [Link your GitHub account in Ren](${ChannelFixture.app}/settings/channels/github?tab=accounts&org=${subject.owner.organizationId}), then mention me again.`,
+          `Link your account to Ren so I can respond here. [Link your account](${ChannelFixture.app}/settings/preferences).`,
+        ])
       }),
   )
 })

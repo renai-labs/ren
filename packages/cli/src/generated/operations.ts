@@ -2182,6 +2182,21 @@ export const ChannelInstallStart = (input: Command.Command.Config.Infer<typeof C
     (client, request) => client["channel-connect"]["channel-install"]["start"]({ ...request.payload }),
   )
 
+export const GithubAccountGet = () =>
+  Operation.run(ClientApi.groups["github-account"].endpoints["github-account.get"], { labels: {} }, (client) =>
+    client["github-account"]["get"](),
+  )
+
+export const GithubMemberList = (input: Command.Command.Config.Infer<typeof Commands.GithubMemberList>) =>
+  Operation.run(
+    ClientApi.groups["github-member"].endpoints["github-member.list"],
+    {
+      query: { page: input["page"], pageSize: input["pageSize"] },
+      labels: { page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["github-member"]["list"]({ ...request.query }),
+  )
+
 export const RenInferenceConnectionList = () =>
   Operation.run(
     ClientApi.groups["ren-inference"].endpoints["ren-inference.connection.list"],

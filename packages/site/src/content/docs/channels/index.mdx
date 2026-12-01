@@ -57,11 +57,11 @@ Each place links to one space.
 
 Ren runs each message as the first of these that can work in the space. It uses that person's access.
 
-| Order | Ren runs as       | How Ren finds them                                                                                          |
-| ----- | ----------------- | ----------------------------------------------------------------------------------------------------------- |
-| 1     | The sender        | By the Slack or GitHub account they signed in to Ren with, or by the email on their Slack or GitHub profile |
-| 2     | The fallback user | The person in **Run unknown senders as**. Select `✎` on a linked place to change it.                        |
-| 3     | Nobody            | Ren does not run the message, and replies with the reason                                                   |
+| Order | Ren runs as       | How Ren finds them                                                                                                     |
+| ----- | ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 1     | The sender        | By the Slack account they signed in to Ren with or the email on their Slack profile, or by their linked GitHub account |
+| 2     | The fallback user | The person in **Run unknown senders as**. Select `✎` on a linked place to change it.                                   |
+| 3     | Nobody            | Ren does not run the message, and replies with the reason                                                              |
 
 The fallback user of a new link depends on where you link it:
 
@@ -75,11 +75,12 @@ A fallback user lets anyone in the place work with that person's access. Select 
 
 Each channel's page lists the fallback user of places that are not linked.
 
-| Ren replies                                                      | Why                                                        | Fix                                                                |
-| ---------------------------------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
-| **Link your account to Ren so I can respond here.**              | Ren cannot match the sender, and there is no fallback user | Sign in to Ren with Slack or GitHub, or use the same email on both |
-| **You need access to this channel's space in Ren.**              | The sender is a member, but not of the space               | Ask a space member to invite you                                   |
-| **I can't respond here until this channel's access is updated.** | The fallback user cannot work in the space anymore         | Pick another person in **Run unknown senders as**                  |
+| Ren replies                                                                    | Why                                                             | Fix                                                                                                 |
+| ------------------------------------------------------------------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Link your account to Ren so I can respond here.**                            | Ren cannot match a Slack sender, and there is no fallback user  | Sign in to Ren with Slack, or use the same email on both                                            |
+| **I couldn’t match your GitHub account to a member of this Ren organization.** | Ren cannot match a GitHub sender, and there is no fallback user | [Link your GitHub account](/docs/channels/github/#link-your-github-account), then mention Ren again |
+| **You need access to this channel's space in Ren.**                            | The sender is a member, but not of the space                    | Ask a space member to invite you                                                                    |
+| **I can't respond here until this channel's access is updated.**               | The fallback user cannot work in the space anymore              | Pick another person in **Run unknown senders as**                                                   |
 
 ## Unlink or disconnect
 

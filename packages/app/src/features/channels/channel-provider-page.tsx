@@ -24,7 +24,8 @@ import { ChannelMark } from "../../components/channel-mark.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
-import { Page, SkeletonRows, TableSample, useShapeId } from "../../components/page.js"
+import { Page, PageTabsList, PageTabsTrigger, SkeletonRows, TableSample, useShapeId } from "../../components/page.js"
+import { Tabs } from "@ren/ui/tabs"
 import { Loading } from "@ren/ui/loading"
 import { errorMessage } from "../../lib/errors.js"
 import { Loader } from "../../lib/loader.js"
@@ -36,12 +37,47 @@ import { LoadMore } from "../../components/load-more.js"
 import { PlaceName } from "../../components/place-name.js"
 import { MappingsTable } from "./mappings-table.js"
 import { MappingDialog } from "./mapping-dialog.js"
+import { GitHubAccounts } from "./github-accounts.js"
 import { RewardToasts } from "../../lib/reward-toasts.js"
 import { RouterContext } from "../../lib/router-context.js"
 
 const route = getRouteApi("/_authed/_shell/settings/channels/$provider")
 
 export function ChannelProviderPage() {
+  const params = route.useParams()
+  const search = route.useSearch()
+  if (params.provider === "github" && search.tab === "accounts") return <GitHubAccountsPage />
+  return <InstallPage />
+}
+
+const backToChannels = (
+  <Link
+    to="/settings/channels"
+    className={buttonVariants({
+      variant: "ghost",
+      size: "sm",
+      className: "px-0 text-muted-foreground has-[>svg]:px-0",
+    })}
+  >
+    <IconArrowLeft />
+    Back to channels
+  </Link>
+)
+
+function GitHubAccountsPage() {
+  return (
+    <Page
+      title="GitHub"
+      back={backToChannels}
+      media={<ChannelMark provider="github" className="size-8" />}
+      tabs={<GitHubTabs tab="accounts" />}
+    >
+      <GitHubAccounts />
+    </Page>
+  )
+}
+
+function InstallPage() {
   const context = RouterContext.useRouterContext()
   const api = context.api
   const platform = context.platform
@@ -87,20 +123,9 @@ export function ChannelProviderPage() {
     <Page
       title={provider.title}
       description={install ? `${install.name} · Connected` : undefined}
-      back={
-        <Link
-          to="/settings/channels"
-          className={buttonVariants({
-            variant: "ghost",
-            size: "sm",
-            className: "px-0 text-muted-foreground has-[>svg]:px-0",
-          })}
-        >
-          <IconArrowLeft />
-          Back to channels
-        </Link>
-      }
+      back={backToChannels}
       media={<ChannelMark provider={provider.id} className="size-8" />}
+      tabs={params.provider === "github" ? <GitHubTabs tab="repositories" /> : undefined}
       menu={
         install?.canUpdate ? (
           <Button variant="destructive" size="sm" disabled={remove.isPending} onClick={() => setDisconnecting(true)}>
@@ -139,6 +164,23 @@ export function ChannelProviderPage() {
   )
 }
 
+function GitHubTabs(props: { tab: "repositories" | "accounts" }) {
+  const navigate = route.useNavigate()
+  return (
+    <Tabs
+      value={props.tab}
+      onValueChange={(value: string) =>
+        void navigate({ search: value === "accounts" ? { tab: "accounts" } : {}, replace: true })
+      }
+    >
+      <PageTabsList>
+        <PageTabsTrigger value="repositories">Repositories</PageTabsTrigger>
+        <PageTabsTrigger value="accounts">Accounts</PageTabsTrigger>
+      </PageTabsList>
+    </Tabs>
+  )
+}
+
 function NotInstalled(props: {
   provider: Channels.Info
   offered: boolean
@@ -156,6 +198,9 @@ function NotInstalled(props: {
       }
     >
       Connect {props.provider.title} so people can mention @Ren in its {props.provider.plural}.
+      {props.provider.id === "github"
+        ? " Connecting also links the GitHub account you install with to your Ren account, so Ren recognizes your mentions."
+        : null}
     </EmptyState>
   )
 }

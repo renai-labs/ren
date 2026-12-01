@@ -281,6 +281,9 @@ const groups: ReadonlyArray<EmitCli.Group> = [
   { path: ["channel"], description: "Manage channels" },
   { path: ["channel", "provider"], description: "Manage channel providers" },
   { path: ["channel", "place"], description: "Manage channel places" },
+  { path: ["github"], description: "See GitHub account links" },
+  { path: ["github", "account"], description: "See your GitHub link" },
+  { path: ["github", "member"], description: "See members’ GitHub links" },
   { path: ["environment", "provider"], description: "Manage environment providers" },
   {
     path: ["inference"],
@@ -425,6 +428,8 @@ const extra: ReadonlyArray<EmitCli.Command> = [
   { operation: "channel-provider.list", path: ["channel", "provider", "list"] },
   { operation: "channel-place.list", path: ["channel", "place", "list"], names: { installId: "install" } },
   { operation: "channel-install.start", path: ["channel", "install", "start"] },
+  { operation: "github-account.get", path: ["github", "account", "get"] },
+  { operation: "github-member.list", path: ["github", "member", "list"] },
   { operation: "ren-inference.connection.list", path: ["inference", "connection", "list"] },
   {
     operation: "ren-inference.connection.rename",
@@ -485,6 +490,11 @@ const elsewhere = new Map([
   ["health.get", "ren health"],
   ["me.get", "ren whoami"],
   ["me.requestDeletion", "A person deletes their account from Settings in the app, after a confirmation."],
+  ["github-account.link", "A person links GitHub in a browser: GitHub’s approval page returns to Ren."],
+  [
+    "github-account.unlink",
+    "A person unlinks GitHub from Settings in the app, after a confirmation and a recent sign-in.",
+  ],
   ["infra.plan", "ren infra plan"],
   ["infra.apply", "ren infra apply"],
   ["infra.pull", "ren infra pull"],
