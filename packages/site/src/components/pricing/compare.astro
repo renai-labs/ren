@@ -1,0 +1,131 @@
+---
+import { BILLING_URL, signupHref } from "../../lib/links.js"
+import { ChevronRightIcon, HelpIcon, TickIcon } from "../ui/icons.js"
+import { COMPARE_GROUPS } from "./pricing-data.js"
+
+const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10 shadow-[inset_0_-1px_0_var(--l-line)]"
+---
+
+<section class="l-wrap py-16 lg:py-24">
+  <h2 class="l-display-sm text-l-fg lg:l-display">Compare plans</h2>
+  <table data-compare class="mt-10 w-full table-fixed border-collapse text-left l-small">
+    <colgroup>
+      <col />
+      <col class="w-[28%] lg:w-[340px]" />
+      <col class="w-[28%] lg:w-[340px]" />
+    </colgroup>
+    <thead>
+      <tr class="border-b border-l-muted">
+        <td></td>
+        <th scope="col" class="p-2 align-top font-normal lg:p-6">
+          <span class="block l-label text-l-fg">Free</span>
+          <span class="mt-2 block text-l-muted">$0 / month</span>
+          <a href={signupHref("pricing-compare")} class="mt-4 l-btn w-full l-btn-soft max-lg:hidden">Start free</a>
+        </th>
+        <th scope="col" class="bg-l-surface p-2 align-top font-normal lg:p-6">
+          <span class="block l-label text-l-fg">Team</span>
+          <span class="mt-2 block text-l-muted">From $50 / month</span>
+          <a href={BILLING_URL} class="mt-4 l-btn w-full l-btn-solid max-lg:hidden">
+            Choose Team
+            <ChevronRightIcon />
+          </a>
+        </th>
+      </tr>
+    </thead>
+    {
+      COMPARE_GROUPS.map((group, groupIndex) => (
+        <tbody>
+          <tr>
+            <th
+              scope="rowgroup"
+              class:list={[
+                "bg-l-bg pt-7 pb-2.5 font-l-mono text-[13px]/5 font-normal tracking-normal text-l-muted uppercase",
+                STICKY,
+              ]}
+            >
+              {group.name}
+            </th>
+            <td class:list={["bg-l-bg", STICKY]} />
+            <td class:list={["bg-l-surface", STICKY]} />
+          </tr>
+          {group.rows.map((row, rowIndex) => (
+            <tr class="border-b border-l-line">
+              <th scope="row" class="py-3.5 pr-4 font-normal text-l-fg max-sm:relative">
+                {row.label}
+                {row.help ? (
+                  <span data-help class="ml-1 inline-block align-middle sm:relative">
+                    <button
+                      type="button"
+                      aria-label={`About ${row.label}`}
+                      aria-describedby={`help-${groupIndex}-${rowIndex}`}
+                      class="relative grid size-4 cursor-help place-items-center rounded-full text-l-muted transition-colors-quick before:absolute before:-inset-2 hover:text-l-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-l-fg"
+                    >
+                      <HelpIcon />
+                    </button>
+                    <span
+                      role="tooltip"
+                      id={`help-${groupIndex}-${rowIndex}`}
+                      class="absolute top-full left-0 z-20 l-tip w-[min(320px,100vw_-_2_*_var(--l-gutter))] max-sm:-mt-2 sm:-left-3.5 sm:pt-2"
+                    >
+                      <span class="block rounded-lg bg-l-solid px-3.5 py-3 text-l-solid-fg">{row.help}</span>
+                    </span>
+                  </span>
+                ) : null}
+              </th>
+              {[row.free, true].map((included, index) => (
+                <td class:list={["px-2 py-3.5 lg:px-6", index === 1 ? "bg-l-surface" : null]}>
+                  {included ? (
+                    <>
+                      <TickIcon />
+                      <span class="sr-only">Included</span>
+                    </>
+                  ) : (
+                    <>
+                      <span aria-hidden="true" class="text-l-muted">
+                        –
+                      </span>
+                      <span class="sr-only">Not included</span>
+                    </>
+                  )}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      ))
+    }
+  </table>
+</section>
+
+<script>
+  const root = document.documentElement
+  const table = document.querySelector("[data-compare]")
+  const edge = Number.parseFloat(getComputedStyle(root).getPropertyValue("--header-height"))
+  const sync = () => {
+    const box = table?.getBoundingClientRect()
+    root.toggleAttribute("data-header-solid", Boolean(box && box.top < edge && box.bottom > edge))
+  }
+  addEventListener("scroll", sync, { passive: true })
+  sync()
+
+  const closeOthers = (keep: Element | null) => {
+    for (const help of document.querySelectorAll("[data-help][data-open]"))
+      if (help !== keep) help.removeAttribute("data-open")
+  }
+  addEventListener("click", (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    const help = target?.closest("[data-help]") ?? null
+    closeOthers(help)
+    if (target?.closest("button")) help?.toggleAttribute("data-open")
+  })
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return
+    closeOthers(null)
+    for (const help of document.querySelectorAll("[data-help]:is(:hover, :focus-within)")) {
+      const restore = () => help.removeAttribute("data-dismissed")
+      help.setAttribute("data-dismissed", "")
+      help.addEventListener("pointerleave", restore, { once: true })
+      help.addEventListener("focusout", restore, { once: true })
+    }
+  })
+</script>

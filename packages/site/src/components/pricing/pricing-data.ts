@@ -1,325 +1,235 @@
-type PlanKey = "free" | "team" | "enterprise"
+export const TEAM_TIER_MIN = 50
+export const TEAM_TIER_MAX = 10000
 
-export const TEAM_TIER_GROUPS = [
-  {
-    label: "Small team · Light use",
-    tiers: [50, 100, 150, 200],
-  },
-  {
-    label: "Team · Daily use",
-    tiers: [300, 400, 500, 750, 1000],
-  },
-  {
-    label: "Scale · High use",
-    tiers: [1500, 2000, 2500, 3000, 3500, 4000, 5000],
-  },
-] as const
-export const TEAM_TIER_DEFAULT = 50
-
-export type PlanCtaVariant = "primary" | "muted" | "outline"
-
-export interface PricingPlan {
-  key: PlanKey
-  name: string
-  price: string
-  cadence: string
-  description: string
-  credits: string
-  note?: string
-  cta: string
-  ctaVariant: PlanCtaVariant
-  badge?: string
-  highlighted?: boolean
-  inheritsFrom?: string
-  highlights: string[]
-}
-
-interface PricingFeature {
-  name: string
-  description: string
-}
-
-export interface PricingFeatureGroup {
-  name: string
-  features: PricingFeature[]
-}
-
-export interface PricingChannel {
-  name: string
-  description: string
-}
-
-export interface PricingUsageStep {
-  title: string
-  description: string
-}
-
-export const PRICING_TRUST_POINTS = [
-  "No credit card to start",
-  "Bring your own Claude or ChatGPT subscription",
-  "Every plan includes the full platform",
+export const TEAM_TIERS = [
+  TEAM_TIER_MIN,
+  75,
+  100,
+  150,
+  200,
+  300,
+  400,
+  500,
+  750,
+  1000,
+  1500,
+  2000,
+  3000,
+  4000,
+  5000,
+  7500,
+  TEAM_TIER_MAX,
 ]
 
-export const PRICING_PLANS: PricingPlan[] = [
-  {
-    key: "free",
-    name: "Free",
-    price: "$0",
-    cadence: "",
-    description: "Build and run your first production agents on us.",
-    credits: "Free credits to get started",
-    cta: "Start free",
-    ctaVariant: "outline",
-    highlights: [
-      "Build reusable agents and workflows",
-      "Work with agents from Slack, email, GitHub, and more",
-      "Connect Claude and ChatGPT subscriptions",
-      "Review agent work with session traces",
-    ],
-  },
-  {
-    key: "team",
-    name: "Team",
-    price: "$50",
-    cadence: "/ month",
-    description: "Give everyone on your team agents that can run real work, every day.",
-    credits: "Choose a monthly plan for Ren credits",
-    cta: "Choose Team",
-    ctaVariant: "primary",
-    badge: "Most popular",
-    highlighted: true,
-    inheritsFrom: "Free",
-    highlights: [
-      "Organize shared work in projects",
-      "Automate work with schedules and triggers",
-      "Connect Slack, GitHub, and other tools",
-      "Assign tasks and follow agent progress",
-    ],
-  },
-  {
-    key: "enterprise",
-    name: "Enterprise",
-    price: "Custom",
-    cadence: "",
-    description: "Roll out Ren across your company with the security, control, and support you need.",
-    credits: "A plan sized around your team and workloads",
-    cta: "Contact sales",
-    ctaVariant: "outline",
-    inheritsFrom: "Team",
-    highlights: [
-      "Discuss your team’s usage needs",
-      "Review deployment requirements",
-      "Plan integrations and rollout",
-      "Agree on support and commercial terms",
-    ],
-  },
+export const COMPUTE_HOURS_PER_USD = 7
+export const BROWSER_HOURS_PER_USD = 16
+
+export const FREE_INCLUDES = [
+  "Spaces, agents, tasks and automations",
+  "Slack, GitHub and 350+ apps on your own accounts",
+  "Work from the app, Slack, GitHub, CLI and MCP",
+  "Your own Claude or ChatGPT subscription",
+  "Follow each agent’s work step by step",
 ]
 
-export const PRICING_FEATURE_GROUPS: PricingFeatureGroup[] = [
+export const ENTERPRISE_INCLUDES = [
+  "On-premises deployment in your own infrastructure",
+  "A forward deployed engineer working with your team",
+  "Help with security and compliance reviews",
+  "Priority support from the Ren team",
+]
+
+export const USAGE_SUMMARY = [
+  { value: "$0 per seat", label: "One plan for the whole organization" },
+  { value: "0% markup", label: "Models at API prices" },
+  { value: "$0", label: "On your own Claude or ChatGPT subscription" },
+]
+
+export const INFERENCE_RATES = [
+  { label: "Chat models", detail: "Claude, GPT, Gemini and 280+ more", value: "per token" },
+  { label: "Image generation", detail: "GPT Image and Gemini", value: "per image" },
+  { label: "Video generation", detail: "Sora 2 and Veo 3", value: "per second" },
+]
+
+export const BROWSER_RATES = [
+  { label: "Headless", value: "$0.06" },
+  { label: "Headful", value: "$0.48" },
+  { label: "Headful with GPU", value: "$2.88" },
+]
+
+export const COMPUTE_RATES = [
+  { cpu: 1, value: "$0.07" },
+  { cpu: 2, value: "$0.13", note: "Standard" },
+  { cpu: 4, value: "$0.27" },
+  { cpu: 6, value: "$0.40" },
+  { cpu: 8, value: "$0.53" },
+]
+
+export const MANAGED_APP_RATES = [
+  { label: "Web search", detail: "Exa, Tavily, Perplexity", value: "$1" },
+  { label: "Scraping", detail: "Firecrawl, Spider, Apify", value: "$1" },
+  { label: "People and companies", detail: "Apollo.io, Hunter, Lusha", value: "$2.45" },
+  { label: "SEO", detail: "DataForSEO, Moz, Majestic", value: "$0.15" },
+  { label: "Market data", detail: "Tiingo, Twelve Data", value: "$1" },
+  { label: "Social", detail: "X, YouTube, Meta Ad Library", value: "$0" },
+]
+
+interface CompareRow {
+  label: string
+  help?: string
+  free: boolean
+}
+
+const row = (label: string, help?: string): CompareRow => ({ label, help, free: true })
+
+const onTeam = (label: string, help: string): CompareRow => ({ label, help, free: false })
+
+export const COMPARE_GROUPS: { name: string; rows: CompareRow[] }[] = [
+  {
+    name: "Usage",
+    rows: [row("Your own Claude or ChatGPT subscription")],
+  },
+  {
+    name: "Ren credits pay for",
+    rows: [
+      onTeam("Ren inference", "Use any of Ren’s 280+ models with no subscription of your own."),
+      onTeam(
+        "Apps managed by Ren",
+        "90+ apps, such as Firecrawl and Apollo.io, run on Ren’s accounts. No API keys needed.",
+      ),
+      onTeam("Browser use", "Agents work on websites in a cloud browser. You can watch the page and take control."),
+      onTeam("Compute", "The machines your agents work on."),
+      onTeam(
+        "Image and video generation",
+        "Generate images with GPT Image and Gemini, and video with Sora 2 and Veo 3, at each model’s API price.",
+      ),
+      onTeam("Subscription fallback", "When your subscription reaches its limit, calls move to Ren’s models."),
+    ],
+  },
   {
     name: "Run and control work",
-    features: [
-      {
-        name: "On-demand sessions",
-        description: "Start work from the app, CLI, SDK, or API.",
-      },
-      {
-        name: "Scheduled runs",
-        description: "Run recurring work on a schedule.",
-      },
-      {
-        name: "Webhook and API triggers",
-        description: "Start agents from your code or events in connected systems.",
-      },
-      {
-        name: "Parallel agents",
-        description: "Let several agents work on a task and combine their results.",
-      },
-      {
-        name: "Permissions and approvals",
-        description: "Choose tool access and approve requested actions in the app.",
-      },
-      {
-        name: "Agent questions",
-        description: "Answer questions and provide direction while an agent works.",
-      },
+    rows: [
+      row("Chats from anywhere", "Start a chat from the web or mobile app, Slack, GitHub or Ren MCP."),
+      row("Schedules"),
+      row("Webhooks"),
+      row("Subagents", "Agents call other agents as helpers for parts of a task."),
+      row("Permissions and approvals"),
+      row("Agent questions", "Ren pauses and asks when it needs a decision. Pick an answer or type your own."),
     ],
   },
   {
     name: "Organize and reuse",
-    features: [
-      {
-        name: "Projects",
-        description: "Keep related conversations, instructions, repositories, and resources together.",
-      },
-      {
-        name: "Tasks and assignment",
-        description: "Assign work to people or agents and follow status and activity.",
-      },
-      {
-        name: "Reusable agents",
-        description: "Build, share, and install agents for recurring work.",
-      },
-      {
-        name: "Skills and versions",
-        description: "Reuse instructions and choose published versions of agents and skills.",
-      },
-      {
-        name: "Apps and workflows",
-        description: "Install reusable combinations of agents, skills, tools, and triggers.",
-      },
-      {
-        name: "Import your agent setup",
-        description:
-          "Bring instructions, skills, tool connections, and scheduled prompts; reconnect secrets separately.",
-      },
+    rows: [
+      row(
+        "Spaces",
+        "A space keeps one team’s or client’s chats, tasks, files, apps and agents together. Only its members can see it.",
+      ),
+      row("Tasks"),
+      row("Agents"),
+      row(
+        "Skills",
+        "Teach agents your team’s repeatable work. A skill is a folder of instructions, and can come from a GitHub repository.",
+      ),
+      row("Factories", "Chain agents, such as plan, build, review and QA, so work moves from one to the next."),
+      row(
+        "Import your setup",
+        "Bring repositories, instructions, agents, skills and MCP servers from Claude Code, Codex or OpenCode.",
+      ),
     ],
   },
   {
     name: "Context and storage",
-    features: [
-      {
-        name: "Repositories and folders",
-        description: "Give agents code and files to work with and run your project’s tests and commands.",
-      },
-      {
-        name: "Persistent files",
-        description: "Save outputs and share files across sessions.",
-      },
-      {
-        name: "Memory stores",
-        description: "Keep information agents can search and reuse across sessions.",
-      },
-      {
-        name: "Managed SQLite databases",
-        description: "Store structured data for projects and agents.",
-      },
-      {
-        name: "Credential vaults",
-        description: "Store credentials for tools, with personal and shared access.",
-      },
+    rows: [
+      row("Repositories"),
+      row("Drive", "Files that people and agents share, for the organization and for each space. Up to 100 MB a file."),
+      row("Memory", "Ren keeps what it learns between chats, for the organization and for each space."),
+      row("Instructions"),
+      row("Databases for artifacts"),
+      row(
+        "Secrets and app accounts",
+        "Keep a secret or an app account personal, or share it with a space or the whole organization.",
+      ),
     ],
   },
   {
     name: "Create and share",
-    features: [
-      {
-        name: "Documents, spreadsheets, and PDFs",
-        description: "Use catalog apps to create and edit documents, spreadsheets, and PDFs.",
-      },
-      {
-        name: "Editable slides",
-        description: "Turn prompts and source material into presentations with catalog apps.",
-      },
-      {
-        name: "Images and video",
-        description: "Create media through connected tools and catalog apps. External services may charge separately.",
-      },
-      {
-        name: "Hosted sites and dashboards",
-        description: "Publish static sites and interactive dashboards at shareable URLs.",
-      },
-      {
-        name: "Session replays",
-        description: "Share a read-only record of agent work for review.",
-      },
+    rows: [
+      row("Documents, spreadsheets and PDFs"),
+      row("Slides"),
+      row("Dashboards, reports and small apps"),
+      row("Shareable chat record"),
     ],
   },
   {
-    name: "Models and environments",
-    features: [
-      {
-        name: "Model selection",
-        description: "Choose from the models supported in Ren.",
-      },
-      {
-        name: "Claude and ChatGPT subscriptions",
-        description: "Connect supported subscriptions to use their available model capacity.",
-      },
-      {
-        name: "Automatic capacity fallback",
-        description: "Eligible requests can fall back to Ren-managed or paid API capacity and consume Ren credits.",
-      },
-      {
-        name: "Configurable compute",
-        description: "Configure CPU and memory for agent workspaces.",
-      },
-      {
-        name: "Reusable environments",
-        description: "Save the packages, network settings, and configuration your work needs.",
-      },
+    name: "Models and machines",
+    rows: [
+      row("280+ models from 20+ providers"),
+      row("Your own API keys"),
+      row("Machine sizes", "From 1 to 8 vCPUs and 1 to 8 GB of memory."),
+      row("Custom machines", "Add your packages and build commands, and limit which hosts a machine can reach."),
     ],
   },
   {
     name: "Team and developer tools",
-    features: [
-      {
-        name: "Teams and access controls",
-        description: "Group people and resources and manage access to shared work.",
-      },
-      {
-        name: "Shared context and credentials",
-        description: "Share access to projects, conversations, results, and credentials with your team.",
-      },
-      {
-        name: "Activity and usage analytics",
-        description: "Review agent activity, task completion, usage, and costs.",
-      },
-      {
-        name: "Session traces",
-        description: "Inspect steps, errors, and timing in the trace viewer.",
-      },
-      {
-        name: "App, CLI, SDK, and MCP",
-        description:
-          "Work in the web app, automate from your terminal, or connect Ren to your software and AI clients.",
-      },
+    rows: [
+      row("Members and roles"),
+      row("Shared spaces", "Everyone in a space sees its chats and results, and can use its secrets and app accounts."),
+      row("Usage", "See cost by space, member, agent and model, for the last 7, 30 or 90 days."),
+      row("Activity", "Every step of a chat, with its inputs and outputs."),
+      row("CLI, API and MCP server"),
+      row(
+        "Infrastructure as code",
+        "Keep your whole setup as files in Git. Review each change as a plan before it applies.",
+      ),
+    ],
+  },
+  {
+    name: "Apps and channels",
+    rows: [
+      row("Slack"),
+      row("GitHub"),
+      row("Linear"),
+      row("Telegram"),
+      row("Email", "Give a space its own address that receives work and replies in the same thread."),
+      row("350+ apps on your own accounts"),
+      row("Your own MCP servers"),
     ],
   },
 ]
 
-export const PRICING_CHANNELS: PricingChannel[] = [
+export const FAQ_ITEMS = [
   {
-    name: "Slack",
-    description: "Start work from messages and mentions, then follow up in the thread.",
+    question: "What are credits?",
+    answer:
+      "Ren credits pay for model calls, the time machines run and paid tools. Model calls on your own Claude or ChatGPT subscription are paid to that provider.",
   },
   {
-    name: "Linear",
-    description: "Delegate issues and follow up in Linear agent sessions.",
+    question: "Do unused credits roll over?",
+    answer: "No. Unused credits expire after 31 days and do not roll over.",
   },
   {
-    name: "GitHub",
-    description: "Work with agents on pull requests through mentions and review comments.",
+    question: "What happens when I run out of credits?",
+    answer:
+      "Ren stops and tells you it is out of credits. An admin adds credits in Settings → Billing & plans, then you continue the chat. A schedule stops after 5 failed runs, until you turn it on again.",
   },
   {
-    name: "Telegram",
-    description: "Start and follow up on work in connected chats and topics.",
+    question: "Can I connect my Claude or ChatGPT subscription?",
+    answer:
+      "Yes. An admin connects it in Settings → Providers. Calls to that provider’s models then run on your subscription, and the provider bills you for them.",
   },
   {
-    name: "Project email",
-    description: "Give a project an email address to receive work and reply in the same thread.",
+    question: "How does Team pricing work?",
+    answer:
+      "Choose a monthly plan from $50 to $10,000. The plan price is what your organization can spend that month on AI inference, compute, browser use and apps managed by Ren. Every plan includes the full platform.",
   },
   {
-    name: "Browser-use",
-    description: "Test apps, scrape websites, and automate browser tasks.",
+    question: "How do I upgrade, downgrade or cancel?",
+    answer:
+      "Open Settings → Billing & plans. An upgrade starts once the payment clears, usually in under a minute. A downgrade starts on your next billing date. If you cancel, you keep your plan until your next billing date, then move to Free.",
   },
   {
-    name: "Custom MCP tools",
-    description: "Connect outside services and your own MCP tools with the authentication they need.",
-  },
-]
-
-export const PRICING_USAGE_STEPS: PricingUsageStep[] = [
-  {
-    title: "Bring your own subscription",
-    description: "Connect Claude or ChatGPT and agents run on the plan you already pay for.",
-  },
-  {
-    title: "Credits for compute and tools",
-    description: "Ren credits cover agent compute and native tools like browser-use and storage.",
-  },
-  {
-    title: "Credits for inference",
-    description: "No subscription? Models run on credits at standard API pricing.",
+    question: "What persists between chats?",
+    answer:
+      "A space keeps its Drive, memory, instructions, secrets and repositories across chats. Files outside Drive can be lost when Ren replaces a machine, so save what must last in Drive or a repository.",
   },
 ]
