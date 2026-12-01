@@ -20,8 +20,6 @@
     "@astrojs/react": "catalog:",
     "@base-ui/react": "catalog:",
     "@fontsource-variable/dm-sans": "catalog:",
-    "@fontsource-variable/fraunces": "catalog:",
-    "@fontsource-variable/jetbrains-mono": "catalog:",
     "@fontsource/dm-mono": "catalog:",
     "@ren/ui": "workspace:*",
     "@tabler/icons-react": "catalog:",
