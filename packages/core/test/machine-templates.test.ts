@@ -28,6 +28,7 @@ import { TestProvider } from "./lib/hand-provider.js"
 import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { Onboarding } from "../src/onboarding.js"
+import { Billing } from "../src/billing.js"
 
 const probe = await Effect.runPromise(TestProvider.make())
 
@@ -80,6 +81,7 @@ const it = testEffect(
   Layer.mergeAll(
     builds,
     Hands.layer.pipe(
+      Layer.provide(Billing.layerNone),
       Layer.provide(DurableRunner.layerMemory),
       Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone]),
       Layer.provide(Bundles.layer),

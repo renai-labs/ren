@@ -19,6 +19,7 @@ import {
   Schedule,
   Schema,
 } from "effect"
+import { Billing } from "./billing.js"
 import type { MachineAccess } from "./machine-access.js"
 import { MachineProvider } from "./machine-provider.js"
 import type { SandboxEgress } from "./sandbox-egress.js"
@@ -62,6 +63,8 @@ export const timing = {
   // oxlint-disable-next-line ren/no-comments -- A machine that runs but whose brain gives no answer for this long is replaced. A check later than `silentCount` after the first one starts the count again, because the brain may have answered in between.
   silent: Duration.minutes(5),
   silentCount: Duration.minutes(10),
+  // oxlint-disable-next-line ren/no-comments -- A machine refused for no credit starts again at an access after this long.
+  noCredit: Duration.minutes(1),
 }
 
 // oxlint-disable-next-line ren/no-comments -- The columns of a managed machine's row. Each kind of machine keeps them in its own table under these names.
@@ -108,6 +111,7 @@ export interface DesiredSetup {
 export interface Definition<Id extends string, R extends Row<Id>, Target, E> {
   readonly kind: MachineProvider.Labels["kind"]
   readonly egress: SandboxEgress.Interface
+  readonly billing: Billing.Interface
   // oxlint-disable-next-line ren/no-comments -- The row as the egress and the provider labels know it.
   readonly workload: (row: Pick<R, "id" | "generation">) => Workload.Info
   // oxlint-disable-next-line ren/no-comments -- The provider of the row's machine: the one that made it, or for a new machine the one its owner chose.
@@ -308,7 +312,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
         })
       : Effect.succeed(Option.none<MachineProvider.Proxy>())
 
+  // oxlint-disable-next-line ren/no-comments -- Without credit no machine is made: the machine shows why, no error report goes out, and an access after a minute tries again.
   const create = Effect.fnUntraced(function* (row: R) {
+    if ((yield* definition.billing.entitlements(row.organization_id)).credit !== "ok") {
+      yield* Effect.logInfo(`${noun} ${row.id} is not created: the organization has no credit`)
+      return yield* update(row.id, {
+        phase: "failed",
+        failure: Billing.insufficientCredits.message,
+        retry_at: later(yield* now, timing.noCredit),
+      }).pipe(Effect.as(false))
+    }
     const provider = yield* definition.providerOf(row)
     const proxy = yield* proxyOf(row, provider)
     const desired = yield* definition.desiredSetup(row)

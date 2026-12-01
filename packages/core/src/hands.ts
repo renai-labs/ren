@@ -34,6 +34,7 @@ import type { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Clock, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema, Struct } from "effect"
 import { HttpClient } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
+import { Billing } from "./billing.js"
 import { Bundles } from "./bundles.js"
 import { Deployment } from "./deployment.js"
 import { DurableRunner } from "./durable-runner.js"
@@ -179,6 +180,7 @@ export const layer = Layer.effect(
     const registry = yield* HandProvider.Registry
     // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
     const sandboxEgress = yield* SandboxEgress.Service
+    const billing = yield* Billing.Service
     const isBehindEgress = (provider: MachineProvider.Provider) => sandboxEgress.enabled && provider.canEgress
     const sandboxVariables = yield* Deployment.sandboxVariables
     // oxlint-disable-next-line ren/no-comments -- A chat's folder on a remote hand is fixed when the chat starts, from the provider's workspace.
@@ -426,6 +428,7 @@ export const layer = Layer.effect(
     const hands = MachineLifecycle.make<Hand.ID, Row, Target, never>({
       kind: "hand",
       egress: sandboxEgress,
+      billing,
       workload: (row) => ({ kind: "hand", id: row.id, generation: row.generation }),
       providerOf,
       bootWithin: MachineLifecycle.timing.boot,

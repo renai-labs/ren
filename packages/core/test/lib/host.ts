@@ -64,6 +64,7 @@ export const runner = ClusterWorkflowEngine.layer.pipe(
 )
 
 export const noTemplates = Hands.layer
+  .pipe(Layer.provide(Billing.layerNone))
   .pipe(Layer.provide(DurableRunner.layerMemory))
   .pipe(Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone]))
   .pipe(Layer.provide(Bundles.layer))
@@ -115,6 +116,7 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
     Layer.provideMerge(BrainHost.layerSandbox),
     Layer.provideMerge(
       BrainLifecycle.layer.pipe(
+        Layer.provide(Billing.layerNone),
         Layer.provide(Layer.mergeAll(SandboxEgress.layerNone, MachineNetwork.layerNone)),
         Layer.provide(Bundles.layer.pipe(Layer.provide(Signer.layerLocal))),
       ),

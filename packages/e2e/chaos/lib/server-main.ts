@@ -121,7 +121,13 @@ const server = HttpRouter.serve(Routes.layer).pipe(
       Layer.provide(Access.layer),
     ),
     Hands.layer.pipe(
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+      Layer.provide([
+        SandboxEgress.layerNone,
+        MachineNetwork.layerNone,
+        Bundles.layer,
+        DurableRunner.layerMemory,
+        Billing.layerNone,
+      ]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
     ),
     BrainProvider.layer([]),

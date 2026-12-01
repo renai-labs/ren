@@ -63,7 +63,10 @@ type Create = Primitive.Interface<typeof Session.definition>["create"]
 export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create"> & {
   readonly create: (
     ...args: Parameters<Create>
-  ) => Effect.Effect<Effect.Success<ReturnType<Create>>, Effect.Error<ReturnType<Create>> | Models.Unavailable>
+  ) => Effect.Effect<
+    Effect.Success<ReturnType<Create>>,
+    Effect.Error<ReturnType<Create>> | Models.Unavailable | Billing.InsufficientCredits
+  >
   readonly access: (
     actor: Actor.Info,
     id: Session.ID,
@@ -431,6 +434,8 @@ export const layer = Layer.effect(
       }),
       create: Effect.fn("Session.create")(function* (actor: Actor.Info, input: Session.CreateInput) {
         yield* visibleSpace(actor, input.spaceId)
+        if ((yield* billing.entitlements(actor.organizationId)).credit !== "ok")
+          return yield* Billing.insufficientCredits
         const model = input.model
         if (
           model &&

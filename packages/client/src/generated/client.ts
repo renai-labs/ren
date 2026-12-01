@@ -1625,7 +1625,7 @@ export function make(options: ClientOptions) {
               model: input["model"],
             },
             successStatus: 200,
-            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            declaredStatuses: [400, 401, 402, 403, 404, 409, 503],
             empty: false,
           },
           requestOptions,
