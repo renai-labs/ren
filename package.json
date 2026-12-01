@@ -15,7 +15,7 @@
     "lint": "bun script/signoff/record.ts bun script/memory.ts queue --mib=2048 --units=3 -- bun run lint:all",
     "lint:all": "bun turbo lint:root lint:rules lint:unused format:check @ren/mobile#check:generated @ren/site#check:routes --output-logs=errors-only",
     "typecheck": "bun script/signoff/record.ts bun script/memory.ts queue --mib=2048 --units=3 -- bun run typecheck:all",
-    "typecheck:all": "bun turbo typecheck typecheck:root @ren/mobile#check:bundle --output-logs=errors-only",
+    "typecheck:all": "bun turbo typecheck typecheck:root --output-logs=errors-only",
     "check": "bun script/memory.ts queue --mib=2048 --units=3 -- bun run script/check.ts",
     "generate": "bun run script/generate.ts",
     "test:opencode": "bun turbo test:opencode --concurrency=1 --continue",

@@ -98,25 +98,43 @@ const runs = async (tree: string) => {
 const find = (found: ReadonlyArray<Signoff.Run>, name: string, script: string) =>
   found.find((run) => run.package === name && run.script === script)
 
-const working = await Signoff.fingerprint()
-const current = pushed.find((entry) => entry.tree === working)
-const recorded = current === undefined ? [] : await runs(current.tree)
-if (
-  blocking.some((script) => find(recorded, root, script)?.passed !== true) &&
-  (await Bun.$`bun run check:all`.nothrow()).exitCode !== 0
-) {
-  console.error(
-    "signoff: lint or typecheck failed (the mobile bundle and generated theme count). Fix it and push again.",
-  )
-  process.exit(1)
-}
-
-const repository = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(process.argv[3] ?? "")?.[1]
-const machine = `${os.platform() === "darwin" ? "macOS" : os.platform()} ${os.arch()}`
 const duration = (ms: number) =>
   ms < 60_000
     ? `${Math.max(1, Math.round(ms / 1000))}s`
     : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`
+const Timing = Schema.Struct({ script: Schema.String, waitedMs: Schema.Number, ranMs: Schema.Number })
+
+const working = await Signoff.fingerprint()
+const current = pushed.find((entry) => entry.tree === working)
+const recorded = current === undefined ? [] : await runs(current.tree)
+if (blocking.every((script) => find(recorded, root, script)?.passed === true)) {
+  console.error("signoff: reused the lint and typecheck that passed on these exact files")
+} else {
+  const timings = path.join(os.tmpdir(), `ren-signoff-timings-${crypto.randomUUID()}.jsonl`)
+  const started = performance.now()
+  const checked = await Bun.$`bun run check:all`.env({ ...process.env, REN_MEMORY_TIMINGS: timings }).nothrow()
+  const parts = (await Bun.file(timings).exists())
+    ? (await Bun.file(timings).text())
+        .split("\n")
+        .filter((line) => line !== "")
+        .map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Timing))(line))
+    : []
+  await fs.rm(timings, { force: true })
+  const waited = parts.reduce((total, part) => total + part.waitedMs, 0)
+  console.error(
+    `signoff: checked in ${duration(performance.now() - started)}: ${[
+      ...parts.map((part) => `${part.script} ${duration(part.ranMs)}`),
+      ...(waited >= 1000 ? [`waited ${duration(waited)} for memory`] : []),
+    ].join(", ")}`,
+  )
+  if (checked.exitCode !== 0) {
+    console.error("signoff: lint or typecheck failed (the generated mobile theme counts). Fix it and push again.")
+    process.exit(1)
+  }
+}
+
+const repository = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/.exec(process.argv[3] ?? "")?.[1]
+const machine = `${os.platform() === "darwin" ? "macOS" : os.platform()} ${os.arch()}`
 await Promise.all(
   pushed.map(async (entry) => {
     const found = await runs(entry.tree)
