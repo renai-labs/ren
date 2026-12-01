@@ -6,6 +6,7 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import { Space } from "@ren/schema/space"
 import { Clock, DateTime, Deferred, Duration, Effect, ErrorReporter, Fiber, Option, Schema } from "effect"
 import { TestClock } from "effect/testing"
+import { Billing } from "../src/billing.js"
 import { MachineLifecycle } from "../src/machine-lifecycle.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { testEffect } from "./lib/effect.js"
@@ -44,6 +45,7 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
       system: "system",
       sample: Option.none<MachineProvider.Sample>(),
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
+      credit: "ok" as Billing.Credit,
     }
     const running = new Set<Hand.ID>()
     const images: Array<Option.Option<string>> = []
@@ -115,6 +117,11 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
     const machines = MachineLifecycle.make({
       kind: "hand",
       egress: { enabled: false, proxyFor: () => Effect.succeedNone, retire: () => Effect.void },
+      billing: Billing.Service.of({
+        ...Billing.none,
+        entitlements: () =>
+          Effect.sync(() => ({ credit: switches.credit, flags: { models: "all", managedApps: true } })),
+      }),
       workload: (row) => ({ kind: "hand", id: row.id, generation: row.generation }),
       providerOf: () => Effect.sync(() => ({ ...provider, systemImage: switches.system })),
       bootWithin: Duration.seconds(1),
@@ -209,7 +216,7 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
       })
       return id
     }
-    return { machines, switches, destroyed, updated, read, update, add, images, networks, variables, steps }
+    return { machines, switches, destroyed, updated, read, update, add, images, networks, variables, steps, made }
   })
 
 const kind = kindWith({ canUpdateInPlace: true })
@@ -255,6 +262,29 @@ describe("MachineLifecycle", () => {
         )
         expect(yield* memory.read(id)).toMatchObject({ phase: "ready", failures: 0, retries: 0, retry_at: null })
         expect(reports.filter((report) => report.includes("MachineLifecycle.Failed"))).toHaveLength(4)
+      }),
+  )
+
+  it.effect(
+    "without credit no machine is made: it shows why, sends no report, and an access a minute later makes it",
+    () =>
+      Effect.gen(function* () {
+        reports.length = 0
+        const memory = yield* kind
+        memory.switches.boots = true
+        memory.switches.credit = "insufficient_credits"
+        const id = memory.add()
+        const access = memory.machines.access(id)
+        expect((yield* access)._tag).toBe("Starting")
+        expect([yield* access, memory.made.count, reports]).toEqual([
+          { _tag: "Failed", reason: "Not enough credits." },
+          0,
+          [],
+        ])
+        memory.switches.credit = "ok"
+        yield* TestClock.adjust(Duration.minutes(1))
+        yield* access
+        expect([(yield* memory.read(id)).phase, memory.made.count]).toEqual(["ready", 1])
       }),
   )
 

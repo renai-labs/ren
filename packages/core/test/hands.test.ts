@@ -39,6 +39,7 @@ import { TestSandboxEgress } from "./lib/sandbox-egress.js"
 import { Seed } from "./lib/seed.js"
 import { SandboxEgress } from "../src/sandbox-egress.js"
 import { Signer } from "../src/signer.js"
+import { Billing } from "../src/billing.js"
 
 const it = testEffect(Testing.layer)
 
@@ -63,6 +64,7 @@ const environmentsWith = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.fresh(
       Hands.layer.pipe(
+        Layer.provide(Billing.layerNone),
         Layer.provide(DurableRunner.layerMemory),
         Layer.provide([Layer.succeed(HttpClient.HttpClient, probe.executor), ren.network ?? MachineNetwork.layerNone]),
         Layer.provide(Bundles.layer),

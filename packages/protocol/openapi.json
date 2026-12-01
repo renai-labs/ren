@@ -6626,6 +6626,16 @@
               }
             }
           },
+          "402": {
+            "description": "InsufficientCreditsError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsufficientCreditsErrorEncoded"
+                }
+              }
+            }
+          },
           "403": {
             "description": "ForbiddenError",
             "content": {
@@ -6667,7 +6677,7 @@
             }
           }
         },
-        "description": "Create one session.",
+        "description": "Create one session. 402 when the organization has no Ren credit to start it.",
         "summary": "Create session",
         "requestBody": {
           "content": {
@@ -22830,6 +22840,20 @@
           }
         },
         "required": ["input", "output", "reasoning", "cacheRead", "cacheWrite"],
+        "additionalProperties": false
+      },
+      "InsufficientCreditsErrorEncoded": {
+        "type": "object",
+        "properties": {
+          "_tag": {
+            "type": "string",
+            "enum": ["InsufficientCreditsError"]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": ["_tag", "message"],
         "additionalProperties": false
       },
       "InvalidRequestErrorEncoded": {

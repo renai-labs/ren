@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm"
 import { DateTime, Deferred, Effect, Fiber, Layer, Schedule } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import type { Actor } from "../src/actor.js"
+import { Billing } from "../src/billing.js"
 import { Session } from "../src/session.js"
 import { Models } from "../src/models.js"
 import { SettingsRows } from "../src/settings/rows.js"
@@ -50,6 +51,24 @@ const picker = testEffect(
             })
           }),
         ).pipe(Layer.provide(Configured.models)),
+      ),
+    ),
+  ),
+)
+
+const withoutCredit = testEffect(
+  Layer.fresh(Session.layer).pipe(
+    Layer.provideMerge(
+      Layer.merge(
+        Configured.sessionLayer,
+        Layer.succeed(
+          Billing.Service,
+          Billing.Service.of({
+            ...Billing.none,
+            entitlements: () =>
+              Effect.succeed({ credit: "insufficient_credits", flags: { models: "all", managedApps: true } }),
+          }),
+        ),
       ),
     ),
   ),
@@ -238,6 +257,24 @@ describe("Session", () => {
       yield* sessions.create(ada, { id, spaceId })
       expect(yield* sessions.create(ada, { id, spaceId })).toMatchObject({ id })
       expect((yield* Effect.flip(sessions.create(admin, { id, spaceId })))._tag).toBe("Primitive.Conflict")
+    }),
+  )
+
+  withoutCredit.live("without credit a chat does not start: Not enough credits, and no chat is saved", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const database = yield* Database.Service
+      const ada = yield* Configured.member(yield* Seed.organization())
+      const spaces = yield* Space.Service
+      const spaceId = (yield* spaces.list(ada, Configured.page)).items.at(0)?.id
+      if (!spaceId) return yield* Effect.die(new Error("Ada has no space"))
+      const id = Session.ID.create()
+      const refused = yield* Effect.flip(sessions.create(ada, { id, spaceId }))
+      const saved = yield* database.db
+        .select({ id: Database.Schema.agent_session.id })
+        .from(Database.Schema.agent_session)
+        .where(eq(Database.Schema.agent_session.id, id))
+      expect([refused._tag, refused.message, saved]).toEqual(["Billing.InsufficientCredits", "Not enough credits.", []])
     }),
   )
 

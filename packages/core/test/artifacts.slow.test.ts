@@ -14,6 +14,7 @@ import { ArtifactProvider } from "../src/artifact-provider.js"
 import { ArtifactWorkerd } from "../src/artifact-provider/workerd.js"
 import { Access } from "../src/access.js"
 import { Artifacts } from "../src/artifacts.js"
+import { Billing } from "../src/billing.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { Models } from "../src/models.js"
 import { Host } from "./lib/host.js"
@@ -27,6 +28,7 @@ import { ArtifactSamples } from "./lib/artifact-samples.js"
 // oxlint-disable-next-line ren/no-comments -- Ren sends a run's result to its chat on the brain at cellUrl; nothing answers on port 9 unless a test names a server.
 const runtimeWith = (cellUrl: string) =>
   Artifacts.layer.pipe(
+    Layer.provide(Billing.layerNone),
     Layer.provide([ArtifactWorkerd.layer, Access.layer]),
     Layer.provideMerge(Onboarding.layer),
     Layer.provideMerge(
@@ -45,6 +47,7 @@ const removes: {
 } = {}
 const named = testEffect(
   Artifacts.layer.pipe(
+    Layer.provide(Billing.layerNone),
     Layer.provide([
       Layer.effect(
         ArtifactProvider.Service,

@@ -36,6 +36,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { ArtifactProvider } from "./artifact-provider.js"
+import { Billing } from "./billing.js"
 import { ArtifactArchive } from "./artifact-archive.js"
 import { ArtifactPolicy } from "./artifact/policy.js"
 import { Brains } from "./brains.js"
@@ -275,6 +276,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
     const access = yield* Access.Service
     const provider = yield* ArtifactProvider.Service
+    const billing = yield* Billing.Service
     const onboarding = yield* Onboarding.Service
     const storage = yield* ObjectStorage.Service
     const signer = yield* Effect.acquireRelease(
@@ -974,6 +976,8 @@ export const layer = Layer.effect(
         return yield* link(new GetObjectCommand({ Bucket: storage.bucket, Key: row.code_archive }))
       }),
       deploy: Effect.fn("Artifacts.deploy")(function* (owner, id, input) {
+        if ((yield* billing.entitlements(owner.organizationId)).credit !== "ok")
+          return yield* new Primitive.Conflict({ message: Billing.insufficientCredits.message })
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const row = yield* lockOrCreate(transaction, owner, id, input.title)

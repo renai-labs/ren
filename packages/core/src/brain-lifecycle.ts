@@ -28,6 +28,7 @@ import {
 } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
+import { Billing } from "./billing.js"
 import { Bundles } from "./bundles.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Deployment } from "./deployment.js"
@@ -98,6 +99,7 @@ export const layer = Layer.effect(
     const environments = yield* Hands.Service
     const compute = yield* SpaceCompute.Service
     const egress = yield* SandboxEgress.Service
+    const billing = yield* Billing.Service
     const code = yield* Bundles.Service
     const wakeWithin = yield* Config.Duration("BRAIN_WAKE_TIMEOUT").pipe(
       Config.withDefault(MachineLifecycle.timing.wake),
@@ -332,6 +334,7 @@ export const layer = Layer.effect(
     const machines = MachineLifecycle.make({
       kind: "brain",
       egress,
+      billing,
       workload: (row) => ({ kind: "brain", id: row.id, generation: row.generation }),
       providerOf,
       bootWithin,

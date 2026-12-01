@@ -20,6 +20,7 @@ import { SpaceCompute } from "../src/space-compute.js"
 import { testEffect } from "./lib/effect.js"
 import { TestProvider } from "./lib/hand-provider.js"
 import { Seed } from "./lib/seed.js"
+import { Billing } from "../src/billing.js"
 
 const it = testEffect(Testing.layer)
 
@@ -29,6 +30,7 @@ const compute = Effect.gen(function* () {
     Layer.fresh(SpaceCompute.layer).pipe(
       Layer.provide(
         Hands.layer.pipe(
+          Layer.provide(Billing.layerNone),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
           Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),

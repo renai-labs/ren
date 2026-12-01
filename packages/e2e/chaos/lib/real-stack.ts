@@ -294,6 +294,7 @@ export const start = async (options: {
                   MachineNetwork.layerNone,
                   Bundles.layer,
                   DurableRunner.layerMemory,
+                  Billing.layerNone,
                 ]),
               )
               .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))

@@ -57,6 +57,14 @@ export class TooLargeError extends Schema.TaggedError<TooLargeError>()(
   override readonly [ErrorReporter.ignore] = true
 }
 
+export class InsufficientCreditsError extends Schema.TaggedError<InsufficientCreditsError>()(
+  "InsufficientCreditsError",
+  { message: Schema.String },
+  { httpApiStatus: 402 },
+) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
 export class UnavailableError extends Schema.TaggedError<UnavailableError>()(
   "UnavailableError",
   {

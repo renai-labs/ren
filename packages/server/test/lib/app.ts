@@ -166,7 +166,13 @@ export const services = Layer.mergeAll(
       Layer.provide(Access.layer),
     ),
     Hands.layer.pipe(
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+      Layer.provide([
+        SandboxEgress.layerNone,
+        MachineNetwork.layerNone,
+        Bundles.layer,
+        DurableRunner.layerMemory,
+        Billing.layerNone,
+      ]),
     ),
     BrainProvider.layer([]),
   ]),

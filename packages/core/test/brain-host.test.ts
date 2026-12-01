@@ -590,6 +590,7 @@ describe("BrainHost pull", () => {
               ]),
               (probes) => {
                 const environments = Hands.layer.pipe(
+                  Layer.provide(Billing.layerNone),
                   Layer.provide(DurableRunner.layerMemory),
                   Layer.provide([MachineNetwork.layerNone, Bundles.layer]),
                   Layer.provide([
@@ -723,6 +724,7 @@ describe("BrainHost environments", () => {
     const environments = yield* Layer.build(
       Layer.fresh(
         Hands.layer.pipe(
+          Layer.provide(Billing.layerNone),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
           Layer.provide([Signer.layerLocal, Layer.succeed(HttpClient.HttpClient, probe.executor)]),

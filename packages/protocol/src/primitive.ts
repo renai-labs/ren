@@ -61,6 +61,14 @@ export const get = <const Name extends string, const Plural extends string, Info
   )
 }
 
+export const createErrors = [
+  NotFoundError,
+  ForbiddenError,
+  ConflictError,
+  InvalidRequestError,
+  UnavailableError,
+] as const
+
 export const create = <
   const Name extends string,
   const Plural extends string,
@@ -73,7 +81,7 @@ export const create = <
   return HttpApiEndpoint.post(identifier, `/${definition.plural}`, {
     payload: definition.create.input,
     success: definition.create.result,
-    error: [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError, UnavailableError],
+    error: createErrors,
   }).annotateMerge(
     OpenApi.annotations({
       identifier,

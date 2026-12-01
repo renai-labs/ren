@@ -38,6 +38,7 @@ import { Host } from "./lib/host.js"
 import { Seed } from "./lib/seed.js"
 import { TestCloudflare } from "./lib/cloudflare.js"
 import { BunServices } from "@effect/platform-bun"
+import { Billing } from "../src/billing.js"
 
 setDefaultTimeout(120_000)
 
@@ -60,6 +61,7 @@ const environments = Layer.unwrap(
       endpoint: (environmentId) => Cache.get(executors, environmentId).pipe(Effect.map((url) => ({ url }))),
     })
     return Hands.layer.pipe(
+      Layer.provide(Billing.layerNone),
       Layer.provide(DurableRunner.layerMemory),
       Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]),
       Layer.provide([Signer.layerLocal, FetchHttpClient.layer]),
@@ -78,6 +80,7 @@ const it = testEffect(
           Configured.models,
           environments,
           Artifacts.layer.pipe(
+            Layer.provide(Billing.layerNone),
             Layer.provide([
               process.env.REN_ARTIFACT_CLOUDFLARE_LIVE === "1" ? ArtifactCloudflare.layer : ArtifactWorkerd.layer,
               Access.layer,

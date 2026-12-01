@@ -32,6 +32,7 @@ import { Host } from "./lib/host.js"
 import { Seed } from "./lib/seed.js"
 import { Signer } from "../src/signer.js"
 import { ModelsStub } from "./lib/models-stub.js"
+import { Billing } from "../src/billing.js"
 
 setDefaultTimeout(90_000)
 
@@ -131,6 +132,7 @@ const stackOf = async (config: CoreConfig) => {
     },
     models,
     environments: Hands.layer
+      .pipe(Layer.provide(Billing.layerNone))
       .pipe(Layer.provide(DurableRunner.layerMemory))
       .pipe(Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer]))
       .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
