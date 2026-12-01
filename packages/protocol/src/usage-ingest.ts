@@ -1,3 +1,4 @@
+import { Billing } from "@ren/schema/billing"
 import { InferenceBackend } from "@ren/schema/inference-backend"
 import { Usage } from "@ren/schema/usage"
 import { Context, type Option } from "effect"
@@ -67,9 +68,27 @@ const InferenceGroup = HttpApiGroup.make("inference")
   .middleware(UsageAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "inference" }))
 
+const BillingGroup = HttpApiGroup.make("billing")
+  .add(
+    HttpApiEndpoint.post("billing.changed", "/internal/billing/changed", {
+      payload: Billing.Changed,
+      success: HttpApiSchema.NoContent,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "billing.changed",
+        summary: "An organization’s plan changed",
+        description:
+          "Billing says that one organization’s plan changed. Ren tells that organization’s brains to pull, so their models and apps follow the new plan. Either usage ingest key.",
+      }),
+    ),
+  )
+  .middleware(UsageAuthentication)
+  .annotateMerge(OpenApi.annotations({ title: "billing" }))
+
 export const UsageIngestApi = HttpApi.make("usage-ingest")
   .add(UsageGroup)
   .add(InferenceGroup)
+  .add(BillingGroup)
   .annotateMerge(
     OpenApi.annotations({
       title: "Ren Usage Ingest API",

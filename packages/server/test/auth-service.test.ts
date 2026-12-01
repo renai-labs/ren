@@ -97,7 +97,9 @@ const layer = (overrides: Record<string, string>, mail: ReturnType<typeof Postma
     Layer.provideMerge(signupNotice),
     Layer.provideMerge(
       ProviderSettings.layer.pipe(
-        Layer.provide(ModelLists.layer.pipe(Layer.provideMerge(InferenceBackend.layer([])))),
+        Layer.provide(
+          ModelLists.layer.pipe(Layer.provideMerge(InferenceBackend.layer([])), Layer.provide(Billing.layerNone)),
+        ),
         Layer.provide([RenInference.layerNone, Access.layer]),
       ),
     ),

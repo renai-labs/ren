@@ -5,6 +5,7 @@ import { Brain } from "@ren/schema/brain"
 import { Space } from "@ren/schema/space"
 import { Duration, Effect, Exit, Fiber, Layer, Redacted } from "effect"
 import { TestClock } from "effect/testing"
+import { Billing } from "../src/billing.js"
 import { ModelLists } from "../src/model-lists.js"
 import { InferenceBackend } from "../src/inference-backend.js"
 import { Models } from "../src/models.js"
@@ -16,7 +17,7 @@ const it = testEffect(Testing.layer)
 
 const withBackend = (test: { readonly backend: InferenceBackend.Backend }) =>
   Models.layer.pipe(
-    Layer.provideMerge(ModelLists.layer),
+    Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
     Layer.provideMerge(InferenceBackend.layer([Effect.succeed(test.backend)])),
   )
 

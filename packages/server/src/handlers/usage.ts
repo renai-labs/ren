@@ -64,3 +64,12 @@ export const UsageHandler = HttpApiBuilder.group(UsageIngestApi, "usage", (handl
     )
   }),
 )
+
+export const BillingChangedHandler = HttpApiBuilder.group(UsageIngestApi, "billing", (handlers) =>
+  Effect.gen(function* () {
+    const lists = yield* ModelLists.Service
+    return handlers.handle("billing.changed", (request) =>
+      lists.notifyBrains(Auth.OrganizationID.make(request.payload.organizationId)),
+    )
+  }),
+)

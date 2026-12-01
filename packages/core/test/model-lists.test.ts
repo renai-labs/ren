@@ -1,6 +1,8 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
-import { Effect, Exit } from "effect"
+import type { Billing as BillingSchema } from "@ren/schema/billing"
+import { Effect, Exit, Layer } from "effect"
+import { Billing } from "../src/billing.js"
 import { InferenceBackend } from "../src/inference-backend.js"
 import { ModelLists } from "../src/model-lists.js"
 import { testEffect } from "./lib/effect.js"
@@ -58,5 +60,55 @@ describe("ModelLists", () => {
         ["owned", undefined],
       ])
     }),
+  )
+
+  it.live(
+    "a Ren-paid provider lists only the paid models the plan allows and every free model; another provider lists all",
+    () =>
+      Effect.gen(function* () {
+        const test = yield* TestInferenceBackend.make({
+          providers: [
+            TestInferenceBackend.provider("ren"),
+            TestInferenceBackend.provider("owned", { payer: "customer" }),
+          ],
+        })
+        const models = [
+          TestInferenceBackend.model("claude-sonnet-5-5"),
+          TestInferenceBackend.model("claude-opus-5-5"),
+          { ...TestInferenceBackend.model("vendor/opus-sized"), gateway: "gpt-6-terra" },
+          TestInferenceBackend.model("gpt-6.1-sol"),
+          { ...TestInferenceBackend.model("vendor/small"), free: true },
+        ]
+        yield* test.setModels("ren", { revision: "1", models })
+        yield* test.setModels("owned", { revision: "1", models })
+        const organizationId = yield* Seed.organization()
+        const listed = (flags: BillingSchema.Flags) =>
+          Effect.flatMap(ModelLists.Service, (lists) => lists.list(organizationId)).pipe(
+            Effect.map((entries) => entries.map((entry) => [entry.id, entry.models.map((each) => each.id)])),
+            Effect.provide(
+              ModelLists.layer.pipe(
+                Layer.provideMerge(InferenceBackend.layer([Effect.succeed(test.backend)])),
+                Layer.provide(
+                  Layer.succeed(
+                    Billing.Service,
+                    Billing.Service.of({
+                      ...Billing.none,
+                      entitlements: () => Effect.succeed({ credit: "ok", flags }),
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          )
+        const all = models.map((each) => each.id)
+        expect(yield* listed({ models: ["claude-sonnet-*", "gpt-*-terra*"], managedApps: false })).toEqual([
+          ["ren", ["claude-sonnet-5-5", "vendor/opus-sized", "vendor/small"]],
+          ["owned", all],
+        ])
+        expect(yield* listed({ models: "all", managedApps: true })).toEqual([
+          ["ren", all],
+          ["owned", all],
+        ])
+      }),
   )
 })

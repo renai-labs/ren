@@ -7,6 +7,7 @@ import { Signature } from "@ren/schema/signature"
 import { ConfigProvider, DateTime, Effect, Layer, Option, Redacted, Schema, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../src/access.js"
+import { Billing } from "../src/billing.js"
 import { ModelLists } from "../src/model-lists.js"
 import { InferenceBackend } from "../src/inference-backend.js"
 import { RenInferenceBackend } from "../src/inference-backend/ren.js"
@@ -52,7 +53,7 @@ const service = Bun.serve({
 
 const it = testEffect(
   Models.layer.pipe(
-    Layer.provideMerge(ModelLists.layer),
+    Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
     Layer.provideMerge(InferenceBackend.layer([RenInferenceBackend.backend])),
     Layer.provideMerge(RenInference.layer),
     Layer.provide([Signer.layerLocal, FetchHttpClient.layer, Access.layer]),

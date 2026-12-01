@@ -54,7 +54,7 @@ const inference = RenInference.layer.pipe(
 )
 
 const models = Models.layer.pipe(
-  Layer.provideMerge(ModelLists.layer),
+  Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
   Layer.provideMerge(InferenceBackend.layer([RenInferenceBackend.backend])),
   Layer.provideMerge(inference),
   Layer.provide(config),

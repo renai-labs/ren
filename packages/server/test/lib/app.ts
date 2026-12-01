@@ -160,7 +160,7 @@ export const services = Layer.mergeAll(
   Layer.provideMerge([
     Models.layerNone,
     ProviderSettings.layer.pipe(
-      Layer.provideMerge(ModelLists.layer),
+      Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
       Layer.provideMerge(InferenceBackend.layer([])),
       Layer.provide(Access.layer),
     ),

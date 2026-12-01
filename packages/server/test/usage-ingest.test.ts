@@ -174,4 +174,24 @@ describe("usage ingest", () => {
       expect(yield* listener.collect).toEqual([`org:${owner.organizationId}`])
     }),
   )
+
+  it.live("billing's plan change for one organization reaches that organization's brains, from either key", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const http = yield* HttpClient.HttpClient
+      const listener = yield* ModelListsTest.listening
+      yield* listener.collect
+      const send = (secret: string) =>
+        http
+          .execute(
+            HttpClientRequest.post("/internal/billing/changed").pipe(
+              HttpClientRequest.bearerToken(secret),
+              HttpClientRequest.bodyJsonUnsafe({ organizationId: owner.organizationId }),
+            ),
+          )
+          .pipe(Effect.map((response) => response.status))
+      expect([yield* send("ren_integrations_test"), yield* send("wrong")]).toEqual([204, 401])
+      expect(yield* listener.collect).toEqual([`org:${owner.organizationId}`])
+    }),
+  )
 })

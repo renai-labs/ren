@@ -114,7 +114,7 @@ const server = HttpRouter.serve(Routes.layer).pipe(
   Layer.provide([
     ChaosModels.layer,
     ProviderSettings.layer.pipe(
-      Layer.provideMerge(ModelLists.layer),
+      Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
       Layer.provideMerge(InferenceBackend.layer([])),
       Layer.provideMerge(RenInference.layerConfig.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Access.layer),

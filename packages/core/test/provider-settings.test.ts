@@ -5,6 +5,7 @@ import { ConfigProvider, Effect, Exit, Layer, Queue, Redacted } from "effect"
 import type { SqlError } from "effect/sql/SqlError"
 import { Access } from "../src/access.js"
 import { BrainPush } from "../src/brain-push.js"
+import { Billing } from "../src/billing.js"
 import { ModelLists } from "../src/model-lists.js"
 import { InferenceBackend } from "../src/inference-backend.js"
 import { ProviderSettings } from "../src/provider-settings.js"
@@ -52,7 +53,7 @@ const setup = Effect.gen(function* () {
   const other = yield* Seed.organization()
   const context = yield* Layer.build(
     ProviderSettings.layer.pipe(
-      Layer.provideMerge(ModelLists.layer),
+      Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
       Layer.provideMerge(InferenceBackend.layer([Effect.succeed(test.backend)])),
       Layer.provideMerge(Access.layer),
       Layer.provide(RenInference.layerNone),
@@ -234,7 +235,7 @@ describe("ProviderSettings (Providers P7, P17, P29)", () => {
       const built = yield* Effect.exit(
         Layer.build(
           ProviderSettings.layer.pipe(
-            Layer.provideMerge(ModelLists.layer),
+            Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
             Layer.provideMerge(InferenceBackend.layer([Effect.succeed(test.backend)])),
             Layer.provideMerge(Access.layer),
             Layer.provide(RenInference.layerNone),
