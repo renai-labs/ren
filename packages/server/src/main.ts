@@ -49,6 +49,7 @@ import { Mailer } from "@ren/core/mailer"
 import { ModelLists } from "@ren/core/model-lists"
 import { InferenceBackend } from "@ren/core/inference-backend"
 import { RenInferenceBackend } from "@ren/core/inference-backend/ren"
+import { LiteLLMBackend } from "@ren/core/inference-backend/litellm"
 import { Models } from "@ren/core/models"
 import { Onboarding } from "@ren/core/onboarding"
 import { OnboardingRewards } from "@ren/core/onboarding-rewards"
@@ -181,11 +182,16 @@ const artifactProvider = Layer.unwrap(
 )
 
 const models = Layer.unwrap(
-  Effect.map(RenInferenceBackend.configured, (isConfigured) =>
+  Effect.map(Effect.all({ ren: RenInferenceBackend.configured, litellm: LiteLLMBackend.configured }), (configured) =>
     Models.layer.pipe(
       Layer.provideMerge(ProviderSettings.layer),
       Layer.provideMerge(ModelLists.layer),
-      Layer.provideMerge(InferenceBackend.layer(isConfigured ? [RenInferenceBackend.backend] : [])),
+      Layer.provideMerge(
+        InferenceBackend.layer<Config.ConfigError, RenInference.Service | HttpClient.HttpClient>([
+          ...(configured.ren ? [RenInferenceBackend.backend] : []),
+          ...(configured.litellm ? [LiteLLMBackend.backend] : []),
+        ]),
+      ),
     ),
   ),
 ).pipe(Layer.provide(FetchHttpClient.layer), Layer.provideMerge(RenInference.layerConfig), Layer.provide(Access.layer))

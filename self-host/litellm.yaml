@@ -1,0 +1,101 @@
+# The models of a self-hosted Ren. Ren lists every model here when it starts:
+# restart Ren after a change (docker compose restart server).
+#
+# model_name is the id agents use. model_info.ren is what Ren needs of a model:
+#   protocol  anthropic-messages, openai-responses or openai-chat (default)
+#   context   context window, in tokens (with output)
+#   output    maximum output, in tokens (with context)
+#   efforts   thinking levels, as the provider names them
+#   input     text, image, pdf, audio, video (default: text)
+# A model whose key is empty in .env stays in the list and fails when it is used.
+model_list:
+  # Anthropic: ANTHROPIC_API_KEY
+  - model_name: claude-opus-5-5
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+    model_info:
+      ren:
+        name: Claude Opus 5.5
+        protocol: anthropic-messages
+        context: 1000000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max]
+        input: [text, image, pdf]
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+    model_info:
+      ren:
+        name: Claude Sonnet 5.5
+        protocol: anthropic-messages
+        context: 1000000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max]
+        input: [text, image, pdf]
+  - model_name: claude-haiku-5-5
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+    model_info:
+      ren:
+        name: Claude Haiku 5.5
+        protocol: anthropic-messages
+        context: 1000000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max]
+        input: [text, image, pdf]
+
+  # OpenAI: OPENAI_API_KEY
+  - model_name: gpt-6-sol
+    litellm_params:
+      model: openai/gpt-6-sol
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      ren:
+        name: GPT-6 Sol
+        protocol: openai-responses
+        context: 872000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max, ultra]
+        input: [text, image, pdf]
+  - model_name: gpt-6-luna
+    litellm_params:
+      model: openai/gpt-6-luna
+      api_key: os.environ/OPENAI_API_KEY
+    model_info:
+      ren:
+        name: GPT-6 Luna
+        protocol: openai-responses
+        context: 872000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max]
+        input: [text, image, pdf]
+
+  # OpenRouter: OPENROUTER_API_KEY
+  - model_name: gemini-3.1-pro
+    litellm_params:
+      model: openrouter/google/gemini-3.1-pro-preview
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      ren:
+        name: Gemini 3.1 Pro
+        input: [text, image, pdf]
+  - model_name: deepseek-v4-pro
+    litellm_params:
+      model: openrouter/deepseek/deepseek-v4-pro
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      ren:
+        name: DeepSeek V4 Pro
+  - model_name: kimi-k3
+    litellm_params:
+      model: openrouter/moonshotai/kimi-k3
+      api_key: os.environ/OPENROUTER_API_KEY
+    model_info:
+      ren:
+        name: Kimi K3
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
