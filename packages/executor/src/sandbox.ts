@@ -145,7 +145,7 @@ export const layer = Layer.effect(
       yield* Effect.forEach(orphans, release, { discard: true })
     }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkIn(scope))
 
-    const spawn = Effect.fn("Executor.spawn")(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
+    const spawn = Effect.fnUntraced(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
       const entryScope = yield* Scope.fork(scope)
       const outputPath = input.outputFile
       const outputFile = outputPath
@@ -223,7 +223,7 @@ export const layer = Layer.effect(
       return { id, pid: handle.pid }
     }, Effect.uninterruptible)
 
-    const output = Effect.fn("Executor.output")(function* (
+    const output = Effect.fnUntraced(function* (
       brain: Brain.ID,
       id: HandApi.ProcessID,
       cursor?: number,
@@ -241,7 +241,7 @@ export const layer = Layer.effect(
       )
     })
 
-    const writeStdin = Effect.fn("Executor.writeStdin")(function* (
+    const writeStdin = Effect.fnUntraced(function* (
       brain: Brain.ID,
       id: HandApi.ProcessID,
       input: { readonly data: Uint8Array; readonly end: boolean },
@@ -254,11 +254,11 @@ export const layer = Layer.effect(
       if (input.end) yield* Queue.end(stdin)
     })
 
-    const heartbeat = Effect.fn("Executor.heartbeat")(function* (brain: Brain.ID, id: HandApi.ProcessID) {
+    const heartbeat = Effect.fnUntraced(function* (brain: Brain.ID, id: HandApi.ProcessID) {
       yield* touch(brain, id)
     })
 
-    const kill = Effect.fn("Executor.kill")(function* (
+    const kill = Effect.fnUntraced(function* (
       brain: Brain.ID,
       id: HandApi.ProcessID,
       name: Signal.Name,
