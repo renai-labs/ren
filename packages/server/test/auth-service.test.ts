@@ -540,6 +540,7 @@ describe("Auth", () => {
           secret: "test-secret-at-least-32-characters-long",
           baseURL: "http://localhost:4000",
           trustedOrigins: [],
+          trustedProxies: [],
           google: { clientId: "unused", clientSecret: "unused" },
           appURL: "http://localhost:5173",
           mcpResource: "http://localhost:4000/mcp",

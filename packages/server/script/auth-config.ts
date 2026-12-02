@@ -8,6 +8,7 @@ export const auth = BetterAuth.make({
   secret: "generate-auth-schema",
   baseURL: "http://localhost",
   trustedOrigins: [],
+  trustedProxies: [],
   google: { clientId: "generate-auth-schema", clientSecret: "generate-auth-schema" },
   appURL: "http://localhost",
   mcpResource: "http://localhost/mcp",

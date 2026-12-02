@@ -93,6 +93,7 @@ export const layer = Layer.effect(
       secret: Config.Redacted("BETTER_AUTH_SECRET"),
       baseURL: Config.String("BETTER_AUTH_URL"),
       trustedOrigins: Config.Array(Schema.String, "TRUSTED_ORIGINS").pipe(Config.withDefault([])),
+      trustedProxies: Config.Array(Schema.String, "TRUSTED_PROXIES").pipe(Config.withDefault([])),
       googleClientId: Config.String("GOOGLE_CLIENT_ID"),
       googleClientSecret: Config.Redacted("GOOGLE_CLIENT_SECRET"),
       appURL: Config.String("APP_URL"),
@@ -108,6 +109,7 @@ export const layer = Layer.effect(
       secret: Redacted.value(config.secret),
       baseURL: config.baseURL,
       trustedOrigins: config.trustedOrigins,
+      trustedProxies: config.trustedProxies,
       google: { clientId: config.googleClientId, clientSecret: Redacted.value(config.googleClientSecret) },
       ...Option.match(accounts.signIn, {
         onNone: () => ({}),
