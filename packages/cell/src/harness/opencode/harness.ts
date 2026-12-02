@@ -89,6 +89,14 @@ const findSession = (client: OpenCodeClient, sessionID: Session.ID) =>
     Effect.orDie,
   )
 
+const rootSessions = (client: OpenCodeClient) =>
+  Stream.paginate(undefined, (cursor: SessionListInput["cursor"]) =>
+    client.session.list({ parentID: null, cursor }).pipe(
+      Effect.orDie,
+      Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
+    ),
+  ).pipe(Stream.runCollect)
+
 // oxlint-disable-next-line ren/no-comments -- The chat's instruction about its file and shell tools matches what it has: at start, and at each pull that adds or takes away its hand.
 const applyEnvironmentInstructions = Effect.fnUntraced(function* (
   client: OpenCodeClient,
@@ -598,13 +606,15 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     update: HarnessConfig.Update,
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
+    // oxlint-disable-next-line ren/no-comments -- A chat's settings come from its entry, the layers and the model list: a change to apps, channels or memory resolves no chat.
     const pulled =
       update.settings ??
-      (Option.isSome(settings)
+      (update.models && Option.isSome(settings)
         ? { layers: yield* settings.value.layers, chats: yield* settings.value.chats }
         : undefined)
     if (Option.isSome(server.chats) && pulled) {
       const known = server.chats.value
+      const held = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
       const native = yield* lookupOf(client)
       const managed = new Set([...state.models, ...models].map((endpoint) => endpoint.id))
       const find = Models.lookup({ endpoints: models })
@@ -618,7 +628,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         pulled.chats,
         (chat) =>
           Effect.gen(function* () {
-            const session = yield* findSession(client, Session.ID.make(chat.id))
+            const session = Option.fromUndefinedOr(held.get(Session.ID.make(chat.id)))
             if (Option.isNone(session)) return
             if (chat.archived) {
               yield* client.session.interrupt({ sessionID: session.value.id }).pipe(Effect.orDie)
@@ -860,12 +870,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           }),
       }),
     sessions: Effect.gen(function* () {
-      const roots = yield* Stream.paginate(undefined, (cursor: SessionListInput["cursor"]) =>
-        client.session.list({ parentID: null, cursor }).pipe(
-          Effect.orDie,
-          Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
-        ),
-      ).pipe(Stream.runCollect)
+      const roots = yield* rootSessions(client)
       const snapshots = yield* Effect.forEach(roots, (info) =>
         Effect.gen(function* () {
           const inbox = yield* client.session.inbox.list({ sessionID: info.id }).pipe(Effect.orDie)

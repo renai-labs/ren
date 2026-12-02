@@ -129,18 +129,18 @@ export const layer = Layer.effect(
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply(reply.env)
       if (reply.providers) yield* catalog.register(reply.providers)
-      const settingsChanged = yield* settings.save(reply.layers, reply.chats)
+      const changedChats = yield* settings.save(reply.layers, reply.chats)
       yield* Effect.scoped(
         Effect.gen(function* () {
           const current = yield* harness.getIfOpen
           if (Option.isNone(current)) return
           const opened = current.value
-          if (appsChanged || channelsChanged || memoryChanged || settingsChanged)
+          if (appsChanged || channelsChanged || memoryChanged || changedChats.length > 0)
             yield* opened.configure({
               ...(appsChanged && { apps: yield* apps.current }),
               ...(channelsChanged && { channels: yield* channels.current }),
               ...(memoryChanged && { memory: yield* memory.current }),
-              ...(settingsChanged && { settings: { layers: yield* settings.layers, chats: yield* settings.chats } }),
+              ...(changedChats.length > 0 && { settings: { layers: yield* settings.layers, chats: changedChats } }),
             })
           yield* opened.refreshModels
           // oxlint-disable-next-line ren/no-comments -- A chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted.
