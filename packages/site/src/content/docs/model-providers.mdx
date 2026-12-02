@@ -12,6 +12,10 @@ A provider is a source of models for your agents. **Ren** is built in and uses R
   caption="Settings → Providers."
 />
 
+Some providers take only a key. Others, such as Anthropic, take a key or subscriptions.
+
+On a self-hosted Ren, the models come from its own config. See [Self-hosting](/docs/developers/self-hosting/).
+
 ## Pick a model
 
 In a [chat](/docs/chats/#model), select the model name in the composer, or press `⌘` + `'`. Next to it, pick the effort for models that think longer on hard work.
@@ -19,18 +23,6 @@ In a [chat](/docs/chats/#model), select the model name in the composer, or press
 The list groups the models by provider. A provider that has a key and subscriptions shows which of the two chats use, such as `Anthropic (subscription)`.
 
 When nobody picks one, Ren uses the first that is set: the chat's model, the [agent's](/docs/agents/), the [space's](/docs/spaces/#settings) **Default model**, the [organization's](/docs/organization/#default-model), then Ren's own default.
-
-## Who bills you
-
-| Provider                      | How you connect it                       | Who bills you                         |
-| ----------------------------- | ---------------------------------------- | ------------------------------------- |
-| **Ren**                       | It is built in                           | Ren, in [Ren credits](/docs/billing/) |
-| A provider with an API key    | An admin saves your organization's key   | The provider, per token               |
-| A provider with subscriptions | Each member signs in with their own plan | The provider, as part of the plan     |
-
-Some providers take only a key. Others, such as Anthropic, take a key or subscriptions.
-
-On a self-hosted Ren, the models come from its own config. See [Self-hosting](/docs/developers/self-hosting/).
 
 ## Use Ren's models
 
@@ -50,13 +42,13 @@ Your [plan](/docs/billing/) sets which paid models you get. Every plan has the m
 
 </Steps>
 
-Ren checks the key with the provider when you save it. After that, Ren shows only the last 4 characters. The provider's models then show in the model list of each chat.
+The provider bills your organization per token. Ren checks the key with the provider when you save it. After that, Ren shows only the last 4 characters. The provider's models then show in the model list of each chat.
 
 You can also open the provider and select **Add key**. To change the key, select **Replace key**. **Remove key** stops new requests at once.
 
 ## Run on your own subscription
 
-A subscription is a member's own plan with a provider, such as Claude or ChatGPT. Every member can connect one.
+A subscription is a plan with a provider, such as Claude or ChatGPT. Every member can connect one, and the chats of your organization share it.
 
 <Steps>
 
@@ -68,7 +60,7 @@ A subscription is a member's own plan with a provider, such as Claude or ChatGPT
 
 </Steps>
 
-Each subscription shows as a card with its plan, the part of each limit it used, and when each limit starts again. Calls to that provider's models then use the connected subscriptions, within their limits.
+Each subscription shows as a card with its plan, the part of each limit it used, and when each limit starts again. Calls to that provider's models then use the connected subscriptions, within their limits and with no bill per token.
 
 <Screenshot
   shot="model-providers/subscriptions"
