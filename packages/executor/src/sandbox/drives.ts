@@ -146,7 +146,7 @@ const started = (child: ChildProcess) =>
 
 export const make = (workspace: string) => {
   const locks = new Map<string, Semaphore.Semaphore>()
-  const mount = Effect.fn("Executor.mount")(function* (path: string, input: HandApi.MountInput) {
+  const mount = Effect.fnUntraced(function* (path: string, input: HandApi.MountInput) {
     const remote = input.remote
     const source = `:s3:${remote.bucket}/${remote.prefix}`
     const name = nameOf(path)
@@ -244,7 +244,7 @@ export const make = (workspace: string) => {
         ),
       )
   })
-  const refresh = Effect.fn("Executor.refresh")(function* (input: HandApi.RefreshInput) {
+  const refresh = Effect.fnUntraced(function* (input: HandApi.RefreshInput) {
     const path = resolve(workspace, input.path)
     const failed = (message: string) => new HandApi.MountError({ path: input.path, message })
     const drive = yield* driveOf(path)
@@ -258,7 +258,7 @@ export const make = (workspace: string) => {
     }
     return yield* failed("rclone does not know the root of the drive")
   })
-  const uploaded = Effect.fn("Executor.uploaded")(function* (input: HandApi.UploadedInput) {
+  const uploaded = Effect.fnUntraced(function* (input: HandApi.UploadedInput) {
     const path = resolve(workspace, input.path)
     const failed = (message: string) => new HandApi.MountError({ path: input.path, message })
     const drive = yield* driveOf(path)

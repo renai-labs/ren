@@ -47,7 +47,7 @@ export const make = (workspace: string) => {
       })),
     )
   return {
-    read: Effect.fn("Executor.read")(function* (value: string, range?: HandApi.Range) {
+    read: Effect.fnUntraced(function* (value: string, range?: HandApi.Range) {
       const info = yield* fileInfo(value, { followLink: true })
       if (info.type !== "file") return yield* new HandApi.WrongKindError({ path: value, actual: info.type })
       const found = yield* attemptFound(value, async () => {
@@ -73,7 +73,7 @@ export const make = (workspace: string) => {
         bytes: found.bytes,
       }
     }),
-    write: Effect.fn("Executor.write")(function* (value: string, bytes: Uint8Array) {
+    write: Effect.fnUntraced(function* (value: string, bytes: Uint8Array) {
       if (bytes.length > HandApi.maxFileBytes)
         return yield* new HandApi.FileTooLargeError({
           path: value,
@@ -85,17 +85,15 @@ export const make = (workspace: string) => {
         await writeFile(path(value), bytes)
       })
     }),
-    stat: Effect.fn("Executor.stat")((value: string) => fileInfo(value, { followLink: false })),
-    list: Effect.fn("Executor.list")(function* (value: string) {
+    stat: (value: string) => fileInfo(value, { followLink: false }),
+    list: Effect.fnUntraced(function* (value: string) {
       const info = yield* fileInfo(value, { followLink: true })
       if (info.type !== "directory") return yield* new HandApi.WrongKindError({ path: value, actual: info.type })
       const entries = yield* attemptFound(value, () => readdir(path(value), { withFileTypes: true }))
       return entries.map((entry) => ({ name: entry.name, type: fileType(entry) }))
     }),
-    remove: Effect.fn("Executor.remove")((value: string) =>
-      attempt(value, () => rm(path(value), { recursive: true, force: true })),
-    ),
-    move: Effect.fn("Executor.move")(function* (from: string, to: string) {
+    remove: (value: string) => attempt(value, () => rm(path(value), { recursive: true, force: true })),
+    move: Effect.fnUntraced(function* (from: string, to: string) {
       yield* fileInfo(from, { followLink: false })
       const destination = yield* fileInfo(to, { followLink: false }).pipe(
         Effect.map((info) => (info.type === "directory" ? join(path(to), basename(from)) : path(to))),
@@ -103,7 +101,7 @@ export const make = (workspace: string) => {
       )
       yield* attempt(from, () => rename(path(from), destination))
     }),
-    copy: Effect.fn("Executor.copy")(function* (from: string, to: string) {
+    copy: Effect.fnUntraced(function* (from: string, to: string) {
       const info = yield* fileInfo(from, { followLink: true })
       if (info.type !== "file") return yield* new HandApi.WrongKindError({ path: from, actual: info.type })
       yield* attempt(to, async () => {
@@ -111,8 +109,6 @@ export const make = (workspace: string) => {
         await copyFile(path(from), path(to))
       })
     }),
-    mkdir: Effect.fn("Executor.mkdir")((value: string) =>
-      attempt(value, () => mkdir(path(value), { recursive: true }).then(() => undefined)),
-    ),
+    mkdir: (value: string) => attempt(value, () => mkdir(path(value), { recursive: true }).then(() => undefined)),
   }
 }

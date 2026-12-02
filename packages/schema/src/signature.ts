@@ -74,9 +74,7 @@ export const sign = Effect.fn("Signature.sign")(function* (
   )
 })
 
-export const verify = Effect.fn("Signature.verify")(function* <
-  C extends { readonly kid: string; readonly exp: number },
->(
+export const verify = Effect.fnUntraced(function* <C extends { readonly kid: string; readonly exp: number }>(
   keys: ReadonlyArray<PublicKey>,
   claims: Schema.Decoder<C>,
   token: string,

@@ -108,7 +108,7 @@ export const stallAfter = Duration.seconds(60)
 const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause))
 
 export const pack = (workspace: string) =>
-  Effect.fn("Executor.pack")(function* (input: HandApi.PackInput) {
+  Effect.fnUntraced(function* (input: HandApi.PackInput) {
     const root = resolve(workspace, input.path)
     const target = new URL(input.url)
     const failed = (message: string) => new HandApi.ArchiveError({ url: `${target.origin}${target.pathname}`, message })
@@ -310,7 +310,7 @@ export const unpack = (workspace: string) => {
         ),
       )
     })
-  return Effect.fn("Executor.unpack")(function* (input: HandApi.UnpackInput) {
+  return Effect.fnUntraced(function* (input: HandApi.UnpackInput) {
     yield* once(input, resolve(workspace, input.path))
   })
 }

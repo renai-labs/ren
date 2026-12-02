@@ -76,7 +76,7 @@ export const make = (options: {
     })
   })
 
-  const run = Effect.fn("Executor.setup")(function* (entries: ReadonlyArray<HandApi.SetupEntry>) {
+  const run = Effect.fnUntraced(function* (entries: ReadonlyArray<HandApi.SetupEntry>) {
     const failures = yield* Effect.forEach(entries, (entry) =>
       runEntry(entry).pipe(
         Effect.as(Option.none<string>()),
