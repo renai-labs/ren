@@ -57,7 +57,6 @@ function Connection(props: { provider: ProviderInfo }) {
 
 function ProviderCard(props: { provider: ProviderInfo; onConnect: () => void }) {
   const provider = props.provider
-  const count = ModelTypes.total(provider.modelTypes)
   return (
     <li
       aria-label={provider.name}
@@ -91,7 +90,9 @@ function ProviderCard(props: { provider: ProviderInfo; onConnect: () => void }) 
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        <span className="underline decoration-dotted underline-offset-2">{ModelTypes.countText(count)}</span>
+        <span className="underline decoration-dotted underline-offset-2">
+          {ModelTypes.summary(provider.modelTypes)}
+        </span>
         {connected(provider) ? (
           <>
             {" · "}

@@ -334,6 +334,8 @@ import type {
   ProviderKeyRemoveOutput,
   ProviderModelsListInput,
   ProviderModelsListOutput,
+  ProviderChoicesInput,
+  ProviderChoicesOutput,
   ProviderModelsUpdateInput,
   ProviderModelsUpdateOutput,
   LimitsGetInput,
@@ -2845,6 +2847,18 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
+      choices: (input: ProviderChoicesInput, requestOptions?: RequestOptions) =>
+        request<ProviderChoicesOutput>(
+          {
+            method: "GET",
+            path: `/model-choices`,
+            query: { type: input["type"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
     },
     limits: {
       get: (input: LimitsGetInput, requestOptions?: RequestOptions) =>

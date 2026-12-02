@@ -2082,6 +2082,11 @@ type ProviderModelsListInput = { readonly id: ProviderModelsListRequest["params"
 const EndpointProviderModelsList = (raw: RawClient["provider"]) => (input: ProviderModelsListInput) =>
   raw["provider.models.list"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
+type ProviderChoicesRequest = Parameters<RawClient["provider"]["provider.choices"]>[0]
+type ProviderChoicesInput = { readonly type: ProviderChoicesRequest["query"]["type"] }
+const EndpointProviderChoices = (raw: RawClient["provider"]) => (input: ProviderChoicesInput) =>
+  raw["provider.choices"]({ query: { type: input["type"] } }).pipe(Effect.mapError(mapClientError))
+
 type ProviderModelsUpdateRequest = Parameters<RawClient["provider"]["provider.models.update"]>[0]
 type ProviderModelsUpdateInput = {
   readonly id: ProviderModelsUpdateRequest["params"]["id"]
@@ -2097,6 +2102,7 @@ const adaptGroupProvider = (raw: RawClient["provider"]) => ({
   update: EndpointProviderUpdate(raw),
   key: { save: EndpointProviderKeySave(raw), remove: EndpointProviderKeyRemove(raw) },
   models: { list: EndpointProviderModelsList(raw), update: EndpointProviderModelsUpdate(raw) },
+  choices: EndpointProviderChoices(raw),
 })
 
 type LimitsGetRequest = Parameters<RawClient["limits"]["limits.get"]>[0]

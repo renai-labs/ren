@@ -265,7 +265,14 @@ export type SessionModelVariant = { id: string }
 
 export type ModelsMethod = "key" | "subscription"
 
-export type ModelsPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+export type ModelsPrice = {
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
+  image?: number
+  second?: number
+}
 
 export type TaskID = string
 
@@ -1531,6 +1538,8 @@ export type SessionMessageIdle = {
 }
 
 export type SessionModelChoices = { models: Array<SessionModelChoice>; default?: SessionModelRef }
+
+export type ProviderChoices = { models: Array<SessionModelChoice> }
 
 export type SessionLinksInfo = {
   tasks: Array<SessionLinksLinkedTask>
@@ -10024,6 +10033,14 @@ export type ProviderKeyRemoveOutput = void
 export type ProviderModelsListInput = { readonly id: { readonly id: string }["id"] }
 
 export type ProviderModelsListOutput = ProviderModelList
+
+export type ProviderChoicesInput = {
+  readonly type: {
+    readonly type: "chat" | "image" | "transcription" | "decision" | "speech" | "realtime" | "video"
+  }["type"]
+}
+
+export type ProviderChoicesOutput = ProviderChoices
 
 export type ProviderModelsUpdateInput = {
   readonly id: { readonly id: string }["id"]

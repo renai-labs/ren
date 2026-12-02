@@ -65,7 +65,12 @@ export const Price = Schema.Struct({
   output: Usd,
   cacheRead: Schema.optionalKey(Usd),
   cacheWrite: Schema.optionalKey(Usd),
-}).annotate({ identifier: "Models.Price", description: "US dollars per 1M tokens, as models.dev states them." })
+  image: Schema.optionalKey(Usd).annotate({ description: "US dollars per image an image model makes." }),
+  second: Schema.optionalKey(Usd).annotate({ description: "US dollars per second of video a video model makes." }),
+}).annotate({
+  identifier: "Models.Price",
+  description: "US dollars per 1M tokens, as models.dev states them, and per image or per second of video.",
+})
 
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({

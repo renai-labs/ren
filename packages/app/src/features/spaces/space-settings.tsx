@@ -3,6 +3,7 @@ import type { ReactNode } from "react"
 import { Session } from "@ren/schema/session"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "@ren/ui/sonner"
+import { DefaultModels } from "../../components/default-models.js"
 import { EditableText } from "../../components/editable-text.js"
 import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
 import { SpaceAvatar } from "../../components/resource-avatar.js"
@@ -98,8 +99,30 @@ function Details(props: { space: Space; model: ReactNode }) {
   )
 }
 
+function ToolModels(props: { settings: ReturnType<typeof useSpaceSettings> }) {
+  const { api } = RouterContext.useRouterContext()
+  const organization = useQuery(api["organization-settings"].get.queryOptions({ idOrSlug: useMe().organization.id }))
+  return (
+    <DefaultModels
+      description="The model each tool uses in this space. Without a choice here, the space uses the organization’s."
+      own={props.settings.current.defaultModels}
+      inherited={organization.data?.settings.defaultModels}
+      placeholder="Automatic"
+      clearLabel="Use the organization’s"
+      disabled={!props.settings.canUpdate}
+      loading={props.settings.loading || organization.isPending}
+      onChange={(defaultModels) => props.settings.save({ defaultModels })}
+    />
+  )
+}
+
 export function SpaceSettingsTab() {
   const space = useSpace()
   const settings = useSpaceSettings(space.id)
-  return <Details space={space} model={<DefaultModel settings={settings} />} />
+  return (
+    <>
+      <Details space={space} model={<DefaultModel settings={settings} />} />
+      <ToolModels settings={settings} />
+    </>
+  )
 }

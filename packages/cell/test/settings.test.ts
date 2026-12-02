@@ -271,7 +271,7 @@ describe("settings in the cell", () => {
       if (result._tag === "Failure") expect(String(result.failure)).toContain("disabled")
     }),
   )
-  it.live("chat model-type overrides survive chat-model changes and re-resolve when a catalog changes", () =>
+  it.live("chat model-type overrides survive chat-model changes and a catalog without their model", () =>
     Effect.gen(function* () {
       const fallback = { providerId: "ren", modelId: "default" }
       const override = { providerId: "ren", modelId: "chosen" }
@@ -305,7 +305,7 @@ describe("settings in the cell", () => {
       yield* opened.harness.configure({
         models: models(["default"]),
       })
-      expect(yield* current).toEqual({ image_generation: fallback })
+      expect(yield* current).toEqual({ image_generation: override })
       const session = yield* opened.client.session.get({ sessionID: opened.sessionID }).pipe(Effect.orDie)
       expect(session.metadata?.ren).toMatchObject({ defaultModels: { image_generation: override } })
       yield* opened.harness.configure({
@@ -384,6 +384,53 @@ describe("settings in the cell", () => {
         expect(yield* generate).toContain('state="error"')
         expect(calls).toEqual(["Bearer renewed", "Bearer renewed"])
         expect(renewals).toEqual(["image"])
+      }),
+  )
+  it.live(
+    "an image model the organization chose that is gone fails the image tool with the reason, and no other model is called",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                calls.push(new URL(request.url).pathname)
+                return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const layers = TestSettings.layers({
+          organization: { defaultModels: { image_generation: { providerId: "image", modelId: "gone" } } },
+        })
+        const opened = yield* open(layers)
+        yield* opened.pull(layers, {
+          models: [
+            ...opened.access.endpoints,
+            {
+              id: "image",
+              protocol: "openai-chat",
+              baseUrl: `${gateway.url.origin}/v1`,
+              apiKey: { key: Redacted.make("image-key") },
+              models: [{ id: "painter", type: "image", protocol: "openai-images" }],
+            },
+          ],
+        })
+        const script = stub.script({
+          tool: { name: "experimental_image_generate", input: { prompt: "A logo", path: "logo.png" } },
+        })
+        yield* opened.turn(script)
+        expect(
+          (script.calls.at(-1)?.body.messages ?? [])
+            .filter((message) => message.role === "tool")
+            .map((message) => JSON.stringify(message.content))
+            .join("\n"),
+        ).toContain("The default image model (image/gone) is not available now")
+        expect(calls).toEqual([])
       }),
   )
   it.live("media models never enter the chat model list or become a chat's model", () =>

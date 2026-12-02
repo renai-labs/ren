@@ -106,7 +106,10 @@ const freeModel: Models.Info = {
   free: true,
 }
 
-const groq = [{ id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" }]
+const groq: ReadonlyArray<Models.Info> = [
+  { id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" },
+  { id: "flux-5", type: "image", name: "Flux 5", protocol: "openai-images", gateway: "groq/flux-5" },
+]
 
 export const start = (
   stub: string,
@@ -211,7 +214,7 @@ export const start = (
           protocol: "openai-chat",
           auth: [{ _tag: "key", fields: [{ name: "apiKey", label: "API key", secret: true }] }],
           models: "shared",
-          modelTypes: { chat: groq.length },
+          modelTypes: { chat: 1, image: 1 },
         },
       ]),
     "GET /v1/providers/:id/models": (input) => {
