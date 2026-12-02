@@ -3,6 +3,7 @@ import { testEffect } from "@ren/executor/testing"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { SessionID } from "@opencode/schema/session-id"
 import { HandAccess } from "@ren/brain/hand/access"
+import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { HandConnections } from "@ren/brain/hand/connections"
 import { GenerationRetiredError } from "@ren/host-api/errors"
 import { PullReply, PullRequest, type PullApps } from "@ren/host-api/ren-host-api"
@@ -298,6 +299,7 @@ const open = Effect.fnUntraced(function* (
   const path = join(directory, "ren:apps")
   return {
     path,
+    directory,
     requests,
     writes,
     resets,
@@ -620,6 +622,42 @@ it.live("a chat that could not get its settings gets them at the next pull, also
       return opened.writes.slice(written).filter((key) => key === "ren:chat-settings")
     })
     expect([yield* kept(), yield* kept(), yield* kept()]).toEqual([[], ["ren:chat-settings"], []])
+  }),
+)
+
+it.live("a chat that Ren changed while OpenCode did not hold it gets the change when it is restored", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const recorded = yield* Effect.fromNullishOr(
+      OpenCodeFixtures.recordings.flatMap((recording) => recording.chats).at(0),
+    )
+    const session = { ...recorded.session, directory: join(opened.directory, recorded.session.id) }
+    yield* Effect.promise(() => mkdir(session.directory, { recursive: true }))
+    const chats = [{ id: Session.ID.make(session.id), agent: null, archived: false }]
+    opened.answer(undefined, { chats, layers: TestSettings.layers({ ren: { instructions: "Before restore." } }) })
+    yield* opened.reload.pull
+    const harness = yield* opened.harness.get
+    opened.answer(undefined, { chats, layers: TestSettings.layers({ ren: { instructions: "While not held." } }) })
+    yield* opened.reload.pull
+    yield* harness.transcript.restore({
+      session,
+      messages: recorded.messages,
+      chat: {
+        id: session.id,
+        harness: "opencode",
+        harnessVersion: null,
+        parentId: session.parent_id,
+        revertMessageId: null,
+        session,
+        inbox: [],
+      },
+    })
+    const client = yield* OpenCodeServer.client(harness.fetch)
+    const sessionID = SessionID.make(session.id)
+    const script = Shared.stub().script()
+    yield* client.session.prompt({ sessionID, text: `${script.marker} go` }).pipe(Effect.orDie)
+    yield* client.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
+    expect(script.calls[0]?.system).toContain("While not held.")
   }),
 )
 
