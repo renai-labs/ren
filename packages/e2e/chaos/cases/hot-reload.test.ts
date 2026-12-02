@@ -330,6 +330,15 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       }
     }, 300_000)
 
+    test("C17: a chat gets the drives of its environment when its harness opens, before its first step", async () => {
+      const session = await current().session()
+      await session.start()
+      const call = await nextTurn(session)
+      expect(call.system).toContain(
+        "The drives of this space and organization are not available in this chat: its environment cannot mount them.",
+      )
+    }, 300_000)
+
     const actions = ["write", "write", "turn", "drop-pushes", "ren-down", "restart-cell", "archive-other"] as const
 
     test
