@@ -139,7 +139,6 @@ export const layer = Layer.effect(
             ...(appsChanged && { apps: yield* apps.current }),
             ...(channelsChanged && { channels: yield* channels.current }),
             ...(memoryChanged && { memory: yield* memory.current }),
-            settings: { layers: yield* settings.layers, chats: yield* settings.chats },
           })
           yield* opened.refreshModels
           // oxlint-disable-next-line ren/no-comments -- A chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted.

@@ -11,12 +11,7 @@ import { HandConnections } from "@ren/brain/hand/connections"
 import { BrainSettings } from "@ren/brain/settings"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
-import type {
-  ModelListOutput,
-  SessionCreateInput,
-  SessionListInput,
-  SessionUpdateInput,
-} from "@opencode/client/effect/api"
+import type { SessionCreateInput, SessionListInput, SessionUpdateInput } from "@opencode/client/effect/api"
 import { BrainRejectedError, SessionNotStartedError } from "@ren/host-api/errors"
 import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
@@ -251,12 +246,17 @@ const overrideOf = (session: Option.Option<Session.Info>, input: StartBody) => {
   }
 }
 
-const nativeOf = (page: ModelListOutput) => (model: Model) =>
-  Option.fromUndefinedOr(
-    page.data.find((item) => item.providerID === model.endpointId && item.id === model.modelId),
-  ).pipe(Option.map((item) => ({ variants: item.variants.map((variant) => variant.id) })))
-
-const lookupOf = (client: OpenCodeClient) => client.model.list().pipe(Effect.orDie, Effect.map(nativeOf))
+const readModelLookup = (client: OpenCodeClient) =>
+  client.model.list().pipe(
+    Effect.orDie,
+    Effect.map(
+      (models): BrainSettings.Lookup =>
+        (model) =>
+          Option.fromUndefinedOr(
+            models.data.find((item) => item.providerID === model.endpointId && item.id === model.modelId),
+          ).pipe(Option.map((item) => ({ variants: item.variants.map((variant) => variant.id) }))),
+    ),
+  )
 
 const resolve = (
   client: OpenCodeClient,
@@ -271,7 +271,7 @@ const resolve = (
   Option.match(settings, {
     onNone: () => rejectUnknownModel(client, override ?? undefined).pipe(Effect.as(undefined)),
     onSome: (chats) =>
-      lookupOf(client).pipe(
+      readModelLookup(client).pipe(
         Effect.flatMap((lookup) => chats.resolve(sessionId, Option.fromNullishOr(override), lookup, defaults)),
         Effect.mapError(rejected),
       ),
@@ -325,7 +325,7 @@ const pick = Effect.fnUntraced(function* (
     yield* client.session.switchModel({ sessionID, model: RenPlugin.modelRef(model.value) }).pipe(Effect.orDie)
     return
   }
-  if (Option.isSome(model) && Option.isNone((yield* lookupOf(client))(model.value)))
+  if (Option.isSome(model) && Option.isNone((yield* readModelLookup(client))(model.value)))
     return yield* new BrainRejectedError({ message: `Unknown model: ${model.value.endpointId}/${model.value.modelId}` })
   const resolved = yield* resolve(client, settings, sessionID, Option.getOrNull(model), {
     models: options.defaultModels,
@@ -603,59 +603,54 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   const mutations = yield* Semaphore.make(1)
   const modelsChanged = yield* PubSub.unbounded<void>()
   const restate = new Set<string>()
-  const settled: { key?: string; chats: Map<string, PullChat> } = { chats: new Map() }
+  const savedSettings = Option.match(settings, {
+    onNone: () => Effect.succeed(undefined),
+    onSome: (saved) => Effect.all({ layers: saved.layers, chats: saved.chats }),
+  })
+  const lastApplied: { sharedInputs?: string; chats: Map<string, PullChat> } = { chats: new Map() }
   const resolveChats = Effect.fnUntraced(function* (
     update: HarnessConfig.Update,
     models: ReadonlyArray<Models.Endpoint>,
   ) {
-    const pulled =
-      update.settings ??
-      (update.models && Option.isSome(settings)
-        ? { layers: yield* settings.value.layers, chats: yield* settings.value.chats }
-        : undefined)
-    if (!pulled || Option.isNone(server.chats)) return 0
-    const known = server.chats.value
-    const page = yield* client.model.list().pipe(Effect.orDie)
-    const key = JSON.stringify([
-      pulled.layers,
-      encodeModels(models),
-      page.data
-        .map((item) => JSON.stringify([item.providerID, item.id, item.variants.map((variant) => variant.id)]))
-        .toSorted(),
-    ])
-    if (key !== settled.key) settled.chats = new Map()
-    settled.key = key
-    const due = pulled.chats.filter((chat) => !Equal.equals(settled.chats.get(chat.id), chat))
-    if (due.length === 0) return 0
-    const held = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
-    const native = nativeOf(page)
-    const managed = new Set([...state.models, ...models].map((endpoint) => endpoint.id))
-    const find = Models.lookup({ endpoints: models })
-    const lookup: BrainSettings.Lookup = (model) => {
-      const found = find({ providerID: model.endpointId, id: model.modelId })
+    const desired = update.settings ?? (yield* savedSettings)
+    if (!desired || Option.isNone(server.chats)) return false
+    const pluginChats = server.chats.value
+    const sharedInputs = JSON.stringify({ layers: desired.layers, models: encodeAccess({ endpoints: models }) })
+    if (sharedInputs !== lastApplied.sharedInputs) {
+      lastApplied.sharedInputs = sharedInputs
+      lastApplied.chats = new Map()
+    }
+    const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), chat))
+    if (pending.length === 0) return false
+    const openCodeChats = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
+    const openCodeModelLookup = yield* readModelLookup(client)
+    const renEndpointIds = new Set([...state.models, ...models].map((endpoint) => endpoint.id))
+    const findRenModel = Models.lookup({ endpoints: models })
+    const chatModelLookup: BrainSettings.Lookup = (model) => {
+      const found = findRenModel({ providerID: model.endpointId, id: model.modelId })
       if (found)
         return found.model.type === "chat" ? Option.some({ variants: found.model.efforts ?? [] }) : Option.none()
-      return managed.has(model.endpointId) ? Option.none() : native(model)
+      return renEndpointIds.has(model.endpointId) ? Option.none() : openCodeModelLookup(model)
     }
-    const applied = yield* Effect.forEach(due, (chat) =>
+    const updated = yield* Effect.forEach(pending, (chat) =>
       Effect.gen(function* () {
-        const session = Option.fromUndefinedOr(held.get(Session.ID.make(chat.id)))
-        if (Option.isNone(session)) return false
+        const session = openCodeChats.get(Session.ID.make(chat.id))
+        if (!session) return false
         if (chat.archived) {
-          yield* client.session.interrupt({ sessionID: session.value.id }).pipe(Effect.orDie)
+          yield* client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie)
           return false
         }
-        const saved = Option.getOrUndefined(SessionSettings.savedOf(session.value))
+        const saved = Option.getOrUndefined(SessionSettings.savedOf(session))
         const resolved = BrainSettings.resolve(
-          pulled.layers,
+          desired.layers,
           {
             agent: chat.agent,
-            model: Option.fromUndefinedOr(saved?.model ?? undefined),
+            model: Option.fromNullishOr(saved?.model),
             drives: chat.drives,
             hasHand: chat.hasHand,
             defaultModels: saved?.defaultModels,
           },
-          lookup,
+          chatModelLookup,
           { endpoints: models },
         )
         if (Result.isFailure(resolved)) {
@@ -663,33 +658,34 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           return false
         }
         yield* gainWorkspace(server, chat.id, chat.directory)
-        yield* applyHandInstructions(client, server, session.value.id, {
+        yield* applyHandInstructions(client, server, session.id, {
           hasHand: chat.hasHand !== false,
-          restate: restate.delete(chat.id),
+          restate: restate.has(chat.id),
         })
+        restate.delete(chat.id)
         const next = { resolved: resolved.success, interactive: saved?.interactive ?? true }
-        yield* Ref.update(known.latest, (all) => new Map([...all, [chat.id, next]]))
+        yield* Ref.update(pluginChats.latest, (all) => new Map([...all, [chat.id, next]]))
         if (Option.isSome(settings)) yield* settings.value.keep(chat.id, next)
         return true
       }).pipe(
-        Effect.tap(() => Effect.sync(() => settled.chats.set(chat.id, chat))),
+        Effect.tap(() => Effect.sync(() => lastApplied.chats.set(chat.id, chat))),
         Effect.catchDefect((defect) =>
-          Effect.as(
-            Effect.logError(`Chat ${chat.id} did not get its settings; the next pull tries again`, defect),
-            false,
+          Effect.logError(`Chat ${chat.id} did not get its settings; the next pull tries again`, defect).pipe(
+            Effect.as(false),
           ),
         ),
       ),
     )
-    return applied.filter(Boolean).length
+    return updated.some(Boolean)
   })
   const configure = Effect.fn("OpenCodeHarness.configure")(function* (
     update: HarnessConfig.Update,
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
-    const resolved = yield* resolveChats(update, models)
-    if (resolved === 0 && Object.keys(Struct.omit(update, ["settings"])).length === 0) return
-    const changed = encodeModels(models) !== encodeModels(state.models)
+    const chatsUpdated = yield* resolveChats(update, models)
+    const brainWide = [update.models, update.apps, update.channels, update.memory].some(Boolean)
+    if (!chatsUpdated && !brainWide) return
+    const modelListChanged = encodeModels(models) !== encodeModels(state.models)
     state.models = models
     yield* server.configure({
       models,
@@ -698,17 +694,14 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ...(update.channels && { channels: update.channels }),
       ...(Option.isSome(server.chats) && { chats: yield* Ref.get(server.chats.value.latest) }),
     })
-    if (changed) yield* PubSub.publish(modelsChanged, undefined)
+    if (modelListChanged) yield* PubSub.publish(modelsChanged, undefined)
   })
   // oxlint-disable-next-line ren/no-comments -- A pull while the harness was closed saved new layers and memory; an opening resolves each chat from them, not from what the chat had before.
   yield* configure({
     models: endpoints,
-    ...(Option.isSome(settings) && {
-      settings: { layers: yield* settings.value.layers, chats: yield* settings.value.chats },
-    }),
     ...(Option.isSome(memory) && { memory }),
   })
-  const applied = { value: encodeModels(endpoints) }
+  const appliedModels = { value: encodeModels(endpoints) }
   const refreshModels = Option.match(models, {
     onNone: () => Effect.void,
     onSome: (found) =>
@@ -718,9 +711,9 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           if (Option.isNone(catalog)) return
           const next = yield* ModelCatalog.endpoints(catalog.value, found.refreshKey)
           const encoded = encodeModels(next)
-          if (encoded === applied.value) return
+          if (encoded === appliedModels.value) return
           yield* configure({ models: next })
-          applied.value = encoded
+          appliedModels.value = encoded
         }),
       ),
   })
@@ -809,11 +802,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             if (data.messages.some((row) => row.type === "system" && row.data.includes(environmentInstructionKey)))
               restate.add(data.chat.id)
             // oxlint-disable-next-line ren/no-comments -- An opening resolves only the chats OpenCode holds; a chat imported later gets its agent, model and rules here, before any of its turns.
-            settled.chats.delete(data.chat.id)
-            if (Option.isSome(settings))
-              yield* configure({
-                settings: { layers: yield* settings.value.layers, chats: yield* settings.value.chats },
-              })
+            lastApplied.chats.delete(data.chat.id)
+            yield* configure({})
             // oxlint-disable-next-line ren/no-comments -- Queued messages go back in the chat's inbox with their ids and order, and start no turn.
             yield* Effect.forEach(
               inbox,
