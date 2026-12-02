@@ -26613,8 +26613,8 @@
       },
       "RenInference.Period": {
         "type": "string",
-        "enum": ["7d", "30d", "90d", "all"],
-        "description": "The usage period: the last 7, 30 or 90 days, or all time."
+        "enum": ["7d", "30d", "90d"],
+        "description": "The usage period: the last 7, 30 or 90 days."
       },
       "RenInference.RenameInput": {
         "type": "object",

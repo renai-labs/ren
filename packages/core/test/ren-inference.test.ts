@@ -312,7 +312,7 @@ describe("inference keys", () => {
       yield* call({ organizationId: org.organizationId, key: "ifk_bo", member: org.bo.memberId, daysAgo: 1 })
 
       const own = yield* inference.inferenceKeyUsage(org.ada.actor, "30d")
-      const every = yield* inference.inferenceKeyUsage(org.owner.actor, "all")
+      const every = yield* inference.inferenceKeyUsage(org.owner.actor, "90d")
 
       expect(own).toEqual([
         {
