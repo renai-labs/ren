@@ -11,7 +11,7 @@ import { App } from "@ren/schema/app"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
-import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema } from "effect"
+import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Tracer } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -545,6 +545,60 @@ it.live(
       expect(cleared).toContain(`<space id="${spaceId}">\n\n</space>`)
       expect(cleared).not.toContain("Ship on Fridays.")
       expect(cleared).not.toContain("Prefers long replies.")
+    }),
+)
+
+it.live(
+  "a pull applies only the chats it changed, every chat at a layer change, none at a memory change, and never asks OpenCode about a chat it does not hold",
+  () =>
+    Effect.gen(function* () {
+      const spans: Array<Tracer.NativeSpan> = []
+      const tracer = Tracer.make({
+        span: (options) => {
+          const span = new Tracer.NativeSpan(options)
+          spans.push(span)
+          return span
+        },
+      })
+      const opened = yield* open({ active: true })
+      yield* opened.reload.pull
+      const harness = yield* opened.harness.get
+      const held = Session.ID.create()
+      yield* harness.start({ sessionId: held, harness: "opencode", interactive: true })
+      const chat = (id: Session.ID) => ({ id, agent: null, archived: false })
+      const chats = [chat(held), ...Array.from({ length: 20 }, () => chat(Session.ID.create()))]
+      opened.answer(undefined, { chats })
+      yield* opened.reload.pull
+      const added = [...chats, chat(Session.ID.create())]
+      const changed = TestSettings.layers({ ren: { instructions: "Changed." } })
+      const applied = Effect.fnUntraced(function* (update: Partial<Omit<PullReply, "apps">>) {
+        opened.answer(undefined, update)
+        const written = opened.writes.length
+        const traced = spans.length
+        yield* opened.reload.pull.pipe(Effect.provideService(Tracer.Tracer, tracer))
+        return {
+          kept: opened.writes.slice(written).filter((key) => key === "ren:chat-settings").length,
+          asked: spans
+            .slice(traced)
+            .filter(
+              (span) =>
+                span.name === "GET" && /^\/api\/session\/ses_[^/]+$/u.test(String(span.attributes.get("url.path"))),
+            ).length,
+        }
+      })
+      expect([
+        yield* applied({ chats: added }),
+        yield* applied({ chats: added, layers: changed }),
+        yield* applied({
+          chats: added,
+          layers: changed,
+          memory: { spaceId: Space.ID.create(), organization: null, space: null },
+        }),
+      ]).toEqual([
+        { kept: 0, asked: 0 },
+        { kept: 1, asked: 0 },
+        { kept: 0, asked: 0 },
+      ])
     }),
 )
 
