@@ -702,11 +702,24 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 	// SSE: stream with flushing
 	if isSSE(finalResp) {
-		p.streamSSE(w, finalResp)
+		abortOnBodyBreak(r, p.streamSSE(w, finalResp), result)
 		return
 	}
 
-	p.writeResponse(w, finalResp)
+	abortOnBodyBreak(r, p.writeResponse(w, finalResp), result)
+}
+
+// Ren: a broken upstream body aborts the response (fork change 14).
+func abortOnBodyBreak(r *http.Request, err error, result *transform.PipelineResult) {
+	if err == nil {
+		return
+	}
+	if errors.Is(r.Context().Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+		result.ClientCanceled = true
+		return
+	}
+	result.Err = err
+	panic(http.ErrAbortHandler)
 }
 
 type multiReadCloser struct {
@@ -909,18 +922,18 @@ func isSSE(resp *http.Response) bool {
 }
 
 // streamSSE writes an SSE response with per-chunk flushing.
-func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response) {
+func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response) error {
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 
-	reader := transform.RequireBufferedBody(resp.Body).StreamingReader()
+	reader := &bodyReader{Reader: transform.RequireBufferedBody(resp.Body).StreamingReader()}
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		if _, err := io.Copy(w, reader); err != nil {
 			p.logger.Warn("SSE copy error", slog.String("error", err.Error()))
 		}
-		return
+		return reader.err
 	}
 
 	buf := make([]byte, 32*1024)
@@ -940,9 +953,24 @@ func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response) {
 			break
 		}
 	}
+	return reader.err
 }
 
-func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) {
+// Ren: fork change 14.
+type bodyReader struct {
+	io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if err != nil && err != io.EOF && b.err == nil {
+		b.err = err
+	}
+	return n, err
+}
+
+func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) error {
 	copyHeaders(w.Header(), resp.Header)
 	// Forward upstream trailers (e.g. gRPC status) after the body.
 	defer writeTrailers(w, resp)
@@ -962,9 +990,11 @@ func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) {
 		if flusher, ok := w.(http.Flusher); ok && buf.Len() < 0 && resp.ContentLength == -1 {
 			out = flushWriter{w, flusher}
 		}
-		if _, err := io.Copy(out, buf.StreamingReader()); err != nil {
+		reader := &bodyReader{Reader: buf.StreamingReader()}
+		if _, err := io.Copy(out, reader); err != nil {
 			p.logger.Warn("response body copy error", slog.String("error", err.Error()))
 		}
+		return reader.err
 	} else {
 		// Synthetic responses (e.g. reject) with plain bodies.
 		w.WriteHeader(resp.StatusCode)
@@ -974,6 +1004,7 @@ func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) {
 			}
 		}
 	}
+	return nil
 }
 
 // Ren: flushWriter flushes after each write (fork change 13).
