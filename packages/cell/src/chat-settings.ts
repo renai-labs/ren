@@ -22,7 +22,6 @@ const StoredChats = Schema.fromJsonString(Schema.Array(PullChat))
 export interface Interface {
   readonly layers: Effect.Effect<BrainSettings.Layers>
   readonly chats: Effect.Effect<ReadonlyArray<PullChat>>
-  // oxlint-disable-next-line ren/no-comments -- The chats whose settings can differ now: every chat after a change to the layers, else each chat that is new or changed.
   readonly save: (
     layers: BrainSettings.Layers,
     chats: ReadonlyArray<PullChat>,
