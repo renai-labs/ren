@@ -1,13 +1,15 @@
 export * as Retention from "./retention.js"
 
 import { OpenCodeStore } from "./session/opencode-store.js"
+import { PutObjectCommand } from "@aws-sdk/client-s3"
 import { Database } from "@ren/db/database"
-import { and, eq, isNull, lt, sql } from "drizzle-orm"
+import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm"
 import { Clock, Context, DateTime, Duration, Effect, Layer, Schedule, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { WorkflowEngine } from "effect/workflow"
 import { Drives } from "./drives.js"
 import { DurableRunner } from "./durable-runner.js"
+import { ObjectStorage } from "./object-storage.js"
 
 export interface Interface {
   readonly run: Effect.Effect<void>
@@ -19,6 +21,10 @@ export const keep = Duration.days(30)
 
 export const keepRuns = Duration.days(7)
 
+export const keepUsage = Duration.days(180)
+
+const usageBatch = 10_000
+
 const RetentionRun = DurableRunner.make("Retention", {
   payload: { day: Schema.String },
   idempotencyKey: (payload) => `retention:${payload.day}`,
@@ -26,12 +32,15 @@ const RetentionRun = DurableRunner.make("Retention", {
 
 const chats = Database.Schema.agent_session
 
-// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal; a schedule run goes 30 days after its time; the rows of a durable run go 7 days after it ended.
+const usage = Database.Schema.usage_event
+
+// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal; a schedule run goes 30 days after its time; the rows of a durable run go 7 days after it ended; a usage event goes to the drive bucket, then out of the table, once its UTC day ended more than 180 days ago.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
     const drives = yield* Drives.Service
+    const storage = yield* ObjectStorage.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
     const client = yield* SqlClient.SqlClient
     const run = Effect.gen(function* () {
@@ -74,6 +83,68 @@ export const layer = Layer.effect(
         .where(lt(Database.Schema.webhook_request.received_at, cutoff))
         .pipe(Effect.orDie)
       yield* drives.sweep(cutoff)
+      const days = yield* database.db
+        .selectDistinct({
+          organization: usage.organization,
+          day: sql<Date>`date_trunc('day', ${usage.time})`.mapWith(usage.time),
+        })
+        .from(usage)
+        .where(
+          lt(
+            usage.time,
+            DateTime.toDateUtc(DateTime.startOf(DateTime.makeUnsafe(now - Duration.toMillis(keepUsage)), "day")),
+          ),
+        )
+        .pipe(Effect.orDie)
+      // oxlint-disable-next-line ren/no-comments -- A file is named by its first and last position, so a run that stopped between the upload and the delete writes the same file again.
+      yield* Effect.forEach(
+        days,
+        (each) =>
+          Effect.gen(function* () {
+            const rows = yield* database.db
+              .select()
+              .from(usage)
+              .where(
+                and(
+                  eq(usage.organization, each.organization),
+                  gte(usage.time, each.day),
+                  lt(
+                    usage.time,
+                    DateTime.toDateUtc(DateTime.addDuration(DateTime.fromDateUnsafe(each.day), Duration.days(1))),
+                  ),
+                ),
+              )
+              .orderBy(asc(usage.position))
+              .limit(usageBatch)
+              .pipe(Effect.orDie)
+            const first = rows.at(0)
+            const last = rows.at(-1)
+            if (!first || !last) return false
+            yield* Effect.tryPromise(() =>
+              storage.s3.send(
+                new PutObjectCommand({
+                  Bucket: storage.bucket,
+                  Key: `${each.organization}/usage/${DateTime.formatIsoDateUtc(DateTime.fromDateUnsafe(each.day))}/${first.position}-${last.position}.jsonl.gz`,
+                  Body: Bun.gzipSync(rows.map((row) => JSON.stringify(row)).join("\n")),
+                  ContentType: "application/gzip",
+                }),
+              ),
+            )
+            yield* database.db
+              .delete(usage)
+              .where(sql`${usage.position} = any(${sql.param(rows.map((row) => row.position))}::bigint[])`)
+              .pipe(Effect.orDie)
+            return rows.length === usageBatch
+          }).pipe(
+            Effect.repeat({ while: (more) => more }),
+            Effect.catch((error) =>
+              Effect.logWarning("Retention kept usage events for the next run", error).pipe(
+                Effect.annotateLogs({ "ren.organization.id": each.organization }),
+              ),
+            ),
+          ),
+        { discard: true },
+      )
       const runs = yield* DurableRunner.purge(client, new Date(now - Duration.toMillis(keepRuns))).pipe(Effect.orDie)
       if (stale.length > 0) yield* Effect.logInfo(`Retention deleted ${stale.length} chats`)
       if (runs > 0) yield* Effect.logInfo(`Retention deleted ${runs} durable run messages`)
@@ -92,4 +163,4 @@ export const layer = Layer.effect(
 
     return Service.of({ run })
   }),
-)
+).pipe(Layer.provide(ObjectStorage.layer))

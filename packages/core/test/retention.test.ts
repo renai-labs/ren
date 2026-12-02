@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import { GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Schedule } from "@ren/schema/schedule"
@@ -11,6 +12,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "../src/access.js"
 import { Drives } from "../src/drives.js"
 import { DurableRunner } from "../src/durable-runner.js"
+import { ObjectStorage } from "../src/object-storage.js"
 import { Retention } from "../src/retention.js"
 import { SessionSync } from "../src/session-sync.js"
 import { TestDrives } from "./lib/drives.js"
@@ -21,6 +23,7 @@ import { SyncFixture } from "./lib/sync-fixture.js"
 const it = testEffect(
   Layer.mergeAll(Retention.layer, SessionSync.layer).pipe(
     Layer.provideMerge(Drives.layer),
+    Layer.provideMerge(ObjectStorage.layer),
     Layer.provideMerge(Access.layer),
     Layer.provideMerge(DurableRunner.layerEffect),
     Layer.provideMerge(Testing.layer),
@@ -34,6 +37,8 @@ const Probe = DurableRunner.make("RetentionProbe", {
   payload: { key: Schema.String },
   idempotencyKey: (payload) => payload.key,
 })
+
+const decodeArchived = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Struct({ id: Schema.String })))
 
 const daysAgo = (days: number) => new Date(now - Duration.toMillis(Duration.days(days)))
 
@@ -192,6 +197,58 @@ describe("Retention", () => {
           ],
           1,
         ])
+      }),
+  )
+
+  it.live(
+    "a usage event from a day that ended more than 180 days ago is archived to the drive bucket, then deleted; an event from 179 days ago stays",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const storage = yield* ObjectStorage.Service
+        const retention = yield* Retention.Service
+        const owner = yield* Seed.owner()
+        const event = (time: Date) => ({
+          source: "ren-inference",
+          id: crypto.randomUUID(),
+          type: "model.call" as const,
+          time,
+          workload: "brain:brn_test",
+          organization: owner.organizationId,
+          payer: "ren" as const,
+          provider: "anthropic",
+          cost_micro_usd: 5000,
+          data: { requested_model: "anthropic/claude-sonnet-4-5", served_model: "anthropic/claude-sonnet-4-5" },
+        })
+        const old = event(daysAgo(181))
+        const recent = event(daysAgo(179))
+        yield* database.db.insert(Database.Schema.usage_event).values([old, recent])
+        yield* retention.run
+        const left = yield* database.db
+          .select({ id: Database.Schema.usage_event.id })
+          .from(Database.Schema.usage_event)
+          .where(eq(Database.Schema.usage_event.organization, owner.organizationId))
+        const prefix = `${owner.organizationId}/usage/`
+        const listed = yield* Effect.promise(() =>
+          storage.s3.send(new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: prefix })),
+        )
+        const keys = (listed.Contents ?? []).flatMap((object) => (object.Key ? [object.Key] : []))
+        const archived = yield* Effect.forEach(keys, (key) =>
+          Effect.promise(async () => {
+            const object = await storage.s3.send(new GetObjectCommand({ Bucket: storage.bucket, Key: key }))
+            const body = new Uint8Array((await object.Body?.transformToByteArray()) ?? [])
+            return new TextDecoder()
+              .decode(Bun.gunzipSync(body))
+              .trim()
+              .split("\n")
+              .map((line) => decodeArchived(line).id)
+          }),
+        )
+        expect([
+          left.map((row) => row.id),
+          keys.map((key) => key.slice(prefix.length, prefix.length + 10)),
+          archived.flat(),
+        ]).toEqual([[recent.id], [old.time.toISOString().slice(0, 10)], [old.id]])
       }),
   )
 
