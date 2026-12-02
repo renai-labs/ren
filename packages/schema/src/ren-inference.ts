@@ -83,9 +83,9 @@ export const Expiry = Schema.Literals(["7d", "30d", "1y", "never"]).annotate({
 })
 export type Expiry = typeof Expiry.Type
 
-export const Period = Schema.Literals(["7d", "30d", "90d", "all"]).annotate({
+export const Period = Schema.Literals(["7d", "30d", "90d"]).annotate({
   identifier: "RenInference.Period",
-  description: "The usage period: the last 7, 30 or 90 days, or all time.",
+  description: "The usage period: the last 7, 30 or 90 days.",
 })
 export type Period = typeof Period.Type
 
