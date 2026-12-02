@@ -516,6 +516,10 @@ export const start = async (options: {
       return found
     },
     provider,
+    changeModels: async (change: (access: Models.Access) => Models.Access) => {
+      grants.fallback = change(grants.fallback)
+      await ChaosModels.write(modelsFile, grants)
+    },
     cell,
     cellProxy,
     renProxy,

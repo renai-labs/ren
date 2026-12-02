@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { AppRegistry } from "@ren/core/app/registry"
+import { Billing } from "@ren/core/billing"
+import { Seed } from "@ren/core/testing"
+import { AppProfile } from "@ren/schema/app-profile"
+import { ChannelInstall } from "@ren/schema/channel-install"
+import { Memory } from "@ren/schema/memory"
 import type { Session } from "@ren/schema/session"
+import { Effect, Layer, Schema } from "effect"
 import { Platform } from "../lib/platform.js"
 import { ModelProvider } from "../lib/provider/model.js"
 import { RealStack } from "../lib/real-stack.js"
@@ -172,6 +179,155 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       script.release()
       expect((await script.called(2, 60_000)).system).toContain(written)
       await session.idle(60_000)
+    }, 300_000)
+
+    const pulledTwice = async () => {
+      const before = current().renProxy.count(pulls)
+      await Wait.until("a pull that started after the write to end", 75_000, () =>
+        current().renProxy.count(pulls) >= before + 2 ? true : undefined,
+      )
+    }
+
+    const nextTurn = async (session: RealStack.Driver) => {
+      const script = await session.turn([ModelProvider.text("ok")])
+      const call = await script.called(1, 60_000)
+      await session.idle(60_000)
+      return call
+    }
+
+    const locationOf = async (session: RealStack.Driver) =>
+      (await session.opencode.session.get({ sessionID: session.sessionId })).location
+
+    test("C12: a model Ren adds to the model list reaches the next step of a running turn whose space names it, by the timed pull", async () => {
+      const session = await started()
+      await current().sql`
+        INSERT INTO settings (space_id, settings)
+        VALUES (${current().owner.spaceId}, ${JSON.stringify({ instructions: rule(), permissions: [], references: [], model: { endpointId: "stub", modelId: "stub-next" } })}::text::jsonb)
+        ON CONFLICT (owner_id) DO UPDATE SET settings = excluded.settings, updated_at = now()`
+      const script = await session.turn([
+        ModelProvider.tool("shell", { command: "echo held" }, { hold: true }),
+        ModelProvider.text("ok"),
+      ])
+      expect((await script.called(1, 60_000)).model).toBe("stub-model")
+      await current().changeModels((access) => ({
+        endpoints: access.endpoints.map((endpoint) =>
+          endpoint.id === "stub"
+            ? {
+                ...endpoint,
+                models: [
+                  ...endpoint.models,
+                  {
+                    id: "stub-next",
+                    type: "chat",
+                    protocol: "openai-chat",
+                    name: "Stub Next",
+                    limit: { context: 100_000, output: 4000 },
+                  },
+                ],
+              }
+            : endpoint,
+        ),
+      }))
+      await pulledTwice()
+      script.release()
+      expect((await script.called(2, 60_000)).model).toBe("stub-next")
+      await session.idle(60_000)
+    }, 300_000)
+
+    test("C13: a new agent for an open chat reaches the next step of its turn by push", async () => {
+      const session = await started()
+      const written = rule()
+      const agentId = await current().run(Seed.agent(current().owner, "writer", { isSubagent: false }))
+      await current().sql`
+        INSERT INTO settings (agent_id, settings)
+        VALUES (${agentId}, ${JSON.stringify({ instructions: written, permissions: [], references: [] })}::text::jsonb)`
+      const next = await midTurn(
+        session,
+        () => current().sql`UPDATE agent_session SET agent_id = ${agentId} WHERE id = ${session.sessionId}`,
+      )
+      expect(next.system).toContain(written)
+    }, 300_000)
+
+    test("C14: a memory write reaches an open chat at its next turn by push", async () => {
+      const session = await started()
+      const written = rule()
+      await current().sql`
+        INSERT INTO memory (space_id, files)
+        VALUES (${current().owner.spaceId}, ${JSON.stringify({ [Memory.root]: `- ${written}` })}::text::jsonb)
+        ON CONFLICT (space_id) DO UPDATE SET files = excluded.files, updated_at = now()`
+      try {
+        await pulledTwice()
+        expect((await nextTurn(session)).system).toContain(written)
+      } finally {
+        await current().sql`DELETE FROM memory WHERE space_id = ${current().owner.spaceId}`
+      }
+    }, 300_000)
+
+    test("C15: a Slack install for the space gives an open chat the slack server by push", async () => {
+      const session = await started()
+      const installId = ChannelInstall.ID.create()
+      await current().sql`
+        INSERT INTO channel_install (id, organization_id, provider, workspace, name, default_space_id)
+        VALUES (${installId}, ${current().owner.organizationId}, 'slack', 'T-e2e', 'E2E', ${current().owner.spaceId})`
+      try {
+        await pulledTwice()
+        const location = await locationOf(session)
+        await Wait.until("the slack server in OpenCode", 60_000, async () =>
+          (await session.opencode.mcp.list({ location })).data.some((server) => server.name === "slack")
+            ? true
+            : undefined,
+        )
+      } finally {
+        await current().sql`DELETE FROM channel_install WHERE id = ${installId}`
+      }
+    }, 300_000)
+
+    test("C16: an app a space gets gives an open chat its skill by push", async () => {
+      const session = await started()
+      const marker = crypto.randomUUID()
+      const published = await current().run(
+        AppRegistry.Service.use((registry) =>
+          registry.publish(
+            Schema.decodeUnknownSync(AppRegistry.Batch)({
+              apps: [
+                {
+                  slug: "e2e-hot-reload",
+                  name: "Hot reload",
+                  description: "A text skill",
+                  listing: {},
+                  skills: {
+                    "hot-notes": {
+                      type: "content",
+                      description: "Use for notes",
+                      instructions: `Write notes the ${marker} way.`,
+                    },
+                  },
+                },
+              ],
+            }),
+          ),
+        ).pipe(Effect.provide(AppRegistry.layer.pipe(Layer.provide(Billing.layerNone)))),
+      )
+      const appId = published.apps.at(0)?.appId
+      if (!appId) throw new Error("the app was not published")
+      const profileId = AppProfile.ID.create()
+      const owner = current().owner
+      await current().sql`
+        INSERT INTO app_profile (id, organization_id, app_id, slug, name, kind)
+        VALUES (${profileId}, ${owner.organizationId}, ${appId}, 'team', 'Team', 'shared')`
+      await current().sql`INSERT INTO app_profile_space (profile_id, space_id) VALUES (${profileId}, ${owner.spaceId})`
+      try {
+        await pulledTwice()
+        const location = await locationOf(session)
+        await Wait.until("the skill in OpenCode", 60_000, async () =>
+          (await session.opencode.skill.list({ location })).data.some((skill) => skill.id === "hot-notes")
+            ? true
+            : undefined,
+        )
+        expect(await session.tool("skill", { id: "hot-notes" })).toContain(`Write notes the ${marker} way.`)
+      } finally {
+        await current().sql`DELETE FROM app_profile WHERE id = ${profileId}`
+      }
     }, 300_000)
 
     const actions = ["write", "write", "turn", "drop-pushes", "ren-down", "restart-cell", "archive-other"] as const
