@@ -606,7 +606,6 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     update: HarnessConfig.Update,
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
-    // oxlint-disable-next-line ren/no-comments -- A chat's settings come from its entry, the layers and the model list: a change to apps, channels or memory resolves no chat.
     const pulled =
       update.settings ??
       (update.models && Option.isSome(settings)

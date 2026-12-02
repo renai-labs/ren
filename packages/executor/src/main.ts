@@ -14,7 +14,6 @@ HttpRouter.serve(Server.layer).pipe(
   Layer.provide(PostHog.layer),
   Layer.provide(ExecutorTelemetry.layer),
   Layer.provide(BunServices.layer),
-  // oxlint-disable-next-line ren/no-comments -- Each Hand API call has one span, its RPC's, in the brain's trace; an HTTP span for the same request would only repeat it.
   Layer.provide(Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) => request.url.startsWith(HandClient.path))),
   Layer.provide(
     BunHttpServer.layerConfig({
