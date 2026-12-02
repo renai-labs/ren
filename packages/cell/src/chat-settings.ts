@@ -6,7 +6,7 @@ import type { Models } from "@ren/schema/models"
 import { PullChat } from "@ren/host-api/ren-host-api"
 import { Session } from "@ren/schema/session"
 import { SessionSettings } from "@ren/schema/session/settings"
-import { Context, Effect, Equal, Layer, Option, Ref, Result, Schema } from "effect"
+import { Context, Effect, Layer, Option, Ref, Result, Schema } from "effect"
 import { BrainStorage } from "./brain-storage.js"
 
 const layersKey = "ren:settings-layers"
@@ -22,10 +22,7 @@ const StoredChats = Schema.fromJsonString(Schema.Array(PullChat))
 export interface Interface {
   readonly layers: Effect.Effect<BrainSettings.Layers>
   readonly chats: Effect.Effect<ReadonlyArray<PullChat>>
-  readonly save: (
-    layers: BrainSettings.Layers,
-    chats: ReadonlyArray<PullChat>,
-  ) => Effect.Effect<ReadonlyArray<PullChat>>
+  readonly save: (layers: BrainSettings.Layers, chats: ReadonlyArray<PullChat>) => Effect.Effect<void>
   readonly saved: Effect.Effect<ReadonlyMap<string, BrainSettings.Chat>>
   readonly keep: (sessionId: string, chat: BrainSettings.Chat) => Effect.Effect<void>
   readonly resolve: (
@@ -62,16 +59,15 @@ export const layer = Layer.effect(
       save: Effect.fn("ChatSettings.save")(function* (nextLayers, nextChats) {
         const encodedLayers = Schema.encodeSync(StoredLayers)(nextLayers)
         const encodedChats = Schema.encodeSync(StoredChats)(nextChats)
-        const previous = yield* Ref.get(chats)
-        const layersChanged = Schema.encodeSync(StoredLayers)(yield* Ref.get(layers)) !== encodedLayers
-        if (!layersChanged && Schema.encodeSync(StoredChats)(previous) === encodedChats) return []
+        if (
+          Schema.encodeSync(StoredLayers)(yield* Ref.get(layers)) === encodedLayers &&
+          Schema.encodeSync(StoredChats)(yield* Ref.get(chats)) === encodedChats
+        )
+          return
         yield* Ref.set(layers, nextLayers)
         yield* Ref.set(chats, nextChats)
         yield* Effect.promise(() => storage.put(layersKey, encodedLayers))
         yield* Effect.promise(() => storage.put(chatsKey, encodedChats))
-        if (layersChanged) return nextChats
-        const before = new Map(previous.map((chat) => [chat.id, chat]))
-        return nextChats.filter((chat) => !Equal.equals(before.get(chat.id), chat))
       }),
       saved: Ref.get(saved),
       keep: Effect.fn("ChatSettings.keep")(function* (sessionId, chat) {

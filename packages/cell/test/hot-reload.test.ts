@@ -602,6 +602,27 @@ it.live(
     }),
 )
 
+it.live("a chat that could not get its settings gets them at the next pull, also when that pull changes nothing", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    yield* opened.reload.pull
+    const harness = yield* opened.harness.get
+    const sessionId = Session.ID.create()
+    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    opened.answer(undefined, {
+      chats: [{ id: sessionId, agent: null, archived: false }],
+      layers: TestSettings.layers({ ren: { instructions: "Changed." } }),
+    })
+    opened.failNextWrite("ren:chat-settings")
+    const kept = Effect.fnUntraced(function* () {
+      const written = opened.writes.length
+      yield* opened.reload.pull
+      return opened.writes.slice(written).filter((key) => key === "ren:chat-settings")
+    })
+    expect([yield* kept(), yield* kept(), yield* kept()]).toEqual([[], ["ren:chat-settings"], []])
+  }),
+)
+
 it.live("a busy chat that Ren deleted is interrupted and dropped, and its model gets no more requests (HR22)", () =>
   Effect.gen(function* () {
     const opened = yield* open({ active: true })
