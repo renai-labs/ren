@@ -28,7 +28,7 @@ When nobody picks one, Ren uses the first that is set: the chat's model, the [ag
 
 Select **Ren** in **Settings → Providers**. The page shows the prices of each model per 1M tokens.
 
-Your [plan](/docs/billing/) sets which paid models you get. Every plan has the models with a **Free** badge. Ren counts your organization's requests to them against a daily limit, which starts again at 00:00 UTC.
+Paid models use your organization's [Ren credits](/docs/billing/). Models with a **Free** badge use none. Ren counts your organization's requests to them against a daily limit, which starts again at 00:00 UTC.
 
 ## Add a provider with an API key
 
@@ -42,9 +42,9 @@ Your [plan](/docs/billing/) sets which paid models you get. Every plan has the m
 
 </Steps>
 
-The provider bills your organization per token. Ren checks the key with the provider when you save it. After that, Ren shows only the last 4 characters. The provider's models then show in the model list of each chat.
+The provider bills your organization per token. After you save the key, Ren shows only its last 4 characters. The provider's models then show in the model list of each chat. A wrong key fails at the first call in a chat.
 
-You can also open the provider and select **Add key**. To change the key, select **Replace key**. **Remove key** stops new requests at once.
+You can also open the provider and select **Add key**. **Replace key** and **Remove key** are on the same page.
 
 ## Run on your own subscription
 
@@ -60,7 +60,7 @@ A subscription is a plan with a provider, such as Claude or ChatGPT. Every membe
 
 </Steps>
 
-Each subscription shows as a card with its plan, the part of each limit it used, and when each limit starts again. Calls to that provider's models then use the connected subscriptions, within their limits and with no bill per token.
+Each subscription shows as a card with its plan. When the provider reports limits, the card also shows the part of each limit it used and when each limit starts again. Calls to that provider's models then use the connected subscriptions, within their limits and with no bill per token.
 
 <Screenshot
   shot="model-providers/subscriptions"
@@ -70,6 +70,8 @@ Each subscription shows as a card with its plan, the part of each limit it used,
 />
 
 A subscription that needs a new sign-in shows **Sign in again** on its card. A subscription at its limit shows the time when it is free again. In a chat, Ren tells you when a subscription passes 75% of a limit.
+
+When every subscription that serves a model is at its limit, the chat stops and shows when the next limit ends. If your organization has Ren credits, the message lets you continue on Ren's models.
 
 You can rename or remove a subscription that you connected. Admins can do this for every subscription.
 
@@ -88,7 +90,7 @@ A new model of a provider is on from the start. To find a model, filter the list
 
 ## Call Ren's models from other tools
 
-An inference key lets Claude Code, Codex or your own scripts call the models Ren offers. Ren bills your organization for these calls. Every member can create a key.
+An inference key lets Claude Code, Codex or your own scripts call your organization's models. Calls to Ren's models use Ren credits, and calls to a provider on subscriptions use those subscriptions. Every member can create a key.
 
 <Steps>
 
@@ -98,7 +100,7 @@ An inference key lets Claude Code, Codex or your own scripts call the models Ren
 
 </Steps>
 
-Each key shows its calls, tokens and cost. **Revoke** stops it at once. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
+Open a key's row to see its calls, tokens and cost. To end a key, select **Revoke** in `⋯`. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
 
 ## Pricing
 
