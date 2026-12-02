@@ -1,3 +1,7 @@
+data "aws_vpc" "this" {
+  id = var.vpc_id
+}
+
 resource "aws_security_group" "load_balancer" {
   name_prefix = "${var.name}-alb-"
   description = "${var.name} load balancer: HTTPS from anywhere."

@@ -29,6 +29,7 @@ export interface Input {
   readonly secret: string
   readonly baseURL: string
   readonly trustedOrigins: ReadonlyArray<string>
+  readonly trustedProxies: ReadonlyArray<string>
   readonly google: { readonly clientId: string; readonly clientSecret: string }
   readonly github?: {
     readonly clientId: string
@@ -107,6 +108,10 @@ const oauthPlugin = (plugin: ReturnType<typeof mcp> | ReturnType<typeof cimd>) =
 const signUpPath = "/sign-up/email"
 
 const verifyingPaths = new Set(["/email-otp/verify-email", "/sign-in/email-otp"])
+
+const sharedNetwork = { window: 60, max: 60 }
+
+const sharedNetworkSignUp = { window: 60 * 60, max: 100 }
 
 const SignUp = Schema.Struct({ email: Schema.String })
 
@@ -394,6 +399,14 @@ export const make = (input: Input) => {
       },
     },
     session: { expiresIn: 60 * 60 * 24 * 90 },
+    rateLimit: {
+      customRules: {
+        [signUpPath]: sharedNetworkSignUp,
+        "/email-otp/verify-email": sharedNetwork,
+        "/sign-in/social": sharedNetwork,
+        "/sign-in/oauth2": sharedNetwork,
+      },
+    },
     emailVerification: { sendOnSignIn: true, autoSignInAfterVerification: true },
     hooks: { before: guardRequests(input), after: offboardLeaves(input) },
     socialProviders: {
@@ -480,6 +493,7 @@ export const make = (input: Input) => {
     advanced: {
       // oxlint-disable-next-line ren/no-comments -- Better Auth skips the origin check when NODE_ENV is "test"; keep it on so tests match production
       disableOriginCheck: false,
+      ipAddress: { trustedProxies: [...input.trustedProxies] },
       database: { generateId },
     },
   })
