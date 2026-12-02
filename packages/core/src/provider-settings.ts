@@ -4,6 +4,7 @@ import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
 import type { Provider } from "@ren/schema/provider"
+import { SessionModel } from "@ren/schema/session/model"
 import { Settings } from "@ren/schema/settings"
 import { eq, inArray } from "drizzle-orm"
 import { Config, Context, Effect, Layer, Option, Schema } from "effect"
@@ -24,6 +25,7 @@ export interface Interface {
   readonly saveKey: (actor: Actor.Info, providerId: string, fields: Fields) => Effect.Effect<void, Failure>
   readonly removeKey: (actor: Actor.Info, providerId: string) => Effect.Effect<void, Failure>
   readonly models: (actor: Actor.Info, providerId: string) => Effect.Effect<Provider.ModelList, Failure>
+  readonly choices: (actor: Actor.Info, type: Models.Type) => Effect.Effect<Provider.Choices, Failure>
   readonly updateModels: (
     actor: Actor.Info,
     providerId: string,
@@ -229,6 +231,10 @@ export const layer = Layer.effect(
         yield* lists.notifyBrains(actor.organizationId)
       }),
       models,
+      choices: Effect.fn("ProviderSettings.choices")(function* (actor, type) {
+        yield* requireView(actor)
+        return { models: SessionModel.choices(yield* lists.list(actor.organizationId), type) }
+      }),
       updateModels: Effect.fn("ProviderSettings.updateModels")(function* (actor, providerId, input) {
         yield* requireManage(actor)
         const owned = yield* ownedOf(providerId)

@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { InferenceBackend } from "./inference-backend.js"
 import { Models } from "./models.js"
 import { RenInference } from "./ren-inference.js"
+import { SessionModel } from "./session/model.js"
 
 export interface Key extends Schema.Schema.Type<typeof Key> {}
 export const Key = Schema.Struct({
@@ -96,6 +97,18 @@ export const ModelList = Schema.Struct({
 }).annotate({
   identifier: "Provider.ModelList",
   description: "A provider’s models and their switches, the latest release first. A new model is always on.",
+})
+
+export interface ChoicesQuery extends Schema.Schema.Type<typeof ChoicesQuery> {}
+export const ChoicesQuery = Schema.Struct({ type: Models.Type }).annotate({ identifier: "Provider.ChoicesQuery" })
+
+export interface Choices extends Schema.Schema.Type<typeof Choices> {}
+export const Choices = Schema.Struct({
+  models: Schema.Array(SessionModel.Choice),
+}).annotate({
+  identifier: "Provider.Choices",
+  description:
+    "The organization’s models of one type from every provider that is on, for a default model picker. The provider pays for each call: Ren credits, or the organization’s key or subscriptions.",
 })
 
 export interface ModelListInput extends Schema.Schema.Type<typeof ModelListInput> {}

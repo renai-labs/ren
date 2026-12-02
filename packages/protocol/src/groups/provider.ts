@@ -79,6 +79,20 @@ export const ProviderGroup = HttpApiGroup.make("provider")
     ),
   )
   .add(
+    HttpApiEndpoint.get("provider.choices", "/model-choices", {
+      query: Provider.ChoicesQuery,
+      success: Provider.Choices,
+      error: errors,
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "provider.choices",
+        summary: "List the models of one type",
+        description:
+          "The models of one type, such as `image`, from every provider that is on, with the provider that pays for them. Every member reads it.",
+      }),
+    ),
+  )
+  .add(
     HttpApiEndpoint.patch("provider.models.update", "/providers/:id/models", {
       params: ProviderParams,
       payload: Provider.ModelListInput,

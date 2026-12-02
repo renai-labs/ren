@@ -168,6 +168,7 @@ import type {
   ProviderKeySaveInput,
   ProviderKeyRemoveInput,
   ProviderModelsListInput,
+  ProviderChoicesInput,
   ProviderModelsUpdateInput,
   LimitsGetInput,
   BillingInvoiceListInput,
@@ -1844,6 +1845,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
               mutationFn: (input: ProviderModelsUpdateInput) => client["provider"]["models"]["update"](input),
             }),
         },
+      },
+      choices: {
+        queryKey: (input?: ProviderChoicesInput) =>
+          input === undefined ? (["provider", "choices"] as const) : (["provider", "choices", input] as const),
+        queryOptions: (input: ProviderChoicesInput) =>
+          queryOptions({
+            queryKey: ["provider", "choices", input] as const,
+            queryFn: (context) => client["provider"]["choices"](input, { signal: context.signal }),
+          }),
       },
     },
     limits: {

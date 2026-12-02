@@ -118,7 +118,14 @@ export type SessionModelVariant = { id: string }
 
 export type ModelsMethod = "key" | "subscription"
 
-export type ModelsPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+export type ModelsPrice = {
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
+  image?: number
+  second?: number
+}
 
 export type SessionCapabilitiesInfo = {
   steer: boolean
