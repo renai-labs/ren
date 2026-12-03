@@ -65,6 +65,23 @@ const endpoints = (): ReadonlyArray<Models.Endpoint> => [
       },
     ],
   },
+  {
+    id: "anthropic",
+    protocol: "anthropic-messages",
+    baseUrl: stub.url,
+    apiKey: Shared.apiKey("stub-key"),
+    method: "subscription",
+    models: [
+      {
+        id: "stub-claude",
+        type: "chat",
+        protocol: "anthropic-messages",
+        gateway: "seat/anthropic/stub-claude",
+        runtime: "claude",
+        limit: { context: 100_000, output: 4000 },
+      },
+    ],
+  },
 ]
 
 const chatOn = Effect.fnUntraced(function* (endpointId: string, modelId: string) {
@@ -140,6 +157,17 @@ it.live(
       expect(JSON.stringify(page)).toContain("hello from claude")
       expect(JSON.stringify(page)).toContain('"providerID":"ren"')
     }),
+)
+
+it.live("a Claude model on an Anthropic endpoint gets OpenCode's instructions, so it knows its Code Mode tools", () =>
+  Effect.gen(function* () {
+    const chat = yield* chatOn("anthropic", "stub-claude")
+    const script = stub.script({ reply: "hello from claude" })
+    yield* chat.send(script.marker)
+    const call = yield* Effect.promise(() => script.called())
+    yield* chat.idle
+    expect(call.system).toContain("## Code Mode tools (call only inside `execute`)")
+  }),
 )
 
 it.live("a model's client settings reach OpenCode, as a ChatGPT seat model carries them", () =>

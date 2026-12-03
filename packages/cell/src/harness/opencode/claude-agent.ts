@@ -138,6 +138,20 @@ export const make = () => {
           Effect.sync(() => {
             if (event.package !== ClaudeProvider.PACKAGE) return
             const options = event.options
+            // oxlint-disable-next-line ren/no-comments -- OpenCode keys a call's options by the model's canonical ID, and an Anthropic endpoint's `anthropic` replaces the model's own `claude-agent`. The Claude model reads only `claude-agent`, so without this it runs without OpenCode's instructions and effort.
+            const optionKey = event.model.canonical ?? event.model.providerID
+            const withClaudeOptions = <Call extends Parameters<ClaudeAgentLanguageModel.Model["doStream"]>[0]>(
+              call: Call,
+            ): Call => ({
+              ...call,
+              providerOptions: {
+                ...call.providerOptions,
+                [ClaudeProvider.ID]: {
+                  ...call.providerOptions?.[optionKey],
+                  ...call.providerOptions?.[ClaudeProvider.ID],
+                },
+              },
+            })
             event.sdk = {
               languageModel: (modelID: string) => {
                 const fixed = new ClaudeAgentLanguageModel.Model(modelID, dependencies, connectionOf(options))
@@ -146,13 +160,14 @@ export const make = () => {
                   provider: fixed.provider,
                   modelId: fixed.modelId,
                   supportedUrls: fixed.supportedUrls,
-                  doGenerate: (call: Parameters<typeof fixed.doGenerate>[0]) => fixed.doGenerate(call),
+                  doGenerate: (call: Parameters<typeof fixed.doGenerate>[0]) =>
+                    fixed.doGenerate(withClaudeOptions(call)),
                   doStream: (call: Parameters<typeof fixed.doStream>[0]) =>
                     new ClaudeAgentLanguageModel.Model(
                       modelID,
                       dependencies,
                       connectionOf(options, call.headers ?? {}),
-                    ).doStream(call),
+                    ).doStream(withClaudeOptions(call)),
                 }
               },
             }
