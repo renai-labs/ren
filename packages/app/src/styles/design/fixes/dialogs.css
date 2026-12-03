@@ -1,0 +1,21 @@
+html:root [data-slot="command-item"] [data-slot="checkbox-indicator"] > svg {
+  color: var(--ui-accent-fg);
+}
+
+html:root [data-dialog="custom-app"] [data-slot="toggle-group"][aria-label="Add the key to"] {
+  margin-block: 4px;
+}
+
+html:root [data-slot="subtask-composer"] [data-task-title][data-slot="textarea"] {
+  font-size: var(--ui-regular);
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--ui-text);
+}
+
+html:root [data-slot="subtask-composer"] .tiptap {
+  font-size: var(--ui-small);
+  font-weight: 450;
+  line-height: 1.6;
+  color: var(--ui-text-2);
+}

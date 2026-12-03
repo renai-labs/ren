@@ -38,7 +38,7 @@ import { Markdown } from "../../components/markdown.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { PastedChip } from "./pasted-chip.js"
 import { TimeZone } from "../../lib/time-zone.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { Platform } from "../../platform/platform.js"
 import { formatInZone, formatTimeInZone } from "@ren/ui/time"
 import { DateTime } from "effect"
@@ -110,7 +110,7 @@ function EditPrompt(props: { text: string; onCancel: () => void; onSave: (text: 
   }
   return (
     <div className="flex flex-col gap-1.5">
-      <InputGroup className="rounded-xl bg-card dark:bg-card">
+      <InputGroup layout="editor" className="rounded-xl bg-card dark:bg-card">
         <InputGroupTextarea
           dir="auto"
           value={text}
@@ -543,7 +543,6 @@ export function UserMessage(props: {
   onCancel: () => void
   onSave: (text: string) => void
 }) {
-  const deep = DarkUi.useDarkUi()
   const message = (
     <Message
       align="end"
@@ -584,7 +583,7 @@ export function UserMessage(props: {
       </MessageContent>
     </Message>
   )
-  if (!deep) return message
+
   return (
     <>
       <TurnTime sentAt={DateTime.formatIso(props.message.time.created)} />

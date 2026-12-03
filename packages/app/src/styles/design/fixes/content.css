@@ -1,0 +1,49 @@
+html:root [data-slot="markdown"] [data-slot="alert"][data-callout] {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+html:root [data-slot="markdown"] [data-slot="alert"][data-callout] [data-slot="alert-description"] {
+  font-size: inherit;
+  line-height: inherit;
+  color: var(--ui-text-2);
+}
+
+html:root [data-slot="markdown"] [data-callout="note"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--link);
+}
+
+html:root [data-slot="markdown"] [data-callout="tip"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--chart-2);
+}
+
+html:root [data-slot="markdown"] [data-callout="important"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--chart-6);
+}
+
+html:root [data-slot="markdown"] [data-callout="warning"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--chart-3);
+}
+
+html:root [data-slot="markdown"] [data-callout="caution"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--destructive);
+}
+
+html:root [data-slot="markdown"] [data-callout="insight"] > :is(svg, [data-slot="alert-title"]) {
+  color: var(--ui-accent-text);
+}
+
+html:root .tiptap ul[data-type="taskList"] input[type="checkbox"] {
+  accent-color: var(--ui-accent);
+}
+
+html:root .tiptap th {
+  font-weight: 500;
+  color: var(--ui-text-3);
+}
+
+html:root [data-slot="dialog-content"][data-width="fill"][class~="bg-black/85"] {
+  border: 0;
+  background-color: rgb(var(--ui-scrim-rgb) / 0.85);
+  box-shadow: none;
+}

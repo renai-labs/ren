@@ -30,7 +30,7 @@ function attentionTasks(tasks: ReadonlyArray<TaskInfo>) {
   ]
 }
 
-function TaskRow(props: { spaceId: string; task: TaskInfo }) {
+export function TaskRow(props: { spaceId: string; task: TaskInfo }) {
   const task = props.task
   const state = task.humanReview
     ? { icon: IconHandStop, label: "Needs review", className: "text-chart-3" }
@@ -56,7 +56,7 @@ function TaskRow(props: { spaceId: string; task: TaskInfo }) {
   )
 }
 
-function ChatRow(props: { chat: SessionInfo; now: number }) {
+export function ChatRow(props: { chat: SessionInfo; now: number }) {
   return (
     <Row
       title={SessionTitle.display(props.chat.title)}
@@ -69,7 +69,7 @@ function ChatRow(props: { chat: SessionInfo; now: number }) {
   )
 }
 
-function SeeAll(props: { spaceId: string; total: number; tasks: number }) {
+export function SeeAll(props: { spaceId: string; total: number; tasks: number }) {
   if (props.total <= limit) return null
   return (
     <Link

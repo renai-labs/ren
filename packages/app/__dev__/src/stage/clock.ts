@@ -6,15 +6,24 @@ export const recordedAt = "2026-11-28T09:30:00.000Z"
 
 const RealDate = Date
 const offset = RealDate.parse(recordedAt) - RealDate.now()
+let elapsed = 0
+
+export function advanceStageClock(ms: number) {
+  elapsed += ms
+}
+
+export function resetStageClock() {
+  elapsed = 0
+}
 
 class StageDate extends RealDate {
   constructor(...values: ReadonlyArray<unknown>) {
-    if (values.length === 0) super(RealDate.now() + offset)
+    if (values.length === 0) super(StageDate.now())
     else super(...(values as [number]))
   }
 
   static override now() {
-    return RealDate.now() + offset
+    return RealDate.now() + offset + elapsed
   }
 }
 

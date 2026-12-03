@@ -52,12 +52,9 @@ export function InviteLinkDialog() {
               <FieldDescription>
                 Only for people in {me.organization.name} · Used {uses} {uses === 1 ? "time" : "times"}
               </FieldDescription>
-              <Button variant="ghost" data-dark="hide" disabled={!link.data} onClick={() => setResetting(true)}>
-                Reset link
-              </Button>
             </div>
           </Loading>
-          <DialogFooter data-dark="only" className="hidden">
+          <DialogFooter>
             <Button variant="ghost" data-footer="start" disabled={!link.data} onClick={() => setResetting(true)}>
               Reset link
             </Button>

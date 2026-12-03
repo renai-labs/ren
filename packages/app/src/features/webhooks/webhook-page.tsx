@@ -25,7 +25,8 @@ import { Textarea } from "@ren/ui/textarea"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { formatDate } from "@ren/ui/time"
 import { Page, PageTabs, PageTabsList, PageTabsTrigger, Row, Rows, Section } from "../../components/page.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+import { pageLayouts } from "../../lib/page-layout.js"
+
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
@@ -71,7 +72,7 @@ function WebhookView(props: { webhook: WebhookInfo; spaceId: string }) {
     refetchInterval: Webhooks.refreshEvery,
   })
   const webhook = props.webhook
-  const deep = DarkUi.useDarkUi()
+
   const live = webhook.mode === "live"
   const name = webhook.preset ? `${webhook.preset.appName} · ${webhook.name}` : webhook.name
   const save = () => {
@@ -135,13 +136,12 @@ function WebhookView(props: { webhook: WebhookInfo; spaceId: string }) {
   )
   return (
     <Page
+      {...pageLayouts.webhookEditor}
       title={name}
       description={
         webhook.modeReason
           ? Webhooks.modeReasons[webhook.modeReason]
-          : deep
-            ? "Runs an agent each time another app sends a request."
-            : undefined
+          : "Runs an agent each time another app sends a request."
       }
       back={
         <Link
@@ -158,8 +158,8 @@ function WebhookView(props: { webhook: WebhookInfo; spaceId: string }) {
           Back to webhooks
         </Link>
       }
-      aside={deep ? undefined : status}
-      actions={deep ? status : undefined}
+      aside={undefined}
+      actions={status}
     >
       <Tabs
         value={search.tab ?? "setup"}
@@ -172,7 +172,7 @@ function WebhookView(props: { webhook: WebhookInfo; spaceId: string }) {
           })
         }
       >
-        {deep ? <PageTabs>{tabs}</PageTabs> : tabs}
+        <PageTabs>{tabs}</PageTabs>
         <TabsContent value="setup" className="pt-6">
           <WebhookSetup webhook={webhook} spaceId={props.spaceId} />
         </TabsContent>

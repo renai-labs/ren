@@ -12,11 +12,7 @@ import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
 
-type Save = (change: {
-  brainScope?: SpaceInfo["brainScope"]
-  brain?: SpaceBrainMachine
-  hand?: SpaceHand
-}) => Promise<unknown>
+type Save = (change: { brainScope?: SpaceInfo["brainScope"]; brain?: SpaceBrainMachine; hand?: SpaceHand }) => void
 
 const brainsMachine = "colocated"
 
@@ -247,7 +243,7 @@ export function SpaceComputeTab(props: { space: SpaceInfo }) {
   const update = useMutation(api.space.update.mutationOptions())
   const space = props.space
   const save: Save = (change) =>
-    update.mutateAsync(
+    update.mutate(
       { id: space.id, ...change },
       {
         onSuccess: (updated) =>

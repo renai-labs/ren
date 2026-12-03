@@ -21,6 +21,15 @@ const step = (id: string, created: number, type: SessionEvent.Type, data: object
     data: { sessionID, assistantMessageID: "msg_assistant", ...data },
   })
 
+test("creating a subagent does not mark its unread transcript complete", () => {
+  const child = Session.ID.create()
+  const result = Reducer.apply(
+    loaded,
+    step("evt_child", 10, "session.created", { sessionID: child, parentID: sessionID }),
+  )
+  expect(result.commands).not.toContainEqual({ _tag: "Complete", read: { _tag: "Messages", sessionID: child } })
+})
+
 describe("streaming", () => {
   test("streams a step from its start to the idle marker", () => {
     const started = Reducer.applyAll(loaded, [

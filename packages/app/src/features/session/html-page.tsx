@@ -78,6 +78,8 @@ function FullScreen(props: {
         showCloseButton={false}
         initialFocus={close}
         overlayClassName="bg-black/80 dark:bg-black/80"
+        layout="fill"
+        flush
         className="w-[min(92vw,--spacing(294))] max-w-none gap-2 overflow-visible bg-transparent p-0 shadow-none sm:max-w-none"
       >
         <DialogTitle className="sr-only">{props.title}</DialogTitle>
@@ -143,7 +145,10 @@ function FullScreen(props: {
 function ImageDialog(props: { image: Image | undefined; onClose: () => void }) {
   return (
     <Dialog open={props.image !== undefined} onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <DialogContent className="w-fit max-w-[min(92vw,--spacing(300))] gap-2 p-2 sm:max-w-[min(92vw,--spacing(300))]">
+      <DialogContent
+        layout="fit"
+        className="w-fit max-w-[min(92vw,--spacing(300))] gap-2 p-2 sm:max-w-[min(92vw,--spacing(300))]"
+      >
         <DialogTitle className="sr-only">{props.image?.alt || "Image"}</DialogTitle>
         <img
           src={props.image?.src}

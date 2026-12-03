@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@ren/ui/dialog"
 import { Spinner } from "@ren/ui/spinner"
+import { IconAlertTriangle } from "@tabler/icons-react"
 
 export type Confirmation = {
   title: string
@@ -28,6 +29,7 @@ export function ConfirmDialog(props: {
   finalFocus?: RefObject<HTMLElement | null> | undefined
 }) {
   const [pending, setPending] = useState(false)
+  const destructive = props.confirmation.tone !== "default"
   const confirm = () => {
     setPending(true)
     return Promise.resolve()
@@ -42,27 +44,24 @@ export function ConfirmDialog(props: {
     <Dialog open={props.open} onOpenChange={(open) => (pending ? undefined : props.onOpenChange(open))}>
       <DialogContent
         finalFocus={props.finalFocus ?? true}
+        layout="confirm"
         data-dialog="confirm"
         data-tone={props.confirmation.tone ?? "destructive"}
       >
         <DialogHeader>
           <DialogTitle>{props.confirmation.title}</DialogTitle>
           <DialogDescription>{props.confirmation.description}</DialogDescription>
+          {destructive ? (
+            <span data-confirm-mark="" aria-hidden="true">
+              <IconAlertTriangle size={16} />
+            </span>
+          ) : null}
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button variant="ghost" />} disabled={pending}>
             {props.confirmation.cancel ?? "Cancel"}
           </DialogClose>
-          <Button
-            variant={props.confirmation.tone === "default" ? "default" : "destructive"}
-            className={
-              props.confirmation.tone === "default"
-                ? undefined
-                : "bg-destructive text-primary-foreground hover:bg-destructive/90 dark:bg-destructive dark:hover:bg-destructive/90"
-            }
-            disabled={pending}
-            onClick={() => void confirm()}
-          >
+          <Button variant={destructive ? "destructive" : "default"} disabled={pending} onClick={() => void confirm()}>
             {pending ? <Spinner data-icon="inline-start" /> : null}
             {pending ? (props.confirmation.working ?? props.confirmation.action) : props.confirmation.action}
           </Button>

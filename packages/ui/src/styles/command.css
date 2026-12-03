@@ -1,0 +1,124 @@
+@layer components {
+  [data-slot="command"] {
+    background: var(--command-surface, var(--ui-menu));
+    padding: var(--command-pad, 4px);
+  }
+}
+
+[data-slot="popover-content"],
+[data-slot="dialog-content"] {
+  --command-surface: transparent;
+}
+
+[data-slot="dialog-content"] {
+  --command-pad: 0px;
+  --command-input-height: var(--ui-ctl-lg);
+  --command-input-edge: var(--ui-line-3);
+  --command-input-focus: var(--ui-accent);
+  --command-input-surface: var(--ui-control);
+  --command-input-radius: var(--ui-r);
+  --command-input-weight: 500;
+  --command-search-gap: 8px;
+  --command-search-rule: transparent;
+  --command-row-height: 36px;
+  --command-row-gap: 10px;
+  --command-row-weight: 500;
+  --command-highlight: var(--ui-hover);
+  --command-empty-pad: 24px 8px;
+}
+
+[data-dialog="palette"] {
+  --command-input-height: 52px;
+  --command-input-edge: transparent;
+  --command-input-focus: transparent;
+  --command-input-surface: transparent;
+  --command-input-weight: 450;
+  --command-input-font: var(--ui-regular);
+  --command-search-gap: 0px;
+  --command-search-inline: 8px;
+  --command-row-height: 46px;
+  --command-row-gap: 12px;
+  --command-row-weight: 450;
+  --command-row-pad: 0 12px;
+  --command-heading-pad: 10px 12px 6px;
+  --command-highlight: var(--ui-selected);
+  --command-empty-pad: 28px 0;
+}
+
+[data-slot="command-input-wrapper"] {
+  margin-block-end: var(--command-search-gap, 0px);
+  padding-inline: var(--command-search-inline, 0px);
+  border-bottom: 1px solid var(--command-search-rule, var(--ov-sep));
+}
+
+[data-slot="command-input-wrapper"]:focus-within {
+  border-bottom-color: var(--command-search-rule, var(--ui-accent));
+}
+
+html:root [data-slot="command-input-wrapper"] [data-slot="input-group"] {
+  height: var(--command-input-height, 38px);
+  border: 1px solid var(--command-input-edge, transparent);
+  border-radius: var(--command-input-radius, 0px);
+  background: var(--command-input-surface, transparent);
+  box-shadow: none;
+}
+
+html:root [data-slot="command-input-wrapper"] [data-slot="input-group"]:focus-within {
+  border-color: var(--command-input-focus, var(--command-input-edge, transparent));
+}
+
+html:root [data-slot="command-input-wrapper"] [data-slot="input-group"] > [data-slot="command-input"] {
+  color: var(--ui-text);
+  font-size: var(--command-input-font, var(--ui-small));
+  font-weight: var(--command-input-weight, 450);
+}
+
+[data-slot="command-input-wrapper"] [data-slot="input-group-addon"] svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ui-text-3);
+}
+
+[data-dialog="palette"] [data-slot="command-input-wrapper"] [data-slot="input-group-addon"] {
+  display: none;
+}
+
+[data-dialog="palette"] [data-slot="command-list"] {
+  max-height: min(460px, calc(100dvh - var(--ov-dialog-top) - 120px));
+  padding: 0 8px 8px;
+  scroll-padding-block: 8px;
+}
+
+[data-dialog="palette"] [data-slot="command-group"] {
+  padding: 0;
+}
+
+[data-slot="command"] [cmdk-group-heading] {
+  padding: var(--command-heading-pad, 6px 8px 4px);
+  color: var(--ui-text-3);
+  font-size: var(--ui-mini);
+  font-weight: 500;
+}
+
+[data-slot="command-item"] {
+  min-height: var(--command-row-height, 32px);
+  gap: var(--command-row-gap, 8px);
+  padding: var(--command-row-pad, 4px 8px);
+  border-radius: var(--ui-r);
+  color: var(--ui-text-2);
+  font-size: var(--ui-small);
+  font-weight: var(--command-row-weight, 450);
+  line-height: 1.25;
+}
+
+[data-slot="command-item"][data-selected="true"] {
+  --muted-foreground: var(--ui-text-2);
+  background-color: var(--command-highlight, var(--ui-selected));
+  color: var(--ui-text);
+}
+
+[data-slot="command-empty"] {
+  padding: var(--command-empty-pad, 16px 8px);
+  color: var(--ui-text-3);
+  font-size: var(--ui-small);
+}

@@ -1,0 +1,49 @@
+html:root [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+  font-size: var(--ui-micro);
+}
+
+@container (width >= 1.75rem) {
+  html:root [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--ui-mini);
+  }
+}
+
+@container (width >= 2rem) {
+  html:root [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--ui-small);
+  }
+}
+
+@container (width >= 2.25rem) {
+  html:root [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+    font-size: var(--ui-regular);
+  }
+}
+
+html:root [data-slot="tooltip-trigger"][class~="cursor-text"]:not(#d) {
+  font-size: var(--ui-small);
+  font-weight: 450;
+  line-height: 1.25;
+}
+
+html:root [data-slot="tooltip-trigger"][class~="cursor-text"]:not(#d):not([class~="text-muted-foreground"]) {
+  color: var(--ui-text-2);
+}
+
+html:root [data-slot="tooltip-trigger"][class~="cursor-text"][class~="line-clamp-3"]:not(#d) {
+  line-height: 1.6;
+}
+
+html:root [data-slot="page-bar"] [data-slot="tooltip-trigger"][class~="cursor-text"]:not(#d) {
+  font-weight: 500;
+}
+
+html:root
+  [data-slot="page-bar"]
+  [data-slot="tooltip-trigger"][class~="cursor-text"]:not(#d):not([class~="text-muted-foreground"]) {
+  color: var(--ui-text);
+}
+
+html:root [data-slot="card-title"][class~="text-destructive"] {
+  color: var(--destructive);
+}

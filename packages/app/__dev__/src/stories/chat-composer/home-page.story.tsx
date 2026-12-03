@@ -25,7 +25,12 @@ function routeOf(ctx: Ctx) {
 }
 
 const references = [
-  { alias: "ren", repository: "https://github.com/renai-labs/ren", branch: "main", description: "The product monorepo." },
+  {
+    alias: "ren",
+    repository: "https://github.com/renai-labs/ren",
+    branch: "main",
+    description: "The product monorepo.",
+  },
   { alias: "billing", repository: "https://github.com/renai-labs/billing", description: "Usage export and invoices." },
 ]
 
@@ -34,10 +39,7 @@ export default story({
   section: "Chat",
   description:
     "The page at / where a chat starts: Ren's mark, the space it will work in (remembered, or ?spaceId=), the space's repositories, and the composer with the model picker and the send pill (Send, or start in the background). The spaces come from GET /spaces, the models from GET /sessions/:id/models, the repositories from the space's settings; sending creates the chat (POST /sessions) and opens it.",
-  source: [
-    "packages/app/src/routes/_authed/_shell/index.tsx",
-    "packages/app/src/features/session/home-page.tsx",
-  ],
+  source: ["packages/app/src/routes/_authed/_shell/index.tsx", "packages/app/src/features/session/home-page.tsx"],
   dropped:
     "Account: the page reads no role (who may add a repository is in the Repositories picker story). Not found / no access: the route has no params to miss; a ?spaceId= the viewer has not joined falls back to the first space. The composer's own states are in the Composer story. A failed space list throws to the shell (App shell story).",
   controls: {
@@ -69,6 +71,15 @@ export default story({
         { value: "engineering", label: "Engineering" },
       ],
       "engineering",
+      { group: "Preferences" },
+    ),
+    background: control.select(
+      "Home background",
+      [
+        { value: "default", label: "Default" },
+        { value: "artwork", label: "Artwork" },
+      ],
+      "default",
       { group: "Preferences" },
     ),
     repositories: control.feature(
@@ -107,10 +118,12 @@ export default story({
     { label: "Long artifact title", values: { where: "artifact", artifactName: text.sentences } },
     { label: "Phone width", values: { state: "typed" }, width: 390 },
     { label: "Right-to-left message", values: { state: "typed", message: shape.rtl } },
+    { label: "Artwork background", values: { background: "artwork" } },
   ],
   route: routeOf,
   storage: (ctx) => ({
     "chat.home-space.v1": ctx.is("remembered", "engineering") ? ids.engineering : null,
+    "appearance.new-chat-background.v1": ctx.get("background"),
   }),
   api: (ctx) => ({
     [spaceList]: ctx.is("data", "spaces")

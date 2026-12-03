@@ -65,7 +65,7 @@ export default story({
       {
         value: "chats-loading",
         label: "Chats still loading",
-        note: "The Chats section is blank while it loads: no placeholder rows.",
+        note: "The loading indicator stays visible until the first page arrives.",
       },
       { value: "chats-empty", label: "No chats yet" },
       { value: "chats-failed", label: "Chats failed to load" },

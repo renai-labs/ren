@@ -1,0 +1,51 @@
+html:root [data-slot="questionnaire-error"] {
+  color: var(--destructive);
+  font-size: var(--ui-mini);
+  font-weight: 450;
+  line-height: 1.4;
+  text-wrap: pretty;
+}
+
+html:root
+  [data-slot="composer"]
+  > [data-slot="input-group"][data-shell="false"]:has(> [data-slot="mention-overlay"])
+  > [data-slot="input-group-control"] {
+  color: transparent;
+}
+
+html:root [data-file-tree-context-menu-root] {
+  min-width: 150px;
+  padding: 4px;
+  gap: 0;
+  border: 1px solid var(--ui-line-menu);
+  border-radius: var(--ui-r-panel);
+  background-color: var(--ui-menu);
+  color: var(--ui-text-2);
+  box-shadow: var(--ui-shadow-menu);
+  font-size: var(--ui-small);
+  font-weight: 450;
+}
+
+html:root [data-file-tree-context-menu-root] > [class~="group/button"][role="menuitem"][data-variant="ghost"] {
+  justify-content: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: var(--ui-r);
+  background-color: transparent;
+  color: var(--ui-text-2);
+  font-size: var(--ui-small);
+  font-weight: 450;
+  line-height: 1.25;
+}
+
+html:root
+  [data-file-tree-context-menu-root]
+  > [class~="group/button"][role="menuitem"][data-variant="ghost"]:is(:hover, :focus-visible) {
+  background-color: var(--ui-selected);
+  color: var(--ui-text);
+}
+
+html:root [data-slot="questionnaire"] [data-slot="questionnaire-choice"][data-invalid] {
+  border-color: color-mix(in srgb, var(--destructive) 50%, transparent);
+}

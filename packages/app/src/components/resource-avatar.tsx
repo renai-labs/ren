@@ -21,12 +21,9 @@ export function ResourceAvatar(props: {
       className={cn("@container after:hidden", props.className)}
     >
       {face?.type === "image" ? <AvatarImage src={face.url} alt="" className="rounded-[inherit]" /> : null}
-      {face?.type === "tile" ? (
-        <span
-          className={cn("flex size-full items-center justify-center rounded-[inherit]", face.className)}
-          aria-hidden
-        >
-          <face.Icon className="size-3/5" />
+      {face?.type === "glyph" ? (
+        <span className={cn("grid size-full place-items-center", face.className)} aria-hidden>
+          <face.Icon className="size-[70%] @max-[24px]:size-full" />
         </span>
       ) : null}
       {face?.type === "emoji" ? (
@@ -34,7 +31,7 @@ export function ResourceAvatar(props: {
           {face.emoji}
         </span>
       ) : null}
-      {face?.type === "tile" || face?.type === "emoji" ? null : (
+      {face?.type === "glyph" || face?.type === "emoji" ? null : (
         <AvatarFallback className={cn("rounded-[inherit]", props.fallbackClassName)}>{props.fallback}</AvatarFallback>
       )}
     </Avatar>

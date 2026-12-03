@@ -34,7 +34,6 @@ import { useFind } from "./use-find.js"
 import type { Session } from "@ren/schema/session"
 import { useAgents } from "../../lib/use-agents.js"
 import { useRunningAgent } from "./chat-view.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/sessions/$sessionId/")
 
@@ -243,7 +242,7 @@ function ChatHeader(props: {
 }) {
   const chat = props.chat
   const agent = useCustomAgentName(chat.root)
-  const deep = DarkUi.useDarkUi()
+
   const actions = (
     <ChatActions
       sessionId={chat.child ?? chat.root}
@@ -265,7 +264,7 @@ function ChatHeader(props: {
           >
             <span className="block truncate">{chat.childTitle ?? "Subagent"}</span>
           </Breadcrumb.Root>
-          {deep ? actions : null}
+          {actions}
         </div>
       ) : (
         <div className="mr-auto flex min-w-0 items-center gap-2 max-md:max-w-full max-md:flex-1">
@@ -299,7 +298,7 @@ function ChatHeader(props: {
               onCommit={chat.rename}
             />
           </Breadcrumb.Root>
-          {deep ? actions : null}
+          {actions}
           {agent ? (
             <Badge variant="outline" className="shrink-0 max-md:hidden">
               <IconGhostFilled />
@@ -313,7 +312,7 @@ function ChatHeader(props: {
         usage={chat.contextUsage}
         onCompact={chat.child || !chat.canCompact ? undefined : chat.compact}
       />
-      {deep ? null : actions}
+
       <Button
         data-chat-part="panel-toggle"
         variant="ghost"

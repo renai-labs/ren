@@ -401,14 +401,23 @@ export const tiles: Record<ResourceIcon.Color, string> = {
   coral: "bg-avatar-coral text-white",
 }
 
+const glyphInk: Record<ResourceIcon.Color, string> = {
+  neutral: "text-muted-foreground",
+  azure: "text-avatar-azure",
+  violet: "text-avatar-violet",
+  green: "text-avatar-green",
+  amber: "text-avatar-amber",
+  coral: "text-avatar-coral",
+}
+
 export type Face =
   | { readonly type: "image"; readonly url: string }
-  | { readonly type: "tile"; readonly Icon: Icon; readonly className: string }
+  | { readonly type: "glyph"; readonly Icon: Icon; readonly className: string }
   | { readonly type: "emoji"; readonly emoji: string }
 
 export const faceOf = (icon: string | null | undefined): Face | undefined => {
   const value = ResourceIcon.parse(icon)
   if (value?.type !== "tabler") return value
   const glyph = find(value.name)
-  return glyph && { type: "tile", Icon: glyph.Icon, className: tiles[value.color] }
+  return glyph && { type: "glyph", Icon: glyph.Icon, className: glyphInk[value.color] }
 }

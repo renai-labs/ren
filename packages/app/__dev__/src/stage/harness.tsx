@@ -16,6 +16,7 @@ import { createMockPlatform } from "../kit/mock/platform.js"
 import { play } from "../kit/play.js"
 import { ctxOf, expectsThrow, isPure, type Ctx, type Story } from "../kit/story.js"
 import type { Size, StageParams } from "../protocol.js"
+import { resetStageClock } from "./clock.js"
 import { applyForce } from "./force-pseudo.js"
 import type { Post } from "./report.js"
 
@@ -190,6 +191,7 @@ export function createController(options: {
   let sequence = 0
 
   async function mount(story: Story, params: StageParams, ctx: Ctx) {
+    resetStageClock()
     generation += 1
     const mine = generation
     const platform = {

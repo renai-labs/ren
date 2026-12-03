@@ -33,7 +33,8 @@ function agentsOf(base: ReadonlyArray<AgentInfo>, ctx: Ctx): AgentInfo[] {
   const own = ctx.is("models", "own")
   const agents = Array.from({ length: count }, (_unused, index) => {
     const agent = custom[index % custom.length]!
-    const copy = index < custom.length ? agent : { ...agent, id: `${agent.id.slice(0, -3)}${String(index).padStart(3, "0")}` }
+    const copy =
+      index < custom.length ? agent : { ...agent, id: `${agent.id.slice(0, -3)}${String(index).padStart(3, "0")}` }
     return {
       ...copy,
       name: replaced
@@ -57,7 +58,7 @@ function Select(props: { value: string }) {
 function Picker(props: { value: string }) {
   const [value, setValue] = useState(props.value)
   return (
-    <InputGroup>
+    <InputGroup layout="editor">
       <InputGroupTextarea
         aria-label="Instructions"
         defaultValue="Every weekday at 9:00, triage new issues in the support inbox and label them by product area."
@@ -172,8 +173,7 @@ export default story({
   },
   render: (ctx) => {
     const chosen = ctx.get("value")
-    const value =
-      chosen === "planner" ? planner : chosen === "deleted" ? deleted : "default"
+    const value = chosen === "planner" ? planner : chosen === "deleted" ? deleted : "default"
     return ctx.is("kind", "select") ? <Select key={value} value={value} /> : <Picker key={value} value={value} />
   },
   play: async (ctx, play) => {

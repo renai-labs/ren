@@ -4,6 +4,7 @@ import { useState, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Button } from "@ren/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
+import { Separator } from "@ren/ui/separator"
 import { cn } from "cn"
 import { formatCount, formatMicroUsd, formatTokens } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -24,7 +25,7 @@ function Ring(props: { percent: number | undefined; className: string }) {
   const circumference = 2 * Math.PI * radius
   const fill = Math.min(100, props.percent ?? 0) / 100
   return (
-    <svg viewBox="0 0 16 16" className={cn("size-4 -rotate-90", props.className)} aria-hidden>
+    <svg viewBox="0 0 16 16" className={cn("size-3.5 -rotate-90", props.className)} aria-hidden>
       <circle cx="8" cy="8" r={radius} fill="none" stroke="currentColor" strokeWidth="2" className="opacity-25" />
       {fill > 0 ? (
         <circle
@@ -44,9 +45,9 @@ function Ring(props: { percent: number | undefined; className: string }) {
 
 function Row(props: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4">
-      <span className="text-muted-foreground">{props.label}</span>
-      <span className="tabular-nums">{props.children}</span>
+    <div className="flex min-h-7 items-center justify-between gap-4 px-2 leading-tight">
+      <dt className="text-muted-foreground">{props.label}</dt>
+      <dd className="font-medium text-foreground tabular-nums">{props.children}</dd>
     </div>
   )
 }
@@ -99,32 +100,33 @@ export function ContextUsage(props: {
             ? `Context ${formatTokens(usage.tokens)} tokens used`
             : `Context ${usage.percent}% used`
         }
-        render={<Button data-chat-part="context" variant="ghost" size="sm" className="gap-1.5 tabular-nums" />}
+        render={<Button data-chat-part="context" variant="ghost" size="icon" />}
       >
         <Ring percent={usage.percent} className={tone.ring} />
-        <span data-chat-part="context-count" className="text-muted-foreground">
-          {formatTokens(usage.tokens)}
-        </span>
       </PopoverTrigger>
-      <PopoverContent align="end" data-chat-part="context-popover" className="w-64 gap-2 p-3">
-        <Row label="Context">
-          {formatCount(usage.tokens)}
-          {percent}
-        </Row>
-        <Cost sessionId={props.sessionId} open={open} />
-        {tone.words ? <p className={cn("text-xs", tone.ring)}>{tone.words}</p> : null}
+      <PopoverContent align="end" data-chat-part="context-popover" className="w-60 gap-0 p-1">
+        <dl>
+          <Row label="Context">
+            {formatCount(usage.tokens)}
+            {percent}
+          </Row>
+          <Cost sessionId={props.sessionId} open={open} />
+        </dl>
+        {tone.words ? <p className={cn("px-2 pb-1 text-xs", tone.ring)}>{tone.words}</p> : null}
         {props.onCompact ? (
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-1 w-full"
-            onClick={() => {
-              setOpen(false)
-              props.onCompact?.()
-            }}
-          >
-            Compact chat
-          </Button>
+          <>
+            <Separator className="my-1" />
+            <Button
+              variant="ghost"
+              className="w-full justify-start"
+              onClick={() => {
+                setOpen(false)
+                props.onCompact?.()
+              }}
+            >
+              Compact chat
+            </Button>
+          </>
         ) : null}
       </PopoverContent>
     </Popover>

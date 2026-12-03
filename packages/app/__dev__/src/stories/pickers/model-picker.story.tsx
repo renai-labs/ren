@@ -51,12 +51,10 @@ function Composer(props: { ctx: Ctx }) {
   const recorded = useRecorded<SessionModelChoices>(modelsKey)
   const models = modelsOf(recorded.models, ctx)
   const wanted = values[ctx.get<keyof typeof values>("value")]
-  const initial = ctx.is("value", "missing")
-    ? wanted
-    : (pickModel(models, [wanted]) ?? wanted)
+  const initial = ctx.is("value", "missing") ? wanted : (pickModel(models, [wanted]) ?? wanted)
   const [value, setValue] = useState<SessionModel.Ref | undefined>(initial)
   return (
-    <InputGroup>
+    <InputGroup layout="editor">
       <InputGroupTextarea aria-label="Message" placeholder="Ask Ren anything" className="min-h-16" />
       <InputGroupAddon align="block-end" className="px-3 pt-0 pb-3">
         <ModelPicker

@@ -11,6 +11,7 @@ import { CredentialSheet, ownerOptions } from "../../components/credential-sheet
 import { CredentialsTable } from "../../components/credentials-table.js"
 import { LoadMore } from "../../components/load-more.js"
 import { Page, PageActions, PageTabsList, PageTabsTrigger, TableSample, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { Loading } from "@ren/ui/loading"
 import { ProfileDialog, type ProfileTarget } from "../../components/profile-dialog.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
@@ -49,7 +50,12 @@ export function CredentialsSettingsPage() {
   const search = route.useSearch()
   if (search.tab === "keys") return <CredentialKeys />
   return (
-    <Page title="Credentials" description="App accounts and secrets you can use." tabs={<CredentialTabs tab="apps" />}>
+    <Page
+      {...pageLayouts.credentials}
+      title="Credentials"
+      description="App accounts and secrets you can use."
+      tabs={<CredentialTabs tab="apps" />}
+    >
       <OrgApps />
     </Page>
   )
@@ -75,6 +81,7 @@ function CredentialKeys() {
   const total = list.data?.total ?? 0
   return (
     <Page
+      {...pageLayouts.credentials}
       title="Credentials"
       description="App accounts and secrets you can use."
       tabs={<CredentialTabs tab="keys" keys={total} />}

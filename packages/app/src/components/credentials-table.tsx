@@ -28,7 +28,7 @@ import { ownerInput, ownerOptions } from "./credential-sheet.js"
 import { useMe } from "../lib/use-me.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { errorMessage } from "../lib/errors.js"
-import { anyHost, canCopy, hostsLabel, ownerLabel } from "../lib/apps.js"
+import { anyHost, canCopy, canRotate, hostsLabel, ownerLabel } from "../lib/apps.js"
 import { cn } from "cn"
 import { RouterContext } from "../lib/router-context.js"
 
@@ -260,7 +260,7 @@ export function CredentialsTable(props: {
                   <RowMenu
                     label={`${credential.label} actions`}
                     items={[
-                      ...(canCopy(credential)
+                      ...(canRotate(credential)
                         ? [
                             {
                               label: "Rotate",

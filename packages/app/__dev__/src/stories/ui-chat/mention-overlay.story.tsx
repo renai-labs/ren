@@ -33,15 +33,17 @@ function marksOf(ctx: Ctx, value: string): ReadonlyArray<MentionMark> {
   const mentions = kinds
     .filter((kind) => ctx.is("marks", "all") || kind.app)
     .flatMap((kind) =>
-      [...value.matchAll(new RegExp(`@${kind.label.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "gu"))].map((found) => ({
-        start: found.index,
-        end: found.index + found[0].length,
-        label: kind.label,
-        icon: kind.app ? icon : null,
-        color: "var(--link)",
-        file: kind.file === true,
-        ...(kind.glyph ? { glyph: kind.glyph } : {}),
-      })),
+      [...value.matchAll(new RegExp(`@${kind.label.replaceAll(/[.*+?^${}()|[\]\\]/gu, "\\$&")}`, "gu"))].map(
+        (found) => ({
+          start: found.index,
+          end: found.index + found[0].length,
+          label: kind.label,
+          icon: kind.app ? icon : null,
+          color: "var(--link)",
+          file: kind.file === true,
+          ...(kind.glyph ? { glyph: kind.glyph } : {}),
+        }),
+      ),
     )
   const links = ctx.is("marks", "all")
     ? [...value.matchAll(linkPattern)].map((found) => ({
@@ -55,19 +57,24 @@ function marksOf(ctx: Ctx, value: string): ReadonlyArray<MentionMark> {
       }))
     : []
   return [...mentions, ...links]
-    .filter((mark, index, all) => !all.some((other, at) => at < index && mark.start < other.end && mark.end > other.start))
+    .filter(
+      (mark, index, all) => !all.some((other, at) => at < index && mark.start < other.end && mark.end > other.start),
+    )
     .toSorted((left, right) => left.start - right.start)
 }
 
 function Composer(props: { ctx: Ctx }) {
   const ctx = props.ctx
   const textarea = useRef<HTMLTextAreaElement>(null)
-  const extra = Array.from({ length: ctx.number("lines") }, (_unused, index) => `Step ${index + 1}: check @Linear for duplicates.`)
+  const extra = Array.from(
+    { length: ctx.number("lines") },
+    (_unused, index) => `Step ${index + 1}: check @Linear for duplicates.`,
+  )
   const [value, setValue] = useState([ctx.text("draft"), ...extra].join("\n"))
   const marks = marksOf(ctx, value)
   return (
     <div data-slot="composer" className="relative flex flex-col gap-2">
-      <InputGroup data-shell="false" className="rounded-xl bg-card shadow-soft dark:bg-card">
+      <InputGroup layout="editor" data-shell="false" className="rounded-xl bg-card shadow-soft dark:bg-card">
         <MentionOverlay textarea={textarea} text={value} marks={marks} labelClassName="bg-card" />
         <InputGroupTextarea
           ref={textarea}

@@ -45,9 +45,15 @@ function variationsOf(story: StoryMeta): ReadonlyArray<{ label: string; values: 
           : control.type === "text"
             ? (control.presets ?? []).filter((preset) => stress.has(preset.label))
             : (control.presets ?? [])
+    const prerequisites = Object.fromEntries(
+      Object.entries(control.when ?? {}).map(([name, allowed]) => {
+        const current = story.controls[name]?.value
+        return [name, current !== undefined && allowed.includes(current) ? current : allowed[0]!]
+      }),
+    )
     for (const option of options)
       if (option.value !== control.value)
-        list.push({ label: `${key}=${option.label}`, values: { [key]: option.value } })
+        list.push({ label: `${key}=${option.label}`, values: { ...prerequisites, [key]: option.value } })
   }
   for (const preset of story.presets) list.push({ label: `preset ${preset.label}`, values: preset.values })
   return list
@@ -187,7 +193,7 @@ export function Sweep(props: { stories: ReadonlyArray<StoryMeta>; scanning: bool
   useEffect(() => {
     const element = host.current
     if (!element) return
-    const created = Array.from({ length: 2 }, (_unused, index) => createLane(index, element))
+    const created = [createLane(0, element)]
     lanes.current = created
     return () => {
       lanes.current = []

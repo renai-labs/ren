@@ -73,7 +73,7 @@ export default story({
     const key = `${kind}-${ctx.get("state")}-${value}`
     if (kind === "composer")
       return (
-        <InputGroup key={key}>
+        <InputGroup layout="editor" key={key}>
           <InputGroupTextarea
             aria-label="Message"
             placeholder={placeholders.composer}

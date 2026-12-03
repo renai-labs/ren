@@ -148,23 +148,21 @@ export function PasswordDialog() {
             }
             setError("")
             setPending(true)
-            void auth
-              .changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: revoke })
-              .then(
-                (result) => {
-                  setPending(false)
-                  if (result.error !== null) {
-                    setError(result.error.message ?? "Failed to change password")
-                    return
-                  }
-                  setOpen(false)
-                  toast.success("Password changed")
-                },
-                () => {
-                  setPending(false)
-                  setError("Failed to change password")
-                },
-              )
+            void auth.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: revoke }).then(
+              (result) => {
+                setPending(false)
+                if (result.error !== null) {
+                  setError(result.error.message ?? "Failed to change password")
+                  return
+                }
+                setOpen(false)
+                toast.success("Password changed")
+              },
+              () => {
+                setPending(false)
+                setError("Failed to change password")
+              },
+            )
           }}
         >
           <DialogHeader>
@@ -230,7 +228,7 @@ function ThemePreview(props: { tone: "light" | "dark" }) {
 export function ThemePicker() {
   const theme = Theme.useTheme()
   return (
-    <div className="flex flex-col gap-3 px-4 py-3">
+    <div data-setting-row="choices" className="flex flex-col">
       <span className="text-sm font-medium">Theme</span>
       <div role="radiogroup" aria-label="Theme" className="grid grid-cols-3 gap-2">
         {themeCards.map((card) => (

@@ -1,3 +1,4 @@
+import { AppearancePreferences } from "../../lib/appearance-preferences.js"
 import { Preference } from "../../lib/preference.js"
 import { PromptInput } from "./prompt-input.js"
 import { Logomark } from "../../icons/logomark.js"
@@ -23,7 +24,6 @@ import { Artifacts } from "../../lib/artifacts.js"
 import { useMentionSuggestions } from "./use-composer-suggestions.js"
 import { ComposerMotion } from "../../lib/composer-motion.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/")
 
@@ -35,11 +35,12 @@ export function HomePage(props: {
 }) {
   const { api, platform } = RouterContext.useRouterContext()
   const me = useMe()
-  const deep = DarkUi.useDarkUi()
+
   const navigate = useNavigate()
   const router = useRouter()
   const spaces = useSpaces().joined
   const search = route.useSearch()
+  const background = Preference.usePreference(AppearancePreferences.newChatBackground)
   const remembered = Preference.usePreference(ChatPreferences.homeSpace)
   const setPreference = Preference.useSetPreference()
   const kept = Drafts.useDraft(props.draftKey, props.initialDraft)
@@ -132,7 +133,7 @@ export function HomePage(props: {
     })
   }
   const body = (
-    <div className="relative flex flex-1 flex-col items-center justify-center px-6 pt-4">
+    <div data-slot="new-chat-canvas" className="relative flex flex-1 flex-col items-center justify-center px-6 pt-4">
       <div data-slot="chat-home-mark" className="pointer-events-none absolute inset-0 flex items-center justify-center">
         <Logomark
           outline
@@ -190,9 +191,9 @@ export function HomePage(props: {
       </div>
     </div>
   )
-  if (!deep) return body
+
   return (
-    <div data-slot="chat-home" className="relative flex min-h-0 flex-1 flex-col">
+    <div data-slot="chat-home" data-background={background} className="relative flex min-h-0 flex-1 flex-col">
       <header data-slot="page-bar" className="flex shrink-0 items-center gap-1">
         <h1 data-slot="page-title">New chat</h1>
       </header>

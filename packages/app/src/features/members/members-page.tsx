@@ -25,6 +25,7 @@ import { FilterMatch } from "@ren/util/filter-match"
 import { LoadMore } from "../../components/load-more.js"
 import { MembersTable } from "../../components/members-table.js"
 import { Page, PageTabsList, PageTabsTrigger, TableCard, TableEmpty } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { SpacesField } from "../../components/spaces-field.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
@@ -415,6 +416,7 @@ export function MembersSettingsPage() {
   }
   return (
     <Page
+      {...pageLayouts.members}
       title="Members"
       description="Everyone in your organization."
       tabs={

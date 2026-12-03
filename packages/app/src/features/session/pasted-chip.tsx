@@ -52,7 +52,7 @@ export function PastedChip(props: {
           </AttachmentActions>
         ) : null}
       </Attachment>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent layout="wide">
         <DialogHeader>
           <DialogTitle>Pasted text</DialogTitle>
         </DialogHeader>

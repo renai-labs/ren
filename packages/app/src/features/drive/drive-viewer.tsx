@@ -8,9 +8,8 @@ import { FileName } from "@ren/util/file-name"
 import { IconCalendar, IconFolder, IconRuler2 } from "@tabler/icons-react"
 import { DriveFileView } from "../../components/file-preview/drive-file-view.js"
 import { formatBytes } from "../../lib/format.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
-function Facts(props: { path: string; entry: FileSystemEntry | undefined; onFolder: (folder: string) => void }) {
+export function Facts(props: { path: string; entry: FileSystemEntry | undefined; onFolder: (folder: string) => void }) {
   const name = FileName.base(props.path)
   const folder = props.path.slice(0, props.path.lastIndexOf("/") + 1)
   const extension = name.includes(".") ? (name.split(".").at(-1) ?? "").toUpperCase() : ""
@@ -54,7 +53,6 @@ export function DriveViewer(props: {
   onClose: () => void
   onFolder: (folder: string) => void
 }) {
-  const deep = DarkUi.useDarkUi()
   const name = FileName.base(props.path)
   const file = { path: props.path, name, mime: props.entry?.mime ?? Drive.typeOf(name), size: props.entry?.size ?? 0 }
   return (
@@ -62,6 +60,8 @@ export function DriveViewer(props: {
       <DialogContent
         data-slot-viewer="drive"
         showCloseButton={false}
+        layout="fill"
+        flush
         className="flex h-dvh w-full max-w-none flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-none data-open:zoom-in-100 data-closed:zoom-out-100"
       >
         <DialogTitle className="sr-only">{name}</DialogTitle>
@@ -69,7 +69,7 @@ export function DriveViewer(props: {
         <DriveFileView
           space={props.space}
           file={file}
-          aside={deep ? <Facts path={props.path} entry={props.entry} onFolder={props.onFolder} /> : undefined}
+          aside={<Facts path={props.path} entry={props.entry} onFolder={props.onFolder} />}
           onClose={props.onClose}
           onFolder={props.onFolder}
         />

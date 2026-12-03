@@ -603,7 +603,8 @@ export function CustomAppDialog(props: {
     >
       <DialogContent // ast-grep-ignore: require-overlay-title -- the editor and its loading state render the DialogTitle
         data-dialog="custom-app"
-        className="flex max-h-[calc(100dvh-(--spacing(16)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+        flush
+        className="flex max-h-[calc(100dvh-(--spacing(16)))] flex-col gap-0 overflow-hidden"
       >
         {props.appId ? (
           <EditApp appId={props.appId} onClose={props.onClose} />

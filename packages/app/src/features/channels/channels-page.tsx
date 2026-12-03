@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router"
 import { IconChevronRight } from "@tabler/icons-react"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { Channels } from "../../lib/channels.js"
 import { RouterContext } from "../../lib/router-context.js"
 
@@ -25,7 +26,7 @@ export function ChannelsSettingsPage() {
     }))
     .filter((section) => section.rows.length > 0)
   return (
-    <Page title="Channels" description="Invoke Ren from where your team already works.">
+    <Page {...pageLayouts.channels} title="Channels" description="Invoke Ren from where your team already works.">
       {sections.length === 0 ? (
         <p data-slot="settings-empty" className="rounded-xl border py-8 text-center text-sm text-muted-foreground">
           No channels are set up on this server yet.

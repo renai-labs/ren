@@ -1,0 +1,52 @@
+html:root [data-slot="composer"] [data-composer-part="quote"] {
+  align-items: center;
+  gap: 6px;
+  max-width: 18rem;
+  height: var(--ui-ctl-sm);
+  padding: 0 2px 0 8px;
+  border: 1px solid var(--ui-line-3);
+  border-radius: var(--ui-r-pill);
+  background-color: var(--ui-control);
+  font-size: var(--ui-mini);
+  font-weight: 450;
+  color: var(--ui-text-2);
+
+  & > svg {
+    width: 12px;
+    height: 12px;
+    margin: 0;
+    color: var(--ui-text-3);
+  }
+
+  & > span {
+    display: block;
+    overflow: hidden;
+    line-height: 1;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  & > button {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border-radius: var(--ui-r-pill);
+
+    & svg {
+      width: 12px;
+      height: 12px;
+    }
+  }
+}
+
+html:root
+  :is([data-slot="composer"], [data-slot="message-scroller-content"])
+  [data-slot="attachment"]:not([data-orientation="vertical"])
+  [data-slot="attachment-content"] {
+  display: flex;
+}
+
+html:root [data-slot="composer"] [data-composer-part="status"] {
+  font-size: var(--ui-small);
+  line-height: 1.25;
+}

@@ -275,7 +275,7 @@ function TriggerRow(props: { kind: "schedule" | "webhook"; actions: React.ReactN
 // oxlint-disable-next-line ren/no-comments -- The one trigger of an automation in a card, and the button that adds or changes it under a line.
 export function TriggerList(props: { children: React.ReactNode; add: React.ReactNode }) {
   return (
-    <ItemGroup className="gap-0 rounded-xl border bg-card p-1 has-data-[size=sm]:gap-0">
+    <ItemGroup surface="card" className="p-1">
       {props.children}
       {props.children ? <ItemSeparator className="my-1" /> : null}
       {props.add}

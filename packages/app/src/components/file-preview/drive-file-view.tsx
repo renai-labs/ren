@@ -1,4 +1,6 @@
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
+import { EmptyState } from "../empty-state.js"
+import { errorStatus } from "../../lib/errors.js"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
 import { FileIcon } from "@ren/ui/file-icon"
@@ -16,22 +18,46 @@ import { kindOf } from "./preview.js"
 function Media(props: { space: string | undefined; path: string; name: string; kind: "image" | "video" | "audio" }) {
   const link = useQuery(useDriveLink(props.space)(props.path, "inline"))
   const url = link.data?.url
+  const [failedUrl, setFailedUrl] = useState<string>()
+  const unavailable = (!url && link.isError) || (url !== undefined && failedUrl === url)
+  const retry = async () => {
+    const result = await link.refetch()
+    if (result.isSuccess) setFailedUrl(undefined)
+  }
   return (
     <div
       data-slot="viewer-media"
       className="flex min-h-0 flex-1 items-center justify-center overflow-auto overscroll-contain bg-muted/40 p-6"
     >
-      {url === undefined ? <Spinner /> : null}
-      {url && props.kind === "image" ? (
-        <img src={url} alt={props.name} className="max-h-full max-w-full rounded-md object-contain" />
+      {unavailable ? (
+        <EmptyState
+          title={errorStatus(link.error) === 404 ? "File not found" : "Could not open the preview"}
+          action={
+            <Button variant="outline" size="sm" disabled={link.isFetching} onClick={() => void retry()}>
+              Try again
+            </Button>
+          }
+        >
+          {props.name}
+        </EmptyState>
+      ) : !url ? (
+        <Spinner aria-label="Loading preview" />
       ) : null}
-      {url && props.kind === "video" ? (
+      {!unavailable && url && props.kind === "image" ? (
+        <img
+          src={url}
+          onError={() => setFailedUrl(url)}
+          alt={props.name}
+          className="max-h-full max-w-full rounded-md object-contain"
+        />
+      ) : null}
+      {!unavailable && url && props.kind === "video" ? (
         // oxlint-disable-next-line jsx-a11y/media-has-caption -- a drive video has no caption track to offer
-        <video src={url} controls className="max-h-full max-w-full rounded-md" />
+        <video src={url} onError={() => setFailedUrl(url)} controls className="max-h-full max-w-full rounded-md" />
       ) : null}
-      {url && props.kind === "audio" ? (
+      {!unavailable && url && props.kind === "audio" ? (
         // oxlint-disable-next-line jsx-a11y/media-has-caption -- a drive recording has no caption track to offer
-        <audio src={url} controls className="w-full max-w-xl" />
+        <audio src={url} onError={() => setFailedUrl(url)} controls className="w-full max-w-xl" />
       ) : null}
     </div>
   )
@@ -115,6 +141,8 @@ export function DriveFilePreview(props: {
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent
         showCloseButton={false}
+        layout="fill"
+        flush
         className="flex h-[min(90vh,--spacing(260))] w-[min(96vw,--spacing(380))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
         <DialogTitle className="sr-only">{props.file.name}</DialogTitle>

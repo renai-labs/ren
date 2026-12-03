@@ -79,7 +79,7 @@ function Frame(props: {
         if (!open && !props.pending) props.onClose()
       }}
     >
-      <DialogContent showCloseButton={false} data-dialog="share-request" className="gap-0 p-0 sm:max-w-md">
+      <DialogContent showCloseButton={false} data-dialog="share-request" flush className="gap-0">
         <div
           data-part="hero"
           className={cn("flex flex-col items-center gap-8 px-10 pt-12 text-center", props.action ? "pb-6" : "pb-12")}
@@ -127,10 +127,8 @@ function Frame(props: {
           </div>
         ) : null}
         <DialogClose
-          data-dark="only"
           data-close="icon"
           disabled={props.pending === true}
-          className="hidden"
           render={<Button variant="ghost" size="icon-sm" />}
         >
           <IconX />

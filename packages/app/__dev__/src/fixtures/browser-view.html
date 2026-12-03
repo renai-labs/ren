@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Release notes · Fixture</title>
+    <style>
+      :root { color-scheme: light dark; font: 15px/1.55 system-ui, sans-serif; }
+      body { margin: 0; padding: clamp(1rem, 5vw, 4rem); }
+      main { max-width: 36rem; margin: auto; }
+      h1 { line-height: 1.2; } small { opacity: .65; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <small>Example documentation / Releases</small>
+      <h1>Release checklist</h1>
+      <p>Changes to review before publishing the next release.</p>
+      <ul><li>Review the release notes</li><li>Confirm the rollout window</li><li>Notify the support team</li></ul>
+    </main>
+    <script>
+      const origin = location.origin
+      const notify = type => parent.postMessage({ type }, origin)
+      let acknowledge = true
+      addEventListener('message', event => {
+        if (event.origin !== origin || event.source !== parent) return
+        if (event.data?.type === 'wb-browser-init') {
+          acknowledge = event.data.acknowledge
+          if (event.data.status) notify(event.data.status)
+        }
+        if (event.data?.type === 'KERNEL_SET_READ_ONLY' && acknowledge) notify('KERNEL_READ_ONLY_CHANGED')
+      })
+      notify('wb-browser-loaded')
+    </script>
+  </body>
+</html>

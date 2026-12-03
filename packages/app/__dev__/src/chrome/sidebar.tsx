@@ -17,6 +17,12 @@ export function orderedSections(stories: ReadonlyArray<StoryMeta>) {
     .filter((section) => section.stories.length > 0)
 }
 
+export function entriesOf(story: StoryMeta): { title: string; part: string | undefined; story: StoryMeta }[] {
+  const part = story.controls.part
+  if (part?.type !== "select" || !part.options?.length) return [{ title: story.title, part: undefined, story }]
+  return part.options.map((option) => ({ title: option.label, part: option.value, story }))
+}
+
 export function Sidebar(props: { manifest: Manifest }) {
   const view = useView()
   const reviews = useReviews()
@@ -25,23 +31,31 @@ export function Sidebar(props: { manifest: Manifest }) {
   const stories = props.manifest.stories
   const groups = useMemo(() => {
     const wanted = query.trim().toLowerCase()
-    const shown = wanted
-      ? stories.filter((story) =>
-          [story.title, story.section, story.id, ...story.source].some((value) => value.toLowerCase().includes(wanted)),
-        )
-      : stories
-    return orderedSections(shown)
+    return orderedSections(stories)
+      .map((group) => ({
+        name: group.name,
+        entries: group.stories
+          .flatMap(entriesOf)
+          .filter(
+            ({ title, story }) =>
+              !wanted ||
+              [title, story.title, story.section, story.id, ...story.source].some((value) =>
+                value.toLowerCase().includes(wanted),
+              ),
+          ),
+      }))
+      .filter((group) => group.entries.length > 0)
   }, [stories, query])
   useEffect(() => {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" })
-  }, [view.story])
+  }, [view.story, view.values.part])
   const states = stories.reduce((sum, story) => sum + stateCount(story), 0)
   return (
     <aside className="wb-sidebar">
       <header className="wb-sidebar-head">
         <strong>Ren workbench</strong>
         <span>
-          {stories.length} components · {states} states
+          {stories.length} stories · {states} control options
           {props.manifest.scanning ? " · scanning…" : ""}
         </span>
       </header>
@@ -59,19 +73,24 @@ export function Sidebar(props: { manifest: Manifest }) {
             <span className="wb-heading" id={`wb-section-${group.name}`}>
               <Arrow />
               {group.name}
-              <em>{group.stories.length}</em>
+              <em>{group.entries.length}</em>
             </span>
-            {group.stories.map((story) => {
+            {group.entries.map(({ title, part, story }) => {
               const verdict = reviews[story.id]?.verdict
               return (
                 <button
-                  key={story.id}
+                  key={`${story.id}:${part ?? ""}`}
                   type="button"
                   className="wb-item"
-                  aria-current={view.page === "" && story.id === view.story}
-                  onClick={() => openStory(story.id)}
+                  title={part === undefined ? title : `${story.title}: ${title}`}
+                  aria-current={
+                    view.page === "" &&
+                    story.id === view.story &&
+                    (part === undefined || part === (view.values.part ?? story.controls.part?.value))
+                  }
+                  onClick={() => openStory(story.id, part === undefined ? {} : { part })}
                 >
-                  <span>{story.title}</span>
+                  <span>{title}</span>
                   {verdict ? (
                     <i
                       className="wb-dot"

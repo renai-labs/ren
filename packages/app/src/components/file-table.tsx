@@ -9,7 +9,7 @@ export const rowLink =
 
 export function FileTable(props: { columns: ReadonlyArray<Column>; children: ReactNode }) {
   return (
-    <Table data-file-table="" className="table-fixed">
+    <Table layout="bleed" data-file-table="" className="table-fixed">
       <TableHeader>
         <TableRow className="hover:bg-transparent">
           <TableHead className="h-12 px-3">Name</TableHead>

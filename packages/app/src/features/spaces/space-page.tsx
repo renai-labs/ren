@@ -1,10 +1,5 @@
 import { Suspense, useState } from "react"
-import {
-  SpaceSectionSkeleton,
-  deepSpaceDescriptions,
-  deepSpaceWidths,
-  spaceSections,
-} from "../../components/route-skeleton.js"
+import { SpaceSectionSkeleton, spaceSections } from "../../components/route-skeleton.js"
 import { useMutation } from "@tanstack/react-query"
 import { Outlet, useNavigate } from "@tanstack/react-router"
 import { Tabs } from "@ren/ui/tabs"
@@ -15,13 +10,12 @@ import { toast } from "@ren/ui/sonner"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page, PageTabsList, PageTabsTrigger } from "../../components/page.js"
 import { errorMessage } from "../../lib/errors.js"
-import { isSoftwareFactory } from "../../lib/factory.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 import { AskToJoin } from "./ask-to-join.js"
 import { useSpace } from "./use-space.js"
 import { Routing } from "../../lib/routing.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { SpaceFrame } from "./space-frame.js"
 
 const sharedReason = (space: SpaceInfo) => {
@@ -69,20 +63,16 @@ function NotJoined(props: { space: SpaceInfo }) {
   )
 }
 
-const ownPages = new Set(["tasks"])
-
 export function SpaceLayout() {
-  const deep = DarkUi.useDarkUi()
   const [tools, setTools] = useState<HTMLElement | null>(null)
   const navigate = useNavigate()
   const space = useSpace()
   const path = Routing.useRenderedPath().split("/")
   const tab = path.at(3) ?? "inbox"
-  const factory = tab === "overview" && isSoftwareFactory(space)
   const section = spaceSections[tab] ?? spaceSections.inbox
   if (space.membershipId === null) return <NotJoined space={space} />
-  if (deep) {
-    const width = deepSpaceWidths[tab] ?? section.width
+  {
+    const layout = section.layout
     const outlet = (
       <Suspense fallback={<SpaceSectionSkeleton />}>
         <Outlet />
@@ -102,10 +92,10 @@ export function SpaceLayout() {
       )
     return (
       <div data-screen={`space-${tab}`} data-view={path.at(4)} className="contents">
-        {width === "full" ? (
+        {layout.width === "full" && !layout.header ? (
           <Page
             title={section.title}
-            width="full"
+            {...layout}
             back={<SpaceFrame.Crumb space={space} />}
             tabs={null}
             actions={<div ref={setTools} className="contents" />}
@@ -115,8 +105,8 @@ export function SpaceLayout() {
         ) : (
           <Page
             title={section.title}
-            description={(deepSpaceDescriptions[tab] ?? section.description)?.(space.name)}
-            width={width}
+            description={section.description?.(space.name)}
+            {...layout}
             tabs={
               tab === "drive" ? (
                 <Tabs
@@ -141,25 +131,4 @@ export function SpaceLayout() {
       </div>
     )
   }
-  if (factory)
-    return (
-      <div className="flex min-h-0 w-full flex-1 flex-col px-8 pt-2">
-        <Suspense fallback={<SpaceSectionSkeleton />}>
-          <Outlet />
-        </Suspense>
-      </div>
-    )
-  if (ownPages.has(tab) || ((tab === "automations" || tab === "agents") && path.at(4) !== undefined))
-    return (
-      <Suspense fallback={<SpaceSectionSkeleton />}>
-        <Outlet />
-      </Suspense>
-    )
-  return (
-    <Page title={section.title} description={section.description?.(space.name)} width={section.width}>
-      <Suspense fallback={<SpaceSectionSkeleton />}>
-        <Outlet />
-      </Suspense>
-    </Page>
-  )
 }

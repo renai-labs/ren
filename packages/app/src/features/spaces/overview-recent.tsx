@@ -16,7 +16,7 @@ import { OverviewRows } from "./overview-rows.js"
 
 const limit = 5
 
-function DoneRow(props: { spaceId: string; task: TaskInfo; now: number }) {
+export function DoneRow(props: { spaceId: string; task: TaskInfo; now: number }) {
   const task = props.task
   return (
     <Row

@@ -1,9 +1,10 @@
 import { getRouteApi } from "@tanstack/react-router"
 import { Page } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { AutomationEditor, type EditorTab } from "./automation-editor.js"
 import { AutomationsList, NewAutomationButton } from "./automations-list.js"
 import type { Automations } from "../../lib/automations.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { SpaceFrame } from "../spaces/space-frame.js"
 
 const globalList = getRouteApi("/_authed/_shell/automations/")
@@ -17,14 +18,10 @@ const kindParam = (kind: Automations.ListKind) => (kind === "webhooks" ? "webhoo
 export function AutomationsPage() {
   const search = globalList.useSearch()
   const navigate = globalList.useNavigate()
-  const deep = DarkUi.useDarkUi()
+
   return (
     <SpaceFrame.Screen name="automations">
-      <Page
-        title="Automations"
-        description={deep ? undefined : "Agents that run on a schedule, or when another app sends a request."}
-        width={deep ? "full" : undefined}
-      >
+      <Page {...pageLayouts.automations} title="Automations" description={undefined}>
         <AutomationsList
           spaceId={undefined}
           kind={search.kind ?? "schedules"}
