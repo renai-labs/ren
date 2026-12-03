@@ -1,6 +1,6 @@
 import type { Activity } from "@ren/chat"
 import { useState } from "react"
-import { IconArrowUpRight, IconBrain, IconDeviceDesktop, IconHandStop } from "@tabler/icons-react"
+import { IconBrain, IconChevronRight, IconDeviceDesktop, IconHandStop } from "@tabler/icons-react"
 import { cn } from "cn"
 import { AppIcon } from "../../components/app-icon.js"
 import { useApp } from "../../lib/use-app.js"
@@ -44,7 +44,15 @@ export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | un
         key={line.text}
         className="min-w-0 animate-in truncate duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
       >
-        <span className={cn(line.kind !== "waiting" && "shimmer motion-reduce:shimmer-none")}>{line.text}</span>
+        <span
+          className={cn(
+            line.kind !== "waiting" && "shimmer motion-reduce:shimmer-none",
+            props.onOpen &&
+              "underline decoration-muted-foreground/40 decoration-1 underline-offset-3 transition-colors group-hover/live:decoration-muted-foreground group-focus-visible/live:decoration-muted-foreground",
+          )}
+        >
+          {line.text}
+        </span>
       </span>
     </>
   )
@@ -59,9 +67,9 @@ export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | un
           onClick={props.onOpen}
         >
           {content}
-          <IconArrowUpRight
+          <IconChevronRight
             aria-hidden
-            className="-ml-0.5 size-3.5 shrink-0 transition-[opacity,translate] duration-150 ease-out group-hover/live:translate-0 group-hover/live:opacity-100 group-focus-visible/live:translate-0 group-focus-visible/live:opacity-100 motion-reduce:transition-opacity pointer-fine:-translate-x-0.5 pointer-fine:translate-y-0.5 pointer-fine:opacity-0"
+            className="-ml-1 size-4 shrink-0 opacity-70 transition-opacity duration-150 ease-out group-hover/live:opacity-100 group-focus-visible/live:opacity-100"
           />
         </button>
       ) : (
