@@ -79,7 +79,6 @@ import { PriorityMenu, StatusMenu } from "../../components/task-pickers.js"
 import { SubtaskComposer } from "../../components/new-task-dialog.js"
 import { cn } from "cn"
 import { TaskLayout } from "../../components/task-layout.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 function ReadOnlyProperty(props: { children: ReactNode; className?: string | undefined }) {
   return (
@@ -204,7 +203,7 @@ function RequestReview(props: { task: TaskInfo; open: boolean; onOpenChange: (op
   const id = useId()
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Request a review of {props.task.identifier}</DialogTitle>
           <DialogDescription>
@@ -742,50 +741,25 @@ function SubtasksHeader(props: {
   onToggle: () => void
 }) {
   const total = props.task.subtasks?.total ?? 0
-  const deep = DarkUi.useDarkUi()
-  if (deep)
-    return (
-      <div data-slot="subtasks-header" className="flex h-8 items-center justify-between">
-        <h2 className="flex">
-          <Button variant="ghost" size="sm" data-toggle="subtasks" aria-expanded={props.open} onClick={props.onToggle}>
-            <IconChevronDown data-icon="inline-start" />
-            Sub-tasks
-            {total > 0 ? <SubtaskProgress done={props.task.subtasks?.done ?? 0} total={total} /> : null}
-          </Button>
-        </h2>
-        {props.task.canUpdate ? (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Add sub-task"
-            aria-expanded={props.adding}
-            onClick={props.onAdd}
-          >
-            <IconPlus />
-          </Button>
-        ) : null}
-      </div>
-    )
+
   return (
-    <div className="flex h-8 items-center justify-between">
-      <h2 className="text-sm font-medium">
-        Sub-tasks
-        {total > 0 ? (
-          <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">
-            {props.task.subtasks?.done ?? 0}/{total}
-          </span>
-        ) : null}
+    <div data-slot="subtasks-header" className="flex h-8 items-center justify-between">
+      <h2 className="flex">
+        <Button variant="ghost" size="sm" data-toggle="subtasks" aria-expanded={props.open} onClick={props.onToggle}>
+          <IconChevronDown data-icon="inline-start" />
+          Sub-tasks
+          {total > 0 ? <SubtaskProgress done={props.task.subtasks?.done ?? 0} total={total} /> : null}
+        </Button>
       </h2>
       {props.task.canUpdate ? (
         <Button
           variant="ghost"
-          size="sm"
-          className="text-muted-foreground"
+          size="icon-sm"
+          aria-label="Add sub-task"
           aria-expanded={props.adding}
           onClick={props.onAdd}
         >
           <IconPlus />
-          Add sub-task
         </Button>
       ) : null}
     </div>
@@ -809,8 +783,8 @@ function SubtaskList(props: { task: TaskInfo }) {
   const spaces = useSpaces()
   const [adding, setAdding] = useState(false)
   const [open, setOpen] = useState(true)
-  const deep = DarkUi.useDarkUi()
-  const shown = open || !deep
+
+  const shown = open
   return (
     <section data-slot="subtasks" className="flex flex-col gap-1">
       <SubtasksHeader

@@ -4,7 +4,6 @@ import { cn } from "cn"
 import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation, useNavigate } from "@tanstack/react-router"
 import {
-  IconArrowLeft,
   IconBrain,
   IconBuildingFactory2,
   IconChevronLeft,
@@ -51,7 +50,6 @@ import { SidebarPreferences } from "../lib/sidebar-preferences.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { RouterContext } from "../lib/router-context.js"
 import { SpaceAvatar } from "./resource-avatar.js"
-import { DarkUi } from "../lib/dark-ui.js"
 
 const spaceGroups = [
   {
@@ -210,7 +208,7 @@ export function SpaceSidebar(props: { spaceId: string; onSearch: () => void }) {
     spaceGroups.flatMap((group): ReadonlyArray<SpaceItem> => group.items).find((item) => item.value === value) ??
     spaceGroups[0].items[0]
   const open = Preference.usePreference(SidebarPreferences.spaceGroups)
-  const deep = DarkUi.useDarkUi()
+
   const setPreference = Preference.useSetPreference()
   return (
     <Sidebar variant="inset" collapsible="icon">
@@ -224,7 +222,7 @@ export function SpaceSidebar(props: { spaceId: string; onSearch: () => void }) {
               data-sidebar-part="back"
               render={<Link to="/spaces" />}
             >
-              {deep ? <IconChevronLeft /> : <IconArrowLeft />}
+              <IconChevronLeft />
               <span>All spaces</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

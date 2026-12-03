@@ -7,19 +7,19 @@ import { InstructionsField } from "../../components/instructions-field.js"
 import { EditableText } from "../../components/editable-text.js"
 import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { ResourceAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
 import { useMe } from "../../lib/use-me.js"
 import { errorMessage } from "../../lib/errors.js"
 import { organizationOptions } from "../../lib/auth.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const modelsProbe = Session.ID.create()
 
 export function GeneralSettingsPage() {
   const { api, auth } = RouterContext.useRouterContext()
-  const deep = DarkUi.useDarkUi()
+
   const me = useMe()
   const queryClient = useQueryClient()
   const models = useSuspenseQuery(api.chat.models.queryOptions({ id: modelsProbe })).data.models
@@ -58,9 +58,9 @@ export function GeneralSettingsPage() {
   }
   return (
     <Page
+      {...pageLayouts.general}
       title="General"
-      width="settings"
-      description={deep ? "Your organization’s name, logo, default model and instructions." : undefined}
+      description={"Your organization’s name, logo, default model and instructions."}
     >
       <Rows>
         {[

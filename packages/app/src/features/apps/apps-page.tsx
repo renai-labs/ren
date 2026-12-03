@@ -11,6 +11,7 @@ import { EmptyState } from "../../components/empty-state.js"
 import { LoadMore } from "../../components/load-more.js"
 import { CustomAppDialog } from "../../components/custom-app-dialog.js"
 import { Page, PageActions, PageTabsList, PageTabsTrigger, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { AppRegistryLists } from "../../lib/app-registry.js"
 import { fromApp, fromRegistry, type CatalogApp } from "../../lib/apps.js"
@@ -279,8 +280,8 @@ function AppsHome() {
   return (
     <div data-screen="apps" className="contents">
       <Page
+        {...pageLayouts.apps}
         title="Apps"
-        width="wide"
         description="Apps give Ren new tools. Add one to a space and every chat there can use it."
         actions={<ToolbarSearch label="Search apps" value={query} onChange={setQuery} />}
         tabs={

@@ -25,6 +25,7 @@ import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { Page, SkeletonRows, TableSample, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { Loading } from "@ren/ui/loading"
 import { errorMessage } from "../../lib/errors.js"
 import { Loader } from "../../lib/loader.js"
@@ -37,12 +38,10 @@ import { PlaceName } from "../../components/place-name.js"
 import { MappingsTable } from "./mappings-table.js"
 import { MappingDialog } from "./mapping-dialog.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/settings/channels/$provider")
 
 export function ChannelProviderPage() {
-  const deep = DarkUi.useDarkUi()
   const { api, platform } = RouterContext.useRouterContext()
   const params = route.useParams()
   const search = route.useSearch()
@@ -81,8 +80,9 @@ export function ChannelProviderPage() {
     )
   return (
     <Page
+      {...pageLayouts.channelMappings}
       title={provider.title}
-      description={install ? `${install.name} · Connected` : deep ? "Not connected" : undefined}
+      description={install ? `${install.name} · Connected` : "Not connected"}
       back={
         <Link
           to="/settings/channels"

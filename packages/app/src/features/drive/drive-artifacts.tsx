@@ -21,6 +21,7 @@ import { ArtifactMenu, ServingBadge, useArtifactActions } from "../../components
 import { MenuSearch } from "../../components/menu-search.js"
 import { FileRow, FileTable, FileTableSample } from "../../components/file-table.js"
 import { Page, PageActions, TableEmpty, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { WorkspacePending } from "../../components/workspace-pending.js"
 import { QueryResult } from "../../lib/query-result.js"
@@ -30,7 +31,6 @@ import { useSpaces } from "../../lib/use-spaces.js"
 import { ArtifactThumbnail } from "./artifact-thumbnail.js"
 import { DriveCrumbs } from "./drive-crumbs.js"
 import { DriveViews } from "./drive-views.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/drive/artifacts")
 
@@ -39,7 +39,7 @@ const spaceRoute = getRouteApi("/_authed/_shell/spaces/$spaceId/drive/artifacts"
 const target =
   "h-auto min-w-0 shrink cursor-pointer justify-start rounded-sm border-0 p-0 font-normal hover:no-underline active:not-aria-[haspopup]:scale-none"
 
-function Build(props: { space: string | undefined }) {
+export function Build(props: { space: string | undefined }) {
   const spaces = useSpaces()
   const navigate = useNavigate()
   const [query, setQuery] = useState("")
@@ -77,7 +77,7 @@ function Build(props: { space: string | undefined }) {
   )
 }
 
-function ArtifactRow(props: {
+export function ArtifactRow(props: {
   artifact: ArtifactInfo
   spaceName: string | undefined
   actions: ReturnType<typeof useArtifactActions>
@@ -132,7 +132,7 @@ function ArtifactRow(props: {
   )
 }
 
-function ArtifactList(props: { space: string | undefined }) {
+export function ArtifactList(props: { space: string | undefined }) {
   const { client } = RouterContext.useRouterContext()
   const artifacts = useQuery(Artifacts.allOptions(client, props.space))
   const spaces = useSpaces()
@@ -204,18 +204,18 @@ function ArtifactList(props: { space: string | undefined }) {
 export function ArtifactsPage() {
   const space = route.useSearch({ select: (search) => search.space })
   const home = { kind: "org" } as const
-  const deep = DarkUi.useDarkUi()
+
   const spaces = useSpaces()
   const here = space ? spaces.spaceName(space) : "Drive"
   return (
     <div data-screen="drive-artifacts" className="contents">
       <Page
-        title={deep ? here : "Artifacts"}
-        description={deep && here === "Drive" ? "Files every chat in your organization can read." : undefined}
-        width={deep ? "wide" : "full"}
-        back={deep ? <DriveCrumbs home={home} space={space} folder={undefined} /> : undefined}
-        leading={deep ? undefined : <DriveCrumbs home={home} space={space} folder={undefined} last="Artifacts" />}
-        tabs={deep ? <DriveViews page="artifacts" space={space} /> : undefined}
+        {...pageLayouts.drive}
+        title={here}
+        description={here === "Drive" ? "Files every chat in your organization can read." : undefined}
+        back={<DriveCrumbs home={home} space={space} folder={undefined} />}
+        leading={undefined}
+        tabs={<DriveViews page="artifacts" space={space} />}
       >
         <ArtifactList key={space ?? ""} space={space} />
       </Page>

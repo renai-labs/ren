@@ -44,7 +44,7 @@ import { Breadcrumb } from "../../components/breadcrumb.js"
 import { TimeZonePicker } from "../../components/time-zone-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { TaskLayout } from "../../components/task-layout.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { RunStatus } from "./run-status.js"
 import { AddTrigger, DatePicker, ScheduleTrigger, TriggerList, TriggerWarning, WebhookTrigger } from "./triggers.js"
 
@@ -65,7 +65,7 @@ function ListLink(props: { scope: Scope; children: React.ReactNode }) {
   return <Link to="/automations">{props.children}</Link>
 }
 
-function RunHistory(props: { automation: Automation | undefined; onOpenRun: (sessionId: string) => void }) {
+export function RunHistory(props: { automation: Automation | undefined; onOpenRun: (sessionId: string) => void }) {
   const now = useNow()
   const shapeId = useShapeId("automation-run-history")
   const history = useAutomationRuns(props.automation)
@@ -99,7 +99,7 @@ function RunHistory(props: { automation: Automation | undefined; onOpenRun: (ses
   )
 }
 
-function RunRow(props: {
+export function RunRow(props: {
   run: Run
   webhook: WebhookInfo | undefined
   now: number
@@ -145,7 +145,7 @@ function RunRow(props: {
   )
 }
 
-function Advanced(props: {
+export function Advanced(props: {
   draft: Draft
   automation: Automation | undefined
   onChange: (patch: Partial<Draft>) => void
@@ -234,7 +234,7 @@ function Advanced(props: {
   )
 }
 
-function FallbackSelect(props: { value: string | null; onChange: (fallback: string | null) => void }) {
+export function FallbackSelect(props: { value: string | null; onChange: (fallback: string | null) => void }) {
   const me = useMe()
   const members = useMembers()
   const other = props.value && props.value !== me.user.id ? props.value : undefined
@@ -357,7 +357,7 @@ function Settings(props: {
         title="Agent instructions"
         description={preset ? "The app sets the instructions of its webhooks." : undefined}
       >
-        <InputGroup>
+        <InputGroup layout="editor">
           <InputGroupTextarea
             aria-label="Agent instructions"
             placeholder="What should the agent do each time this runs?"
@@ -543,16 +543,19 @@ function Editor(props: {
       toast.error(problem)
       return
     }
-    void actions.save(draft, automation).then((saved) => {
-      toast.success(automation ? "Automation saved" : "Automation created")
-      setInitial(draft)
-      if (automation) return
-      leaving.current = true
-      void open(saved)
-    })
+    void actions.save(draft, automation).then(
+      (saved) => {
+        toast.success(automation ? "Automation saved" : "Automation created")
+        setInitial(draft)
+        if (automation) return
+        leaving.current = true
+        void open(saved)
+      },
+      () => undefined,
+    )
   }
   const name = Automations.nameOrDefault(draft.name)
-  const deep = DarkUi.useDarkUi()
+
   const nameInput = (
     <Input
       aria-label="Name"
@@ -598,36 +601,22 @@ function Editor(props: {
         onOpen={(saved) => void open(saved)}
         onDeleted={() => void toList()}
       />
-      {deep ? (
-        <div className={TaskLayout.scroller}>
-          <div data-slot="detail-body" className={TaskLayout.body}>
-            <div data-slot="detail-main" className={TaskLayout.article}>
-              {nameInput}
-              {body}
-            </div>
-            <aside aria-label="Automation properties" data-slot="detail-aside" className={TaskLayout.aside}>
-              <section className="flex flex-col">
-                <h2 className={TaskLayout.sectionTitle}>Properties</h2>
-                {active}
-                <SpaceRow draft={draft} automation={automation} onChange={change} />
-                {history}
-              </section>
-            </aside>
+      <div className={TaskLayout.scroller}>
+        <div data-slot="detail-body" className={TaskLayout.body}>
+          <div data-slot="detail-main" className={TaskLayout.article}>
+            {nameInput}
+            {body}
           </div>
-        </div>
-      ) : (
-        <div className="mx-auto flex w-full max-w-200 flex-1 flex-col gap-6 px-6 pt-16 pb-12">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-3 max-md:flex-wrap">
-              {nameInput}
-              {history}
+          <aside aria-label="Automation properties" data-slot="detail-aside" className={TaskLayout.aside}>
+            <section className="flex flex-col">
+              <h2 className={TaskLayout.sectionTitle}>Properties</h2>
               {active}
-            </div>
-            <SpaceRow draft={draft} automation={automation} onChange={change} />
-          </div>
-          {body}
+              <SpaceRow draft={draft} automation={automation} onChange={change} />
+              {history}
+            </section>
+          </aside>
         </div>
-      )}
+      </div>
       {blocker.status === "blocked" ? (
         <ConfirmDialog
           open

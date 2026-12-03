@@ -7,7 +7,7 @@ import { Composer } from "@ren/chat"
 import { IconAlertTriangle, IconSparkles } from "@tabler/icons-react"
 import { Badge } from "@ren/ui/badge"
 import { Button } from "@ren/ui/button"
-import { Card } from "@ren/ui/card"
+
 import { Loading } from "@ren/ui/loading"
 import { toast } from "@ren/ui/sonner"
 import { Tabs } from "@ren/ui/tabs"
@@ -21,7 +21,6 @@ import { RouterContext } from "../../lib/router-context.js"
 import { FactorySpec } from "./factory-spec.js"
 import { spaceAgentsOptions, useSpace } from "./use-space.js"
 import { SpaceFrame } from "./space-frame.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 export type FactoryView = "flow" | "spec"
 
@@ -93,7 +92,7 @@ function SpecEditor(props: {
         </div>
         <Textarea
           aria-label="Factory spec"
-          aria-invalid={props.problems && true}
+          aria-invalid={props.problems}
           aria-describedby={props.problems && problemsId}
           value={props.text}
           readOnly={!change}
@@ -170,7 +169,7 @@ function FactoryCard(props: {
   onView: (view: FactoryView) => void
 }) {
   const draft = useFactoryDraft(props.space, props.agents)
-  const deep = DarkUi.useDarkUi()
+
   const tabs = (
     <Tabs value={props.view} onValueChange={(value: string) => props.onView(value === "spec" ? "spec" : "flow")}>
       <PageTabsList>
@@ -198,24 +197,14 @@ function FactoryCard(props: {
         onSave={draft.save}
       />
     )
-  if (deep)
-    return (
-      <>
-        <PageTabs>{tabs}</PageTabs>
-        <SpaceFrame.Tools>{status}</SpaceFrame.Tools>
-        <div data-slot="factory-canvas" data-view={props.view} className="flex min-h-120 flex-1 flex-col contain-size">
-          {view}
-        </div>
-      </>
-    )
   return (
-    <Card className="mt-4 min-h-120 flex-1 gap-0 py-0 contain-size has-[textarea:focus-visible]:ring-ring">
-      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b px-2">
-        {tabs}
-        {status}
+    <>
+      <PageTabs>{tabs}</PageTabs>
+      <SpaceFrame.Tools>{status}</SpaceFrame.Tools>
+      <div data-slot="factory-canvas" data-view={props.view} className="flex min-h-120 flex-1 flex-col contain-size">
+        {view}
       </div>
-      {view}
-    </Card>
+    </>
   )
 }
 

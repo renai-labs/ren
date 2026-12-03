@@ -43,22 +43,20 @@ export function Coverage(props: { stories: ReadonlyArray<StoryMeta> }) {
     const names = file.exports
     const viaPage = covering.some((story) => story.kind === "page")
     const loose = names.filter(
-      (name) => !covering.some((story) => new RegExp(`\\b${name}\\b`, "u").test(stories[story.file] ?? "")),
+      (name) =>
+        !covering.some((story) => {
+          const source = stories[story.file] ?? ""
+          return new RegExp(`<${name}(?=[\\s./>])`, "u").test(source)
+        }),
     )
     return {
       ...file,
       covering,
       ignored,
       names,
-      loose: viaPage ? [] : loose,
+      loose,
       viaPage,
-      status: ignored
-        ? "ignored"
-        : covering.length === 0
-          ? "missing"
-          : loose.length > 0 && !viaPage
-            ? "partial"
-            : "covered",
+      status: ignored ? "ignored" : covering.length === 0 ? "missing" : loose.length > 0 ? "partial" : "covered",
     }
   })
   const unknown = report ? [...bySource.keys()].filter((path) => !files.some((file) => file.path === path)) : []
@@ -84,10 +82,11 @@ export function Coverage(props: { stories: ReadonlyArray<StoryMeta> }) {
       <header>
         <h1>Coverage</h1>
         <p>
-          Every <code>.tsx</code> file in <code>packages/ui/src/components</code> and in the app's{" "}
-          <code>components</code>, <code>features</code>, <code>routes</code> and <code>icons</code> needs a story that
-          lists it under <code>source</code>, or an entry in <code>kit/coverage-ignore.ts</code> with the reason. A file
-          is <b>partly covered</b> when a story lists it but never names one of the components it exports.
+          Every <code>.tsx</code> file in <code>packages/ui/src</code> and <code>packages/app/src</code> needs a story
+          that lists it under <code>source</code>, or an entry in <code>kit/coverage-ignore.ts</code> with the reason. A
+          file is <b>partly covered</b> if it has exports that no associated story renders directly. A route preview
+          alone does not verify those components or their selectable states. These counts track files, not proof of
+          state parity.
         </p>
         <div className="wb-stats">
           <div data-tone={missing.length === 0 ? "good" : "bad"}>
@@ -110,7 +109,7 @@ export function Coverage(props: { stories: ReadonlyArray<StoryMeta> }) {
           </div>
           <div>
             <strong>{props.stories.reduce((sum, story) => sum + stateCount(story), 0)}</strong>
-            <span>states</span>
+            <span>control options</span>
           </div>
           <div data-tone={thin.length === 0 ? "good" : "warn"}>
             <strong>{thin.length}</strong>
@@ -175,10 +174,10 @@ export function Coverage(props: { stories: ReadonlyArray<StoryMeta> }) {
                     </td>
                     <td>
                       {row.loose.length > 0 ? (
-                        <span data-tone="warn">Not named in a story: {row.loose.join(", ")}</span>
+                        <span data-tone="warn">Direct preview not detected: {row.loose.join(", ")}</span>
                       ) : null}
                       {row.viaPage && row.names.length > 0 ? (
-                        <span className="wb-muted">shown through a page story</span>
+                        <span className="wb-muted">route preview available</span>
                       ) : null}
                     </td>
                   </tr>

@@ -6,6 +6,10 @@
 @import "shadcn/tailwind.css";
 @import "./factory.css";
 @import "./file-icon.css";
+@import "./controls.css";
+@import "./overlays.css";
+@import "./command.css";
+@import "./collections.css";
 
 @custom-variant dark (&:is(.dark *));
 @plugin "./group-has.ts";
@@ -19,6 +23,7 @@
 }
 
 :root {
+  --ren-ui-fallback: ui-sans-serif, system-ui, sans-serif;
   --ren-code-size: calc(1em * var(--code-scale, 1));
   --ren-code-terminal-size: calc(var(--text-xs) * var(--code-scale, 1));
   --ren-code-inline-size: calc(0.9em * var(--code-scale, 1));
@@ -28,25 +33,25 @@
   --skullet-animation: pulse;
   color-scheme: light;
 
-  --background: #f9f9f9;
-  --foreground: #1b1b1b;
-  --card: #ffffff;
-  --card-foreground: #1b1b1b;
-  --popover: #ffffff;
-  --popover-foreground: #1b1b1b;
-  --primary: #1b1b1b;
-  --primary-foreground: #ffffff;
-  --secondary: rgba(0, 0, 0, 0.08);
-  --secondary-foreground: #1b1b1b;
-  --muted: rgba(0, 0, 0, 0.04);
-  --muted-foreground: #5d5d5d;
-  --accent: rgba(0, 0, 0, 0.08);
-  --accent-foreground: #1b1b1b;
+  --background: var(--ui-panel);
+  --foreground: var(--ui-text);
+  --card: var(--ui-card);
+  --card-foreground: var(--ui-text);
+  --popover: var(--ui-menu);
+  --popover-foreground: var(--ui-text);
+  --primary: var(--ui-accent);
+  --primary-foreground: var(--ui-accent-fg);
+  --secondary: var(--ui-chip);
+  --secondary-foreground: var(--ui-text);
+  --muted: var(--ui-hover);
+  --muted-foreground: var(--ui-text-3);
+  --accent: var(--ui-selected);
+  --accent-foreground: var(--ui-text);
   --destructive: #bd2634;
-  --border: rgba(0, 0, 0, 0.08);
-  --input: rgba(0, 0, 0, 0.08);
-  --ring: #0065cc;
-  --link: #1967d2;
+  --border: var(--ui-line-2);
+  --input: var(--ui-edge-field);
+  --ring: var(--ui-accent);
+  --link: var(--ui-accent-text);
 
   --avatar-from: #b5b5b5;
   --avatar-to: #555555;
@@ -77,41 +82,108 @@
   --radius: 8px;
   --shimmer-duration: 1.2s;
 
-  --sidebar: #f2f2f2;
-  --sidebar-foreground: #464646;
-  --sidebar-primary: #1b1b1b;
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: rgba(0, 0, 0, 0.08);
-  --sidebar-accent-foreground: #1b1b1b;
-  --sidebar-border: rgba(0, 0, 0, 0.08);
-  --sidebar-ring: #0065cc;
+  --sidebar: var(--ui-page);
+  --sidebar-foreground: var(--ui-text-2);
+  --sidebar-primary: var(--ui-accent);
+  --sidebar-primary-foreground: var(--ui-accent-fg);
+  --sidebar-accent: var(--ui-selected);
+  --sidebar-accent-foreground: var(--ui-text);
+  --sidebar-border: var(--ui-line-2);
+  --sidebar-ring: var(--ui-accent);
 
   --soft-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px -12px rgba(0, 0, 0, 0.14);
-  --overlay-shadow: 0 0 0 1px var(--border), var(--soft-shadow);
-  --dialog-shadow: 0 0 0 1px var(--border), 0 16px 48px 0 rgba(20, 20, 20, 0.5);
+  --overlay-shadow: 0 0 0 1px var(--ui-line-menu), var(--ui-shadow-menu);
+  --dialog-shadow: 0 0 0 1px var(--ui-edge-dialog), var(--ui-shadow-fit-dialog);
+  --ui-page: #f1f2f4;
+  --ui-panel: #fbfbfc;
+  --ui-raised: #f4f5f7;
+  --ui-card: #ffffff;
+  --ui-control: #f3f4f6;
+  --ui-control-hover: #eaecf0;
+  --ui-control-active: #e3e6eb;
+  --ui-chip: #eceef2;
+  --ui-menu: #ffffff;
+  --ui-hover: rgb(25 29 39 / 0.045);
+  --ui-selected: rgb(25 29 39 / 0.08);
+  --ui-text: #20232a;
+  --ui-text-2: #373c46;
+  --ui-text-3: #5f6673;
+  --ui-text-4: #747b88;
+  --ui-line: #e7e9ed;
+  --ui-line-2: #e0e3e8;
+  --ui-line-3: #d9dde4;
+  --ui-line-menu: #d2d6df;
+  --ui-edge: rgb(25 29 39 / 0.14);
+  --ui-edge-faint: rgb(25 29 39 / 0.09);
+  --ui-edge-field: rgb(25 29 39 / 0.16);
+  --ui-edge-dialog: #d4d8e0;
+  --ui-contact: 0 0.5px 1px 1px rgb(25 29 39 / 0.025);
+  --ui-shadow-menu: 0 3px 8px rgb(27 31 42 / 0.09), 0 2px 5px rgb(27 31 42 / 0.07), 0 1px 1px rgb(27 31 42 / 0.06);
+  --ui-shadow-dialog: 0 8px 36px rgb(27 31 42 / 0.15), 0 2px 8px rgb(27 31 42 / 0.1);
+  --ui-shadow-fit-dialog: var(--ui-shadow-dialog);
+  --ui-accent-tint: rgb(105 117 226 / 0.14);
+  --ui-accent-text: #414fc4;
+  --ui-accent: #6975e2;
+  --ui-accent-fg: #ffffff;
+  --ui-micro: 0.6875rem;
+  --ui-mini: 0.75rem;
+  --ui-small: 0.8125rem;
+  --ui-regular: 0.9375rem;
+  --ui-large: 1.125rem;
+  --ui-title: 1.5rem;
+  --ui-page-title: var(--ui-large);
+  --ui-header: 44px;
+  --ui-ctl-sm: 24px;
+  --ui-ctl: 28px;
+  --ui-ctl-lg: 32px;
+  --ui-row: 28px;
+  --ui-gutter: 8px;
+  --ui-sidebar: 244px;
+  --ui-r-sm: 6px;
+  --ui-r: 8px;
+  --ui-r-card: 10px;
+  --ui-r-panel: 12px;
+  --ui-r-dialog: 20px;
+  --ui-r-pill: 9999px;
+  --font-weight-normal: 450;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: var(--font-weight-semibold);
+  --text-xs: var(--ui-mini);
+  --text-xs--line-height: 1.4;
+  --text-sm: var(--ui-small);
+  --text-sm--line-height: 1.5;
+  --text-base: var(--ui-regular);
+  --text-base--line-height: 1.6;
+  --text-lg: var(--ui-large);
+  --text-lg--line-height: 1.25;
+  --text-xl: var(--ui-large);
+  --text-xl--line-height: 1.25;
+  --text-2xl: var(--ui-title);
+  --text-2xl--line-height: 1.25;
+  --text-3xl: var(--ui-title);
+  --text-3xl--line-height: 1.25;
+  --type-track: 0;
+  --ui-ink-rgb: 25 29 39;
+  --ui-scrim-rgb: 31 39 56;
+  --ui-shell-rgb: 241 242 244;
+  --ui-contrast-mix: black;
+  --ui-dialog-palette: #fff;
+  --ui-description: #65707e;
+  --ui-scroll-thumb: #a9afbb;
+  --ui-control-text: var(--ui-text-2);
+  --ui-editor-edge: linear-gradient(#ccd1da, #e2e5eb);
+  --ui-editor-edge-focus: linear-gradient(#8b95db, #bbc2ee);
 }
 
 .dark {
   color-scheme: dark;
-
-  --background: #151515;
-  --foreground: #f1f1f1;
-  --card: #1f1f1f;
-  --card-foreground: #f1f1f1;
-  --popover: #1f1f1f;
-  --popover-foreground: #f1f1f1;
-  --primary: #f1f1f1;
-  --primary-foreground: #101010;
-  --secondary: rgba(255, 255, 255, 0.08);
-  --secondary-foreground: #f1f1f1;
-  --muted: rgba(255, 255, 255, 0.04);
-  --muted-foreground: #a3a3a3;
-  --accent: rgba(255, 255, 255, 0.08);
-  --accent-foreground: #f1f1f1;
+  --secondary: rgb(255 255 255 / 0.09);
+  --muted: rgb(255 255 255 / 0.045);
+  --accent: rgb(255 255 255 / 0.075);
   --destructive: #f47780;
-  --border: rgba(255, 255, 255, 0.08);
-  --input: rgba(255, 255, 255, 0.08);
-  --ring: #268bff;
+  --border: rgb(255 255 255 / 0.07);
+  --input: rgb(255 255 255 / 0.1);
   --link: #8ab4f8;
 
   --chart-1: #268bff;
@@ -136,23 +208,61 @@
 
   --diff-addition-word: color-mix(in srgb, var(--chart-2) 30%, transparent);
   --diff-deletion-word: color-mix(in srgb, var(--chart-4) 30%, transparent);
-
-  --sidebar: #101010;
-  --sidebar-foreground: #c4c4c4;
-  --sidebar-primary: #f1f1f1;
-  --sidebar-primary-foreground: #101010;
-  --sidebar-accent: rgba(255, 255, 255, 0.08);
-  --sidebar-accent-foreground: #f1f1f1;
-  --sidebar-border: rgba(255, 255, 255, 0.08);
-  --sidebar-ring: #268bff;
+  --sidebar-foreground: #c1c2c5;
+  --sidebar-accent: rgb(255 255 255 / 0.105);
+  --sidebar-border: rgb(255 255 255 / 0.07);
 
   --soft-shadow: 0 0 #0000;
-  --overlay-shadow: 0 0 0 1px var(--border);
-  --dialog-shadow: 0 0 0 1px var(--border);
+
+  --ui-edge-field: rgb(255 255 255 / 0.095);
+  --ui-edge-dialog: #2e2f32;
+  --ui-shadow-fit-dialog:
+    0 4px 40px rgb(0 0 0 / 0.1), 0 3px 20px rgb(0 0 0 / 0.12), 0 3px 12px rgb(0 0 0 / 0.12),
+    0 2px 8px rgb(0 0 0 / 0.12), 0 1px 1px rgb(0 0 0 / 0.12);
+  --ui-page: #09090a;
+  --ui-panel: #121213;
+  --ui-raised: #161617;
+  --ui-card: #1a1a1b;
+  --ui-control: #1b1c1d;
+  --ui-control-hover: #232325;
+  --ui-control-active: #29292b;
+  --ui-chip: #2a2b2d;
+  --ui-menu: #28292b;
+  --ui-hover: rgb(255 255 255 / 0.04);
+  --ui-selected: rgb(255 255 255 / 0.07);
+  --ui-text: #ffffff;
+  --ui-text-2: #e3e4e6;
+  --ui-text-3: #959597;
+  --ui-text-4: #5c5d5f;
+  --ui-line: #1c1d1f;
+  --ui-line-2: #232426;
+  --ui-line-3: #28282b;
+  --ui-line-menu: #3f4044;
+  --ui-edge: rgb(255 255 255 / 0.091);
+  --ui-edge-faint: rgb(255 255 255 / 0.048);
+  --ui-contact: 0 0.5px 1px 1px rgb(0 0 0 / 0.3);
+  --ui-shadow-menu: 0 3px 8px rgb(0 0 0 / 0.125), 0 2px 5px rgb(0 0 0 / 0.125), 0 1px 1px rgb(0 0 0 / 0.125);
+  --ui-shadow-dialog:
+    0 4px 40px rgb(0 0 0 / 0.1), 0 3px 20px rgb(0 0 0 / 0.125), 0 3px 12px rgb(0 0 0 / 0.125),
+    0 2px 8px rgb(0 0 0 / 0.125), 0 1px 1px rgb(0 0 0 / 0.125);
+  --ui-accent-tint: rgb(105 117 226 / 0.2);
+  --ui-accent-text: #b4bcff;
+  --avatar-from: #a9aaad;
+  --avatar-to: #4f5053;
+  --ui-ink-rgb: 255 255 255;
+  --ui-scrim-rgb: 0 0 0;
+  --ui-shell-rgb: 9 9 10;
+  --ui-contrast-mix: white;
+  --ui-dialog-palette: #212122;
+  --ui-description: #98999c;
+  --ui-scroll-thumb: #57585a;
+  --ui-control-text: #e4e5e7;
+  --ui-editor-edge: linear-gradient(#2f3033, #1f2022);
+  --ui-editor-edge-focus: linear-gradient(#45464a, #2c2d30);
 }
 
 @theme inline {
-  --font-sans: var(--user-font-sans,) "SF Pro Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--user-font-sans, "Inter Variable"), var(--ren-ui-fallback);
   --font-heading: var(--font-sans);
   --font-avatar: ui-rounded, "SF Pro Rounded", var(--font-sans);
   --font-mono: var(--user-font-mono,) "IBM Plex Mono", ui-monospace, monospace;

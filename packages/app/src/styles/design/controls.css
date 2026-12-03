@@ -1,0 +1,29 @@
+html:root [data-page-width="grid"] [class~="group/button"][class~="h-8"]:not(tr *) {
+  height: var(--ui-ctl-lg);
+  font-size: var(--ui-small);
+}
+
+html:root [data-page-width="grid"] [class~="group/button"][class~="h-8"][class~="px-3"]:not(tr *) {
+  padding-inline: 12px;
+}
+
+html:root
+  [data-page-width="grid"]
+  [class~="group/button"][class~="h-8"][class~="px-3"]:not(tr *):has(
+    > :is(svg, [data-slot="spinner"]):first-child:not([data-icon="inline-end"]),
+    > [data-icon="inline-start"]
+  ) {
+  padding-inline-start: 10px;
+}
+
+html:root
+  :is([data-slot="page-bar"], [data-page-width="full"] [data-slot="page-toolbar"])
+  [data-slot="input-group"][class~="h-8"][class]:not([data-layout="editor"]),
+html:root
+  :is([data-slot="page-bar"], [data-page-width="full"] [data-slot="page-toolbar"])
+  [data-slot="input"][class~="h-8"][class],
+html:root
+  :is([data-slot="page-bar"], [data-page-width="full"] [data-slot="page-toolbar"])
+  [data-slot="select-trigger"][data-size="default"][class] {
+  height: var(--ui-ctl);
+}

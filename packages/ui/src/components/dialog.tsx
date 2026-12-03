@@ -5,17 +5,9 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "#components/button"
-import { IconX } from "@tabler/icons-react"
+import { OverlayBackdrop, OverlayIconClose } from "#components/overlay-parts"
 
-const dialogWidths: Record<string, string> = {
-  none: "fill",
-  xs: "confirm",
-  sm: "confirm",
-  "2xl": "wide",
-  "3xl": "wide",
-  "4xl": "wide",
-  "5xl": "full",
-}
+type DialogLayout = "form" | "confirm" | "wide" | "full" | "fill" | "fit"
 
 function Dialog({ ...props }: DialogPrimitive.Root.Props) {
   return <DialogPrimitive.Root data-slot="dialog" {...props} />
@@ -33,17 +25,8 @@ function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />
 }
 
-function DialogOverlay({ className, ...props }: DialogPrimitive.Backdrop.Props) {
-  return (
-    <DialogPrimitive.Backdrop
-      data-slot="dialog-overlay"
-      className={cn(
-        "fixed inset-0 isolate z-50 bg-black/30 duration-100 dark:bg-black/60 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0",
-        className,
-      )}
-      {...props}
-    />
-  )
+function DialogOverlay(props: DialogPrimitive.Backdrop.Props & { transparent?: boolean }) {
+  return <OverlayBackdrop kind="dialog" {...props} />
 }
 
 function DialogContent({
@@ -51,43 +34,35 @@ function DialogContent({
   children,
   showCloseButton = true,
   overlayClassName,
+  layout = "form",
+  flush,
+  transparentBackdrop,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
   overlayClassName?: string
+  layout?: DialogLayout
+  flush?: boolean
+  transparentBackdrop?: boolean
 }) {
+  const custom = layout === "fit" || layout === "fill"
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      <DialogOverlay className={overlayClassName} transparent={transparentBackdrop ?? false} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
-        data-width={
-          typeof className !== "string"
-            ? "form"
-            : /(^|\s)max-w-none(\s|$)/.test(className)
-              ? "fill"
-              : (dialogWidths[/(?:^|\s)sm:max-w-(\S+)/.exec(className)?.[1] ?? ""] ??
-                (className.includes("sm:max-w-[") ? "fit" : "form"))
-        }
-        data-flush={typeof className === "string" && /(^|\s)p-0(\s|$)/.test(className) ? "" : undefined}
+        data-width={layout}
+        data-flush={flush ? "" : undefined}
         className={cn(
-          // oxlint-disable-next-line ren/require-companion-class -- Base UI focuses the dialog when it opens; its controls show their own focus rings
-          "fixed top-1/2 left-1/2 z-50 grid max-h-[calc(100dvh-2rem)] w-full max-w-[calc(100%-2rem)] -translate-1/2 gap-3 overflow-y-auto overscroll-contain rounded-xl bg-background p-4 text-sm text-foreground shadow-dialog duration-100 outline-none sm:max-w-md data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          // oxlint-disable-next-line ren/require-companion-class -- Base UI focuses the popup; its controls show focus rings
+          "fixed z-50 grid w-full overflow-y-auto outline-none",
+          custom && "top-1/2 left-1/2 max-h-[calc(100dvh-2rem)] -translate-1/2 gap-3 rounded-xl p-4",
           className,
         )}
         {...props}
       >
         {children}
-        {showCloseButton ? (
-          <DialogPrimitive.Close
-            data-slot="dialog-close"
-            data-close="icon"
-            render={<Button variant="ghost" className="absolute top-3 right-3 text-muted-foreground" size="icon-sm" />}
-          >
-            <IconX />
-            <span className="sr-only">Close</span>
-          </DialogPrimitive.Close>
-        ) : null}
+        {showCloseButton ? <OverlayIconClose slot="dialog-close" /> : null}
       </DialogPrimitive.Popup>
     </DialogPortal>
   )
@@ -108,10 +83,7 @@ function DialogFooter({
   return (
     <div
       data-slot="dialog-footer"
-      className={cn(
-        "-mx-4 mt-1 -mb-4 flex flex-col-reverse gap-2 rounded-b-xl border-t px-4 py-3 sm:flex-row sm:justify-between",
-        className,
-      )}
+      className={cn("flex flex-wrap items-center justify-end gap-2", className)}
       {...props}
     >
       {children}

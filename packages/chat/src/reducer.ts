@@ -481,7 +481,6 @@ const handlers: Handlers = {
     done(state, [
       { _tag: "Refresh", read: { _tag: "Info", sessionID: event.data.sessionID } },
       { _tag: "Complete", read: { _tag: "Pending", sessionID: event.data.sessionID } },
-      { _tag: "Complete", read: { _tag: "Messages", sessionID: event.data.sessionID } },
     ]),
   "session.deleted": (state, event) => {
     const id = event.data.sessionID

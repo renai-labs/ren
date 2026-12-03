@@ -14,7 +14,7 @@ import { Switch } from "@ren/ui/switch"
 import { formatDate } from "@ren/ui/time"
 import { ConfirmDialog } from "./confirm-dialog.js"
 import { ownerInput, ownerOptions } from "./credential-sheet.js"
-import { anyHost } from "../lib/apps.js"
+import { anyHost, canRotate } from "../lib/apps.js"
 import { errorMessage } from "../lib/errors.js"
 import { useMe } from "../lib/use-me.js"
 import { useSpaces } from "../lib/use-spaces.js"
@@ -83,7 +83,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
   const [deleting, setDeleting] = useState(false)
   const remove = useMutation(api.credential.remove.mutationOptions())
   const saving = useSave(key, props.onClose)
-  const rotatable = key.type === "key" && !key.account
+  const rotatable = canRotate(key)
   return (
     <form
       className="contents"

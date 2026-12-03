@@ -117,12 +117,12 @@ export function setView(patch: Partial<View>, options: { push?: boolean } = {}) 
 }
 
 /** Opens a component with its own defaults: the controls, size and forced state of the last one do not carry over. */
-export function openStory(story: string) {
+export function openStory(story: string, values: Values = {}) {
   const current = view.get()
   const next: View = {
     story,
     page: "",
-    values: {},
+    values,
     theme: current.theme,
     uiSize: current.uiSize,
     force: "",

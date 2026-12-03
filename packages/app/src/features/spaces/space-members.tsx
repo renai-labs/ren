@@ -25,7 +25,7 @@ import { FilterMenu, type Filters } from "../../components/filter-menu.js"
 import { FilterMatch } from "@ren/util/filter-match"
 import { roles } from "../../components/settings-shared.js"
 import { isRole, roleLabel } from "../../lib/format.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { useMembers } from "../../lib/use-members.js"
 import { LoadMore } from "../../components/load-more.js"
 import {
@@ -40,7 +40,7 @@ import {
 import { Loading } from "@ren/ui/loading"
 import { MembersTable } from "../../components/members-table.js"
 import { PersonAvatar } from "../../components/person-avatar.js"
-import { StatusBadge } from "../../components/status-badge.js"
+
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { TruncatedText } from "../../components/truncated-text.js"
 import { InviteLinkDialog } from "./invite-link-dialog.js"
@@ -156,7 +156,7 @@ export function SpaceMembersTab() {
   const tab = route.useSearch({ select: (search) => search.tab ?? "members" })
   const requests = useInfiniteQuery({ ...Pages.spaceJoinRequests(client, space.id), ...Loader.required })
   const members = useInfiniteQuery({ ...Pages.spaceMembers(client, space.id), ...Loader.required })
-  const deep = DarkUi.useDarkUi()
+
   return (
     <div className="flex flex-1 flex-col gap-4">
       {space.kind === "private" ? null : (
@@ -168,7 +168,7 @@ export function SpaceMembersTab() {
             }
           >
             <PageTabsList>
-              <PageTabsTrigger value="members" count={deep ? members.data?.pages.at(0)?.total : undefined}>
+              <PageTabsTrigger value="members" count={members.data?.pages.at(0)?.total}>
                 Members
               </PageTabsTrigger>
               <PageTabsTrigger value="requests" count={requests.data?.pages.at(0)?.total}>
@@ -295,7 +295,7 @@ function SpaceMembers() {
   })
   const organization = useOrganization()
   const orgMembers = useMembers()
-  const deep = DarkUi.useDarkUi()
+
   const [filters, setFilters] = useState<Filters>({})
   const create = useMutation(api["space-member"].create.mutationOptions())
   const remove = useMutation(api["space-member"].archive.mutationOptions())
@@ -343,14 +343,14 @@ function SpaceMembers() {
             email: member.email,
             you: false,
             pending: true,
-            note: deep ? "Invited" : undefined,
+            note: "Invited",
             role: organization.invitations
               .filter((invitation) => invitation.email.toLowerCase() === member.email.toLowerCase())
               .map((invitation) => invitation.role)
               .find(isRole),
           },
     )
-    .filter((row) => !deep || FilterMatch.passes(filters, { role: row.role ? [row.role] : [] }))
+    .filter((row) => FilterMatch.passes(filters, { role: row.role ? [row.role] : [] }))
   const sampleRows = Array.from({ length: Math.min(space.memberCount, pageSize) }, (_, index) => ({
     id: `sample-${index}`,
     name: "Team member",
@@ -387,14 +387,12 @@ function SpaceMembers() {
     <>
       <SpaceFrame.Tools>
         <ToolbarSearch label="Search members" value={query} onChange={setQuery} />
-        {deep ? (
-          <FilterMenu
-            label="Filter members"
-            properties={[{ key: "role", label: "Role", any: "Any", icon: IconShield, options: roles }]}
-            value={filters}
-            onChange={setFilters}
-          />
-        ) : null}
+        <FilterMenu
+          label="Filter members"
+          properties={[{ key: "role", label: "Role", any: "Any", icon: IconShield, options: roles }]}
+          value={filters}
+          onChange={setFilters}
+        />
       </SpaceFrame.Tools>
       <PageActions>
         {space.membershipId && space.kind === "shared" ? <InviteLinkDialog /> : null}
@@ -412,33 +410,21 @@ function SpaceMembers() {
       <Loading id={shapeId} loading={members.isPending} label="Loading members">
         <MembersTable
           rows={(members.isPending ? sampleRows : rows).filter((row) => Search.matches(query, row.name, row.email))}
-          column={
-            deep
-              ? {
-                  heading: "Role",
-                  cell: (row) =>
-                    row.role ? (
-                      <span
-                        data-slot="role-badge"
-                        data-role={row.role}
-                        className="flex h-7 items-center text-muted-foreground"
-                      >
-                        {roleLabel[row.role]}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">—</span>
-                    ),
-                }
-              : {
-                  heading: "Status",
-                  cell: (row) =>
-                    row.pending ? (
-                      <StatusBadge tone="neutral">Pending</StatusBadge>
-                    ) : (
-                      <StatusBadge tone="ok">Active</StatusBadge>
-                    ),
-                }
-          }
+          column={{
+            heading: "Role",
+            cell: (row) =>
+              row.role ? (
+                <span
+                  data-slot="role-badge"
+                  data-role={row.role}
+                  className="flex h-7 items-center text-muted-foreground"
+                >
+                  {roleLabel[row.role]}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          }}
           remove={(row) =>
             row.you || !space.canRemoveMember
               ? undefined
@@ -462,7 +448,7 @@ function SpaceMembers() {
             )
           }
           empty={
-            deep && Object.values(filters).some((values) => values.length > 0) ? (
+            Object.values(filters).some((values) => values.length > 0) ? (
               <span className="flex flex-col items-center gap-2">
                 {Search.empty(query, "No members match these filters")}
                 <Button

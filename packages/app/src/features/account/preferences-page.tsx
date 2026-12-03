@@ -8,6 +8,7 @@ import { Preference } from "../../lib/preference.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EditableText } from "../../components/editable-text.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSignOut } from "../../lib/use-sign-out.js"
 import { errorMessage } from "../../lib/errors.js"
@@ -31,11 +32,26 @@ import { AppearancePreferences } from "../../lib/appearance-preferences.js"
 import { TimelineDetailSetting } from "./timeline-detail-setting.js"
 import { TypographySection } from "./typography-section.js"
 import { LayoutSetting } from "./layout-setting.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
+const chatBackgrounds = [
+  { value: "default", label: "Default", icon: () => <span aria-hidden data-background-swatch="default" /> },
+  { value: "artwork", label: "Eagle", icon: () => <span aria-hidden data-background-swatch="artwork" /> },
+] as const
+
+export function NewChatBackgroundSetting() {
+  return (
+    <ChoiceRow
+      title="New chat background"
+      preference={AppearancePreferences.newChatBackground}
+      options={chatBackgrounds}
+    />
+  )
+}
 
 const resettable = [
   AppearancePreferences.theme,
   AppearancePreferences.layout,
+  AppearancePreferences.newChatBackground,
   AppearancePreferences.uiFont,
   AppearancePreferences.uiSize,
   AppearancePreferences.codeFont,
@@ -59,7 +75,7 @@ const notificationRows = [
 
 export function PreferencesPage() {
   const { api, auth, platform, queryClient } = RouterContext.useRouterContext()
-  const deep = DarkUi.useDarkUi()
+
   const me = useMe()
   const notifications = Preference.usePreference(ChatPreferences.notifications)
   const [permission, setPermission] = useState(() => platform.notificationPermission?.())
@@ -128,9 +144,9 @@ export function PreferencesPage() {
   }
   return (
     <Page
+      {...pageLayouts.preferences}
       title="Preferences"
-      width="settings"
-      description={deep ? "Your profile, and how Ren looks and works for you." : undefined}
+      description={"Your profile, and how Ren looks and works for you."}
       actions={
         <Button
           variant="outline"
@@ -170,7 +186,13 @@ export function PreferencesPage() {
         ]}
       </Rows>
       <Section title="Appearance">
-        <Rows>{[<ThemePicker key="theme" />, <LayoutSetting key="layout" />]}</Rows>
+        <Rows>
+          {[
+            <ThemePicker key="theme" />,
+            <LayoutSetting key="layout" />,
+            <NewChatBackgroundSetting key="new-chat-background" />,
+          ]}
+        </Rows>
       </Section>
       <TypographySection />
       <Section title="Timeline">
@@ -249,8 +271,8 @@ export function PreferencesPage() {
               <TimeZonePicker
                 automatic
                 value={timeZone}
-                variant={deep ? "outline" : "ghost"}
-                className={deep ? "gap-2" : "gap-2 text-muted-foreground"}
+                variant={"outline"}
+                className={"gap-2"}
                 onChange={(value) => setPreference(TimeZone.chosen, value || null)}
               />
             </Row>,

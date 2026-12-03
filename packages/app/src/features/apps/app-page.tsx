@@ -1,5 +1,5 @@
 import { Seed } from "@ren/client/react"
-import { Fragment, lazy, Suspense, useState } from "react"
+import { Fragment, useState } from "react"
 import {
   IconArchive,
   IconArrowRight,
@@ -56,18 +56,10 @@ import {
   type Status,
 } from "../../lib/apps.js"
 import { plural } from "../../lib/format.js"
-import { ReducedMotion } from "../../lib/reduced-motion.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ShareRequest } from "./share-request.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/apps/$appId/")
-
-const MeshGradient = lazy(() =>
-  import("@paper-design/shaders-react").then((module) => ({ default: module.MeshGradient })),
-)
-
-const promptColors = ["#78cbea", "#a6def2", "#d5eff8", "#72bdea", "#83d2b4", "#d9f3e7"]
 
 type Space = ReturnType<typeof useSpaces>["joined"][number]
 
@@ -373,96 +365,37 @@ function ExamplePrompts(props: {
   added?: boolean | undefined
   onStart: ((prompt: string) => void) | undefined
 }) {
-  const isReduced = ReducedMotion.useReduced()
-  const deep = DarkUi.useDarkUi()
   const prompts = props.app.listing?.examplePrompts ?? []
   if (prompts.length === 0) return null
   const start = props.onStart
-  if (deep)
-    return (
-      <section data-slot="app-prompts">
-        <div data-slot="app-section-head">
-          <h2 data-slot="app-prompts-title">Try it</h2>
-          {start ? null : (
-            <p data-slot="app-section-note">
-              {props.added ? "Connect an account to try these" : "Add to a space to try these"}
-            </p>
-          )}
-        </div>
-        <ul data-slot="app-prompts-list">
-          {prompts.map((prompt) => {
-            const text = (
-              <span data-slot="app-prompt-text">
-                <AppMention app={props.app} /> {withoutMention(prompt)}
-              </span>
-            )
-            return (
-              <li key={prompt}>
-                {start ? (
-                  <button type="button" data-slot="app-prompt" onClick={() => start(prompt)}>
-                    {text}
-                    <span aria-hidden data-slot="app-prompt-go">
-                      <IconArrowRight />
-                    </span>
-                  </button>
-                ) : (
-                  <p data-slot="app-prompt">{text}</p>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </section>
-    )
   return (
-    <section
-      aria-label="Example prompts"
-      data-slot="app-prompts"
-      className="relative isolate grid min-h-64 overflow-hidden rounded-2xl bg-muted px-4 py-12 sm:min-h-80 sm:px-12"
-    >
-      <Suspense fallback={null}>
-        <MeshGradient
-          aria-hidden
-          className="pointer-events-none absolute inset-0 -z-10 size-full"
-          width="100%"
-          height="100%"
-          colors={promptColors}
-          distortion={0.34}
-          swirl={0.22}
-          grainMixer={0.01}
-          grainOverlay={0.035}
-          speed={isReduced ? 0 : 0.06}
-          scale={1.2}
-          rotation={18}
-        />
-      </Suspense>
-      <ul className="m-auto flex w-full max-w-xl flex-col gap-3">
+    <section data-slot="app-prompts">
+      <div data-slot="app-section-head">
+        <h2 data-slot="app-prompts-title">Try it</h2>
+        {start ? null : (
+          <p data-slot="app-section-note">
+            {props.added ? "Connect an account to try these" : "Add to a space to try these"}
+          </p>
+        )}
+      </div>
+      <ul data-slot="app-prompts-list">
         {prompts.map((prompt) => {
-          const body = (
-            <span className="min-w-0 flex-1">
+          const text = (
+            <span data-slot="app-prompt-text">
               <AppMention app={props.app} /> {withoutMention(prompt)}
             </span>
           )
           return (
             <li key={prompt}>
               {start ? (
-                <Button
-                  variant="ghost"
-                  onClick={() => start(prompt)}
-                  className="group/prompt h-auto w-full justify-between gap-3 rounded-2xl bg-white/70 py-2 pr-2 pl-4 text-left text-sm/6 font-normal whitespace-normal text-neutral-900 backdrop-blur-xl hover:bg-white/85 active:not-aria-[haspopup]:scale-none sm:pl-5 sm:text-base/7"
-                >
-                  {body}
-                  <span
-                    aria-hidden
-                    className="grid size-9 shrink-0 place-items-center rounded-full bg-white/70 transition-transform duration-150 ease-out group-hover/prompt:translate-x-0.5"
-                  >
-                    <IconArrowRight data-icon="inline-end" />
+                <button type="button" data-slot="app-prompt" onClick={() => start(prompt)}>
+                  {text}
+                  <span aria-hidden data-slot="app-prompt-go">
+                    <IconArrowRight />
                   </span>
-                </Button>
+                </button>
               ) : (
-                <p className="flex rounded-2xl bg-white/70 px-4 py-3 text-sm/6 text-neutral-900 backdrop-blur-xl sm:px-5 sm:text-base/7">
-                  {body}
-                </p>
+                <p data-slot="app-prompt">{text}</p>
               )}
             </li>
           )
@@ -506,7 +439,7 @@ function AppDetail(props: { app: CatalogApp; loading: boolean }) {
   const detailsShape = useShapeId("app-details")
   const first = uses.find(works)?.space
   const body = app.listing?.body
-  const deep = DarkUi.useDarkUi()
+
   const actions = (
     <>
       <OwnerActions app={app} uses={uses} />
@@ -532,7 +465,7 @@ function AppDetail(props: { app: CatalogApp; loading: boolean }) {
           description={app.description}
           icon={app.icon}
           actions={actions}
-          meta={deep && !props.loading ? <AppMeta app={app} /> : undefined}
+          meta={!props.loading ? <AppMeta app={app} /> : undefined}
         />
       </Loading>
       <Loading id={detailsShape} loading={props.loading} label="Loading app details">
@@ -540,10 +473,10 @@ function AppDetail(props: { app: CatalogApp; loading: boolean }) {
           <AppDetailsSample />
         ) : (
           <div data-slot="app-sections" className="flex flex-col gap-10">
-            {deep ? about : prompts}
-            {deep ? prompts : about}
+            {about}
+            {prompts}
             <AppAccounts app={app} onProfile={setEditing} />
-            <AppSections app={app} facts={!deep} />
+            <AppSections app={app} facts={false} />
           </div>
         )}
       </Loading>
@@ -568,7 +501,7 @@ export function AppPage() {
   if (!app)
     return (
       <AppDetailFrame name="Not found">
-        <h1 className="text-2xl font-medium tracking-tight">App not found</h1>
+        <h1 className="text-(length:--ui-page-title) font-medium tracking-tight">App not found</h1>
         <EmptyState>This app does not exist or was removed.</EmptyState>
       </AppDetailFrame>
     )

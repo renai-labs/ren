@@ -1062,6 +1062,7 @@ export function PromptInput(props: {
       ) : null}
       {props.queue}
       <InputGroup
+        layout="editor"
         data-shell={shell}
         className="rounded-xl bg-card shadow-soft data-[shell=true]:border-primary data-[shell=true]:ring-3 data-[shell=true]:ring-primary/15 dark:bg-card"
         onDragOver={(event) => {

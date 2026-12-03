@@ -93,6 +93,8 @@ export function ImageViewer(props: {
     >
       <DialogContent
         showCloseButton={false}
+        layout="fill"
+        flush
         className="top-0 left-0 block h-dvh w-full max-w-none translate-0 gap-0 rounded-none bg-black/85 p-0 text-white shadow-none backdrop-blur-xl duration-150 sm:max-w-none data-open:zoom-in-100 data-closed:zoom-out-100"
       >
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, ren/require-companion-class -- Base UI's popup stops key events before they reach the document, so the viewer listens on a focused wrapper; focus only returns here after an image change */}

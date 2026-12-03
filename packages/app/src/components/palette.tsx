@@ -28,8 +28,9 @@ export function PaletteDialog(props: {
         showCloseButton={false}
         initialFocus={input}
         data-dialog="palette"
-        overlayClassName="duration-200 data-closed:duration-150"
-        className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-120", motion, props.className)}
+        transparentBackdrop
+        flush
+        className={cn("flex flex-col overflow-hidden", motion, props.className)}
       >
         <DialogTitle className="sr-only">{props.title}</DialogTitle>
         <div className="flex shrink-0 flex-col gap-1.5 px-1.5 pt-1.5">

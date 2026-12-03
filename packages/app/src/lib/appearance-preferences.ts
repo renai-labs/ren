@@ -5,6 +5,12 @@ import { Preference } from "./preference.js"
 
 export const themes = ["system", "light", "dark"] as const
 
+export const newChatBackground = Preference.make(
+  "appearance.new-chat-background.v1",
+  Schema.Literals(["default", "artwork"]),
+  "default",
+)
+
 export const layout = Preference.make("appearance.layout.v1", Schema.Literals(["sidebar", "tabs"]), "sidebar")
 
 export const uiFonts = [
@@ -39,7 +45,7 @@ const valuesOf = <V extends string | number>(options: ReadonlyArray<{ readonly v
 
 export const theme = Preference.make("theme.v1", Schema.Literals(themes), "dark")
 
-export const uiFont = Preference.make("appearance.ui-font.v2", valuesOf(uiFonts), "sf-pro")
+export const uiFont = Preference.make("appearance.ui-font.v2", valuesOf(uiFonts), "inter")
 
 export const uiSize = Preference.make("appearance.ui-size.v1", valuesOf(uiSizes), 16)
 
@@ -59,7 +65,7 @@ export function apply(
     codeSize: (typeof codeSizes)[number]["value"]
   },
 ) {
-  root.style.setProperty("--user-font-sans", `"${familyOf(uiFonts, values.uiFont)}",`)
+  root.style.setProperty("--user-font-sans", `"${familyOf(uiFonts, values.uiFont)}"`)
   root.style.setProperty("--user-font-mono", `"${familyOf(codeFonts, values.codeFont)}",`)
   root.style.setProperty("--code-scale", String(values.codeSize))
   root.style.fontSize = values.uiSize === 16 ? "" : `${values.uiSize}px`

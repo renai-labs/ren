@@ -7,16 +7,12 @@ import { Link } from "@tanstack/react-router"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@ren/ui/breadcrumb"
 import { PageActions } from "../../components/page.js"
 import { SpaceAvatar } from "../../components/resource-avatar.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 export function Screen(props: { name: string; children: ReactNode }) {
-  const deep = DarkUi.useDarkUi()
-  return deep ? (
+  return (
     <div data-screen={props.name} className="contents">
       {props.children}
     </div>
-  ) : (
-    props.children
   )
 }
 

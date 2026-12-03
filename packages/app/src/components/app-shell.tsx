@@ -24,6 +24,7 @@ import { cn } from "cn"
 const insetClass = "h-svh overflow-hidden md:h-[calc(100svh-1rem)] md:shadow-none md:inset-ring md:inset-ring-border"
 
 const tabbedClass = "md:h-[calc(100svh-(--spacing(12)))] md:peer-data-[variant=inset]:mt-10"
+const settingsPath = /^\/settings(?:\/|$)/u
 
 function useSearchShortcut(onToggle: () => void) {
   Keyboard.useKeyDown((event) => {
@@ -47,7 +48,7 @@ function SidebarOpen() {
 function ShellSidebar(props: { path: string; onSearch: () => void }) {
   const spaceId = /^\/spaces\/([^/]+)/u.exec(props.path)?.[1]
   if (spaceId !== undefined) return <SpaceSidebar spaceId={spaceId} onSearch={props.onSearch} />
-  if (/^\/settings(?:\/|$)/u.test(props.path)) return <SettingsSidebar onSearch={props.onSearch} />
+  if (settingsPath.test(props.path)) return <SettingsSidebar onSearch={props.onSearch} />
   return <AppSidebar onSearch={props.onSearch} />
 }
 
@@ -79,6 +80,7 @@ export function AppShell() {
             <SidebarOpen />
             <div
               data-slot="page-scroll"
+              data-settings={settingsPath.test(path) ? "" : undefined}
               className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
             >
               <Suspense fallback={<RouteSkeleton />}>

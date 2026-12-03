@@ -1,4 +1,5 @@
 import { DateTime } from "effect"
+import { ChatReact } from "@ren/chat/react"
 import {
   useImperativeHandle,
   useRef,
@@ -711,6 +712,26 @@ function contextOf(props: TranscriptProps, byId: ReadonlyMap<string, SessionMess
   }
 }
 
+function ChildHistoryStatus(props: { view: ChatAtoms.View }) {
+  const history = ChatReact.useChildHistory(props.view)
+  if (history.stopped)
+    return <EmptyState title="Subagent history unavailable">Resume the parent chat to load this transcript.</EmptyState>
+  if (history.failed)
+    return (
+      <EmptyState
+        title="Could not load the subagent transcript"
+        action={
+          <Button variant="outline" onClick={history.retry}>
+            Try again
+          </Button>
+        }
+      >
+        The chat did not return its history.
+      </EmptyState>
+    )
+  return <MessagesSpinner />
+}
+
 export function Transcript(props: TranscriptProps) {
   const session = props.view.sessionID
   const [opening, setOpening] = useState(() => ({ session, place: TranscriptScroll.placeOf(session) }))
@@ -722,7 +743,7 @@ export function Transcript(props: TranscriptProps) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {props.more && !props.loadingHistory ? <LoadEarlier onVisible={props.onLoadMore} /> : null}
-        <MessagesSpinner />
+        {props.view.sessionID === props.view.root ? <MessagesSpinner /> : <ChildHistoryStatus view={props.view} />}
       </div>
     )
   return (

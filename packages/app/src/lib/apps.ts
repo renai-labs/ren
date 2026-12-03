@@ -76,6 +76,8 @@ export const ownerLabel = (
   return owner.userId === userId ? "You" : "Personal"
 }
 
+export const canRotate = (credential: Credential) => credential.type === "key" && !credential.account
+
 export const canCopy = (credential: Credential) =>
   (credential.type === "key" || credential.type === "basic" || credential.type === "fields") && !credential.account
 

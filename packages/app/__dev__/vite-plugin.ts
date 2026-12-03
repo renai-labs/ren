@@ -20,13 +20,7 @@ const stories = path.join(here, "src/stories")
 const fixtures = path.join(here, "src/fixtures/recorded")
 const suffix = ".story.tsx"
 
-const sourceRoots: ReadonlyArray<{ readonly folder: string; readonly deep: boolean }> = [
-  { folder: "packages/ui/src/components", deep: false },
-  { folder: "packages/app/src/components", deep: true },
-  { folder: "packages/app/src/features", deep: true },
-  { folder: "packages/app/src/routes", deep: true },
-  { folder: "packages/app/src/icons", deep: false },
-]
+const sourceRoots = ["packages/app/src", "packages/ui/src"]
 
 function filesIn(folder: string, deep: boolean): string[] {
   if (!existsSync(folder)) return []
@@ -59,10 +53,8 @@ function exportsOf(text: string) {
 }
 
 function coverage() {
-  const sources = [
-    path.join(repo, "packages/app/src/app.tsx"),
-    ...sourceRoots.flatMap((root) => filesIn(path.join(repo, root.folder), root.deep)),
-  ]
+  const sources = sourceRoots
+    .flatMap((folder) => filesIn(path.join(repo, folder), true))
     .filter((file) => file.endsWith(".tsx"))
     .map((file) => ({ path: posix(path.relative(repo, file)), exports: exportsOf(readFileSync(file, "utf8")) }))
     .toSorted((left, right) => left.path.localeCompare(right.path))

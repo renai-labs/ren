@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, useLocation } from "@tanstack/react-router"
 import {
   IconAdjustmentsHorizontal,
-  IconArrowLeft,
   IconBrain,
   IconChevronLeft,
   IconChartBar,
@@ -34,7 +33,6 @@ import { Footer, Header, Section, sidebarMenu, sidebarRow } from "./sidebar-part
 import { canAdministerOptions } from "../lib/auth.js"
 import { RouterContext } from "../lib/router-context.js"
 import { Keyboard } from "../platform/keyboard.js"
-import { DarkUi } from "../lib/dark-ui.js"
 
 export const settingsSections = [
   {
@@ -100,7 +98,7 @@ export function SettingsSidebar(props: { onSearch: () => void }) {
   const section = useLocation({ select: (location) => location.pathname.split("/").at(2) })
   const [query, setQuery] = useState("")
   const search = useRef<HTMLInputElement>(null)
-  const deep = DarkUi.useDarkUi()
+
   Keyboard.useKeyDown((event) => {
     const target = event.target
     const typing = target instanceof HTMLElement && target.closest("input, textarea, [contenteditable=true]")
@@ -126,7 +124,7 @@ export function SettingsSidebar(props: { onSearch: () => void }) {
               data-sidebar-part="back"
               render={<Link to="/" />}
             >
-              {deep ? <IconChevronLeft /> : <IconArrowLeft />}
+              <IconChevronLeft />
               <span>Back to app</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

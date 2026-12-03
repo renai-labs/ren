@@ -17,6 +17,7 @@ import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { TasksSample } from "../../components/route-skeleton.js"
 import { Page, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { Loading } from "@ren/ui/loading"
 import { NewTaskDialog } from "../../components/new-task-dialog.js"
 import { PersonAvatar } from "../../components/person-avatar.js"
@@ -372,8 +373,8 @@ export function TasksPage(props: {
   const empty = groups.every((group) => group.tasks.length === 0)
   return (
     <Page
+      {...pageLayouts.tasks}
       title="Tasks"
-      width="full"
       shape={`page-${display.layout}`}
       tabs={<TaskViewTabs state={views} />}
       leading={

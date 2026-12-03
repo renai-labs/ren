@@ -27,7 +27,9 @@ export function AuthLayout(props: {
       <div className="flex w-full flex-1 flex-col items-center justify-center py-12">
         <div className="flex w-full max-w-80 flex-col gap-8">
           <div className="flex flex-col">
-            <h1 className="text-xl/7 font-medium tracking-tight">{props.title ?? AuthForm.title}</h1>
+            <h1 className="text-(length:--ui-page-title)/tight font-medium tracking-tight">
+              {props.title ?? AuthForm.title}
+            </h1>
             {props.description === null || props.description === "" ? null : (
               <p className="text-xl/7 tracking-tight text-muted-foreground">
                 {props.description ?? AuthForm.description}

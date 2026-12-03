@@ -16,14 +16,7 @@ import { Textarea } from "@ren/ui/textarea"
 import { shape, text } from "../../kit/samples.js"
 import { control, story } from "../../kit/story.js"
 
-const widths = {
-  form: undefined,
-  confirm: "sm:max-w-sm",
-  wide: "sm:max-w-2xl",
-  full: "sm:max-w-5xl",
-  fit: "sm:max-w-[min(92vw,--spacing(300))]",
-  fill: "max-w-none",
-} as const
+const widths = ["form", "confirm", "wide", "full", "fit", "fill"] as const
 
 const fields = [
   { label: "Name", value: "Engineering", help: "Shown in the sidebar and in mentions." },
@@ -38,8 +31,8 @@ export default story({
   title: "Dialog",
   section: "Overlays",
   description:
-    "The modal every form, picker and confirmation in the app is built from: Dialog, DialogTrigger, DialogContent (which renders DialogPortal and DialogOverlay), DialogHeader, DialogTitle, DialogDescription, DialogFooter and DialogClose. The caller passes the width as a class; dark mode maps it to one of four widths.",
-  source: ["packages/ui/src/components/dialog.tsx"],
+    "The modal every form, picker and confirmation in the app is built from: Dialog, DialogTrigger, DialogContent (which renders DialogPortal and DialogOverlay), DialogHeader, DialogTitle, DialogDescription, DialogFooter and DialogClose. The caller chooses an explicit layout. OverlayBackdrop and OverlayIconClose are shared with Sheet.",
+  source: ["packages/ui/src/components/dialog.tsx", "packages/ui/src/components/overlay-parts.tsx"],
   dropped:
     "Data and Account (the dialog has no data; callers decide who may open it). DialogPortal and DialogOverlay are not composed by hand anywhere in the app: DialogContent renders both.",
   overlay: true,
@@ -121,9 +114,8 @@ export default story({
     { label: "Narrow window", values: { count: 6 }, width: 390, height: 700 },
   ],
   render: (ctx) => {
-    const width = widths[ctx.get<keyof typeof widths>("width")]
+    const layout = ctx.get<(typeof widths)[number]>("width")
     const flush = ctx.on("flush")
-    const className = [width, flush ? "p-0" : undefined].filter(Boolean).join(" ")
     const count = ctx.number("count")
     const saving = ctx.is("state", "saving")
     const bodyScroll = ctx.is("scroll", "body")
@@ -168,7 +160,9 @@ export default story({
     )
     const content = (
       <DialogContent
-        className={className || undefined}
+        layout={layout}
+        flush={flush}
+        className={layout === "fit" ? "w-fit max-w-[min(92vw,--spacing(300))]" : undefined}
         showCloseButton={ctx.on("close")}
         data-scroll={bodyScroll ? "body" : undefined}
       >

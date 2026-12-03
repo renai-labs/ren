@@ -7,13 +7,13 @@ const cards = [
   { value: "tabs", label: "Tabs" },
 ] as const
 
-const bar = "h-1 rounded-full bg-neutral-700"
+const bar = "h-1 rounded-full bg-foreground/15"
 
 function Preview(props: { tabs: boolean }) {
   return (
-    <span className="flex flex-1 gap-2 bg-neutral-900 p-3">
+    <span className="flex flex-1 gap-2 bg-sidebar p-3">
       <span className="flex w-1/4 flex-col gap-1.5 pt-0.5">
-        <span className="h-1.5 w-3/4 rounded-full bg-neutral-500" />
+        <span className="h-1.5 w-3/4 rounded-full bg-foreground/30" />
         <span className={bar} />
         <span className={bar} />
         <span className={bar} />
@@ -21,15 +21,15 @@ function Preview(props: { tabs: boolean }) {
       <span className="flex flex-1 flex-col gap-1.5">
         {props.tabs ? (
           <span className="flex gap-1">
-            <span className="h-2 w-1/4 rounded-sm bg-neutral-600" />
-            <span className="h-2 w-1/4 rounded-sm bg-neutral-800" />
-            <span className="h-2 w-1/4 rounded-sm bg-neutral-800" />
+            <span className="h-2 w-1/4 rounded-sm bg-foreground/25" />
+            <span className="h-2 w-1/4 rounded-sm bg-card" />
+            <span className="h-2 w-1/4 rounded-sm bg-card" />
           </span>
         ) : null}
-        <span className="flex flex-1 flex-col gap-1.5 rounded-md bg-neutral-800 p-2">
-          <span className="h-1 w-2/3 rounded-full bg-neutral-600" />
-          <span className="h-1 w-1/2 rounded-full bg-neutral-700" />
-          <span className="mt-auto h-2.5 rounded-sm bg-neutral-700" />
+        <span className="flex flex-1 flex-col gap-1.5 rounded-md bg-card p-2">
+          <span className="h-1 w-2/3 rounded-full bg-foreground/25" />
+          <span className="h-1 w-1/2 rounded-full bg-foreground/15" />
+          <span className="mt-auto h-2.5 rounded-sm bg-foreground/15" />
         </span>
       </span>
     </span>
@@ -40,7 +40,7 @@ export function LayoutSetting() {
   const layout = Preference.usePreference(AppearancePreferences.layout)
   const setPreference = Preference.useSetPreference()
   return (
-    <div className="flex flex-col gap-3 px-4 py-3">
+    <div data-setting-row="choices" className="flex flex-col">
       <span className="text-sm font-medium">Interface layout</span>
       <div role="radiogroup" aria-label="Interface layout" className="grid grid-cols-2 gap-2">
         {cards.map((card) => (

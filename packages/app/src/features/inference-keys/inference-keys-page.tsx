@@ -17,6 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { cn } from "cn"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page, PageTabsList, PageTabsTrigger, TableCard, TableEmpty } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { PeriodSelect } from "../../components/period-select.js"
 import { RowMenu, type RowMenuItem } from "../../components/row-menu.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
@@ -355,9 +356,9 @@ export function InferenceKeysPage() {
   const live = keys.filter(isLive)
   return (
     <Page
+      {...pageLayouts.inferenceKeys}
       title="Inference keys"
       description="Call Ren’s models from Claude Code, Codex, scripts and other tools."
-      width="wide"
       loading={data.list.isPending}
       back={
         <Link

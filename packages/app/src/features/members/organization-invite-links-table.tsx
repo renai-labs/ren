@@ -43,7 +43,7 @@ export function OrganizationInviteLinksTable(props: {
             <TableRow key={link.id}>
               <TableCell className="font-mono text-xs">…/join/{link.token.slice(0, 10)}…</TableCell>
               <TableCell className="max-w-56 text-muted-foreground">
-                <TruncatedText text={link.spaces.map((space) => space.name).join(", ")} />
+                {link.spaces.length ? <TruncatedText text={link.spaces.map((space) => space.name).join(", ")} /> : "—"}
               </TableCell>
               <TableCell className="text-muted-foreground">{link.createdBy.name}</TableCell>
               <TableCell className="text-muted-foreground tabular-nums">{link.uses}</TableCell>

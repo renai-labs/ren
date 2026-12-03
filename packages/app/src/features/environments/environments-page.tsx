@@ -23,6 +23,7 @@ import { Switch } from "@ren/ui/switch"
 import { Textarea } from "@ren/ui/textarea"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page, Row, Rows, RowsSample } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { Choice } from "../../components/settings-shared.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
@@ -33,7 +34,6 @@ import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
 import { ConfigFields } from "./config-fields.js"
 import { type Draft, EnvironmentForm } from "./environment-form.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const refreshEvery = 5000
 
@@ -145,7 +145,7 @@ function TemplateDialog(props: {
         })
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent data-scroll="body" className="max-h-[90dvh] overflow-y-auto overscroll-contain sm:max-w-lg">
+      <DialogContent data-scroll="body" className="max-h-[90dvh] overflow-y-auto overscroll-contain">
         <form
           className="contents"
           onSubmit={(event) => {
@@ -259,7 +259,7 @@ function BuildError(props: { template: EnvironmentTemplateInfo }) {
       </Button>
       <Dialog>
         <DialogTrigger render={<Button variant="ghost" size="sm" />}>Details</DialogTrigger>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent layout="wide">
           <DialogHeader>
             <DialogTitle>Build failed</DialogTitle>
             <DialogDescription>{props.template.name}</DialogDescription>
@@ -340,7 +340,7 @@ function ShutdownSpacesDialog(props: {
 
 export function EnvironmentsSettingsPage() {
   const { api, client } = RouterContext.useRouterContext()
-  const deep = DarkUi.useDarkUi()
+
   const providers = useQuery(api.environmentProvider.list.queryOptions())
   const templates = useQuery({
     ...Machines.options(client),
@@ -370,8 +370,9 @@ export function EnvironmentsSettingsPage() {
   )
   return (
     <Page
+      {...pageLayouts.machines}
       title="Machines"
-      description={deep ? "Where your agents run their tools and code." : undefined}
+      description={"Where your agents run their tools and code."}
       actions={
         <>
           <ToolbarSearch label="Search machines" value={query} onChange={setQuery} />
@@ -382,7 +383,7 @@ export function EnvironmentsSettingsPage() {
     >
       {templates.isPending ? <RowsSample count={3} /> : null}
       {!templates.isPending && shown.length === 0 ? (
-        <EmptyState action={deep ? undefined : createButton}>{Search.empty(query, "No machines yet.")}</EmptyState>
+        <EmptyState action={undefined}>{Search.empty(query, "No machines yet.")}</EmptyState>
       ) : null}
       {shown.length > 0 ? (
         <Rows>

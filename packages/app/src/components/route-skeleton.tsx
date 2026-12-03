@@ -30,73 +30,76 @@ import {
   Section,
   TableSample,
   useShapeId,
-  type PageWidth,
 } from "./page.js"
 import { Tabs } from "@ren/ui/tabs"
 import type { ReactNode } from "react"
-import { DarkUi } from "../lib/dark-ui.js"
+import { pageLayouts, type PageLayout } from "../lib/page-layout.js"
 
-type SpaceSection = { title: string; description?: (space: string) => string; width?: PageWidth }
+type SpaceSection = { title: string; description?: (space: string) => string; layout: PageLayout }
 
 export const spaceSections: Readonly<Record<string, SpaceSection>> & { readonly inbox: SpaceSection } = {
-  inbox: { title: "Inbox", width: "full" },
-  overview: { title: "Overview", width: "wide" },
-  tasks: { title: "Tasks", width: "full" },
-  drive: { title: "Drive", width: "full" },
-  automations: { title: "Automations", width: "full" },
-  agents: { title: "Agents", description: (space) => `Agents that work in ${space}.` },
+  inbox: { title: "Inbox", layout: pageLayouts.inbox },
+  overview: { title: "Overview", layout: pageLayouts.overview },
+  tasks: { title: "Tasks", layout: pageLayouts.tasks },
+  drive: {
+    title: "Drive",
+    description: (space) => `Files the chats in ${space} made or were given.`,
+    layout: pageLayouts.drive,
+  },
+  automations: { title: "Automations", layout: pageLayouts.automations },
+  agents: { title: "Agents", description: (space) => `Agents that work in ${space}.`, layout: pageLayouts.agents },
   factory: {
     title: "Factory",
     description: (space) => `How tasks move between the agents in ${space}.`,
-    width: "full",
+    layout: pageLayouts.factory,
   },
-  instructions: { title: "Instructions", description: (space) => `Guidance every agent follows in ${space}.` },
+  instructions: {
+    title: "Instructions",
+    description: (space) => `Guidance every agent follows in ${space}.`,
+    layout: pageLayouts.instructions,
+  },
   memory: {
     title: "Memory",
     description: (space) => `What agents remember between chats in ${space}.`,
-    width: "full",
+    layout: pageLayouts.memory,
   },
   permissions: {
     title: "Permissions",
     description: (space) => `Tools agents in ${space} can use, and which ones ask first.`,
+    layout: pageLayouts.permissions,
   },
   settings: {
     title: "Settings",
     description: (space) => `The name, description and default model of ${space}.`,
+    layout: pageLayouts.settings,
   },
-  compute: { title: "Compute", description: (space) => `Machines for ${space}’s brain and tools.` },
-  usage: { title: "Usage", width: "wide" },
-  members: { title: "Members", description: (space) => `People who can use ${space}.` },
-  apps: { title: "Apps", description: (space) => `Apps every chat in ${space} can use.` },
-  repositories: { title: "Repositories", description: (space) => `Repositories Ren can read in ${space}.` },
-  channels: { title: "Channels", description: (space) => `Where people mention @Ren to work in ${space}.` },
-  credentials: { title: "Secrets", description: (space) => `Secrets every chat in ${space} can use.` },
-}
-
-export const deepSpaceDescriptions: Readonly<Record<string, (space: string) => string>> = {
-  drive: (space) => `Files the chats in ${space} made or were given.`,
-  usage: (space) => `What ${space} spent on models, machines and tools.`,
-}
-
-export const deepSpaceWidths: Readonly<Record<string, PageWidth>> = {
-  inbox: "full",
-  overview: "full",
-  tasks: "full",
-  drive: "column",
-  automations: "full",
-  agents: "full",
-  factory: "full",
-  memory: "column",
-  apps: "column",
-  channels: "column",
-  credentials: "column",
-  repositories: "column",
-  members: "column",
-  instructions: "settings",
-  permissions: "column",
-  compute: "settings",
-  usage: "column",
-  settings: "settings",
+  compute: {
+    title: "Compute",
+    description: (space) => `Machines for ${space}’s brain and tools.`,
+    layout: pageLayouts.compute,
+  },
+  usage: {
+    title: "Usage",
+    description: (space) => `What ${space} spent on models, machines and tools.`,
+    layout: pageLayouts.usage,
+  },
+  members: { title: "Members", description: (space) => `People who can use ${space}.`, layout: pageLayouts.members },
+  apps: { title: "Apps", description: (space) => `Apps every chat in ${space} can use.`, layout: pageLayouts.apps },
+  repositories: {
+    title: "Repositories",
+    description: (space) => `Repositories Ren can read in ${space}.`,
+    layout: pageLayouts.repositories,
+  },
+  channels: {
+    title: "Channels",
+    description: (space) => `Where people mention @Ren to work in ${space}.`,
+    layout: pageLayouts.channelMappings,
+  },
+  credentials: {
+    title: "Secrets",
+    description: (space) => `Secrets every chat in ${space} can use.`,
+    layout: pageLayouts.credentials,
+  },
 }
 
 export function TasksSample() {
@@ -155,7 +158,7 @@ function TaskSkeleton() {
       <div className={TaskLayout.scroller}>
         <div className={TaskLayout.body}>
           <article className={TaskLayout.article}>
-            <h1 className="text-2xl font-semibold">Task title</h1>
+            <h1 className="text-(length:--ui-page-title) font-semibold">Task title</h1>
             <p className="text-muted-foreground">Add description…</p>
             <Separator />
             <h2 className="text-sm font-medium">Activity</h2>
@@ -179,23 +182,14 @@ function TaskSkeleton() {
   )
 }
 
-const deepSpacePills: Readonly<Record<string, ReadonlyArray<string>>> = {
+const spacePills: Readonly<Record<string, ReadonlyArray<string>>> = {
   members: ["Members", "Requests"],
   apps: ["Installed", "Custom"],
   drive: ["Files", "Artifacts"],
   automations: ["Schedules", "Webhooks"],
 }
 
-const deepSpaceTools = new Set([
-  "members",
-  "apps",
-  "drive",
-  "memory",
-  "usage",
-  "credentials",
-  "channels",
-  "repositories",
-])
+const spaceTools = new Set(["members", "apps", "drive", "memory", "usage", "credentials", "channels", "repositories"])
 
 const skeletonTools = (
   <div className="h-8 w-56">
@@ -220,14 +214,13 @@ function SkeletonPills(props: { labels: ReadonlyArray<string> }) {
 }
 
 function TasksSkeleton() {
-  const deep = DarkUi.useDarkUi()
   return (
     <PageSkeleton
       title="Tasks"
       width="full"
       shape="tasks-first-load"
       actions={<div className="min-h-8" />}
-      tabs={deep ? <SkeletonPills labels={["All", "Active", "Backlog", "Needs review", "My tasks"]} /> : undefined}
+      tabs={<SkeletonPills labels={["All", "Active", "Backlog", "Needs review", "My tasks"]} />}
     >
       <TasksSample />
     </PageSkeleton>
@@ -270,12 +263,11 @@ function SettingsSample() {
 }
 
 function SpaceSectionSample(props: { section: string }) {
-  const deep = DarkUi.useDarkUi()
   const table = (columns: ReadonlyArray<string>) => <TableSample columns={columns} count={3} />
   if (props.section === "permissions") return <PermissionRulesSample />
-  if (props.section === "members") return table(["Name", "Email", deep ? "Role" : "Status", ""])
-  if (deep && props.section === "memory") return table(["Name", "File size", ""])
-  if (deep && props.section === "drive") return table(["Name", "Date modified", "File size", ""])
+  if (props.section === "members") return table(["Name", "Email", "Role", ""])
+  if (props.section === "memory") return table(["Name", "File size", ""])
+  if (props.section === "drive") return table(["Name", "Date modified", "File size", ""])
   if (props.section === "credentials") return table(["Secret", "Hosts", "Owner", ""])
   if (props.section === "repositories") return table(["Repository", "Description", ""])
   if (props.section === "apps") return table(["App", "Used in", "Status", ""])
@@ -297,12 +289,11 @@ function SpaceSectionSample(props: { section: string }) {
 }
 
 export function SpaceSectionSkeleton() {
-  const deep = DarkUi.useDarkUi()
   const path = Routing.useRenderedPath()
   const shapeId = useShapeId("page")
   const parts = path.split("/")
   if (parts.at(3) === "tasks") return parts.at(4) ? <TaskSkeleton /> : <TasksSkeleton />
-  const pills = deep ? deepSpacePills[parts.at(3) ?? "inbox"] : undefined
+  const pills = spacePills[parts.at(3) ?? "inbox"]
   return (
     <Loading id={shapeId} label="Loading space">
       {pills ? (
@@ -310,7 +301,7 @@ export function SpaceSectionSkeleton() {
           <SkeletonPills labels={pills} />
         </PageTabs>
       ) : null}
-      {deep && deepSpaceTools.has(parts.at(3) ?? "inbox") ? <PageActions>{skeletonTools}</PageActions> : null}
+      {spaceTools.has(parts.at(3) ?? "inbox") ? <PageActions>{skeletonTools}</PageActions> : null}
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-8">
           <SpaceSectionSample section={parts.at(3) ?? "inbox"} />
@@ -321,86 +312,72 @@ export function SpaceSectionSkeleton() {
 }
 
 function SpaceRouteSkeleton(props: { path: ReadonlyArray<string> }) {
-  const deep = DarkUi.useDarkUi()
   const tab = props.path.at(3) ?? "inbox"
   if (tab === "tasks") return props.path.at(4) ? <TaskSkeleton /> : <TasksSkeleton />
   const section = spaceSections[tab] ?? spaceSections.inbox
-  const width = deepSpaceWidths[tab] ?? section.width
-  const pills = deepSpacePills[tab]
+  const layout = section.layout
+  const pills = spacePills[tab]
   const inboxTabs =
     tab === "inbox" ? (
       <div className="min-h-7">
         <span />
       </div>
     ) : null
-  if (deep)
-    return (
-      <div data-screen={`space-${tab}`} className="contents">
-        {width === "full" ? (
-          <Page title={section.title} width="full" tabs={pills ? <SkeletonPills labels={pills} /> : inboxTabs} loading>
-            <SpaceSectionSample section={tab} />
-          </Page>
-        ) : (
-          <Page
-            title={section.title}
-            description={(deepSpaceDescriptions[tab] ?? section.description)?.("this space")}
-            width={width}
-            tabs={pills ? <SkeletonPills labels={pills} /> : undefined}
-            actions={deepSpaceTools.has(tab) ? skeletonTools : undefined}
-            loading
-          >
-            <SpaceSectionSample section={tab} />
-          </Page>
-        )}
-      </div>
-    )
   return (
-    <Page title={section.title} description={section.description?.("this space")} width={section.width} loading>
-      <SpaceSectionSample section={tab} />
-    </Page>
+    <div data-screen={`space-${tab}`} className="contents">
+      {layout.width === "full" && !layout.header ? (
+        <Page title={section.title} {...layout} tabs={pills ? <SkeletonPills labels={pills} /> : inboxTabs} loading>
+          <SpaceSectionSample section={tab} />
+        </Page>
+      ) : (
+        <Page
+          title={section.title}
+          description={section.description?.("this space")}
+          {...layout}
+          tabs={pills ? <SkeletonPills labels={pills} /> : undefined}
+          actions={spaceTools.has(tab) ? skeletonTools : undefined}
+          loading
+        >
+          <SpaceSectionSample section={tab} />
+        </Page>
+      )}
+    </div>
   )
 }
 
 export function RouteSkeleton() {
   const path = Routing.useRenderedPath()
-  const deep = DarkUi.useDarkUi()
+
   if (path.startsWith("/sessions/")) return <ChatSkeleton />
   if (path.startsWith("/tasks/")) return <TaskSkeleton />
-  if (deep && (path === "/drive" || path === "/drive/artifacts"))
+  if (path === "/drive" || path === "/drive/artifacts")
     return (
       <PageSkeleton
         title="Drive"
         description="Files every chat in your organization can read."
-        width="wide"
+        {...pageLayouts.drive}
         tabs={<SkeletonPills labels={["Files", "Artifacts"]} />}
         actions={skeletonTools}
       >
         <TableSample columns={["Name", "Date modified", "File size", ""]} />
       </PageSkeleton>
     )
-  if (path === "/drive") return <PageSkeleton title="Drive" width="full" />
-  if (path === "/drive/artifacts") return <PageSkeleton title="Artifacts" width="full" />
   if (path.startsWith("/spaces/")) return <SpaceRouteSkeleton path={path.split("/")} />
   if (path === "/spaces")
     return (
-      <PageSkeleton title="Spaces" description="Each space gives a team its own credentials, apps and agents.">
+      <PageSkeleton
+        title="Spaces"
+        {...pageLayouts.spaces}
+        description="Each space gives a team its own credentials, apps and agents."
+      >
         <TableSample columns={["Space", "Description", "Members", ""]} />
       </PageSkeleton>
     )
   if (path === "/tasks") return <TasksSkeleton />
-  if (deep && path === "/automations")
+  if (path === "/automations")
     return (
       <PageSkeleton title="Automations" width="full" tabs={<SkeletonPills labels={["Schedules", "Webhooks"]} />}>
         <TableSample columns={["Name", "Space", "Frequency", "Next run", "Status", ""]} />
-      </PageSkeleton>
-    )
-  if (path === "/automations")
-    return (
-      <PageSkeleton
-        title="Automations"
-        description="Agents that run on a schedule, or when another app sends a request."
-      >
-        <TableSample columns={["Automation", "Trigger", "Next run", "Status", ""]} />
       </PageSkeleton>
     )
   if (path.startsWith("/apps/")) return <AppDetailSample />
@@ -408,9 +385,9 @@ export function RouteSkeleton() {
     return (
       <PageSkeleton
         title="Apps"
-        width="wide"
-        tabs={deep ? <SkeletonPills labels={["All", "Managed", "Organization", "Installed"]} /> : undefined}
-        actions={deep ? skeletonTools : <div className="h-8 w-56" />}
+        {...pageLayouts.apps}
+        tabs={<SkeletonPills labels={["All", "Managed", "Organization", "Installed"]} />}
+        actions={skeletonTools}
         description="Apps give Ren new tools. Add one to a space and every chat there can use it."
       >
         <AppListingSample />
@@ -421,56 +398,41 @@ export function RouteSkeleton() {
 }
 
 function HomeSkeleton() {
-  const deep = DarkUi.useDarkUi()
-  if (deep)
-    return (
-      <div data-slot="chat-home" className="relative flex min-h-0 flex-1 flex-col">
-        <header data-slot="page-bar">
-          <Breadcrumb.Root ancestors={[{ key: "space", content: <span>Space</span> }]}>
-            <h1 data-slot="page-title">New chat</h1>
-          </Breadcrumb.Root>
-        </header>
-        <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-            <Logomark
-              outline
-              className="h-[min(40vh,--spacing(84))] w-auto shrink-0 -translate-y-1/4 mask-b-from-25% mask-b-to-72% text-foreground/10"
-            />
-          </div>
-          <div data-slot="chat-home-column" className="relative flex w-full flex-col">
-            <ComposerFrame />
-          </div>
-        </div>
-      </div>
-    )
   return (
-    <div className="relative flex flex-1 flex-col items-center justify-center px-6 pt-4">
-      <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-        <Logomark
-          outline
-          className="h-[min(40vh,--spacing(84))] w-auto shrink-0 -translate-y-1/4 mask-b-from-25% mask-b-to-72% text-foreground/10"
-        />
-      </div>
-      <div className="relative flex w-full max-w-3xl flex-col gap-2">
-        <Button variant="ghost" className="justify-start" disabled>
-          Choose space
-          <IconChevronDown />
-        </Button>
-        <ComposerFrame />
+    <div data-slot="chat-home" className="relative flex min-h-0 flex-1 flex-col">
+      <header data-slot="page-bar">
+        <Breadcrumb.Root ancestors={[{ key: "space", content: <span>Space</span> }]}>
+          <h1 data-slot="page-title">New chat</h1>
+        </Breadcrumb.Root>
+      </header>
+      <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center px-6">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          <Logomark
+            outline
+            className="h-[min(40vh,--spacing(84))] w-auto shrink-0 -translate-y-1/4 mask-b-from-25% mask-b-to-72% text-foreground/10"
+          />
+        </div>
+        <div data-slot="chat-home-column" className="relative flex w-full flex-col">
+          <ComposerFrame />
+        </div>
       </div>
     </div>
   )
 }
 
 function SettingsPageSkeleton() {
-  const deep = DarkUi.useDarkUi()
   const path = Routing.useRenderedPath()
   const section = path.split("/").at(2) ?? "preferences"
+  const widthKey = path === "/settings/providers/keys" ? "inferenceKeys" : section
+  const layout = Object.hasOwn(pageLayouts, widthKey)
+    ? pageLayouts[widthKey as keyof typeof pageLayouts]
+    : pageLayouts.preferences
   const provider = Object.values(Channels.byId).find((provider) => provider.id === path.split("/").at(3))
   if (section === "channels" && provider)
     return (
       <Page
         title={provider.title}
+        {...pageLayouts.channelMappings}
         media={<ChannelMark provider={provider.id} className="size-8" />}
         back={
           <Button variant="ghost" size="sm">
@@ -631,7 +593,7 @@ function SettingsPageSkeleton() {
     channels: "Invoke Ren from where your team already works.",
     permissions: "What agents in every space may do, and what they ask first.",
   }
-  if (deep) {
+  {
     const views: Readonly<Record<string, ReadonlyArray<string>>> = {
       members: ["Members", "Invitations", "Invite links"],
       credentials: ["Apps", "Secrets"],
@@ -655,7 +617,7 @@ function SettingsPageSkeleton() {
             billing: "Your plan, credits and invoices.",
           }[section]
         }
-        width={section === "general" || section === "preferences" ? "settings" : "wide"}
+        {...layout}
         tabs={pills ? <SkeletonPills labels={pills} /> : undefined}
         actions={["members", "credentials", "memory", "usage"].includes(section) ? skeletonTools : undefined}
         loading
@@ -664,20 +626,4 @@ function SettingsPageSkeleton() {
       </Page>
     )
   }
-  return (
-    <Page
-      title={titles[section] ?? "Settings"}
-      description={descriptions[section]}
-      tabs={
-        ["members", "credentials", "permissions"].includes(section) ? (
-          <div className="min-h-8">
-            <span />
-          </div>
-        ) : undefined
-      }
-      loading
-    >
-      {body}
-    </Page>
-  )
 }

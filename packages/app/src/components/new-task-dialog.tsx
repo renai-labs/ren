@@ -354,7 +354,8 @@ export function NewTaskDialog(props: {
         initialFocus={titleRef}
         data-task-composer=""
         data-expanded={expanded || undefined}
-        className={cn("top-[12%] translate-y-0 gap-0 p-0", expanded ? "sm:max-w-5xl" : "sm:max-w-3xl")}
+        layout={expanded ? "full" : "wide"}
+        flush
       >
         <div data-part="head" className="flex items-center gap-2 p-4 pb-2">
           <Breadcrumb.Root

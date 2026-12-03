@@ -215,7 +215,12 @@ function ToolsDialog(props: { name: string; result: McpInspectionResult; onClose
   ].filter((group) => group.tools.length > 0)
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <DialogContent data-dialog="tools" className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent
+        data-dialog="tools"
+        layout="wide"
+        flush
+        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden"
+      >
         <DialogHeader className="border-b py-4 pr-14 pl-6">
           <DialogTitle>{props.name} tools</DialogTitle>
         </DialogHeader>

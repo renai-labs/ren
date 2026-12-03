@@ -24,6 +24,7 @@ import {
   TableSample,
   useShapeId,
 } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { errorMessage } from "../../lib/errors.js"
 import { Pages } from "../../lib/pages.js"
@@ -31,7 +32,6 @@ import { RouterContext } from "../../lib/router-context.js"
 import { Platform } from "../../platform/platform.js"
 import { formatMoney, freePlan, invoiceStatus, planName, planPriceCents, wholeDollars } from "./plan-cards.js"
 import { PlansGrid } from "./plans-grid.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const route = getRouteApi("/_authed/_shell/settings/_admin/billing")
 
@@ -48,7 +48,7 @@ const invoiceTones = { paid: "ok", failed: "error", neutral: "neutral" } as cons
 
 export function BillingPage() {
   const { api } = RouterContext.useRouterContext()
-  const deep = DarkUi.useDarkUi()
+
   const search = route.useSearch()
   const navigate = route.useNavigate()
   const tab = search.tab ?? "billing"
@@ -59,8 +59,9 @@ export function BillingPage() {
   const summary = billing.data ?? sample
   return (
     <Page
+      {...pageLayouts.billing}
       title="Billing & plans"
-      description={deep ? "Your plan, credits and invoices." : undefined}
+      description={"Your plan, credits and invoices."}
       loading={billing.isPending}
       tabs={
         <Tabs value={tab} onValueChange={(value: string) => openTab(value)}>
@@ -83,7 +84,7 @@ export function BillingPage() {
               <PlanCard billing={summary} plans={plans.data} onChoosePlan={() => openTab("plans")} />
               <CreditsCard billing={summary} />
             </div>
-            {deep ? <h2 data-slot="page-section-title">Invoices</h2> : null}
+            <h2 data-slot="page-section-title">Invoices</h2>
             <Invoices />
           </>
         ) : null}

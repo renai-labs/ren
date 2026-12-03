@@ -17,9 +17,9 @@ import { AddAppDialog } from "../../components/add-app-dialog.js"
 import { AccountList, AppGrid, AppListingSample, AppRow, AppSection, AppSheet } from "../../components/app-list.js"
 import { CustomAppDialog } from "../../components/custom-app-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { AppsTable, rowBadge, rowMenuItems, type AppsTableRow } from "../../components/apps-table.js"
-import { DarkUi } from "../../lib/dark-ui.js"
-import { PageActions, PageTabs, PageTabsList, PageTabsTrigger, TableSample, useShapeId } from "../../components/page.js"
+import { rowBadge, rowMenuItems, type AppsTableRow } from "../../components/apps-table.js"
+
+import { PageActions, PageTabs, PageTabsList, PageTabsTrigger, useShapeId } from "../../components/page.js"
 import { LoadMore } from "../../components/load-more.js"
 import { afterRemoval } from "../../components/space-removal.js"
 import { RowMenu, type RowMenuItem } from "../../components/row-menu.js"
@@ -247,7 +247,7 @@ export function SpaceAppsTab() {
   const { api } = RouterContext.useRouterContext()
   const space = useSpace()
   const shapeId = useShapeId("apps")
-  const deep = DarkUi.useDarkUi()
+
   const reach = useQuery({
     ...api["app-profile-reach"].space.profiles.queryOptions({ id: space.id }),
     refetchOnWindowFocus: "always",
@@ -350,24 +350,11 @@ export function SpaceAppsTab() {
         <>
           <Loading id={shapeId} loading={reach.isPending || catalog.pending} label="Loading apps">
             {reach.isPending || catalog.pending ? (
-              deep ? (
-                <AppListingSample title="Installed" count={4} />
-              ) : (
-                <TableSample columns={["App", "Used in", "Status", ""]} count={3} />
-              )
-            ) : deep ? (
+              <AppListingSample title="Installed" count={4} />
+            ) : (
               <InstalledApps
                 rows={shown.items}
                 total={rows.length}
-                empty={<NoApps query={query} space={space.name} onAdd={() => setAdding(true)} />}
-                onOpen={setOpened}
-                onNew={(appId) => setProfile({ appId, from, newAccount: true })}
-                onAdd={(appId) => setProfile({ appId, from })}
-                remove={remove}
-              />
-            ) : (
-              <AppsTable
-                rows={shown.items}
                 empty={<NoApps query={query} space={space.name} onAdd={() => setAdding(true)} />}
                 onOpen={setOpened}
                 onNew={(appId) => setProfile({ appId, from, newAccount: true })}

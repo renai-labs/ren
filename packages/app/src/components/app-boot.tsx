@@ -3,7 +3,6 @@ import { useLocation } from "@tanstack/react-router"
 import type { CSSProperties } from "react"
 import { Preference } from "../lib/preference.js"
 import { SidebarPreferences } from "../lib/sidebar-preferences.js"
-import { DarkUi } from "../lib/dark-ui.js"
 
 const outsideShell =
   /^\/(?:login|signup|forgot-password|reset-password|verify-email|consent|invites|join|organizations)(?:\/|$)/u
@@ -39,9 +38,8 @@ function ShellBoot() {
 }
 
 export function AppBoot() {
-  const deep = DarkUi.useDarkUi()
   const path = useLocation({ select: (location) => location.pathname })
-  if (deep && !outsideShell.test(path)) return <ShellBoot />
+  if (!outsideShell.test(path)) return <ShellBoot />
   return (
     <output aria-label="Loading Ren…" className="flex min-h-svh items-center justify-center bg-background">
       <LoadingMark />

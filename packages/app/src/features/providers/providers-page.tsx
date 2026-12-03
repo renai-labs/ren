@@ -14,6 +14,7 @@ import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { ChatGptGuide } from "./chatgpt-guide.js"
 import { EditableText } from "../../components/editable-text.js"
 import { Page, PageTabsList, PageTabsTrigger, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { SubscriptionMeters } from "../../components/subscription-meters.js"
@@ -21,7 +22,6 @@ import { useCanAdminister } from "../../lib/use-organization.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Platform } from "../../platform/platform.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 type ProviderConnection = RenInferenceConnection
 
@@ -30,7 +30,7 @@ const providers = [
   { name: "OpenAI", product: "ChatGPT" },
 ]
 
-function NoSubscriptions(props: { product: string; unavailable: boolean; onConnect: (() => void) | undefined }) {
+export function NoSubscriptions(props: { product: string; unavailable: boolean; onConnect: (() => void) | undefined }) {
   if (props.unavailable) return <EmptyState>Subscriptions aren’t available on this server yet.</EmptyState>
   return (
     <EmptyState
@@ -48,7 +48,7 @@ function NoSubscriptions(props: { product: string; unavailable: boolean; onConne
   )
 }
 
-function SubscriptionList(props: {
+export function SubscriptionList(props: {
   loading: boolean
   rows: ReadonlyArray<ProviderConnection>
   product: string
@@ -96,7 +96,7 @@ function SubscriptionList(props: {
 export function ProvidersPage() {
   const { api } = RouterContext.useRouterContext()
   const platform = Platform.usePlatform()
-  const deep = DarkUi.useDarkUi()
+
   const isAdmin = useCanAdminister()
   const list = useQuery({ ...api["ren-inference"].connection.list.queryOptions(), retry: false })
   const connections = list.data ?? []
@@ -143,10 +143,11 @@ export function ProvidersPage() {
   )
   return (
     <Page
+      {...pageLayouts.providers}
       title="Providers"
       description="Subscriptions your agents run on."
-      aside={deep ? undefined : pageActions}
-      actions={deep ? pageActions : undefined}
+      aside={undefined}
+      actions={pageActions}
       tabs={
         <Tabs value={tab} onValueChange={setTab}>
           <PageTabsList aria-label="Providers">
@@ -221,7 +222,7 @@ const enterDelays = [
   "delay-240",
 ]
 
-function SubscriptionCard(props: {
+export function SubscriptionCard(props: {
   connection: ProviderConnection
   index: number
   onReconnect: () => void

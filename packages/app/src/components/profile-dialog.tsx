@@ -19,7 +19,7 @@ import {
 import { Alert, AlertDescription } from "@ren/ui/alert"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
-import { Empty, EmptyContent, EmptyHeader, EmptyMedia } from "@ren/ui/empty"
+
 import {
   Field,
   FieldContent,
@@ -69,7 +69,7 @@ import {
   type Status,
 } from "../lib/apps.js"
 import { cn } from "cn"
-import { DarkUi } from "../lib/dark-ui.js"
+
 import { RouterContext } from "../lib/router-context.js"
 
 type App = CatalogApp
@@ -120,7 +120,7 @@ export function ProfileDialog(props: ProfileTarget & { onClose: () => void }) {
   const [section, setSection] = useState<"edit" | "connection">("edit")
   const [motion, setMotion] = useState<keyof typeof slides>("none")
   const signIn = useSignIn(() => setWaiting(true))
-  const deep = DarkUi.useDarkUi()
+
   const profile = useQuery({
     ...api["app-profile"].get.queryOptions({ idOrSlug: profileId ?? "" }),
     enabled: Boolean(profileId),
@@ -183,9 +183,10 @@ export function ProfileDialog(props: ProfileTarget & { onClose: () => void }) {
       <DialogContent // ast-grep-ignore: require-overlay-title -- each step renders its DialogTitle through Screen
         showCloseButton={false}
         data-dialog="profile"
-        className="flex max-h-[calc(100dvh-(--spacing(8)))] min-h-[min(--spacing(120),calc(100dvh-(--spacing(8))))] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+        flush
+        className="flex max-h-[calc(100dvh-(--spacing(8)))] min-h-[min(--spacing(120),calc(100dvh-(--spacing(8))))] flex-col gap-0 overflow-hidden"
       >
-        {back && deep ? (
+        {back ? (
           <Button
             variant="ghost"
             size="icon-sm"
@@ -195,12 +196,6 @@ export function ProfileDialog(props: ProfileTarget & { onClose: () => void }) {
             onClick={back}
           >
             <IconChevronLeft />
-          </Button>
-        ) : null}
-        {back && !deep ? (
-          <Button variant="ghost" size="sm" className="absolute top-3 left-3 z-10 text-muted-foreground" onClick={back}>
-            <IconChevronLeft data-icon="inline-start" />
-            Back
           </Button>
         ) : null}
         <div key={[step, mode, from?.spaceId].join("-")} className={cn("flex min-h-0 flex-1 flex-col", slides[motion])}>
@@ -1191,7 +1186,7 @@ function SpacesStep(props: { app: App; newAccount: boolean; onPick: (space: From
   const joined = useSpaces().joined
   const profiles = useAppProfiles([props.app.id])
   const app = props.app
-  const deep = DarkUi.useDarkUi()
+
   const added = (space: (typeof joined)[number]) =>
     profiles
       .of(app.id)
@@ -1210,13 +1205,7 @@ function SpacesStep(props: { app: App; newAccount: boolean; onPick: (space: From
       {profiles.pending ? (
         <SkeletonRows count={3} label="Loading spaces" />
       ) : (
-        <div
-          data-part="spaces"
-          className={cn(
-            "flex w-full flex-col text-left",
-            !deep && "divide-y overflow-hidden rounded-lg border bg-card",
-          )}
-        >
+        <div data-part="spaces" className={cn("flex w-full flex-col text-left", false)}>
           {joined.map((space) => {
             const isAdded = added(space)
             return (
@@ -1249,10 +1238,7 @@ function SpacesStep(props: { app: App; newAccount: boolean; onPick: (space: From
                     Added
                   </span>
                 ) : null}
-                {!isAdded && deep ? <span data-part="add">Add</span> : null}
-                {deep ? null : (
-                  <IconChevronRight className="text-muted-foreground transition-transform duration-150 ease-out group-hover/row:translate-x-0.5" />
-                )}
+                {!isAdded ? <span data-part="add">Add</span> : null}
               </Button>
             )
           })}
@@ -1271,68 +1257,33 @@ function Screen(props: {
   note?: ReactNode
   onSubmit?: () => void
 }) {
-  const deep = DarkUi.useDarkUi()
-  if (deep)
-    return (
-      <form
-        data-part="screen"
-        className="relative flex min-h-0 flex-1 flex-col"
-        onSubmit={(event) => {
-          event.preventDefault()
-          props.onSubmit?.()
-        }}
-      >
-        <div data-slot="dialog-header" className="flex">
-          <AppIcon name={props.app.name} description={props.app.description} icon={props.app.icon} size="lg" />
-          <div data-part="heading" className="flex min-w-0 flex-1 flex-col">
-            <DialogTitle>{props.title}</DialogTitle>
-            {props.description ? <DialogDescription>{props.description}</DialogDescription> : null}
-          </div>
-          <DialogClose data-close="icon" render={<Button variant="ghost" size="icon-sm" />}>
-            <IconX />
-            <span className="sr-only">Close</span>
-          </DialogClose>
-        </div>
-        {props.children || props.note ? (
-          <div data-part="body" className="flex min-h-0 flex-col overflow-y-auto overscroll-contain">
-            {props.children}
-            {props.note ? <p data-slot="field-description">{props.note}</p> : null}
-          </div>
-        ) : null}
-        {props.action ? <div data-slot="dialog-footer">{props.action}</div> : null}
-      </form>
-    )
   return (
     <form
+      data-part="screen"
       className="relative flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => {
         event.preventDefault()
         props.onSubmit?.()
       }}
     >
-      <Empty className="min-h-0 justify-start gap-8 overflow-y-auto overscroll-contain px-10 pt-12 pb-6">
-        <EmptyHeader className="max-w-xs gap-3">
-          <EmptyMedia className="mb-3">
-            <AppIcon
-              name={props.app.name}
-              description={props.app.description}
-              icon={props.app.icon}
-              className="size-20 rounded-[--spacing(5.5)] text-3xl shadow-sm ring-1 ring-foreground/10"
-            />
-          </EmptyMedia>
-          <DialogTitle className="text-2xl/8 font-semibold tracking-heading">{props.title}</DialogTitle>
-          {props.description ? (
-            <DialogDescription className="text-balance">{props.description}</DialogDescription>
-          ) : null}
-        </EmptyHeader>
-        {props.children ? <EmptyContent className="max-w-sm gap-4">{props.children}</EmptyContent> : null}
-      </Empty>
-      {props.action || props.note ? (
-        <div className="flex shrink-0 flex-col gap-3 px-10 pt-2 pb-8">
-          {props.action}
-          {props.note ? <p className="text-center text-xs text-muted-foreground">{props.note}</p> : null}
+      <div data-slot="dialog-header" className="flex">
+        <AppIcon name={props.app.name} description={props.app.description} icon={props.app.icon} size="lg" />
+        <div data-part="heading" className="flex min-w-0 flex-1 flex-col">
+          <DialogTitle>{props.title}</DialogTitle>
+          {props.description ? <DialogDescription>{props.description}</DialogDescription> : null}
+        </div>
+        <DialogClose data-close="icon" render={<Button variant="ghost" size="icon-sm" />}>
+          <IconX />
+          <span className="sr-only">Close</span>
+        </DialogClose>
+      </div>
+      {props.children || props.note ? (
+        <div data-part="body" className="flex min-h-0 flex-col overflow-y-auto overscroll-contain">
+          {props.children}
+          {props.note ? <p data-slot="field-description">{props.note}</p> : null}
         </div>
       ) : null}
+      {props.action ? <div data-slot="dialog-footer">{props.action}</div> : null}
     </form>
   )
 }
@@ -1414,7 +1365,7 @@ function EditStep(props: {
   onDone: () => void
 }) {
   const profile = props.profile
-  const deep = DarkUi.useDarkUi()
+
   const spaces = useSpaces().joined.filter((space) => space.kind !== "private")
   const edit = useEditProfile(profile, props.onDone)
   const included = useApps(props.app.dependsOn)
@@ -1431,13 +1382,9 @@ function EditStep(props: {
             {edit.pending ? <Spinner data-icon="inline-start" /> : null}
             Save
           </Button>
-          {deep ? (
-            <div data-footer="start" data-tone="destructive">
-              <DeleteAccount profile={profile} app={props.app} onDeleted={props.onDone} />
-            </div>
-          ) : (
+          <div data-footer="start" data-tone="destructive">
             <DeleteAccount profile={profile} app={props.app} onDeleted={props.onDone} />
-          )}
+          </div>
         </>
       }
     >

@@ -82,7 +82,8 @@ export function AppGrid(props: { label: string; children: ReactNode }) {
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a grid of Item rows; Item renders a div
       role="list"
       aria-label={props.label}
-      className="-mx-2 grid grid-cols-1 gap-x-6 gap-y-0.5 md:grid-cols-2"
+      data-slot="app-grid"
+      className="-mx-2 grid grid-cols-1 gap-x-5 gap-y-1 md:grid-cols-2"
     >
       {props.children}
     </div>
@@ -133,20 +134,13 @@ export function AppRow(props: {
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Item renders a div inside the list grid
       role="listitem"
       data-app-row=""
-      className={cn(
-        "relative flex-nowrap gap-3 has-[[data-slot=app-open]:hover]:bg-muted",
-        props.compact ? "px-2 py-2.5" : "p-2",
-      )}
+      className={cn("relative flex-nowrap gap-3", props.compact ? "px-2 py-2.5" : "p-2")}
     >
-      <ItemMedia>
-        {props.compact ? (
-          <AppIcon name={props.name} description={props.caption} icon={props.icon} className="size-9 rounded-lg" />
-        ) : (
-          <AppIcon name={props.name} description={props.caption} icon={props.icon} size="lg" />
-        )}
+      <ItemMedia className="self-center">
+        <AppIcon name={props.name} description={props.caption} icon={props.icon} className="size-(--app-row-icon)" />
       </ItemMedia>
-      <ItemContent className="min-w-0 gap-0.5">
-        <ItemTitle className={cn("max-w-full", props.compact ? "font-medium" : "font-normal")}>
+      <ItemContent>
+        <ItemTitle className="max-w-full">
           {props.onOpen ? (
             <Button
               variant="ghost"
@@ -161,7 +155,7 @@ export function AppRow(props: {
           )}
           {props.attention ? <AttentionDot label={props.attentionLabel} /> : null}
         </ItemTitle>
-        <ItemDescription className={cn("line-clamp-1", props.compact && "text-xs")}>{props.caption}</ItemDescription>
+        <ItemDescription className="line-clamp-1">{props.caption}</ItemDescription>
       </ItemContent>
       {props.action ? (
         <ItemActions className="pointer-events-none relative [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
@@ -507,7 +501,7 @@ function SkillDialog(props: { appId: string; slug: string; skill: Skill; icon: R
       }}
     >
       {skill.type === "content" ? (
-        <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+        <DialogContent layout="wide" flush className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden">
           <DialogHeader className="gap-3 px-6 pt-6 pr-14 pb-5">
             {props.icon}
             <DialogTitle className="text-lg [overflow-wrap:anywhere]">
@@ -518,7 +512,7 @@ function SkillDialog(props: { appId: string; slug: string; skill: Skill; icon: R
           <SkillInstructions appId={props.appId} slug={props.slug} />
         </DialogContent>
       ) : (
-        <DialogContent className="justify-items-center gap-4 p-6 sm:max-w-sm">
+        <DialogContent layout="confirm" className="justify-items-center gap-4 p-6">
           <DialogHeader className="items-center gap-3 px-8 text-center">
             {props.icon}
             <DialogTitle className="text-lg [overflow-wrap:anywhere]">
@@ -695,7 +689,7 @@ function McpDialog(props: { mcp: Mcp; listing: Listing; sample: number; icon: Re
         if (!open) props.onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+      <DialogContent layout="wide" flush className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden">
         <DialogHeader className="flex-row items-center justify-between gap-4 border-b py-4 pr-14 pl-6">
           <div className="flex min-w-0 items-center gap-3">
             {props.icon}

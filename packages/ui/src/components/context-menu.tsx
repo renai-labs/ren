@@ -29,10 +29,11 @@ function ContextMenuContent({
         sideOffset={sideOffset}
       >
         <ContextMenuPrimitive.Popup
+          data-menu-surface="menu"
           data-slot="context-menu-content"
           className={cn(
             // oxlint-disable-next-line ren/require-companion-class -- Base UI focuses the menu when it opens; arrow keys move a visible highlight instead of a ring
-            "z-50 max-h-(--available-height) min-w-40 origin-(--transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay duration-100 outline-none data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:overflow-hidden data-closed:fade-out-0 data-closed:zoom-out-95",
+            "z-50 min-w-40 outline-none",
             className,
           )}
           {...props}
@@ -49,12 +50,10 @@ function ContextMenuItem({
 }: ContextMenuPrimitive.Item.Props & { variant?: "default" | "destructive" }) {
   return (
     <ContextMenuPrimitive.Item
+      data-menu-item="action"
       data-slot="context-menu-item"
       data-variant={variant}
-      className={cn(
-        "relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm wrap-anywhere outline-hidden select-none focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 data-[variant=destructive]:focus:text-destructive dark:data-[variant=destructive]:focus:bg-destructive/20 data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 not-data-[variant=destructive]:[&_svg:not([class*='text-'])]:text-muted-foreground not-data-[variant=destructive]:focus:[&_svg:not([class*='text-'])]:text-accent-foreground data-[variant=destructive]:*:[svg]:text-destructive",
-        className,
-      )}
+      className={cn("relative flex items-center wrap-anywhere outline-hidden select-none", className)}
       {...props}
     />
   )

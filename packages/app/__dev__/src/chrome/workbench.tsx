@@ -4,7 +4,7 @@ import { Canvas, type CanvasHandle } from "./canvas.js"
 import { Coverage } from "./coverage.js"
 import { Panel } from "./panel.js"
 import { ReviewPage } from "./review-page.js"
-import { orderedSections, Sidebar } from "./sidebar.js"
+import { entriesOf, orderedSections, Sidebar } from "./sidebar.js"
 import {
   getView,
   onStageKey,
@@ -29,8 +29,12 @@ export function Workbench() {
   const visited = useRef(false)
   if (view.page !== "sweep") visited.current = true
   const stories = manifest.stories
-  const ordered = useMemo(() => orderedSections(stories).flatMap((section) => section.stories), [stories])
-  const story = stories.find((candidate) => candidate.id === view.story) ?? (view.page === "" ? ordered[0] : undefined)
+  const ordered = useMemo(
+    () => orderedSections(stories).flatMap((section) => section.stories.flatMap(entriesOf)),
+    [stories],
+  )
+  const story =
+    stories.find((candidate) => candidate.id === view.story) ?? (view.page === "" ? ordered[0]?.story : undefined)
 
   useEffect(() => {
     const received = (event: MessageEvent<StageMessage>) => {
@@ -58,9 +62,13 @@ export function Workbench() {
       if (key.key === "-") return canvas.current?.zoomBy(0.8)
       if (key.key === "Escape") return setSelected(false)
       if (key.key === "[" || key.key === "]") {
-        const at = ordered.findIndex((candidate) => candidate.id === current.story)
+        const at = ordered.findIndex(
+          ({ story, part }) =>
+            story.id === current.story &&
+            (part === undefined || part === (current.values.part ?? story.controls.part?.value)),
+        )
         const next = ordered[(at + (key.key === "]" ? 1 : -1) + ordered.length) % ordered.length]
-        if (next) openStory(next.id)
+        if (next) openStory(next.story.id, next.part === undefined ? {} : { part: next.part })
       }
     }
     const handler = (phase: "down" | "up") => (event: KeyboardEvent) => {

@@ -158,7 +158,8 @@ export function AddAppDialog(props: {
         <DialogContent
           data-dialog="add-app"
           data-height="fixed"
-          className="flex h-[min(--spacing(140),calc(100dvh-(--spacing(16))))] flex-col gap-0 p-0 sm:max-w-140"
+          flush
+          className="flex h-[min(--spacing(140),calc(100dvh-(--spacing(16))))] flex-col gap-0"
         >
           <DialogHeader className="px-6 pt-6 pb-4">
             <DialogTitle className="text-base">Add apps to {props.space.name}</DialogTitle>

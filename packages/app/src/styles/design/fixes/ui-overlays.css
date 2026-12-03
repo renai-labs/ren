@@ -1,0 +1,24 @@
+html:root [data-sonner-toast] [data-button][data-cancel] {
+  border: 1px solid var(--ui-edge);
+  background-color: var(--ui-chip);
+  color: var(--ui-text-2);
+  box-shadow: var(--ui-contact);
+}
+
+@media (hover: hover) {
+  html:root [data-sonner-toast] [data-button][data-cancel]:hover {
+    background-color: var(--ui-control-hover);
+    color: var(--ui-text);
+  }
+}
+
+html:root
+  [data-slot="calendar"]
+  [data-outside="true"]
+  button[data-day][data-slot="button"][data-variant]:is(
+    [data-selected-single="true"],
+    [data-range-start="true"],
+    [data-range-end="true"]
+  ) {
+  color: var(--ui-accent-fg);
+}

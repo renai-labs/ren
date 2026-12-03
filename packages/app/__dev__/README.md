@@ -168,10 +168,9 @@ If `play` cannot find its target, the story reports a console error, and the swe
 
 ## Checks
 
-- **Coverage** (`?view=coverage`): every `.tsx` under `packages/ui/src/components` and the app's `components`,
-  `features`, `routes` and `icons` must be listed in some story's `source` and have its exported components named in
-  that story, or be in `kit/coverage-ignore.ts` with the reason.
-- **Sweep** (`?view=sweep&c=<story id or folder>`): must report nothing broken before a story is done.
+- **Coverage** (`?view=coverage`) lists `.tsx` files in `packages/app/src` and `packages/ui/src`. Link each visual file from a story's `source`. For a nonvisual file, give the reason in `kit/coverage-ignore.ts`.
+- A file link does not prove component parity. Check that the sidebar opens the component on its own and that each state control reaches the intended UI.
+- **Sweep** (`?view=sweep&c=<story id or folder>`) checks for runtime errors. Also check the result of each interaction, such as a visible error message or a disabled Save button.
 - Lint, type-check and knip skip this folder (`oxlint.config.ts`, `packages/app/tsconfig.json`, `knip.json`): stories
   break product rules on purpose (raw fixtures, effects, DOM queries). Write them as if they were type-checked anyway.
 

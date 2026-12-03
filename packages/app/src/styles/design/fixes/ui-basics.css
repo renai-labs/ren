@@ -1,0 +1,8 @@
+html:root [data-slot="breadcrumb-item"] > [data-slot="breadcrumb-ellipsis"] {
+  padding-inline: 0;
+  color: var(--ui-text-3);
+}
+
+html:root .cn-input-otp:has(input[aria-invalid="true"]) [data-slot="input-otp-slot"] {
+  border-color: var(--destructive);
+}

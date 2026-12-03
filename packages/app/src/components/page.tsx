@@ -3,6 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   createContext,
   Fragment,
+  Suspense,
   use,
   useLayoutEffect,
   useState,
@@ -26,28 +27,12 @@ import {
 import { cn } from "cn"
 import { TabsList, TabsTrigger } from "@ren/ui/tabs"
 import { Routing } from "../lib/routing.js"
-import { DarkUi } from "../lib/dark-ui.js"
 
-export const pageWidths = {
-  column: "max-w-200",
-  settings: "max-w-200",
-  wide: "max-w-236",
-} as const
-
-export type PageWidth = keyof typeof pageWidths | "full"
+import type { PageLayout, PageWidth } from "../lib/page-layout.js"
 
 const columnHead = "mx-auto flex w-full shrink-0 flex-col gap-6 px-6 pt-22"
-const columnBody = "mx-auto flex w-full flex-1 flex-col gap-6 px-6 pt-6 pb-12 has-data-[page-fill]:min-h-0"
-
-const pageFrames: Record<PageWidth, { readonly head: string; readonly body: string }> = {
-  column: { head: cn(columnHead, pageWidths.column), body: cn(columnBody, pageWidths.column) },
-  settings: { head: cn(columnHead, pageWidths.settings), body: cn(columnBody, pageWidths.settings) },
-  wide: { head: cn(columnHead, pageWidths.wide), body: cn(columnBody, pageWidths.wide) },
-  full: {
-    head: "flex shrink-0 flex-col gap-4 px-8 pt-8",
-    body: "flex flex-1 flex-col gap-4 px-8 pt-4 pb-3 has-data-[page-fill]:min-h-0",
-  },
-}
+const pageBody = "flex flex-1 flex-col has-data-[page-fill]:min-h-0"
+const columnBody = "mx-auto w-full gap-6 px-6 pt-6 pb-12"
 
 type PageProps = {
   title: string
@@ -60,6 +45,7 @@ type PageProps = {
   tabs?: ReactNode | undefined
   actions?: ReactNode | undefined
   width?: PageWidth | undefined
+  header?: PageLayout["header"]
   footer?: ReactNode | undefined
   loading?: boolean | undefined
   shape?: string | undefined
@@ -72,7 +58,7 @@ const PageTabsCount = createContext<Dispatch<SetStateAction<number>> | null>(nul
 
 export function PageActions(props: { children: ReactNode }) {
   const slot = use(PageActionsSlot)
-  return slot ? createPortal(props.children, slot) : null
+  return slot ? createPortal(<Suspense fallback={null}>{props.children}</Suspense>, slot) : null
 }
 
 export function PageTabs(props: { children: ReactNode }) {
@@ -85,14 +71,18 @@ export function PageTabs(props: { children: ReactNode }) {
   return slot ? createPortal(props.children, slot) : null
 }
 
-function PageHeading(props: Pick<PageProps, "title" | "description">) {
+function PageHeading(props: Pick<PageProps, "title" | "description"> & { truncate?: boolean }) {
   return (
     <>
       <h1 data-slot="page-title" className="text-xl font-medium">
         {props.title}
       </h1>
       {props.description ? (
-        <p data-slot="page-description" className="text-sm text-muted-foreground">
+        <p
+          data-slot="page-description"
+          className={cn("text-sm text-muted-foreground", props.truncate && "truncate")}
+          title={props.truncate ? props.description : undefined}
+        >
           {props.description}
         </p>
       ) : null}
@@ -150,14 +140,7 @@ function PageHeader(props: PageProps) {
   return (
     <header data-slot="page-header" className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
       <div className="flex min-w-0 flex-col gap-1">
-        <h1 data-slot="page-title" className="text-xl font-medium">
-          {props.title}
-        </h1>
-        {props.description ? (
-          <p data-slot="page-description" className="truncate text-sm text-muted-foreground" title={props.description}>
-            {props.description}
-          </p>
-        ) : null}
+        <PageHeading title={props.title} description={props.description} truncate />
       </div>
       {props.actions ? <PageToolbar>{props.actions}</PageToolbar> : null}
     </header>
@@ -165,72 +148,12 @@ function PageHeader(props: PageProps) {
 }
 
 export function Page(props: PageProps) {
-  const deep = DarkUi.useDarkUi()
-  if (deep && (props.width ?? "column") === "full") return <BarPage {...props} />
-  return <ColumnPage {...props} />
-}
-
-function BarPage(props: PageProps) {
   const shapeId = useShapeId(props.shape ?? "page")
   const [slot, setSlot] = useState<HTMLElement | null>(null)
   const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
   const [mountedTabs, setMountedTabs] = useState(0)
-  const tabbed = props.tabs !== undefined || mountedTabs > 0
-  return (
-    <div data-slot="page" data-page-width="full" className="flex min-h-0 w-full flex-1 flex-col">
-      <header data-slot="page-bar">
-        {props.back}
-        {props.media}
-        <h1 data-slot="page-title">{props.title}</h1>
-        {props.description ? (
-          <p data-slot="page-description" title={props.description}>
-            {props.description}
-          </p>
-        ) : null}
-        {props.menu}
-        <div data-slot="page-actions">
-          {props.aside}
-          {tabbed ? null : props.actions}
-          <div ref={setSlot} className="contents" />
-        </div>
-      </header>
-      <div data-slot="page-toolbar" hidden={!tabbed}>
-        <div data-slot="page-tabs">
-          {props.tabs}
-          <div ref={setTabsSlot} className="contents" />
-        </div>
-        {tabbed && props.actions ? <div data-slot="page-tools">{props.actions}</div> : null}
-      </div>
-      {props.leading ? <div data-slot="page-leading">{props.leading}</div> : null}
-      <Loading
-        id={shapeId}
-        loading={props.loading ?? false}
-        label={`Loading ${props.title}`}
-        className="flex min-h-0 flex-1 scrollbar-thin flex-col overflow-y-auto overscroll-contain has-data-[page-fill]:overflow-y-hidden"
-      >
-        <div data-slot="page-body" className="flex flex-1 flex-col has-data-[page-fill]:min-h-0">
-          <PageActionsSlot value={slot}>
-            <PageTabsSlot value={tabsSlot}>
-              <PageTabsCount value={setMountedTabs}>
-                <div className="flex flex-1 flex-col gap-8 has-data-[page-fill]:min-h-0">{props.children}</div>
-              </PageTabsCount>
-            </PageTabsSlot>
-          </PageActionsSlot>
-          {props.footer ? <PageFooter>{props.footer}</PageFooter> : null}
-        </div>
-      </Loading>
-    </div>
-  )
-}
-
-function ColumnPage(props: PageProps) {
-  const deep = DarkUi.useDarkUi()
-  const shapeId = useShapeId(props.shape ?? "page")
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
-  const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
-  const [mountedTabs, setMountedTabs] = useState(0)
-  const width = props.width ?? "column"
-  const frame = pageFrames[width]
+  const width = props.width ?? "wide"
+  const bar = width === "full" && props.header !== "heading"
   const tabbed = props.tabs !== undefined || mountedTabs > 0
   const actions = (
     <>
@@ -241,38 +164,65 @@ function ColumnPage(props: PageProps) {
   return (
     <div
       data-slot="page"
-      data-page-width={deep ? "grid" : width === "settings" ? "column" : width}
-      data-page-grid={deep && width === "settings" ? "settings" : undefined}
+      data-page-width={bar ? "full" : "grid"}
+      data-page-grid={bar ? undefined : width}
       className="flex min-h-0 w-full flex-1 flex-col"
     >
-      <div className="shrink-0 scrollbar-thin [scrollbar-gutter:stable] overflow-hidden">
-        <div data-slot="page-head" className={frame.head}>
-          {props.back ? (
-            <div data-slot="page-back" className="flex">
-              {props.back}
+      {bar ? (
+        <Fragment key="bar">
+          <header data-slot="page-bar">
+            {props.back}
+            {props.media}
+            <h1 data-slot="page-title">{props.title}</h1>
+            {props.description ? (
+              <p data-slot="page-description" title={props.description}>
+                {props.description}
+              </p>
+            ) : null}
+            {props.menu}
+            <div data-slot="page-actions">
+              {props.aside}
+              {tabbed ? null : props.actions}
+              <div ref={setSlot} className="contents" />
             </div>
-          ) : null}
-          <PageHeader {...props} actions={tabbed ? undefined : actions} />
-          <PageTabsRow tabs={props.tabs} onSlot={setTabsSlot} actions={tabbed ? actions : undefined} />
-          {props.leading && width !== "full" ? (
-            <div data-slot="page-leading" className="flex min-h-8 items-center">
-              {props.leading}
+          </header>
+          <div data-slot="page-toolbar" hidden={!tabbed}>
+            <div data-slot="page-tabs">
+              {props.tabs}
+              <div ref={setTabsSlot} className="contents" />
             </div>
-          ) : (
-            props.leading
-          )}
+            {tabbed && props.actions ? <div data-slot="page-tools">{props.actions}</div> : null}
+          </div>
+          {props.leading ? <div data-slot="page-leading">{props.leading}</div> : null}
+        </Fragment>
+      ) : (
+        <div className="shrink-0 scrollbar-thin [scrollbar-gutter:stable] overflow-hidden">
+          <div data-slot="page-head" className={columnHead}>
+            {props.back ? (
+              <div data-slot="page-back" className="flex">
+                {props.back}
+              </div>
+            ) : null}
+            <PageHeader {...props} actions={tabbed ? undefined : actions} />
+            <PageTabsRow tabs={props.tabs} onSlot={setTabsSlot} actions={tabbed ? actions : undefined} />
+            {props.leading ? (
+              <div data-slot="page-leading" className="flex min-h-8 items-center">
+                {props.leading}
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
       <Loading
         id={shapeId}
         loading={props.loading ?? false}
         label={`Loading ${props.title}`}
         className={cn(
-          "flex min-h-0 flex-1 scroll-fade-t scrollbar-thin [scrollbar-gutter:stable] flex-col overflow-y-auto overscroll-contain has-data-[page-fill]:overflow-y-hidden",
-          width === "full" ? "[--scroll-fade-t-size:--spacing(4)]" : "[--scroll-fade-t-size:--spacing(6)]",
+          "flex min-h-0 flex-1 scrollbar-thin flex-col overflow-y-auto overscroll-contain has-data-[page-fill]:overflow-y-hidden",
+          !bar && "scroll-fade-t [--scroll-fade-t-size:--spacing(6)] [scrollbar-gutter:stable]",
         )}
       >
-        <div data-slot="page-body" className={frame.body}>
+        <div data-slot="page-body" className={cn(pageBody, !bar && columnBody)}>
           <PageActionsSlot value={slot}>
             <PageTabsSlot value={tabsSlot}>
               <PageTabsCount value={setMountedTabs}>
@@ -295,13 +245,10 @@ function PageFooter(props: { children: ReactNode }) {
 export function TableCard(props: { children: ReactNode; className?: string | undefined; scroll?: boolean }) {
   return (
     <div
+      data-slot="table-card"
       data-page-fill={props.scroll ? "" : undefined}
-      className={cn(
-        "rounded-xl border bg-card p-2 [&_td]:px-4 [&_td]:py-3 [&_th]:px-4 [&_th]:py-3 [&_th]:font-normal [&_th]:text-muted-foreground [&_thead_tr]:border-0 [&_tr]:border-0",
-        props.scroll &&
-          "flex min-h-0 flex-col [&_[data-slot=table-container]]:min-h-0 [&_[data-slot=table-container]]:scrollbar-thin [&_[data-slot=table-container]]:overflow-y-auto [&_[data-slot=table-container]]:overscroll-contain [&_thead]:sticky [&_thead]:top-0 [&_thead]:z-10 [&_thead]:bg-card",
-        props.className,
-      )}
+      data-table-scroll={props.scroll ? "" : undefined}
+      className={props.className}
     >
       {props.children}
     </div>
@@ -309,16 +256,13 @@ export function TableCard(props: { children: ReactNode; className?: string | und
 }
 
 export function PageTabsList(props: ComponentProps<typeof TabsList>) {
-  return <TabsList {...props} className={cn("h-8 gap-1 bg-transparent p-0", props.className)} />
+  return <TabsList {...props} />
 }
 
 export function PageTabsTrigger(props: { value: string; count?: number | undefined; children: ReactNode }) {
   return (
     // ast-grep-ignore: require-tabs-list -- callers put PageTabsTrigger inside PageTabsList
-    <TabsTrigger
-      value={props.value}
-      className="h-8 flex-none gap-2 px-3 font-normal data-active:border-transparent data-active:bg-secondary data-active:font-medium group-data-[variant=default]/tabs-list:data-active:shadow-none"
-    >
+    <TabsTrigger value={props.value} className="flex-none">
       {props.children}
       {props.count === undefined ? null : <span className="text-muted-foreground tabular-nums">{props.count}</span>}
     </TabsTrigger>
@@ -381,7 +325,7 @@ export function ToolbarSection(props: { title: string; description?: string | un
 
 export function Rows(props: { children: ReactNode[] }) {
   return (
-    <ItemGroup className="gap-0 rounded-xl border bg-card in-data-[slot=dialog-content]:rounded-none in-data-[slot=dialog-content]:border-0 in-data-[slot=dialog-content]:bg-transparent in-data-[slot=sheet-content]:rounded-none in-data-[slot=sheet-content]:border-0 in-data-[slot=sheet-content]:bg-transparent has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0">
+    <ItemGroup surface="card">
       {props.children.map((child, index) => (
         // oxlint-disable-next-line react/no-array-index-key -- rows are positional; each child is a fixed setting row
         <Fragment key={index}>
@@ -403,21 +347,18 @@ export function Row(props: {
   children?: ReactNode | undefined
 }) {
   return (
-    <Item
-      render={props.render}
-      className={cn("min-h-14 gap-x-4 gap-y-2 px-4 py-3", props.indent && "min-h-10 py-2 pl-8")}
-    >
+    <Item render={props.render} data-setting-row="" data-indent={props.indent ? "" : undefined} className="gap-y-2">
       {props.media ? (
         <ItemMedia className="group-has-[[data-slot=item-description]]/item:translate-y-0 group-has-[[data-slot=item-description]]/item:self-center">
           {props.media}
         </ItemMedia>
       ) : null}
       <ItemContent>
-        <ItemTitle className="leading-5">
+        <ItemTitle>
           {props.title}
           {props.badge}
         </ItemTitle>
-        {props.description ? <ItemDescription className="text-xs">{props.description}</ItemDescription> : null}
+        {props.description ? <ItemDescription>{props.description}</ItemDescription> : null}
       </ItemContent>
       {props.children ? <ItemActions className="max-w-full min-w-0">{props.children}</ItemActions> : null}
     </Item>
@@ -426,9 +367,9 @@ export function Row(props: {
 
 export function StackedRow(props: { title: string; aside?: ReactNode | undefined; children: ReactNode }) {
   return (
-    <Item data-stacked="" className="flex-col flex-nowrap items-stretch gap-4 p-4">
+    <Item data-stacked="" data-setting-row="" className="flex-col flex-nowrap items-stretch gap-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
-        <ItemTitle className="leading-5">{props.title}</ItemTitle>
+        <ItemTitle>{props.title}</ItemTitle>
         {props.aside}
       </div>
       {props.children}
@@ -494,6 +435,7 @@ export function PageSkeleton(props: {
   title?: string | undefined
   description?: string | undefined
   width?: PageWidth | undefined
+  header?: PageLayout["header"]
   actions?: ReactNode | undefined
   tabs?: ReactNode | undefined
   shape?: string | undefined
@@ -505,6 +447,7 @@ export function PageSkeleton(props: {
       title={props.title ?? ""}
       description={props.description}
       width={props.width}
+      header={props.header}
       actions={props.actions}
       tabs={props.tabs}
       loading

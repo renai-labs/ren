@@ -135,7 +135,7 @@ function ErrorState(props: {
       <div className="flex max-w-sm animate-in flex-col items-center text-center duration-300 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:slide-in-from-bottom-0">
         <div className="mb-8 flex h-36 items-center justify-center">{props.art}</div>
         {props.code ? <p className="mb-1.5 text-xs text-muted-foreground tabular-nums">{props.code}</p> : null}
-        <h1 className="text-lg font-medium text-balance">{props.title}</h1>
+        <h1 className="text-(length:--ui-page-title) font-medium text-balance">{props.title}</h1>
         <p className="mt-1.5 text-sm text-balance text-muted-foreground">{props.description}</p>
         <div className="mt-6 flex flex-wrap items-center justify-center gap-2">{props.children}</div>
         {props.footer ? <div className="mt-4">{props.footer}</div> : null}

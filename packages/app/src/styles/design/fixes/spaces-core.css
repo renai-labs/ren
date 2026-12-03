@@ -1,0 +1,7 @@
+html:root [data-screen="spaces"] [data-slot="avatar-group"] > [data-slot="avatar"] {
+  --tw-ring-shadow: 0 0 0 1.5px var(--tw-ring-color, var(--ui-panel));
+
+  &:not(:last-child) {
+    margin-inline-end: -1px;
+  }
+}

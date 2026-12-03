@@ -6,6 +6,7 @@ import { FilterMenu, type Filters } from "../../components/filter-menu.js"
 import { FilterMatch } from "@ren/util/filter-match"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { Page, PageActions, PageTabsList, PageTabsTrigger, TableSample, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { LoadMore } from "../../components/load-more.js"
 import { Loading } from "@ren/ui/loading"
 import { pageSize, pickerPageSize } from "../../lib/pagination.js"
@@ -18,7 +19,7 @@ import { useInfiniteQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { RouterContext } from "../../lib/router-context.js"
 import { Loader } from "../../lib/loader.js"
-import { DarkUi } from "../../lib/dark-ui.js"
+
 import { SpaceFrame } from "./space-frame.js"
 
 const route = getRouteApi("/_authed/_shell/spaces/")
@@ -41,7 +42,7 @@ export function SpacesPage() {
     initialDataUpdatedAt: () => queryClient.getQueryState(pickerKey)?.dataUpdatedAt,
     ...Loader.required,
   })
-  const deep = DarkUi.useDarkUi()
+
   const shapeId = useShapeId("spaces")
   const [creating, setCreating] = useState(false)
   const spaces = list.data?.pages.flatMap((page) => page.items)
@@ -63,9 +64,9 @@ export function SpacesPage() {
   return (
     <SpaceFrame.Screen name="spaces">
       <Page
+        {...pageLayouts.spaces}
         title="Spaces"
-        description={deep ? undefined : "Each space gives a team its own credentials, apps and agents."}
-        width={deep ? "full" : undefined}
+        description={undefined}
         tabs={
           <Tabs
             value={tab}
@@ -100,11 +101,10 @@ export function SpacesPage() {
               value={filters}
               onChange={setFilters}
             />
-            {deep ? null : create}
           </>
         }
       >
-        {deep ? <PageActions>{create}</PageActions> : null}
+        <PageActions>{create}</PageActions>
         <Loading id={shapeId} loading={!spaces} label="Loading spaces">
           {spaces ? (
             <SpacesTable

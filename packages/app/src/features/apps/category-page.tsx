@@ -4,6 +4,7 @@ import { Loading } from "@ren/ui/loading"
 import { Link } from "@tanstack/react-router"
 import { Breadcrumb } from "../../components/breadcrumb.js"
 import { Page, useShapeId } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { fromRegistry } from "../../lib/apps.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -12,7 +13,6 @@ import { AppRegistryPages, Debounce } from "@ren/client/react"
 import { AppCategories } from "./app-categories.js"
 import { AppGridSample, CatalogList } from "./catalog.js"
 import { useAddSheet, useRegistryApps } from "./use-catalog.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 export function CategoryPage(props: { slug: string }) {
   const { client } = RouterContext.useRouterContext()
@@ -36,7 +36,7 @@ export function CategoryPage(props: { slug: string }) {
   ]
   const pending = featured.pending || registry.isPending
   const sheet = useAddSheet()
-  const deep = DarkUi.useDarkUi()
+
   const crumbs = (
     <Breadcrumb.Root ancestors={[{ key: "apps", content: <Link to="/apps">Apps</Link> }]}>
       {category.title}
@@ -44,16 +44,11 @@ export function CategoryPage(props: { slug: string }) {
   )
   return (
     <div data-screen="apps" className="relative flex min-h-0 flex-1 flex-col">
-      {deep ? null : (
-        <div className="absolute top-0 left-0 z-30">
-          <Breadcrumb.Header>{crumbs}</Breadcrumb.Header>
-        </div>
-      )}
       <Page
-        back={deep ? crumbs : undefined}
+        {...pageLayouts.apps}
+        back={crumbs}
         title={category.title}
         description={category.description}
-        width="wide"
         actions={<ToolbarSearch label="Search apps" value={query} onChange={setQuery} />}
       >
         <Loading id={shapeId} loading={pending} label="Loading apps">

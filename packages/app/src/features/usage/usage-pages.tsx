@@ -1,8 +1,8 @@
 import { getRouteApi } from "@tanstack/react-router"
 import { Page } from "../../components/page.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { UsageBalances } from "./usage-balances.js"
 import { UsageView } from "./usage-view.js"
-import { DarkUi } from "../../lib/dark-ui.js"
 
 const spaceRoute = getRouteApi("/_authed/_shell/spaces/$spaceId/usage")
 const organizationRoute = getRouteApi("/_authed/_shell/settings/_admin/usage")
@@ -19,13 +19,12 @@ export function SpaceUsageTab(props: { spaceId: string }) {
 }
 
 export function OrganizationUsagePage() {
-  const deep = DarkUi.useDarkUi()
   const navigate = organizationRoute.useNavigate()
   return (
     <Page
+      {...pageLayouts.usage}
       title="Usage"
-      description={deep ? "What your organization spent, by space, member and model." : undefined}
-      width="wide"
+      description={"What your organization spent, by space, member and model."}
     >
       <UsageView
         actions={<UsageBalances />}

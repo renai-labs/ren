@@ -16,7 +16,6 @@ import {
   IconCalendarMonth,
   IconCalendarWeek,
   IconCaretDownFilled,
-  IconChevronRight,
   IconCircle,
   IconCube,
   IconHelpCircle,
@@ -84,7 +83,6 @@ import { isPersonal } from "../lib/use-pinned-spaces.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { RouterContext } from "../lib/router-context.js"
 import { Platform } from "../platform/platform.js"
-import { DarkUi } from "../lib/dark-ui.js"
 
 export const sidebarRow =
   "h-8 gap-1 rounded-md p-1 text-sm font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent active:text-sidebar-accent-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-active:hover:bg-sidebar-accent data-active:hover:text-sidebar-accent-foreground group-data-[collapsible=icon]:[&_svg]:size-5 group-data-[collapsible=icon]:[&>svg]:m-0 [&>svg]:mx-1.25 [&>svg]:my-0.75 [&_svg]:size-4.5"
@@ -180,7 +178,6 @@ export function Section(props: {
   closed?: ReactNode
   children: ReactNode
 }) {
-  const deep = DarkUi.useDarkUi()
   return (
     <SidebarGroup className={cn("px-0.5 pt-5 pb-0 group-data-[collapsible=icon]:pt-3", props.className)}>
       <div
@@ -196,24 +193,14 @@ export function Section(props: {
             className="h-auto justify-start gap-1 rounded-md p-0 text-sm font-bold text-sidebar-foreground/80 hover:bg-transparent active:not-aria-[haspopup]:scale-100 aria-expanded:bg-transparent aria-expanded:text-sidebar-foreground/80"
           >
             {props.label}
-            {deep ? (
-              <IconCaretDownFilled
-                aria-hidden
-                data-sidebar-part="caret"
-                className={cn(
-                  "transition-transform duration-150 ease-out motion-reduce:transition-none",
-                  !props.open && "-rotate-90",
-                )}
-              />
-            ) : (
-              <IconChevronRight
-                aria-hidden
-                className={cn(
-                  "size-3.5 opacity-0 transition-[transform,opacity] duration-150 ease-out group-focus-within/section:opacity-100 group-hover/section:opacity-100 motion-reduce:transition-none",
-                  props.open && "rotate-90",
-                )}
-              />
-            )}
+            <IconCaretDownFilled
+              aria-hidden
+              data-sidebar-part="caret"
+              className={cn(
+                "transition-transform duration-150 ease-out motion-reduce:transition-none",
+                !props.open && "-rotate-90",
+              )}
+            />
           </Button>
         ) : null}
         {!props.onToggle ? <span className="text-sm font-bold text-sidebar-foreground/80">{props.label}</span> : null}
@@ -471,6 +458,12 @@ export function ChatsList(props: { path: string; filters: Filters; filtered: boo
   return (
     <SidebarGroupContent className="pb-2">
       <SidebarMenu className={sidebarMenu}>
+        {chatPages.isPending && chats.length === 0 ? (
+          <li className="flex h-8 items-center gap-2 pl-2.25 text-sm text-muted-foreground">
+            <Spinner aria-hidden className="size-3.5" />
+            <output>Loading chats…</output>
+          </li>
+        ) : null}
         {chatPages.isSuccess && chats.length === 0 ? (
           <li className="flex h-8 items-center pl-2.25 text-sm text-sidebar-foreground">
             {props.filtered ? "No chats match these filters" : "No chats yet"}

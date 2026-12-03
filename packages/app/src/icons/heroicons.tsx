@@ -1,5 +1,5 @@
 /* oxlint-disable react/only-export-components, eslint/no-restricted-imports, react/forbid-component-props -- stands in for @tabler/icons-react (aliased in vite.config.ts): filled Heroicons under Tabler's names, Tabler for the rest; the one place that imports Heroicons and maps Tabler's color prop to style */
-import { useId, useSyncExternalStore, type ComponentType, type SVGProps } from "react"
+import { type ComponentType, type SVGProps } from "react"
 import * as SolidSet from "@heroicons/react/20/solid"
 import * as OutlineSet from "@heroicons/react/24/outline"
 import {
@@ -137,18 +137,13 @@ import {
 } from "@heroicons/react/20/solid"
 
 export * from "@tabler/icons-react/dist/esm/tabler-icons-react.mjs"
-import {
-  IconBrain as TablerBrain,
-  IconMessages as TablerMessages,
-  IconMessagesFilled as TablerMessagesFilled,
-} from "@tabler/icons-react/dist/esm/tabler-icons-react.mjs"
+import * as Tabler from "@tabler/icons-react/dist/esm/tabler-icons-react.mjs"
 
 type Props = SVGProps<SVGSVGElement> & {
   size?: number | string
   stroke?: number | string
   color?: string
   title?: string
-  "data-weight"?: "heavy"
 }
 
 type HeroComponent = ComponentType<SVGProps<SVGSVGElement>>
@@ -164,30 +159,10 @@ const outlineTwins = new Map<unknown, HeroComponent>(
   }),
 )
 
-const iconStyleListeners = new Set<() => void>()
-
-let observingIconStyle = false
-
-function subscribeIconStyle(listener: () => void) {
-  if (!observingIconStyle) {
-    observingIconStyle = true
-    new MutationObserver(() => iconStyleListeners.forEach((notify) => notify())).observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"],
-    })
-  }
-  iconStyleListeners.add(listener)
-  return () => {
-    iconStyleListeners.delete(listener)
-  }
-}
-
-const outlineIcons = () => document.documentElement.classList.contains("dark")
-
-const wrap = (Hero: HeroComponent, weight = 0) => {
+const wrap = (Hero: HeroComponent) => {
+  const Outline = outlineTwins.get(Hero)
   function HeroIcon({ size, stroke, color, className, ...rest }: Props) {
-    const Outline = useSyncExternalStore(subscribeIconStyle, outlineIcons) ? outlineTwins.get(Hero) : undefined
-    const extra = (rest["data-weight"] === "heavy" ? weight : 0) + Math.max(0, Number(stroke ?? 2) - 2) * 1.2
+    const extra = Math.max(0, Number(stroke ?? 2) - 2) * 1.2
     if (Outline)
       return (
         <Outline
@@ -217,42 +192,6 @@ const SquaresPlus = wrap(SquaresPlusIcon)
 
 export function IconLayoutGridAdd({ className, ...rest }: Props) {
   return <SquaresPlus className={["-scale-y-100", className].filter(Boolean).join(" ")} {...rest} />
-}
-
-const lobes = [
-  [7, 5.5, 3],
-  [4.6, 9, 2.9],
-  [5, 13.2, 3],
-  [8, 15.2, 2.6],
-  [13, 5.5, 3],
-  [15.4, 9, 2.9],
-  [15, 13.2, 3],
-  [12, 15.2, 2.6],
-] as const
-
-function BrainIcon(props: SVGProps<SVGSVGElement>) {
-  const mask = useId()
-  return (
-    <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" {...props}>
-      <mask id={mask}>
-        <g fill="white" stroke="none">
-          {lobes.map((lobe) => (
-            <circle key={lobe.join()} cx={lobe[0]} cy={lobe[1]} r={lobe[2]} />
-          ))}
-          <rect x={5} y={4} width={10} height={12} />
-        </g>
-        <path
-          d="M10 2.5v15.5M1.2 10.5h2.8c1.1 0 2 .9 2 2M18.8 10.5H16c-1.1 0-2 .9-2 2"
-          fill="none"
-          stroke="black"
-          strokeWidth={1.5}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </mask>
-      <rect width={20} height={20} mask={`url(#${mask})`} />
-    </svg>
-  )
 }
 
 function PromptIcon(props: SVGProps<SVGSVGElement>) {
@@ -325,15 +264,13 @@ export const IconAt = wrap(AtSymbolIcon)
 export const IconAtom = wrap(BeakerIcon)
 export const IconBan = wrap(NoSymbolIcon)
 export const IconBook = wrap(BookOpenIcon)
-const swap = (Filled: ComponentType<Props>, Outline: ComponentType<Props>) =>
-  function SwapIcon(props: Props) {
-    if (useSyncExternalStore(subscribeIconStyle, outlineIcons))
-      return <Outline size={props.size ?? 20} stroke={1.5} data-outline="" {...props} />
-    return <Filled {...props} />
+const outlined = (Outline: ComponentType<Props>) =>
+  function OutlineIcon(props: Props) {
+    return <Outline size={props.size ?? 20} stroke={1.5} data-outline="" {...props} />
   }
 
-export const IconBrain = swap(wrap(BrainIcon), TablerBrain)
-export const IconMessagesFilled = swap(TablerMessagesFilled, TablerMessages)
+export const IconBrain = outlined(Tabler.IconBrain)
+export const IconMessagesFilled = outlined(Tabler.IconMessages)
 export const IconBrowser = wrap(WindowIcon)
 export const IconBuilding = wrap(BuildingOffice2Icon)
 export const IconBuildingFactory2 = wrap(WrenchScrewdriverIcon)

@@ -14,6 +14,17 @@ export default story({
   dropped: "Data and Account: the caller passes the text and decides whether the title can be renamed.",
   width: 900,
   controls: {
+    part: control.select(
+      "Part",
+      [
+        { value: "bar", label: "Whole page bar (Header + Root)" },
+        { value: "root", label: "Ancestors and page (Root)" },
+        { value: "action", label: "Parent chat button (Action)" },
+        { value: "editable", label: "Renamable title (Editable)" },
+        { value: "header", label: "Bar container (Header)" },
+      ],
+      "bar",
+    ),
     ancestors: control.quantity("Ancestors", 1, [0, 1, 2, 4]),
     parent: control.boolean("Last ancestor is a parent chat (button)", false),
     current: control.select(
@@ -61,20 +72,35 @@ export default story({
           ),
       }
     })
+    const editable = (
+      <Breadcrumb.Editable
+        value={ctx.text("title")}
+        label="Chat title"
+        placeholder="New chat"
+        editing={ctx.is("state", "editing") ? true : undefined}
+        onCommit={() => Promise.resolve()}
+      />
+    )
+    const current = ctx.is("current", "editable") ? editable : <h2>{ctx.text("title")}</h2>
+    if (ctx.is("part", "action"))
+      return <Breadcrumb.Action onClick={() => undefined}>{ctx.text("ancestor")}</Breadcrumb.Action>
+    if (ctx.is("part", "editable")) return editable
+    if (ctx.is("part", "header"))
+      return (
+        <Breadcrumb.Header>
+          <h2>{ctx.text("title")}</h2>
+        </Breadcrumb.Header>
+      )
+    if (ctx.is("part", "root"))
+      return (
+        <Breadcrumb.Root ancestors={ancestors} {...(ctx.on("hideOnPhone") ? { ancestorsFrom: "md" as const } : {})}>
+          {current}
+        </Breadcrumb.Root>
+      )
     return (
       <Breadcrumb.Header>
         <Breadcrumb.Root ancestors={ancestors} {...(ctx.on("hideOnPhone") ? { ancestorsFrom: "md" as const } : {})}>
-          {ctx.is("current", "editable") ? (
-            <Breadcrumb.Editable
-              value={ctx.text("title")}
-              label="Chat title"
-              placeholder="New chat"
-              editing={ctx.is("state", "editing") ? true : undefined}
-              onCommit={() => Promise.resolve()}
-            />
-          ) : (
-            <h2>{ctx.text("title")}</h2>
-          )}
+          {current}
         </Breadcrumb.Root>
       </Breadcrumb.Header>
     )

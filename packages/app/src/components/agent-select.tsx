@@ -21,6 +21,8 @@ import { MenuSearch } from "./menu-search.js"
 import { modelRef } from "./model-picker.js"
 import { ProviderMark } from "./provider-mark.js"
 
+const unresolvedAgent = (pending: boolean) => (pending ? "Loading agent…" : "Agent unavailable")
+
 export function AgentSelect(props: {
   spaceId: string
   value: string
@@ -40,7 +42,9 @@ export function AgentSelect(props: {
   return (
     <Select items={options} value={props.value} onValueChange={(value) => props.onChange(String(value))}>
       <SelectTrigger aria-label="Agent" className={props.className ?? "w-full"}>
-        <SelectValue />
+        <SelectValue>
+          {options.find((option) => option.value === props.value)?.label ?? unresolvedAgent(agents.isPending)}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectGroup>
@@ -83,7 +87,7 @@ export function AgentPicker(props: { spaceId: string; value: string; onChange: (
         model: modelOf(agent.settings.model && modelRef(agent.settings.model)),
       })),
   ]
-  const current = choices.find((choice) => choice.value === props.value) ?? choices[0]
+  const current = choices.find((choice) => choice.value === props.value)
   const shown = choices.filter((choice) => Search.matches(query, choice.name, choice.model?.name))
   return (
     <DropdownMenu onOpenChange={(open) => (open ? undefined : setQuery(""))}>
@@ -97,7 +101,7 @@ export function AgentPicker(props: { spaceId: string; value: string; onChange: (
         }
       >
         {current?.model ? <ProviderMark provider={ModelChoice.vendorOf(current.model)} /> : null}
-        <span className="truncate">{current?.name}</span>
+        <span className="truncate">{current?.name ?? unresolvedAgent(agents.isPending)}</span>
         {current?.model ? (
           <>
             <span aria-hidden>·</span>
