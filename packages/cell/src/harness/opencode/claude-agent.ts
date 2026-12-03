@@ -138,7 +138,6 @@ export const make = () => {
           Effect.sync(() => {
             if (event.package !== ClaudeProvider.PACKAGE) return
             const options = event.options
-            // oxlint-disable-next-line ren/no-comments -- OpenCode keys a call's options by the model's canonical ID, and an Anthropic endpoint's `anthropic` replaces the model's own `claude-agent`. The Claude model reads only `claude-agent`, so without this it runs without OpenCode's instructions and effort.
             const optionKey = event.model.canonical ?? event.model.providerID
             const withClaudeOptions = <Call extends Parameters<ClaudeAgentLanguageModel.Model["doStream"]>[0]>(
               call: Call,
