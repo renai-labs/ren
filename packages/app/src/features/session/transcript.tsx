@@ -557,7 +557,10 @@ function TurnLine(props: {
   // oxlint-disable-next-line ren/no-comments -- While Ren writes text the turn has no step to name, but the line stays, so the live row keeps its height until the turn ends.
   const line = liveLine(transcript, props.turns, turn) ?? thinkingLine
   return (
-    <LiveActivity line={line} onOpen={openPanel && turn ? () => openPanel({ kind: "activity", turn }) : undefined} />
+    <LiveActivity
+      line={line}
+      onOpen={openPanel && turn && line.kind !== "starting" ? () => openPanel({ kind: "activity", turn }) : undefined}
+    />
   )
 }
 
