@@ -47,3 +47,7 @@ The [product docs](https://useren.ai/docs) explain chats, tasks, agents and fact
 ### Contributing
 
 Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to report a bug, suggest a feature or send a pull request.
+
+### License
+
+Ren is released under the [MIT License](LICENSE). Code under `repos/` keeps the license of its upstream project.
