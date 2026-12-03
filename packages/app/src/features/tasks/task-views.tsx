@@ -8,7 +8,7 @@ export function TaskViewTabs(props: { state: TaskViewState }) {
     <Tabs
       value={state.current?.id ?? ""}
       onValueChange={(value: string) => state.select(value)}
-      className="min-w-0 overflow-x-auto overscroll-contain"
+      className="min-w-0 overflow-x-auto overflow-y-hidden overscroll-contain"
     >
       <PageTabsList aria-label="Task views">
         {state.views.map((view) => (
