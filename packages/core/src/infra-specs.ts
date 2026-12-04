@@ -342,11 +342,12 @@ export const layer = Layer.effect(
             const schedules = yield* InfraSchedules.load(transaction, actor.organizationId)
             const webhooks = yield* InfraWebhooks.load(transaction, actor.organizationId)
             const channels = yield* InfraChannels.load(transaction, actor.organizationId)
-            const profiles = yield* InfraProfiles.load(
-              transaction,
-              actor.organizationId,
-              Object.keys(input?.bindings.profiles ?? {}),
-            )
+            const profiles = yield* InfraProfiles.load(transaction, actor.organizationId, [
+              ...new Set([
+                ...Object.keys(input?.bindings.profiles ?? {}),
+                ...Object.values(input?.spec.spaces ?? {}).flatMap((space) => space.uses.apps ?? []),
+              ]),
+            ])
             const memory = yield* InfraMemory.load(transaction, actor.organizationId)
             const environments = yield* InfraEnvironments.load(
               transaction,

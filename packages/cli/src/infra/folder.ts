@@ -1,10 +1,11 @@
 export * as InfraFolder from "./folder.js"
 
 import { Infra } from "@ren/schema/infra"
+import { Template } from "@ren/schema/template"
 import { Predicate, Result, Schema, SchemaAST, SchemaIssue } from "effect"
 import { existsSync } from "node:fs"
-import { mkdir, rm } from "node:fs/promises"
-import { join } from "node:path"
+import { lstat, mkdir, readdir, rm } from "node:fs/promises"
+import { join, relative } from "node:path"
 import { Output } from "../services/output.js"
 
 export type Validated =
@@ -193,10 +194,8 @@ export const lock = async (
       }
 }
 
-export const validate = async (root: string): Promise<Validated> => {
-  const files = await list(root)
+const reader = (root: string, files: ReadonlyArray<string>, problems: Array<Output.Problem>) => {
   const present = new Set(files)
-  const problems: Array<Output.Problem> = []
 
   const text = (file: string) => Bun.file(join(root, file)).text()
 
@@ -299,9 +298,15 @@ export const validate = async (root: string): Promise<Validated> => {
     }
   }
 
-  const space = async (folder: string) => {
+  const space = async (folder: string, options?: { template: boolean }) => {
     const value = await settled(folder, "space.yaml")
     if (!Predicate.isObject(value)) return value
+    if (options?.template) {
+      for (const key of ["apps", "agents", "memory", ...records]) {
+        if (key in value)
+          problems.push({ path: "space.yaml", field: key, message: "Do not embed this section in space.yaml." })
+      }
+    }
     const owned = await Promise.all(records.map(async (kind) => [kind, await yaml(`${folder}${kind}.yaml`)] as const))
     return {
       ...value,
@@ -309,11 +314,62 @@ export const validate = async (root: string): Promise<Validated> => {
       agents: await entries(children(files, `${folder}agents/`), (name) =>
         settled(`${folder}agents/${name}/`, "agent.yaml"),
       ),
-      apps: await entries(children(files, `${folder}apps/`), (slug) => app(`${folder}apps/${slug}/`)),
+      ...(!options?.template && {
+        apps: await entries(children(files, `${folder}apps/`), (slug) => app(`${folder}apps/${slug}/`)),
+      }),
       memory: await textFiles(`${folder}memory/`, "A memory"),
     }
   }
 
+  return { present, space, yaml, settled, entries, textFiles }
+}
+
+export const template = async (
+  root: string,
+): Promise<
+  | { readonly kind: "template"; readonly fragment: Template.Fragment; readonly problems: [] }
+  | { readonly kind: "invalid"; readonly problems: ReadonlyArray<Output.Problem> }
+> => {
+  const problems: Array<Output.Problem> = []
+  if (!(await lstat(root)).isDirectory())
+    return { kind: "invalid", problems: [{ path: ".", message: "Expected a template space folder." }] }
+  const entries = await readdir(root, { withFileTypes: true, recursive: true })
+  const files = entries.flatMap((entry) => {
+    const file = relative(root, join(entry.parentPath, entry.name))
+    if (entry.isDirectory() && /^(agents(?:\/[a-z0-9-]+)?|memory(?:\/[^/]+)*)$/.test(file)) return []
+    if (
+      !entry.isFile() ||
+      !/^(space\.yaml|instructions\.md|(?:channels|schedules|webhooks)\.yaml|agents\/[a-z0-9-]+\/(?:instructions\.md|agent\.yaml)|memory\/.+\.md)$/.test(
+        file,
+      )
+    ) {
+      problems.push({
+        path: file,
+        message: "Unsupported template entry. Use native space files and registry app references.",
+      })
+      return []
+    }
+    return [file]
+  })
+  if (!files.length && !problems.length) problems.push({ path: ".", message: "The template folder is empty." })
+  if (problems.length) return { kind: "invalid", problems }
+  const value = await reader(root, files, problems).space("", { template: true })
+  const decoded = Schema.decodeUnknownResult(Template.Fragment)(value, { errors: "all", onExcessProperty: "error" })
+  if (Result.isFailure(decoded))
+    return {
+      kind: "invalid",
+      problems: [
+        ...problems,
+        ...flatten(decoded.failure.issue, []).map((found) => problem(".", found.keys, found.message)),
+      ],
+    }
+  return problems.length ? { kind: "invalid", problems } : { kind: "template", fragment: decoded.success, problems: [] }
+}
+
+export const validate = async (root: string): Promise<Validated> => {
+  const files = await list(root)
+  const problems: Array<Output.Problem> = []
+  const { present, space, yaml, settled, entries, textFiles } = reader(root, files, problems)
   if (!present.has("org.yaml"))
     return {
       kind: "invalid",
@@ -631,7 +687,9 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
           file,
           dump({
             ...without(base, ["uses"]),
-            ...(listed.length > 0 && { uses: { ...fields(base["uses"]), agents: listed } }),
+            ...((listed.length > 0 || fields(base["uses"])["apps"] !== undefined) && {
+              uses: { ...fields(base["uses"]), agents: listed },
+            }),
           }),
         )
         if (writes.has(folder)) await instructions(folder, space?.settings.instructions)

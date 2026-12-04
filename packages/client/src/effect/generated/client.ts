@@ -1021,6 +1021,7 @@ type SessionCreateInput = {
   readonly id: SessionCreateRequest["payload"]["id"]
   readonly spaceId: SessionCreateRequest["payload"]["spaceId"]
   readonly message?: SessionCreateRequest["payload"]["message"]
+  readonly agentId?: SessionCreateRequest["payload"]["agentId"]
   readonly defaultModels?: SessionCreateRequest["payload"]["defaultModels"]
   readonly model?: SessionCreateRequest["payload"]["model"]
 }
@@ -1030,6 +1031,7 @@ const EndpointSessionCreate = (raw: RawClient["session"]) => (input: SessionCrea
       id: input["id"],
       spaceId: input["spaceId"],
       message: input["message"],
+      agentId: input["agentId"],
       defaultModels: input["defaultModels"],
       model: input["model"],
     },
@@ -1298,6 +1300,72 @@ const adaptGroupTaskComment = (raw: RawClient["task-comment"]) => ({
   create: EndpointTaskCommentCreate(raw),
   update: EndpointTaskCommentUpdate(raw),
   archive: EndpointTaskCommentArchive(raw),
+})
+
+const EndpointTemplateCatalogList = (raw: RawClient["template-catalog"]) => () =>
+  raw["template-catalog.list"]({}).pipe(Effect.mapError(mapClientError))
+
+type TemplateCatalogGetRequest = Parameters<RawClient["template-catalog"]["template-catalog.get"]>[0]
+type TemplateCatalogGetInput = { readonly slug: TemplateCatalogGetRequest["params"]["slug"] }
+const EndpointTemplateCatalogGet = (raw: RawClient["template-catalog"]) => (input: TemplateCatalogGetInput) =>
+  raw["template-catalog.get"]({ params: { slug: input["slug"] } }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupTemplateCatalog = (raw: RawClient["template-catalog"]) => ({
+  list: EndpointTemplateCatalogList(raw),
+  get: EndpointTemplateCatalogGet(raw),
+})
+
+type TemplateInstallPreviewRequest = Parameters<RawClient["template-install"]["template-install.preview"]>[0]
+type TemplateInstallPreviewInput = {
+  readonly slug: TemplateInstallPreviewRequest["payload"]["slug"]
+  readonly destination: TemplateInstallPreviewRequest["payload"]["destination"]
+  readonly agents?: TemplateInstallPreviewRequest["payload"]["agents"]
+  readonly names?: TemplateInstallPreviewRequest["payload"]["names"]
+  readonly answers?: TemplateInstallPreviewRequest["payload"]["answers"]
+  readonly bindings?: TemplateInstallPreviewRequest["payload"]["bindings"]
+  readonly chatOnly?: TemplateInstallPreviewRequest["payload"]["chatOnly"]
+}
+const EndpointTemplateInstallPreview = (raw: RawClient["template-install"]) => (input: TemplateInstallPreviewInput) =>
+  raw["template-install.preview"]({
+    payload: {
+      slug: input["slug"],
+      destination: input["destination"],
+      agents: input["agents"],
+      names: input["names"],
+      answers: input["answers"],
+      bindings: input["bindings"],
+      chatOnly: input["chatOnly"],
+    },
+  }).pipe(Effect.mapError(mapClientError))
+
+type TemplateInstallApplyRequest = Parameters<RawClient["template-install"]["template-install.apply"]>[0]
+type TemplateInstallApplyInput = {
+  readonly slug: TemplateInstallApplyRequest["payload"]["slug"]
+  readonly destination: TemplateInstallApplyRequest["payload"]["destination"]
+  readonly agents?: TemplateInstallApplyRequest["payload"]["agents"]
+  readonly names?: TemplateInstallApplyRequest["payload"]["names"]
+  readonly answers?: TemplateInstallApplyRequest["payload"]["answers"]
+  readonly bindings?: TemplateInstallApplyRequest["payload"]["bindings"]
+  readonly chatOnly?: TemplateInstallApplyRequest["payload"]["chatOnly"]
+  readonly digest: TemplateInstallApplyRequest["payload"]["digest"]
+}
+const EndpointTemplateInstallApply = (raw: RawClient["template-install"]) => (input: TemplateInstallApplyInput) =>
+  raw["template-install.apply"]({
+    payload: {
+      slug: input["slug"],
+      destination: input["destination"],
+      agents: input["agents"],
+      names: input["names"],
+      answers: input["answers"],
+      bindings: input["bindings"],
+      chatOnly: input["chatOnly"],
+      digest: input["digest"],
+    },
+  }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupTemplateInstall = (raw: RawClient["template-install"]) => ({
+  preview: EndpointTemplateInstallPreview(raw),
+  apply: EndpointTemplateInstallApply(raw),
 })
 
 type TaskActivityListRequest = Parameters<RawClient["task-activity"]["task-activity.list"]>[0]
@@ -2419,6 +2487,8 @@ const adaptClient = (raw: RawClient) => ({
   chat: adaptGroupChat(raw["chat"]),
   task: adaptGroupTask(raw["task"]),
   "task-comment": adaptGroupTaskComment(raw["task-comment"]),
+  "template-catalog": adaptGroupTemplateCatalog(raw["template-catalog"]),
+  "template-install": adaptGroupTemplateInstall(raw["template-install"]),
   "task-activity": adaptGroupTaskActivity(raw["task-activity"]),
   link: adaptGroupLink(raw["link"]),
   label: adaptGroupLabel(raw["label"]),

@@ -278,6 +278,9 @@ export const CreateInput = Schema.Struct({
   id: ID,
   spaceId: Space.ID,
   message: Schema.optional(FirstMessage),
+  agentId: Schema.optional(AgentIdentity.ID).annotate({
+    description: "The agent of the space that the chat runs. Without it, Ren runs the chat.",
+  }),
   defaultModels: Schema.optional(ModelTypes.Defaults),
   model: Schema.optional(SessionModel.Ref).annotate({
     description:

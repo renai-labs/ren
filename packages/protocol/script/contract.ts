@@ -16,6 +16,14 @@ const exceptions = new Map([
     "Reads the instructions and files of an app’s skills, a part of the app that app.get leaves out: no primitive operation addresses a part of a record.",
   ],
   [
+    "template-catalog",
+    "Reads the published template catalog, which Ren syncs from its own source and no caller writes: a read-only catalog, which no primitive operation is.",
+  ],
+  [
+    "template-install",
+    "Previews and applies a template into a space: a plan and a write across many records, which no primitive operation is.",
+  ],
+  [
     "mcp-inspect",
     "Reads a remote MCP server live, before any app declares it: not a stored record, which no primitive operation addresses.",
   ],

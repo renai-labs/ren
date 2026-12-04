@@ -68,6 +68,7 @@ const entries = (useCases: SiteLinkItem[]): (Group | SiteLinkItem)[] => [
     ],
   },
   { label: "Docs", href: DOCS_URL },
+  { label: "Templates", href: "/templates/" },
   { label: "Pricing", href: "/pricing/" },
 ]
 

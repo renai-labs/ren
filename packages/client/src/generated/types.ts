@@ -285,6 +285,15 @@ export type TaskLinkKind = "github_pr" | "github_issue" | "linear_issue" | "slac
 
 export type TaskCommentID = string
 
+export type TemplateInstallChange = {
+  action: "create" | "reuse" | "skip"
+  kind: string
+  name: string
+  description?: string
+}
+
+export type AgentName = string
+
 export type TaskEventID = string
 
 export type TaskEventCreated = { _tag: "created" }
@@ -526,8 +535,6 @@ export type InfraSpaceHand =
   | { placement: "colocated" }
   | { placement: "remote"; environment: string }
   | { placement: "none" }
-
-export type AgentName = string
 
 export type InfraLock = { organization: string; resources: { [x: string]: string } }
 
@@ -944,6 +951,24 @@ export type LabelInfo = {
 
 export type TaskLinkInfo = { id: TaskLinkID; kind: TaskLinkKind; url: string }
 
+export type TemplateInstallPreview = { digest: string; changes: Array<TemplateInstallChange>; problems: Array<string> }
+
+export type TemplateInstallReceipt = { spaceId: SpaceID; agentIds: { [x: AgentName]: AgentID }; factory: boolean }
+
+export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
+
+export type InfraPulledSchedule = {
+  name?: string
+  agent?: AgentName
+  cron: string
+  timeZone: string
+  message: string
+  until?: string
+  enabled?: boolean
+}
+
+export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
+
 export type TaskEventStarted = { _tag: "started"; agentId: AgentID; sessionId: SessionID; mode: TaskStartMode }
 
 export type TaskEventStatusChanged = {
@@ -997,6 +1022,13 @@ export type ScheduleRunInfo = {
   reason: ScheduleRunReason | null
   error: string | null
   sessionId: SessionID | null
+}
+
+export type WebhookPresetDeclaration = {
+  app: PrimitiveSlug
+  preset: PrimitiveSlug
+  agent?: AgentName
+  mode?: WebhookMode
 }
 
 export type WebhookLastRequest = {
@@ -1245,36 +1277,6 @@ export type ChannelTriggerSetting = { id: ChannelTriggerID; prompt?: string }
 
 export type ChannelTrigger = { id: ChannelTriggerID; title: string; description: string; defaultPrompt: string }
 
-export type GitHostRepository = { kind: GitHostKind; url: string; name: string; description?: string }
-
-export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
-
-export type InfraPulledBindings = {
-  channels?: { [x: PrimitiveSlug]: ChannelTarget }
-  profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
-}
-
-export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
-
-export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
-
-export type InfraPulledSchedule = {
-  name?: string
-  agent?: AgentName
-  cron: string
-  timeZone: string
-  message: string
-  until?: string
-  enabled?: boolean
-}
-
-export type WebhookPresetDeclaration = {
-  app: PrimitiveSlug
-  preset: PrimitiveSlug
-  agent?: AgentName
-  mode?: WebhookMode
-}
-
 export type ChannelDeclaration =
   | {
       kind: "slack"
@@ -1291,7 +1293,16 @@ export type ChannelDeclaration =
       triggers?: { [x: ChannelTriggerID]: { prompt?: string } }
     }
 
-export type InfraUses = { agents?: Array<AgentName> }
+export type GitHostRepository = { kind: GitHostKind; url: string; name: string; description?: string }
+
+export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
+
+export type InfraPulledBindings = {
+  channels?: { [x: PrimitiveSlug]: ChannelTarget }
+  profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
+}
+
+export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
 
 export type InfraChange = {
   action: "create" | "update" | "archive"
@@ -1324,6 +1335,35 @@ export type AppListingSummary = {
   categories: AppListingCategories
   examplePrompts: Array<string>
   toolCounts: { [x: PrimitiveSlug]: number }
+}
+
+export type TemplateListing = {
+  body?: string | null
+  categories?: AppListingCategories
+  examplePrompts?: Array<string>
+  setup?: {
+    [x: PrimitiveSlug]:
+      | {
+          label: string
+          type: "choice"
+          target: { kind: "schedule.cron"; resource: PrimitiveSlug }
+          options: { [x: PrimitiveSlug]: { label: string; value: string } }
+        }
+      | {
+          label: string
+          type: "choice"
+          target: { kind: "channel.triggers"; resource: PrimitiveSlug }
+          options: { [x: PrimitiveSlug]: { label: string; value: Array<string> } }
+        }
+      | { label: string; type: "timezone"; target: { kind: "schedule.timeZone"; resource: PrimitiveSlug } }
+      | {
+          label: string
+          type: "choice"
+          target: { kind: "agent.preference"; resource: PrimitiveSlug }
+          default: PrimitiveSlug
+          options: { [x: PrimitiveSlug]: { label: string; value: string } }
+        }
+  }
 }
 
 export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
@@ -1569,6 +1609,11 @@ export type TaskInfo = {
   archivedAt: string | null
 }
 
+export type InfraFactoryDeclaration = {
+  maxHandoffs?: number
+  agents: Array<{ agent: AgentName; maxRuns?: number; finish?: true; to?: Array<InfraFactoryEdgeDeclaration> }>
+}
+
 export type TaskEventData =
   | TaskEventCreated
   | TaskEventAssigned
@@ -1694,11 +1739,6 @@ export type ChannelInstallProviderInfo = { id: ChannelProvider; title: string; t
 
 export type GitHostListing = { kind: GitHostKind; installed: boolean; repositories: Array<GitHostRepository> }
 
-export type InfraFactoryDeclaration = {
-  maxHandoffs?: number
-  agents: Array<{ agent: AgentName; maxRuns?: number; finish?: true; to?: Array<InfraFactoryEdgeDeclaration> }>
-}
-
 export type InfraPlan = { changes: Array<InfraChange>; problems: Array<InfraProblem>; digest: string; lock: InfraLock }
 
 export type InfraApplied = { changes: Array<InfraChange>; lock: InfraLock }
@@ -1714,6 +1754,23 @@ export type AppRegistryInfo = {
   listing: AppListingSummary
   managed: boolean
   revision: number
+}
+
+export type TemplateSummary = {
+  slug: PrimitiveSlug
+  name: string
+  description: string
+  publisher: "ren"
+  listing: TemplateListing
+}
+
+export type TemplateDetail = {
+  slug: PrimitiveSlug
+  name: string
+  description: string
+  publisher: "ren"
+  listing: TemplateListing
+  fragment: { [x: string]: JsonValue }
 }
 
 export type FactoryInfo = { maxHandoffs?: number; agents: Array<FactoryEntry> }
@@ -7739,6 +7796,7 @@ export type SessionCreateInput = {
       readonly text: string
       readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
     } | null
+    readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
@@ -7757,6 +7815,7 @@ export type SessionCreateInput = {
       readonly text: string
       readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
     } | null
+    readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
@@ -7775,6 +7834,7 @@ export type SessionCreateInput = {
       readonly text: string
       readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
     } | null
+    readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
@@ -7785,6 +7845,25 @@ export type SessionCreateInput = {
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["message"]
+  readonly agentId?: {
+    readonly id: string
+    readonly spaceId: string
+    readonly message?: {
+      readonly id: string
+      readonly text: string
+      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
+    } | null
+    readonly agentId?: string | null
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+    } | null
+    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+  }["agentId"]
   readonly defaultModels?: {
     readonly id: string
     readonly spaceId: string
@@ -7793,6 +7872,7 @@ export type SessionCreateInput = {
       readonly text: string
       readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
     } | null
+    readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
@@ -7811,6 +7891,7 @@ export type SessionCreateInput = {
       readonly text: string
       readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
     } | null
+    readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
@@ -8415,6 +8496,225 @@ export type TaskCommentUpdateOutput = TaskCommentInfo
 export type TaskCommentArchiveInput = { readonly id: { readonly id: string }["id"] }
 
 export type TaskCommentArchiveOutput = TaskCommentInfo
+
+export type TemplateCatalogListOutput = Array<TemplateSummary>
+
+export type TemplateCatalogGetInput = { readonly slug: { readonly slug: string }["slug"] }
+
+export type TemplateCatalogGetOutput = TemplateDetail
+
+export type TemplateInstallPreviewInput = {
+  readonly slug: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["slug"]
+  readonly destination: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["destination"]
+  readonly agents?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["agents"]
+  readonly names?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["names"]
+  readonly answers?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["answers"]
+  readonly bindings?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["bindings"]
+  readonly chatOnly?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+  }["chatOnly"]
+}
+
+export type TemplateInstallPreviewOutput = TemplateInstallPreview
+
+export type TemplateInstallApplyInput = {
+  readonly slug: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["slug"]
+  readonly destination: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["destination"]
+  readonly agents?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["agents"]
+  readonly names?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["names"]
+  readonly answers?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["answers"]
+  readonly bindings?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["bindings"]
+  readonly chatOnly?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["chatOnly"]
+  readonly digest: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly answers?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly digest: string
+  }["digest"]
+}
+
+export type TemplateInstallApplyOutput = TemplateInstallReceipt
 
 export type TaskActivityListInput = {
   readonly taskId: { readonly taskId: string; readonly page: number; readonly pageSize: number }["taskId"]
@@ -10606,7 +10906,7 @@ export type InfraPullInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     } | null
@@ -11019,7 +11319,7 @@ export type InfraPullInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     } | null
@@ -11432,7 +11732,7 @@ export type InfraPullInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     } | null
@@ -11850,7 +12150,7 @@ export type InfraPlanInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -12263,7 +12563,7 @@ export type InfraPlanInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -12676,7 +12976,7 @@ export type InfraPlanInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -13094,7 +13394,7 @@ export type InfraApplyInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -13509,7 +13809,7 @@ export type InfraApplyInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -13924,7 +14224,7 @@ export type InfraApplyInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -14339,7 +14639,7 @@ export type InfraApplyInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }
@@ -14754,7 +15054,7 @@ export type InfraApplyInput = {
               }>
             }>
           }
-          readonly uses?: { readonly agents?: ReadonlyArray<string> }
+          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
         }
       }
     }

@@ -1,0 +1,14 @@
+---
+import { TemplateCatalog } from "../../components/templates/catalog.js"
+import Layout from "../../layouts/layout.astro"
+
+const title = "Templates"
+const description =
+  "Browse templates for Ren: ready-made agent factories, schedules, channels and apps you can add to your space."
+---
+
+<Layout title={title} description={description} themed>
+  <main class="l-root">
+    <TemplateCatalog client:load />
+  </main>
+</Layout>

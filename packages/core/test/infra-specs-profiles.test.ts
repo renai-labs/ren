@@ -83,6 +83,22 @@ const found = Effect.fnUntraced(function* (actor: Actor.Info, app: string, slug:
 })
 
 describe("InfraSpecs profiles", () => {
+  it.live("rejects a local app in place of a required registry app", () =>
+    Effect.gen(function* () {
+      const infra = yield* InfraSpecs.Service
+      const s = yield* setup
+      const wanted = input(s.o.bindings.organization, {
+        ...s.declared,
+        eng: { name: "Eng", uses: { apps: [s.slug] } },
+      })
+      const plan = yield* infra.plan(s.o.admin, wanted)
+      expect(plan.problems).toContainEqual({
+        path: `spaces/eng/uses/apps/${s.slug}`,
+        message: "Use a listed registry app.",
+      })
+    }),
+  )
+
   it.live("listing a profile adds the space, replans with no changes, and pull writes it back", () =>
     Effect.gen(function* () {
       const infra = yield* InfraSpecs.Service

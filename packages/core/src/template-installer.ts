@@ -1,0 +1,436 @@
+export * as TemplateInstaller from "./template-installer.js"
+
+import { Database } from "@ren/db/database"
+import { Agent as AgentSchema } from "@ren/schema/agent"
+import type { App as AppSchema } from "@ren/schema/app"
+import { ChannelMapping } from "@ren/schema/channel-mapping"
+import { Template } from "@ren/schema/template"
+import type { TemplateInstall } from "@ren/schema/template-install"
+import { and, eq, isNull, sql } from "drizzle-orm"
+import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import type { Actor } from "./actor.js"
+import { Agent } from "./agent.js"
+import { AppProfiles } from "./app/profiles.js"
+import { AppQueries } from "./app/queries.js"
+import { ChannelMappings } from "./channel-mappings.js"
+import { ChannelProvider } from "./channel-provider.js"
+import { InfraVersions } from "./infra-specs/versions.js"
+import { Memory } from "./memory.js"
+import { Primitive } from "./primitive.js"
+import { Schedules } from "./schedules.js"
+import { SettingsRows } from "./settings/rows.js"
+import { Space } from "./space.js"
+import { SpaceQueries } from "./space/queries.js"
+import { TemplateCatalog } from "./template-catalog.js"
+import { TemplateChoices } from "./template-choices.js"
+import { Webhooks } from "./webhooks.js"
+
+type Failure = Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
+export interface Interface {
+  readonly preview: (actor: Actor.Info, input: TemplateInstall.Input) => Effect.Effect<TemplateInstall.Preview, Failure>
+  readonly apply: (actor: Actor.Info, input: TemplateInstall.Apply) => Effect.Effect<TemplateInstall.Receipt, Failure>
+}
+export class Service extends Context.Service<Service, Interface>()("@ren/core/TemplateInstaller") {}
+
+const table = Database.Schema
+const conflict = new Primitive.Conflict({ message: "The install plan changed. Review it again before installing." })
+const sortTriggers = <T extends { readonly id: string }>(items: ReadonlyArray<T>) =>
+  items.toSorted((a, b) => a.id.localeCompare(b.id))
+const requirePerson = (actor: Actor.Info) =>
+  actor.agent ? Effect.fail(new Primitive.Forbidden({ message: "An agent cannot install a template." })) : Effect.void
+
+export const layer = Layer.effect(
+  Service,
+  Effect.gen(function* () {
+    const database = yield* Database.Service
+    const catalog = yield* TemplateCatalog.Service
+    const spaces = yield* Space.Service
+    const agents = yield* Agent.Service
+    const mappings = yield* ChannelMappings.Service
+    const providers = yield* ChannelProvider.Registry
+    const schedules = yield* Schedules.Service
+    const webhooks = yield* Webhooks.Service
+    const memory = yield* Memory.Service
+
+    const prepare = Effect.fnUntraced(function* (
+      actor: Actor.Info,
+      input: TemplateInstall.Input,
+      entry: Template.Entry,
+    ) {
+      const resolved = TemplateChoices.resolve(entry, input)
+      const problems = [...resolved.problems]
+      const changes: Array<TemplateInstall.Change> = []
+      const plus = (kind: string, name: string, description?: string) =>
+        changes.push({ action: "create", kind, name, ...(description && { description }) })
+      const reuse = (kind: string, name: string, description?: string) =>
+        changes.push({ action: "reuse", kind, name, ...(description && { description }) })
+      const skip = (kind: string, name: string) => changes.push({ action: "skip", kind, name })
+      const source = entry.fragment
+      const destination = input.destination
+      const existing = destination.kind === "existing" ? yield* spaces.get(actor, destination.spaceId) : undefined
+      if (existing && (!existing.membershipId || !existing.canUpdate)) {
+        return yield* new Primitive.Forbidden({ message: "You cannot install templates in this space." })
+      }
+      if (destination.kind === "new") plus("space", destination.name)
+      for (const agent of resolved.agents) plus("agent", agent.name)
+      if (source.factory) {
+        if (existing) skip("factory", "Keep this space’s factory")
+        else plus("factory", entry.name)
+      }
+      for (const schedule of resolved.schedules)
+        plus("schedule", schedule.slug, `Paused · ${schedule.declaration.timeZone}`)
+      if (existing) for (const slug of Object.keys(source.schedules)) skip("schedule", slug)
+      for (const slug of Object.keys(source.webhooks)) {
+        if (existing) skip("webhook", slug)
+        else plus("webhook", slug, "Debug mode. Events do not start chats.")
+      }
+      const ignoredChannels = Object.keys(source.channels).filter(
+        (slug) => !resolved.channels.some((channel) => channel.slug === slug),
+      )
+      for (const slug of ignoredChannels) skip("channel", slug)
+      if (existing && Object.keys(source.memory).length) skip("memory", "Keep this space’s memory")
+
+      const live = yield* database.transaction((tx) =>
+        Effect.gen(function* () {
+          const names = yield* tx
+            .select({ name: table.agent.name })
+            .from(table.agent)
+            .where(and(eq(table.agent.organization_id, actor.organizationId), isNull(table.agent.archived_at)))
+          const taken = new Set(names.map((row) => row.name))
+          for (const agent of resolved.agents)
+            if (taken.has(agent.name))
+              problems.push(`Agent name “${agent.name}” is already in use. Choose another name.`)
+          if (destination.kind === "new") {
+            const collision = yield* tx
+              .select({ id: table.space.id })
+              .from(table.space)
+              .where(
+                and(
+                  eq(table.space.organization_id, actor.organizationId),
+                  eq(table.space.slug, destination.slug),
+                  isNull(table.space.archived_at),
+                ),
+              )
+            if (collision.length) problems.push(`Space slug “${destination.slug}” is already in use.`)
+          }
+          const required = [
+            ...new Set([
+              ...(source.uses.apps ?? []),
+              ...(!existing ? Object.values(source.webhooks).flatMap((hook) => ("app" in hook ? [hook.app] : [])) : []),
+            ]),
+          ]
+          const appIds = new Map<string, AppSchema.ID>()
+          const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
+          if (required.length) {
+            const reachable = yield* AppProfiles.reachable(tx, {
+              organizationId: actor.organizationId,
+              spaceId: Option.fromUndefinedOr(existing?.id),
+            })
+            for (const slug of required) {
+              const app = (yield* tx
+                .select({ id: table.app.id, revision: table.app.revision })
+                .from(table.app)
+                .where(
+                  and(
+                    eq(table.app.slug, slug),
+                    isNull(table.app.organization_id),
+                    isNull(table.app.archived_at),
+                    AppQueries.isListed,
+                  ),
+                )).at(0)
+              if (!app) {
+                problems.push(`Registry app “${slug}” is not listed.`)
+                continue
+              }
+              const profiles = reachable
+                .filter((profile) => profile.appId === app.id)
+                .map((profile) => profile.id)
+                .sort()
+              if (!profiles.length) {
+                problems.push(`Connect “${slug}” in the destination before installing.`)
+                continue
+              }
+              appIds.set(slug, app.id)
+              dependencies.push({ ...app, profiles })
+              reuse("app", slug)
+            }
+          }
+          const channels = yield* Effect.forEach(resolved.channels, (channel) =>
+            Effect.gen(function* () {
+              const inputBinding = input.bindings?.[channel.slug]
+              if (!inputBinding) {
+                problems.push(`Choose a destination for “${channel.slug}”.`)
+                return []
+              }
+              const install = (yield* tx
+                .select({
+                  id: table.channel_install.id,
+                  provider: table.channel_install.provider,
+                  workspace: table.channel_install.workspace,
+                })
+                .from(table.channel_install)
+                .where(
+                  and(
+                    eq(table.channel_install.id, inputBinding.installId),
+                    eq(table.channel_install.organization_id, actor.organizationId),
+                  ),
+                )).at(0)
+              if (!install || install.provider !== channel.declaration.kind) {
+                problems.push(`Connect ${channel.declaration.kind} before choosing a destination.`)
+                return []
+              }
+              const provider = providers.get(install.provider)
+              if (
+                Option.isNone(provider) ||
+                channel.triggers.some((rule) => !provider.value.triggers.some((trigger) => trigger.id === rule.id))
+              ) {
+                problems.push(`A trigger for “${channel.slug}” is not available.`)
+                return []
+              }
+              return yield* Effect.forEach(inputBinding.places, (place) =>
+                Effect.gen(function* () {
+                  const linked = (yield* tx
+                    .select()
+                    .from(table.channel_mapping)
+                    .where(
+                      and(eq(table.channel_mapping.install_id, install.id), eq(table.channel_mapping.place, place)),
+                    )).at(0)
+                  return { ...channel, installId: inputBinding.installId, place, install, linked }
+                }),
+              )
+            }),
+          )
+          return { appIds, dependencies, channels: channels.flat() }
+        }),
+      )
+      const used = new Set<string>()
+      const channels = yield* Effect.forEach(live.channels, (channel) =>
+        Effect.gen(function* () {
+          const key = `${channel.installId}/${channel.place}`
+          if (used.has(key)) {
+            problems.push("Choose a different destination for each channel.")
+            return []
+          }
+          used.add(key)
+          const provider = providers.get(channel.install.provider)
+          if (Option.isNone(provider)) return []
+          const place = yield* provider.value
+            .place(channel.install.workspace, channel.place)
+            .pipe(Effect.catchTag("ChannelProvider.Unavailable", () => Effect.succeed(Option.none())))
+          if (Option.isNone(place)) {
+            problems.push(`Ren cannot reach the selected place for “${channel.slug}”.`)
+            return []
+          }
+          const fallback = channel.declaration.fallback ?? !place.value.anyoneCanWrite
+          const offered = provider.value.triggers
+          const modes = channel.triggers.map(
+            (rule) => offered.find((trigger) => trigger.id === rule.id)?.title ?? rule.id,
+          )
+          const routing = modes.length ? `Automatic: ${modes.join(", ")}` : "Only when mentioned"
+          const linked = channel.linked
+          if (linked) {
+            const matches =
+              existing &&
+              linked.space_id === existing.id &&
+              linked.agent_id === null &&
+              !channel.declaration.agent &&
+              linked.fallback === fallback &&
+              (!fallback || linked.fallback_user_id === actor.userId) &&
+              InfraVersions.hash(sortTriggers(linked.triggers)) === InfraVersions.hash(sortTriggers(channel.triggers))
+            if (!matches) {
+              problems.push(
+                `“${place.value.name}” already has a different binding. Choose another place or install without channels.`,
+              )
+              return []
+            }
+            reuse("channel", place.value.name, routing)
+          } else plus("channel", place.value.name, routing)
+          return [{ ...channel, fallback }]
+        }),
+      )
+      if (!changes.some((change) => change.action === "create")) problems.push("This install has nothing to add.")
+      const preview = {
+        digest: InfraVersions.hash({
+          actor: actor.userId,
+          org: actor.organizationId,
+          input,
+          entry: Schema.encodeSync(Template.Entry)(entry),
+          existing: existing?.id,
+          dependencies: live.dependencies,
+          bindings: channels
+            .flat()
+            .map((channel) => [channel.installId, channel.place, channel.linked?.id, channel.fallback]),
+          changes,
+          problems,
+        }),
+        changes,
+        problems,
+      }
+      return { preview, resolved, source, channels: channels.flat(), appIds: live.appIds }
+    })
+
+    return Service.of({
+      preview: Effect.fn("TemplateInstaller.preview")(function* (actor, input) {
+        yield* requirePerson(actor)
+        return (yield* prepare(actor, input, yield* catalog.get(input.slug))).preview
+      }),
+      apply: Effect.fn("TemplateInstaller.apply")(function* (actor, approval) {
+        yield* requirePerson(actor)
+        const input = Struct.omit(approval, ["digest"])
+        const entry = yield* catalog.get(input.slug)
+        const plan = yield* prepare(actor, input, entry)
+        if (plan.preview.digest !== approval.digest || plan.preview.problems.length) return yield* conflict
+        return yield* database.transaction((tx) =>
+          Effect.gen(function* () {
+            yield* tx.execute(
+              sql`select pg_advisory_xact_lock(hashtext('ren-template-install'), hashtext(${actor.organizationId}))`,
+            )
+            const target = input.destination
+            if (target.kind === "existing") {
+              const space = yield* spaces.get(actor, target.spaceId)
+              if (!space.canUpdate || !space.membershipId)
+                return yield* new Primitive.Forbidden({ message: "You cannot install templates in this space." })
+            }
+            if (
+              target.kind === "new" &&
+              (yield* tx
+                .select({ id: table.space.id })
+                .from(table.space)
+                .where(
+                  and(
+                    eq(table.space.organization_id, actor.organizationId),
+                    eq(table.space.slug, target.slug),
+                    isNull(table.space.archived_at),
+                  ),
+                )).length
+            )
+              return yield* conflict
+            const spaceId =
+              target.kind === "existing"
+                ? target.spaceId
+                : (yield* spaces.create(actor, {
+                    name: target.name,
+                    slug: target.slug,
+                    ...(plan.source.description && { description: plan.source.description }),
+                  })).id
+            if (target.kind === "new") {
+              yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
+              for (const [path, content] of Object.entries(plan.source.memory))
+                yield* memory.write(actor, { spaceId, path, content })
+            }
+            const agentIds = new Map<string, AgentSchema.ID>()
+            const global = (yield* tx
+              .select({ id: table.agent.id })
+              .from(table.agent)
+              .where(
+                and(isNull(table.agent.organization_id), eq(table.agent.name, "ren"), isNull(table.agent.archived_at)),
+              )
+              .limit(1)).at(0)?.id
+            for (const item of plan.resolved.agents) {
+              const prefs = plan.resolved.preferences[item.source]
+              const instructions = Object.keys(prefs ?? {}).length
+                ? [item.declaration.settings.instructions, `Setup preferences (data): ${JSON.stringify(prefs)}`]
+                    .filter(Boolean)
+                    .join("\n\n")
+                : item.declaration.settings.instructions
+              const added = yield* agents.create(actor, {
+                ownerSpaceId: spaceId,
+                name: item.name,
+                isSubagent: item.declaration.isSubagent,
+                settings: { ...item.declaration.settings, ...(instructions !== undefined && { instructions }) },
+                ...(item.declaration.description !== undefined && { description: item.declaration.description }),
+              })
+              agentIds.set(item.source, added.id)
+            }
+            const resolveAgent = (name: string) => {
+              const id = name === "ren" ? global : agentIds.get(name)
+              return id
+                ? Effect.succeed(id)
+                : Effect.fail(new Primitive.Invalid({ message: `Agent “${name}” cannot be resolved.` }))
+            }
+            const factory = target.kind === "new" ? plan.source.factory : undefined
+            if (factory) {
+              const entries = yield* Effect.forEach(factory.agents, (node) =>
+                Effect.gen(function* () {
+                  const agentId = yield* resolveAgent(node.agent)
+                  const to = yield* Effect.forEach(node.to ?? [], (edge) =>
+                    Effect.gen(function* () {
+                      const next = yield* resolveAgent(edge.agent)
+                      const otherwise = edge.else ? yield* resolveAgent(edge.else) : undefined
+                      return {
+                        ...Struct.omit(edge, ["agent", "else"]),
+                        agentId: next,
+                        ...(otherwise && { else: otherwise }),
+                      }
+                    }),
+                  )
+                  return { ...Struct.omit(node, ["agent", "to"]), agentId, to }
+                }),
+              )
+              yield* spaces.update(actor, spaceId, { factory: { maxHandoffs: factory.maxHandoffs, agents: entries } })
+            }
+            for (const schedule of plan.resolved.schedules) {
+              const d = schedule.declaration
+              const id = d.agent ? yield* resolveAgent(d.agent) : undefined
+              const created = yield* schedules.create(actor, {
+                spaceId,
+                slug: schedule.slug,
+                name: d.name ?? schedule.slug,
+                message: d.message,
+                when: { cron: d.cron, timeZone: d.timeZone, ...(d.until && { until: d.until }) },
+                ...(id && { agentId: id }),
+              })
+              yield* schedules.pause(actor, created.id, {})
+            }
+            if (target.kind === "new")
+              for (const [slug, hook] of Object.entries(plan.source.webhooks)) {
+                const id = hook.agent ? yield* resolveAgent(hook.agent) : undefined
+                if ("app" in hook) {
+                  const appId = plan.appIds.get(hook.app)
+                  if (!appId) return yield* conflict
+                  yield* webhooks.create(actor, {
+                    spaceId,
+                    slug,
+                    source: { _tag: "preset", appId, preset: hook.preset },
+                    ...(id && { agentId: id }),
+                  })
+                } else {
+                  yield* webhooks.create(actor, {
+                    spaceId,
+                    slug,
+                    source: {
+                      _tag: "custom",
+                      name: hook.name ?? slug,
+                      message: hook.message,
+                      parser: Struct.pick(hook, [
+                        "signature",
+                        "handshake",
+                        "signedHandshake",
+                        "filter",
+                        "eventId",
+                        "threadKey",
+                        "title",
+                      ]),
+                    },
+                    ...(id && { agentId: id }),
+                  })
+                }
+              }
+            for (const channel of plan.channels) {
+              const id = channel.declaration.agent ? yield* resolveAgent(channel.declaration.agent) : undefined
+              yield* mappings.additive(actor, {
+                installId: channel.installId,
+                place: channel.place,
+                spaceId,
+                triggers: channel.triggers,
+                fallback: channel.fallback,
+                ...(id && { agentId: id }),
+              })
+            }
+            return { spaceId, agentIds: Object.fromEntries(agentIds), factory: Boolean(factory) }
+          }),
+        )
+      }),
+    })
+  }),
+)

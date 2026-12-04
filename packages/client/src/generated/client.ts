@@ -199,6 +199,13 @@ import type {
   TaskCommentUpdateOutput,
   TaskCommentArchiveInput,
   TaskCommentArchiveOutput,
+  TemplateCatalogListOutput,
+  TemplateCatalogGetInput,
+  TemplateCatalogGetOutput,
+  TemplateInstallPreviewInput,
+  TemplateInstallPreviewOutput,
+  TemplateInstallApplyInput,
+  TemplateInstallApplyOutput,
   TaskActivityListInput,
   TaskActivityListOutput,
   LinkSessionLinksInput,
@@ -1621,6 +1628,7 @@ export function make(options: ClientOptions) {
               id: input["id"],
               spaceId: input["spaceId"],
               message: input["message"],
+              agentId: input["agentId"],
               defaultModels: input["defaultModels"],
               model: input["model"],
             },
@@ -1885,6 +1893,67 @@ export function make(options: ClientOptions) {
             path: `/task-comments/${encodeURIComponent(input.id)}`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "template-catalog": {
+      list: (requestOptions?: RequestOptions) =>
+        request<TemplateCatalogListOutput>(
+          { method: "GET", path: `/template-catalog`, successStatus: 200, declaredStatuses: [409], empty: false },
+          requestOptions,
+        ),
+      get: (input: TemplateCatalogGetInput, requestOptions?: RequestOptions) =>
+        request<TemplateCatalogGetOutput>(
+          {
+            method: "GET",
+            path: `/template-catalog/${encodeURIComponent(input.slug)}`,
+            successStatus: 200,
+            declaredStatuses: [404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "template-install": {
+      preview: (input: TemplateInstallPreviewInput, requestOptions?: RequestOptions) =>
+        request<TemplateInstallPreviewOutput>(
+          {
+            method: "POST",
+            path: `/template-install/preview`,
+            body: {
+              slug: input["slug"],
+              destination: input["destination"],
+              agents: input["agents"],
+              names: input["names"],
+              answers: input["answers"],
+              bindings: input["bindings"],
+              chatOnly: input["chatOnly"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      apply: (input: TemplateInstallApplyInput, requestOptions?: RequestOptions) =>
+        request<TemplateInstallApplyOutput>(
+          {
+            method: "POST",
+            path: `/template-install/apply`,
+            body: {
+              slug: input["slug"],
+              destination: input["destination"],
+              agents: input["agents"],
+              names: input["names"],
+              answers: input["answers"],
+              bindings: input["bindings"],
+              chatOnly: input["chatOnly"],
+              digest: input["digest"],
+            },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

@@ -46,6 +46,7 @@ import { SpaceSettingsGroup } from "./groups/space-settings.js"
 import { TaskGroup } from "./groups/task.js"
 import { TaskActivityGroup } from "./groups/task-activity.js"
 import { TaskCommentGroup } from "./groups/task-comment.js"
+import { TemplateCatalogGroup, TemplateInstallGroup } from "./groups/templates.js"
 import { ViewGroup } from "./groups/view.js"
 
 export const Api = HttpApi.make("server")
@@ -80,6 +81,8 @@ export const Api = HttpApi.make("server")
   .add(ChatGroup)
   .add(TaskGroup)
   .add(TaskCommentGroup)
+  .add(TemplateCatalogGroup)
+  .add(TemplateInstallGroup)
   .add(TaskActivityGroup)
   .add(LinkGroup)
   .add(LabelGroup)

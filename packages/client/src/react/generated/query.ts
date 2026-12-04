@@ -98,6 +98,9 @@ import type {
   TaskCommentCreateInput,
   TaskCommentUpdateInput,
   TaskCommentArchiveInput,
+  TemplateCatalogGetInput,
+  TemplateInstallPreviewInput,
+  TemplateInstallApplyInput,
   TaskActivityListInput,
   LinkSessionLinksInput,
   LinkSessionUsageInput,
@@ -1146,6 +1149,43 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["task-comment", "archive"] as const,
             mutationFn: (input: TaskCommentArchiveInput) => client["task-comment"]["archive"](input),
+          }),
+      },
+    },
+    "template-catalog": {
+      list: {
+        queryKey: () => ["template-catalog", "list"] as const,
+        queryOptions: () =>
+          queryOptions({
+            queryKey: ["template-catalog", "list"] as const,
+            queryFn: (context) => client["template-catalog"]["list"]({ signal: context.signal }),
+          }),
+      },
+      get: {
+        queryKey: (input?: TemplateCatalogGetInput) =>
+          input === undefined ? (["template-catalog", "get"] as const) : (["template-catalog", "get", input] as const),
+        queryOptions: (input: TemplateCatalogGetInput) =>
+          queryOptions({
+            queryKey: ["template-catalog", "get", input] as const,
+            queryFn: (context) => client["template-catalog"]["get"](input, { signal: context.signal }),
+          }),
+      },
+    },
+    "template-install": {
+      preview: {
+        mutationKey: () => ["template-install", "preview"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["template-install", "preview"] as const,
+            mutationFn: (input: TemplateInstallPreviewInput) => client["template-install"]["preview"](input),
+          }),
+      },
+      apply: {
+        mutationKey: () => ["template-install", "apply"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["template-install", "apply"] as const,
+            mutationFn: (input: TemplateInstallApplyInput) => client["template-install"]["apply"](input),
           }),
       },
     },
