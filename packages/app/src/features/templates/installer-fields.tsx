@@ -22,7 +22,7 @@ import type { ReactNode } from "react"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { installsFor, placeLabel, type Binding, type Entry } from "./installer.js"
+import { TemplateInstaller } from "./installer.js"
 
 type Provider = "github" | "slack"
 
@@ -35,7 +35,7 @@ const categoryIcons: Readonly<Record<string, ReactNode>> = {
   design: <IconPalette className="size-8" stroke={1.5} />,
 }
 
-export function TemplateGlyph(props: { entry: Entry }) {
+export function TemplateGlyph(props: { entry: TemplateInstaller.Entry }) {
   return (
     <span className="flex text-foreground" aria-hidden="true">
       {Object.values(props.entry.listing.categories)
@@ -142,7 +142,11 @@ function PlaceItem(props: { provider: Provider; place: ChannelPlaceInfo; picked:
     // ast-grep-ignore: require-item-group -- rows render inside the picker's CommandGroup
     <CommandItem value={props.place.id} keywords={[props.place.name]} onSelect={props.onToggle}>
       <Checkbox checked={props.picked} tabIndex={-1} aria-hidden className="pointer-events-none" />
-      <span className="min-w-0 flex-1 truncate">{placeLabel(props.provider, props.place)}</span>
+      <span className="min-w-0 flex-1 truncate">
+        {props.place.mapping
+          ? `${Channels.label(props.provider, props.place.name)} · ${props.place.mapping.space.name}`
+          : Channels.label(props.provider, props.place.name)}
+      </span>
     </CommandItem>
   )
 }
@@ -218,15 +222,15 @@ function PlacePicker(props: {
 }
 
 export function ChannelBindingField(props: {
-  channel: Entry["fragment"]["channels"][string]
+  channel: TemplateInstaller.Entry["fragment"]["channels"][string]
   installs: ReadonlyArray<ChannelInstallInfo>
-  binding: Binding | undefined
+  binding: TemplateInstaller.Binding | undefined
   problem: string | undefined
   disabled: boolean
-  onChange: (binding: Binding) => void
+  onChange: (binding: TemplateInstaller.Binding) => void
 }) {
   const provider = props.channel.kind
-  const installs = installsFor(props.installs, provider)
+  const installs = TemplateInstaller.installsFor(props.installs, provider)
   const chosen = installs.find((install) => install.id === props.binding?.installId)
   const installId = chosen?.id ?? installs.at(0)?.id ?? ""
   const invalid = props.problem === undefined ? undefined : true
