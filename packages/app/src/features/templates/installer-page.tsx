@@ -86,7 +86,7 @@ function InstallDialog(props: { busy?: boolean; small?: boolean; onClose: () => 
 
 function Aside(props: { children: ReactNode }) {
   return (
-    <aside className="flex shrink-0 flex-col gap-4 border-b p-7 sm:w-72 sm:border-r sm:border-b-0 sm:p-8">
+    <aside className="flex shrink-0 flex-col gap-4 border-b bg-popover p-7 sm:w-72 sm:border-r sm:border-b-0 sm:p-8">
       {props.children}
     </aside>
   )
@@ -639,7 +639,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         </div>
         <Destination {...form} spaceProblem={spaceProblem} />
       </Aside>
-      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-popover">
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background">
         <form
           className={cn(
             "flex min-h-0 w-full min-w-0 flex-col transition-transform duration-300 ease-out motion-reduce:transition-none",
@@ -683,7 +683,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         {panel ? (
           <div
             className={cn(
-              "absolute inset-0 flex animate-in flex-col bg-popover transition-transform duration-300 ease-out slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none",
+              "absolute inset-0 flex animate-in flex-col bg-background transition-transform duration-300 ease-out slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none",
               !panel.open && "translate-x-full",
             )}
             inert={!panel.open}
