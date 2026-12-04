@@ -175,9 +175,8 @@ function PlacePicker(props: {
         render={
           <Button
             variant="outline"
-            size="sm"
             type="button"
-            className="max-w-48 gap-1.5 aria-invalid:border-destructive"
+            className="h-9 max-w-52 gap-1.5 px-4 aria-invalid:border-destructive"
           />
         }
       >

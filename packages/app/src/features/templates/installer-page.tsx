@@ -312,8 +312,8 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
             action={
               app && (action === "skip" || action === "reuse") ? (
                 <Button
-                  size="sm"
                   type="button"
+                  className="h-9 px-4"
                   variant={action === "skip" ? "default" : "outline"}
                   disabled={props.busy}
                   aria-label={`${action === "skip" ? "Connect" : "Manage"} ${app.name}`}
@@ -426,7 +426,9 @@ function ChannelRow(props: FormProps & { onConnected: () => void }) {
               {info.title}
             </>
           }
-          action={<ConnectButton provider={first.kind} onConnected={props.onConnected} />}
+          action={
+            <ConnectButton provider={first.kind} size="default" className="h-9 px-4" onConnected={props.onConnected} />
+          }
         />
       )}
     </GridRow>
@@ -677,10 +679,10 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         </div>
         <ProblemList problems={problems} />
         <Footer>
-          <Button variant="ghost" type="button" disabled={adding} onClick={props.onClose}>
+          <Button variant="ghost" type="button" className="h-9 px-4" disabled={adding} onClick={props.onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || blocked}>
+          <Button type="submit" className="h-9 px-4" disabled={busy || blocked}>
             {busy ? <Spinner data-icon="inline-start" /> : null}
             {label}
           </Button>
