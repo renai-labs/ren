@@ -1,4 +1,4 @@
-import { IconRosetteDiscountCheckFilled, IconSearch } from "@tabler/icons-react"
+import { IconSearch } from "@tabler/icons-react"
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
 import { ChevronRightIcon } from "../ui/icons.js"
 import { TemplateDetailContent } from "./template-detail.js"
@@ -201,7 +201,7 @@ function TemplateCard(props: { template: TemplateSummary }) {
   return (
     <li className="group relative flex flex-col gap-4 rounded-2xl bg-l-surface p-3 transition-colors-quick hover:bg-l-soft">
       <Cover template={template} />
-      <div className="flex flex-1 flex-col px-1 pb-1">
+      <div className="px-1 pb-2">
         <h2 className="truncate text-lg/7 font-medium tracking-[-0.015em] text-l-fg">
           <a
             href={`/templates/${encodeURIComponent(template.slug)}/`}
@@ -211,10 +211,6 @@ function TemplateCard(props: { template: TemplateSummary }) {
           </a>
         </h2>
         <p className="mt-1 line-clamp-2 l-small text-pretty text-l-muted">{template.description}</p>
-        <p className="mt-auto inline-flex items-center gap-1 pt-3 text-[13px]/5 text-l-muted">
-          By Ren
-          <IconRosetteDiscountCheckFilled className="size-3.5 text-[#8ab4f8]" aria-label="Verified" />
-        </p>
       </div>
     </li>
   )
