@@ -16,17 +16,18 @@ On AWS, a `t3.xlarge` or larger with Ubuntu 24.04 and a 30 GB disk; allow inboun
 curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
 ```
 
-The installer puts Ren's files in `~/ren` and runs `setup.sh`. `setup.sh` asks for:
+The installer asks where Ren runs:
 
-1. A domain. Caddy gets its certificate, and Ren runs at `https://<domain>`. Leave it empty for `http://localhost:8080`.
-2. Your email and a password, for the first account.
-3. One model key.
+| Choice                | What it does                                                           |
+| --------------------- | ---------------------------------------------------------------------- |
+| This machine          | Puts Ren's files in `~/ren` and runs Ren with Docker. Linux or a Mac.  |
+| A new Google Cloud VM | Makes the VM with your `gcloud` CLI, then installs Ren on it over SSH. |
 
-Then it makes `.env` with new secrets, pulls Ren's images, starts Ren and makes your account. It takes a few minutes.
+Then it asks for a domain (empty: `http://localhost:8080`, or an SSH tunnel on Google Cloud), one model key, and your email and a password for the first account. Then it makes `.env` with new secrets, pulls Ren's images, starts Ren and makes your account. It takes a few minutes.
 
-To run it without questions, set `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`.
+To run it without questions, set `REN_TARGET` (`local` or `gcp`), `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`, and for `gcp` also `REN_GCP_PROJECT`, `REN_GCP_ZONE` and `REN_GCP_NAME`.
 
-To update Ren, run the installer again. It keeps `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`. `./setup.sh --check` checks Docker, disk and ports, and changes nothing.
+To update Ren, run the installer again. It keeps `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`. In `~/ren`, `./install.sh` applies a change to `.env`, and `./install.sh --check` checks Docker, disk and ports and changes nothing.
 
 People you invite get their sign-up email in Ren's log, unless you set up email below:
 
@@ -40,7 +41,7 @@ To run Ren from your own changes, build the images on the machine. This needs [B
 
 ```bash
 git clone https://github.com/renai-labs/ren && cd ren/self-host
-./setup.sh --build
+./install.sh --build
 ```
 
 ## What runs
@@ -76,11 +77,11 @@ browser ──HTTP :8080──▶ web (Caddy) ──/app/──▶ the app's fil
 
 `litellm.yaml` lists the models. Each model needs the key of its provider in `.env`. To add a model, copy an entry, then run `docker compose restart litellm server`.
 
-With an OpenRouter key, `setup.sh` sets `LITELLM_CONFIG=./litellm.openrouter.yaml`: the same models, each through OpenRouter.
+With an OpenRouter key, the installer sets `LITELLM_CONFIG=./litellm.openrouter.yaml`: the same models, each through OpenRouter.
 
 ## A domain with HTTPS
 
-`setup.sh` asks for the domain the first time. To add one later, set these in `.env`, point the domain at the machine and run `./setup.sh`:
+The installer asks for the domain the first time. To add one later, set these in `.env`, point the domain at the machine and run `./install.sh` in `~/ren`:
 
 ```bash
 REN_ADDRESS=ren.example.com

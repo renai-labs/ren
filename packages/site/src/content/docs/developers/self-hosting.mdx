@@ -22,11 +22,18 @@ Use a machine that runs nothing else. Ren's server starts a Docker container for
 curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
 ```
 
-The installer puts Ren's files in `~/ren` and runs `setup.sh`, which asks for:
+The installer asks where Ren runs:
+
+| Choice                | What it does                                                                                                                                         |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| This machine          | Puts Ren's files in `~/ren` and runs Ren with Docker, on Linux or a Mac.                                                                             |
+| A new Google Cloud VM | Makes the VM with your [gcloud CLI](https://cloud.google.com/sdk/docs/install), then installs Ren on it over SSH. See [Google Cloud](#google-cloud). |
+
+Then it asks for:
 
 1. A domain. Ren gets a certificate for it and runs at `https://<domain>`. Leave it empty to run at `http://localhost:8080`.
-2. Your email and a password of 8 characters or more, for the first account.
-3. One model key.
+2. One model key: Anthropic, OpenAI or OpenRouter.
+3. Your email and a password of 8 characters or more, for the first account.
 
 Then it writes `.env` with new secrets, pulls Ren's images, starts Ren and creates your account. It takes a few minutes and ends with:
 
@@ -34,9 +41,25 @@ Then it writes `.env` with new secrets, pulls Ren's images, starts Ren and creat
 Ren runs at https://ren.example.com. Sign in as ada@example.com.
 ```
 
-To install without questions, such as from a provisioning script, set `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD` first.
+To check Docker, memory, disk and ports without changing anything, run `./install.sh --check` in `~/ren`.
 
-To check Docker, memory, disk and ports without changing anything, run `./setup.sh --check` in `~/ren`.
+### Install without questions
+
+For a coding agent or a provisioning script, put the answers in a file and pass `--yes`, so the installer never asks:
+
+```sh title="ren.conf"
+REN_TARGET=local
+REN_DOMAIN=ren.example.com
+REN_MODEL_KEY=sk-ant-...
+REN_OWNER_EMAIL=ada@example.com
+REN_OWNER_PASSWORD='a long password'
+```
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh -s -- --yes --config ren.conf
+```
+
+The file holds your key, so keep it private with `chmod 600 ren.conf`. Each line is `KEY=value`, and the installer reads it as text, never as shell code. A variable set in the environment wins over the file. `REN_TARGET` is `local` (the default) or `gcp`. `REN_DOMAIN` is optional. When an answer is missing, the installer lists every missing one and stops.
 
 ### Install from source
 
@@ -45,79 +68,24 @@ To run your own changes, clone the repository and build the images on the machin
 ```sh
 git clone https://github.com/renai-labs/ren
 cd ren/self-host
-./setup.sh --build
+./install.sh --build
 ```
 
 ## Google Cloud
 
-These steps make a VM that installs Ren by itself when it first starts. They need the [gcloud CLI](https://cloud.google.com/sdk/docs/install), signed in to a project with Compute Engine turned on. Change `us-central1` to a region near you.
+Choose **A new Google Cloud VM** in the installer, on a computer with the gcloud CLI. It also asks for a project, a zone and a VM name. Then it reserves an address, opens ports 80 and 443, makes an `e2-standard-4` VM with Ubuntu 24.04, and installs Ren on it over SSH. Your key and password go to the VM over SSH only, so Google Cloud does not store them.
 
-1. Reserve an address, then point your domain's DNS A record at the address that the second command prints:
+With a domain, it prints the address to point the domain's DNS A record at, and waits until the domain points there: Ren gets its certificate when it starts.
 
-   ```sh
-   gcloud compute addresses create ren --region=us-central1
-   gcloud compute addresses describe ren --region=us-central1 --format='value(address)'
-   ```
-
-2. Open ports 80 and 443 to the VM, so Ren can get its certificate and serve HTTPS:
-
-   ```sh
-   gcloud compute firewall-rules create ren-web --allow=tcp:80,tcp:443 --target-tags=ren
-   ```
-
-3. Write the startup script with your domain, model key, email and password:
-
-   ```sh title="ren-startup.sh"
-   #!/bin/sh
-   export REN_DOMAIN=ren.example.com
-   export REN_MODEL_KEY=sk-ant-...
-   export REN_OWNER_EMAIL=ada@example.com
-   export REN_OWNER_PASSWORD='a long password'
-   export HOME=/root REN_DIR=/opt/ren
-   [ -f /opt/ren/.installed ] && exit 0
-   curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh && touch /opt/ren/.installed
-   ```
-
-   Google Cloud runs a startup script at every boot. The `.installed` file makes it install Ren one time only.
-
-4. Make the VM:
-
-   ```sh
-   gcloud compute instances create ren \
-     --zone=us-central1-a \
-     --machine-type=e2-standard-4 \
-     --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
-     --boot-disk-size=30GB --boot-disk-type=pd-balanced \
-     --address=ren --tags=ren \
-     --metadata-from-file=startup-script=ren-startup.sh
-   ```
-
-5. Wait until Ren is ready. This command stops when the installer prints the line from [Install](#install):
-
-   ```sh
-   gcloud compute instances tail-serial-port-output ren --zone=us-central1-a | grep -m1 "Ren runs at"
-   ```
-
-6. Remove the startup script. Anyone who can view the VM can read your model key and password in it:
-
-   ```sh
-   gcloud compute instances remove-metadata ren --zone=us-central1-a --keys=startup-script
-   rm ren-startup.sh
-   ```
-
-To try Ren without a domain, skip steps 1 and 2, set `REN_DOMAIN=` empty, and leave out `--address=ren --tags=ren`. Then open Ren through an SSH tunnel at `http://localhost:8080`:
+Without a domain, Ren runs at `http://localhost:8080` on the VM, and the installer ends with the SSH tunnel command that opens it on your computer, such as:
 
 ```sh
-gcloud compute ssh ren --zone=us-central1-a -- -L 8080:localhost:8080
+gcloud compute ssh ren --zone us-central1-a --project my-project -- -L 8080:localhost:8080
 ```
 
-On the VM, Ren's files are in `/opt/ren`. Run `docker compose` commands there with `sudo`. To update, run the installer with the same folder:
+Without questions, also set `REN_GCP_PROJECT`, and optionally `REN_GCP_ZONE` (default `us-central1-a`) and `REN_GCP_NAME` (default `ren`).
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sudo REN_DIR=/opt/ren sh
-```
-
-If the VM never prints the line, read the installer's log on the VM with `sudo journalctl -u google-startup-scripts.service`.
+To update Ren, run the installer again and choose Google Cloud with the same VM name. On the VM, Ren's files are in `/opt/ren`. Run `docker compose` commands there with `sudo`.
 
 ## Invite your team
 
@@ -141,7 +109,7 @@ Run `docker compose` commands in `~/ren`, or in `self-host` for an install from 
 
 A model whose key is empty stays in the model picker and fails when someone uses it.
 
-With only an OpenRouter key, every model can go through OpenRouter. When you give `setup.sh` an OpenRouter key, it sets `LITELLM_CONFIG=./litellm.openrouter.yaml` in `.env`, so Ren uses `litellm.openrouter.yaml`: the same models, each sent through OpenRouter. To add a model to that list, edit that file instead.
+With only an OpenRouter key, every model can go through OpenRouter. When you give the installer an OpenRouter key, it sets `LITELLM_CONFIG=./litellm.openrouter.yaml` in `.env`, so Ren uses `litellm.openrouter.yaml`: the same models, each sent through OpenRouter. To add a model to that list, edit that file instead.
 
 To add a model, copy an entry in `litellm.yaml` and change it. `model_name` is the ID agents use, and `model_info.ren` tells Ren how to show and call the model:
 
@@ -178,11 +146,11 @@ docker compose restart litellm server
 
 **Settings → Providers** shows one provider, LiteLLM, with these models. You change models and keys in `litellm.yaml` and `.env`, not in the app.
 
-Ren's own default model is `claude-sonnet-5-5`. To change it, edit `model.modelId` in `ren-settings.json` and run `./setup.sh`. An admin can still pick another **Default model** for the [organization](/docs/organization/#default-model).
+Ren's own default model is `claude-sonnet-5-5`. To change it, edit `model.modelId` in `ren-settings.json` and run `./install.sh` in `~/ren`. An admin can still pick another **Default model** for the [organization](/docs/organization/#default-model).
 
 ## Add a domain later
 
-Point the domain at the machine, set these in `.env`, then run `./setup.sh`:
+Point the domain at the machine, set these in `.env`, then run `./install.sh` in `~/ren`:
 
 ```sh title=".env"
 REN_ADDRESS=ren.example.com
@@ -193,7 +161,7 @@ REN_HTTPS_PORT=443
 
 ## Email
 
-To send invitations and password resets by email, set a [Postmark](https://postmarkapp.com) server token and a sender in `.env`, then run `./setup.sh`:
+To send invitations and password resets by email, set a [Postmark](https://postmarkapp.com) server token and a sender in `.env`, then run `./install.sh` in `~/ren`:
 
 ```sh title=".env"
 POSTMARK_SERVER_TOKEN=<your token>
@@ -202,7 +170,7 @@ EMAIL_FROM=Ren <ren@example.com>
 
 Sign-up rejects an email domain that has no mail server. On a private network, set `SIGNUP_MX_CHECK=false`.
 
-To let people sign in with Google, create an OAuth client with the redirect URI `https://ren.example.com/auth/callback/google`, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and run `./setup.sh`.
+To let people sign in with Google, create an OAuth client with the redirect URI `https://ren.example.com/auth/callback/google`, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and run `./install.sh` in `~/ren`.
 
 ## Update
 
