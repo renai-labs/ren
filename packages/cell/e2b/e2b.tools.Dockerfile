@@ -40,11 +40,6 @@ RUN (id -u user >/dev/null 2>&1 || useradd --create-home --shell /bin/bash user)
 
 RUN mkdir -p /etc/docker && echo '{ "cgroup-parent": "ren-tools.slice" }' >/etc/docker/daemon.json
 
-# agent-browser keeps its browser in the home of the user that runs it.
-RUN npm install --global agent-browser@0.38.1 \
-  && HOME=/home/user agent-browser install --with-deps \
-  && chown -R user:user /home/user/.agent-browser
-
 # Paper's desktop app, run under a virtual display.
 RUN cd "$(mktemp -d)" \
   && curl -fsSL https://download.paper.design/linux/appImage -o paper.AppImage \
