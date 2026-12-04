@@ -56,18 +56,16 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
     for (const record of editor.list())
       if (!endpoints.some((endpoint) => endpoint.id === record.provider.id)) editor.remove(record.provider.id)
   for (const endpoint of endpoints) {
-    const protocol: { readonly canonical?: Provider.ID; readonly package: string } = protocols[endpoint.protocol]
     editor.update(endpoint.id, (provider) => {
       provider.activation = "enabled"
       if (endpoint.name) provider.name = endpoint.name
-      provider.package = protocol.package
+      provider.package = protocols[endpoint.protocol].package
       provider.settings = {
         ...provider.settings,
         baseURL: endpoint.baseUrl,
         transport: "http",
         ...(endpoint.keyHeader && { keyHeader: endpoint.keyHeader }),
       }
-      if (protocol.canonical) provider.canonical = protocol.canonical
       if (endpoint.headers) provider.headers = { ...provider.headers, ...endpoint.headers }
     })
     const supported = endpoint.models.filter((model) => supportedTypes.has(model.type))
