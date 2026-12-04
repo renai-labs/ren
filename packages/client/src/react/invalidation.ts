@@ -22,6 +22,25 @@ const groups: Readonly<Record<string, ReadonlyArray<string>>> = {
   me: [],
   memory: ["memory", "files"],
   files: ["files", "memory"],
+  "template-install": [
+    "space",
+    "space-settings",
+    "space-member",
+    "agent",
+    "schedule",
+    "webhook",
+    "channel-mapping",
+    "channel-install",
+    "channel-connect",
+    "memory",
+    "files",
+    "app",
+    "app-profile",
+    "app-profile-reach",
+    "task",
+    "session",
+    "onboarding",
+  ],
 }
 
 export const affected = (group: string) => groups[group] ?? [group]
