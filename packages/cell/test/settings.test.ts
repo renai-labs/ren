@@ -209,7 +209,6 @@ describe("settings in the cell", () => {
             hostname: "127.0.0.1",
             fetch: async (request) => {
               const path = new URL(request.url).pathname
-              // oxlint-disable-next-line ren/no-comments -- One pattern reads the model from the JSON body and from the multipart form.
               const sent = /"model":"([^"]+)"|name="model"\r\n\r\n([^\r\n]+)/u.exec(await request.text())
               const model = sent?.[1] ?? sent?.[2]
               calls.push({
