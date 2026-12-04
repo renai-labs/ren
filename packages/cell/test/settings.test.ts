@@ -199,17 +199,25 @@ describe("settings in the cell", () => {
         ])
       }),
   )
-  it.live("transcription and decisions use their endpoint URL, headers and credentials instead of the chat key", () =>
+  it.live("transcription and decisions send their endpoint, credentials and gateway model name", () =>
     Effect.gen(function* () {
-      const calls: Array<{ path: string; key: string | null; route: string | null }> = []
+      const calls: Array<{ path: string; key: string | null; route: string | null; model: string | undefined }> = []
       const gateway = yield* Effect.acquireRelease(
         Effect.sync(() =>
           Bun.serve({
             port: 0,
             hostname: "127.0.0.1",
-            fetch: (request) => {
+            fetch: async (request) => {
               const path = new URL(request.url).pathname
-              calls.push({ path, key: request.headers.get("authorization"), route: request.headers.get("x-route") })
+              // oxlint-disable-next-line ren/no-comments -- One pattern reads the model from the JSON body and from the multipart form.
+              const sent = /"model":"([^"]+)"|name="model"\r\n\r\n([^\r\n]+)/u.exec(await request.text())
+              const model = sent?.[1] ?? sent?.[2]
+              calls.push({
+                path,
+                key: request.headers.get("authorization"),
+                route: request.headers.get("x-route"),
+                model,
+              })
               if (path.endsWith("/generations")) return Response.json({ created: 1, data: [] })
               if (path.endsWith("/transcriptions")) return Response.json({ text: "Transcript" })
               if (path.endsWith("/decisions")) return Response.json({ answers: [] })
@@ -239,7 +247,14 @@ describe("settings in the cell", () => {
             baseUrl: `${gateway.url.origin}/${type}/v1`,
             apiKey: { key: Redacted.make(`${type}-key`) },
             headers: { "x-route": type },
-            models: [{ id: "chosen", type: ModelTypes.modelType[type], protocol: "openai-chat" as const }],
+            models: [
+              {
+                id: "chosen",
+                type: ModelTypes.modelType[type],
+                protocol: "openai-chat" as const,
+                gateway: `${type}/chosen`,
+              },
+            ],
           })),
         ],
       })
@@ -256,8 +271,14 @@ describe("settings in the cell", () => {
           path: "/audio_transcription/v1/audio/transcriptions",
           key: "Bearer audio_transcription-key",
           route: "audio_transcription",
+          model: "audio_transcription/chosen",
         },
-        { path: "/decisions/v1/decisions", key: "Bearer decisions-key", route: "decisions" },
+        {
+          path: "/decisions/v1/decisions",
+          key: "Bearer decisions-key",
+          route: "decisions",
+          model: "decisions/chosen",
+        },
       ])
     }),
   )
