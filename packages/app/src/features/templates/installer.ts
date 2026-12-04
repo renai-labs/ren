@@ -128,10 +128,8 @@ export const requiredAppsOf = (entry: Entry, draft: Draft) => [
   ]),
 ]
 
-export const appProblemOf = (slug: string, problems: ReadonlyArray<string>) => {
-  if (problems.includes(`Registry app “${slug}” is not listed.`)) return "unlisted"
-  if (problems.includes(`Connect “${slug}” in the destination before installing.`)) return "unconnected"
-}
+export const appProblemOf = (slug: string, problems: ReadonlyArray<string>) =>
+  problems.includes(`Registry app “${slug}” is not listed.`) ? "unlisted" : undefined
 
 export const spaceProblemOf = (draft: Draft, problems: ReadonlyArray<string>) =>
   draft.destination === "new" ? problems.find((problem) => problem.startsWith("Space slug ")) : undefined
@@ -140,11 +138,18 @@ export const onboardingMessageOf = (
   entry: Entry,
   appUrl: string,
   tasks: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+  connect: ReadonlyArray<string>,
 ) =>
   [
-    `Onboard me to the ${entry.name} template with these tasks:`,
-    "",
-    ...tasks.map((task) => `- [${task.name.replaceAll(/[[\]\\]/gu, "\\$&")}](${appUrl}/tasks/${task.id})`),
+    ...(connect.length ? [`First, help me connect ${connect.join(", ")} for the ${entry.name} template.`] : []),
+    ...(connect.length && tasks.length ? [""] : []),
+    ...(tasks.length
+      ? [
+          `Onboard me to the ${entry.name} template with these tasks:`,
+          "",
+          ...tasks.map((task) => `- [${task.name.replaceAll(/[[\]\\]/gu, "\\$&")}](${appUrl}/tasks/${task.id})`),
+        ]
+      : []),
   ].join("\n")
 
 export const firstMessageOf = (entry: Entry, plan: PreviewOutput) => {

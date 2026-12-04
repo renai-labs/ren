@@ -299,18 +299,21 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
   const [connecting, setConnecting] = useState<string>()
   const space = props.draft.destination === "existing" ? spaces.space(props.draft.spaceId) : undefined
   if (!slugs.length) return null
+  const changeOf = (slug: string) =>
+    props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
   const statusOf = (slug: string) => {
     if (!props.plan) return
-    const problem = appProblemOf(slug, props.plan.problems)
-    if (problem === "unlisted") return "No longer in Ren’s app registry"
-    if (problem === "unconnected") return space ? `Not connected in ${space.name}` : "Not connected"
+    if (appProblemOf(slug, props.plan.problems) === "unlisted") return "No longer in Ren’s app registry"
+    const action = changeOf(slug)?.action
+    if (action === "create") return "Ren adds it to the space"
+    if (action === "skip") return "Ren asks you to connect it in your first chat"
     return space ? `Connected in ${space.name}` : "Connected"
   }
   return (
     <GridRow label="Uses">
       {slugs.map((slug) => {
         const app = apps.of(slug)
-        const unconnected = props.plan && appProblemOf(slug, props.plan.problems) === "unconnected"
+        const unconnected = changeOf(slug)?.action === "skip" && space !== undefined
         return (
           <Item
             key={slug}
@@ -588,13 +591,19 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
   }
   const openChat = (result: ApplyResult, approved: PreviewOutput) => {
     const tasks = result.created.filter((item) => item.kind === "task")
+    const connect = approved.changes
+      .filter((change) => change.kind === "app" && change.action === "skip")
+      .map((change) => apps.of(change.name)?.name ?? change.name)
     const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
-    if (!tasks.length && (hasFactory(result) || !agentId))
+    if (!tasks.length && !connect.length && (hasFactory(result) || !agentId))
       return void navigate({ ...destinationOf(result), replace: true })
     const sessionId = Session.ID.create()
     const message = {
       id: SessionMessage.ID.create(),
-      text: tasks.length ? onboardingMessageOf(entry, platform.appUrl, tasks) : firstMessageOf(entry, approved),
+      text:
+        tasks.length || connect.length
+          ? onboardingMessageOf(entry, platform.appUrl, tasks, connect)
+          : firstMessageOf(entry, approved),
     }
     const created = chat.mutateAsync({
       id: sessionId,
@@ -639,11 +648,8 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     ...(plan?.problems ?? [])
       .filter((problem) => problem !== spaceProblem)
       .map((problem) => {
-        const slug = requiredAppsOf(entry, draft).find((each) => appProblemOf(each, [problem]) !== undefined)
-        if (slug === undefined) return problem
-        return appProblemOf(slug, [problem]) === "unlisted"
-          ? `${appName(slug)} is no longer in Ren’s app registry.`
-          : `Connect ${appName(slug)} before you add this template.`
+        const slug = requiredAppsOf(entry, draft).find((each) => appProblemOf(each, [problem]) === "unlisted")
+        return slug === undefined ? problem : `${appName(slug)} is no longer in Ren’s app registry.`
       }),
     ...(preview.isError && !invalid
       ? [errorMessage(preview.error, "Ren couldn’t check this template. Try again.")]

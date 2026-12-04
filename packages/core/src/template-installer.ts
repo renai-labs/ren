@@ -73,6 +73,7 @@ export const layer = Layer.effect(
     const webhooks = yield* Webhooks.Service
     const memory = yield* Memory.Service
     const tasks = yield* Task.Service
+    const appProfiles = yield* AppProfiles.Service
 
     const prepare = Effect.fnUntraced(function* (
       actor: Actor.Info,
@@ -200,15 +201,32 @@ export const layer = Layer.effect(
           ]
           const appIds = new Map<string, AppSchema.ID>()
           const presets = new Map<string, AppSchema.Definition["webhooks"]>()
+          const addApps: Array<{ id: AppSchema.ID; slug: string; name: string }> = []
+          const connectLater = new Set<string>()
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
-            const reachable = yield* AppProfiles.reachable(tx, {
-              organizationId: actor.organizationId,
-              spaceId: Option.fromUndefinedOr(existing?.id),
-            })
+            const reachable = existing
+              ? yield* AppProfiles.reachable(tx, { organizationId: actor.organizationId, spaceId: Option.some(existing.id) })
+              : yield* tx
+                  .select({ id: table.app_profile.id, appId: table.app_profile.app_id })
+                  .from(table.app_profile)
+                  .where(
+                    and(
+                      eq(table.app_profile.organization_id, actor.organizationId),
+                      eq(table.app_profile.kind, "shared"),
+                      eq(table.app_profile.all_spaces, true),
+                    ),
+                  )
             for (const slug of required) {
               const app = (yield* tx
-                .select({ id: table.app.id, revision: table.app.revision, webhooks: table.app.webhooks })
+                .select({
+                  id: table.app.id,
+                  name: table.app.name,
+                  revision: table.app.revision,
+                  webhooks: table.app.webhooks,
+                  mcps: table.app.mcps,
+                  requiredCredentials: table.app.required_credentials,
+                })
                 .from(table.app)
                 .where(
                   and(
@@ -227,7 +245,24 @@ export const layer = Layer.effect(
                 .map((profile) => profile.id)
                 .sort()
               if (!profiles.length) {
-                problems.push(`Connect “${slug}” in the destination before installing.`)
+                const selfServe =
+                  !app.requiredCredentials.length &&
+                  Object.values(app.mcps).every((mcp) => mcp.transport.type === "managed")
+                if (!selfServe) {
+                  connectLater.add(slug)
+                  changes.push({
+                    action: "skip",
+                    kind: "app",
+                    name: slug,
+                    description: `Connect ${app.name} in your first chat after the install.`,
+                  })
+                  continue
+                }
+                addApps.push({ id: app.id, slug, name: app.name })
+                appIds.set(slug, app.id)
+                presets.set(slug, app.webhooks)
+                dependencies.push({ id: app.id, revision: app.revision, profiles: [] })
+                plus("app", slug, `Ren adds ${app.name} to the space.`)
                 continue
               }
               appIds.set(slug, app.id)
@@ -281,11 +316,20 @@ export const layer = Layer.effect(
               )
             }),
           )
-          return { appIds, presets, dependencies, channels: channels.flat() }
+          return { appIds, presets, addApps, connectLater, dependencies, channels: channels.flat() }
         }),
       )
       if (!existing)
         for (const [slug, hook] of Object.entries(source.webhooks)) {
+          if ("app" in hook && live.connectLater.has(hook.app)) {
+            changes.push({
+              action: "skip",
+              kind: "webhook",
+              name: slug,
+              description: `Add it after you connect ${hook.app}.`,
+            })
+            continue
+          }
           const preset = "app" in hook ? live.presets.get(hook.app)?.[hook.preset] : undefined
           const startable =
             "app" in hook
@@ -365,7 +409,16 @@ export const layer = Layer.effect(
         changes,
         problems,
       }
-      return { preview, resolved, installAgents, installApps, source, channels: channels.flat(), appIds: live.appIds }
+      return {
+        preview,
+        resolved,
+        installAgents,
+        installApps,
+        source,
+        channels: channels.flat(),
+        appIds: live.appIds,
+        addApps: live.addApps,
+      }
     })
 
     return Service.of({
@@ -416,6 +469,35 @@ export const layer = Layer.effect(
               yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
+            }
+            const spaceSlug =
+              target.kind === "new" ? target.slug : (yield* spaces.get(actor, target.spaceId)).slug
+            const privateSpace =
+              target.kind === "existing" && (yield* spaces.get(actor, target.spaceId)).kind === "private"
+            for (const app of plan.addApps) {
+              const taken = new Set(
+                (yield* tx
+                  .select({ slug: table.app_profile.slug })
+                  .from(table.app_profile)
+                  .where(
+                    and(
+                      eq(table.app_profile.organization_id, actor.organizationId),
+                      eq(table.app_profile.app_id, app.id),
+                    ),
+                  )).map((row) => row.slug),
+              )
+              const profileSlug =
+                [spaceSlug, ...Array.from({ length: 98 }, (_, index) => `${spaceSlug}-${index + 2}`)].find(
+                  (candidate) => !taken.has(candidate),
+                ) ?? `${spaceSlug}-${suffix()}`
+              const added = yield* appProfiles.create(actor, {
+                appId: app.id,
+                name: app.name,
+                slug: profileSlug,
+                kind: privateSpace ? "private" : "shared",
+                ...(!privateSpace && { spaceIds: [spaceId] }),
+              })
+              created.push({ kind: "app-account", id: added.id, name: app.name, source: app.slug })
             }
             for (const item of plan.installApps) {
               const installed = `${item.slug}-${suffix()}`
@@ -488,7 +570,7 @@ export const layer = Layer.effect(
                 const id = hook.agent ? yield* resolveAgent(hook.agent) : undefined
                 if ("app" in hook) {
                   const appId = plan.appIds.get(hook.app)
-                  if (!appId) return yield* conflict
+                  if (!appId) continue
                   const added = yield* webhooks.create(actor, {
                     spaceId,
                     slug,
