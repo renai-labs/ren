@@ -1,7 +1,244 @@
 ---
 title: Self-hosting
 icon: Server
-description: Find information about self-hosting Ren.
+description: Run Ren on your own Linux machine or Mac with Docker, on your own Anthropic, OpenAI or OpenRouter keys.
 ---
 
-Coming soon.
+A self-hosted Ren runs on one machine of yours with Docker, for one team, on model keys you bring. It is a preview.
+
+## Before you start
+
+- A Linux machine or a Mac with 4 CPUs, 8 GB of memory and 30 GB of free disk. On Linux, the installer adds Docker. On a Mac, install Docker Desktop first.
+- At least one model key: Anthropic, OpenAI or OpenRouter.
+- For HTTPS: a domain whose DNS record points at the machine, and ports 80 and 443 open.
+
+On AWS, use a `t3.xlarge` or larger with Ubuntu 24.04 and a 30 GB disk, and allow inbound TCP 22, 80 and 443. On Google Cloud, follow [Google Cloud](#google-cloud).
+
+Use a machine that runs nothing else. Ren's server starts a Docker container for each agent through the machine's Docker, so anyone who controls the server controls the machine.
+
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
+```
+
+The installer puts Ren's files in `~/ren` and runs `setup.sh`, which asks for:
+
+1. A domain. Ren gets a certificate for it and runs at `https://<domain>`. Leave it empty to run at `http://localhost:8080`.
+2. Your email and a password of 8 characters or more, for the first account.
+3. One model key.
+
+Then it writes `.env` with new secrets, pulls Ren's images, starts Ren and creates your account. It takes a few minutes and ends with:
+
+```text title="Output"
+Ren runs at https://ren.example.com. Sign in as ada@example.com.
+```
+
+To install without questions, such as from a provisioning script, set `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD` first.
+
+To check Docker, memory, disk and ports without changing anything, run `./setup.sh --check` in `~/ren`.
+
+### Install from source
+
+To run your own changes, clone the repository and build the images on the machine. This needs [Bun](https://bun.sh) and Node.js 22, and takes about 15 minutes:
+
+```sh
+git clone https://github.com/renai-labs/ren
+cd ren/self-host
+./setup.sh --build
+```
+
+## Google Cloud
+
+These steps make a VM that installs Ren by itself when it first starts. They need the [gcloud CLI](https://cloud.google.com/sdk/docs/install), signed in to a project with Compute Engine turned on. Change `us-central1` to a region near you.
+
+1. Reserve an address, then point your domain's DNS A record at the address that the second command prints:
+
+   ```sh
+   gcloud compute addresses create ren --region=us-central1
+   gcloud compute addresses describe ren --region=us-central1 --format='value(address)'
+   ```
+
+2. Open ports 80 and 443 to the VM, so Ren can get its certificate and serve HTTPS:
+
+   ```sh
+   gcloud compute firewall-rules create ren-web --allow=tcp:80,tcp:443 --target-tags=ren
+   ```
+
+3. Write the startup script with your domain, model key, email and password:
+
+   ```sh title="ren-startup.sh"
+   #!/bin/sh
+   export REN_DOMAIN=ren.example.com
+   export REN_MODEL_KEY=sk-ant-...
+   export REN_OWNER_EMAIL=ada@example.com
+   export REN_OWNER_PASSWORD='a long password'
+   export HOME=/root REN_DIR=/opt/ren
+   [ -f /opt/ren/.installed ] && exit 0
+   curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh && touch /opt/ren/.installed
+   ```
+
+   Google Cloud runs a startup script at every boot. The `.installed` file makes it install Ren one time only.
+
+4. Make the VM:
+
+   ```sh
+   gcloud compute instances create ren \
+     --zone=us-central1-a \
+     --machine-type=e2-standard-4 \
+     --image-family=ubuntu-2404-lts-amd64 --image-project=ubuntu-os-cloud \
+     --boot-disk-size=30GB --boot-disk-type=pd-balanced \
+     --address=ren --tags=ren \
+     --metadata-from-file=startup-script=ren-startup.sh
+   ```
+
+5. Wait until Ren is ready. This command stops when the installer prints the line from [Install](#install):
+
+   ```sh
+   gcloud compute instances tail-serial-port-output ren --zone=us-central1-a | grep -m1 "Ren runs at"
+   ```
+
+6. Remove the startup script. Anyone who can view the VM can read your model key and password in it:
+
+   ```sh
+   gcloud compute instances remove-metadata ren --zone=us-central1-a --keys=startup-script
+   rm ren-startup.sh
+   ```
+
+To try Ren without a domain, skip steps 1 and 2, set `REN_DOMAIN=` empty, and leave out `--address=ren --tags=ren`. Then open Ren through an SSH tunnel at `http://localhost:8080`:
+
+```sh
+gcloud compute ssh ren --zone=us-central1-a -- -L 8080:localhost:8080
+```
+
+On the VM, Ren's files are in `/opt/ren`. Run `docker compose` commands there with `sudo`. To update, run the installer with the same folder:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sudo REN_DIR=/opt/ren sh
+```
+
+If the VM never prints the line, read the installer's log on the VM with `sudo journalctl -u google-startup-scripts.service`.
+
+## Invite your team
+
+Invite people in **Settings → Members**, as on [Members](/docs/members/). Until you [set up email](#email), Ren writes each invitation to its log instead of sending it. Copy the link from there:
+
+```sh
+docker compose logs server | grep -A8 "Email to"
+```
+
+Run `docker compose` commands in `~/ren`, or in `self-host` for an install from source.
+
+## Models
+
+`litellm.yaml` lists the models your agents can use. Ren sends model calls to LiteLLM, a model gateway that runs beside Ren and holds your keys. Each model needs its provider's key in `.env`:
+
+| Provider   | Variable in `.env`   |
+| ---------- | -------------------- |
+| Anthropic  | `ANTHROPIC_API_KEY`  |
+| OpenAI     | `OPENAI_API_KEY`     |
+| OpenRouter | `OPENROUTER_API_KEY` |
+
+A model whose key is empty stays in the model picker and fails when someone uses it.
+
+To add a model, copy an entry in `litellm.yaml` and change it. `model_name` is the ID agents use, and `model_info.ren` tells Ren how to show and call the model:
+
+```yaml title="litellm.yaml"
+model_list:
+  - model_name: claude-sonnet-5-5
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+    model_info:
+      ren:
+        name: Claude Sonnet 5.5
+        protocol: anthropic-messages
+        context: 1000000
+        output: 128000
+        efforts: [low, medium, high, xhigh, max]
+        input: [text, image, pdf]
+```
+
+| Field      | What it sets                                                                               |
+| ---------- | ------------------------------------------------------------------------------------------ |
+| `name`     | The name in the model picker. Without it, the picker shows `model_name`.                   |
+| `protocol` | `anthropic-messages`, `openai-responses` or `openai-chat`. The default is `openai-chat`.   |
+| `context`  | The context window in tokens, output included. Set it together with `output`.              |
+| `output`   | The longest answer in tokens. Set it together with `context`.                              |
+| `efforts`  | The thinking levels, in the provider's own names. Without it, the picker offers no effort. |
+| `input`    | What the model reads: `text`, `image`, `pdf`, `audio` or `video`. The default is `text`.   |
+
+Ren reads the list when it starts, so restart after a change:
+
+```sh
+docker compose restart litellm server
+```
+
+**Settings → Providers** shows one provider, LiteLLM, with these models. You change models and keys in `litellm.yaml` and `.env`, not in the app.
+
+Ren's own default model is `claude-sonnet-5-5`. To change it, edit `model.modelId` in `ren-settings.json` and run `./setup.sh`. An admin can still pick another **Default model** for the [organization](/docs/organization/#default-model).
+
+## Add a domain later
+
+Point the domain at the machine, set these in `.env`, then run `./setup.sh`:
+
+```sh title=".env"
+REN_ADDRESS=ren.example.com
+REN_PUBLIC_URL=https://ren.example.com
+REN_PORT=80
+REN_HTTPS_PORT=443
+```
+
+## Email
+
+To send invitations and password resets by email, set a [Postmark](https://postmarkapp.com) server token and a sender in `.env`, then run `./setup.sh`:
+
+```sh title=".env"
+POSTMARK_SERVER_TOKEN=<your token>
+EMAIL_FROM=Ren <ren@example.com>
+```
+
+Sign-up rejects an email domain that has no mail server. On a private network, set `SIGNUP_MX_CHECK=false`.
+
+To let people sign in with Google, create an OAuth client with the redirect URI `https://ren.example.com/auth/callback/google`, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.env`, and run `./setup.sh`.
+
+## Update
+
+Run the installer again. It installs the newest release and keeps your `.env`, `litellm.yaml` and `ren-settings.json`.
+
+To stay on one release, set `REN_VERSION` in `.env` to its tag, such as `v1.2.3`.
+
+Keep a copy of `.env`. It holds every secret, and without `ENVELOPE_KEYS` Ren cannot open the secrets and app accounts it stored.
+
+## What runs
+
+| Service    | What it does                                                                                               |
+| ---------- | ---------------------------------------------------------------------------------------------------------- |
+| `web`      | Serves the app and sends API calls to the server, on one address. It gets the certificate for your domain. |
+| `server`   | Ren's API. It starts one container per brain, the agent loop that serves a chat.                           |
+| `egress`   | The only way out of a brain's container. It adds your real model key to model calls.                       |
+| `litellm`  | The models of `litellm.yaml`, with your keys.                                                              |
+| `postgres` | Ren's database.                                                                                            |
+| `rustfs`   | The storage for [Drive](/docs/drive/).                                                                     |
+
+A brain's container can reach the internet, Ren, LiteLLM and storage only through the egress. It cannot reach the database, your local network or your cloud's metadata service. It holds only a stand-in for your model key, so an agent never sees the real one.
+
+## Not in a self-hosted Ren
+
+| Feature                                                             | Instead                                |
+| ------------------------------------------------------------------- | -------------------------------------- |
+| Ren credits and [billing](/docs/billing/)                           | You pay your model providers directly. |
+| Claude or ChatGPT [subscriptions](/docs/model-providers/)           | Use API keys in `.env`.                |
+| Managed [apps](/docs/apps/)                                         | None yet.                              |
+| [Slack](/docs/channels/slack/) and [GitHub](/docs/channels/github/) | None yet.                              |
+
+A brain's container keeps running and holds its memory while its chat is idle.
+
+## When it fails
+
+| Problem                                            | Check                                                                                |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| A chat gets no answer                              | `docker compose logs server`, then the brain's own log: `docker logs ren-brn_<id>-1` |
+| An agent's request fails                           | `docker compose logs egress`. Each request is one line, with what the egress did.    |
+| The model picker is empty                          | A key in `.env`, then `docker compose restart litellm server`                        |
+| Docker says the network `172.31.200.0/24` overlaps | Change it in `docker-compose.yml` and in the deny list in `egress.yaml`.             |
