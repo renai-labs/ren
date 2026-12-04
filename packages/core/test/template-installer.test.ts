@@ -8,6 +8,8 @@ import { Database } from "@ren/db/database"
 import { eq } from "drizzle-orm"
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect"
 import { Agent } from "../src/agent.js"
+import { AppProfiles } from "../src/app/profiles.js"
+import { AppRegistry } from "../src/app/registry.js"
 import { ChannelNotice } from "../src/channel-notice.js"
 import { GitHubApp } from "../src/github-app.js"
 import { PullRequest } from "../src/pull-request.js"
@@ -105,6 +107,7 @@ const it = testEffect(
         ]),
       ),
     ),
+    Layer.provideMerge(AppRegistry.layer),
     Layer.provideMerge(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([Option.some(github)])))),
   ),
 )
@@ -485,6 +488,71 @@ describe("TemplateInstaller", () => {
         expect((yield* webhooks.get(o.admin, idOf("open"))).mode).toBe("live")
         expect((yield* webhooks.get(o.admin, idOf("signed"))).mode).toBe("listening")
       }),
+  )
+
+  it.live("adds the managed apps a template uses, and leaves the apps that need a login to the first chat", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const registry = yield* AppRegistry.Service
+      const o = yield* InfraFixture.org
+      yield* registry.publish({
+        apps: [
+          Schema.decodeUnknownSync(AppRegistry.Publication)({
+            slug: "credits-search",
+            name: "Credits Search",
+            description: "Search the web on Ren credits",
+            mcps: {
+              search: {
+                name: "Search",
+                description: "Search",
+                transport: { type: "managed", server: "search" },
+                auth: { type: "none" },
+                requiredCredentials: [],
+              },
+            },
+            listing: {},
+          }),
+          Schema.decodeUnknownSync(AppRegistry.Publication)({
+            slug: "design-tool",
+            name: "Design Tool",
+            description: "Edit design files",
+            mcps: {
+              design: {
+                name: "Design",
+                description: "Design",
+                transport: { type: "remote", url: "https://design.example.com/mcp" },
+                auth: { type: "none" },
+                requiredCredentials: [],
+              },
+            },
+            listing: {},
+          }),
+        ],
+      })
+      const entry = standalone("review-crew-apps", { uses: { apps: ["credits-search", "design-tool"] } })
+      yield* catalog({ templates: [entry] })
+      const request = input(entry.slug, { kind: "new", name: "Apps Space", slug: "apps-space" })
+
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      expect(
+        preview.changes.filter((change) => change.kind === "app").map((change) => [change.action, change.name]),
+      ).toEqual([
+        ["create", "credits-search"],
+        ["skip", "design-tool"],
+      ])
+
+      const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
+      expect(receipt.created.filter((item) => item.kind === "app-account").map((item) => item.source)).toEqual([
+        "credits-search",
+      ])
+      const reached = yield* (yield* AppProfiles.Service).reachable({
+        organizationId: o.admin.organizationId,
+        spaceId: Option.some(receipt.spaceId),
+      })
+      expect(reached.map((profile) => profile.appSlug)).toEqual(["credits-search"])
+    }),
   )
 
   it.live("lists the entries Ren can read when the catalog has one it cannot", () =>
