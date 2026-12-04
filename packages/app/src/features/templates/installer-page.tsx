@@ -1,11 +1,16 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery } from "@tanstack/react-query"
 import { SpaceApps } from "@ren/client/react"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
-import { IconAlertCircle, IconChevronDown, IconCube, IconPlus, IconRosetteDiscountCheckFilled } from "@tabler/icons-react"
+import {
+  IconAlertCircle,
+  IconChevronDown,
+  IconCube,
+  IconPlus,
+  IconRosetteDiscountCheckFilled,
+} from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
-import { Field, FieldError, FieldLabel } from "@ren/ui/field"
-import { Input } from "@ren/ui/input"
+import { FieldError } from "@ren/ui/field"
 import { Skeleton } from "@ren/ui/skeleton"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
@@ -16,7 +21,7 @@ import { Space } from "@ren/schema/space"
 import { Template } from "@ren/schema/template"
 import { cn } from "cn"
 import { DateTime, Schema } from "effect"
-import { useRef, useState, type ReactNode, type RefObject } from "react"
+import { useState, type ReactNode } from "react"
 import { AppIcon } from "../../components/app-icon.js"
 import { ConnectButton } from "../../components/channel-connect-button.js"
 import { ProfileDialog } from "../../components/profile-dialog.js"
@@ -66,13 +71,7 @@ type FormProps = {
   update: Update
 }
 
-function InstallDialog(props: {
-  busy?: boolean
-  small?: boolean
-  initialFocus?: RefObject<HTMLInputElement | null>
-  onClose: () => void
-  children: ReactNode
-}) {
+function InstallDialog(props: { busy?: boolean; small?: boolean; onClose: () => void; children: ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => !open && !props.busy && props.onClose()} disablePointerDismissal={props.busy}>
       <DialogContent // ast-grep-ignore: require-overlay-title -- every child renders its DialogTitle
@@ -83,7 +82,6 @@ function InstallDialog(props: {
             : "max-h-[calc(100dvh-2rem)] sm:h-[min(42rem,calc(100dvh-2rem))] sm:max-w-[55rem] sm:flex-row sm:overflow-hidden",
         )}
         showCloseButton={!props.busy}
-        initialFocus={props.initialFocus ?? true}
       >
         {props.children}
       </DialogContent>
@@ -185,13 +183,11 @@ export function TemplateInstallerPage() {
   )
 }
 
-function Destination(
-  props: FormProps & { spaceProblem: string | undefined; nameRef: RefObject<HTMLInputElement | null> },
-) {
+function Destination(props: FormProps & { spaceProblem: string | undefined }) {
   const draft = props.draft
   const fresh = draft.destination === "new"
   const nameError = props.submitted && nameErrorOf(draft)
-  const Glyph = fresh ? IconPlus : IconCube
+  const label = fresh ? draft.newName.trim() : props.spaceName
   return (
     <div className="mt-auto flex flex-col gap-2 pt-4">
       <span className="text-xs text-muted-foreground">Add to</span>
@@ -200,7 +196,9 @@ function Destination(
         heading="Add to a space"
         newSpace={{
           checked: fresh,
-          onSelect: () => props.update((current) => ({ ...current, destination: "new" })),
+          name: props.entry.name,
+          onSelect: (name) =>
+            props.update((current) => ({ ...current, destination: "new", newName: name, newSlug: slugOf(name) })),
         }}
         onChange={(spaceId) => props.update((current) => ({ ...current, destination: "existing", spaceId }))}
         trigger={
@@ -209,41 +207,22 @@ function Destination(
             size="sm"
             type="button"
             disabled={props.busy}
-            className="max-w-full self-start rounded-full px-3 font-normal text-foreground"
-            aria-label={`Add to: ${fresh ? "New space" : props.spaceName}`}
+            aria-invalid={nameError || props.spaceProblem !== undefined || undefined}
+            className="max-w-full self-start rounded-full px-3 font-normal text-foreground aria-invalid:border-destructive"
+            aria-label={`Add to: ${fresh ? `new space ${label}` : label}`}
           />
         }
       >
-        <Glyph />
-        <span className="truncate">{fresh ? "New space" : props.spaceName}</span>
+        {fresh ? <IconPlus /> : <IconCube />}
+        <span className="truncate">{label}</span>
+        {fresh ? <span className="text-muted-foreground">New</span> : null}
         <IconChevronDown className="text-muted-foreground" />
       </SpacePicker>
-      {fresh ? (
-        <Field data-invalid={nameError || props.spaceProblem !== undefined || undefined} className="mt-2 gap-1.5">
-          <FieldLabel htmlFor="template-space-name" className="text-xs font-normal text-muted-foreground">
-            Space name
-          </FieldLabel>
-          <Input
-            ref={props.nameRef}
-            id="template-space-name"
-            maxLength={256}
-            value={draft.newName}
-            disabled={props.busy}
-            placeholder={props.entry.name}
-            aria-invalid={nameError || props.spaceProblem !== undefined || undefined}
-            onChange={(event) =>
-              props.update((current) => ({
-                ...current,
-                newName: event.target.value,
-                newSlug: slugOf(event.target.value),
-              }))
-            }
-          />
-          {nameError ? <FieldError>Enter a space name with letters or digits.</FieldError> : null}
-          {!nameError && props.spaceProblem ? (
-            <FieldError>A space with this name already exists. Choose another name.</FieldError>
-          ) : null}
-        </Field>
+      {nameError ? <FieldError>Name the new space: type a name in the list, then choose New space.</FieldError> : null}
+      {!nameError && props.spaceProblem ? (
+        <FieldError>
+          A space with this name already exists. Type another name in the list, then choose New space.
+        </FieldError>
       ) : null}
     </div>
   )
@@ -343,12 +322,7 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
             }
             action={
               unconnected && app ? (
-                <Button
-                  size="sm"
-                  type="button"
-                  disabled={props.busy}
-                  onClick={() => setConnecting(app.id)}
-                >
+                <Button size="sm" type="button" disabled={props.busy} onClick={() => setConnecting(app.id)}>
                   Connect
                 </Button>
               ) : null
@@ -588,10 +562,11 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
   const me = useMe()
   const navigate = useNavigate()
   const entry = props.entry
-  const [draft, setDraft] = useState(() => initialDraft(entry))
+  const [draft, setDraft] = useState(() =>
+    initialDraft(entry, spaces.joined.find((space) => space.kind === "private")?.id),
+  )
   const [submitted, setSubmitted] = useState(false)
   const [checking, setChecking] = useState(false)
-  const nameRef = useRef<HTMLInputElement>(null)
   const apps = SpaceApps.useApps(context.api, requiredAppsOf(entry, draft))
   const payload = payloadOf(entry, draft)
   const invalid = invalidOf(entry, draft)
@@ -670,7 +645,9 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
           ? `${appName(slug)} is no longer in Ren’s app registry.`
           : `Connect ${appName(slug)} before you add this template.`
       }),
-    ...(preview.isError && !invalid ? [errorMessage(preview.error, "Ren couldn’t check this template. Try again.")] : []),
+    ...(preview.isError && !invalid
+      ? [errorMessage(preview.error, "Ren couldn’t check this template. Try again.")]
+      : []),
     ...(apply.error ? [errorMessage(apply.error, "Ren couldn’t add this template. Try again.")] : []),
   ]
   const blocked = !busy && !apply.isError && ((plan?.problems.length ?? 0) > 0 || (preview.isError && !invalid))
@@ -683,7 +660,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     return "Add template"
   })()
   return (
-    <InstallDialog busy={adding} initialFocus={nameRef} onClose={props.onClose}>
+    <InstallDialog busy={adding} onClose={props.onClose}>
       <Aside>
         <TemplateGlyph entry={entry} />
         <div className="flex flex-col gap-1">
@@ -694,7 +671,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
           </span>
         </div>
         <DialogDescription className="text-pretty">{entry.description}</DialogDescription>
-        <Destination {...form} spaceProblem={spaceProblem} nameRef={nameRef} />
+        <Destination {...form} spaceProblem={spaceProblem} />
       </Aside>
       <form
         className="flex min-h-0 min-w-0 flex-1 flex-col"

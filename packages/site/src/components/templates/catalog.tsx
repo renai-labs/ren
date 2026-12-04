@@ -1,36 +1,8 @@
-import { useEffect, useId, useMemo, useState } from "react"
-import { ArrowRightIcon, ChevronRightIcon } from "../ui/icons.js"
-
-interface Listing {
-  categories: string[]
-  examplePrompts: string[]
-  body: string
-}
-
-interface TemplateSummary {
-  slug: string
-  name: string
-  description: string
-  publisher: string
-  listing: Listing
-}
-
-interface FactoryAgent {
-  agent: string
-  to: string[]
-}
-
-interface TemplateDetail extends TemplateSummary {
-  fragment: {
-    agents: string[]
-    apps: string[]
-    usesApps: string[]
-    schedules: string[]
-    channels: string[]
-    webhooks: string[]
-    factoryAgents: FactoryAgent[]
-  }
-}
+import { IconRosetteDiscountCheckFilled, IconSearch } from "@tabler/icons-react"
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
+import { ChevronRightIcon } from "../ui/icons.js"
+import { TemplateDetailContent } from "./template-detail.js"
+import type { Addition, Listing, TemplateDetail, TemplateSummary } from "./template-types.js"
 
 type LoadState<T> =
   | { status: "loading" }
@@ -74,6 +46,7 @@ const parseListing = (value: unknown): Listing => {
     ],
     examplePrompts: asTexts(value.examplePrompts),
     body: asText(value.body),
+    ...(asText(value.image).startsWith("https://") && { image: asText(value.image) }),
   }
 }
 
@@ -87,38 +60,61 @@ const parseSummary = (value: unknown): TemplateSummary | undefined => {
   return { slug, name, description, publisher, listing: parseListing(value.listing) }
 }
 
+const providers: Record<string, string> = { github: "GitHub", slack: "Slack" }
+
+const entriesOf = (value: unknown) =>
+  isRecord(value) ? Object.entries(value).flatMap(([key, item]) => (isRecord(item) ? [[key, item] as const] : [])) : []
+
 const parseDetail = (value: unknown): TemplateDetail | undefined => {
   const summary = parseSummary(value)
   if (!summary || !isRecord(value)) return
   const fragment: Record<string, unknown> = isRecord(value.fragment) ? value.fragment : {}
   const factory: Record<string, unknown> = isRecord(fragment.factory) ? fragment.factory : {}
-  const factoryAgents = Array.isArray(factory.agents)
-    ? factory.agents.flatMap((entry) => {
-        if (!isRecord(entry)) return []
-        const agent = asString(entry.agent)
-        if (!agent) return []
-        const to = Array.isArray(entry.to)
-          ? entry.to.flatMap((edge) => {
-              if (!isRecord(edge)) return []
-              const target = asString(edge.agent)
-              return target ? [target] : []
-            })
-          : []
-        return [{ agent, to }]
-      })
-    : []
-  return {
-    ...summary,
-    fragment: {
-      agents: asKeys(fragment.agents),
-      apps: asKeys(fragment.apps),
-      usesApps: isRecord(fragment.uses) ? asTexts(fragment.uses.apps) : [],
-      schedules: asKeys(fragment.schedules),
-      channels: asKeys(fragment.channels),
-      webhooks: asKeys(fragment.webhooks),
-      factoryAgents,
-    },
-  }
+  const agents = entriesOf(fragment.agents)
+  const usesApps = isRecord(fragment.uses) ? asTexts(fragment.uses.apps) : []
+  const channels = entriesOf(fragment.channels)
+  const routes = (Array.isArray(factory.agents) ? factory.agents : []).flatMap((node) => {
+    if (!isRecord(node) || !Array.isArray(node.to)) return []
+    return node.to.flatMap((edge) => (isRecord(edge) ? [`${asText(node.agent)} → ${asText(edge.agent)}`] : []))
+  })
+  const memory = asKeys(fragment.memory)
+  const additions: Addition[] = [
+    ...agents.map(([name, agent]) => ({
+      kind: agent.isSubagent === true ? "Subagent" : "Agent",
+      name,
+      detail: asText(agent.description),
+    })),
+    ...(routes.length ? [{ kind: "Factory", name: routes.join(", "), detail: "Hands work between the agents." }] : []),
+    ...entriesOf(fragment.apps).map(([slug, app]) => ({
+      kind: "App",
+      name: asString(app.name) ?? slug,
+      detail: `Skills: ${asKeys(app.skills).join(", ")}`,
+    })),
+    ...usesApps.map((slug) => ({
+      kind: "Uses",
+      name: slug,
+      detail: "An app from Ren’s registry. Connect it before you add the template.",
+    })),
+    ...channels.map(([slug, channel]) => ({
+      kind: providers[asText(channel.kind)] ?? asText(channel.kind),
+      name: slug,
+      detail: asText(channel.purpose),
+    })),
+    ...entriesOf(fragment.schedules).map(([slug, schedule]) => ({
+      kind: "Schedule",
+      name: asString(schedule.name) ?? slug,
+      detail: `${asText(schedule.cron)} · ${asText(schedule.timeZone)}. Off until you turn it on.`,
+    })),
+    ...entriesOf(fragment.webhooks).map(([slug, hook]) => ({
+      kind: "Webhook",
+      name: slug,
+      detail: asString(hook.app)
+        ? `From the ${asText(hook.app)} app`
+        : "A custom webhook. You get its URL after the install.",
+    })),
+    ...(memory.length ? [{ kind: "Memory", name: memory.join(", "), detail: "Memory for a new space" }] : []),
+  ]
+  return { ...summary, additions }
 }
 
 const fetchJson = async (path: string, signal: AbortSignal): Promise<unknown> => {
@@ -132,76 +128,87 @@ const fetchJson = async (path: string, signal: AbortSignal): Promise<unknown> =>
 
 function LoadingCards() {
   return (
-    <div className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-busy="true">
+    <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-busy="true">
       <p className="sr-only">Loading templates</p>
       {Array.from({ length: 6 }, (_, index) => (
-        <div key={index} className="h-[260px] animate-pulse rounded-xl border border-l-line bg-l-surface" />
+        <div key={index} className="flex flex-col gap-4 rounded-2xl bg-l-surface p-3">
+          <div className="aspect-[4/3] animate-pulse rounded-xl bg-l-soft" />
+          <div className="flex flex-col gap-2 px-2 pb-2">
+            <div className="h-5 w-32 animate-pulse rounded-sm bg-l-soft" />
+            <div className="h-4 w-48 animate-pulse rounded-sm bg-l-soft" />
+          </div>
+        </div>
       ))}
+    </div>
+  )
+}
+
+function Notice(props: { title: string; text: string; action?: ReactNode }) {
+  return (
+    <div className="mt-8 flex flex-col items-center rounded-2xl bg-l-surface px-6 py-12 text-center">
+      <p className="l-title-sm text-l-fg">{props.title}</p>
+      <p className="mt-2 l-body text-l-muted">{props.text}</p>
+      {props.action}
     </div>
   )
 }
 
 function ErrorState(props: { title?: string; onRetry: () => void }) {
   return (
-    <div className="mt-8 rounded-xl border border-l-line bg-l-surface p-8 text-center">
-      <p className="l-title-sm text-l-fg">{props.title ?? "Templates did not load"}</p>
-      <p className="mt-2 l-body text-l-muted">Check your connection and try again.</p>
-      <button type="button" onClick={props.onRetry} className="mt-5 l-btn l-btn-soft">
-        Try again
-      </button>
-    </div>
+    <Notice
+      title={props.title ?? "Templates did not load"}
+      text="Check your connection and try again."
+      action={
+        <button type="button" onClick={props.onRetry} className="mt-5 l-btn-soft l-btn">
+          Try again
+        </button>
+      }
+    />
   )
 }
 
-function EmptyState(props: { onClear: () => void }) {
-  return (
-    <div className="mt-8 rounded-xl border border-l-line bg-l-surface p-8 text-center">
-      <p className="l-title-sm text-l-fg">No templates match</p>
-      <p className="mt-2 l-body text-l-muted">Try another search or category.</p>
-      <button type="button" onClick={props.onClear} className="mt-5 l-btn l-btn-soft">
-        Clear filters
-      </button>
-    </div>
-  )
-}
-
-function EmptyCatalog() {
-  return (
-    <div className="mt-8 rounded-xl border border-l-line bg-l-surface p-8 text-center">
-      <p className="l-title-sm text-l-fg">No templates yet</p>
-      <p className="mt-2 l-body text-l-muted">Check back soon for new templates.</p>
+function Cover(props: { template: TemplateSummary }) {
+  return props.template.listing.image ? (
+    <img
+      src={props.template.listing.image}
+      alt=""
+      loading="lazy"
+      className="aspect-[4/3] w-full rounded-xl object-cover"
+    />
+  ) : (
+    <div aria-hidden className="grid aspect-[4/3] place-items-center rounded-xl bg-l-soft">
+      <span className="l-display text-l-muted">{props.template.name.at(0)}</span>
     </div>
   )
 }
 
 function TemplateCard(props: { template: TemplateSummary }) {
-  const href = `/templates/${encodeURIComponent(props.template.slug)}/`
+  const template = props.template
   return (
-    <li className="flex flex-col rounded-xl border border-l-line bg-l-surface p-5 transition-colors-quick hover:border-l-muted/40">
-      {props.template.listing.categories.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {props.template.listing.categories.map((category) => (
-            <span key={category} className="rounded-full bg-l-soft px-2.5 py-1 l-small text-l-muted">
-              {category}
-            </span>
-          ))}
+    <li className="group relative flex flex-col gap-4 rounded-2xl bg-l-surface p-3 transition-colors-quick hover:bg-l-soft">
+      <Cover template={template} />
+      <div className="flex items-start justify-between gap-3 px-2 pb-2">
+        <div className="min-w-0">
+          <h2 className="l-label text-l-fg">
+            <a
+              href={`/templates/${encodeURIComponent(template.slug)}/`}
+              className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-l-muted"
+            >
+              {template.name}
+            </a>
+          </h2>
+          <p className="mt-1 line-clamp-2 text-[13px]/5 text-l-muted">{template.description}</p>
+          <p className="mt-2 inline-flex items-center gap-1 text-[13px]/5 text-l-muted">
+            By Ren
+            <IconRosetteDiscountCheckFilled className="size-3.5 text-[#8ab4f8]" aria-label="Verified" />
+          </p>
         </div>
-      ) : null}
-      <h2 className="mt-4 l-title-sm text-l-fg">
-        <a href={href} className="transition-colors-quick hover:text-l-muted">
-          {props.template.name}
-        </a>
-      </h2>
-      <p className="mt-2 flex-1 l-body text-l-muted">{props.template.description}</p>
-      <p className="mt-4 l-small text-l-dim">By {props.template.publisher}</p>
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <a href={href} className="l-link">
-          View template
-          <ArrowRightIcon />
-        </a>
-        <a href={`/add-template/${encodeURIComponent(props.template.slug)}`} className="l-btn l-btn-solid">
-          Add to Ren
-          <ChevronRightIcon />
+        <a
+          href={`/add-template/${encodeURIComponent(template.slug)}`}
+          className="relative z-10 l-btn-soft l-btn h-8 px-3.5"
+          aria-label={`Add ${template.name} to Ren`}
+        >
+          Add
         </a>
       </div>
     </li>
@@ -214,11 +221,9 @@ function CatalogList() {
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState("")
   const searchId = useId()
-  const categoryId = useId()
 
   useEffect(() => {
     const controller = new AbortController()
-    setState({ status: "loading" })
     fetchJson("/template-catalog", controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return
@@ -236,9 +241,10 @@ function CatalogList() {
     return () => controller.abort()
   }, [attempt])
 
-  const templates = state.status === "ready" ? state.value : []
+  const templates = useMemo(() => (state.status === "ready" ? state.value : []), [state])
   const categories = useMemo(
-    () => [...new Set(templates.flatMap((template) => template.listing.categories))].sort((a, b) => a.localeCompare(b)),
+    () =>
+      [...new Set(templates.flatMap((template) => template.listing.categories))].toSorted((a, b) => a.localeCompare(b)),
     [templates],
   )
   const filtered = useMemo(() => {
@@ -249,7 +255,6 @@ function CatalogList() {
       return [
         template.name,
         template.description,
-        template.publisher,
         template.listing.body,
         ...template.listing.categories,
         ...template.listing.examplePrompts,
@@ -258,65 +263,80 @@ function CatalogList() {
   }, [templates, query, category])
 
   return (
-    <section className="l-wrap pt-16 pb-20 lg:pt-28 lg:pb-28">
+    <section className="l-wrap pt-16 pb-20 lg:pt-24 lg:pb-28">
       <div className="max-w-[720px] l-rise">
-        <p className="l-small text-l-muted">Template catalog</p>
-        <h1 className="mt-3 l-display-sm text-l-fg lg:l-display">Templates</h1>
-        <p className="mt-5 l-lead text-l-muted">
-          Start from a working setup. Browse agent factories, schedules, channels and apps, then add one to your space.
+        <h1 className="l-display-sm text-l-fg lg:l-display-lg">Templates</h1>
+        <p className="mt-4 l-lead text-l-muted">
+          Ready-made agents, apps and automations. Add one to a new space or one of yours.
         </p>
       </div>
 
-      <div className="mt-10 flex flex-col gap-3 border-y border-l-line py-4 lg:mt-14 lg:flex-row lg:items-center lg:justify-between">
-        <label htmlFor={searchId} className="flex-1 lg:max-w-[420px]">
+      <div className="mt-10 flex flex-col gap-4 lg:mt-14 lg:flex-row lg:items-center lg:justify-between">
+        <fieldset className="flex flex-wrap gap-1.5">
+          <legend className="sr-only">Category</legend>
+          {["", ...categories].map((each) => (
+            <button
+              key={each || "all"}
+              type="button"
+              aria-pressed={category === each}
+              onClick={() => setCategory(each)}
+              className={`rounded-full px-3.5 py-1.5 l-small capitalize transition-colors-quick focus-visible:outline-2 focus-visible:outline-l-muted ${
+                category === each ? "bg-l-soft text-l-fg" : "text-l-muted hover:text-l-fg"
+              }`}
+            >
+              {each || "All"}
+            </button>
+          ))}
+        </fieldset>
+        <label htmlFor={searchId} className="relative lg:w-[320px]">
           <span className="sr-only">Search templates</span>
+          <IconSearch
+            className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-l-muted"
+            aria-hidden
+          />
           <input
             id={searchId}
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search templates"
-            className="h-10 w-full rounded-full border border-l-line bg-l-surface px-4 l-small text-l-fg placeholder:text-l-muted focus:border-l-muted focus:outline-none"
+            className="h-10 w-full rounded-full bg-l-surface pr-4 pl-10 l-small text-l-fg placeholder:text-l-muted focus-visible:outline-2 focus-visible:outline-l-muted"
           />
         </label>
-        <div className="flex flex-wrap items-center gap-3">
-          <label htmlFor={categoryId}>
-            <span className="sr-only">Category</span>
-            <select
-              id={categoryId}
-              value={category}
-              onChange={(event) => setCategory(event.target.value)}
-              className="h-10 rounded-full border border-l-line bg-l-surface px-4 l-small text-l-fg focus:border-l-muted focus:outline-none"
-            >
-              <option value="">All categories</option>
-              {categories.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </label>
-          {state.status === "ready" ? (
-            <p className="l-small text-l-muted" aria-live="polite">
-              {filtered.length} {filtered.length === 1 ? "template" : "templates"}
-            </p>
-          ) : null}
-        </div>
       </div>
 
       {state.status === "loading" ? <LoadingCards /> : null}
-      {state.status === "error" ? <ErrorState onRetry={() => setAttempt((value) => value + 1)} /> : null}
-      {state.status === "ready" && templates.length === 0 ? <EmptyCatalog /> : null}
-      {state.status === "ready" && templates.length > 0 && filtered.length === 0 ? (
-        <EmptyState
-          onClear={() => {
-            setQuery("")
-            setCategory("")
+      {state.status === "error" ? (
+        <ErrorState
+          onRetry={() => {
+            setState({ status: "loading" })
+            setAttempt((value) => value + 1)
           }}
         />
       ) : null}
+      {state.status === "ready" && templates.length === 0 ? (
+        <Notice title="No templates yet" text="Check back soon for new templates." />
+      ) : null}
+      {state.status === "ready" && templates.length > 0 && filtered.length === 0 ? (
+        <Notice
+          title="No templates match"
+          text="Try another search or category."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setQuery("")
+                setCategory("")
+              }}
+              className="mt-5 l-btn-soft l-btn"
+            >
+              Clear filters
+            </button>
+          }
+        />
+      ) : null}
       {state.status === "ready" && filtered.length > 0 ? (
-        <ul className="mt-8 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((template) => (
             <TemplateCard key={template.slug} template={template} />
           ))}
@@ -326,30 +346,19 @@ function CatalogList() {
   )
 }
 
-function Included(props: { title: string; items: string[] }) {
-  if (props.items.length === 0) return null
-  return (
-    <section className="rounded-xl border border-l-line bg-l-surface p-5">
-      <h2 className="l-label text-l-fg">{props.title}</h2>
-      <ul className="mt-3 flex flex-wrap gap-2">
-        {props.items.map((item) => (
-          <li key={item} className="rounded-full bg-l-soft px-2.5 py-1 l-small text-l-muted">
-            {item}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 function DetailLoading() {
   return (
-    <section className="l-wrap pt-10 pb-20 lg:pt-16 lg:pb-28" aria-busy="true">
+    <section className="l-wrap pt-10 pb-20 lg:pt-14 lg:pb-28" aria-busy="true">
       <p className="sr-only">Loading template</p>
-      <div className="h-5 w-32 animate-pulse rounded bg-l-surface" />
-      <div className="mt-8 h-12 w-2/3 animate-pulse rounded bg-l-surface" />
-      <div className="mt-5 h-6 w-full max-w-[520px] animate-pulse rounded bg-l-surface" />
-      <div className="mt-10 h-64 w-full animate-pulse rounded-xl bg-l-surface" />
+      <div className="mx-auto grid max-w-[960px] gap-10 lg:grid-cols-[minmax(0,1fr)_380px] lg:items-center lg:gap-14">
+        <div className="flex flex-col gap-5">
+          <div className="h-4 w-20 animate-pulse rounded-sm bg-l-surface" />
+          <div className="h-12 w-72 animate-pulse rounded-sm bg-l-surface" />
+          <div className="h-24 w-full max-w-[560px] animate-pulse rounded-sm bg-l-surface" />
+          <div className="mt-3 h-10 w-56 animate-pulse rounded-full bg-l-surface" />
+        </div>
+        <div className="aspect-[4/3] w-full animate-pulse rounded-3xl bg-l-surface" />
+      </div>
     </section>
   )
 }
@@ -376,7 +385,6 @@ function TemplateDetailView(props: { slug: string }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    setState({ status: "loading" })
     fetchJson(`/template-catalog/${encodeURIComponent(props.slug)}`, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return
@@ -395,92 +403,19 @@ function TemplateDetailView(props: { slug: string }) {
   if (state.status === "error")
     return (
       <section className="l-wrap pt-10 pb-20 lg:pt-16 lg:pb-28">
-        <ErrorState title="Template did not load" onRetry={() => setAttempt((value) => value + 1)} />
+        <ErrorState
+          title="Template did not load"
+          onRetry={() => {
+            setState({ status: "loading" })
+            setAttempt((value) => value + 1)
+          }}
+        />
       </section>
     )
 
-  const template = state.value
-  const apps = [...new Set([...template.fragment.apps, ...template.fragment.usesApps])]
-
   return (
-    <section className="l-wrap pt-10 pb-20 lg:pt-16 lg:pb-28">
-      <a
-        href="/templates/"
-        className="inline-flex items-center gap-1 l-small text-l-muted transition-colors-quick hover:text-l-fg"
-      >
-        All templates
-      </a>
-
-      <div className="mt-8 grid gap-10 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-16">
-        <div>
-          {template.listing.categories.length > 0 ? (
-            <div className="flex flex-wrap gap-2">
-              {template.listing.categories.map((category) => (
-                <span key={category} className="rounded-full bg-l-soft px-2.5 py-1 l-small text-l-muted">
-                  {category}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <h1 className="mt-5 l-display-sm text-l-fg lg:l-display">{template.name}</h1>
-          <p className="mt-5 max-w-[720px] l-lead text-l-muted">{template.description}</p>
-          <p className="mt-4 l-small text-l-dim">By {template.publisher}</p>
-
-          <div className="mt-8 flex flex-wrap gap-3">
-            <a href={`/add-template/${encodeURIComponent(template.slug)}`} className="l-btn l-btn-solid">
-              Add to Ren
-              <ChevronRightIcon />
-            </a>
-            <a href="/templates/" className="l-btn l-btn-soft">
-              Browse templates
-            </a>
-          </div>
-
-          {template.listing.body ? (
-            <section className="mt-12 border-t border-l-line pt-8">
-              <h2 className="l-title-sm text-l-fg">About this template</h2>
-              <p className="mt-4 whitespace-pre-wrap l-body text-l-muted">{template.listing.body}</p>
-            </section>
-          ) : null}
-
-          {template.listing.examplePrompts.length > 0 ? (
-            <section className="mt-12 border-t border-l-line pt-8">
-              <h2 className="l-title-sm text-l-fg">Example prompts</h2>
-              <ul className="mt-4 flex flex-col gap-3">
-                {template.listing.examplePrompts.map((prompt, index) => (
-                  <li
-                    key={`${index}-${prompt}`}
-                    className="whitespace-pre-wrap rounded-lg border border-l-line bg-l-surface p-4 l-body text-l-muted"
-                  >
-                    {prompt}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
-
-        <aside className="flex flex-col gap-4">
-          <Included title="Agents" items={template.fragment.agents} />
-          <Included title="Apps" items={apps} />
-          <Included title="Schedules" items={template.fragment.schedules} />
-          <Included title="Channels" items={template.fragment.channels} />
-          <Included title="Webhooks" items={template.fragment.webhooks} />
-          {template.fragment.factoryAgents.length > 0 ? (
-            <section className="rounded-xl border border-l-line bg-l-surface p-5">
-              <h2 className="l-label text-l-fg">Factory</h2>
-              <ul className="mt-3 flex flex-col gap-2">
-                {template.fragment.factoryAgents.map((agent) => (
-                  <li key={agent.agent} className="l-small text-l-muted">
-                    <span className="text-l-fg">{agent.agent}</span>
-                    {agent.to.length > 0 ? ` to ${agent.to.join(", ")}` : null}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </aside>
-      </div>
+    <section className="l-wrap pt-10 pb-20 lg:pt-14 lg:pb-28">
+      <TemplateDetailContent template={state.value} />
     </section>
   )
 }
@@ -490,7 +425,8 @@ export function TemplateCatalog() {
 
   useEffect(() => {
     const match = /^\/templates(?:\/([^/]+))?\/?$/u.exec(window.location.pathname)
-    const slug = match?.[1]
+    const slug = match?.at(1)
+    // oxlint-disable-next-line react/set-state-in-effect -- the route comes from window.location, which the server render cannot read
     setRoute(slug && SLUG.test(slug) ? { kind: "detail", slug } : { kind: "list" })
   }, [])
 
@@ -498,8 +434,8 @@ export function TemplateCatalog() {
     return (
       <section className="l-wrap pt-16 pb-20 lg:pt-28 lg:pb-28" aria-busy="true">
         <p className="sr-only">Loading templates</p>
-        <div className="h-10 w-48 animate-pulse rounded bg-l-surface" />
-        <div className="mt-5 h-6 w-full max-w-[520px] animate-pulse rounded bg-l-surface" />
+        <div className="h-10 w-48 animate-pulse rounded-sm bg-l-surface" />
+        <div className="mt-5 h-6 w-full max-w-[520px] animate-pulse rounded-sm bg-l-surface" />
       </section>
     )
   }

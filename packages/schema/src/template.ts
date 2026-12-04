@@ -60,9 +60,14 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
   .annotate({ identifier: "Template.Fragment" })
 
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
-export const Listing = Schema.Struct(
-  Struct.pick(AppListing.Input.fields, ["body", "categories", "examplePrompts"]),
-).annotate({ identifier: "Template.Listing" })
+export const Listing = Schema.Struct({
+  ...Struct.pick(AppListing.Input.fields, ["body", "categories", "examplePrompts"]),
+  image: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/u, { message: "Use an https URL." })).annotate({
+      description: "The template’s cover art, shown on its catalog card and its page.",
+    }),
+  ),
+}).annotate({ identifier: "Template.Listing" })
 
 export interface OnboardingTask extends Schema.Schema.Type<typeof OnboardingTask> {}
 export const OnboardingTask = Schema.Struct({

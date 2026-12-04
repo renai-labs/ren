@@ -46,9 +46,9 @@ export type Draft = {
   readonly webhooks: ReadonlySet<string>
 }
 
-export const initialDraft = (entry: Entry): Draft => ({
-  destination: "new",
-  spaceId: "",
+export const initialDraft = (entry: Entry, personalSpaceId: string | undefined): Draft => ({
+  destination: personalSpaceId ? "existing" : "new",
+  spaceId: personalSpaceId ?? "",
   newName: entry.name,
   newSlug: slugOf(entry.name),
   bindings: {},
