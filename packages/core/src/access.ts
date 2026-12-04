@@ -20,6 +20,7 @@ import { AppProfilePolicy } from "./app/profile-policy.js"
 import { DrivePolicy } from "./drives/policy.js"
 import { MachineTemplatePolicy } from "./machine-templates/policy.js"
 import { InfraPolicy } from "./infra-specs/policy.js"
+import { GitHubLinkPolicy } from "./github-links/policy.js"
 import { InsightsPolicy } from "./insights/policy.js"
 import { ProviderPolicy } from "./provider-settings/policy.js"
 import { RenInferencePolicy } from "./ren-inference/policy.js"
@@ -123,6 +124,7 @@ export const documents = Schema.decodeUnknownEffect(Policy.Documents)([
   ...InfraPolicy.documents,
   ...BillingPolicy.documents,
   ...InsightsPolicy.documents,
+  ...GitHubLinkPolicy.documents,
   ...OnboardingPolicy.documents,
 ])
 

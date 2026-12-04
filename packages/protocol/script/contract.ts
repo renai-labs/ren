@@ -31,6 +31,14 @@ const exceptions = new Map([
   ["feedback", "Sends a person’s or an agent’s feedback to the Ren team, and stores no record."],
   ["me", "The signed-in user and their active organization."],
   [
+    "github-account",
+    "The signed-in person’s GitHub link, one per Ren account: a link start that returns a redirect and an unlink that changes how they sign in, which no primitive operation is.",
+  ],
+  [
+    "github-member",
+    "Whether each member of the organization linked GitHub: a computed read over memberships, which no primitive operation is.",
+  ],
+  [
     "memory",
     "Reads and writes the files of an organization's or a space's memory by path, inside one record per memory: no primitive operation addresses a part of a record.",
   ],

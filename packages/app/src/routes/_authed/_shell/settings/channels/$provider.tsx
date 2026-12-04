@@ -2,6 +2,7 @@ import { Channel } from "@ren/schema/channel"
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router"
 import { Schema } from "effect"
 import { ChannelProviderPage } from "../../../../../features/channels/channel-provider-page.js"
+import { resetSession } from "../../../../../lib/chat.js"
 import { errorMessage } from "../../../../../lib/errors.js"
 import { Channels } from "../../../../../lib/channels.js"
 import { Loader } from "../../../../../lib/loader.js"
@@ -25,12 +26,39 @@ export const Route = createFileRoute("/_authed/_shell/settings/channels/$provide
       place: Schema.optional(Schema.String),
       q: Schema.optional(Schema.String),
       spaces: Schema.optional(Schema.Array(Schema.String)),
+      tab: Schema.optional(Schema.Literals(["repositories", "accounts"])),
+      org: Schema.optional(Schema.String),
+      linked: Schema.optional(Schema.String),
+      denied: Schema.optional(Schema.Boolean),
     }),
   ),
-  loaderDeps: (options) => ({ connect: options.search.connect === true, installed: options.search.installed }),
+  loaderDeps: (options) => ({
+    connect: options.search.connect === true,
+    installed: options.search.installed,
+    org: options.search.org,
+    carried: { tab: options.search.tab, linked: options.search.linked, error: options.search.error },
+  }),
   loader: async (options) => {
     const queryClient = options.context.queryClient
     const params = options.params
+    const org = options.deps.org
+    if (org !== undefined) {
+      // ast-grep-ignore: require-loader-start -- the organization must be known before its data loads
+      const me = await queryClient.query(options.context.api.me.get.queryOptions())
+      const carried = options.deps.carried
+      if (me.organization?.id !== org) {
+        const switched = await options.context.auth.organization.setActive({ organizationId: org })
+        if (switched.error)
+          throw redirect({
+            to: "/settings/channels/$provider",
+            params,
+            search: { ...carried, denied: true },
+            replace: true,
+          })
+        resetSession(queryClient)
+      }
+      throw redirect({ to: "/settings/channels/$provider", params, search: carried, replace: true })
+    }
     if (options.deps.installed !== undefined) {
       RewardToasts.announceReturn(options.context)
       throw redirect({ to: "/settings/channels/$provider", params, replace: true })

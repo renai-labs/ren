@@ -20,6 +20,7 @@ import { TaskQueries } from "./task/queries.js"
 
 export class Refused extends Schema.TaggedError<Refused>()("ChannelRoute.Refused", {
   reason: Schema.Literals(["unlinked", "not_member", "fallback_gone", "no_private_space"]),
+  organizationId: Schema.optionalKey(Schema.String),
 }) {}
 
 export class Unroutable extends Schema.TaggedError<Unroutable>()("ChannelRoute.Unroutable", {
@@ -79,7 +80,10 @@ export const layer = Layer.effect(
       sender: Option.Option<Auth.UserID>,
     ) {
       if (Option.isSome(sender) && (yield* actsIn(organizationId, routed.spaceId, sender.value))) return sender.value
-      if (!routed.fallback) return yield* new Refused({ reason: Option.isSome(sender) ? "not_member" : "unlinked" })
+      if (!routed.fallback)
+        return yield* Option.isSome(sender)
+          ? new Refused({ reason: "not_member" })
+          : new Refused({ reason: "unlinked", organizationId })
       if (routed.fallbackUserId && (yield* actsIn(organizationId, routed.spaceId, routed.fallbackUserId)))
         return routed.fallbackUserId
       return yield* new Refused({ reason: "fallback_gone" })
@@ -134,7 +138,7 @@ export const layer = Layer.effect(
       sender: Option.Option<Auth.UserID>,
     ) {
       if (event.place.kind !== "dm") return yield* defaultSpace(found)
-      if (Option.isNone(sender)) return yield* new Refused({ reason: "unlinked" })
+      if (Option.isNone(sender)) return yield* new Refused({ reason: "unlinked", organizationId: found.organizationId })
       const own = yield* privateSpace(found.organizationId, sender.value)
       if (Option.isNone(own)) return yield* new Refused({ reason: "no_private_space" })
       return { spaceId: own.value, agentId: null }

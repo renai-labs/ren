@@ -16,6 +16,7 @@ const groups: Readonly<Record<string, ReadonlyArray<string>>> = {
   webhook: ["webhook", "webhook-request", "onboarding"],
   "channel-mapping": ["channel-mapping", "channel-connect"],
   "channel-install": ["channel-install", "channel-mapping", "channel-connect"],
+  "github-account": ["github-account", "github-member"],
   "ren-inference": ["ren-inference", "provider"],
   provider: ["provider", "ren-inference"],
   chat: [],

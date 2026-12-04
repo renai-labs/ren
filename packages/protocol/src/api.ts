@@ -7,6 +7,7 @@ import { AppProfileGroup, AppProfileReachGroup } from "./groups/app-profile.js"
 import { AgentMembershipGroup } from "./groups/agent-membership.js"
 import { BillingGroup } from "./groups/billing.js"
 import { ChannelConnectGroup, ChannelInstallGroup, ChannelMappingGroup } from "./groups/channel-install.js"
+import { GitHubAccountGroup, GitHubMemberGroup } from "./groups/github-account.js"
 import { RepositoryGroup } from "./groups/repository.js"
 import { SignInGroup } from "./groups/sign-in.js"
 import { ChatGroup } from "./groups/chat.js"
@@ -101,6 +102,8 @@ export const Api = HttpApi.make("server")
   .add(ChannelInstallGroup)
   .add(ChannelMappingGroup)
   .add(ChannelConnectGroup)
+  .add(GitHubAccountGroup)
+  .add(GitHubMemberGroup)
   .add(RepositoryGroup)
   .add(SignInGroup)
   .add(InfraGroup)

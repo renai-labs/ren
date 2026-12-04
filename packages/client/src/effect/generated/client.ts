@@ -2284,6 +2284,33 @@ const adaptGroupChannelConnect = (raw: RawClient["channel-connect"]) => ({
   "channel-place": { list: EndpointChannelConnectChannelPlaceList(raw) },
 })
 
+const EndpointGithubAccountGet = (raw: RawClient["github-account"]) => () =>
+  raw["github-account.get"]({}).pipe(Effect.mapError(mapClientError))
+
+const EndpointGithubAccountLink = (raw: RawClient["github-account"]) => () =>
+  raw["github-account.link"]({}).pipe(Effect.mapError(mapClientError))
+
+const EndpointGithubAccountUnlink = (raw: RawClient["github-account"]) => () =>
+  raw["github-account.unlink"]({}).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupGithubAccount = (raw: RawClient["github-account"]) => ({
+  get: EndpointGithubAccountGet(raw),
+  link: EndpointGithubAccountLink(raw),
+  unlink: EndpointGithubAccountUnlink(raw),
+})
+
+type GithubMemberListRequest = Parameters<RawClient["github-member"]["github-member.list"]>[0]
+type GithubMemberListInput = {
+  readonly page: GithubMemberListRequest["query"]["page"]
+  readonly pageSize: GithubMemberListRequest["query"]["pageSize"]
+}
+const EndpointGithubMemberList = (raw: RawClient["github-member"]) => (input: GithubMemberListInput) =>
+  raw["github-member.list"]({ query: { page: input["page"], pageSize: input["pageSize"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
+const adaptGroupGithubMember = (raw: RawClient["github-member"]) => ({ list: EndpointGithubMemberList(raw) })
+
 const EndpointRepositoryList = (raw: RawClient["repository"]) => () =>
   raw["repository.list"]({}).pipe(Effect.mapError(mapClientError))
 
@@ -2440,6 +2467,8 @@ const adaptClient = (raw: RawClient) => ({
   "channel-install": adaptGroupChannelInstall(raw["channel-install"]),
   "channel-mapping": adaptGroupChannelMapping(raw["channel-mapping"]),
   "channel-connect": adaptGroupChannelConnect(raw["channel-connect"]),
+  "github-account": adaptGroupGithubAccount(raw["github-account"]),
+  "github-member": adaptGroupGithubMember(raw["github-member"]),
   repository: adaptGroupRepository(raw["repository"]),
   "sign-in": adaptGroupSignIn(raw["sign-in"]),
   infra: adaptGroupInfra(raw["infra"]),

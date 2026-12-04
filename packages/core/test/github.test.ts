@@ -432,16 +432,14 @@ describe("GitHub", () => {
       }),
   )
 
-  app.live("a sender's email is the public email of their login, if they show one", () =>
+  app.live("a sender's public email is never read, so it cannot identify them", () =>
     Effect.gen(function* () {
       const provider = GitHub.make(yield* client)
       const install = installation("acme")
       github.resources.set("/users/octocat", { email: "octocat@github.test" })
-      github.resources.set("/users/hubot", { email: null })
-      expect(yield* provider.email(install, { accountId: "583231", handle: "octocat" })).toEqual(
-        Option.some("octocat@github.test"),
-      )
-      expect(yield* provider.email(install, { accountId: "1", handle: "hubot" })).toEqual(Option.none())
+      const minted = github.minted.length
+      expect(yield* provider.email(install, { accountId: "583231", handle: "octocat" })).toEqual(Option.none())
+      expect(github.minted).toHaveLength(minted)
     }),
   )
 

@@ -6,6 +6,7 @@ import { expo } from "@better-auth/expo"
 import { mcp } from "@better-auth/mcp"
 import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider"
 import { AccountDeletion } from "@ren/core/account-deletion"
+import { GitHubAccounts } from "@ren/core/github-accounts"
 import { Mailer } from "@ren/core/mailer"
 import { SignupGuard } from "@ren/core/signup-guard"
 import type { SignupNotice } from "@ren/core/signup-notice"
@@ -134,6 +135,25 @@ const SlugConflict = Schema.Struct({
   }),
 })
 
+const AccountOwnerConflict = Schema.Struct({
+  cause: Schema.Struct({ errno: Schema.Literal("23505"), constraint: Schema.Literal(GitHubAccounts.ownerIndex) }),
+})
+
+const LinkSocial = Schema.Struct({ provider: Schema.String })
+
+const signInChangePaths = new Set(["/link-social", "/unlink-account", "/oauth2/link"])
+
+const guardSignInChanges = async (ctx: GenericEndpointContext, body: unknown) => {
+  if (!signInChangePaths.has(ctx.path)) return
+  if (ctx.path === "/link-social" && Schema.is(LinkSocial)(body) && body.provider === "github")
+    throw new APIError("BAD_REQUEST", { message: "Link GitHub in Settings → Channels → GitHub → Accounts." })
+  const session = await getSessionFromCtx(ctx)
+  if (session && Auth.isRecentSignIn(session.session.createdAt.getTime(), Date.now())) return
+  throw new APIError("FORBIDDEN", {
+    message: `Confirm it’s you: sign in again, then change your sign-in methods within ${Auth.recentSignInMinutes} minutes.`,
+  })
+}
+
 const generateId = (options: { model: string }) => {
   const generate = ids.get(options.model)
   if (!generate) throw new Error(`No ID generator registered for auth model: ${options.model}`)
@@ -244,7 +264,7 @@ const guardRequests = (input: Input) =>
         if (!Schema.is(CreateOrganization)(body)) return
         return { context: { body: { ...body, slug: Auth.organizationSlug(body.slug) } } }
       default:
-        return
+        return guardSignInChanges(ctx, body)
     }
   })
 
@@ -384,6 +404,9 @@ export const make = (input: Input) => {
           adapter.create<T, R>(args).catch((error: unknown) => {
             if (args.model === "organization" && Schema.is(SlugConflict)(error)) {
               throw APIError.from("BAD_REQUEST", organizationPlugin.$ERROR_CODES.ORGANIZATION_SLUG_ALREADY_TAKEN)
+            }
+            if (args.model === "account" && Schema.is(AccountOwnerConflict)(error)) {
+              throw new APIError("BAD_REQUEST", { message: GitHubAccounts.conflicts.other })
             }
             throw error
           }),
