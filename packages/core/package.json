@@ -28,6 +28,7 @@
     "@aws-sdk/s3-presigned-post": "catalog:",
     "@aws-sdk/s3-request-presigner": "catalog:",
     "@bufbuild/cel": "catalog:",
+    "@bufbuild/protobuf": "catalog:",
     "@effect/sql-pg": "catalog:",
     "@modelcontextprotocol/client": "catalog:",
     "@noble/hashes": "catalog:",
