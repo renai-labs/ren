@@ -201,9 +201,9 @@ function TemplateCard(props: { template: TemplateSummary }) {
   return (
     <li className="group relative flex flex-col gap-4 rounded-2xl bg-l-surface p-3 transition-colors-quick hover:bg-l-soft">
       <Cover template={template} />
-      <div className="flex items-start justify-between gap-3 px-2 pb-2">
-        <div className="min-w-0">
-          <h2 className="l-label text-l-fg">
+      <div className="flex flex-1 flex-col px-1 pb-1">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="min-w-0 truncate text-lg/7 font-medium tracking-[-0.015em] text-l-fg">
             <a
               href={`/templates/${encodeURIComponent(template.slug)}/`}
               className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-l-muted"
@@ -211,19 +211,19 @@ function TemplateCard(props: { template: TemplateSummary }) {
               {template.name}
             </a>
           </h2>
-          <p className="mt-1 line-clamp-2 text-[13px]/5 text-l-muted">{template.description}</p>
-          <p className="mt-2 inline-flex items-center gap-1 text-[13px]/5 text-l-muted">
-            By Ren
-            <IconRosetteDiscountCheckFilled className="size-3.5 text-[#8ab4f8]" aria-label="Verified" />
-          </p>
+          <a
+            href={`/add-template/${encodeURIComponent(template.slug)}`}
+            className="relative z-10 l-btn-soft l-btn h-8 shrink-0 px-3.5"
+            aria-label={`Add ${template.name} to Ren`}
+          >
+            Add
+          </a>
         </div>
-        <a
-          href={`/add-template/${encodeURIComponent(template.slug)}`}
-          className="relative z-10 l-btn-soft l-btn h-8 px-3.5"
-          aria-label={`Add ${template.name} to Ren`}
-        >
-          Add
-        </a>
+        <p className="mt-1 line-clamp-2 l-small text-pretty text-l-muted">{template.description}</p>
+        <p className="mt-auto inline-flex items-center gap-1 pt-3 text-[13px]/5 text-l-muted">
+          By Ren
+          <IconRosetteDiscountCheckFilled className="size-3.5 text-[#8ab4f8]" aria-label="Verified" />
+        </p>
       </div>
     </li>
   )
