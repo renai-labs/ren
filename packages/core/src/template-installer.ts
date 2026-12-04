@@ -43,6 +43,20 @@ const suffix = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(Template.appSuffixLength)), (byte) =>
     slugCharacters.charAt(byte % slugCharacters.length),
   ).join("")
+// oxlint-disable-next-line ren/no-comments -- Every section of a fragment, so a new section of native IaC fails typecheck here until the installer handles it.
+const sections = {
+  name: true,
+  description: true,
+  settings: true,
+  agents: true,
+  apps: true,
+  schedules: true,
+  webhooks: true,
+  channels: true,
+  memory: true,
+  factory: true,
+  uses: true,
+} as const satisfies Record<keyof Template.Fragment, true>
 const requirePerson = (actor: Actor.Info) =>
   actor.agent ? Effect.fail(new Primitive.Forbidden({ message: "An agent cannot install a template." })) : Effect.void
 
@@ -74,6 +88,8 @@ export const layer = Layer.effect(
         changes.push({ action: "reuse", kind, name, ...(description && { description }) })
       const skip = (kind: string, name: string) => changes.push({ action: "skip", kind, name })
       const source = entry.fragment
+      for (const key of Object.keys(source).filter((key) => !Object.hasOwn(sections, key)))
+        problems.push(`Ren cannot install the “${key}” section of this template yet.`)
       const destination = input.destination
       const existing = destination.kind === "existing" ? yield* spaces.get(actor, destination.spaceId) : undefined
       if (existing && (!existing.membershipId || !existing.canUpdate)) {
@@ -97,6 +113,11 @@ export const layer = Layer.effect(
       )
       for (const slug of ignoredChannels) skip("channel", slug)
       if (existing && Object.keys(source.memory).length) skip("memory", "Keep this space’s memory")
+      if (
+        existing &&
+        Object.values(source.settings).some((value) => (Array.isArray(value) ? value.length : value !== undefined))
+      )
+        skip("settings", "Keep this space’s settings")
       for (const app of Object.values(source.apps)) {
         const skills = `Skills: ${Object.keys(app.skills).join(", ")}.`
         plus("app", app.name, existing ? `${skills} Every agent in this space can use them.` : skills)
@@ -331,6 +352,7 @@ export const layer = Layer.effect(
                 )).length
             )
               return yield* conflict
+            const created: Array<TemplateInstall.Created> = []
             const spaceId =
               target.kind === "existing"
                 ? target.spaceId
@@ -339,16 +361,16 @@ export const layer = Layer.effect(
                     slug: target.slug,
                     ...(plan.source.description && { description: plan.source.description }),
                   })).id
+            if (target.kind === "new") created.push({ kind: "space", id: spaceId, name: target.name })
             if (target.kind === "new") {
               yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
             }
-            const appSlugs: Record<string, string> = {}
             for (const [slug, app] of Object.entries(plan.source.apps)) {
               const installed = `${slug}-${suffix()}`
-              yield* apps.create(actor, { ...app, slug: installed, ownerSpaceId: spaceId })
-              appSlugs[slug] = installed
+              const added = yield* apps.create(actor, { ...app, slug: installed, ownerSpaceId: spaceId })
+              created.push({ kind: "app", id: added.id, name: installed, source: slug })
             }
             const agentIds = new Map<string, AgentSchema.ID>()
             const global = (yield* tx
@@ -373,6 +395,7 @@ export const layer = Layer.effect(
                 ...(item.declaration.description !== undefined && { description: item.declaration.description }),
               })
               agentIds.set(item.source, added.id)
+              created.push({ kind: "agent", id: added.id, name: item.name, source: item.source })
             }
             const resolveAgent = (name: string) => {
               const id = name === "ren" ? global : agentIds.get(name)
@@ -400,11 +423,12 @@ export const layer = Layer.effect(
                 }),
               )
               yield* spaces.update(actor, spaceId, { factory: { maxHandoffs: factory.maxHandoffs, agents: entries } })
+              created.push({ kind: "factory", id: spaceId, name: entry.name })
             }
             for (const schedule of plan.resolved.schedules) {
               const d = schedule.declaration
               const id = d.agent ? yield* resolveAgent(d.agent) : undefined
-              const created = yield* schedules.create(actor, {
+              const added = yield* schedules.create(actor, {
                 spaceId,
                 slug: schedule.slug,
                 name: d.name ?? schedule.slug,
@@ -412,7 +436,8 @@ export const layer = Layer.effect(
                 when: { cron: d.cron, timeZone: d.timeZone, ...(d.until && { until: d.until }) },
                 ...(id && { agentId: id }),
               })
-              yield* schedules.pause(actor, created.id, {})
+              yield* schedules.pause(actor, added.id, {})
+              created.push({ kind: "schedule", id: added.id, name: schedule.slug, source: schedule.slug })
             }
             if (target.kind === "new")
               for (const [slug, hook] of Object.entries(plan.source.webhooks)) {
@@ -420,14 +445,15 @@ export const layer = Layer.effect(
                 if ("app" in hook) {
                   const appId = plan.appIds.get(hook.app)
                   if (!appId) return yield* conflict
-                  yield* webhooks.create(actor, {
+                  const added = yield* webhooks.create(actor, {
                     spaceId,
                     slug,
                     source: { _tag: "preset", appId, preset: hook.preset },
                     ...(id && { agentId: id }),
                   })
+                  created.push({ kind: "webhook", id: added.id, name: slug, source: slug })
                 } else {
-                  yield* webhooks.create(actor, {
+                  const added = yield* webhooks.create(actor, {
                     spaceId,
                     slug,
                     source: {
@@ -446,11 +472,12 @@ export const layer = Layer.effect(
                     },
                     ...(id && { agentId: id }),
                   })
+                  created.push({ kind: "webhook", id: added.id, name: slug, source: slug })
                 }
               }
             for (const channel of plan.channels) {
               const id = channel.declaration.agent ? yield* resolveAgent(channel.declaration.agent) : undefined
-              yield* mappings.additive(actor, {
+              const linked = yield* mappings.additive(actor, {
                 installId: channel.installId,
                 place: channel.place,
                 spaceId,
@@ -458,8 +485,9 @@ export const layer = Layer.effect(
                 fallback: channel.fallback,
                 ...(id && { agentId: id }),
               })
+              created.push({ kind: "channel", id: linked.id, name: channel.place, source: channel.slug })
             }
-            return { spaceId, agentIds: Object.fromEntries(agentIds), apps: appSlugs, factory: Boolean(factory) }
+            return { spaceId, created }
           }),
         )
       }),

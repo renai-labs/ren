@@ -29,6 +29,7 @@ describe("template install choices", () => {
     },
   }
   test("offers mention-only without inventing a trigger or changing the source", () => {
+    expect(compile({ mode }).kind).toBe("space")
     expect(compile({ mode }).fragment.channels.repository?.triggers).toEqual({ pull_request_ready: {} })
     expect(() =>
       compile({ mode: { ...mode, options: { ...mode.options, push: { label: "On push", value: ["push"] } } } }),
@@ -64,8 +65,10 @@ describe("template fragments", () => {
     expect(result.uses.apps).toEqual(["notion"])
   })
 
-  test("rejects a destination wrapper and a rename", () => {
+  test("rejects a destination wrapper, a rename and the space's runtime", () => {
     expect(() => fragment({ spaces: { briefing: {} } })).toThrow()
+    expect(() => fragment({ hand: { placement: "none" } })).toThrow()
+    expect(() => fragment({ brain: {} })).toThrow()
     expect(() => fragment({ agents: { writer: { renamedFrom: ["other"] } } })).toThrow()
     expect(() => fragment({ uses: { apps: ["notion", "notion"] } })).toThrow()
   })

@@ -1,7 +1,7 @@
 export * as TemplateCatalog from "./template-catalog.js"
 
 import { Template } from "@ren/schema/template"
-import { Config, Context, Effect, Layer, Schema, Struct } from "effect"
+import { Config, Context, Effect, Layer, Option, Schema, Struct } from "effect"
 import { Primitive } from "./primitive.js"
 
 export interface Interface {
@@ -10,7 +10,10 @@ export interface Interface {
 }
 export class Service extends Context.Service<Service, Interface>()("@ren/core/TemplateCatalog") {}
 
-const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(Template.Batch))
+const decode = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Struct({ templates: Schema.Array(Schema.Unknown) })),
+)
+const decodeEntry = Schema.decodeUnknownOption(Template.Entry)
 const unavailable = new Primitive.Conflict({ message: "The template catalog could not be read. Try again." })
 
 export const layer = Layer.effect(
@@ -45,7 +48,20 @@ export const layer = Layer.effect(
       },
       catch: () => unavailable,
     }).pipe(
-      Effect.flatMap((body) => decode(body, { onExcessProperty: "error" }).pipe(Effect.mapError(() => unavailable))),
+      Effect.flatMap((body) => decode(body).pipe(Effect.mapError(() => unavailable))),
+      Effect.flatMap((batch) =>
+        Effect.gen(function* () {
+          const read = batch.templates.map((raw) => decodeEntry(raw, { onExcessProperty: "error" }))
+          const skipped = read.filter(Option.isNone).length
+          if (skipped) yield* Effect.logWarning("Skipped template catalog entries that Ren cannot read", { skipped })
+          const entries = read.filter(Option.isSome).map((entry) => entry.value)
+          return {
+            templates: entries.filter(
+              (entry, index) => entries.findIndex((other) => other.slug === entry.slug) === index,
+            ),
+          }
+        }),
+      ),
     )
     return Service.of({
       list: () => load.pipe(Effect.map((batch) => batch.templates.map((entry) => Struct.omit(entry, ["fragment"])))),

@@ -478,11 +478,14 @@ const primaryLabelOf = (state: { applying: boolean; checking: boolean; failed: b
   return state.ready ? "Add template" : "Continue"
 }
 
-type ApplyResult = { spaceId: string; agentIds: Readonly<Record<string, string>>; factory: boolean }
+type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string }> }
+
+const firstAgentOf = (result: ApplyResult) => result.created.find((item) => item.kind === "agent")?.id
+const hasFactory = (result: ApplyResult) => result.created.some((item) => item.kind === "factory")
 
 const destinationOf = (result: ApplyResult) => {
-  const agentId = Object.values(result.agentIds).at(0)
-  if (result.factory) return { to: "/spaces/$spaceId/factory", params: { spaceId: result.spaceId } } as const
+  const agentId = firstAgentOf(result)
+  if (hasFactory(result)) return { to: "/spaces/$spaceId/factory", params: { spaceId: result.spaceId } } as const
   if (agentId) return { to: "/spaces/$spaceId/agents/$agentId", params: { spaceId: result.spaceId, agentId } } as const
   return { to: "/spaces/$spaceId", params: { spaceId: result.spaceId } } as const
 }
@@ -514,8 +517,8 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     apply.reset()
   }
   const openChat = (result: ApplyResult, reviewed: PreviewOutput) => {
-    const agentId = Object.values(result.agentIds).at(0)
-    if (result.factory || !agentId) return void navigate({ ...destinationOf(result), replace: true })
+    const agentId = firstAgentOf(result)
+    if (hasFactory(result) || !agentId) return void navigate({ ...destinationOf(result), replace: true })
     const sessionId = Session.ID.create()
     const message = { id: SessionMessage.ID.create(), text: setupMessageOf(entry, reviewed) }
     const created = chat.mutateAsync({ id: sessionId, spaceId: Space.ID.make(result.spaceId), agentId, message })

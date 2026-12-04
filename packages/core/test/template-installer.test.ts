@@ -17,18 +17,22 @@ import { testEffect } from "./lib/effect.js"
 import { InfraFixture } from "./lib/infra.js"
 import { Seed } from "./lib/seed.js"
 
-class CatalogFixture extends Context.Service<CatalogFixture, (batch: Template.Batch) => Effect.Effect<void>>()(
+type Served = { readonly templates: ReadonlyArray<Template.Entry>; readonly unreadable?: ReadonlyArray<unknown> }
+class CatalogFixture extends Context.Service<CatalogFixture, (batch: Served) => Effect.Effect<void>>()(
   "test/TemplateCatalog",
 ) {}
 const source = Layer.effectContext(
   Effect.gen(function* () {
-    let batch: Template.Batch = { templates: [] }
+    let batch: Served = { templates: [] }
     const server = yield* Effect.acquireRelease(
       Effect.sync(() =>
         Bun.serve({
           hostname: "127.0.0.1",
           port: 0,
-          fetch: () => Response.json(Schema.encodeSync(Template.Batch)(batch)),
+          fetch: () =>
+            Response.json({
+              templates: [...(batch.unreadable ?? []), ...batch.templates.map(Schema.encodeSync(Template.Entry))],
+            }),
         }),
       ),
       (server) => Effect.promise(() => server.stop(true)),
@@ -148,8 +152,11 @@ describe("TemplateInstaller", () => {
 
       const approved = { ...request, digest: preview.digest }
       const receipt = yield* installer.apply(o.admin, approved)
-      expect(receipt).toMatchObject({ factory: true })
-      expect(receipt.agentIds).toHaveProperty("reviewer")
+      expect(receipt.created.map((item) => [item.kind, item.source ?? item.name])).toEqual([
+        ["space", "Review Space"],
+        ["agent", "reviewer"],
+        ["factory", "Review Crew"],
+      ])
       expect((yield* spaces.get(o.admin, receipt.spaceId)).slug).toBe("review-space")
       expect((yield* agentsIn(o.admin, receipt.spaceId)).filter((agent) => agent.name === "reviewer")).toHaveLength(1)
 
@@ -171,21 +178,29 @@ describe("TemplateInstaller", () => {
         isSubagent: false,
         settings: { permissions: [], references: [] },
       })
-      const entry = standalone("review-crew-existing")
+      const entry = standalone("review-crew-existing", {
+        settings: { instructions: "Review gently." },
+        memory: { "memory.md": "Team notes." },
+      })
       yield* catalog({ templates: [entry] })
 
       const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
       const preview = yield* installer.preview(o.admin, request)
       expect(preview.problems).toEqual([])
       expect(preview.changes).toEqual(
-        expect.arrayContaining([expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" })]),
+        expect.arrayContaining([
+          expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" }),
+          { action: "skip", kind: "factory", name: "Keep this space’s factory" },
+          { action: "skip", kind: "settings", name: "Keep this space’s settings" },
+          { action: "skip", kind: "memory", name: "Keep this space’s memory" },
+        ]),
       )
       expect(preview.changes.some((change) => !["create", "reuse", "skip"].includes(change.action))).toBe(false)
 
       const approved = { ...request, digest: preview.digest }
       const receipt = yield* installer.apply(o.admin, approved)
-      expect(receipt).toMatchObject({ spaceId: o.home.id, factory: false })
-      expect(receipt.agentIds).toHaveProperty("reviewer")
+      expect(receipt.spaceId).toBe(o.home.id)
+      expect(receipt.created.map((item) => [item.kind, item.source])).toEqual([["agent", "reviewer"]])
 
       expect((yield* Effect.flip(installer.apply(o.admin, approved)))._tag).toBe("Primitive.Conflict")
 
@@ -234,7 +249,7 @@ describe("TemplateInstaller", () => {
           .where(eq(Database.Schema.app.owner_space_id, spaceId))
 
       const first = yield* InfraFixture.org
-      const installed = (yield* install(first.admin, first.home.id)).apps["review-tools"]
+      const installed = (yield* install(first.admin, first.home.id)).created.find((item) => item.kind === "app")?.name
       expect(installed).toMatch(/^review-tools-[a-z0-9]{6}$/u)
       expect(yield* owned(first.home.id)).toEqual([
         { slug: installed ?? "", skills: { "review-diff": expect.objectContaining({ instructions: "Read it." }) } },
@@ -246,7 +261,7 @@ describe("TemplateInstaller", () => {
       )
 
       const second = yield* InfraFixture.org
-      const elsewhere = (yield* install(second.admin, second.home.id)).apps["review-tools"]
+      const elsewhere = (yield* install(second.admin, second.home.id)).created.find((item) => item.kind === "app")?.name
       expect(elsewhere).toMatch(/^review-tools-[a-z0-9]{6}$/u)
       expect(elsewhere).not.toBe(installed)
     }),
@@ -311,7 +326,20 @@ describe("TemplateInstaller", () => {
         ...request,
         digest: second.digest,
       })
-      expect(receipt.agentIds).toHaveProperty("reviewer")
+      expect(receipt.created.some((item) => item.kind === "agent" && item.source === "reviewer")).toBe(true)
+    }),
+  )
+
+  it.live("lists the entries Ren can read when the catalog has one it cannot", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const templates = yield* TemplateCatalog.Service
+      const entry = standalone("review-crew-readable")
+      const newer = { ...Schema.encodeSync(Template.Entry)(standalone("review-crew-newer")), artifacts: {} }
+      yield* catalog({ templates: [entry, entry], unreadable: [newer, { kind: "artifact", slug: "site" }] })
+
+      expect((yield* templates.list()).map((item) => [item.kind, item.slug])).toEqual([["space", entry.slug]])
+      expect((yield* Effect.flip(templates.get("review-crew-newer")))._tag).toBe("Primitive.NotFound")
     }),
   )
 
