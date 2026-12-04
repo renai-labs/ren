@@ -34,7 +34,7 @@ bun run dev:app    # the web app at http://localhost:5173
 bun run dev:site   # the website and the docs
 ```
 
-To run Ren the way a self-hoster does, use `./setup.sh --build` in [`self-host`](./self-host).
+To run Ren the way a self-hoster does, use `./install.sh --build` in [`self-host`](./self-host).
 
 ### Packages
 
