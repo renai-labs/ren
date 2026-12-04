@@ -111,7 +111,10 @@ if [ -z "$(get ANTHROPIC_API_KEY)$(get OPENAI_API_KEY)$(get OPENROUTER_API_KEY)"
   ask REN_MODEL_KEY "Paste an Anthropic, OpenAI or OpenRouter API key" hidden
   case "$answer" in
     sk-ant-*) put ANTHROPIC_API_KEY "$answer" ;;
-    sk-or-*) put OPENROUTER_API_KEY "$answer" ;;
+    sk-or-*)
+      put OPENROUTER_API_KEY "$answer"
+      put LITELLM_CONFIG ./litellm.openrouter.yaml
+      ;;
     sk-*) put OPENAI_API_KEY "$answer" ;;
     *) fail "That is not an Anthropic (sk-ant-), OpenRouter (sk-or-) or OpenAI (sk-) key." ;;
   esac
