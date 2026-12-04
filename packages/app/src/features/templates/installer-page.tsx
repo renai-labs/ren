@@ -261,12 +261,17 @@ function FactoryRow(props: { entry: Entry }) {
   )
 }
 
-function AppsRow(props: FormProps) {
-  const apps = Object.values(props.entry.fragment.apps)
-  if (!apps.length) return null
+function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>; onManage: (appId: string) => void }) {
+  const slugs = requiredAppsOf(props.entry, props.draft)
+  const apps = props.apps
+  const own = Object.values(props.entry.fragment.apps)
+  if (!slugs.length && !own.length) return null
+  const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
+  const statusOf = (slug: string) =>
+    props.plan && appProblemOf(slug, props.plan.problems) === "unlisted" ? "No longer in Ren’s app registry" : undefined
   return (
-    <GridRow label={apps.length === 1 ? "App" : "Apps"}>
-      {apps.map((app) => (
+    <GridRow label={slugs.length + own.length === 1 ? "App" : "Apps"}>
+      {own.map((app) => (
         <Item
           key={app.name}
           name={
@@ -275,25 +280,8 @@ function AppsRow(props: FormProps) {
               {app.name}
             </>
           }
-          meta={
-            props.plan?.changes.find((change) => change.kind === "app" && change.name === app.name)?.description ??
-            `Skills: ${Object.keys(app.skills).join(", ")}.`
-          }
         />
       ))}
-    </GridRow>
-  )
-}
-
-function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>; onManage: (appId: string) => void }) {
-  const slugs = requiredAppsOf(props.entry, props.draft)
-  const apps = props.apps
-  if (!slugs.length) return null
-  const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
-  const statusOf = (slug: string) =>
-    props.plan && appProblemOf(slug, props.plan.problems) === "unlisted" ? "No longer in Ren’s app registry" : undefined
-  return (
-    <GridRow label="Uses">
       {slugs.map((slug) => {
         const app = apps.of(slug)
         const action = changeOf(slug)?.action
@@ -662,7 +650,6 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
             <dl className="grid grid-cols-1 gap-y-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-10">
               <AgentsRow {...form} />
               {fresh ? <FactoryRow entry={entry} /> : null}
-              <AppsRow {...form} />
               <UsesRow {...form} apps={apps} onManage={(appId) => setPanel({ appId, open: true })} />
               {fresh ? <NewSpaceRows entry={entry} /> : null}
               <ChannelRow {...form} onConnected={() => void preview.refetch()} />
