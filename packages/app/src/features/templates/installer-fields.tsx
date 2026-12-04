@@ -14,30 +14,29 @@ import { IconAgent } from "@ren/ui/heroicons"
 import { Button } from "@ren/ui/button"
 import { Checkbox } from "@ren/ui/checkbox"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
-import { Field, FieldError, FieldLabel } from "@ren/ui/field"
+import { Field, FieldError } from "@ren/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
+import { Switch } from "@ren/ui/switch"
 import { cn } from "cn"
-import type { ComponentType, ReactNode } from "react"
+import type { ReactNode } from "react"
 import { GitHubMark, SlackMark } from "../../icons/brands.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { installsFor, placeLabel, type Binding, type Entry } from "./installer.js"
 
-export type Icon = ComponentType<{ className?: string }>
-
 type Provider = "github" | "slack"
 
 const marks = { github: GitHubMark, slack: SlackMark } as const
 
 const categoryIcons: Readonly<Record<string, ReactNode>> = {
-  engineering: <IconCode className="size-6" />,
-  support: <IconLifebuoy className="size-6" />,
-  sales: <IconChartLine className="size-6" />,
-  marketing: <IconNews className="size-6" />,
-  research: <IconWorldSearch className="size-6" />,
-  design: <IconPalette className="size-6" />,
+  engineering: <IconCode className="size-8" stroke={1.5} />,
+  support: <IconLifebuoy className="size-8" stroke={1.5} />,
+  sales: <IconChartLine className="size-8" stroke={1.5} />,
+  marketing: <IconNews className="size-8" stroke={1.5} />,
+  research: <IconWorldSearch className="size-8" stroke={1.5} />,
+  design: <IconPalette className="size-8" stroke={1.5} />,
 }
 
 function ProviderMark(props: { provider: Provider; className?: string }) {
@@ -45,68 +44,72 @@ function ProviderMark(props: { provider: Provider; className?: string }) {
   return <Mark className={props.className} />
 }
 
-const templateGlyph = (entry: Entry) =>
-  Object.values(entry.listing.categories)
-    .flat()
-    .map((category) => categoryIcons[category.toLowerCase()])
-    .find((icon) => icon !== undefined) ??
-  (entry.fragment.factory ? <IconBuildingFactory2 className="size-6" /> : <IconAgent className="size-6" />)
-
-export function TemplateIcon(props: { entry: Entry; className?: string }) {
-  const provider = Object.values(props.entry.fragment.channels).at(0)?.kind
+export function TemplateGlyph(props: { entry: Entry }) {
   return (
-    <span
-      className={cn(
-        "relative grid size-12 shrink-0 place-items-center rounded-2xl bg-muted text-foreground shadow-xs ring-1 ring-foreground/10",
-        props.className,
-      )}
-      aria-hidden="true"
-    >
-      {templateGlyph(props.entry)}
-      {provider ? (
-        <span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-background ring-1 ring-foreground/10">
-          <ProviderMark provider={provider} className="size-3.5" />
-        </span>
-      ) : null}
+    <span className="flex text-foreground" aria-hidden="true">
+      {Object.values(props.entry.listing.categories)
+        .flat()
+        .map((category) => categoryIcons[category.toLowerCase()])
+        .find((icon) => icon !== undefined) ??
+        (props.entry.fragment.factory ? (
+          <IconBuildingFactory2 className="size-8" stroke={1.5} />
+        ) : (
+          <IconAgent className="size-8" />
+        ))}
     </span>
   )
 }
 
-export function IncludedRow(props: {
-  icon: Icon
-  title: ReactNode
-  description?: string | null | undefined
-  control?: ReactNode
-}) {
-  const Glyph = props.icon
+export function GridRow(props: { label: string; section?: boolean; children: ReactNode }) {
   return (
-    <li className={cn("flex min-h-8 gap-3", props.description ? "items-start" : "items-center")}>
-      {props.control}
-      <span
-        className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground"
-        aria-hidden="true"
+    <>
+      <dt
+        className={cn(
+          "pt-0.5 text-xs text-muted-foreground sm:pr-5",
+          props.section && "sm:border-t sm:pt-[1.375rem]",
+        )}
       >
-        <Glyph className="size-4" />
-      </span>
-      <div className={cn("flex min-w-0 flex-1 flex-col gap-0.5", props.description && "pt-px")}>
-        <div className="min-w-0 text-sm font-medium break-words">{props.title}</div>
-        {props.description ? <p className="text-xs/5 text-pretty text-muted-foreground">{props.description}</p> : null}
-      </div>
-    </li>
+        {props.label}
+      </dt>
+      <dd className={cn("flex min-w-0 flex-col gap-3", props.section && "sm:border-t sm:pt-5")}>{props.children}</dd>
+    </>
   )
 }
 
-export function ProviderRow(props: { provider: Provider; status: string; action?: ReactNode }) {
+export function Item(props: { name: ReactNode; meta?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex min-h-8 items-center gap-3">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted" aria-hidden="true">
-        <ProviderMark provider={props.provider} className="size-4.5" />
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium break-words">
+        {props.name}
+        {props.action}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <p className="text-sm font-medium">{Channels.byId[props.provider].title}</p>
-        <p className="truncate text-xs/5 text-muted-foreground">{props.status}</p>
+      {props.meta ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span> : null}
+    </div>
+  )
+}
+
+export function SwitchItem(props: {
+  name: string
+  meta: ReactNode
+  note?: string | undefined
+  checked: boolean
+  disabled: boolean
+  onChange: (checked: boolean) => void
+}) {
+  return (
+    <div className="flex items-start gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm font-medium break-words">{props.name}</span>
+        <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span>
+        {props.note ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.note}</span> : null}
       </div>
-      {props.action}
+      <Switch
+        className="mt-0.5"
+        checked={props.checked}
+        disabled={props.disabled}
+        onCheckedChange={props.onChange}
+        aria-label={`Turn on ${props.name} after the install`}
+      />
     </div>
   )
 }
@@ -128,7 +131,7 @@ function AccountSelect(props: {
       }}
       disabled={props.disabled}
     >
-      <SelectTrigger aria-label={`${title} account`} className="w-full bg-background">
+      <SelectTrigger aria-label={`${title} account`} className="w-full">
         <SelectValue placeholder={`Choose a ${title} account`} />
       </SelectTrigger>
       <SelectContent>
@@ -161,7 +164,6 @@ function PlaceItem(props: { provider: Provider; place: ChannelPlaceInfo; picked:
 }
 
 function PlacePicker(props: {
-  id: string
   provider: Provider
   installId: string
   value: ReadonlyArray<string>
@@ -184,13 +186,13 @@ function PlacePicker(props: {
     <>
       <Popover>
         <PopoverTrigger
-          id={props.id}
           disabled={props.disabled || !places.isSuccess}
           aria-invalid={props.invalid}
+          aria-label={summary ? `${info.plural}: ${summary}` : `Choose ${info.plural}`}
           render={
             <Button
               variant="outline"
-              className="w-full justify-start gap-2 border-input bg-card px-2.5 font-normal aria-invalid:border-destructive"
+              className="w-full max-w-72 justify-start gap-2 border-input px-2.5 font-normal aria-invalid:border-destructive"
             />
           }
         >
@@ -233,7 +235,6 @@ function PlacePicker(props: {
 }
 
 export function ChannelBindingField(props: {
-  slug: string
   channel: Entry["fragment"]["channels"][string]
   installs: ReadonlyArray<ChannelInstallInfo>
   binding: Binding | undefined
@@ -247,8 +248,7 @@ export function ChannelBindingField(props: {
   const installId = chosen?.id ?? installs.at(0)?.id ?? ""
   const invalid = props.problem === undefined ? undefined : true
   return (
-    <Field data-invalid={invalid}>
-      <FieldLabel htmlFor={`channel-${props.slug}`}>{provider === "github" ? "Repositories" : "Channels"}</FieldLabel>
+    <Field data-invalid={invalid} className="gap-2">
       {installs.length > 1 ? (
         <AccountSelect
           provider={provider}
@@ -259,7 +259,6 @@ export function ChannelBindingField(props: {
         />
       ) : null}
       <PlacePicker
-        id={`channel-${props.slug}`}
         provider={provider}
         installId={installId}
         value={chosen ? (props.binding?.places ?? []) : []}

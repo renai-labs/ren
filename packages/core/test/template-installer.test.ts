@@ -17,7 +17,9 @@ import { TaskFiles } from "../src/task/files.js"
 import type { Actor } from "../src/actor.js"
 import { ChannelMappings } from "../src/channel-mappings.js"
 import { ChannelProvider } from "../src/channel-provider.js"
+import { Schedules } from "../src/schedules.js"
 import { Space } from "../src/space.js"
+import { Webhooks } from "../src/webhooks.js"
 import { TemplateCatalog } from "../src/template-catalog.js"
 import { TemplateInstaller } from "../src/template-installer.js"
 import { testEffect } from "./lib/effect.js"
@@ -427,6 +429,62 @@ describe("TemplateInstaller", () => {
       })
       expect(receipt.created.some((item) => item.kind === "agent" && item.source === "reviewer")).toBe(true)
     }),
+  )
+
+  it.live(
+    "turns on the schedules and webhooks the person starts, and refuses a webhook that needs its secret first",
+    () =>
+      Effect.gen(function* () {
+        const catalog = yield* CatalogFixture
+        const installer = yield* TemplateInstaller.Service
+        const schedules = yield* Schedules.Service
+        const webhooks = yield* Webhooks.Service
+        const o = yield* InfraFixture.org
+        const hook = (signature: Record<string, unknown>) => ({
+          agent: "reviewer",
+          message: "Review {{request.body}}.",
+          signature,
+        })
+        const entry = standalone("review-crew-start", {
+          schedules: {
+            morning: { agent: "reviewer", cron: "0 9 * * 1-5", timeZone: "UTC", message: "Review.", enabled: false },
+            evening: { agent: "reviewer", cron: "0 17 * * 1-5", timeZone: "UTC", message: "Review.", enabled: false },
+          },
+          webhooks: {
+            open: hook({ kind: "none" }),
+            signed: hook({ kind: "hmac", header: "x-signature", encoding: "hex" }),
+          },
+        })
+        yield* catalog({ templates: [entry] })
+        const destination = { kind: "new", name: "Started Space", slug: "started-space" } as const
+        const request = (start: TemplateInstall.Input["start"]) =>
+          Schema.decodeUnknownSync(TemplateInstall.Input)({ slug: entry.slug, destination, start })
+
+        const refused = yield* installer.preview(o.admin, request({ webhooks: ["signed"] }))
+        expect(refused.problems).toEqual([
+          "Webhook “signed” needs its signing secret first. Turn it on after the install.",
+        ])
+        expect(
+          refused.changes
+            .filter((change) => change.kind === "webhook" || change.kind === "schedule")
+            .map((change) => [change.name, change.startable]),
+        ).toEqual([
+          ["morning", true],
+          ["evening", true],
+          ["open", true],
+          ["signed", false],
+        ])
+
+        const approved = request({ schedules: ["morning"], webhooks: ["open"] })
+        const preview = yield* installer.preview(o.admin, approved)
+        expect(preview.problems).toEqual([])
+        const receipt = yield* installer.apply(o.admin, { ...approved, digest: preview.digest })
+        const idOf = (source: string) => receipt.created.find((item) => item.source === source)?.id ?? ""
+        expect((yield* schedules.get(o.admin, idOf("morning"))).status).toBe("active")
+        expect((yield* schedules.get(o.admin, idOf("evening"))).status).toBe("paused")
+        expect((yield* webhooks.get(o.admin, idOf("open"))).mode).toBe("live")
+        expect((yield* webhooks.get(o.admin, idOf("signed"))).mode).toBe("listening")
+      }),
   )
 
   it.live("lists the entries Ren can read when the catalog has one it cannot", () =>

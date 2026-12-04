@@ -32282,6 +32282,27 @@
           "chatOnly": {
             "type": "boolean"
           },
+          "start": {
+            "type": "object",
+            "properties": {
+              "schedules": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Primitive.Slug_1"
+                },
+                "uniqueItems": true
+              },
+              "webhooks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Primitive.Slug_1"
+                },
+                "uniqueItems": true
+              }
+            },
+            "additionalProperties": false,
+            "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
+          },
           "digest": {
             "type": "string",
             "pattern": "^[a-f0-9]{64}$"
@@ -32305,6 +32326,10 @@
           },
           "description": {
             "type": "string"
+          },
+          "startable": {
+            "type": "boolean",
+            "description": "For a schedule or webhook the install creates: whether `start` can turn it on."
           }
         },
         "required": ["action", "kind", "name"],
@@ -32428,6 +32453,27 @@
           },
           "chatOnly": {
             "type": "boolean"
+          },
+          "start": {
+            "type": "object",
+            "properties": {
+              "schedules": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Primitive.Slug_1"
+                },
+                "uniqueItems": true
+              },
+              "webhooks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Primitive.Slug_1"
+                },
+                "uniqueItems": true
+              }
+            },
+            "additionalProperties": false,
+            "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
           }
         },
         "required": ["slug", "destination"],

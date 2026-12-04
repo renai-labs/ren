@@ -292,6 +292,7 @@ export type TemplateInstallChange = {
   kind: string
   name: string
   description?: string
+  startable?: boolean
 }
 
 export type TemplateInstallCreated = { kind: string; id: string; name: string; source?: string }
@@ -8507,6 +8508,7 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["slug"]
   readonly destination: {
     readonly slug: string
@@ -8519,6 +8521,7 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["destination"]
   readonly agents?: {
     readonly slug: string
@@ -8531,6 +8534,7 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["agents"]
   readonly names?: {
     readonly slug: string
@@ -8543,6 +8547,7 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["names"]
   readonly bindings?: {
     readonly slug: string
@@ -8555,6 +8560,7 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["bindings"]
   readonly chatOnly?: {
     readonly slug: string
@@ -8567,7 +8573,21 @@ export type TemplateInstallPreviewInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
   }["chatOnly"]
+  readonly start?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+  }["start"]
 }
 
 export type TemplateInstallPreviewOutput = TemplateInstallPreview
@@ -8584,6 +8604,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["slug"]
   readonly destination: {
@@ -8597,6 +8618,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["destination"]
   readonly agents?: {
@@ -8610,6 +8632,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["agents"]
   readonly names?: {
@@ -8623,6 +8646,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["names"]
   readonly bindings?: {
@@ -8636,6 +8660,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["bindings"]
   readonly chatOnly?: {
@@ -8649,8 +8674,23 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["chatOnly"]
+  readonly start?: {
+    readonly slug: string
+    readonly destination:
+      | { readonly kind: "existing"; readonly spaceId: string }
+      | { readonly kind: "new"; readonly name: string; readonly slug: string }
+    readonly agents?: ReadonlyArray<string>
+    readonly names?: { readonly [x: string]: string }
+    readonly bindings?: {
+      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
+    }
+    readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly digest: string
+  }["start"]
   readonly digest: {
     readonly slug: string
     readonly destination:
@@ -8662,6 +8702,7 @@ export type TemplateInstallApplyInput = {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
+    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
     readonly digest: string
   }["digest"]
 }
