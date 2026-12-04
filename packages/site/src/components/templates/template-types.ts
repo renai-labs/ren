@@ -1,25 +1,21 @@
+import type { TemplateListing, TemplateSummary as ApiTemplateSummary, TemplateUsedApp } from "@ren/client"
+
+// The listing as the site shows it: optional fields filled in, and the categories in one flat list.
 export interface Listing {
-  categories: string[]
-  examplePrompts: string[]
-  body: string
-  image?: string
+  categories: Array<NonNullable<TemplateListing["categories"]>[string][number]>
+  examplePrompts: NonNullable<TemplateListing["examplePrompts"]>
+  body: NonNullable<TemplateListing["body"]>
+  image?: NonNullable<TemplateListing["image"]>
 }
 
-export interface TemplateSummary {
-  slug: string
-  name: string
-  description: string
-  publisher: string
-  listing: Listing
-}
+export type TemplateSummary = Pick<ApiTemplateSummary, "slug" | "name" | "description"> & { listing: Listing }
 
+// One row of the detail page, derived from the template's fragment and the apps it uses.
 export interface Addition {
   kind: string
   name: string
   detail: string
-  icon?: string
+  icon?: NonNullable<TemplateUsedApp["icon"]>
 }
 
-export interface TemplateDetail extends TemplateSummary {
-  additions: Addition[]
-}
+export type TemplateDetail = TemplateSummary & { additions: Addition[] }

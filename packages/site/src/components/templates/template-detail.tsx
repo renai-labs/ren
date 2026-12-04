@@ -139,7 +139,7 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
             Templates
           </a>
           <h1 className="mt-5 l-display-sm text-l-fg sm:l-display-lg">{template.name}</h1>
-          <p className="mt-5 max-w-[560px] l-lead text-pretty text-l-muted">
+          <p className="mt-5 max-w-[560px] l-lead text-pretty whitespace-pre-line text-l-muted">
             {template.listing.body || template.description}
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">

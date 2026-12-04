@@ -513,6 +513,7 @@
         "@base-ui/react": "catalog:",
         "@fontsource-variable/dm-sans": "catalog:",
         "@fontsource/dm-mono": "catalog:",
+        "@ren/client": "workspace:*",
         "@ren/ui": "workspace:*",
         "@tabler/icons-react": "catalog:",
         "astro": "catalog:",
