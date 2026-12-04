@@ -1,4 +1,4 @@
-import { IconCheck, IconCopy } from "@tabler/icons-react"
+import { IconArrowLeft, IconCheck, IconCopy } from "@tabler/icons-react"
 import { useId, useState, type ReactNode } from "react"
 import { GithubIcon } from "../ui/github-icon.js"
 import { ChevronRightIcon } from "../ui/icons.js"
@@ -98,7 +98,11 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
         className={`grid gap-10 lg:items-center lg:gap-14 ${template.listing.image ? "lg:grid-cols-[minmax(0,1fr)_380px]" : ""}`}
       >
         <div>
-          <a href="/templates/" className="l-small text-l-muted transition-colors-quick hover:text-l-fg">
+          <a
+            href="/templates/"
+            className="-ml-3 inline-flex h-8 items-center gap-1.5 rounded-full px-3 l-small text-l-muted transition-colors-quick hover:bg-l-soft hover:text-l-fg focus-visible:outline-2 focus-visible:outline-l-muted"
+          >
+            <IconArrowLeft className="size-4" aria-hidden />
             Templates
           </a>
           <h1 className="mt-5 l-display-sm text-l-fg sm:l-display-lg">{template.name}</h1>
