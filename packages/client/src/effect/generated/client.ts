@@ -2330,6 +2330,20 @@ const EndpointChannelConnectChannelInstallStart =
   (raw: RawClient["channel-connect"]) => (input: ChannelConnectChannelInstallStartInput) =>
     raw["channel-install.start"]({ payload: { provider: input["provider"] } }).pipe(Effect.mapError(mapClientError))
 
+type ChannelConnectChannelInstallRequestConnectRequest = Parameters<
+  RawClient["channel-connect"]["channel-install.request-connect"]
+>[0]
+type ChannelConnectChannelInstallRequestConnectInput = {
+  readonly provider: ChannelConnectChannelInstallRequestConnectRequest["payload"]["provider"]
+  readonly agentId?: ChannelConnectChannelInstallRequestConnectRequest["payload"]["agentId"]
+  readonly triggers?: ChannelConnectChannelInstallRequestConnectRequest["payload"]["triggers"]
+}
+const EndpointChannelConnectChannelInstallRequestConnect =
+  (raw: RawClient["channel-connect"]) => (input: ChannelConnectChannelInstallRequestConnectInput) =>
+    raw["channel-install.request-connect"]({
+      payload: { provider: input["provider"], agentId: input["agentId"], triggers: input["triggers"] },
+    }).pipe(Effect.mapError(mapClientError))
+
 type ChannelConnectChannelPlaceListRequest = Parameters<RawClient["channel-connect"]["channel-place.list"]>[0]
 type ChannelConnectChannelPlaceListInput = {
   readonly installId: ChannelConnectChannelPlaceListRequest["query"]["installId"]
@@ -2344,7 +2358,10 @@ const EndpointChannelConnectChannelPlaceList =
 
 const adaptGroupChannelConnect = (raw: RawClient["channel-connect"]) => ({
   "channel-provider": { list: EndpointChannelConnectChannelProviderList(raw) },
-  "channel-install": { start: EndpointChannelConnectChannelInstallStart(raw) },
+  "channel-install": {
+    start: EndpointChannelConnectChannelInstallStart(raw),
+    "request-connect": EndpointChannelConnectChannelInstallRequestConnect(raw),
+  },
   "channel-place": { list: EndpointChannelConnectChannelPlaceList(raw) },
 })
 

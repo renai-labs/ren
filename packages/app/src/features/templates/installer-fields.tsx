@@ -1,5 +1,5 @@
 import type { ChannelInstallInfo, ChannelPlaceInfo } from "@ren/client"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { useQuery } from "@tanstack/react-query"
 import {
   IconBuildingFactory2,
   IconChartLine,
@@ -17,8 +17,6 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Field, FieldError, FieldLabel } from "@ren/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
-import { Spinner } from "@ren/ui/spinner"
-import { toast } from "@ren/ui/sonner"
 import { cn } from "cn"
 import type { ComponentType, ReactNode } from "react"
 import { GitHubMark, SlackMark } from "../../icons/brands.js"
@@ -110,61 +108,6 @@ export function ProviderRow(props: { provider: Provider; status: string; action?
       </div>
       {props.action}
     </div>
-  )
-}
-
-const connected = (tab: Window | null, check: () => Promise<boolean>) =>
-  new Promise<void>((resolve) => {
-    let tries = 0
-    const timer = setInterval(() => {
-      tries += 1
-      void check().then((done) => {
-        if (!done && tab?.closed === false && tries < 150) return
-        clearInterval(timer)
-        if (done) tab?.close()
-        resolve()
-      })
-    }, 2000)
-  })
-
-export function ConnectButton(props: { provider: Provider }) {
-  const context = RouterContext.useRouterContext()
-  const api = context.api
-  const check = async () => {
-    const installs = await context.queryClient.query({ ...Channels.installsOptions(api), staleTime: 0 })
-    return installsFor(installs.items, props.provider).length > 0
-  }
-  const start = useMutation(api["channel-connect"]["channel-install"].start.mutationOptions())
-  const wait = useMutation({ mutationFn: (tab: Window | null) => connected(tab, check) })
-  const title = Channels.byId[props.provider].title
-  const busy = start.isPending || wait.isPending
-  return (
-    <Button
-      size="sm"
-      type="button"
-      className="shrink-0"
-      disabled={busy}
-      onClick={() => {
-        const tab = context.platform.blankPopup?.() ?? context.platform.blankTab?.() ?? null
-        start.mutate(
-          { provider: props.provider },
-          {
-            onSuccess: (result) => {
-              if (tab) tab.location.href = result.redirectUrl
-              else context.platform.openExternal(result.redirectUrl)
-              wait.mutate(tab)
-            },
-            onError: (error) => {
-              tab?.close()
-              toast.error(`Couldn’t connect ${title}`, { description: errorMessage(error), duration: Infinity })
-            },
-          },
-        )
-      }}
-    >
-      {busy ? <Spinner data-icon="inline-start" /> : null}
-      {busy ? "Connecting…" : "Connect"}
-    </Button>
   )
 }
 

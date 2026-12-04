@@ -37,14 +37,8 @@ import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
-import {
-  ChannelBindingField,
-  ConnectButton,
-  ProviderRow,
-  IncludedRow,
-  TemplateIcon,
-  type Icon,
-} from "./installer-fields.js"
+import { ChannelBindingField, ProviderRow, IncludedRow, TemplateIcon, type Icon } from "./installer-fields.js"
+import { ConnectButton } from "../../components/channel-connect-button.js"
 import {
   addsOneAgent,
   boundOf,
@@ -497,7 +491,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     const sessionId = Session.ID.create()
     const message = {
       id: SessionMessage.ID.create(),
-      text: tasks.length ? onboardingMessageOf(entry, tasks) : firstMessageOf(entry, reviewed),
+      text: tasks.length ? onboardingMessageOf(entry, platform.appUrl, tasks) : firstMessageOf(entry, reviewed),
     }
     const created = chat.mutateAsync({
       id: sessionId,

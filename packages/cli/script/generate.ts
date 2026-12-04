@@ -505,6 +505,7 @@ const elsewhere = new Map([
   ["ren-inference.harness-plan", "ren inference setup"],
   ["drive.startUpload", "The upload posts its file to the bucket with the returned form; the app does it."],
   ["app.request-connect", "An agent asks the person to connect an app; the chat shows the card."],
+  ["channel-install.request-connect", "An agent asks the person to link a channel; the chat shows the card."],
   ["template-catalog.list", "The site lists templates; an agent reads the catalog in chat."],
   ["template-catalog.get", "The site shows a template; an agent reads one in chat."],
   ["template-install.preview", "The app's install dialog, or an agent in chat, previews an install."],

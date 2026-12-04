@@ -1711,6 +1711,13 @@ export type ChannelMappingInfo = {
   updatedAt: string
 }
 
+export type ChannelInstallConnectRequest = {
+  provider: ChannelProvider
+  spaceId: SpaceID
+  agentId?: AgentID
+  triggers: Array<ChannelTriggerSetting>
+}
+
 export type ChannelInstallProviderInfo = { id: ChannelProvider; title: string; triggers: Array<ChannelTrigger> }
 
 export type GitHostListing = { kind: GitHostKind; installed: boolean; repositories: Array<GitHostRepository> }
@@ -10446,6 +10453,26 @@ export type ChannelConnectChannelInstallStartInput = {
 }
 
 export type ChannelConnectChannelInstallStartOutput = WriteResultRedirect
+
+export type ChannelConnectChannelInstallRequestConnectInput = {
+  readonly provider: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly agentId?: string
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+  }["provider"]
+  readonly agentId?: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly agentId?: string
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+  }["agentId"]
+  readonly triggers?: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly agentId?: string
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+  }["triggers"]
+}
+
+export type ChannelConnectChannelInstallRequestConnectOutput = ChannelInstallConnectRequest
 
 export type ChannelConnectChannelPlaceListInput = {
   readonly installId: { readonly installId: string; readonly page: number; readonly pageSize: number }["installId"]

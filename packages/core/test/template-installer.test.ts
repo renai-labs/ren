@@ -228,7 +228,7 @@ describe("TemplateInstaller", () => {
     }),
   )
 
-  it.live("adds a template's custom app under a new slug, once per organization", () =>
+  it.live("installs a template again under free names, with no problem to resolve", () =>
     Effect.gen(function* () {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
@@ -252,36 +252,40 @@ describe("TemplateInstaller", () => {
       const install = Effect.fnUntraced(function* (actor: Actor.Info, spaceId: SpaceSchema.ID) {
         const preview = yield* installer.preview(actor, request(spaceId))
         expect(preview.problems).toEqual([])
-        expect(preview.changes).toContainEqual({
-          action: "create",
-          kind: "app",
-          name: "Review Tools",
-          description: "Skills: review-diff. Every agent in this space can use them.",
-        })
-        return yield* installer.apply(actor, { ...request(spaceId), digest: preview.digest })
+        const receipt = yield* installer.apply(actor, { ...request(spaceId), digest: preview.digest })
+        return { preview, receipt }
       })
-      const owned = (spaceId: SpaceSchema.ID) =>
+      const skillsOf = (slug: string | undefined) =>
         database.db
-          .select({ slug: Database.Schema.app.slug, skills: Database.Schema.app.skills })
+          .select({ skills: Database.Schema.app.skills })
           .from(Database.Schema.app)
-          .where(eq(Database.Schema.app.owner_space_id, spaceId))
+          .where(eq(Database.Schema.app.slug, slug ?? ""))
+          .pipe(Effect.map((rows) => Object.keys(rows.at(0)?.skills ?? {})))
+      const named = (receipt: TemplateInstall.Receipt, kind: string) =>
+        receipt.created.find((item) => item.kind === kind)?.name
 
-      const first = yield* InfraFixture.org
-      const installed = (yield* install(first.admin, first.home.id)).created.find((item) => item.kind === "app")?.name
-      expect(installed).toMatch(/^review-tools-[a-z0-9]{6}$/u)
-      expect(yield* owned(first.home.id)).toEqual([
-        { slug: installed ?? "", skills: { "review-diff": expect.objectContaining({ instructions: "Read it." }) } },
-      ])
+      const o = yield* InfraFixture.org
+      const first = yield* install(o.admin, o.home.id)
+      expect(first.preview.changes).toContainEqual({
+        action: "create",
+        kind: "app",
+        name: "Review Tools",
+        description: "Skills: review-diff. Every agent in this space can use them.",
+      })
+      expect(named(first.receipt, "agent")).toBe("reviewer")
+      expect(named(first.receipt, "app")).toMatch(/^review-tools-[a-z0-9]{6}$/u)
+      expect(yield* skillsOf(named(first.receipt, "app"))).toEqual(["review-diff"])
 
-      const again = yield* installer.preview(first.admin, request(first.home.id))
-      expect(again.problems).toContain(
-        `Skill “review-diff” is already in app “${installed}”. An organization can have one skill with this name.`,
-      )
-
-      const second = yield* InfraFixture.org
-      const elsewhere = (yield* install(second.admin, second.home.id)).created.find((item) => item.kind === "app")?.name
-      expect(elsewhere).toMatch(/^review-tools-[a-z0-9]{6}$/u)
-      expect(elsewhere).not.toBe(installed)
+      const again = yield* install(o.admin, o.home.id)
+      expect(again.preview.changes).toContainEqual({
+        action: "create",
+        kind: "app",
+        name: "Review Tools",
+        description: "Skills: review-diff-2. Every agent in this space can use them.",
+      })
+      expect(named(again.receipt, "agent")).toBe("reviewer-2")
+      expect(named(again.receipt, "app")).not.toBe(named(first.receipt, "app"))
+      expect(yield* skillsOf(named(again.receipt, "app"))).toEqual(["review-diff-2"])
     }),
   )
 

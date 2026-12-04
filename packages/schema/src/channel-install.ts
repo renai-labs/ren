@@ -1,6 +1,7 @@
 export * as ChannelInstall from "./channel-install.js"
 
 import { Schema } from "effect"
+import { Agent } from "./agent.js"
 import { Auth } from "./auth.js"
 import { Channel } from "./channel.js"
 import { Identifier } from "./identifier.js"
@@ -53,6 +54,31 @@ export const RemoveInput = Schema.Struct({}).annotate({ identifier: "ChannelInst
 export interface StartInput extends Schema.Schema.Type<typeof StartInput> {}
 export const StartInput = Schema.Struct({ provider: Channel.Provider }).annotate({
   identifier: "ChannelInstall.StartInput",
+})
+
+export interface RequestConnectInput extends Schema.Schema.Type<typeof RequestConnectInput> {}
+export const RequestConnectInput = Schema.Struct({
+  provider: Channel.Provider,
+  agentId: Schema.optionalKey(
+    Agent.ID.annotate({ description: "The agent of this chat’s space that the linked places reach. Without it, Ren." }),
+  ),
+  triggers: Schema.optionalKey(
+    Schema.Array(Channel.TriggerSetting).annotate({
+      description: "The provider’s triggers to turn on for the linked places. Without it, none.",
+    }),
+  ),
+}).annotate({ identifier: "ChannelInstall.RequestConnectInput" })
+
+export interface ConnectRequest extends Schema.Schema.Type<typeof ConnectRequest> {}
+export const ConnectRequest = Schema.Struct({
+  provider: Channel.Provider,
+  spaceId: Space.ID,
+  agentId: Schema.optionalKey(Agent.ID),
+  triggers: Schema.Array(Channel.TriggerSetting),
+}).annotate({
+  identifier: "ChannelInstall.ConnectRequest",
+  description:
+    "What the chat’s card links: the provider, the space, and the agent and triggers of the places the person picks.",
 })
 
 export interface ProviderInfo extends Schema.Schema.Type<typeof ProviderInfo> {}

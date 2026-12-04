@@ -24,6 +24,7 @@ import {
 import { cn } from "cn"
 import { IconArrowDown } from "@tabler/icons-react"
 import { AppConnectCard } from "./app-connect.js"
+import { ChannelConnectCard } from "./channel-connect.js"
 import { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
@@ -437,6 +438,20 @@ function BlockView(props: {
           <Marker variant="default">
             <MarkerContent>Ren sent an empty response.</MarkerContent>
           </Marker>
+        </MessageContent>
+      </Message>
+    )
+  if (block.kind === "link")
+    return (
+      <Message>
+        <MessageContent>
+          {block.requests.map((request) => (
+            <ChannelConnectCard
+              key={`${request.provider}:${request.spaceId}:${request.agentId ?? ""}`}
+              request={request}
+              onConnected={props.transcript.onConnected}
+            />
+          ))}
         </MessageContent>
       </Message>
     )

@@ -33,6 +33,7 @@ export const ChannelConnectHandler = HttpApiBuilder.group(Api, "channel-connect"
     return handlers
       .handle("channel-provider.list", () => installs.providers)
       .handle("channel-install.start", Primitive.create(installs.start))
+      .handle("channel-install.request-connect", Primitive.create(installs.requestConnect))
       .handle("channel-place.list", (request) =>
         Effect.flatMap(Primitive.currentActor, (actor) => mappings.places(actor, request.query)).pipe(
           Effect.catchTags({

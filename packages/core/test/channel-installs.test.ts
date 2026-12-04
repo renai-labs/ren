@@ -1,6 +1,7 @@
 import { afterAll, describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
+import { Session } from "@ren/schema/session"
 import { Testing } from "@ren/db/testing"
 import { and, eq } from "drizzle-orm"
 import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect"
@@ -88,6 +89,41 @@ const finish = (state: string, query: Record<string, string>) =>
 const member = Effect.fnUntraced(function* (role = "member") {
   const organizationId = yield* Seed.organization()
   return yield* Seed.actor(organizationId, role)
+})
+
+describe("ChannelInstalls.requestConnect", () => {
+  it.live("asks for a link in the agent's own space, with an agent of that space and the provider's triggers", () =>
+    Effect.gen(function* () {
+      const installs = yield* ChannelInstalls.Service
+      const person = yield* member()
+      const spaceId = yield* Seed.space(person.organizationId)
+      const elsewhere = yield* Seed.space(person.organizationId)
+      const reviewer = yield* Seed.agent({ organizationId: person.organizationId, spaceId }, "reviewer", {
+        isSubagent: false,
+      })
+      const outside = yield* Seed.agent({ organizationId: person.organizationId, spaceId: elsewhere }, "other", {
+        isSubagent: false,
+      })
+      const agent = { ...person, agent: { agentId: reviewer, sessionId: Session.ID.create(), spaceId, fence: null } }
+      const triggers = [{ id: "pull_request_ready" }]
+
+      expect(yield* installs.requestConnect(agent, { provider: "github", agentId: reviewer, triggers })).toEqual({
+        provider: "github",
+        spaceId,
+        agentId: reviewer,
+        triggers,
+      })
+      expect((yield* Effect.flip(installs.requestConnect(person, { provider: "github" })))._tag).toBe(
+        "Primitive.Forbidden",
+      )
+      expect((yield* Effect.flip(installs.requestConnect(agent, { provider: "github", agentId: outside })))._tag).toBe(
+        "Primitive.NotFound",
+      )
+      expect(
+        (yield* Effect.flip(installs.requestConnect(agent, { provider: "github", triggers: [{ id: "push" }] })))._tag,
+      ).toBe("Primitive.Invalid")
+    }),
+  )
 })
 
 describe("ChannelInstalls with GitHub", () => {

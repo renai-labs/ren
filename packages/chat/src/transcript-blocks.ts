@@ -3,6 +3,7 @@ export * as TranscriptBlocks from "./transcript-blocks.js"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Option } from "effect"
 import { AppConnect } from "./app-connect.js"
+import { ChannelConnect } from "./channel-connect.js"
 import { ChannelReply } from "./channel-reply.js"
 import { Projection } from "./projection.js"
 import { ShownFile } from "./shown-file.js"
@@ -45,6 +46,7 @@ export type Block =
       readonly key: string
       readonly connects: ReadonlyArray<{ readonly appId: string; readonly spaceId: string }>
     }
+  | { readonly kind: "link"; readonly key: string; readonly requests: ReadonlyArray<ChannelConnect.Request> }
   | { readonly kind: "row"; readonly key: string; readonly row: TimelineRow.Row }
   | { readonly kind: "empty"; readonly key: string; readonly turn: string }
 
@@ -106,6 +108,8 @@ function toolBlock(content: SessionMessage.Tool, key: string): Block | undefined
   if (ChannelReply.shown(content)) return { kind: "reply", key, tool: content }
   const connects = AppConnect.of(content)
   if (connects.length > 0) return { kind: "connect", key, connects }
+  const requests = ChannelConnect.of(content)
+  if (requests.length > 0) return { kind: "link", key, requests }
   const shown = Option.getOrUndefined(ShownFile.of(content))
   return shown && { kind: "file", key, file: shown }
 }

@@ -31,6 +31,13 @@ export interface Interface extends Primitive.Interface<typeof ChannelInstall.def
     WriteResult.Redirect,
     Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
   >
+  readonly requestConnect: (
+    actor: Actor.Info,
+    input: ChannelInstall.RequestConnectInput,
+  ) => Effect.Effect<
+    ChannelInstall.ConnectRequest,
+    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
+  >
   readonly complete: (
     provider: string,
     query: Readonly<Record<string, string>>,
@@ -261,6 +268,54 @@ export const layer = Layer.effect(
           page: input.page,
           pageSize: input.pageSize,
           total: totals.at(0)?.total ?? 0,
+        }
+      }),
+
+      requestConnect: Effect.fn("ChannelInstalls.requestConnect")(function* (
+        actor: Actor.Info,
+        input: ChannelInstall.RequestConnectInput,
+      ) {
+        const agent = actor.agent
+        if (!agent)
+          return yield* new Primitive.Forbidden({
+            message: "Only an agent in a chat can ask a person to link a channel.",
+          })
+        const title = Channel.titles[input.provider]
+        const provider = registry.get(input.provider)
+        if (Option.isNone(provider))
+          return yield* new Primitive.Invalid({
+            message: `${title} is not set up on this Ren server.`,
+            field: "provider",
+          })
+        const triggers = input.triggers ?? []
+        const unknown = triggers.find(
+          (trigger) => !provider.value.triggers.some((offered) => offered.id === trigger.id),
+        )
+        if (unknown)
+          return yield* new Primitive.Invalid({
+            message: `${title} has no trigger “${unknown.id}”.`,
+            field: "triggers",
+          })
+        if (input.agentId) {
+          const found = yield* database.db
+            .select({ id: Database.Schema.agent.id })
+            .from(Database.Schema.agent)
+            .where(
+              and(
+                eq(Database.Schema.agent.id, input.agentId),
+                eq(Database.Schema.agent.organization_id, actor.organizationId),
+                eq(Database.Schema.agent.owner_space_id, agent.spaceId),
+                isNull(Database.Schema.agent.archived_at),
+              ),
+            )
+            .pipe(Effect.orDie)
+          if (!found.length) return yield* new Primitive.NotFound({ message: "The agent is not in this chat’s space." })
+        }
+        return {
+          provider: input.provider,
+          spaceId: agent.spaceId,
+          ...(input.agentId && { agentId: input.agentId }),
+          triggers,
         }
       }),
 
