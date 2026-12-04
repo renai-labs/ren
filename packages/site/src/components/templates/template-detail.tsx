@@ -60,8 +60,16 @@ function Prompt(props: { text: string }) {
   )
 }
 
+const isGlyph = (icon: string) => /lucide-static|\/skill-icons\/|@tabler\/icons|\/heroicons@/u.test(icon)
+
 function AppTile(props: { name: string; icon: string | undefined }) {
   const [failed, setFailed] = useState(false)
+  if (props.icon && !failed && isGlyph(props.icon))
+    return (
+      <span className="grid size-9 place-items-center rounded-lg bg-l-soft" aria-hidden>
+        <img src={props.icon} alt="" onError={() => setFailed(true)} className="size-5 brightness-0 invert" />
+      </span>
+    )
   if (props.icon && !failed)
     return (
       <img
