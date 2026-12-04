@@ -1,14 +1,8 @@
-import type {
-  TemplateDetail as ApiTemplateDetail,
-  TemplateListing,
-  TemplateSummary as ApiTemplateSummary,
-  TemplateUsedApp,
-} from "@ren/client"
+import { ApiError, Ren, type TemplateSummary } from "@ren/client"
 import { IconSearch } from "@tabler/icons-react"
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useEffectEvent, useId, useMemo, useState, type ReactNode } from "react"
 import { ChevronRightIcon } from "../ui/icons.js"
 import { TemplateDetailContent } from "./template-detail.js"
-import type { Addition, Listing, TemplateDetail, TemplateSummary } from "./template-types.js"
 
 type LoadState<T> =
   | { status: "loading" }
@@ -16,148 +10,35 @@ type LoadState<T> =
   | { status: "not-found" }
   | { status: "error" }
 
-type Route = { kind: "list" } | { kind: "detail"; slug: string }
+const ren = Ren.make({ baseUrl: import.meta.env.PUBLIC_REN_API_URL || "https://api.useren.ai" })
 
-const API_URL = (import.meta.env.PUBLIC_REN_API_URL || "https://api.useren.ai").replace(/\/+$/u, "")
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+const categoriesOf = (template: TemplateSummary) => Object.values(template.listing.categories ?? {}).flat()
 
-class HttpError extends Error {
-  constructor(readonly status: number) {
-    super(`Request failed with ${status}`)
-  }
-}
+function useLoad<T>(load: (signal: AbortSignal) => Promise<T>, key: string) {
+  const [state, setState] = useState<LoadState<T>>({ status: "loading" })
+  const [attempt, setAttempt] = useState(0)
+  const start = useEffectEvent(load)
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
+  useEffect(() => {
+    const controller = new AbortController()
+    start(controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setState({ status: "ready", value })
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        setState([400, 404].includes(ApiError.status(error)) ? { status: "not-found" } : { status: "error" })
+      })
+    return () => controller.abort()
+  }, [key, attempt])
 
-const asString = (value: unknown) => (typeof value === "string" ? value : undefined)
-
-const asText = (value: unknown) => asString(value) ?? ""
-
-const asTexts = (value: unknown) =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
-
-const asKeys = (value: unknown) => (isRecord(value) ? Object.keys(value) : [])
-
-// An API object that the site has not validated: each field of `T` can be missing or have any value.
-// The parsers read responses through it, so a field that the API renames or removes is a type error.
-type Unchecked<T> = { readonly [K in keyof T]?: unknown }
-
-function unchecked<T>(value: unknown): Unchecked<T> | undefined {
-  return isRecord(value) ? value : undefined
-}
-
-const parseListing = (value: unknown): Listing => {
-  const listing = unchecked<TemplateListing>(value)
-  if (!listing) return { categories: [], examplePrompts: [], body: "" }
-  const image = asText(listing.image)
   return {
-    categories: [
-      ...new Set(
-        (isRecord(listing.categories)
-          ? Object.values(listing.categories).flatMap(asTexts)
-          : asTexts(listing.categories)
-        ).filter(Boolean),
-      ),
-    ],
-    examplePrompts: asTexts(listing.examplePrompts),
-    body: asText(listing.body),
-    ...(image.startsWith("https://") && { image }),
+    state,
+    retry: () => {
+      setState({ status: "loading" })
+      setAttempt((value) => value + 1)
+    },
   }
-}
-
-const parseSummary = (value: unknown): TemplateSummary | undefined => {
-  const summary = unchecked<ApiTemplateSummary>(value)
-  if (!summary) return
-  const slug = asString(summary.slug)
-  const name = asString(summary.name)
-  const description = asString(summary.description)
-  if (!slug || !name || !description || !asString(summary.publisher)) return
-  return { slug, name, description, listing: parseListing(summary.listing) }
-}
-
-const providers: Record<string, string> = { github: "GitHub", slack: "Slack" }
-
-const accessNotes: Record<string, string> = {
-  credits: "Runs on Ren credits. No account needed.",
-  none: "No account needed.",
-  "sign-in": "Connect your account in the first chat.",
-} satisfies Record<TemplateUsedApp["access"], string>
-
-const entriesOf = (value: unknown) =>
-  isRecord(value) ? Object.entries(value).flatMap(([key, item]) => (isRecord(item) ? [[key, item] as const] : [])) : []
-
-const parseDetail = (value: unknown): TemplateDetail | undefined => {
-  const summary = parseSummary(value)
-  const detail = unchecked<ApiTemplateDetail>(value)
-  if (!summary || !detail) return
-  const fragment: Record<string, unknown> = isRecord(detail.fragment) ? detail.fragment : {}
-  const factory: Record<string, unknown> = isRecord(fragment.factory) ? fragment.factory : {}
-  const agents = entriesOf(fragment.agents)
-  const usesApps = isRecord(fragment.uses) ? asTexts(fragment.uses.apps) : []
-  const channels = entriesOf(fragment.channels)
-  const routes = (Array.isArray(factory.agents) ? factory.agents : []).flatMap((node) => {
-    if (!isRecord(node) || !Array.isArray(node.to)) return []
-    return node.to.flatMap((edge) => (isRecord(edge) ? [`${asText(node.agent)} → ${asText(edge.agent)}`] : []))
-  })
-  const memory = asKeys(fragment.memory)
-  const registry = new Map(
-    (Array.isArray(detail.apps) ? detail.apps : []).flatMap((item) => {
-      const app = unchecked<TemplateUsedApp>(item)
-      return app ? [[asText(app.slug), app] as const] : []
-    }),
-  )
-  const additions: Addition[] = [
-    ...agents.map(([name, agent]) => ({
-      kind: agent.isSubagent === true ? "Subagent" : "Agent",
-      name,
-      detail: asText(agent.description),
-    })),
-    ...(routes.length ? [{ kind: "Factory", name: routes.join(", "), detail: "Hands work between the agents." }] : []),
-    ...entriesOf(fragment.apps).map(([slug, app]) => ({
-      kind: "App",
-      name: asString(app.name) ?? slug,
-      detail: `Part of this template. Skills: ${asKeys(app.skills).join(", ")}.`,
-    })),
-    ...usesApps.map((slug) => {
-      const app = registry.get(slug)
-      const icon = asText(app?.icon)
-      const used = {
-        kind: "Uses",
-        name: asString(app?.name) ?? slug,
-        detail: accessNotes[asText(app?.access)] ?? accessNotes["sign-in"] ?? "",
-      }
-      return icon.startsWith("https://") ? Object.assign(used, { icon }) : used
-    }),
-    ...channels.map(([slug, channel]) => ({
-      kind: providers[asText(channel.kind)] ?? asText(channel.kind),
-      name: slug,
-      detail: asText(channel.purpose),
-    })),
-    ...entriesOf(fragment.schedules).map(([slug, schedule]) => ({
-      kind: "Schedule",
-      name: asString(schedule.name) ?? slug,
-      detail: `${asText(schedule.cron)} · ${asText(schedule.timeZone)}. Off until you turn it on.`,
-    })),
-    ...entriesOf(fragment.webhooks).map(([slug, hook]) => ({
-      kind: "Webhook",
-      name: slug,
-      detail: asString(hook.app)
-        ? `From the ${asText(hook.app)} app`
-        : "A custom webhook. You get its URL after the install.",
-    })),
-    ...(memory.length ? [{ kind: "Memory", name: memory.join(", "), detail: "Memory for a new space" }] : []),
-  ]
-  return { ...summary, additions }
-}
-
-const fetchJson = async (path: string, signal: AbortSignal): Promise<unknown> => {
-  const response = await fetch(`${API_URL}${path}`, {
-    signal,
-    headers: { accept: "application/json" },
-  })
-  if (!response.ok) throw new HttpError(response.status)
-  return response.json()
 }
 
 function LoadingCards() {
@@ -237,48 +118,28 @@ function TemplateCard(props: { template: TemplateSummary }) {
 }
 
 function CatalogList() {
-  const [state, setState] = useState<LoadState<TemplateSummary[]>>({ status: "loading" })
-  const [attempt, setAttempt] = useState(0)
+  const load = useLoad((signal) => ren["template-catalog"].list({ signal }), "list")
+  const state = load.state
   const [query, setQuery] = useState("")
   const [category, setCategory] = useState("")
   const searchId = useId()
 
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchJson("/template-catalog", controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return
-        const templates = Array.isArray(data)
-          ? data.flatMap((item) => {
-              const parsed = parseSummary(item)
-              return parsed ? [parsed] : []
-            })
-          : []
-        setState({ status: "ready", value: templates })
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setState({ status: "error" })
-      })
-    return () => controller.abort()
-  }, [attempt])
-
   const templates = useMemo(() => (state.status === "ready" ? state.value : []), [state])
   const categories = useMemo(
-    () =>
-      [...new Set(templates.flatMap((template) => template.listing.categories))].toSorted((a, b) => a.localeCompare(b)),
+    () => [...new Set(templates.flatMap(categoriesOf))].toSorted((a, b) => a.localeCompare(b)),
     [templates],
   )
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return templates.filter((template) => {
-      if (category && !template.listing.categories.includes(category)) return false
+      if (category && !categoriesOf(template).includes(category)) return false
       if (!needle) return true
       return [
         template.name,
         template.description,
-        template.listing.body,
-        ...template.listing.categories,
-        ...template.listing.examplePrompts,
+        template.listing.body ?? "",
+        ...categoriesOf(template),
+        ...(template.listing.examplePrompts ?? []),
       ].some((value) => value.toLowerCase().includes(needle))
     })
   }, [templates, query, category])
@@ -324,14 +185,7 @@ function CatalogList() {
       </div>
 
       {state.status === "loading" ? <LoadingCards /> : null}
-      {state.status === "error" ? (
-        <ErrorState
-          onRetry={() => {
-            setState({ status: "loading" })
-            setAttempt((value) => value + 1)
-          }}
-        />
-      ) : null}
+      {state.status === "error" ? <ErrorState onRetry={load.retry} /> : null}
       {state.status === "ready" && templates.length === 0 ? (
         <Notice title="No templates yet" text="Check back soon for new templates." />
       ) : null}
@@ -398,36 +252,15 @@ function NotFound() {
 }
 
 function TemplateDetailView(props: { slug: string }) {
-  const [state, setState] = useState<LoadState<TemplateDetail>>({ status: "loading" })
-  const [attempt, setAttempt] = useState(0)
-
-  useEffect(() => {
-    const controller = new AbortController()
-    fetchJson(`/template-catalog/${encodeURIComponent(props.slug)}`, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return
-        const detail = parseDetail(data)
-        setState(detail ? { status: "ready", value: detail } : { status: "not-found" })
-      })
-      .catch((error: unknown) => {
-        if (controller.signal.aborted) return
-        setState(error instanceof HttpError && error.status === 404 ? { status: "not-found" } : { status: "error" })
-      })
-    return () => controller.abort()
-  }, [props.slug, attempt])
+  const load = useLoad((signal) => ren["template-catalog"].get({ slug: props.slug }, { signal }), props.slug)
+  const state = load.state
 
   if (state.status === "loading") return <DetailLoading />
   if (state.status === "not-found") return <NotFound />
   if (state.status === "error")
     return (
       <section className="l-wrap pt-10 pb-20 lg:pt-16 lg:pb-28">
-        <ErrorState
-          title="Template did not load"
-          onRetry={() => {
-            setState({ status: "loading" })
-            setAttempt((value) => value + 1)
-          }}
-        />
+        <ErrorState title="Template did not load" onRetry={load.retry} />
       </section>
     )
 
@@ -439,24 +272,6 @@ function TemplateDetailView(props: { slug: string }) {
 }
 
 export function TemplateCatalog() {
-  const [route, setRoute] = useState<Route | null>(null)
-
-  useEffect(() => {
-    const match = /^\/templates(?:\/([^/]+))?\/?$/u.exec(window.location.pathname)
-    const slug = match?.at(1)
-    // oxlint-disable-next-line react/set-state-in-effect -- the route comes from window.location, which the server render cannot read
-    setRoute(slug && SLUG.test(slug) ? { kind: "detail", slug } : { kind: "list" })
-  }, [])
-
-  if (route === null) {
-    return (
-      <section className="l-wrap pt-16 pb-20 lg:pt-28 lg:pb-28" aria-busy="true">
-        <p className="sr-only">Loading templates</p>
-        <div className="h-10 w-48 animate-pulse rounded-sm bg-l-surface" />
-        <div className="mt-5 h-6 w-full max-w-[520px] animate-pulse rounded-sm bg-l-surface" />
-      </section>
-    )
-  }
-
-  return route.kind === "detail" ? <TemplateDetailView slug={route.slug} /> : <CatalogList />
+  const slug = /^\/templates\/(.+?)\/?$/u.exec(window.location.pathname)?.at(1)
+  return slug ? <TemplateDetailView slug={slug} /> : <CatalogList />
 }

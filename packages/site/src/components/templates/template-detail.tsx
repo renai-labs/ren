@@ -1,8 +1,21 @@
+import type { TemplateDetail, TemplateUsedApp } from "@ren/client"
 import { IconArrowLeft, IconCheck, IconCopy } from "@tabler/icons-react"
 import { useId, useState, type ReactNode } from "react"
 import { GithubIcon } from "../ui/github-icon.js"
 import { ChevronRightIcon } from "../ui/icons.js"
-import type { Addition, TemplateDetail } from "./template-types.js"
+
+type Fragment = {
+  agents: Record<string, { description?: string; isSubagent?: boolean }>
+  factory?: { agents: Array<{ agent: string; to?: Array<{ agent: string }> }> }
+  apps: Record<string, { name?: string; skills: Record<string, unknown> }>
+  uses: { apps?: Array<string> }
+  channels: Record<string, { kind: keyof typeof providers }>
+  schedules: Record<string, { name?: string; cron: string; timeZone: string }>
+  webhooks: Record<string, { app?: string }>
+  memory: Record<string, string>
+}
+
+type Addition = { kind: string; name: string; detail: string; icon?: string | null }
 
 const sections = [
   { title: "Agents it adds", kinds: ["Agent", "Subagent", "Factory"] },
@@ -12,7 +25,13 @@ const sections = [
   { title: "What it already knows", kinds: ["Memory"] },
 ]
 
-const connections = new Set(["GitHub", "Slack"])
+const providers = { github: "GitHub", slack: "Slack" }
+
+const accessNotes: Record<TemplateUsedApp["access"], string> = {
+  credits: "Runs on Ren credits. No account needed.",
+  none: "No account needed.",
+  "sign-in": "Connect your account in the first chat.",
+}
 
 function useCopy() {
   const [copied, setCopied] = useState(false)
@@ -62,7 +81,7 @@ function Prompt(props: { text: string }) {
 
 const isGlyph = (icon: string) => /lucide-static|\/skill-icons\/|@tabler\/icons|\/heroicons@/u.test(icon)
 
-function AppTile(props: { name: string; icon: string | undefined }) {
+function AppTile(props: { name: string; icon: string | null | undefined }) {
   const [failed, setFailed] = useState(false)
   if (props.icon && !failed && isGlyph(props.icon))
     return (
@@ -96,7 +115,6 @@ function AdditionName(props: { item: Addition }) {
         GitHub
       </span>
     )
-  if (connections.has(props.item.kind)) return props.item.kind
   if (props.item.kind === "Uses" || props.item.kind === "App")
     return (
       <span className="inline-flex items-center gap-3">
@@ -125,6 +143,51 @@ function Section(props: { title: string; children: ReactNode }) {
 
 export function TemplateDetailContent(props: { template: TemplateDetail }) {
   const template = props.template
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the API encodes a Template.Fragment here, but its contract types it only as a JSON object
+  const fragment = template.fragment as unknown as Fragment
+  const registry = new Map(template.apps.map((app) => [app.slug, app]))
+  const routes = (fragment.factory?.agents ?? []).flatMap((node) =>
+    (node.to ?? []).map((edge) => `${node.agent} → ${edge.agent}`),
+  )
+  const memory = Object.keys(fragment.memory)
+  const additions: Array<Addition> = [
+    ...Object.entries(fragment.agents).map((entry) => ({
+      kind: entry[1].isSubagent ? "Subagent" : "Agent",
+      name: entry[0],
+      detail: entry[1].description ?? "",
+    })),
+    ...(routes.length ? [{ kind: "Factory", name: routes.join(", "), detail: "Hands work between the agents." }] : []),
+    ...Object.entries(fragment.apps).map((entry) => ({
+      kind: "App",
+      name: entry[1].name ?? entry[0],
+      detail: `Part of this template. Skills: ${Object.keys(entry[1].skills).join(", ")}.`,
+    })),
+    ...(fragment.uses.apps ?? []).map((slug) => {
+      const app = registry.get(slug)
+      return {
+        kind: "Uses",
+        name: app?.name ?? slug,
+        detail: accessNotes[app?.access ?? "sign-in"],
+        icon: app?.icon ?? null,
+      }
+    }),
+    ...[...new Set(Object.values(fragment.channels).map((channel) => providers[channel.kind]))].map((provider) => ({
+      kind: provider,
+      name: provider,
+      detail: "",
+    })),
+    ...Object.entries(fragment.schedules).map((entry) => ({
+      kind: "Schedule",
+      name: entry[1].name ?? entry[0],
+      detail: `${entry[1].cron} · ${entry[1].timeZone}. Off until you turn it on.`,
+    })),
+    ...Object.entries(fragment.webhooks).map((entry) => ({
+      kind: "Webhook",
+      name: entry[0],
+      detail: entry[1].app ? `From the ${entry[1].app} app` : "A custom webhook. You get its URL after the install.",
+    })),
+    ...(memory.length ? [{ kind: "Memory", name: memory.join(", "), detail: "Memory for a new space" }] : []),
+  ]
   return (
     <div className="mx-auto flex max-w-[960px] flex-col gap-20">
       <div
@@ -157,7 +220,7 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
 
       <div className="flex flex-col gap-16">
         {sections.map((section) => {
-          const items = template.additions.filter((item) => section.kinds.includes(item.kind))
+          const items = additions.filter((item) => section.kinds.includes(item.kind))
           if (!items.length) return null
           return (
             <Section key={section.title} title={section.title}>
@@ -167,7 +230,7 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
                     <p className="l-lead text-l-fg">
                       <AdditionName item={item} />
                     </p>
-                    {item.detail && !connections.has(item.kind) ? (
+                    {item.detail ? (
                       <p className="mt-1.5 l-body text-pretty text-l-muted">
                         {item.kind === "Subagent" ? `Subagent. ${item.detail}` : item.detail}
                       </p>
@@ -178,7 +241,7 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
             </Section>
           )
         })}
-        {template.listing.examplePrompts.length ? (
+        {template.listing.examplePrompts?.length ? (
           <Section title="Try asking">
             <ul className="flex flex-col gap-3">
               {template.listing.examplePrompts.map((prompt) => (
