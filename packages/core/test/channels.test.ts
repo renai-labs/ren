@@ -1047,7 +1047,7 @@ describe("ChannelMappings", () => {
       }),
   )
 
-  it.live("additive inserts without a notice, reuses an exact mapping, and conflicts on any difference", () =>
+  it.live("conflictIfDifferent keeps a place's same mapping and refuses a different one", () =>
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
       const mappings = yield* ChannelMappings.Service
@@ -1058,99 +1058,58 @@ describe("ChannelMappings", () => {
         organizationId: subject.owner.organizationId,
         roles: ["owner"],
       }
+      const strict = { conflictIfDifferent: true }
       const installId = yield* installOf(subject.install)
+      const inside = yield* person(subject.owner.organizationId, { inSpace: subject.owner.spaceId })
       const input = {
         installId,
         place: "C07",
         spaceId: subject.owner.spaceId,
         triggers: [{ id: ChannelFixture.trigger.id, prompt: "Summarise the thread." }],
       }
-      const created = yield* mappings.additive(owner, input)
+      const created = yield* mappings.create(owner, input, strict)
       expect(created).toMatchObject({ place: "C07", space: { id: subject.owner.spaceId }, triggers: input.triggers })
-      expect(outbox.announced).toEqual([])
-      const reused = yield* mappings.additive(owner, input)
+      const reused = yield* mappings.create(owner, input, strict)
       expect(reused).toMatchObject({ id: created.id, updatedAt: created.updatedAt })
-      expect(outbox.announced).toEqual([])
       const other = yield* Seed.space(subject.owner.organizationId)
       yield* Seed.join(other, subject.owner.createdBy)
       const conflicts = [
         { ...input, spaceId: other },
         { ...input, fallback: false },
+        { ...input, fallbackUserId: inside.id },
         { ...input, triggers: [{ id: ChannelFixture.trigger.id, prompt: "Another prompt." }] },
       ]
       expect(
         yield* Effect.forEach(conflicts, (conflicting) =>
-          Effect.flip(mappings.additive(owner, conflicting)).pipe(Effect.map((error) => error._tag)),
+          Effect.flip(mappings.create(owner, conflicting, strict)).pipe(Effect.map((error) => error._tag)),
         ),
-      ).toEqual(["Primitive.Conflict", "Primitive.Conflict", "Primitive.Conflict"])
+      ).toEqual(["Primitive.Conflict", "Primitive.Conflict", "Primitive.Conflict", "Primitive.Conflict"])
       const row = (yield* database.db
         .select()
         .from(Database.Schema.channel_mapping)
         .where(eq(Database.Schema.channel_mapping.id, created.id))).at(0)
-      expect(row).toMatchObject({ space_id: subject.owner.spaceId, fallback: true, triggers: input.triggers })
-      expect(outbox.announced).toEqual([])
-    }),
-  )
-
-  it.live("additive checks the space, agent and fallback user as create does", () =>
-    Effect.gen(function* () {
-      const subject = yield* ChannelFixture.routed
-      const mappings = yield* ChannelMappings.Service
-      const installId = yield* installOf(subject.install)
-      const inside = yield* person(subject.owner.organizationId, { inSpace: subject.owner.spaceId })
-      const outside = yield* person(subject.owner.organizationId)
-      const actor = (user: { readonly id: Auth.UserID }) => ({
-        userId: user.id,
-        organizationId: subject.owner.organizationId,
-        roles: ["member"],
+      expect(row).toMatchObject({
+        space_id: subject.owner.spaceId,
+        fallback: true,
+        fallback_user_id: subject.owner.createdBy,
+        triggers: input.triggers,
       })
-      const input = { installId, place: "C07", spaceId: subject.owner.spaceId }
-      expect(yield* Effect.flip(mappings.additive(actor(outside), input))).toMatchObject({
-        _tag: "Primitive.Forbidden",
-      })
-      expect(
-        yield* Effect.flip(mappings.additive(actor(inside), { ...input, installId: ChannelInstall.ID.create() })),
-      ).toMatchObject({ _tag: "Primitive.NotFound" })
-      expect(yield* Effect.flip(mappings.additive(actor(inside), { ...input, place: "missing" }))).toMatchObject({
-        _tag: "Primitive.Invalid",
-        field: "place",
-      })
-      expect(
-        yield* Effect.flip(mappings.additive(actor(inside), { ...input, triggers: [{ id: "pull_request_ready" }] })),
-      ).toMatchObject({ _tag: "Primitive.Invalid", field: "triggers" })
-      expect(
-        yield* Effect.flip(mappings.additive(actor(inside), { ...input, fallbackUserId: outside.id })),
-      ).toMatchObject({ _tag: "Primitive.Invalid", field: "fallbackUserId" })
-      yield* mappings.additive(actor(inside), { ...input, fallbackUserId: inside.id })
-      expect(
-        yield* Effect.flip(mappings.additive(actor(inside), { ...input, fallbackUserId: subject.owner.createdBy })),
-      ).toMatchObject({ _tag: "Primitive.Conflict" })
-      const open = yield* mappings.additive(actor(inside), {
-        installId,
-        place: "C11",
-        spaceId: subject.owner.spaceId,
+      expect(outbox.announced).toEqual([{ place: "C07", text: "Ren answers here for Team." }])
+      const open = { installId, place: "C11", spaceId: subject.owner.spaceId, fallback: false }
+      const first = yield* mappings.create(owner, { ...open, fallbackUserId: inside.id }, strict)
+      expect(yield* mappings.create(owner, open, strict)).toMatchObject({
+        id: first.id,
         fallback: false,
-        fallbackUserId: outside.id,
+        fallbackUser: { id: inside.id },
       })
-      expect(
-        yield* mappings.additive(actor(inside), {
-          installId,
-          place: "C11",
-          spaceId: subject.owner.spaceId,
-          fallback: false,
-          fallbackUserId: inside.id,
-        }),
-      ).toMatchObject({ id: open.id, fallback: false, fallbackUser: { id: outside.id } })
-      const eng = yield* Seed.space(subject.owner.organizationId)
-      yield* Seed.join(eng, inside.id)
-      const triage = yield* Seed.agent({ organizationId: subject.owner.organizationId, spaceId: eng }, "triage", {
+      const triage = yield* Seed.agent({ organizationId: subject.owner.organizationId, spaceId: other }, "triage", {
         isSubagent: false,
       })
       expect(
-        yield* mappings.additive(actor(inside), { installId, place: "C09", spaceId: eng, agentId: triage }),
+        yield* mappings.create(owner, { installId, place: "C09", spaceId: other, agentId: triage }, strict),
       ).toMatchObject({ agent: { id: triage } })
       expect(
-        yield* Effect.flip(mappings.additive(actor(inside), { installId, place: "C09", spaceId: eng })),
+        yield* Effect.flip(mappings.create(owner, { installId, place: "C09", spaceId: other }, strict)),
       ).toMatchObject({ _tag: "Primitive.Conflict" })
     }),
   )

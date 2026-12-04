@@ -4,6 +4,7 @@ import { Database } from "@ren/db/database"
 import { Template } from "@ren/schema/template"
 import { and, inArray, isNull } from "drizzle-orm"
 import { Config, Context, Duration, Effect, Exit, Layer, Option, Schema, Struct } from "effect"
+import { FetchHttpClient, HttpClient } from "effect/http"
 import { AppQueries } from "./app/queries.js"
 import { Primitive } from "./primitive.js"
 
@@ -13,33 +14,51 @@ export interface Interface {
 }
 export class Service extends Context.Service<Service, Interface>()("@ren/core/TemplateCatalog") {}
 
-export const appsOf = Effect.fnUntraced(function* (slugs: ReadonlyArray<string>) {
+export const listedApps = Effect.fnUntraced(function* (
+  client: Pick<Database.Transaction, "select">,
+  slugs: ReadonlyArray<string>,
+) {
   if (!slugs.length) return []
   const app = Database.Schema.app
-  const rows = yield* (yield* Database.Service).transaction((tx) =>
-    tx
-      .select({
-        slug: app.slug,
-        name: app.name,
-        icon: app.icon,
-        mcps: app.mcps,
-        requiredCredentials: app.required_credentials,
-      })
-      .from(app)
-      .where(
-        and(inArray(app.slug, [...slugs]), isNull(app.organization_id), isNull(app.archived_at), AppQueries.isListed),
-      ),
-  )
+  const rows = yield* client
+    .select({
+      id: app.id,
+      slug: app.slug,
+      name: app.name,
+      icon: app.icon,
+      revision: app.revision,
+      webhooks: app.webhooks,
+      mcps: app.mcps,
+      requiredCredentials: app.required_credentials,
+    })
+    .from(app)
+    .where(
+      and(inArray(app.slug, [...slugs]), isNull(app.organization_id), isNull(app.archived_at), AppQueries.isListed),
+    )
   const bySlug = new Map(rows.map((row) => [row.slug, row]))
-  return slugs.flatMap((slug): ReadonlyArray<Template.UsedApp> => {
-    const row = bySlug.get(slug)
-    if (!row) return []
-    const mcps = Object.values(row.mcps)
-    const selfServe = !row.requiredCredentials.length && mcps.every((mcp) => mcp.transport.type === "managed")
-    const used = { slug, name: row.name, icon: row.icon ?? null }
-    if (!selfServe) return [{ ...used, access: "sign-in" }]
-    return [{ ...used, access: mcps.length ? "credits" : "none" }]
-  })
+  return slugs.flatMap(
+    (slug): ReadonlyArray<Template.UsedApp & Pick<(typeof rows)[number], "id" | "revision" | "webhooks">> => {
+      const row = bySlug.get(slug)
+      if (!row) return []
+      const mcps = Object.values(row.mcps)
+      const selfServe = !row.requiredCredentials.length && mcps.every((mcp) => mcp.transport.type === "managed")
+      const used = {
+        id: row.id,
+        slug,
+        name: row.name,
+        icon: row.icon ?? null,
+        revision: row.revision,
+        webhooks: row.webhooks,
+      }
+      if (!selfServe) return [{ ...used, access: "sign-in" }]
+      return [{ ...used, access: mcps.length ? "credits" : "none" }]
+    },
+  )
+})
+
+export const appsOf = Effect.fnUntraced(function* (slugs: ReadonlyArray<string>) {
+  const apps = yield* (yield* Database.Service).transaction((tx) => listedApps(tx, slugs))
+  return apps.map((app): Template.UsedApp => Struct.pick(app, ["slug", "name", "icon", "access"]))
 })
 
 const decode = Schema.decodeUnknownEffect(
@@ -55,33 +74,14 @@ export const layer = Layer.effect(
       Config.withDefault("https://cdn.useren.ai/templates/catalog.json"),
     )
     const fresh = yield* Config.Duration("REN_TEMPLATE_CATALOG_TTL").pipe(Config.withDefault(Duration.seconds(60)))
-    const load = yield* Effect.tryPromise({
-      try: async (signal) => {
-        const response = await fetch(url, {
-          signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
-          redirect: "error",
-        })
-        if (!response.ok || !response.body) throw new Error("Catalog request failed")
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder("utf-8", { fatal: true })
-        let bytes = 0
-        let result = ""
-        try {
-          for (;;) {
-            const piece = await reader.read()
-            if (piece.done) break
-            bytes += piece.value.length
-            if (bytes > 2 * 1024 * 1024) throw new Error("Catalog is too large")
-            result += decoder.decode(piece.value, { stream: true })
-          }
-          return result + decoder.decode()
-        } finally {
-          await reader.cancel()
-        }
-      },
-      catch: () => unavailable,
-    }).pipe(
-      Effect.flatMap((body) => decode(body).pipe(Effect.mapError(() => unavailable))),
+    const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
+    const load = yield* client.get(url).pipe(
+      Effect.flatMap((response) => response.arrayBuffer),
+      Effect.filterOrFail((body) => body.byteLength <= 2 * 1024 * 1024, () => unavailable),
+      Effect.timeout("5 seconds"),
+      Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
+      Effect.mapError(() => unavailable),
+      Effect.flatMap((body) => decode(new TextDecoder().decode(body)).pipe(Effect.mapError(() => unavailable))),
       Effect.flatMap((batch) =>
         Effect.gen(function* () {
           const read = batch.templates.map((raw) => decodeEntry(raw, { onExcessProperty: "error" }))
@@ -98,7 +98,14 @@ export const layer = Layer.effect(
       Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? fresh : Duration.zero)),
     )
     return Service.of({
-      list: () => load.pipe(Effect.map((batch) => batch.templates.map((entry) => Struct.omit(entry, ["fragment"])))),
+      list: () =>
+        load.pipe(
+          Effect.map((batch) =>
+            batch.templates
+              .map((entry) => Struct.omit(entry, ["fragment"]))
+              .toSorted((a, b) => a.slug.localeCompare(b.slug)),
+          ),
+        ),
       get: (slug) =>
         load.pipe(
           Effect.flatMap((batch) => {

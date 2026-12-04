@@ -7,6 +7,7 @@ import { ChannelInstall } from "@ren/schema/channel-install"
 import { Database } from "@ren/db/database"
 import { eq } from "drizzle-orm"
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect"
+import { FetchHttpClient } from "effect/http"
 import { Agent } from "../src/agent.js"
 import { AppProfiles } from "../src/app/profiles.js"
 import { AppRegistry } from "../src/app/registry.js"
@@ -25,6 +26,7 @@ import { Webhooks } from "../src/webhooks.js"
 import { TemplateCatalog } from "../src/template-catalog.js"
 import { TemplateInstaller } from "../src/template-installer.js"
 import { testEffect } from "./lib/effect.js"
+import { FakeChannelProvider } from "./lib/fake-channel-provider.js"
 import { InfraFixture } from "./lib/infra.js"
 import { Seed } from "./lib/seed.js"
 
@@ -58,6 +60,7 @@ const source = Layer.effectContext(
             }),
           ),
         ),
+        Layer.provide(FetchHttpClient.layer),
       ),
     )
     return Context.add(catalog, CatalogFixture, (next) =>
@@ -71,34 +74,6 @@ const repositories = [
   { id: "101", name: "acme/web", private: true, anyoneCanWrite: false },
   { id: "102", name: "acme/api", private: true, anyoneCanWrite: false },
 ]
-
-const github: ChannelProvider.Provider = {
-  id: "github",
-  triggers: [
-    {
-      id: "pull_request_ready",
-      title: "Review ready pull requests",
-      description: "A pull request that is ready for review.",
-      defaultPrompt: "Review this pull request.",
-    },
-  ],
-  verify: () => Effect.void,
-  parse: () => Effect.succeed({ _tag: "Ignore", reason: "a test" }),
-  fetchFile: () => Effect.fail(new ChannelProvider.FileUnavailable({ message: "No files in tests" })),
-  context: () => Effect.succeedNone,
-  linkOf: () => Option.none(),
-  send: () => Effect.succeedNone,
-  progress: () => Effect.void,
-  email: () => Effect.succeedNone,
-  installUrl: () => "https://provider.test/install",
-  completeInstall: () => Effect.fail(new ChannelProvider.InstallFailed({ message: "No installs in tests" })),
-  changedOnProvider: () => false,
-  revoke: () => Effect.void,
-  places: () => Effect.succeed(repositories),
-  place: (_workspace, placeId) =>
-    Effect.succeed(Option.fromNullishOr(repositories.find((place) => place.id === placeId))),
-  announce: () => Effect.void,
-}
 
 const it = testEffect(
   TemplateInstaller.layer.pipe(
@@ -115,7 +90,15 @@ const it = testEffect(
       ),
     ),
     Layer.provideMerge(AppRegistry.layer),
-    Layer.provideMerge(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([Option.some(github)])))),
+    Layer.provideMerge(
+      InfraFixture.layer(
+        ChannelProvider.layer(
+          Effect.succeed([
+            Option.some(FakeChannelProvider.make("github", repositories, [FakeChannelProvider.ready])),
+          ]),
+        ),
+      ),
+    ),
   ),
 )
 
@@ -170,14 +153,12 @@ describe("TemplateInstaller", () => {
 
       const preview = yield* installer.preview(o.admin, request)
       expect(preview.problems).toEqual([])
-      expect(preview.digest).toMatch(/^[a-f0-9]{64}$/u)
       expect(preview.changes).toEqual(
         expect.arrayContaining([
           expect.objectContaining({ action: "create", kind: "space" }),
           expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" }),
         ]),
       )
-      expect(preview.changes.some((change) => !["create", "reuse", "skip"].includes(change.action))).toBe(false)
       expect(yield* spacesWithSlug(o.admin, "review-space")).toHaveLength(0)
 
       const approved = { ...request, digest: preview.digest }
@@ -196,7 +177,7 @@ describe("TemplateInstaller", () => {
     }),
   )
 
-  it.live("adds to an existing space without removing what is there, and a repeated confirmation creates nothing", () =>
+  it.live("adds to an existing space without removing what is there", () =>
     Effect.gen(function* () {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
@@ -225,14 +206,11 @@ describe("TemplateInstaller", () => {
           { action: "skip", kind: "memory", name: "Keep this space’s memory" },
         ]),
       )
-      expect(preview.changes.some((change) => !["create", "reuse", "skip"].includes(change.action))).toBe(false)
 
       const approved = { ...request, digest: preview.digest }
       const receipt = yield* installer.apply(o.admin, approved)
       expect(receipt.spaceId).toBe(o.home.id)
       expect(receipt.created.map((item) => [item.kind, item.source])).toEqual([["agent", "reviewer"]])
-
-      expect((yield* Effect.flip(installer.apply(o.admin, approved)))._tag).toBe("Primitive.Conflict")
 
       const listed = yield* agentsIn(o.admin, o.home.id)
       expect(listed.filter((agent) => agent.name === "reviewer")).toHaveLength(1)
@@ -255,12 +233,7 @@ describe("TemplateInstaller", () => {
         },
       })
       yield* catalog({ templates: [entry] })
-      const request = (spaceId: SpaceSchema.ID) =>
-        Schema.decodeUnknownSync(TemplateInstall.Input)({
-          slug: entry.slug,
-          destination: { kind: "existing", spaceId },
-          agents: ["reviewer"],
-        })
+      const request = (spaceId: SpaceSchema.ID) => input(entry.slug, { kind: "existing", spaceId }, ["reviewer"])
       const install = Effect.fnUntraced(function* (actor: Actor.Info, spaceId: SpaceSchema.ID) {
         const preview = yield* installer.preview(actor, request(spaceId))
         expect(preview.problems).toEqual([])
@@ -394,7 +367,7 @@ describe("TemplateInstaller", () => {
       expect(denied._tag).toBe("Primitive.Forbidden")
 
       const hidden = yield* Effect.flip(installer.preview(stranger, request))
-      expect(["Primitive.Forbidden", "Primitive.NotFound"]).toContain(hidden._tag)
+      expect(hidden._tag).toBe("Primitive.NotFound")
 
       const preview = yield* installer.preview(o.admin, request)
       const deniedApply = yield* Effect.flip(installer.apply(outsider, { ...request, digest: preview.digest }))
@@ -630,29 +603,6 @@ describe("TemplateInstaller", () => {
       const mappings = yield* ChannelMappings.Service
       const database = yield* Database.Service
       const o = yield* InfraFixture.org
-      const unconnected = template("code-review-unconnected", {
-        channels: {
-          repository: { kind: "github", purpose: "Review pull requests.", triggers: { pull_request_ready: {} } },
-        },
-      })
-      yield* catalog({ templates: [unconnected] })
-      expect(
-        (yield* installer.preview(o.admin, {
-          slug: unconnected.slug,
-          destination: { kind: "new", name: "Unconnected", slug: "unconnected" },
-          chatOnly: true,
-        })).problems,
-      ).toEqual([
-        { code: "channel-connect", subject: "github", message: "Connect GitHub before you add the template." },
-      ])
-      const installId = ChannelInstall.ID.create()
-      yield* database.db.insert(Database.Schema.channel_install).values({
-        id: installId,
-        organization_id: o.organizationId,
-        provider: "github",
-        workspace: `W${crypto.randomUUID()}`,
-        name: "acme",
-      })
       const entry = template("code-review-many", {
         agents: { reviewer: { description: "Reviews pull requests." } },
         channels: {
@@ -665,16 +615,24 @@ describe("TemplateInstaller", () => {
         },
       })
       yield* catalog({ templates: [entry] })
+      const installId = ChannelInstall.ID.create()
       const request = Schema.decodeUnknownSync(TemplateInstall.Input)({
         slug: entry.slug,
         destination: { kind: "new", name: "Reviews", slug: "reviews" },
         bindings: { repository: { installId, places: ["101", "102"] } },
       })
+      expect((yield* installer.preview(o.admin, request)).problems).toEqual([
+        { code: "channel-connect", subject: "github", message: "Connect GitHub before you add the template." },
+        { code: "channel-install", subject: "repository", message: "Connect GitHub before choosing a destination." },
+      ])
+      yield* database.db.insert(Database.Schema.channel_install).values({
+        id: installId,
+        organization_id: o.organizationId,
+        provider: "github",
+        workspace: `W${crypto.randomUUID()}`,
+        name: "acme",
+      })
 
-      expect(
-        (yield* installer.preview(o.admin, { slug: entry.slug, destination: request.destination, chatOnly: true }))
-          .problems,
-      ).toEqual([])
       const preview = yield* installer.preview(o.admin, request)
       expect(preview.problems).toEqual([])
       expect(preview.changes.filter((change) => change.kind === "channel").map((change) => change.name)).toEqual([

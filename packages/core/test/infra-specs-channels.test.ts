@@ -11,39 +11,9 @@ import { ChannelProvider } from "../src/channel-provider.js"
 import { InfraSpecs } from "../src/infra-specs.js"
 import { Space } from "../src/space.js"
 import { testEffect } from "./lib/effect.js"
+import { FakeChannelProvider } from "./lib/fake-channel-provider.js"
 import { InfraFixture } from "./lib/infra.js"
 import { Seed } from "./lib/seed.js"
-
-const ready = {
-  id: "pull_request_ready",
-  title: "Review ready pull requests",
-  description: "A pull request that is ready for review.",
-  defaultPrompt: "Review this pull request.",
-}
-
-const fake = (
-  id: "github" | "slack",
-  places: ReadonlyArray<ChannelProvider.Place>,
-  triggers: ReadonlyArray<typeof ready>,
-): ChannelProvider.Provider => ({
-  id,
-  triggers,
-  verify: () => Effect.void,
-  parse: () => Effect.succeed({ _tag: "Ignore", reason: "a test" }),
-  fetchFile: () => Effect.fail(new ChannelProvider.FileUnavailable({ message: "No files in tests" })),
-  context: () => Effect.succeedNone,
-  linkOf: () => Option.none(),
-  send: () => Effect.succeedNone,
-  progress: () => Effect.void,
-  email: () => Effect.succeedNone,
-  installUrl: () => "https://provider.test/install",
-  completeInstall: () => Effect.fail(new ChannelProvider.InstallFailed({ message: "No installs in tests" })),
-  changedOnProvider: () => false,
-  revoke: () => Effect.void,
-  places: () => Effect.succeed(places),
-  place: (_workspace, placeId) => Effect.succeed(Option.fromNullishOr(places.find((place) => place.id === placeId))),
-  announce: () => Effect.void,
-})
 
 const repositories = [
   ...Array.from({ length: 120 }, (_, index) => ({
@@ -59,9 +29,9 @@ const it = testEffect(
   InfraFixture.layer(
     ChannelProvider.layer(
       Effect.succeed([
-        Option.some(fake("github", repositories, [ready])),
+        Option.some(FakeChannelProvider.make("github", repositories, [FakeChannelProvider.ready])),
         Option.some(
-          fake(
+          FakeChannelProvider.make(
             "slack",
             [
               { id: "C07", name: "eng", private: false, anyoneCanWrite: false },

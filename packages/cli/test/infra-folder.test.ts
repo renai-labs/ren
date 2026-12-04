@@ -25,11 +25,20 @@ describe("InfraFolder.template", () => {
     expect((await InfraFolder.validate(root)).kind).toBe("invalid")
   })
 
-  test("does not accept a deployment or an unknown file in the fragment", async () => {
-    const root = await folder({ "deploy.yaml": "organization: example", "agents/writer/extra.yaml": "x: y" })
+  test("does not accept a deployment, an unknown file or MCPs in a custom app", async () => {
+    const root = await folder({
+      "deploy.yaml": "organization: example",
+      "agents/writer/extra.yaml": "x: y",
+      "apps/review-tools/app.yaml": "name: Review Tools\ndescription: Review skills.\n",
+      "apps/review-tools/mcps.yaml": "docs: {}\n",
+    })
     const result = await InfraFolder.template(root)
     expect(result.kind).toBe("invalid")
-    expect(result.problems.map((problem) => problem.path)).toContain("deploy.yaml")
+    expect(result.problems.map((problem) => problem.path).toSorted()).toEqual([
+      "agents/writer/extra.yaml",
+      "apps/review-tools/mcps.yaml",
+      "deploy.yaml",
+    ])
   })
 
   test("reads a custom app with its skills and their files", async () => {
@@ -46,16 +55,6 @@ describe("InfraFolder.template", () => {
       instructions: "Read it.\n",
       files: { "references/checklist.md": "- Tests\n" },
     })
-  })
-
-  test("does not accept MCPs in a custom app", async () => {
-    const root = await folder({
-      "apps/review-tools/app.yaml": "name: Review Tools\ndescription: Review skills.\n",
-      "apps/review-tools/mcps.yaml": "docs: {}\n",
-    })
-    expect((await InfraFolder.template(root)).problems.map((problem) => problem.path)).toContain(
-      "apps/review-tools/mcps.yaml",
-    )
   })
 })
 
