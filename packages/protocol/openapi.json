@@ -10720,7 +10720,7 @@
             }
           }
         },
-        "description": "Create a webhook in a space. It starts in debug mode (`listening`): Ren records requests and starts no session. Then: 1. Give the URL to the user. 2. If the provider signs its requests, set the signature check. The user pastes the provider’s secret in the Ren app, because no tool sets secrets. 3. After a real request arrives, check the parser with `webhook_test`. 4. Make it live with `webhook_update`.",
+        "description": "Create a webhook in a space. It starts in debug mode (`listening`): Ren records requests and starts no session. Then: 1. Give the URL to the user. 2. If the provider signs its requests, set the signature check, then set the signing secret with `webhook_setSigningSecret`. Without a value, Ren makes one and returns it once: put it into the provider’s webhook settings, through the provider’s app when you can, and never write it in the chat, memory or a file. 3. After a real request arrives, check the parser with `webhook_test`. 4. Make it live with `webhook_update`.",
         "summary": "Create webhook",
         "requestBody": {
           "content": {
@@ -11139,7 +11139,7 @@
             }
           }
         },
-        "description": "Run the setSigningSecret action on one webhook.",
+        "description": "Set a webhook’s signing secret. Without `secret`, Ren makes one and returns it once; give it to the provider and nowhere else. Pass `secret` when the provider made the secret.",
         "summary": "setSigningSecret webhook",
         "requestBody": {
           "content": {

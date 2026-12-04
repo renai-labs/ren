@@ -5,7 +5,7 @@ import { Mcp } from "../mcp.js"
 import { Primitive } from "../primitive.js"
 
 const secret =
-  "W18: only settings sets or shows the signing secret, so the model never sees a value that proves the sender."
+  "W18: only settings shows a stored signing secret again. An agent sees a secret only when it sets one, to give it to the provider."
 
 export const WebhookGroup = Primitive.group(Webhook.definition, "sdk", [
   Primitive.list(Webhook.definition),
@@ -13,13 +13,18 @@ export const WebhookGroup = Primitive.group(Webhook.definition, "sdk", [
   Primitive.create(Webhook.definition).annotateMerge(
     OpenApi.annotations({
       description:
-        "Create a webhook in a space. It starts in debug mode (`listening`): Ren records requests and starts no session. Then: 1. Give the URL to the user. 2. If the provider signs its requests, set the signature check. The user pastes the provider’s secret in the Ren app, because no tool sets secrets. 3. After a real request arrives, check the parser with `webhook_test`. 4. Make it live with `webhook_update`.",
+        "Create a webhook in a space. It starts in debug mode (`listening`): Ren records requests and starts no session. Then: 1. Give the URL to the user. 2. If the provider signs its requests, set the signature check, then set the signing secret with `webhook_setSigningSecret`. Without a value, Ren makes one and returns it once: put it into the provider’s webhook settings, through the provider’s app when you can, and never write it in the chat, memory or a file. 3. After a real request arrives, check the parser with `webhook_test`. 4. Make it live with `webhook_update`.",
     }),
   ),
   Primitive.update(Webhook.definition),
   Primitive.archive(Webhook.definition),
   Primitive.action(Webhook.definition, "rotateUrl"),
-  Primitive.action(Webhook.definition, "setSigningSecret").annotate(Mcp.Hidden, secret),
+  Primitive.action(Webhook.definition, "setSigningSecret").annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Set a webhook’s signing secret. Without `secret`, Ren makes one and returns it once; give it to the provider and nowhere else. Pass `secret` when the provider made the secret.",
+    }),
+  ),
   Primitive.action(Webhook.definition, "revealSigningSecret").annotate(Mcp.Hidden, secret),
   Primitive.action(Webhook.definition, "test").annotateMerge(
     OpenApi.annotations({
