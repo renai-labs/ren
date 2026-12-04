@@ -1,3 +1,4 @@
+import { cn } from "cn"
 import { useMutation } from "@tanstack/react-query"
 import { Button } from "@ren/ui/button"
 import { Spinner } from "@ren/ui/spinner"
@@ -20,7 +21,12 @@ const connected = (tab: Window | null, check: () => Promise<boolean>) =>
     }, 2000)
   })
 
-export function ConnectButton(props: { provider: Channels.Provider; onConnected?: () => void }) {
+export function ConnectButton(props: {
+  provider: Channels.Provider
+  onConnected?: () => void
+  size?: "sm" | "default"
+  className?: string
+}) {
   const context = RouterContext.useRouterContext()
   const api = context.api
   const check = async () => {
@@ -33,9 +39,9 @@ export function ConnectButton(props: { provider: Channels.Provider; onConnected?
   const busy = start.isPending || wait.isPending
   return (
     <Button
-      size="sm"
+      size={props.size ?? "sm"}
       type="button"
-      className="shrink-0"
+      className={cn("shrink-0", props.className)}
       disabled={busy}
       onClick={() => {
         const tab = context.platform.blankPopup?.() ?? context.platform.blankTab?.() ?? null
