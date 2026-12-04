@@ -520,7 +520,7 @@ function NotAddedRow(props: FormProps) {
         {[
           kept.length ? `${props.spaceName} keeps its own ${listOf(kept)}.` : undefined,
           newOnly.length
-            ? `The template’s ${newOnlyText} ${newOnly.length === 1 ? "is" : "are"} added only to a new space.`
+            ? `The template’s ${newOnlyText} are added only to a new space.`
             : undefined,
         ]
           .filter(Boolean)
