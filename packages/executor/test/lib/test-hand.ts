@@ -52,6 +52,7 @@ export const layer = (options: {
 }) =>
   HttpRouter.serve(Server.layer, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(HttpServer.layerServices),
+    Layer.provide(Server.withoutHttpSpans),
     Layer.provide(options.executor ?? Sandbox.layer),
     Layer.provide(BunServices.layer),
     Layer.provide(
