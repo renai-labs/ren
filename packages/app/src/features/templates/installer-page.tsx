@@ -11,8 +11,8 @@ import { IconAlertCircle, IconChevronDown, IconCube, IconPlus } from "@tabler/ic
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
 import { FieldError } from "@ren/ui/field"
-import { Skeleton } from "@ren/ui/skeleton"
 import { Spinner } from "@ren/ui/spinner"
+import { Switch } from "@ren/ui/switch"
 import { toast } from "@ren/ui/sonner"
 import { localTimeZone } from "@ren/ui/time"
 import { Session } from "@ren/schema/session"
@@ -35,7 +35,7 @@ import { RouterContext } from "../../lib/router-context.js"
 import { describe } from "../../lib/schedules.js"
 import { useMe } from "../../lib/use-me.js"
 import { usePersonalSpace, useSpaces } from "../../lib/use-spaces.js"
-import { ChannelBindingField, GridRow, Item, SwitchItem, TemplateGlyph } from "./installer-fields.js"
+import { ChannelBindingField, GridRow, Item, TemplateGlyph } from "./installer-fields.js"
 import { TemplateInstaller } from "./installer.js"
 
 const route = getRouteApi("/_authed/_shell/add-template/$slug")
@@ -44,7 +44,7 @@ const decode = Schema.decodeUnknownSync(Template.Entry)
 type Update = (change: (state: TemplateInstaller.Draft) => TemplateInstaller.Draft) => void
 
 type FormProps = {
-  entry: TemplateInstaller.Entry
+  entry: Template.Entry
   draft: TemplateInstaller.Draft
   plan: TemplateInstallPreview | undefined
   spaceName: string
@@ -83,42 +83,6 @@ function Footer(props: { children: ReactNode }) {
   return <footer className="flex items-center justify-end gap-2 px-6 pt-3.5 pb-5">{props.children}</footer>
 }
 
-function LoadingTemplate() {
-  return (
-    <output className="contents" aria-label="Loading template">
-      <DialogTitle className="sr-only">Loading template</DialogTitle>
-      <Aside>
-        <Skeleton className="aspect-[4/3] w-full rounded-xl" />
-        <Skeleton className="h-5 w-36" />
-        <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-3 w-48" />
-          <Skeleton className="h-3 w-40" />
-        </div>
-        <Skeleton className="mt-auto h-7 w-32 rounded-full" />
-      </Aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="grid flex-1 grid-cols-1 content-start gap-y-10 p-9 sm:grid-cols-[9rem_1fr]">
-          {["agents", "app", "memory", "schedule"].map((row) => (
-            <div key={row} className="contents">
-              <Skeleton className="h-3 w-16" />
-              <div className="flex flex-col gap-1.5">
-                <Skeleton className="h-3.5 w-36" />
-                <Skeleton className="h-3 w-56" />
-              </div>
-            </div>
-          ))}
-        </div>
-        <Footer>
-          <Button variant="ghost" disabled>
-            Cancel
-          </Button>
-          <Button disabled>Add template</Button>
-        </Footer>
-      </div>
-    </output>
-  )
-}
-
 function TemplateUnavailable(props: { missing: boolean; onClose: () => void; onRetry: () => void }) {
   return (
     <div className="flex flex-col gap-2 px-6 pt-7">
@@ -148,7 +112,7 @@ export function TemplateInstallerPage() {
   const close = () => void navigate({ to: "/", replace: true })
   if (entry.data !== undefined) return <Installer key={entry.data.slug} entry={decode(entry.data)} onClose={close} />
   return (
-    <InstallDialog small={entry.isError} onClose={close}>
+    <InstallDialog small onClose={close}>
       {entry.isError ? (
         <TemplateUnavailable
           missing={errorStatus(entry.error) === 404}
@@ -156,7 +120,10 @@ export function TemplateInstallerPage() {
           onRetry={() => void entry.refetch()}
         />
       ) : (
-        <LoadingTemplate />
+        <div className="grid place-items-center py-16">
+          <DialogTitle className="sr-only">Loading template</DialogTitle>
+          <Spinner aria-label="Loading template" className="size-5 text-muted-foreground" />
+        </div>
       )}
     </InstallDialog>
   )
@@ -165,7 +132,10 @@ export function TemplateInstallerPage() {
 function Destination(props: FormProps & { spaceProblem: TemplateInstallProblem | undefined }) {
   const draft = props.draft
   const fresh = draft.destination === "new"
-  const nameError = props.submitted ? TemplateInstaller.nameErrorOf(draft) : undefined
+  const problem =
+    (props.submitted ? TemplateInstaller.nameErrorOf(draft) : undefined) ??
+    (props.spaceProblem &&
+      "A space with this name already exists. Type another name in the list, then choose New space.")
   const label = fresh ? draft.newName.trim() : props.spaceName
   const errorId = useId()
   return (
@@ -191,8 +161,8 @@ function Destination(props: FormProps & { spaceProblem: TemplateInstallProblem |
             variant="ghost"
             type="button"
             disabled={props.busy}
-            aria-invalid={nameError !== undefined || props.spaceProblem !== undefined || undefined}
-            aria-describedby={nameError !== undefined || props.spaceProblem !== undefined ? errorId : undefined}
+            aria-invalid={problem ? true : undefined}
+            aria-describedby={problem ? errorId : undefined}
             className="-mx-2.5 h-12 justify-start gap-3 px-2.5 text-base font-medium text-foreground aria-invalid:text-destructive"
             aria-label={`Add to: ${fresh ? `new space ${label}` : label}`}
           />
@@ -205,12 +175,7 @@ function Destination(props: FormProps & { spaceProblem: TemplateInstallProblem |
         {fresh ? <span className="font-normal text-muted-foreground">New</span> : null}
         <IconChevronDown className="ml-auto text-muted-foreground" />
       </SpacePicker>
-      {nameError ? <FieldError id={errorId}>{nameError}</FieldError> : null}
-      {!nameError && props.spaceProblem ? (
-        <FieldError id={errorId}>
-          A space with this name already exists. Type another name in the list, then choose New space.
-        </FieldError>
-      ) : null}
+      {problem ? <FieldError id={errorId}>{problem}</FieldError> : null}
     </div>
   )
 }
@@ -243,7 +208,7 @@ function AgentsRow(props: FormProps) {
   )
 }
 
-function FactoryRow(props: { entry: TemplateInstaller.Entry }) {
+function FactoryRow(props: { entry: Template.Entry }) {
   const factory = props.entry.fragment.factory
   if (!factory) return null
   const routes = factory.agents.flatMap((node) => (node.to ?? []).map((edge) => `${node.agent} → ${edge.agent}`))
@@ -264,10 +229,8 @@ function UsesRow(
   },
 ) {
   const slugs = TemplateInstaller.requiredAppsOf(props.entry, props.draft)
-  const apps = props.apps
   const own = Object.values(props.entry.fragment.apps)
   if (!slugs.length && !own.length) return null
-  const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
   const statusOf = (slug: string) =>
     props.plan?.problems.some((problem) => problem.code === "app-unlisted" && problem.subject === slug)
       ? "No longer in Ren’s app registry"
@@ -286,8 +249,8 @@ function UsesRow(
         />
       ))}
       {slugs.map((slug) => {
-        const app = apps.of(slug)
-        const action = changeOf(slug)?.action
+        const app = props.apps.of(slug)
+        const action = props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)?.action
         return (
           <Item
             key={slug}
@@ -319,7 +282,7 @@ function UsesRow(
   )
 }
 
-function NewSpaceRows(props: { entry: TemplateInstaller.Entry }) {
+function NewSpaceRows(props: { entry: Template.Entry }) {
   const fragment = props.entry.fragment
   const files = Object.keys(fragment.memory)
   const settings = [
@@ -352,83 +315,66 @@ function ChannelRow(props: FormProps & { kind: Channels.Provider; onConnected: (
   const api = RouterContext.useRouterContext().api
   const installs = useQuery(Channels.installsOptions(api))
   const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
-  const channels = TemplateInstaller.channelsOf(props.entry).filter(([, channel]) => channel.kind === props.kind)
-  const first = channels.at(0)?.[1]
-  if (first && (installs.isError || offered.isError))
-    return (
-      <GridRow label="Channel">
-        <Item
-          name={
-            <>
-              <ChannelMark provider={first.kind} className="size-8" />
-              {Channels.byId[first.kind].title}
-            </>
+  const failed = installs.isError || offered.isError
+  const items = installs.data?.items ?? []
+  const install = TemplateInstaller.installsFor(items, props.kind).at(0)
+  if (
+    !failed &&
+    (!installs.data || !offered.data || (!install && !offered.data.items.some((provider) => provider.id === props.kind)))
+  )
+    return null
+  const info = Channels.byId[props.kind]
+  const action = (() => {
+    if (failed)
+      return (
+        <Button
+          variant="outline"
+          type="button"
+          className="h-9 px-4"
+          onClick={() => {
+            void installs.refetch()
+            void offered.refetch()
+          }}
+        >
+          Try again
+        </Button>
+      )
+    if (!install)
+      return <ConnectButton provider={props.kind} size="default" className="h-9 px-4" onConnected={props.onConnected} />
+    return TemplateInstaller.channelsOf(props.entry)
+      .filter(([, channel]) => channel.kind === props.kind)
+      .map(([slug, channel]) => (
+        <ChannelBindingField
+          key={slug}
+          channel={channel}
+          installs={items}
+          binding={props.draft.bindings[slug]}
+          problem={
+            props.submitted &&
+            !TemplateInstaller.boundOf(props.draft, slug) &&
+            TemplateInstaller.linkingOf(props.entry, props.draft)
+              ? `Choose a ${info.noun}.`
+              : undefined
           }
-          meta={`Couldn’t check ${Channels.byId[first.kind].title}.`}
-          action={
-            <Button
-              variant="outline"
-              type="button"
-              className="h-9 px-4"
-              onClick={() => {
-                void installs.refetch()
-                void offered.refetch()
-              }}
-            >
-              Try again
-            </Button>
+          disabled={props.busy}
+          onChange={(binding) =>
+            props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
           }
         />
-      </GridRow>
-    )
-  if (!first || !installs.isSuccess || !offered.isSuccess) return null
-  const install = TemplateInstaller.installsFor(installs.data.items, first.kind).at(0)
-  if (!install && !offered.data.items.some((provider) => provider.id === first.kind)) return null
-  const info = Channels.byId[first.kind]
+      ))
+  })()
   return (
     <GridRow label="Channel">
-      {install ? (
-        <Item
-          name={
-            <>
-              <ChannelMark provider={first.kind} className="size-8" />
-              {info.title}
-            </>
-          }
-          meta={`Connected as ${install.name}`}
-          action={channels.map(([slug, channel]) => (
-            <ChannelBindingField
-              key={slug}
-              channel={channel}
-              installs={installs.data.items}
-              binding={props.draft.bindings[slug]}
-              problem={
-                props.submitted &&
-                !TemplateInstaller.boundOf(props.draft, slug) &&
-                TemplateInstaller.linkingOf(props.entry, props.draft)
-                  ? `Choose a ${info.noun}.`
-                  : undefined
-              }
-              disabled={props.busy}
-              onChange={(binding) =>
-                props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
-              }
-            />
-          ))}
-        />
-      ) : (
-        <Item
-          name={
-            <>
-              <ChannelMark provider={first.kind} className="size-8" />
-              {info.title}
-            </>
-          }
-          action={
-            <ConnectButton provider={first.kind} size="default" className="h-9 px-4" onConnected={props.onConnected} />
-          }
-        />
-      )}
+      <Item
+        name={
+          <>
+            <ChannelMark provider={props.kind} className="size-8" />
+            {info.title}
+          </>
+        }
+        meta={failed ? `Couldn’t check ${info.title}.` : install && `Connected as ${install.name}`}
+        action={action}
+      />
     </GridRow>
   )
 }
@@ -452,43 +398,63 @@ function AutomationRows(props: FormProps & { appName: (slug: string) => string }
     <>
       {schedules.length ? (
         <GridRow label={schedules.length === 1 ? "Schedule" : "Schedules"}>
-          {schedules.map(([slug, schedule]) => (
-            <SwitchItem
-              key={slug}
-              name={schedule.name ?? slug}
-              meta={[
-                describe({ cron: schedule.cron, timeZone: schedule.timeZone }, zone),
-                schedule.agent,
-                schedule.until ? `until ${DateTime.formatIsoDate(schedule.until)}` : undefined,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-              checked={props.draft.schedules.has(slug)}
-              disabled={props.busy}
-              onChange={(on) => toggle("schedules", slug, on)}
-            />
-          ))}
+          {schedules.map(([slug, schedule]) => {
+            const name = schedule.name ?? slug
+            return (
+              <Item
+                key={slug}
+                name={name}
+                meta={[
+                  describe({ cron: schedule.cron, timeZone: schedule.timeZone }, zone),
+                  schedule.agent,
+                  schedule.until ? `until ${DateTime.formatIsoDate(schedule.until)}` : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                action={
+                  <Switch
+                    checked={props.draft.schedules.has(slug)}
+                    disabled={props.busy}
+                    onCheckedChange={(on) => toggle("schedules", slug, on)}
+                    aria-label={`Turn on ${name} after the install`}
+                  />
+                }
+              />
+            )
+          })}
         </GridRow>
       ) : null}
       {webhooks.length ? (
         <GridRow label={webhooks.length === 1 ? "Webhook" : "Webhooks"}>
           {webhooks.map(([slug, hook]) => {
             const ready = startable(slug) ?? (!("app" in hook) && hook.signature.kind === "none")
+            const name = "app" in hook ? slug : (hook.name ?? slug)
             return (
-              <SwitchItem
+              <Item
                 key={slug}
-                name={"app" in hook ? slug : (hook.name ?? slug)}
-                meta={[
-                  "app" in hook ? `${props.appName(hook.app)} preset` : "Custom",
-                  hook.agent,
-                  "You get its URL after the install",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-                note={ready ? undefined : "Needs its signing secret first. Turn it on after the install."}
-                checked={ready && props.draft.webhooks.has(slug)}
-                disabled={props.busy || !ready}
-                onChange={(on) => toggle("webhooks", slug, on)}
+                name={name}
+                meta={
+                  <>
+                    {[
+                      "app" in hook ? `${props.appName(hook.app)} preset` : "Custom",
+                      hook.agent,
+                      "You get its URL after the install",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    {ready ? null : (
+                      <span className="block">Needs its signing secret first. Turn it on after the install.</span>
+                    )}
+                  </>
+                }
+                action={
+                  <Switch
+                    checked={ready && props.draft.webhooks.has(slug)}
+                    disabled={props.busy || !ready}
+                    onCheckedChange={(on) => toggle("webhooks", slug, on)}
+                    aria-label={`Turn on ${name} after the install`}
+                  />
+                }
               />
             )
           })}
@@ -525,7 +491,7 @@ const destinationOf = (result: TemplateInstallReceipt) => {
   return { to: "/spaces/$spaceId", params: { spaceId: result.spaceId } } as const
 }
 
-function Installer(props: { entry: TemplateInstaller.Entry; onClose: () => void }) {
+function Installer(props: { entry: Template.Entry; onClose: () => void }) {
   const context = RouterContext.useRouterContext()
   const spaces = useSpaces()
   const apply = useMutation(context.api["template-install"].apply.mutationOptions())
@@ -685,13 +651,13 @@ function Installer(props: { entry: TemplateInstaller.Entry; onClose: () => void 
   const problems = [
     ...(plan?.problems ?? [])
       .filter(
-        (problem) => problem !== spaceProblem && problem.code !== "app-account" && problem.code !== "channel-connect",
+        (problem) =>
+          problem !== spaceProblem &&
+          problem.code !== "app-account" &&
+          problem.code !== "app-unlisted" &&
+          problem.code !== "channel-connect",
       )
-      .map((problem) =>
-        problem.code === "app-unlisted" && problem.subject !== undefined
-          ? `${appName(problem.subject)} is no longer in Ren’s app registry.`
-          : problem.message,
-      ),
+      .map((problem) => problem.message),
     ...(preview.isError && !invalid
       ? [errorMessage(preview.error, "Ren couldn’t check this template. Try again.")]
       : []),

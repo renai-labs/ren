@@ -8,8 +8,6 @@ import type { Channels } from "../../lib/channels.js"
 
 export type Binding = { readonly installId: string; readonly places: ReadonlyArray<string> }
 
-export type Entry = Template.Entry
-
 export type Draft = {
   readonly destination: "existing" | "new"
   readonly spaceId: string
@@ -20,11 +18,12 @@ export type Draft = {
   readonly webhooks: ReadonlySet<string>
 }
 
-export const channelsOf = (entry: Entry) => Object.entries(entry.fragment.channels)
+export const channelsOf = (entry: Template.Entry) => Object.entries(entry.fragment.channels)
 
 export const boundOf = (draft: Draft, slug: string) => (draft.bindings[slug]?.places.length ?? 0) > 0
 
-export const linkingOf = (entry: Entry, draft: Draft) => channelsOf(entry).some(([slug]) => boundOf(draft, slug))
+export const linkingOf = (entry: Template.Entry, draft: Draft) =>
+  channelsOf(entry).some(([slug]) => boundOf(draft, slug))
 
 export const installsFor = (installs: ReadonlyArray<ChannelInstallInfo>, provider: Channels.Provider) =>
   installs.filter((install) => install.provider === provider)
@@ -40,7 +39,7 @@ export const nameErrorOf = (draft: Draft) => {
   return
 }
 
-export const requiredAppsOf = (entry: Entry, draft: Draft) => [
+export const requiredAppsOf = (entry: Template.Entry, draft: Draft) => [
   ...new Set([
     ...(entry.fragment.uses.apps ?? []),
     ...(draft.destination === "new"

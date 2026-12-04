@@ -22,7 +22,7 @@ import { PlaceName } from "./place-name.js"
 const flatCommand =
   "rounded-none bg-transparent p-0 **:data-[slot=command-input-wrapper]:mx-0 **:data-[slot=command-input-wrapper]:mt-0"
 
-function PlaceRow(props: {
+export function PlaceRow(props: {
   provider: Channels.Provider
   place: ChannelPlaceInfo
   value: string
@@ -30,7 +30,7 @@ function PlaceRow(props: {
   onToggle: () => void
 }) {
   return (
-    // ast-grep-ignore: require-item-group -- rows render inside the dialog's CommandGroup
+    // ast-grep-ignore: require-item-group -- callers render rows inside a CommandGroup
     <CommandItem value={props.value} keywords={[props.place.name]} onSelect={props.onToggle}>
       <Checkbox checked={props.picked} tabIndex={-1} aria-hidden className="pointer-events-none" />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
