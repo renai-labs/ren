@@ -20,6 +20,20 @@ RUN version=v1.75.2 arch="$(dpkg --print-architecture)" \
   && unzip -q -j /tmp/rclone.zip "*/rclone" -d /usr/local/bin \
   && rm /tmp/rclone.zip
 
+# Agents drive a browser from the shell with agent-browser. It keeps Chrome in the home of the user that runs it.
+RUN version=v0.38.1 arch="$(dpkg --print-architecture)" \
+  && case "$arch" in \
+       amd64) file=agent-browser-linux-x64 sum=5100149a1903211c889de4e545bf36d90803740cea4f99aa22651649f9205ea1 ;; \
+       arm64) file=agent-browser-linux-arm64 sum=937b315ee0761e8a62f7950ddcfef9b3d3d8e8d5eb9c9d2bf9e23e5725664511 ;; \
+       *) echo "no agent-browser for $arch" >&2; exit 1 ;; \
+     esac \
+  && curl -fsSL -o /usr/local/bin/agent-browser "https://github.com/vercel-labs/agent-browser/releases/download/$version/$file" \
+  && echo "$sum  /usr/local/bin/agent-browser" | sha256sum -c - \
+  && chmod 0755 /usr/local/bin/agent-browser \
+  && HOME=/home/user agent-browser install --with-deps \
+  && rm -rf /var/lib/apt/lists/* \
+  && chown -R user:user /home/user/.agent-browser
+
 # Ren's code is not in the image: start.js downloads it as bundles.
 RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
   && echo 'MemoryMax=75%' >>/etc/systemd/system/ren-tools.slice
