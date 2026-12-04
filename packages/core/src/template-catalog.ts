@@ -1,7 +1,10 @@
 export * as TemplateCatalog from "./template-catalog.js"
 
+import { Database } from "@ren/db/database"
 import { Template } from "@ren/schema/template"
+import { and, inArray, isNull } from "drizzle-orm"
 import { Config, Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import { AppQueries } from "./app/queries.js"
 import { Primitive } from "./primitive.js"
 
 export interface Interface {
@@ -9,6 +12,35 @@ export interface Interface {
   readonly get: (slug: string) => Effect.Effect<Template.Entry, Primitive.NotFound | Primitive.Conflict>
 }
 export class Service extends Context.Service<Service, Interface>()("@ren/core/TemplateCatalog") {}
+
+export const appsOf = Effect.fnUntraced(function* (slugs: ReadonlyArray<string>) {
+  if (!slugs.length) return []
+  const app = Database.Schema.app
+  const rows = yield* (yield* Database.Service).transaction((tx) =>
+    tx
+      .select({
+        slug: app.slug,
+        name: app.name,
+        icon: app.icon,
+        mcps: app.mcps,
+        requiredCredentials: app.required_credentials,
+      })
+      .from(app)
+      .where(
+        and(inArray(app.slug, [...slugs]), isNull(app.organization_id), isNull(app.archived_at), AppQueries.isListed),
+      ),
+  )
+  const bySlug = new Map(rows.map((row) => [row.slug, row]))
+  return slugs.flatMap((slug): ReadonlyArray<Template.UsedApp> => {
+    const row = bySlug.get(slug)
+    if (!row) return []
+    const mcps = Object.values(row.mcps)
+    const selfServe = !row.requiredCredentials.length && mcps.every((mcp) => mcp.transport.type === "managed")
+    const used = { slug, name: row.name, icon: row.icon ?? null }
+    if (!selfServe) return [{ ...used, access: "sign-in" }]
+    return [{ ...used, access: mcps.length ? "credits" : "none" }]
+  })
+})
 
 const decode = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ templates: Schema.Array(Schema.Unknown) })),

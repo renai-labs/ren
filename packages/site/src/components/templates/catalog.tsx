@@ -62,6 +62,12 @@ const parseSummary = (value: unknown): TemplateSummary | undefined => {
 
 const providers: Record<string, string> = { github: "GitHub", slack: "Slack" }
 
+const accessNotes: Record<string, string> = {
+  credits: "Runs on Ren credits. No account needed.",
+  none: "No account needed.",
+  "sign-in": "Connect your account in the first chat.",
+}
+
 const entriesOf = (value: unknown) =>
   isRecord(value) ? Object.entries(value).flatMap(([key, item]) => (isRecord(item) ? [[key, item] as const] : [])) : []
 
@@ -78,6 +84,9 @@ const parseDetail = (value: unknown): TemplateDetail | undefined => {
     return node.to.flatMap((edge) => (isRecord(edge) ? [`${asText(node.agent)} → ${asText(edge.agent)}`] : []))
   })
   const memory = asKeys(fragment.memory)
+  const registry = new Map(
+    (Array.isArray(value.apps) ? value.apps : []).flatMap((app) => (isRecord(app) ? [[asText(app.slug), app]] : [])),
+  )
   const additions: Addition[] = [
     ...agents.map(([name, agent]) => ({
       kind: agent.isSubagent === true ? "Subagent" : "Agent",
@@ -88,13 +97,18 @@ const parseDetail = (value: unknown): TemplateDetail | undefined => {
     ...entriesOf(fragment.apps).map(([slug, app]) => ({
       kind: "App",
       name: asString(app.name) ?? slug,
-      detail: `Skills: ${asKeys(app.skills).join(", ")}`,
+      detail: `Part of this template. Skills: ${asKeys(app.skills).join(", ")}.`,
     })),
-    ...usesApps.map((slug) => ({
-      kind: "Uses",
-      name: slug,
-      detail: "An app from Ren’s registry. Connect it before you add the template.",
-    })),
+    ...usesApps.map((slug) => {
+      const app = registry.get(slug)
+      const icon = asText(app?.icon)
+      const used = {
+        kind: "Uses",
+        name: asString(app?.name) ?? slug,
+        detail: accessNotes[asText(app?.access)] ?? accessNotes["sign-in"] ?? "",
+      }
+      return icon.startsWith("https://") ? Object.assign(used, { icon }) : used
+    }),
     ...channels.map(([slug, channel]) => ({
       kind: providers[asText(channel.kind)] ?? asText(channel.kind),
       name: slug,

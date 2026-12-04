@@ -17,6 +17,7 @@ export interface Addition {
   kind: string
   name: string
   detail: string
+  icon?: string
 }
 
 export interface TemplateDetail extends TemplateSummary {

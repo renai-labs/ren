@@ -122,7 +122,22 @@ export const Summary = Schema.Struct(Struct.omit(Entry.fields, ["fragment"])).an
   identifier: "Template.Summary",
 })
 
+export interface UsedApp extends Schema.Schema.Type<typeof UsedApp> {}
+export const UsedApp = Schema.Struct({
+  slug: Schema.String,
+  name: Schema.String,
+  icon: Schema.NullOr(Schema.String),
+  access: Schema.Literals(["credits", "none", "sign-in"]).annotate({
+    description:
+      "`credits`: Ren runs it on Ren credits. `none`: it needs no account. `sign-in`: the person connects their own account.",
+  }),
+}).annotate({ identifier: "Template.UsedApp", description: "A registry app that a template uses." })
+
 export interface Detail extends Schema.Schema.Type<typeof Detail> {}
-export const Detail = Schema.Struct({ ...Summary.fields, fragment: Schema.JsonObject }).annotate({
+export const Detail = Schema.Struct({
+  ...Summary.fields,
+  fragment: Schema.JsonObject,
+  apps: Schema.Array(UsedApp).annotate({ description: "The listed registry apps of fragment.uses.apps, in order." }),
+}).annotate({
   identifier: "Template.Detail",
 })

@@ -287,6 +287,13 @@ export type TaskCommentID = string
 
 export type AgentName = string
 
+export type TemplateUsedApp = {
+  slug: string
+  name: string
+  icon: string | null
+  access: "credits" | "none" | "sign-in"
+}
+
 export type TemplateInstallChange = {
   action: "create" | "reuse" | "skip"
   kind: string
@@ -1765,6 +1772,7 @@ export type TemplateDetail = {
   listing: TemplateListing
   onboarding?: { [x: PrimitiveSlug]: TemplateOnboardingTask }
   fragment: { [x: string]: JsonValue }
+  apps: Array<TemplateUsedApp>
 }
 
 export type FactoryInfo = { maxHandoffs?: number; agents: Array<FactoryEntry> }
