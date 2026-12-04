@@ -4,6 +4,7 @@ import { Template } from "@ren/schema/template"
 import { TemplateInstall } from "@ren/schema/template-install"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { Database } from "@ren/db/database"
+import { eq } from "drizzle-orm"
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect"
 import { Agent } from "../src/agent.js"
 import type { Actor } from "../src/actor.js"
@@ -191,6 +192,63 @@ describe("TemplateInstaller", () => {
       const listed = yield* agentsIn(o.admin, o.home.id)
       expect(listed.filter((agent) => agent.name === "reviewer")).toHaveLength(1)
       expect(listed.some((agent) => agent.id === existing.id)).toBe(true)
+    }),
+  )
+
+  it.live("adds a template's custom app under a new slug, once per organization", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const database = yield* Database.Service
+      const entry = standalone("review-crew-skills", {
+        apps: {
+          "review-tools": {
+            name: "Review Tools",
+            description: "Review skills.",
+            skills: { "review-diff": { type: "content", description: "Check a diff.", instructions: "Read it." } },
+          },
+        },
+      })
+      yield* catalog({ templates: [entry] })
+      const request = (spaceId: SpaceSchema.ID) =>
+        Schema.decodeUnknownSync(TemplateInstall.Input)({
+          slug: entry.slug,
+          destination: { kind: "existing", spaceId },
+          agents: ["reviewer"],
+        })
+      const install = Effect.fnUntraced(function* (actor: Actor.Info, spaceId: SpaceSchema.ID) {
+        const preview = yield* installer.preview(actor, request(spaceId))
+        expect(preview.problems).toEqual([])
+        expect(preview.changes).toContainEqual({
+          action: "create",
+          kind: "app",
+          name: "Review Tools",
+          description: "Skills: review-diff. Every agent in this space can use them.",
+        })
+        return yield* installer.apply(actor, { ...request(spaceId), digest: preview.digest })
+      })
+      const owned = (spaceId: SpaceSchema.ID) =>
+        database.db
+          .select({ slug: Database.Schema.app.slug, skills: Database.Schema.app.skills })
+          .from(Database.Schema.app)
+          .where(eq(Database.Schema.app.owner_space_id, spaceId))
+
+      const first = yield* InfraFixture.org
+      const installed = (yield* install(first.admin, first.home.id)).apps["review-tools"]
+      expect(installed).toMatch(/^review-tools-[a-z0-9]{6}$/u)
+      expect(yield* owned(first.home.id)).toEqual([
+        { slug: installed ?? "", skills: { "review-diff": expect.objectContaining({ instructions: "Read it." }) } },
+      ])
+
+      const again = yield* installer.preview(first.admin, request(first.home.id))
+      expect(again.problems).toContain(
+        `Skill “review-diff” is already in app “${installed}”. An organization can have one skill with this name.`,
+      )
+
+      const second = yield* InfraFixture.org
+      const elsewhere = (yield* install(second.admin, second.home.id)).apps["review-tools"]
+      expect(elsewhere).toMatch(/^review-tools-[a-z0-9]{6}$/u)
+      expect(elsewhere).not.toBe(installed)
     }),
   )
 

@@ -278,6 +278,7 @@ export const layer = Layer.mergeAll(
             TemplateCatalog.layer,
             Space.layer,
             settingsAndAgents,
+            App.layer,
             ChannelMappings.layer,
             Memory.layer,
             schedules,

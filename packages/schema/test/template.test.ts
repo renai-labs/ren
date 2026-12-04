@@ -64,11 +64,50 @@ describe("template fragments", () => {
     expect(result.uses.apps).toEqual(["notion"])
   })
 
-  test("rejects a destination wrapper, a rename, and a local app definition", () => {
+  test("rejects a destination wrapper and a rename", () => {
     expect(() => fragment({ spaces: { briefing: {} } })).toThrow()
     expect(() => fragment({ agents: { writer: { renamedFrom: ["other"] } } })).toThrow()
-    expect(() => fragment({ apps: { notion: { name: "Local", description: "Not the registry app." } } })).toThrow()
     expect(() => fragment({ uses: { apps: ["notion", "notion"] } })).toThrow()
+  })
+
+  describe("custom apps", () => {
+    const skill = { type: "content", description: "Check a diff.", instructions: "Read the diff first." }
+    const app = { name: "Review Tools", description: "Review skills.", skills: { "review-diff": skill } }
+    const reject = (changes: Record<string, unknown>, slug = "review-tools", message = "holds only skills") =>
+      expect(() => fragment({ apps: { [slug]: { ...app, ...changes } } })).toThrow(message)
+
+    test("accepts an app that holds only skills written in the template", () => {
+      expect(Object.keys(fragment({ apps: { "review-tools": app } }).apps["review-tools"]?.skills ?? {})).toEqual([
+        "review-diff",
+      ])
+    })
+
+    test("rejects anything else an app can hold", () => {
+      reject({ skills: {} })
+      reject({
+        mcps: {
+          docs: {
+            name: "Docs",
+            description: "Docs search.",
+            transport: { type: "remote", url: "https://mcp.example.com" },
+            auth: { type: "none" },
+          },
+        },
+      })
+      reject({ requiredCredentials: [{ kind: "env", name: "TOKEN" }] })
+      reject({ dependsOn: ["notion"] })
+      reject({ skills: { "review-diff": { type: "upstream", upstream: { url: "https://example.com/x", path: "." } } } })
+      reject({ skills: { "review-diff": { ...skill, requiredCredentials: [{ kind: "env", name: "TOKEN" }] } } })
+    })
+
+    test("leaves room for the install suffix and keeps registry slugs apart", () => {
+      reject({}, "a".repeat(58), "characters or fewer for a template app slug")
+      expect(() => fragment({ apps: { notion: app }, uses: { apps: ["notion"] } })).toThrow()
+    })
+
+    test("rejects a skill that two apps define", () => {
+      expect(() => fragment({ apps: { "review-tools": app, "more-tools": app } })).toThrow("Move it into an app")
+    })
   })
 
   test("checks native references and install defaults", () => {

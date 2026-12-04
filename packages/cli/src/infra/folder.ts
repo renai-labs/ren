@@ -314,9 +314,7 @@ const reader = (root: string, files: ReadonlyArray<string>, problems: Array<Outp
       agents: await entries(children(files, `${folder}agents/`), (name) =>
         settled(`${folder}agents/${name}/`, "agent.yaml"),
       ),
-      ...(!options?.template && {
-        apps: await entries(children(files, `${folder}apps/`), (slug) => app(`${folder}apps/${slug}/`)),
-      }),
+      apps: await entries(children(files, `${folder}apps/`), (slug) => app(`${folder}apps/${slug}/`)),
       memory: await textFiles(`${folder}memory/`, "A memory"),
     }
   }
@@ -336,16 +334,22 @@ export const template = async (
   const entries = await readdir(root, { withFileTypes: true, recursive: true })
   const files = entries.flatMap((entry) => {
     const file = relative(root, join(entry.parentPath, entry.name))
-    if (entry.isDirectory() && /^(agents(?:\/[a-z0-9-]+)?|memory(?:\/[^/]+)*)$/.test(file)) return []
+    if (
+      entry.isDirectory() &&
+      /^(agents(?:\/[a-z0-9-]+)?|memory(?:\/[^/]+)*|apps(?:\/[a-z0-9-]+(?:\/skills(?:\/[a-z0-9-]+(?:\/[^/]+)*)?)?)?)$/.test(
+        file,
+      )
+    )
+      return []
     if (
       !entry.isFile() ||
-      !/^(space\.yaml|instructions\.md|(?:channels|schedules|webhooks)\.yaml|agents\/[a-z0-9-]+\/(?:instructions\.md|agent\.yaml)|memory\/.+\.md)$/.test(
+      !/^(space\.yaml|instructions\.md|(?:channels|schedules|webhooks)\.yaml|agents\/[a-z0-9-]+\/(?:instructions\.md|agent\.yaml)|memory\/.+\.md|apps\/[a-z0-9-]+\/(?:app\.yaml|skills\/[a-z0-9-]+\/.+))$/.test(
         file,
       )
     ) {
       problems.push({
         path: file,
-        message: "Unsupported template entry. Use native space files and registry app references.",
+        message: "Unsupported template entry. Use native space files and apps that hold only skills.",
       })
       return []
     }

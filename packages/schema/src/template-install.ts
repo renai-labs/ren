@@ -50,5 +50,8 @@ export interface Receipt extends Schema.Schema.Type<typeof Receipt> {}
 export const Receipt = Schema.Struct({
   spaceId: Space.ID,
   agentIds: Schema.Record(Agent.Name, Agent.ID),
+  apps: Schema.Record(Primitive.Slug, Primitive.Slug).annotate({
+    description: "The slug of each installed app, by its slug in the template.",
+  }),
   factory: Schema.Boolean,
 }).annotate({ identifier: "TemplateInstall.Receipt" })
