@@ -18,7 +18,6 @@ export type PreviewInput = {
   readonly destination: Destination
   readonly agents?: string[]
   readonly names?: Record<string, string>
-  readonly answers?: Record<string, string>
   readonly bindings?: Record<string, Bound>
   readonly chatOnly?: boolean
 }
@@ -34,19 +33,6 @@ export type PreviewOutput = {
   readonly problems: ReadonlyArray<string>
 }
 
-export type SetupSetting = {
-  readonly label: string
-  readonly type: "choice" | "timezone"
-  readonly target: {
-    readonly kind: "schedule.cron" | "channel.triggers" | "schedule.timeZone" | "agent.preference"
-    readonly resource: string
-  }
-  readonly options?: Readonly<
-    Record<string, { readonly label: string; readonly value: string | ReadonlyArray<string> }>
-  >
-  readonly default?: string
-}
-
 export type Entry = {
   readonly slug: string
   readonly name: string
@@ -56,8 +42,10 @@ export type Entry = {
     readonly body: string | null
     readonly categories: Readonly<Record<string, ReadonlyArray<string>>>
     readonly examplePrompts: ReadonlyArray<string>
-    readonly setup?: Readonly<Record<string, SetupSetting>>
   }
+  readonly onboarding: Readonly<
+    Record<string, { readonly title: string; readonly agent: string; readonly description: string }>
+  >
   readonly fragment: {
     readonly agents: Readonly<Record<string, { readonly description?: string | null }>>
     readonly uses: {
@@ -88,43 +76,11 @@ export type Draft = {
   readonly newSlug: string
   readonly agents: ReadonlySet<string>
   readonly names: Readonly<Record<string, string>>
-  readonly answers: Readonly<Record<string, string>>
   readonly bindings: Readonly<Record<string, Binding>>
 }
 
-const sameSet = (values: ReadonlyArray<string>, expected: ReadonlyArray<string>) =>
-  values.length === expected.length && expected.every((value) => values.includes(value))
-
-type Options = ReadonlyArray<readonly [string, { readonly value: string | ReadonlyArray<string> }]>
-
-const pick = (options: Options, match: (value: string | ReadonlyArray<string>) => boolean) =>
-  options.find(([, option]) => match(option.value))?.[0] ?? options.at(0)?.[0] ?? ""
-
-const choiceDefault = (entry: Entry, setting: SetupSetting) => {
-  const options = Object.entries(setting.options ?? {})
-  const resource = setting.target.resource
-  if (setting.target.kind === "agent.preference") return setting.default ?? pick(options, () => false)
-  if (setting.target.kind === "schedule.cron") {
-    const cron = entry.fragment.schedules[resource]?.cron
-    return pick(options, (value) => value === cron)
-  }
-  const declared = Object.keys(entry.fragment.channels[resource]?.triggers ?? {})
-  return pick(options, (value) => Array.isArray(value) && sameSet(value, declared))
-}
-
-export const defaultAnswer = (entry: Entry, setting: SetupSetting) =>
-  setting.type === "timezone"
-    ? (entry.fragment.schedules[setting.target.resource]?.timeZone ?? "")
-    : choiceDefault(entry, setting)
-
 export const initialDraft = (entry: Entry, spaceId: string | undefined): Draft => {
   const agentNames = Object.keys(entry.fragment.agents)
-  const answers = Object.fromEntries(
-    Object.entries(entry.listing.setup ?? {}).flatMap(([key, setting]) => {
-      const answer = defaultAnswer(entry, setting)
-      return answer === "" ? [] : ([[key, answer]] as const)
-    }),
-  )
   return {
     destination: spaceId ? "existing" : "new",
     spaceId: spaceId ?? "",
@@ -132,7 +88,6 @@ export const initialDraft = (entry: Entry, spaceId: string | undefined): Draft =
     newSlug: entry.slug,
     agents: new Set(agentNames),
     names: Object.fromEntries(agentNames.map((name) => [name, name] as const)),
-    answers,
     bindings: {},
   }
 }
@@ -151,17 +106,6 @@ const boundTo = (binding: Binding | undefined): Bound | undefined => {
     : undefined
 }
 
-export const selectedSettings = (entry: Entry, draft: Draft) =>
-  Object.entries(entry.listing.setup ?? {}).filter(([, setting]) => {
-    const target = setting.target
-    if (target.kind === "channel.triggers")
-      return (
-        boundOf(draft, target.resource) && selectedChannels(entry, draft).some(([slug]) => slug === target.resource)
-      )
-    if (target.kind === "agent.preference") return draft.destination === "new" || draft.agents.has(target.resource)
-    return draft.destination === "new"
-  })
-
 export const payloadOf = (entry: Entry, draft: Draft): PreviewInput => {
   const agentNames = Object.keys(entry.fragment.agents)
   const selectedAgents = agentNames.filter((name) => draft.agents.has(name))
@@ -177,9 +121,6 @@ export const payloadOf = (entry: Entry, draft: Draft): PreviewInput => {
       return bound ? ([[slug, bound]] as const) : []
     }),
   )
-  const answers = Object.fromEntries(
-    selectedSettings(entry, draft).flatMap(([key]) => (draft.answers[key] ? [[key, draft.answers[key]]] : [])),
-  )
   return {
     slug: entry.slug,
     destination:
@@ -188,7 +129,6 @@ export const payloadOf = (entry: Entry, draft: Draft): PreviewInput => {
         : { kind: "new", name: draft.newName.trim(), slug: draft.newSlug.trim() },
     ...(draft.destination === "existing" && agentNames.length > 0 && { agents: selectedAgents }),
     ...(Object.keys(names).length > 0 && { names }),
-    ...(Object.keys(answers).length > 0 && { answers }),
     ...(Object.keys(bindings).length > 0 && { bindings }),
     ...(selectedChannels(entry, draft).length > 0 && Object.keys(bindings).length === 0 && { chatOnly: true }),
   }
@@ -240,13 +180,15 @@ export const isStraightInstall = (entry: Entry, draft: Draft) =>
   !entry.fragment.uses.apps?.length
 
 export const addsOneAgent = (plan: PreviewOutput) => {
-  const writes = plan.changes.filter((change) => change.action !== "skip")
+  const writes = plan.changes.filter((change) => change.action !== "skip" && change.kind !== "task")
   return (
     plan.problems.length === 0 && writes.length === 1 && writes[0]?.kind === "agent" && writes[0].action === "create"
   )
 }
 
-export const setupMessageOf = (entry: Entry, plan: PreviewOutput) => {
+export const firstMessageOf = (entry: Entry, plan: PreviewOutput, tasks: ReadonlyArray<{ readonly id: string }>) => {
+  if (tasks.length)
+    return `Run the onboarding tasks for ${entry.name}, in order: ${tasks.map((task) => `/tasks/${task.id}`).join(", ")}.`
   const places = plan.changes.filter((change) => change.kind === "channel" && change.action !== "skip")
   return places.length
     ? `Set up ${entry.name} for ${places.map((change) => change.name).join(", ")}.`

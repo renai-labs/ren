@@ -41,7 +41,7 @@ import { Onboarding } from "../../src/onboarding.js"
 import { TestProvider } from "./hand-provider.js"
 import { Seed } from "./seed.js"
 
-const runner = Layer.succeed(
+export const runner = Layer.succeed(
   SessionRunner.Service,
   SessionRunner.Service.of({
     create: () => Effect.void,

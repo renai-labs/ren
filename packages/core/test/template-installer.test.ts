@@ -7,6 +7,12 @@ import { Database } from "@ren/db/database"
 import { eq } from "drizzle-orm"
 import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect"
 import { Agent } from "../src/agent.js"
+import { ChannelNotice } from "../src/channel-notice.js"
+import { GitHubApp } from "../src/github-app.js"
+import { PullRequest } from "../src/pull-request.js"
+import { Task } from "../src/task.js"
+import { TaskCard } from "../src/task-card.js"
+import { TaskFiles } from "../src/task/files.js"
 import type { Actor } from "../src/actor.js"
 import { ChannelMappings } from "../src/channel-mappings.js"
 import { ChannelProvider } from "../src/channel-provider.js"
@@ -85,6 +91,17 @@ const github: ChannelProvider.Provider = {
 const it = testEffect(
   TemplateInstaller.layer.pipe(
     Layer.provideMerge(source),
+    Layer.provideMerge(
+      Task.layer.pipe(
+        Layer.provide([
+          InfraFixture.runner,
+          TaskCard.layerNone,
+          ChannelNotice.layerLog,
+          TaskFiles.layerNone,
+          PullRequest.layer.pipe(Layer.provide(GitHubApp.layerNone)),
+        ]),
+      ),
+    ),
     Layer.provideMerge(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([Option.some(github)])))),
   ),
 )
@@ -264,6 +281,52 @@ describe("TemplateInstaller", () => {
       const elsewhere = (yield* install(second.admin, second.home.id)).created.find((item) => item.kind === "app")?.name
       expect(elsewhere).toMatch(/^review-tools-[a-z0-9]{6}$/u)
       expect(elsewhere).not.toBe(installed)
+    }),
+  )
+
+  it.live("creates the onboarding tasks for the installed agent, without starting them", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const tasks = yield* Task.Service
+      const o = yield* InfraFixture.org
+      const entry = Schema.decodeUnknownSync(Template.Entry)({
+        ...Schema.encodeSync(Template.Entry)(standalone("review-crew-onboarding")),
+        onboarding: {
+          "review-mode": {
+            title: "Choose when to review",
+            agent: "reviewer",
+            description: "Ask whether to review automatically or on mention, then update the repository binding.",
+          },
+        },
+      })
+      yield* catalog({ templates: [entry] })
+      const request = Schema.decodeUnknownSync(TemplateInstall.Input)({
+        slug: entry.slug,
+        destination: { kind: "existing", spaceId: o.home.id },
+        agents: ["reviewer"],
+        names: { reviewer: "critic" },
+      })
+
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.changes).toContainEqual({
+        action: "create",
+        kind: "task",
+        name: "Choose when to review",
+        description: "Onboarding for critic. It runs in the agent’s first chat.",
+      })
+      const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
+      const agentId = receipt.created.find((item) => item.kind === "agent")?.id
+      const taskId = receipt.created.find((item) => item.kind === "task" && item.source === "review-mode")?.id
+      if (!taskId) throw new Error("No onboarding task in the receipt")
+
+      const task = yield* tasks.get(o.admin, taskId)
+      expect(task).toMatchObject({
+        title: "Choose when to review",
+        description: entry.onboarding["review-mode"]?.description,
+        agentId,
+        session: null,
+      })
     }),
   )
 

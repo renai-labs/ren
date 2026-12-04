@@ -42,7 +42,6 @@ import {
   ConnectButton,
   ProviderRow,
   IncludedRow,
-  SetupField,
   TemplateIcon,
   type Icon,
 } from "./installer-fields.js"
@@ -50,7 +49,7 @@ import {
   addsOneAgent,
   boundOf,
   chosenAgentsOf,
-  defaultAnswer,
+  firstMessageOf,
   initialDraft,
   installsFor,
   invalidOf,
@@ -60,8 +59,6 @@ import {
   nameErrorOf,
   payloadOf,
   selectedChannels,
-  selectedSettings,
-  setupMessageOf,
   slugOf,
   type Draft,
   type Entry,
@@ -265,49 +262,24 @@ function SpaceField(props: FormProps) {
   )
 }
 
-function SettingFields(
-  props: FormProps & { settings: ReturnType<typeof selectedSettings>; provider?: "github" | "slack" },
-) {
-  return props.settings.map(([key, setting]) => (
-    <SetupField
-      key={key}
-      {...(props.provider && { provider: props.provider })}
-      settingKey={key}
-      setting={setting}
-      value={props.draft.answers[key] ?? defaultAnswer(props.entry, setting)}
-      disabled={props.busy}
-      onChange={(value) => props.update((current) => ({ ...current, answers: { ...current.answers, [key]: value } }))}
-    />
-  ))
-}
-
 function ChannelBindings(props: FormProps & { installs: ReadonlyArray<ChannelInstallInfo> }) {
-  const settings = selectedSettings(props.entry, props.draft)
   return selectedChannels(props.entry, props.draft).map(([slug, channel]) => (
-    <div key={slug} className="flex flex-col gap-4">
-      <ChannelBindingField
-        slug={slug}
-        channel={channel}
-        installs={props.installs}
-        binding={props.draft.bindings[slug]}
-        problem={
-          props.submitted && !boundOf(props.draft, slug) && linkingOf(props.entry, props.draft)
-            ? `Choose a ${Channels.byId[channel.kind].noun}.`
-            : undefined
-        }
-        disabled={props.busy}
-        onChange={(binding) =>
-          props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
-        }
-      />
-      <SettingFields
-        {...props}
-        provider={channel.kind}
-        settings={settings.filter(
-          ([, setting]) => setting.target.kind === "channel.triggers" && setting.target.resource === slug,
-        )}
-      />
-    </div>
+    <ChannelBindingField
+      key={slug}
+      slug={slug}
+      channel={channel}
+      installs={props.installs}
+      binding={props.draft.bindings[slug]}
+      problem={
+        props.submitted && !boundOf(props.draft, slug) && linkingOf(props.entry, props.draft)
+          ? `Choose a ${Channels.byId[channel.kind].noun}.`
+          : undefined
+      }
+      disabled={props.busy}
+      onChange={(binding) =>
+        props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
+      }
+    />
   ))
 }
 
@@ -478,13 +450,13 @@ const primaryLabelOf = (state: { applying: boolean; checking: boolean; failed: b
   return state.ready ? "Add template" : "Continue"
 }
 
-type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string }> }
+type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string; source?: string }> }
 
-const firstAgentOf = (result: ApplyResult) => result.created.find((item) => item.kind === "agent")?.id
+const firstAgentOf = (result: ApplyResult) => result.created.find((item) => item.kind === "agent")
 const hasFactory = (result: ApplyResult) => result.created.some((item) => item.kind === "factory")
 
 const destinationOf = (result: ApplyResult) => {
-  const agentId = firstAgentOf(result)
+  const agentId = firstAgentOf(result)?.id
   if (hasFactory(result)) return { to: "/spaces/$spaceId/factory", params: { spaceId: result.spaceId } } as const
   if (agentId) return { to: "/spaces/$spaceId/agents/$agentId", params: { spaceId: result.spaceId, agentId } } as const
   return { to: "/spaces/$spaceId", params: { spaceId: result.spaceId } } as const
@@ -517,10 +489,14 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     apply.reset()
   }
   const openChat = (result: ApplyResult, reviewed: PreviewOutput) => {
-    const agentId = firstAgentOf(result)
+    const agent = firstAgentOf(result)
+    const agentId = agent?.id
     if (hasFactory(result) || !agentId) return void navigate({ ...destinationOf(result), replace: true })
+    const tasks = result.created.filter(
+      (item) => item.kind === "task" && item.source && entry.onboarding[item.source]?.agent === agent.source,
+    )
     const sessionId = Session.ID.create()
-    const message = { id: SessionMessage.ID.create(), text: setupMessageOf(entry, reviewed) }
+    const message = { id: SessionMessage.ID.create(), text: firstMessageOf(entry, reviewed, tasks) }
     const created = chat.mutateAsync({ id: sessionId, spaceId: Space.ID.make(result.spaceId), agentId, message })
     startChat(platform, me.user.id, sessionId, { spaceId: result.spaceId, created, message })
     void navigate({ to: "/sessions/$sessionId", params: { sessionId }, replace: true })
@@ -580,12 +556,6 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
             <>
               <SpaceField {...form} />
               <ChannelSection {...form} />
-              <SettingFields
-                {...form}
-                settings={selectedSettings(entry, draft).filter(
-                  ([, setting]) => setting.target.kind !== "channel.triggers",
-                )}
-              />
               <IncludesSection {...form} renaming={renaming} />
             </>
           )}

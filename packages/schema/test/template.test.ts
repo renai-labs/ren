@@ -4,56 +4,28 @@ import { Template } from "../src/template.js"
 
 const fragment = Schema.decodeUnknownSync(Template.Fragment, { onExcessProperty: "error" })
 
-describe("template install choices", () => {
+describe("template entries", () => {
   const entry = {
     slug: "example-review",
     name: "Example Review",
     description: "Review a pull request.",
     publisher: "ren",
-    fragment: {
-      agents: { reviewer: { description: "Read the diff." } },
-      channels: {
-        repository: { kind: "github", purpose: "Review", agent: "reviewer", triggers: { pull_request_ready: {} } },
-      },
-    },
+    fragment: { agents: { reviewer: { description: "Read the diff." } } },
+    listing: {},
   }
-  const compile = (settings: Record<string, unknown>) =>
-    Schema.decodeUnknownSync(Template.Entry, { onExcessProperty: "error" })({ ...entry, listing: { setup: settings } })
-  const mode = {
-    type: "choice",
-    label: "When should the reviewer run?",
-    target: { kind: "channel.triggers", resource: "repository" },
-    options: {
-      ready: { label: "When ready", value: ["pull_request_ready"] },
-      mention: { label: "On mention", value: [] },
-    },
-  }
-  test("offers mention-only without inventing a trigger or changing the source", () => {
-    expect(compile({ mode }).kind).toBe("space")
-    expect(compile({ mode }).fragment.channels.repository?.triggers).toEqual({ pull_request_ready: {} })
-    expect(() =>
-      compile({ mode: { ...mode, options: { ...mode.options, push: { label: "On push", value: ["push"] } } } }),
-    ).toThrow("undeclared trigger")
+  const compile = (extra: Record<string, unknown>) =>
+    Schema.decodeUnknownSync(Template.Entry, { onExcessProperty: "error" })({ ...entry, ...extra })
+  const task = { title: "Choose when to review", agent: "reviewer", description: "Ask, then apply the answer." }
+
+  test("is a space template with no onboarding by default", () => {
+    expect(compile({})).toMatchObject({ kind: "space", onboarding: {} })
   })
-  test("rejects a repeated trigger and ambiguous defaults", () => {
-    expect(() =>
-      compile({
-        mode: { ...mode, options: { ready: { label: "Ready", value: ["pull_request_ready", "pull_request_ready"] } } },
-      }),
-    ).toThrow()
-    expect(() => compile({ mode: { ...mode, options: { ...mode.options, again: mode.options.ready } } })).toThrow(
-      "One option must match",
+
+  test("gives each onboarding task to an agent of the template", () => {
+    expect(compile({ onboarding: { "review-mode": task } }).onboarding["review-mode"]?.agent).toBe("reviewer")
+    expect(() => compile({ onboarding: { "review-mode": { ...task, agent: "missing" } } })).toThrow(
+      'declares no agent "missing"',
     )
-  })
-  test("requires an agent preference to name a real option", () => {
-    const detail = {
-      type: "choice",
-      label: "Report length",
-      target: { kind: "agent.preference", resource: "reviewer" },
-      options: { short: { label: "Short", value: "brief" } },
-    }
-    expect(compile({ detail: { ...detail, default: "short" } }).listing.setup?.detail).toBeDefined()
-    expect(() => compile({ detail: { ...detail, default: "missing" } })).toThrow("listed default")
   })
 })
 

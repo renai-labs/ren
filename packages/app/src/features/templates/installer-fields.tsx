@@ -14,21 +14,18 @@ import { IconAgent } from "@ren/ui/heroicons"
 import { Button } from "@ren/ui/button"
 import { Checkbox } from "@ren/ui/checkbox"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
-import { Field, FieldDescription, FieldError, FieldLabel, FieldLegend, FieldSet, FieldTitle } from "@ren/ui/field"
-import { Input } from "@ren/ui/input"
+import { Field, FieldError, FieldLabel } from "@ren/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
-import { RadioGroup, RadioGroupItem } from "@ren/ui/radio-group"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
-import { Switch } from "@ren/ui/switch"
 import { cn } from "cn"
 import type { ComponentType, ReactNode } from "react"
 import { GitHubMark, SlackMark } from "../../icons/brands.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { installsFor, placeLabel, type Binding, type Entry, type SetupSetting } from "./installer.js"
+import { installsFor, placeLabel, type Binding, type Entry } from "./installer.js"
 
 export type Icon = ComponentType<{ className?: string }>
 
@@ -169,134 +166,6 @@ export function ConnectButton(props: { provider: Provider }) {
       {busy ? "Connecting…" : "Connect"}
     </Button>
   )
-}
-
-type SetupProps = {
-  settingKey: string
-  setting: SetupSetting
-  value: string
-  disabled: boolean
-  onChange: (value: string) => void
-}
-
-const optionsOf = (setting: SetupSetting) =>
-  Object.entries(setting.options ?? {}).map(([key, option]) => ({ value: key, label: option.label }))
-
-function TimezoneField(props: SetupProps) {
-  const id = `setup-${props.settingKey}`
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{props.setting.label}</FieldLabel>
-      <Input
-        id={id}
-        value={props.value}
-        disabled={props.disabled}
-        placeholder="Europe/London"
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-      <FieldDescription>Use an IANA time zone, such as Europe/London.</FieldDescription>
-    </Field>
-  )
-}
-
-function ChoiceCards(props: SetupProps) {
-  const id = `setup-${props.settingKey}`
-  return (
-    <FieldSet className="gap-2.5">
-      <FieldLegend variant="label" className="mb-0">
-        {props.setting.label}
-      </FieldLegend>
-      <RadioGroup
-        value={props.value}
-        disabled={props.disabled}
-        className="gap-2"
-        onValueChange={(value) => {
-          if (typeof value === "string") props.onChange(value)
-        }}
-      >
-        {optionsOf(props.setting).map((option) => (
-          <FieldLabel key={option.value} htmlFor={`${id}-${option.value}`} className="bg-background">
-            <Field orientation="horizontal" className="gap-2.5">
-              <RadioGroupItem id={`${id}-${option.value}`} value={option.value} />
-              <FieldTitle className="font-normal">{option.label}</FieldTitle>
-            </Field>
-          </FieldLabel>
-        ))}
-      </RadioGroup>
-    </FieldSet>
-  )
-}
-
-function ChoiceSelect(props: SetupProps) {
-  const id = `setup-${props.settingKey}`
-  const options = optionsOf(props.setting)
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{props.setting.label}</FieldLabel>
-      <Select
-        items={options}
-        value={props.value || null}
-        onValueChange={(value) => {
-          if (typeof value === "string") props.onChange(value)
-        }}
-        disabled={props.disabled}
-      >
-        <SelectTrigger id={id} className="w-full">
-          <SelectValue placeholder="Choose an option" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </Field>
-  )
-}
-
-const toggleOf = (setting: SetupSetting) => {
-  const options = Object.entries(setting.options ?? {})
-  const off = options.find(([, option]) => Array.isArray(option.value) && option.value.length === 0)
-  const on = options.find(([, option]) => Array.isArray(option.value) && option.value.length > 0)
-  return setting.target.kind === "channel.triggers" && options.length === 2 && off && on ? { on, off } : undefined
-}
-
-function TriggerSwitch(props: SetupProps & { provider: Provider }) {
-  const { api } = RouterContext.useRouterContext()
-  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
-  const toggle = toggleOf(props.setting)
-  if (!toggle) return null
-  const onValue = toggle.on[1].value
-  const trigger = offered.data?.items
-    .find((each) => each.id === props.provider)
-    ?.triggers.find((each) => Array.isArray(onValue) && each.id === onValue.at(0))
-  const id = `setup-${props.settingKey}`
-  return (
-    <Field orientation="horizontal" className="items-start gap-3">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <FieldLabel htmlFor={id}>{trigger?.title ?? toggle.on[1].label}</FieldLabel>
-        <FieldDescription className="text-xs/5">Off: {toggle.off[1].label.toLowerCase()}.</FieldDescription>
-      </div>
-      <Switch
-        id={id}
-        className="mt-0.5"
-        checked={props.value === toggle.on[0]}
-        disabled={props.disabled}
-        onCheckedChange={(checked) => props.onChange(checked ? toggle.on[0] : toggle.off[0])}
-      />
-    </Field>
-  )
-}
-
-export function SetupField(props: SetupProps & { provider?: Provider }) {
-  if (props.setting.type === "timezone") return <TimezoneField {...props} />
-  if (props.provider && toggleOf(props.setting)) return <TriggerSwitch {...props} provider={props.provider} />
-  if (optionsOf(props.setting).length <= 4) return <ChoiceCards {...props} />
-  return <ChoiceSelect {...props} />
 }
 
 function AccountSelect(props: {
