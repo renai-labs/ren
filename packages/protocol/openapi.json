@@ -32089,9 +32089,16 @@
           },
           "fragment": {
             "type": "object"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Template.UsedApp"
+            },
+            "description": "The listed registry apps of fragment.uses.apps, in order."
           }
         },
-        "required": ["slug", "name", "description", "publisher", "listing", "fragment"],
+        "required": ["slug", "name", "description", "publisher", "listing", "fragment", "apps"],
         "additionalProperties": false
       },
       "Template.Listing": {
@@ -32188,6 +32195,35 @@
         },
         "required": ["slug", "name", "description", "publisher", "listing"],
         "additionalProperties": false
+      },
+      "Template.UsedApp": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "access": {
+            "type": "string",
+            "enum": ["credits", "none", "sign-in"],
+            "description": "`credits`: Ren runs it on Ren credits. `none`: it needs no account. `sign-in`: the person connects their own account."
+          }
+        },
+        "required": ["slug", "name", "icon", "access"],
+        "additionalProperties": false,
+        "description": "A registry app that a template uses."
       },
       "TemplateInstall.Apply": {
         "type": "object",

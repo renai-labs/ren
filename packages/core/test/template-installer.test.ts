@@ -530,6 +530,10 @@ describe("TemplateInstaller", () => {
           }),
         ],
       })
+      expect(yield* TemplateCatalog.appsOf(["design-tool", "unlisted", "credits-search"])).toEqual([
+        { slug: "design-tool", name: "Design Tool", icon: null, access: "sign-in" },
+        { slug: "credits-search", name: "Credits Search", icon: null, access: "credits" },
+      ])
       const entry = standalone("review-crew-apps", { uses: { apps: ["credits-search", "design-tool"] } })
       yield* catalog({ templates: [entry] })
       const request = input(entry.slug, { kind: "new", name: "Apps Space", slug: "apps-space" })

@@ -60,6 +60,24 @@ function Prompt(props: { text: string }) {
   )
 }
 
+function AppTile(props: { name: string; icon: string | undefined }) {
+  const [failed, setFailed] = useState(false)
+  if (props.icon && !failed)
+    return (
+      <img
+        src={props.icon}
+        alt=""
+        onError={() => setFailed(true)}
+        className="size-9 rounded-lg bg-l-soft object-cover"
+      />
+    )
+  return (
+    <span className="grid size-9 place-items-center rounded-lg bg-l-soft l-body text-l-muted" aria-hidden>
+      {props.name.at(0)}
+    </span>
+  )
+}
+
 function AdditionName(props: { item: Addition }) {
   if (props.item.kind === "GitHub")
     return (
@@ -71,6 +89,13 @@ function AdditionName(props: { item: Addition }) {
       </span>
     )
   if (connections.has(props.item.kind)) return props.item.kind
+  if (props.item.kind === "Uses" || props.item.kind === "App")
+    return (
+      <span className="inline-flex items-center gap-3">
+        <AppTile name={props.item.name} icon={props.item.icon} />
+        {props.item.name}
+      </span>
+    )
   return (
     <span className={props.item.kind === "Factory" || props.item.kind === "Memory" ? "font-l-mono" : undefined}>
       {props.item.name}

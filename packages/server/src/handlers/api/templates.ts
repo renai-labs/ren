@@ -15,10 +15,15 @@ export const TemplateCatalogHandler = HttpApiBuilder.group(Api, "template-catalo
       )
       .handle("template-catalog.get", (request) =>
         catalog.get(request.params.slug).pipe(
-          Effect.map((entry) => ({
-            ...entry,
-            fragment: Schema.decodeUnknownSync(Schema.JsonObject)(Schema.encodeSync(Template.Fragment)(entry.fragment)),
-          })),
+          Effect.flatMap((entry) =>
+            Effect.map(TemplateCatalog.appsOf(entry.fragment.uses.apps ?? []), (apps) => ({
+              ...entry,
+              fragment: Schema.decodeUnknownSync(Schema.JsonObject)(
+                Schema.encodeSync(Template.Fragment)(entry.fragment),
+              ),
+              apps,
+            })),
+          ),
           Effect.catchTags({ "Primitive.NotFound": Primitive.notFound, "Primitive.Conflict": Primitive.conflict }),
         ),
       )
