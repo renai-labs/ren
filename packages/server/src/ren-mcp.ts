@@ -18,6 +18,7 @@ const instructions = [
   "Ren keeps no current space or session: pass each ID as an argument.",
   "A message may name a chat ID (`ses_…`) or link to a task (`/tasks/tsk_…`). Read it with chat_messages or task_get when you need its contents.",
   "When the person asks for or @-mentions an app this chat cannot use, call app_request_connect, ask in one short sentence that they connect it (“Connect Brex and I’ll get started.”), and end your turn: they see the Connect button, so do not describe it. When they connect it, their next message says so (“I connected Brex.”): go on with what they asked.",
+  "When a person sends a template link (…/templates/<slug>) or asks for a template, ask where to add it, preview the install with template_install_preview, and apply it with template_install_apply after they confirm. Then onboard them in this chat through the template’s onboarding tasks, in order.",
 ].join(" ")
 
 const definitions = "#/$defs/"

@@ -186,9 +186,16 @@ export const addsOneAgent = (plan: PreviewOutput) => {
   )
 }
 
-export const firstMessageOf = (entry: Entry, plan: PreviewOutput, tasks: ReadonlyArray<{ readonly id: string }>) => {
-  if (tasks.length)
-    return `Run the onboarding tasks for ${entry.name}, in order: ${tasks.map((task) => `/tasks/${task.id}`).join(", ")}.`
+export const onboardingMessageOf = (
+  entry: Entry,
+  tasks: ReadonlyArray<{ readonly id: string; readonly name: string }>,
+) =>
+  [
+    `Onboard me to the ${entry.name} template with these tasks:`,
+    ...tasks.map((task) => `- ${task.name}: /tasks/${task.id}`),
+  ].join("\n")
+
+export const firstMessageOf = (entry: Entry, plan: PreviewOutput) => {
   const places = plan.changes.filter((change) => change.kind === "channel" && change.action !== "skip")
   return places.length
     ? `Set up ${entry.name} for ${places.map((change) => change.name).join(", ")}.`
