@@ -10,8 +10,10 @@ import { and, eq, isNull, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
 import type { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
+import { App } from "./app.js"
 import { AppProfiles } from "./app/profiles.js"
 import { AppQueries } from "./app/queries.js"
+import { AppValidation } from "./app/validation.js"
 import { ChannelMappings } from "./channel-mappings.js"
 import { ChannelProvider } from "./channel-provider.js"
 import { InfraVersions } from "./infra-specs/versions.js"
@@ -36,6 +38,11 @@ const table = Database.Schema
 const conflict = new Primitive.Conflict({ message: "The install plan changed. Review it again before installing." })
 const sortTriggers = <T extends { readonly id: string }>(items: ReadonlyArray<T>) =>
   items.toSorted((a, b) => a.id.localeCompare(b.id))
+const slugCharacters = "abcdefghijklmnopqrstuvwxyz0123456789"
+const suffix = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(Template.appSuffixLength)), (byte) =>
+    slugCharacters.charAt(byte % slugCharacters.length),
+  ).join("")
 const requirePerson = (actor: Actor.Info) =>
   actor.agent ? Effect.fail(new Primitive.Forbidden({ message: "An agent cannot install a template." })) : Effect.void
 
@@ -46,6 +53,7 @@ export const layer = Layer.effect(
     const catalog = yield* TemplateCatalog.Service
     const spaces = yield* Space.Service
     const agents = yield* Agent.Service
+    const apps = yield* App.Service
     const mappings = yield* ChannelMappings.Service
     const providers = yield* ChannelProvider.Registry
     const schedules = yield* Schedules.Service
@@ -89,6 +97,10 @@ export const layer = Layer.effect(
       )
       for (const slug of ignoredChannels) skip("channel", slug)
       if (existing && Object.keys(source.memory).length) skip("memory", "Keep this space’s memory")
+      for (const app of Object.values(source.apps)) {
+        const skills = `Skills: ${Object.keys(app.skills).join(", ")}.`
+        plus("app", app.name, existing ? `${skills} Every agent in this space can use them.` : skills)
+      }
 
       const live = yield* database.transaction((tx) =>
         Effect.gen(function* () {
@@ -119,6 +131,20 @@ export const layer = Layer.effect(
               ...(!existing ? Object.values(source.webhooks).flatMap((hook) => ("app" in hook ? [hook.app] : [])) : []),
             ]),
           ]
+          if (Object.keys(source.apps).length) {
+            const claimed = new Map(
+              [...(yield* AppValidation.claims(tx, actor.organizationId)).members.values()].flatMap((member) =>
+                Object.keys(member.row.skills).map((skill) => [skill, member.row.slug] as const),
+              ),
+            )
+            for (const skill of Object.values(source.apps).flatMap((app) => Object.keys(app.skills))) {
+              const owner = claimed.get(skill)
+              if (owner)
+                problems.push(
+                  `Skill “${skill}” is already in app “${owner}”. An organization can have one skill with this name.`,
+                )
+            }
+          }
           const appIds = new Map<string, AppSchema.ID>()
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
@@ -318,6 +344,12 @@ export const layer = Layer.effect(
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
             }
+            const appSlugs: Record<string, string> = {}
+            for (const [slug, app] of Object.entries(plan.source.apps)) {
+              const installed = `${slug}-${suffix()}`
+              yield* apps.create(actor, { ...app, slug: installed, ownerSpaceId: spaceId })
+              appSlugs[slug] = installed
+            }
             const agentIds = new Map<string, AgentSchema.ID>()
             const global = (yield* tx
               .select({ id: table.agent.id })
@@ -427,7 +459,7 @@ export const layer = Layer.effect(
                 ...(id && { agentId: id }),
               })
             }
-            return { spaceId, agentIds: Object.fromEntries(agentIds), factory: Boolean(factory) }
+            return { spaceId, agentIds: Object.fromEntries(agentIds), apps: appSlugs, factory: Boolean(factory) }
           }),
         )
       }),

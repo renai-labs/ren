@@ -6,9 +6,11 @@ import { Infra } from "./infra.js"
 import { Primitive } from "./primitive.js"
 import { Schedule } from "./schedule.js"
 
+export const appSuffixLength = 6
+
 export interface Fragment extends Schema.Schema.Type<typeof Fragment> {}
 export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
-  ...Struct.omit(fields, ["apps", "renamedFrom"]),
+  ...Struct.omit(fields, ["renamedFrom"]),
   name: Schema.optionalKey(fields.name),
 }))
   .check(
@@ -16,6 +18,24 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
       if (space.brain?.environment || space.hand?.placement === "remote" || space.uses.agents.length) {
         return "A template cannot use destination machines or agents."
       }
+      const apps = Object.entries(space.apps)
+      if (
+        apps.some(
+          ([, app]) =>
+            app.environment !== undefined ||
+            app.requiredCredentials.length ||
+            app.dependsOn.length ||
+            Object.keys(app.mcps).length ||
+            Object.keys(app.webhooks).length ||
+            !Object.keys(app.skills).length ||
+            Object.values(app.skills).some((skill) => skill.type !== "content" || skill.requiredCredentials.length),
+        )
+      )
+        return "A template app holds only skills written in the template."
+      if (apps.some(([slug]) => slug.length > Primitive.maximumSlugLength - appSuffixLength - 1))
+        return `Use ${Primitive.maximumSlugLength - appSuffixLength - 1} characters or fewer for a template app slug.`
+      if (apps.some(([slug]) => space.uses.apps?.includes(slug)))
+        return "A template app cannot have the slug of a registry app it uses."
       if (Object.values(space.agents).some((agent) => agent.renamedFrom !== undefined))
         return "A template cannot rename an agent."
       if (space.factory?.agents.some((entry) => entry.to === undefined))
@@ -32,9 +52,10 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
         )
       )
         return "Unsupported channel trigger."
-      return Infra.declarationIssues({ template: { ...space, name: space.name ?? "Template", apps: {} } }, {}).map(
-        (issue) => ({ ...issue, path: issue.path.slice(2) }),
-      )
+      return Infra.declarationIssues({ template: { ...space, name: space.name ?? "Template" } }, {}).map((issue) => ({
+        ...issue,
+        path: issue.path.slice(2),
+      }))
     }),
   )
   .annotate({ identifier: "Template.Fragment" })

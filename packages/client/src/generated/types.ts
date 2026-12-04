@@ -953,7 +953,12 @@ export type TaskLinkInfo = { id: TaskLinkID; kind: TaskLinkKind; url: string }
 
 export type TemplateInstallPreview = { digest: string; changes: Array<TemplateInstallChange>; problems: Array<string> }
 
-export type TemplateInstallReceipt = { spaceId: SpaceID; agentIds: { [x: AgentName]: AgentID }; factory: boolean }
+export type TemplateInstallReceipt = {
+  spaceId: SpaceID
+  agentIds: { [x: AgentName]: AgentID }
+  apps: { [x: PrimitiveSlug]: PrimitiveSlug }
+  factory: boolean
+}
 
 export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
 

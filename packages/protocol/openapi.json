@@ -32497,11 +32497,23 @@
               "$ref": "#/components/schemas/Agent.ID"
             }
           },
+          "apps": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Primitive.Slug_1"
+            },
+            "description": "The slug of each installed app, by its slug in the template."
+          },
           "factory": {
             "type": "boolean"
           }
         },
-        "required": ["spaceId", "agentIds", "factory"],
+        "required": ["spaceId", "agentIds", "apps", "factory"],
         "additionalProperties": false
       },
       "TooLargeErrorEncoded": {

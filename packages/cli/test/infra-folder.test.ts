@@ -31,6 +31,32 @@ describe("InfraFolder.template", () => {
     expect(result.kind).toBe("invalid")
     expect(result.problems.map((problem) => problem.path)).toContain("deploy.yaml")
   })
+
+  test("reads a custom app with its skills and their files", async () => {
+    const root = await folder({
+      "apps/review-tools/app.yaml": "name: Review Tools\ndescription: Review skills.\n",
+      "apps/review-tools/skills/review-diff/SKILL.md":
+        "---\nname: review-diff\ndescription: Check a diff.\n---\nRead it.\n",
+      "apps/review-tools/skills/review-diff/references/checklist.md": "- Tests\n",
+    })
+    const result = await InfraFolder.template(root)
+    if (result.kind !== "template") throw new Error(JSON.stringify(result.problems))
+    expect(result.fragment.apps["review-tools"]?.skills["review-diff"]).toMatchObject({
+      type: "content",
+      instructions: "Read it.\n",
+      files: { "references/checklist.md": "- Tests\n" },
+    })
+  })
+
+  test("does not accept MCPs in a custom app", async () => {
+    const root = await folder({
+      "apps/review-tools/app.yaml": "name: Review Tools\ndescription: Review skills.\n",
+      "apps/review-tools/mcps.yaml": "docs: {}\n",
+    })
+    expect((await InfraFolder.template(root)).problems.map((problem) => problem.path)).toContain(
+      "apps/review-tools/mcps.yaml",
+    )
+  })
 })
 
 describe("InfraFolder.validate", () => {
