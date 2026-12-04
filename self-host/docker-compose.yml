@@ -43,7 +43,7 @@ services:
       retries: 20
     restart: unless-stopped
 
-  # S3 for drives. rustfs-setup makes the bucket.
+  # S3 for drives. rustfs-setup makes the bucket with the curl in rustfs's own image, so there is no extra image to pull.
   rustfs:
     image: rustfs/rustfs:latest
     environment:
@@ -56,19 +56,18 @@ services:
     restart: unless-stopped
 
   rustfs-setup:
-    image: amazon/aws-cli:latest
+    image: rustfs/rustfs:latest
     depends_on:
       - rustfs
     environment:
-      AWS_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
-      AWS_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
-      AWS_DEFAULT_REGION: us-east-1
-      AWS_ENDPOINT_URL: http://rustfs:9000
+      DRIVE_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}
+      DRIVE_SECRET_ACCESS_KEY: ${DRIVE_SECRET_ACCESS_KEY}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        until aws s3api list-buckets >/dev/null 2>&1; do sleep 1; done;
-        aws s3api create-bucket --bucket ren-drives >/dev/null 2>&1 || true
+        until curl -fsS -o /dev/null -X PUT --aws-sigv4 aws:amz:us-east-1:s3
+        --user "$$DRIVE_ACCESS_KEY_ID:$$DRIVE_SECRET_ACCESS_KEY" http://rustfs:9000/ren-drives;
+        do sleep 1; done
     networks:
       - services
 
