@@ -266,9 +266,6 @@ function CatalogList() {
     <section className="l-wrap pt-16 pb-20 lg:pt-24 lg:pb-28">
       <div className="max-w-[720px] l-rise">
         <h1 className="l-display-sm text-l-fg lg:l-display-lg">Templates</h1>
-        <p className="mt-4 l-lead text-l-muted">
-          Ready-made agents, apps and automations. Add one to a new space or one of yours.
-        </p>
       </div>
 
       <div className="mt-10 flex flex-col gap-4 lg:mt-14 lg:flex-row lg:items-center lg:justify-between">
