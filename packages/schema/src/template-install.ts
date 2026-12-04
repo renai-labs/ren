@@ -41,6 +41,7 @@ export const Change = Schema.Struct({
   action: Schema.Literals(["create", "reuse", "skip"]),
   kind: Schema.String,
   name: Schema.String,
+  source: Schema.optionalKey(Schema.String.annotate({ description: "For an agent: its key in the template." })),
   description: Schema.optionalKey(Schema.String),
   startable: Schema.optionalKey(
     Schema.Boolean.annotate({
@@ -48,11 +49,48 @@ export const Change = Schema.Struct({
     }),
   ),
 }).annotate({ identifier: "TemplateInstall.Change" })
+
+export const ProblemCode = Schema.Literals([
+  "unknown-agent",
+  "agent-subset",
+  "duplicate-agent-name",
+  "reserved-agent-name",
+  "agent-name-taken",
+  "binding-skipped-channel",
+  "unknown-schedule",
+  "unknown-webhook",
+  "webhook-secret",
+  "space-slug-taken",
+  "app-unlisted",
+  "app-account",
+  "channel-connect",
+  "channel-destination",
+  "channel-install",
+  "channel-trigger",
+  "channel-place-unreachable",
+  "channel-place-bound",
+  "channel-place-repeated",
+  "nothing-to-add",
+]).annotate({ identifier: "TemplateInstall.ProblemCode" })
+export type ProblemCode = typeof ProblemCode.Type
+
+export interface Problem extends Schema.Schema.Type<typeof Problem> {}
+export const Problem = Schema.Struct({
+  code: ProblemCode,
+  message: Schema.String.annotate({ description: "What stops the install, written for the person." }),
+  subject: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "What the problem is about: an agent name, a schedule, webhook or channel slug of the template, a registry app slug, a space slug or a channel provider.",
+    }),
+  ),
+}).annotate({ identifier: "TemplateInstall.Problem", description: "A problem that stops the install." })
+
 export interface Preview extends Schema.Schema.Type<typeof Preview> {}
 export const Preview = Schema.Struct({
   digest: Schema.NonEmptyString,
   changes: Schema.Array(Change),
-  problems: Schema.Array(Schema.String),
+  problems: Schema.Array(Problem),
 }).annotate({ identifier: "TemplateInstall.Preview" })
 export interface Apply extends Schema.Schema.Type<typeof Apply> {}
 export const Apply = Schema.Struct({

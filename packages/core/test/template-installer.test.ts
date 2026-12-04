@@ -50,7 +50,14 @@ const source = Layer.effectContext(
     )
     const catalog = yield* Layer.build(
       TemplateCatalog.layer.pipe(
-        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ REN_TEMPLATE_CATALOG_URL: server.url.href }))),
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              REN_TEMPLATE_CATALOG_URL: server.url.href,
+              REN_TEMPLATE_CATALOG_TTL: "0 millis",
+            }),
+          ),
+        ),
       ),
     )
     return Context.add(catalog, CatalogFixture, (next) =>
@@ -319,6 +326,7 @@ describe("TemplateInstaller", () => {
       })
 
       const preview = yield* installer.preview(o.admin, request)
+      expect(preview.changes).toContainEqual({ action: "create", kind: "agent", name: "critic", source: "reviewer" })
       expect(preview.changes).toContainEqual({
         action: "create",
         kind: "task",
@@ -465,7 +473,11 @@ describe("TemplateInstaller", () => {
 
         const refused = yield* installer.preview(o.admin, request({ webhooks: ["signed"] }))
         expect(refused.problems).toEqual([
-          "Webhook “signed” needs its signing secret first. Turn it on after the install.",
+          {
+            code: "webhook-secret",
+            subject: "signed",
+            message: "Webhook “signed” needs its signing secret first. Turn it on after the install.",
+          },
         ])
         expect(
           refused.changes
@@ -539,7 +551,13 @@ describe("TemplateInstaller", () => {
       const request = input(entry.slug, { kind: "new", name: "Apps Space", slug: "apps-space" })
 
       const blocked = yield* installer.preview(o.admin, request)
-      expect(blocked.problems).toEqual(["Registry app “design-tool” needs a connected account."])
+      expect(blocked.problems).toEqual([
+        {
+          code: "app-account",
+          subject: "design-tool",
+          message: "Registry app “design-tool” needs a connected account.",
+        },
+      ])
       expect(
         blocked.changes.filter((change) => change.kind === "app").map((change) => [change.action, change.name]),
       ).toEqual([
@@ -613,7 +631,9 @@ describe("TemplateInstaller", () => {
       const database = yield* Database.Service
       const o = yield* InfraFixture.org
       const unconnected = template("code-review-unconnected", {
-        channels: { repository: { kind: "github", purpose: "Review pull requests.", triggers: { pull_request_ready: {} } } },
+        channels: {
+          repository: { kind: "github", purpose: "Review pull requests.", triggers: { pull_request_ready: {} } },
+        },
       })
       yield* catalog({ templates: [unconnected] })
       expect(
@@ -622,7 +642,9 @@ describe("TemplateInstaller", () => {
           destination: { kind: "new", name: "Unconnected", slug: "unconnected" },
           chatOnly: true,
         })).problems,
-      ).toEqual(["Connect GitHub before you add the template."])
+      ).toEqual([
+        { code: "channel-connect", subject: "github", message: "Connect GitHub before you add the template." },
+      ])
       const installId = ChannelInstall.ID.create()
       yield* database.db.insert(Database.Schema.channel_install).values({
         id: installId,

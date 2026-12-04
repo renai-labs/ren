@@ -108,15 +108,6 @@ export const Entry = Schema.Struct({
   )
   .annotate({ identifier: "Template.Entry" })
 
-export interface Batch extends Schema.Schema.Type<typeof Batch> {}
-export const Batch = Schema.Struct({
-  templates: Schema.Array(Entry).check(
-    Schema.makeFilter(
-      (entries) => new Set(entries.map((entry) => entry.slug)).size === entries.length || "Duplicate template slug.",
-    ),
-  ),
-}).annotate({ identifier: "Template.Batch" })
-
 export interface Summary extends Schema.Schema.Type<typeof Summary> {}
 export const Summary = Schema.Struct(Struct.omit(Entry.fields, ["fragment"])).annotate({
   identifier: "Template.Summary",

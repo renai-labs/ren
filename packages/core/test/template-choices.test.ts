@@ -111,8 +111,16 @@ describe("template choices", () => {
         names: { reviewer: "critic", writer: "critic" },
       }),
     )
-    expect(result.problems).toContain("Unknown agent “missing”.")
-    expect(result.problems).toContain("Two agents are named “critic”.")
+    expect(result.problems).toContainEqual({
+      code: "unknown-agent",
+      subject: "missing",
+      message: "Unknown agent “missing”.",
+    })
+    expect(result.problems).toContainEqual({
+      code: "duplicate-agent-name",
+      subject: "critic",
+      message: "Two agents are named “critic”.",
+    })
     const reserved = TemplateChoices.resolve(
       entry(),
       input({
@@ -121,12 +129,19 @@ describe("template choices", () => {
         names: { reviewer: "ren" },
       }),
     )
-    expect(reserved.problems).toContain("The name “ren” is reserved.")
+    expect(reserved.problems).toContainEqual({
+      code: "reserved-agent-name",
+      subject: "ren",
+      message: "The name “ren” is reserved.",
+    })
   })
 
   test("rejects a subset of agents for a new space", () => {
     const result = TemplateChoices.resolve(entry(), input({ agents: ["reviewer"] }))
-    expect(result.problems).toContain("The new space installs every agent in the template.")
+    expect(result.problems).toContainEqual({
+      code: "agent-subset",
+      message: "The new space installs every agent in the template.",
+    })
     expect(result.agents.map((agent) => agent.name)).toEqual(["reviewer", "writer"])
   })
 })

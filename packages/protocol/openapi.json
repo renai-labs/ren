@@ -32365,6 +32365,10 @@
           "name": {
             "type": "string"
           },
+          "source": {
+            "type": "string",
+            "description": "For an agent: its key in the template."
+          },
           "description": {
             "type": "string"
           },
@@ -32536,12 +32540,56 @@
           "problems": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/TemplateInstall.Problem"
             }
           }
         },
         "required": ["digest", "changes", "problems"],
         "additionalProperties": false
+      },
+      "TemplateInstall.Problem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/TemplateInstall.ProblemCode"
+          },
+          "message": {
+            "type": "string",
+            "description": "What stops the install, written for the person."
+          },
+          "subject": {
+            "type": "string",
+            "description": "What the problem is about: an agent name, a schedule, webhook or channel slug of the template, a registry app slug, a space slug or a channel provider."
+          }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": false,
+        "description": "A problem that stops the install."
+      },
+      "TemplateInstall.ProblemCode": {
+        "type": "string",
+        "enum": [
+          "unknown-agent",
+          "agent-subset",
+          "duplicate-agent-name",
+          "reserved-agent-name",
+          "agent-name-taken",
+          "binding-skipped-channel",
+          "unknown-schedule",
+          "unknown-webhook",
+          "webhook-secret",
+          "space-slug-taken",
+          "app-unlisted",
+          "app-account",
+          "channel-connect",
+          "channel-destination",
+          "channel-install",
+          "channel-trigger",
+          "channel-place-unreachable",
+          "channel-place-bound",
+          "channel-place-repeated",
+          "nothing-to-add"
+        ]
       },
       "TemplateInstall.Receipt": {
         "type": "object",
