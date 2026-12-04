@@ -107,6 +107,27 @@ function stepOf(input: {
 }
 
 export function ProfileDialog(props: ProfileTarget & { onClose: () => void }) {
+  const found = useApp(props.appId)
+  if (!found.app && !found.pending) return null
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) props.onClose()
+      }}
+    >
+      <DialogContent // ast-grep-ignore: require-overlay-title -- each step renders its DialogTitle through Screen
+        showCloseButton={false}
+        className="flex max-h-[calc(100dvh-(--spacing(8)))] min-h-[min(--spacing(120),calc(100dvh-(--spacing(8))))] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
+      >
+        <ProfileFlow {...props} />
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// oxlint-disable-next-line ren/no-comments -- The steps of ProfileDialog without the dialog, for a surface that already is one. onBack shows a Back button on the first step.
+export function ProfileFlow(props: ProfileTarget & { onClose: () => void; onBack?: (() => void) | undefined }) {
   const { api } = RouterContext.useRouterContext()
   const found = useApp(props.appId)
   const [profileId, setProfileId] = useState(props.profileId)
@@ -168,55 +189,45 @@ export function ProfileDialog(props: ProfileTarget & { onClose: () => void }) {
     if ((step === "connect" || step === "edit") && adding) return () => toMode("resolve", "back")
     if (step === "add" && mode !== "resolve" && !props.newAccount) return () => toMode("resolve", "back")
     if (step === "add" && !props.from) return () => move("back", () => setFrom(undefined))
-    return null
+    return props.onBack ?? null
   })()
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
-      }}
-    >
-      <DialogContent // ast-grep-ignore: require-overlay-title -- each step renders its DialogTitle through Screen
-        showCloseButton={false}
-        className="flex max-h-[calc(100dvh-(--spacing(8)))] min-h-[min(--spacing(120),calc(100dvh-(--spacing(8))))] flex-col gap-0 overflow-hidden p-0 sm:max-w-md"
-      >
-        {back ? (
-          <Button variant="ghost" size="sm" className="absolute top-3 left-3 z-10 text-muted-foreground" onClick={back}>
-            <IconChevronLeft data-icon="inline-start" />
-            Back
-          </Button>
-        ) : null}
-        <div key={[step, mode, from?.spaceId].join("-")} className={cn("flex min-h-0 flex-1 flex-col", slides[motion])}>
-          <ProfileStep
-            app={found.app}
-            profile={profile.data}
-            step={step}
-            from={from}
-            mode={mode}
-            replacing={replacing}
-            waiting={waiting}
-            onBegin={begin}
-            onMode={(next) => toMode(next, "in")}
-            onSpace={(space) => move("in", () => setFrom(space))}
-            onOpen={(id) =>
-              move("in", () => {
-                setProfileId(id)
-                setEdit(true)
-                setSection("edit")
-              })
-            }
-            onConnection={() => go("connection")}
-            onClose={props.onClose}
-            onDone={edit ? () => go("edit") : props.onClose}
-            onSaved={adding ? () => toMode("resolve", "back") : props.onClose}
-            onReplace={() => setReplacing(true)}
-            onReplaced={() => setReplacing(false)}
-            onWaiting={() => setWaiting(true)}
-          />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      {back ? (
+        <Button variant="ghost" size="sm" className="absolute top-3 left-3 z-10 text-muted-foreground" onClick={back}>
+          <IconChevronLeft data-icon="inline-start" />
+          Back
+        </Button>
+      ) : null}
+      <div key={[step, mode, from?.spaceId].join("-")} className={cn("flex min-h-0 flex-1 flex-col", slides[motion])}>
+        <ProfileStep
+          app={found.app}
+          profile={profile.data}
+          step={step}
+          from={from}
+          mode={mode}
+          replacing={replacing}
+          waiting={waiting}
+          onBegin={begin}
+          onMode={(next) => toMode(next, "in")}
+          onSpace={(space) => move("in", () => setFrom(space))}
+          onOpen={(id) =>
+            move("in", () => {
+              setProfileId(id)
+              setEdit(true)
+              setSection("edit")
+            })
+          }
+          onConnection={() => go("connection")}
+          onClose={props.onClose}
+          onDone={edit ? () => go("edit") : props.onClose}
+          onSaved={adding ? () => toMode("resolve", "back") : props.onClose}
+          onReplace={() => setReplacing(true)}
+          onReplaced={() => setReplacing(false)}
+          onWaiting={() => setWaiting(true)}
+        />
+      </div>
+    </>
   )
 }
 
