@@ -6,7 +6,14 @@ import { HandClient } from "@ren/hand-api/hand-client"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Signature } from "@ren/schema/signature"
 import { Config, Effect, Layer, Option, Schema, Stream } from "effect"
-import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http"
+import {
+  Headers,
+  HttpMiddleware,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+  HttpTraceContext,
+} from "effect/http"
 import { RpcSerialization, RpcServer } from "effect/rpc"
 import { Executor } from "./executor.js"
 
@@ -51,6 +58,21 @@ const httpAuthentication = HttpRouter.middleware()(
       })
   }),
 ).layer
+
+const traceParent = HttpRouter.middleware()(
+  Effect.succeed((next) =>
+    Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      Option.match(HttpTraceContext.fromHeaders(request.headers), {
+        onNone: () => next,
+        onSome: (parent) => Effect.withParentSpan(next, parent),
+      }),
+    ),
+  ),
+).layer
+
+export const withoutHttpSpans = Layer.succeed(HttpMiddleware.TracerDisabledWhen)((request) =>
+  request.url.startsWith(HandClient.path),
+)
 
 const rpcAuthentication = Layer.effect(
   HandApi.Authentication,
@@ -113,5 +135,6 @@ export const layer = RpcServer.layerHttp({
   Layer.provide(operations),
   Layer.provide(rpcAuthentication),
   Layer.provide(httpAuthentication),
+  Layer.provide(traceParent),
   Layer.provide(RpcSerialization.layerNdjson),
 )
