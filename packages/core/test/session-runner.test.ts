@@ -72,7 +72,7 @@ describe("SessionRunner", () => {
   )
 
   it.live(
-    "create with a subagent, an archived agent or another space's agent fails with NotFound and stores no session",
+    "create with a subagent, an archived agent or another space's agent fails with AgentNotFound and stores no session",
     () =>
       Effect.gen(function* () {
         const sessions = yield* SessionRunner.Service
@@ -95,7 +95,7 @@ describe("SessionRunner", () => {
             yield* Effect.flip(
               sessions.create(owner, { sessionId, harness: "opencode", interactive: true }, { agentId }),
             ),
-          ).toBeInstanceOf(SessionRunner.NotFound)
+          ).toBeInstanceOf(SessionRunner.AgentNotFound)
           expect(yield* Effect.flip(sessions.get(sessionId))).toBeInstanceOf(SessionRunner.NotFound)
         }
       }),
