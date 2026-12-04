@@ -639,7 +639,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         </div>
         <Destination {...form} spaceProblem={spaceProblem} />
       </Aside>
-      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-popover">
         <form
           className={cn(
             "flex min-h-0 w-full min-w-0 flex-col transition-transform duration-300 ease-out motion-reduce:transition-none",
