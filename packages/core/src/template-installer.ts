@@ -145,13 +145,23 @@ export const layer = Layer.effect(
         if (existing) skip("factory", "Keep this space’s factory")
         else plus("factory", entry.name)
       }
+      const start = { schedules: new Set(input.start?.schedules), webhooks: new Set(input.start?.webhooks) }
       for (const schedule of resolved.schedules)
-        plus("schedule", schedule.slug, `Paused · ${schedule.declaration.timeZone}`)
+        changes.push({
+          action: "create",
+          kind: "schedule",
+          name: schedule.slug,
+          description: `${start.schedules.has(schedule.slug) ? "Starts after the install" : "Paused"} · ${schedule.declaration.timeZone}`,
+          startable: true,
+        })
       if (existing) for (const slug of Object.keys(source.schedules)) skip("schedule", slug)
-      for (const slug of Object.keys(source.webhooks)) {
-        if (existing) skip("webhook", slug)
-        else plus("webhook", slug, "Debug mode. Events do not start chats.")
-      }
+      if (existing) for (const slug of Object.keys(source.webhooks)) skip("webhook", slug)
+      for (const slug of start.schedules)
+        if (!resolved.schedules.some((schedule) => schedule.slug === slug))
+          problems.push(`Ren adds no schedule “${slug}” to this space.`)
+      for (const slug of start.webhooks)
+        if (existing || !Object.hasOwn(source.webhooks, slug))
+          problems.push(`Ren adds no webhook “${slug}” to this space.`)
       const ignoredChannels = Object.keys(source.channels).filter(
         (slug) => !resolved.channels.some((channel) => channel.slug === slug),
       )
@@ -189,6 +199,7 @@ export const layer = Layer.effect(
             ]),
           ]
           const appIds = new Map<string, AppSchema.ID>()
+          const presets = new Map<string, AppSchema.Definition["webhooks"]>()
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
             const reachable = yield* AppProfiles.reachable(tx, {
@@ -197,7 +208,7 @@ export const layer = Layer.effect(
             })
             for (const slug of required) {
               const app = (yield* tx
-                .select({ id: table.app.id, revision: table.app.revision })
+                .select({ id: table.app.id, revision: table.app.revision, webhooks: table.app.webhooks })
                 .from(table.app)
                 .where(
                   and(
@@ -220,7 +231,8 @@ export const layer = Layer.effect(
                 continue
               }
               appIds.set(slug, app.id)
-              dependencies.push({ ...app, profiles })
+              presets.set(slug, app.webhooks)
+              dependencies.push({ id: app.id, revision: app.revision, profiles })
               reuse("app", slug)
             }
           }
@@ -269,9 +281,27 @@ export const layer = Layer.effect(
               )
             }),
           )
-          return { appIds, dependencies, channels: channels.flat() }
+          return { appIds, presets, dependencies, channels: channels.flat() }
         }),
       )
+      if (!existing)
+        for (const [slug, hook] of Object.entries(source.webhooks)) {
+          const preset = "app" in hook ? live.presets.get(hook.app)?.[hook.preset] : undefined
+          const startable =
+            "app" in hook
+              ? preset !== undefined && (preset.signature.kind === "none" || preset.secret === "ren")
+              : hook.signature.kind === "none"
+          const started = start.webhooks.has(slug)
+          if (started && !startable)
+            problems.push(`Webhook “${slug}” needs its signing secret first. Turn it on after the install.`)
+          changes.push({
+            action: "create",
+            kind: "webhook",
+            name: slug,
+            description: started ? "Live. Events start chats." : "Debug mode. Events do not start chats.",
+            startable,
+          })
+        }
       const used = new Set<string>()
       const channels = yield* Effect.forEach(live.channels, (channel) =>
         Effect.gen(function* () {
@@ -450,7 +480,7 @@ export const layer = Layer.effect(
                 when: { cron: d.cron, timeZone: d.timeZone, ...(d.until && { until: d.until }) },
                 ...(id && { agentId: id }),
               })
-              yield* schedules.pause(actor, added.id, {})
+              if (!input.start?.schedules?.includes(schedule.slug)) yield* schedules.pause(actor, added.id, {})
               created.push({ kind: "schedule", id: added.id, name: schedule.slug, source: schedule.slug })
             }
             if (target.kind === "new")
@@ -465,6 +495,7 @@ export const layer = Layer.effect(
                     source: { _tag: "preset", appId, preset: hook.preset },
                     ...(id && { agentId: id }),
                   })
+                  if (input.start?.webhooks?.includes(slug)) yield* webhooks.update(actor, added.id, { mode: "live" })
                   created.push({ kind: "webhook", id: added.id, name: slug, source: slug })
                 } else {
                   const added = yield* webhooks.create(actor, {
@@ -486,6 +517,7 @@ export const layer = Layer.effect(
                     },
                     ...(id && { agentId: id }),
                   })
+                  if (input.start?.webhooks?.includes(slug)) yield* webhooks.update(actor, added.id, { mode: "live" })
                   created.push({ kind: "webhook", id: added.id, name: slug, source: slug })
                 }
               }

@@ -1,6 +1,14 @@
 import { useState, type ReactElement, type ReactNode } from "react"
-import { IconCube } from "@tabler/icons-react"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
+import { IconCube, IconPlus } from "@tabler/icons-react"
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+} from "@ren/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { useSpaces } from "../lib/use-spaces.js"
 import { Picker } from "./picker.js"
@@ -11,6 +19,7 @@ export function SpacePicker(props: {
   note?: string
   trigger: ReactElement
   children: ReactNode
+  newSpace?: { checked: boolean; onSelect: () => void } | undefined
   onChange: (spaceId: string) => void
 }) {
   const spaces = useSpaces()
@@ -42,6 +51,26 @@ export function SpacePicker(props: {
                 </CommandItem>
               ))}
             </CommandGroup>
+            {props.newSpace ? (
+              <>
+                <CommandSeparator />
+                <CommandGroup>
+                  <CommandItem
+                    value="new"
+                    keywords={["New space"]}
+                    className="gap-2"
+                    data-checked={props.newSpace.checked}
+                    onSelect={() => {
+                      props.newSpace?.onSelect()
+                      setOpen(false)
+                    }}
+                  >
+                    <IconPlus />
+                    New space
+                  </CommandItem>
+                </CommandGroup>
+              </>
+            ) : null}
           </CommandList>
         </Command>
       </PopoverContent>

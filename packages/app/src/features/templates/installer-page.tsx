@@ -1,60 +1,50 @@
-import { useMutation, useQuery } from "@tanstack/react-query"
-import type { ChannelInstallInfo } from "@ren/client"
+import { keepPreviousData, queryOptions, useMutation, useQuery } from "@tanstack/react-query"
+import { SpaceApps } from "@ren/client/react"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
-import {
-  IconAlertCircle,
-  IconApps,
-  IconBrain,
-  IconBuildingFactory2,
-  IconCalendarEvent,
-  IconChevronLeft,
-  IconCube,
-  IconLink,
-  IconPlus,
-  IconWebhook,
-} from "@tabler/icons-react"
-import { IconAgent } from "@ren/ui/heroicons"
-import { Badge } from "@ren/ui/badge"
+import { IconAlertCircle, IconChevronDown, IconCube, IconPlus, IconRosetteDiscountCheckFilled } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
-import { Checkbox } from "@ren/ui/checkbox"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Skeleton } from "@ren/ui/skeleton"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
+import { localTimeZone } from "@ren/ui/time"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Space } from "@ren/schema/space"
 import { Template } from "@ren/schema/template"
-import { Schema } from "effect"
-import { useState, type ReactNode } from "react"
+import { cn } from "cn"
+import { DateTime, Schema } from "effect"
+import { useRef, useState, type ReactNode, type RefObject } from "react"
+import { AppIcon } from "../../components/app-icon.js"
+import { ConnectButton } from "../../components/channel-connect-button.js"
+import { ProfileDialog } from "../../components/profile-dialog.js"
+import { SpacePicker } from "../../components/space-picker.js"
 import { Platform } from "../../platform/platform.js"
 import { startChat } from "../../lib/chat.js"
 import { Channels } from "../../lib/channels.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
+import { describe } from "../../lib/schedules.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
-import { ChannelBindingField, ProviderRow, IncludedRow, TemplateIcon, type Icon } from "./installer-fields.js"
-import { ConnectButton } from "../../components/channel-connect-button.js"
+import { ChannelBindingField, GridRow, Item, SwitchItem, TemplateGlyph } from "./installer-fields.js"
 import {
-  addsOneAgent,
+  appProblemOf,
   boundOf,
-  chosenAgentsOf,
+  channelsOf,
   firstMessageOf,
   initialDraft,
-  onboardingMessageOf,
   installsFor,
   invalidOf,
-  isStraightInstall,
   linkingOf,
-  missingAgentsOf,
   nameErrorOf,
+  onboardingMessageOf,
   payloadOf,
-  selectedChannels,
+  requiredAppsOf,
   slugOf,
+  spaceProblemOf,
   type Draft,
   type Entry,
   type PreviewOutput,
@@ -62,40 +52,38 @@ import {
 
 const route = getRouteApi("/_authed/_shell/add-template/$slug")
 const decode = Schema.decodeUnknownSync(Template.Entry)
-
-const changeIcons: Readonly<Record<string, Icon>> = {
-  space: IconCube,
-  agent: IconAgent,
-  factory: IconBuildingFactory2,
-  schedule: IconCalendarEvent,
-  webhook: IconWebhook,
-  channel: IconLink,
-  memory: IconBrain,
-  app: IconApps,
-}
-
-const changeBadges = {
-  create: { label: "New", variant: "secondary" },
-  reuse: { label: "Existing", variant: "outline" },
-  skip: { label: "Skipped", variant: "outline" },
-} as const
+const listOf = (items: ReadonlyArray<string>) => new Intl.ListFormat("en", { type: "conjunction" }).format(items)
 
 type Update = (change: (state: Draft) => Draft) => void
 
 type FormProps = {
   entry: Entry
   draft: Draft
+  plan: PreviewOutput | undefined
+  spaceName: string
   busy: boolean
   submitted: boolean
   update: Update
 }
 
-function InstallDialog(props: { busy?: boolean; onClose: () => void; children: ReactNode }) {
+function InstallDialog(props: {
+  busy?: boolean
+  small?: boolean
+  initialFocus?: RefObject<HTMLInputElement | null>
+  onClose: () => void
+  children: ReactNode
+}) {
   return (
     <Dialog open onOpenChange={(open) => !open && !props.busy && props.onClose()} disablePointerDismissal={props.busy}>
-      <DialogContent // ast-grep-ignore: require-overlay-title -- every child renders its DialogTitle through Header
-        className="flex flex-col gap-0 p-0 motion-reduce:animate-none sm:max-w-md"
+      <DialogContent // ast-grep-ignore: require-overlay-title -- every child renders its DialogTitle
+        className={cn(
+          "flex flex-col gap-0 p-0 motion-reduce:animate-none",
+          props.small
+            ? "sm:max-w-md"
+            : "max-h-[calc(100dvh-2rem)] sm:h-[min(42rem,calc(100dvh-2rem))] sm:max-w-[55rem] sm:flex-row sm:overflow-hidden",
+        )}
         showCloseButton={!props.busy}
+        initialFocus={props.initialFocus ?? true}
       >
         {props.children}
       </DialogContent>
@@ -103,73 +91,93 @@ function InstallDialog(props: { busy?: boolean; onClose: () => void; children: R
   )
 }
 
-function Header(props: { icon: ReactNode; title: string; description: ReactNode }) {
+function Aside(props: { children: ReactNode }) {
   return (
-    <header className="flex items-start gap-4 px-6 pt-6 pr-10">
-      {props.icon}
-      <div className="flex min-w-0 flex-col gap-1">
-        <DialogTitle className="text-lg/6 font-semibold tracking-heading">{props.title}</DialogTitle>
-        <DialogDescription className="text-pretty">{props.description}</DialogDescription>
-      </div>
-    </header>
+    <aside className="flex shrink-0 flex-col gap-4 border-b p-7 sm:w-72 sm:border-r sm:border-b-0 sm:p-8">
+      {props.children}
+    </aside>
   )
 }
 
 function Footer(props: { children: ReactNode }) {
-  return <footer className="flex items-center justify-between gap-2 border-t px-6 py-3.5">{props.children}</footer>
+  return <footer className="flex items-center justify-end gap-2 px-6 pt-3.5 pb-5">{props.children}</footer>
 }
 
 function LoadingTemplate() {
   return (
-    <output className="flex flex-col gap-6 p-6" aria-label="Loading template">
+    <output className="contents" aria-label="Loading template">
       <DialogTitle className="sr-only">Loading template</DialogTitle>
-      <div className="flex items-start gap-4">
-        <Skeleton className="size-12 rounded-2xl" />
-        <div className="flex flex-1 flex-col gap-2 pt-1">
-          <Skeleton className="h-4 w-32" />
-          <Skeleton className="h-3.5 w-56" />
+      <Aside>
+        <Skeleton className="size-8" />
+        <div className="flex flex-col gap-2">
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-3 w-14" />
         </div>
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-3 w-48" />
+          <Skeleton className="h-3 w-40" />
+        </div>
+        <Skeleton className="mt-auto h-7 w-32 rounded-full" />
+      </Aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="grid flex-1 grid-cols-1 content-start gap-y-6 p-9 sm:grid-cols-[8rem_1fr]">
+          {["agents", "app", "memory", "schedule"].map((row) => (
+            <div key={row} className="contents">
+              <Skeleton className="h-3 w-16" />
+              <div className="flex flex-col gap-1.5">
+                <Skeleton className="h-3.5 w-36" />
+                <Skeleton className="h-3 w-56" />
+              </div>
+            </div>
+          ))}
+        </div>
+        <Footer>
+          <Button variant="ghost" disabled>
+            Cancel
+          </Button>
+          <Button disabled>Add template</Button>
+        </Footer>
       </div>
-      <Skeleton className="h-8 w-full" />
-      <Skeleton className="h-20 w-full rounded-xl" />
     </output>
   )
 }
 
-function TemplateUnavailable(props: { onClose: () => void; onRetry: () => void }) {
+function TemplateUnavailable(props: { missing: boolean; onClose: () => void; onRetry: () => void }) {
   return (
-    <>
-      <Header
-        icon={
-          <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-destructive/10 text-destructive">
-            <IconAlertCircle className="size-6" aria-hidden="true" />
-          </span>
-        }
-        title="Template unavailable"
-        description="Ren couldn’t load this template. Check your connection and try again."
-      />
-      <div className="h-6" />
+    <div className="flex flex-col gap-2 px-6 pt-7">
+      <DialogTitle className="text-base/6 font-semibold">
+        {props.missing ? "Ren can’t find this template" : "Ren couldn’t load this template"}
+      </DialogTitle>
+      <DialogDescription className="text-pretty">
+        {props.missing
+          ? "It’s no longer in the template catalog. Check the link, or choose another template."
+          : "The template catalog didn’t answer. Check your connection and try again."}
+      </DialogDescription>
       <Footer>
-        <Button variant="ghost" onClick={props.onClose}>
-          Cancel
+        <Button variant={props.missing ? "default" : "ghost"} onClick={props.onClose}>
+          Close
         </Button>
-        <Button onClick={props.onRetry}>Load template again</Button>
+        {props.missing ? null : <Button onClick={props.onRetry}>Try again</Button>}
       </Footer>
-    </>
+    </div>
   )
 }
 
 export function TemplateInstallerPage() {
   const slug = route.useParams().slug
-  const { api } = RouterContext.useRouterContext()
+  const api = RouterContext.useRouterContext().api
   const navigate = useNavigate()
   const entry = useQuery(api["template-catalog"].get.queryOptions({ slug }))
   const close = () => void navigate({ to: "/", replace: true })
   if (entry.data !== undefined) return <Installer key={entry.data.slug} entry={decode(entry.data)} onClose={close} />
   return (
-    <InstallDialog onClose={close}>
+    <InstallDialog small={entry.isError} onClose={close}>
       {entry.isError ? (
-        <TemplateUnavailable onClose={close} onRetry={() => void entry.refetch()} />
+        <TemplateUnavailable
+          missing={errorStatus(entry.error) === 404}
+          onClose={close}
+          onRetry={() => void entry.refetch()}
+        />
       ) : (
         <LoadingTemplate />
       )}
@@ -177,71 +185,52 @@ export function TemplateInstallerPage() {
   )
 }
 
-function SpaceField(props: FormProps) {
-  const spaces = useSpaces()
+function Destination(
+  props: FormProps & { spaceProblem: string | undefined; nameRef: RefObject<HTMLInputElement | null> },
+) {
   const draft = props.draft
-  const destination = draft.destination === "new" ? "new" : draft.spaceId || null
+  const fresh = draft.destination === "new"
   const nameError = props.submitted && nameErrorOf(draft)
-  const SpaceGlyph = draft.destination === "new" ? IconPlus : IconCube
+  const Glyph = fresh ? IconPlus : IconCube
   return (
-    <div className="flex flex-col gap-3">
-      <Field>
-        <FieldLabel htmlFor="template-destination">Add to</FieldLabel>
-        <Select
-          items={[
-            ...spaces.joined.map((space) => ({ value: space.id, label: space.name })),
-            { value: "new", label: "New space" },
-          ]}
-          value={destination}
-          disabled={props.busy}
-          onValueChange={(value) => {
-            if (typeof value !== "string") return
-            props.update((current) =>
-              value === "new"
-                ? { ...current, destination: "new" }
-                : { ...current, destination: "existing", spaceId: value },
-            )
-          }}
-        >
-          <SelectTrigger
-            id="template-destination"
-            className="w-full"
-            aria-invalid={(props.submitted && !destination) || undefined}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <SpaceGlyph className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <SelectValue placeholder="Choose a space" />
-            </span>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectGroup>
-              {spaces.joined.map((space) => (
-                <SelectItem key={space.id} value={space.id}>
-                  <IconCube className="text-muted-foreground" aria-hidden="true" />
-                  {space.name}
-                </SelectItem>
-              ))}
-              <SelectItem value="new">
-                <IconPlus className="text-muted-foreground" aria-hidden="true" />
-                New space
-              </SelectItem>
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-        {props.submitted && !destination ? <FieldError>Choose a space.</FieldError> : null}
-      </Field>
-      {draft.destination === "new" ? (
-        <Field>
-          <FieldLabel htmlFor="template-space-name" className="sr-only">
-            New space name
+    <div className="mt-auto flex flex-col gap-2 pt-4">
+      <span className="text-xs text-muted-foreground">Add to</span>
+      <SpacePicker
+        value={fresh ? "" : draft.spaceId}
+        heading="Add to a space"
+        newSpace={{
+          checked: fresh,
+          onSelect: () => props.update((current) => ({ ...current, destination: "new" })),
+        }}
+        onChange={(spaceId) => props.update((current) => ({ ...current, destination: "existing", spaceId }))}
+        trigger={
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={props.busy}
+            className="max-w-full self-start rounded-full px-3 font-normal text-foreground"
+            aria-label={`Add to: ${fresh ? "New space" : props.spaceName}`}
+          />
+        }
+      >
+        <Glyph />
+        <span className="truncate">{fresh ? "New space" : props.spaceName}</span>
+        <IconChevronDown className="text-muted-foreground" />
+      </SpacePicker>
+      {fresh ? (
+        <Field data-invalid={nameError || props.spaceProblem !== undefined || undefined} className="mt-2 gap-1.5">
+          <FieldLabel htmlFor="template-space-name" className="text-xs font-normal text-muted-foreground">
+            Space name
           </FieldLabel>
           <Input
+            ref={props.nameRef}
             id="template-space-name"
             maxLength={256}
             value={draft.newName}
             disabled={props.busy}
-            placeholder="Engineering"
-            aria-invalid={nameError || undefined}
+            placeholder={props.entry.name}
+            aria-invalid={nameError || props.spaceProblem !== undefined || undefined}
             onChange={(event) =>
               props.update((current) => ({
                 ...current,
@@ -251,198 +240,331 @@ function SpaceField(props: FormProps) {
             }
           />
           {nameError ? <FieldError>Enter a space name with letters or digits.</FieldError> : null}
+          {!nameError && props.spaceProblem ? (
+            <FieldError>A space with this name already exists. Choose another name.</FieldError>
+          ) : null}
         </Field>
       ) : null}
     </div>
   )
 }
 
-function ChannelBindings(props: FormProps & { installs: ReadonlyArray<ChannelInstallInfo> }) {
-  return selectedChannels(props.entry, props.draft).map(([slug, channel]) => (
-    <ChannelBindingField
-      key={slug}
-      slug={slug}
-      channel={channel}
-      installs={props.installs}
-      binding={props.draft.bindings[slug]}
-      problem={
-        props.submitted && !boundOf(props.draft, slug) && linkingOf(props.entry, props.draft)
-          ? `Choose a ${Channels.byId[channel.kind].noun}.`
-          : undefined
-      }
-      disabled={props.busy}
-      onChange={(binding) =>
-        props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
-      }
-    />
-  ))
-}
-
-function ChannelSection(props: FormProps) {
-  const { api } = RouterContext.useRouterContext()
-  const installs = useQuery(Channels.installsOptions(api))
-  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
-  const first = selectedChannels(props.entry, props.draft).at(0)?.[1]
-  if (!first || !installs.isSuccess || !offered.isSuccess) return null
-  const install = installsFor(installs.data.items, first.kind).at(0)
-  if (!install && !offered.data.items.some((provider) => provider.id === first.kind)) return null
+function AgentsRow(props: FormProps) {
+  const sources = Object.entries(props.entry.fragment.agents)
+  const installed = props.plan?.changes
+    .filter((change) => change.kind === "agent" && change.action === "create")
+    .map((change) => change.name)
+  if (!sources.length) return null
   return (
-    <section className="flex flex-col gap-4" aria-label={Channels.byId[first.kind].title}>
-      <ProviderRow
-        provider={first.kind}
-        status={install ? `Connected as ${install.name}` : "Not connected"}
-        action={install ? undefined : <ConnectButton provider={first.kind} />}
-      />
-      {install ? <ChannelBindings {...props} installs={installs.data.items} /> : null}
-    </section>
-  )
-}
-
-function AgentRow(props: FormProps & { name: string; renaming: boolean }) {
-  const name = props.name
-  const chosen = chosenAgentsOf(props.entry, props.draft).includes(name)
-  const selectable = props.draft.destination === "existing" && Object.keys(props.entry.fragment.agents).length > 1
-  const label = props.draft.names[name]?.trim() || name
-  return (
-    <IncludedRow
-      icon={IconAgent}
-      control={
-        selectable ? (
-          <Checkbox
-            className="mt-2"
-            aria-label={`Include ${label}`}
-            disabled={props.busy}
-            checked={props.draft.agents.has(name)}
-            onCheckedChange={(checked) =>
-              props.update((current) => {
-                const agents = new Set(current.agents)
-                if (checked) agents.add(name)
-                else agents.delete(name)
-                return { ...current, agents }
-              })
+    <GridRow label={sources.length === 1 ? "Agent" : "Agents"}>
+      {sources.map(([source, agent], index) => {
+        const name = installed?.[index] ?? source
+        return (
+          <Item
+            key={source}
+            name={name}
+            meta={
+              name === source
+                ? [agent.isSubagent ? "Subagent." : undefined, agent.description].filter(Boolean).join(" ")
+                : `An agent named ${source} already exists, so Ren adds this one as ${name}.`
             }
           />
-        ) : undefined
-      }
-      title={
-        props.renaming && chosen ? (
-          <Input
-            aria-label={`Name for ${name}`}
-            className="-my-1 h-7"
-            value={props.draft.names[name] ?? name}
-            disabled={props.busy}
-            onChange={(event) =>
-              props.update((current) => ({ ...current, names: { ...current.names, [name]: event.target.value } }))
-            }
-          />
-        ) : (
-          <span className={chosen ? undefined : "text-muted-foreground"}>{label}</span>
         )
-      }
-      description={props.entry.fragment.agents[name]?.description}
-    />
+      })}
+    </GridRow>
   )
 }
 
-function ExtrasRows(props: { entry: Entry; draft: Draft }) {
-  const fresh = props.draft.destination === "new"
-  const schedules = Object.keys(props.entry.fragment.schedules).length
-  const apps = props.entry.fragment.uses.apps ?? []
+function FactoryRow(props: { entry: Entry }) {
+  const factory = props.entry.fragment.factory
+  if (!factory) return null
+  const routes = factory.agents.flatMap((node) => (node.to ?? []).map((edge) => `${node.agent} → ${edge.agent}`))
+  return (
+    <GridRow label="Factory">
+      <Item
+        name={routes.length ? routes.join(", ") : factory.agents.map((node) => node.agent).join(", ")}
+        meta={`Hands work between the agents, up to ${factory.maxHandoffs} handoffs a task.`}
+      />
+    </GridRow>
+  )
+}
+
+function AppsRow(props: FormProps) {
+  const apps = Object.values(props.entry.fragment.apps)
+  if (!apps.length) return null
+  return (
+    <GridRow label={apps.length === 1 ? "App" : "Apps"}>
+      {apps.map((app) => (
+        <Item
+          key={app.name}
+          name={
+            <>
+              <AppIcon name={app.name} description={app.description} icon={app.icon} size="sm" />
+              {app.name}
+            </>
+          }
+          meta={
+            props.plan?.changes.find((change) => change.kind === "app" && change.name === app.name)?.description ??
+            `Skills: ${Object.keys(app.skills).join(", ")}.`
+          }
+        />
+      ))}
+    </GridRow>
+  )
+}
+
+function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>; onConnected: () => void }) {
+  const spaces = useSpaces()
+  const slugs = requiredAppsOf(props.entry, props.draft)
+  const apps = props.apps
+  const [connecting, setConnecting] = useState<string>()
+  const space = props.draft.destination === "existing" ? spaces.space(props.draft.spaceId) : undefined
+  if (!slugs.length) return null
+  const statusOf = (slug: string) => {
+    if (!props.plan) return
+    const problem = appProblemOf(slug, props.plan.problems)
+    if (problem === "unlisted") return "No longer in Ren’s app registry"
+    if (problem === "unconnected") return space ? `Not connected in ${space.name}` : "Not connected"
+    return space ? `Connected in ${space.name}` : "Connected"
+  }
+  return (
+    <GridRow label="Uses">
+      {slugs.map((slug) => {
+        const app = apps.of(slug)
+        const unconnected = props.plan && appProblemOf(slug, props.plan.problems) === "unconnected"
+        return (
+          <Item
+            key={slug}
+            name={
+              <>
+                <AppIcon name={app?.name ?? slug} description={app?.description} icon={app?.icon} size="sm" />
+                {app?.name ?? slug}
+              </>
+            }
+            action={
+              unconnected && app ? (
+                <Button
+                  size="sm"
+                  type="button"
+                  disabled={props.busy}
+                  onClick={() => setConnecting(app.id)}
+                >
+                  Connect
+                </Button>
+              ) : null
+            }
+            meta={statusOf(slug)}
+          />
+        )
+      })}
+      {connecting ? (
+        <ProfileDialog
+          appId={connecting}
+          from={
+            space && {
+              spaceId: space.id,
+              name: space.name,
+              members: space.memberCount,
+              private: space.kind === "private",
+            }
+          }
+          onClose={() => {
+            setConnecting(undefined)
+            props.onConnected()
+          }}
+        />
+      ) : null}
+    </GridRow>
+  )
+}
+
+function NewSpaceRows(props: { entry: Entry }) {
+  const fragment = props.entry.fragment
+  const files = Object.keys(fragment.memory)
+  const settings = [
+    fragment.settings.instructions ? "Instructions" : undefined,
+    fragment.settings.model ? "A model" : undefined,
+    fragment.settings.permissions.length
+      ? `${fragment.settings.permissions.length} ${fragment.settings.permissions.length === 1 ? "permission" : "permissions"}`
+      : undefined,
+    fragment.settings.references.length
+      ? `${fragment.settings.references.length} ${fragment.settings.references.length === 1 ? "reference" : "references"}`
+      : undefined,
+  ].filter((part) => part !== undefined)
   return (
     <>
-      {props.entry.fragment.factory ? (
-        <IncludedRow
-          icon={IconBuildingFactory2}
-          title="Factory"
-          description={fresh ? "Hands work between the agents above." : "This space keeps its own factory."}
-        />
+      {files.length ? (
+        <GridRow label="Memory">
+          <Item name={files.join(", ")} meta="Memory for the new space" />
+        </GridRow>
       ) : null}
-      {schedules && fresh ? (
-        <IncludedRow
-          icon={IconCalendarEvent}
-          title={schedules === 1 ? "1 schedule" : `${schedules} schedules`}
-          description="Starts paused. Turn it on when you’re ready."
-        />
+      {settings.length ? (
+        <GridRow label="Settings">
+          <Item name={settings.join(", ")} meta="Copied into the new space" />
+        </GridRow>
       ) : null}
-      {apps.length ? <IncludedRow icon={IconApps} title="Apps" description={`Uses ${apps.join(", ")}.`} /> : null}
     </>
   )
 }
 
-function IncludesSection(props: FormProps & { renaming: boolean }) {
-  const agentNames = Object.keys(props.entry.fragment.agents)
-  if (!agentNames.length && !props.entry.fragment.factory) return null
+function ChannelRow(props: FormProps) {
+  const api = RouterContext.useRouterContext().api
+  const installs = useQuery(Channels.installsOptions(api))
+  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
+  const channels = channelsOf(props.entry)
+  const first = channels.at(0)?.[1]
+  if (!first || !installs.isSuccess || !offered.isSuccess) return null
+  const install = installsFor(installs.data.items, first.kind).at(0)
+  if (!install && !offered.data.items.some((provider) => provider.id === first.kind)) return null
+  const info = Channels.byId[first.kind]
   return (
-    <section className="flex flex-col gap-3" aria-labelledby="template-includes">
-      <h3 id="template-includes" className="text-sm font-medium">
-        Includes
-      </h3>
-      <ul className="flex flex-col gap-3">
-        {agentNames.map((name) => (
-          <AgentRow key={name} {...props} name={name} />
-        ))}
-        <ExtrasRows entry={props.entry} draft={props.draft} />
-      </ul>
-      {props.submitted && missingAgentsOf(props.entry, props.draft) ? (
-        <FieldError>Choose at least one agent.</FieldError>
-      ) : null}
-    </section>
-  )
-}
-
-function ReviewList(props: { changes: PreviewOutput["changes"] }) {
-  return (
-    <ul className="flex flex-col gap-3" aria-label="Changes">
-      {props.changes.map((change) => (
-        <IncludedRow
-          key={`${change.action}:${change.kind}:${change.name}`}
-          icon={changeIcons[change.kind] ?? IconPlus}
-          title={
-            <span className="flex items-center justify-between gap-3">
-              <span className={change.action === "skip" ? "text-muted-foreground" : undefined}>{change.name}</span>
-              <Badge variant={changeBadges[change.action].variant} className="shrink-0 font-normal">
-                {changeBadges[change.action].label}
-              </Badge>
-            </span>
-          }
-          description={change.description}
+    <GridRow label={info.title} section>
+      {install ? (
+        <>
+          <Item
+            name={`Connected as ${install.name}`}
+            meta={first.purpose ?? `Choose the ${info.plural} to link, or add it without ${info.title}.`}
+          />
+          {channels.map(([slug, channel]) => (
+            <ChannelBindingField
+              key={slug}
+              channel={channel}
+              installs={installs.data.items}
+              binding={props.draft.bindings[slug]}
+              problem={
+                props.submitted && !boundOf(props.draft, slug) && linkingOf(props.entry, props.draft)
+                  ? `Choose a ${info.noun}.`
+                  : undefined
+              }
+              disabled={props.busy}
+              onChange={(binding) =>
+                props.update((current) => ({ ...current, bindings: { ...current.bindings, [slug]: binding } }))
+              }
+            />
+          ))}
+        </>
+      ) : (
+        <Item
+          name="Not connected"
+          action={<ConnectButton provider={first.kind} />}
+          meta={`${first.purpose ? `${first.purpose} ` : ""}Or add it without ${info.title}.`}
         />
-      ))}
-    </ul>
+      )}
+    </GridRow>
   )
 }
 
-function ProblemList(props: { problems: ReadonlyArray<string>; error: Error | null }) {
-  const problems = props.error
-    ? [...props.problems, errorMessage(props.error, "Ren couldn’t add this template. Try again.")]
-    : props.problems
-  if (!problems.length) return null
+function AutomationRows(props: FormProps & { appName: (slug: string) => string }) {
+  const fragment = props.entry.fragment
+  const schedules = Object.entries(fragment.schedules)
+  const webhooks = Object.entries(fragment.webhooks)
+  const zone = localTimeZone()
+  const startable = (slug: string) =>
+    props.plan?.changes.find((change) => change.kind === "webhook" && change.name === slug)?.startable
+  const toggle = (key: "schedules" | "webhooks", slug: string, on: boolean) =>
+    props.update((current) => {
+      const next = new Set(current[key])
+      if (on) next.add(slug)
+      else next.delete(slug)
+      return { ...current, [key]: next }
+    })
+  if (!schedules.length && !webhooks.length) return null
   return (
-    <ul role="alert" className="flex flex-col gap-1.5 rounded-lg bg-destructive/10 px-3 py-2.5 text-destructive">
-      {problems.map((problem) => (
-        <li key={problem} className="flex items-start gap-2 text-xs/5">
+    <>
+      {schedules.length ? (
+        <GridRow label={schedules.length === 1 ? "Schedule" : "Schedules"} section>
+          {schedules.map(([slug, schedule]) => (
+            <SwitchItem
+              key={slug}
+              name={schedule.name ?? slug}
+              meta={[
+                describe({ cron: schedule.cron, timeZone: schedule.timeZone }, zone),
+                schedule.agent,
+                schedule.until ? `until ${DateTime.formatIsoDate(schedule.until)}` : undefined,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+              checked={props.draft.schedules.has(slug)}
+              disabled={props.busy}
+              onChange={(on) => toggle("schedules", slug, on)}
+            />
+          ))}
+        </GridRow>
+      ) : null}
+      {webhooks.length ? (
+        <GridRow label={webhooks.length === 1 ? "Webhook" : "Webhooks"} section={!schedules.length}>
+          {webhooks.map(([slug, hook]) => {
+            const ready = startable(slug) ?? (!("app" in hook) && hook.signature.kind === "none")
+            return (
+              <SwitchItem
+                key={slug}
+                name={"app" in hook ? slug : (hook.name ?? slug)}
+                meta={[
+                  "app" in hook ? `${props.appName(hook.app)} preset` : "Custom",
+                  hook.agent,
+                  "You get its URL after the install",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                note={ready ? undefined : "Needs its signing secret first. Turn it on after the install."}
+                checked={ready && props.draft.webhooks.has(slug)}
+                disabled={props.busy || !ready}
+                onChange={(on) => toggle("webhooks", slug, on)}
+              />
+            )
+          })}
+        </GridRow>
+      ) : null}
+      <dd className="-mt-2 text-xs/5 text-pretty text-muted-foreground sm:col-start-2">
+        Off means paused, or debug mode for a webhook. Turn on what should start right after the install.
+      </dd>
+    </>
+  )
+}
+
+function NotAddedRow(props: FormProps) {
+  const fragment = props.entry.fragment
+  const kept = [
+    fragment.factory ? "factory" : undefined,
+    Object.keys(fragment.memory).length ? "memory" : undefined,
+    Object.values(fragment.settings).some((value) => (Array.isArray(value) ? value.length : value !== undefined))
+      ? "settings"
+      : undefined,
+  ].filter((part) => part !== undefined)
+  const newOnly = [
+    Object.keys(fragment.schedules).length ? "schedules" : undefined,
+    Object.keys(fragment.webhooks).length ? "webhooks" : undefined,
+  ].filter((part) => part !== undefined)
+  if (!kept.length && !newOnly.length) return null
+  const newOnlyText = listOf(newOnly)
+  return (
+    <GridRow label="Not added" section>
+      <span className="text-xs/5 text-pretty text-muted-foreground">
+        {[
+          kept.length ? `${props.spaceName} keeps its own ${listOf(kept)}.` : undefined,
+          newOnly.length
+            ? `The template’s ${newOnlyText} ${newOnly.length === 1 ? "is" : "are"} added only to a new space.`
+            : undefined,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      </span>
+    </GridRow>
+  )
+}
+
+function ProblemList(props: { problems: ReadonlyArray<string> }) {
+  if (!props.problems.length) return null
+  return (
+    <ul role="alert" className="flex flex-col gap-1.5 px-9 pt-3">
+      {props.problems.map((problem) => (
+        <li key={problem} className="flex items-start gap-2 text-sm/5 text-destructive">
           <IconAlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
           {problem}
         </li>
       ))}
     </ul>
   )
-}
-
-function PrimaryAction(props: { label: string; busy: boolean }) {
-  return (
-    <Button type="submit" disabled={props.busy}>
-      {props.busy ? <Spinner data-icon="inline-start" /> : null}
-      {props.label}
-    </Button>
-  )
-}
-
-const primaryLabelOf = (state: { applying: boolean; checking: boolean; failed: boolean; ready: boolean }) => {
-  if (state.applying) return "Adding…"
-  if (state.checking) return "Checking…"
-  if (state.failed) return "Check again"
-  return state.ready ? "Add template" : "Continue"
 }
 
 type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string; name: string }> }
@@ -457,33 +579,39 @@ const destinationOf = (result: ApplyResult) => {
   return { to: "/spaces/$spaceId", params: { spaceId: result.spaceId } } as const
 }
 
-const spaceLabelOf = (draft: Draft, existing: string | undefined) =>
-  (draft.destination === "new" ? draft.newName.trim() : existing) || "this space"
-
 function Installer(props: { entry: Entry; onClose: () => void }) {
-  const { api } = RouterContext.useRouterContext()
+  const context = RouterContext.useRouterContext()
   const spaces = useSpaces()
-  const preview = useMutation(api["template-install"].preview.mutationOptions())
-  const apply = useMutation(api["template-install"].apply.mutationOptions())
-  const chat = useMutation(api.session.create.mutationOptions())
+  const apply = useMutation(context.api["template-install"].apply.mutationOptions())
+  const chat = useMutation(context.api.session.create.mutationOptions())
   const platform = Platform.usePlatform()
   const me = useMe()
   const navigate = useNavigate()
   const entry = props.entry
-  const [draft, setDraft] = useState(() => initialDraft(entry, spaces.joined.at(0)?.id))
-  const [plan, setPlan] = useState<PreviewOutput>()
+  const [draft, setDraft] = useState(() => initialDraft(entry))
   const [submitted, setSubmitted] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const busy = [preview, apply].some((mutation) => mutation.isPending)
-  const spaceName = spaceLabelOf(draft, spaces.space(draft.spaceId)?.name)
-  const straightInstall = isStraightInstall(entry, draft)
+  const [checking, setChecking] = useState(false)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const apps = SpaceApps.useApps(context.api, requiredAppsOf(entry, draft))
+  const payload = payloadOf(entry, draft)
+  const invalid = invalidOf(entry, draft)
+  const previewOptions = queryOptions({
+    queryKey: ["template-install", "preview", payload] as const,
+    queryFn: () => context.client["template-install"].preview(payload),
+    retry: false,
+  })
+  const preview = useQuery({ ...previewOptions, enabled: !invalid, placeholderData: keepPreviousData })
+  const plan = invalid ? undefined : preview.data
+  const adding = apply.isPending || apply.isSuccess
+  const busy = checking || adding
+  const fresh = draft.destination === "new"
+  const spaceName = fresh ? draft.newName.trim() || "the new space" : spaces.spaceName(draft.spaceId)
+  const spaceProblem = plan && spaceProblemOf(draft, plan.problems)
   const update: Update = (change) => {
     setDraft(change)
-    setPlan(undefined)
-    preview.reset()
     apply.reset()
   }
-  const openChat = (result: ApplyResult, reviewed: PreviewOutput) => {
+  const openChat = (result: ApplyResult, approved: PreviewOutput) => {
     const tasks = result.created.filter((item) => item.kind === "task")
     const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
     if (!tasks.length && (hasFactory(result) || !agentId))
@@ -491,7 +619,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     const sessionId = Session.ID.create()
     const message = {
       id: SessionMessage.ID.create(),
-      text: tasks.length ? onboardingMessageOf(entry, platform.appUrl, tasks) : firstMessageOf(entry, reviewed),
+      text: tasks.length ? onboardingMessageOf(entry, platform.appUrl, tasks) : firstMessageOf(entry, approved),
     }
     const created = chat.mutateAsync({
       id: sessionId,
@@ -506,90 +634,101 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
       void navigate({ ...destinationOf(result), replace: true })
     })
   }
-  const install = (reviewed: PreviewOutput) =>
-    apply.mutate(
-      { ...payloadOf(entry, draft), digest: reviewed.digest },
-      {
-        onSuccess: (result) => {
-          toast.success(`${entry.name} added`)
-          openChat(result, reviewed)
-        },
-      },
-    )
   const submit = () => {
     setSubmitted(true)
-    if (invalidOf(entry, draft)) return
+    if (invalid || busy) return
     apply.reset()
-    if (plan && !plan.problems.length && !apply.error) return install(plan)
-    setPlan(undefined)
-    preview.mutate(payloadOf(entry, draft), {
-      onSuccess: (result) => {
-        setPlan(result)
-        if (result.problems.some((problem) => problem.startsWith("Agent name "))) setRenaming(true)
-        if (straightInstall && addsOneAgent(result)) install(result)
+    setChecking(true)
+    context.queryClient.query({ ...previewOptions, staleTime: 0 }).then(
+      (approved) => {
+        setChecking(false)
+        if (approved.problems.length) return
+        apply.mutate(
+          { ...payload, digest: approved.digest },
+          {
+            onSuccess: (result) => {
+              toast.success(`${entry.name} added`)
+              openChat(result, approved)
+            },
+          },
+        )
       },
-    })
+      () => setChecking(false),
+    )
   }
-  const review = plan?.problems.length === 0 ? plan : undefined
-  const form = { entry, draft, busy, submitted, update }
+  const form = { entry, draft, plan, spaceName, busy, submitted, update }
+  const channel = channelsOf(entry).at(0)?.[1]
+  const changed = apply.isError && errorStatus(apply.error) === 409
+  const appName = (slug: string) => apps.of(slug)?.name ?? slug
+  const problems = [
+    ...(plan?.problems ?? [])
+      .filter((problem) => problem !== spaceProblem)
+      .map((problem) => {
+        const slug = requiredAppsOf(entry, draft).find((each) => appProblemOf(each, [problem]) !== undefined)
+        if (slug === undefined) return problem
+        return appProblemOf(slug, [problem]) === "unlisted"
+          ? `${appName(slug)} is no longer in Ren’s app registry.`
+          : `Connect ${appName(slug)} before you add this template.`
+      }),
+    ...(preview.isError && !invalid ? [errorMessage(preview.error, "Ren couldn’t check this template. Try again.")] : []),
+    ...(apply.error ? [errorMessage(apply.error, "Ren couldn’t add this template. Try again.")] : []),
+  ]
+  const blocked = !busy && !apply.isError && ((plan?.problems.length ?? 0) > 0 || (preview.isError && !invalid))
+  const label = (() => {
+    if (adding) return "Adding…"
+    if (checking) return "Checking…"
+    if (changed) return "Review again"
+    if (apply.isError) return "Try again"
+    if (channel && !linkingOf(entry, draft)) return `Add without ${Channels.byId[channel.kind].title}`
+    return "Add template"
+  })()
   return (
-    <InstallDialog busy={apply.isPending} onClose={props.onClose}>
+    <InstallDialog busy={adding} initialFocus={nameRef} onClose={props.onClose}>
+      <Aside>
+        <TemplateGlyph entry={entry} />
+        <div className="flex flex-col gap-1">
+          <DialogTitle className="text-xl/7 font-semibold tracking-heading">{entry.name}</DialogTitle>
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <IconRosetteDiscountCheckFilled className="size-3.5 text-link" aria-hidden="true" />
+            By Ren
+          </span>
+        </div>
+        <DialogDescription className="text-pretty">{entry.description}</DialogDescription>
+        <Destination {...form} spaceProblem={spaceProblem} nameRef={nameRef} />
+      </Aside>
       <form
-        className="flex min-h-0 flex-1 flex-col"
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        aria-label={`Add ${entry.name}`}
         onSubmit={(event) => {
           event.preventDefault()
-          if (!busy) submit()
+          if (changed) {
+            apply.reset()
+            void preview.refetch()
+            return
+          }
+          submit()
         }}
       >
-        {review ? (
-          <Header
-            icon={<TemplateIcon entry={entry} />}
-            title="Review changes"
-            description={`Ren adds these to ${spaceName}. Nothing changes until you confirm.`}
-          />
-        ) : (
-          <Header icon={<TemplateIcon entry={entry} />} title={entry.name} description={entry.description} />
-        )}
-        <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-6">
-          {review ? (
-            <ReviewList changes={review.changes} />
-          ) : (
-            <>
-              <SpaceField {...form} />
-              <ChannelSection {...form} />
-              <IncludesSection {...form} renaming={renaming} />
-            </>
-          )}
-          <ProblemList problems={plan?.problems ?? []} error={apply.error ?? preview.error} />
+        <div className="min-h-0 flex-1 px-9 pt-9 pb-4 sm:scroll-fade-y sm:overflow-y-auto sm:overscroll-contain sm:[--scroll-fade-b-size:--spacing(16)] sm:[--scroll-fade-t-size:--spacing(8)]">
+          <dl className="grid grid-cols-1 gap-y-5 sm:grid-cols-[8rem_minmax(0,1fr)]">
+            <AgentsRow {...form} />
+            {fresh ? <FactoryRow entry={entry} /> : null}
+            <AppsRow {...form} />
+            <UsesRow {...form} apps={apps} onConnected={() => void preview.refetch()} />
+            {fresh ? <NewSpaceRows entry={entry} /> : null}
+            <ChannelRow {...form} />
+            {fresh ? <AutomationRows {...form} appName={appName} /> : <NotAddedRow {...form} />}
+          </dl>
         </div>
+        <ProblemList problems={problems} />
         <Footer>
-          {review ? (
-            <Button
-              variant="ghost"
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                setPlan(undefined)
-                apply.reset()
-              }}
-            >
-              <IconChevronLeft data-icon="inline-start" />
-              Back
-            </Button>
-          ) : (
-            <Button variant="ghost" type="button" disabled={busy} onClick={props.onClose}>
-              Cancel
-            </Button>
-          )}
-          <PrimaryAction
-            busy={busy}
-            label={primaryLabelOf({
-              applying: apply.isPending,
-              checking: preview.isPending,
-              failed: apply.isError,
-              ready: review !== undefined || straightInstall,
-            })}
-          />
+          <Button variant="ghost" type="button" disabled={adding} onClick={props.onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={busy || blocked}>
+            {busy ? <Spinner data-icon="inline-start" /> : null}
+            {label}
+          </Button>
         </Footer>
       </form>
     </InstallDialog>

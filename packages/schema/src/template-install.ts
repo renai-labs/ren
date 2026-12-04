@@ -25,6 +25,15 @@ export const Input = Schema.Struct({
     ),
   ),
   chatOnly: Schema.optionalKey(Schema.Boolean),
+  start: Schema.optionalKey(
+    Schema.Struct({
+      schedules: Schema.optionalKey(Schema.Array(Primitive.Slug).check(Schema.isUnique())),
+      webhooks: Schema.optionalKey(Schema.Array(Primitive.Slug).check(Schema.isUnique())),
+    }).annotate({
+      description:
+        "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode.",
+    }),
+  ),
 }).annotate({ identifier: "TemplateInstall.Input" })
 
 export interface Change extends Schema.Schema.Type<typeof Change> {}
@@ -33,6 +42,11 @@ export const Change = Schema.Struct({
   kind: Schema.String,
   name: Schema.String,
   description: Schema.optionalKey(Schema.String),
+  startable: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description: "For a schedule or webhook the install creates: whether `start` can turn it on.",
+    }),
+  ),
 }).annotate({ identifier: "TemplateInstall.Change" })
 export interface Preview extends Schema.Schema.Type<typeof Preview> {}
 export const Preview = Schema.Struct({

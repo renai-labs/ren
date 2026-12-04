@@ -2,6 +2,7 @@ export * as TemplateInstaller from "./installer.js"
 
 import type { ChannelInstallInfo } from "@ren/client"
 import { Primitive } from "@ren/schema/primitive"
+import type { Template } from "@ren/schema/template"
 import { Slug } from "@ren/util/slug"
 import { Channels } from "../../lib/channels.js"
 
@@ -16,10 +17,9 @@ type Bound = { readonly installId: string; readonly places: readonly [string, ..
 export type PreviewInput = {
   readonly slug: string
   readonly destination: Destination
-  readonly agents?: string[]
-  readonly names?: Record<string, string>
   readonly bindings?: Record<string, Bound>
   readonly chatOnly?: boolean
+  readonly start?: { readonly schedules?: string[]; readonly webhooks?: string[] }
 }
 
 export type PreviewOutput = {
@@ -29,73 +29,34 @@ export type PreviewOutput = {
     readonly kind: string
     readonly name: string
     readonly description?: string
+    readonly startable?: boolean
   }>
   readonly problems: ReadonlyArray<string>
 }
 
-export type Entry = {
-  readonly slug: string
-  readonly name: string
-  readonly description: string
-  readonly publisher: string
-  readonly listing: {
-    readonly body: string | null
-    readonly categories: Readonly<Record<string, ReadonlyArray<string>>>
-    readonly examplePrompts: ReadonlyArray<string>
-  }
-  readonly onboarding: Readonly<
-    Record<string, { readonly title: string; readonly agent: string; readonly description: string }>
-  >
-  readonly fragment: {
-    readonly agents: Readonly<Record<string, { readonly description?: string | null }>>
-    readonly uses: {
-      readonly apps?: ReadonlyArray<string>
-      readonly agents: ReadonlyArray<string>
-    }
-    readonly factory?: unknown
-    readonly schedules: Readonly<Record<string, { readonly cron?: string; readonly timeZone?: string }>>
-    readonly webhooks: Readonly<Record<string, { readonly mode?: string }>>
-    readonly channels: Readonly<
-      Record<
-        string,
-        {
-          readonly kind: "slack" | "github"
-          readonly agent?: string
-          readonly purpose?: string
-          readonly triggers?: Readonly<Record<string, unknown>>
-        }
-      >
-    >
-  }
-}
+export type Entry = Template.Entry
 
 export type Draft = {
   readonly destination: "existing" | "new"
   readonly spaceId: string
   readonly newName: string
   readonly newSlug: string
-  readonly agents: ReadonlySet<string>
-  readonly names: Readonly<Record<string, string>>
   readonly bindings: Readonly<Record<string, Binding>>
+  readonly schedules: ReadonlySet<string>
+  readonly webhooks: ReadonlySet<string>
 }
 
-export const initialDraft = (entry: Entry, spaceId: string | undefined): Draft => {
-  const agentNames = Object.keys(entry.fragment.agents)
-  return {
-    destination: spaceId ? "existing" : "new",
-    spaceId: spaceId ?? "",
-    newName: entry.name,
-    newSlug: entry.slug,
-    agents: new Set(agentNames),
-    names: Object.fromEntries(agentNames.map((name) => [name, name] as const)),
-    bindings: {},
-  }
-}
+export const initialDraft = (entry: Entry): Draft => ({
+  destination: "new",
+  spaceId: "",
+  newName: entry.name,
+  newSlug: slugOf(entry.name),
+  bindings: {},
+  schedules: new Set(),
+  webhooks: new Set(),
+})
 
-export const selectedChannels = (entry: Entry, draft: Draft) =>
-  Object.entries(entry.fragment.channels).filter(
-    ([, channel]) => draft.destination === "new" || channel.agent === undefined || draft.agents.has(channel.agent),
-  )
+export const channelsOf = (entry: Entry) => Object.entries(entry.fragment.channels)
 
 export const boundOf = (draft: Draft, slug: string) => (draft.bindings[slug]?.places.length ?? 0) > 0
 
@@ -107,30 +68,28 @@ const boundTo = (binding: Binding | undefined): Bound | undefined => {
 }
 
 export const payloadOf = (entry: Entry, draft: Draft): PreviewInput => {
-  const agentNames = Object.keys(entry.fragment.agents)
-  const selectedAgents = agentNames.filter((name) => draft.agents.has(name))
-  const names = Object.fromEntries(
-    selectedAgents.flatMap((name) => {
-      const value = draft.names[name]?.trim() ?? ""
-      return value !== "" && value !== name ? ([[name, value]] as const) : []
-    }),
-  )
   const bindings = Object.fromEntries(
-    selectedChannels(entry, draft).flatMap(([slug]) => {
+    channelsOf(entry).flatMap(([slug]) => {
       const bound = boundTo(draft.bindings[slug])
       return bound ? ([[slug, bound]] as const) : []
     }),
   )
+  const fresh = draft.destination === "new"
+  const schedules = fresh ? Object.keys(entry.fragment.schedules).filter((slug) => draft.schedules.has(slug)) : []
+  const webhooks = fresh ? Object.keys(entry.fragment.webhooks).filter((slug) => draft.webhooks.has(slug)) : []
   return {
     slug: entry.slug,
-    destination:
-      draft.destination === "existing"
-        ? { kind: "existing", spaceId: draft.spaceId }
-        : { kind: "new", name: draft.newName.trim(), slug: draft.newSlug.trim() },
-    ...(draft.destination === "existing" && agentNames.length > 0 && { agents: selectedAgents }),
-    ...(Object.keys(names).length > 0 && { names }),
+    destination: fresh
+      ? { kind: "new", name: draft.newName.trim(), slug: draft.newSlug.trim() }
+      : { kind: "existing", spaceId: draft.spaceId },
     ...(Object.keys(bindings).length > 0 && { bindings }),
-    ...(selectedChannels(entry, draft).length > 0 && Object.keys(bindings).length === 0 && { chatOnly: true }),
+    ...(channelsOf(entry).length > 0 && Object.keys(bindings).length === 0 && { chatOnly: true }),
+    ...((schedules.length > 0 || webhooks.length > 0) && {
+      start: {
+        ...(schedules.length > 0 && { schedules }),
+        ...(webhooks.length > 0 && { webhooks }),
+      },
+    }),
   }
 }
 
@@ -147,44 +106,35 @@ export const installsFor = (installs: ReadonlyArray<ChannelInstallInfo>, provide
 
 export const slugOf = (name: string) => Slug.of(name, Primitive.maximumSlugLength)
 
-export const chosenAgentsOf = (entry: Entry, draft: Draft) => {
-  const names = Object.keys(entry.fragment.agents)
-  return draft.destination === "new" ? names : names.filter((name) => draft.agents.has(name))
-}
-
 export const nameErrorOf = (draft: Draft) => {
   const name = draft.newName.trim()
   return draft.destination === "new" && (!name || name.length > 256 || !draft.newSlug)
 }
 
-export const linkingOf = (entry: Entry, draft: Draft) =>
-  selectedChannels(entry, draft).some(([slug]) => boundOf(draft, slug))
+export const linkingOf = (entry: Entry, draft: Draft) => channelsOf(entry).some(([slug]) => boundOf(draft, slug))
 
 const missingBindingOf = (entry: Entry, draft: Draft) =>
-  linkingOf(entry, draft) && selectedChannels(entry, draft).some(([slug]) => !boundOf(draft, slug))
-
-export const missingAgentsOf = (entry: Entry, draft: Draft) =>
-  Object.keys(entry.fragment.agents).length > 0 && chosenAgentsOf(entry, draft).length === 0
+  linkingOf(entry, draft) && channelsOf(entry).some(([slug]) => !boundOf(draft, slug))
 
 export const invalidOf = (entry: Entry, draft: Draft) =>
-  (draft.destination === "existing" && !draft.spaceId) ||
-  nameErrorOf(draft) ||
-  missingBindingOf(entry, draft) ||
-  missingAgentsOf(entry, draft)
+  (draft.destination === "existing" && !draft.spaceId) || nameErrorOf(draft) || missingBindingOf(entry, draft)
 
-export const isStraightInstall = (entry: Entry, draft: Draft) =>
-  draft.destination === "existing" &&
-  !linkingOf(entry, draft) &&
-  !entry.fragment.factory &&
-  chosenAgentsOf(entry, draft).length === 1 &&
-  !entry.fragment.uses.apps?.length
+export const requiredAppsOf = (entry: Entry, draft: Draft) => [
+  ...new Set([
+    ...(entry.fragment.uses.apps ?? []),
+    ...(draft.destination === "new"
+      ? Object.values(entry.fragment.webhooks).flatMap((hook) => ("app" in hook ? [hook.app] : []))
+      : []),
+  ]),
+]
 
-export const addsOneAgent = (plan: PreviewOutput) => {
-  const writes = plan.changes.filter((change) => change.action !== "skip" && change.kind !== "task")
-  return (
-    plan.problems.length === 0 && writes.length === 1 && writes[0]?.kind === "agent" && writes[0].action === "create"
-  )
+export const appProblemOf = (slug: string, problems: ReadonlyArray<string>) => {
+  if (problems.includes(`Registry app “${slug}” is not listed.`)) return "unlisted"
+  if (problems.includes(`Connect “${slug}” in the destination before installing.`)) return "unconnected"
 }
+
+export const spaceProblemOf = (draft: Draft, problems: ReadonlyArray<string>) =>
+  draft.destination === "new" ? problems.find((problem) => problem.startsWith("Space slug ")) : undefined
 
 export const onboardingMessageOf = (
   entry: Entry,

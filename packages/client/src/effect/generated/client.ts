@@ -1323,6 +1323,7 @@ type TemplateInstallPreviewInput = {
   readonly names?: TemplateInstallPreviewRequest["payload"]["names"]
   readonly bindings?: TemplateInstallPreviewRequest["payload"]["bindings"]
   readonly chatOnly?: TemplateInstallPreviewRequest["payload"]["chatOnly"]
+  readonly start?: TemplateInstallPreviewRequest["payload"]["start"]
 }
 const EndpointTemplateInstallPreview = (raw: RawClient["template-install"]) => (input: TemplateInstallPreviewInput) =>
   raw["template-install.preview"]({
@@ -1333,6 +1334,7 @@ const EndpointTemplateInstallPreview = (raw: RawClient["template-install"]) => (
       names: input["names"],
       bindings: input["bindings"],
       chatOnly: input["chatOnly"],
+      start: input["start"],
     },
   }).pipe(Effect.mapError(mapClientError))
 
@@ -1344,6 +1346,7 @@ type TemplateInstallApplyInput = {
   readonly names?: TemplateInstallApplyRequest["payload"]["names"]
   readonly bindings?: TemplateInstallApplyRequest["payload"]["bindings"]
   readonly chatOnly?: TemplateInstallApplyRequest["payload"]["chatOnly"]
+  readonly start?: TemplateInstallApplyRequest["payload"]["start"]
   readonly digest: TemplateInstallApplyRequest["payload"]["digest"]
 }
 const EndpointTemplateInstallApply = (raw: RawClient["template-install"]) => (input: TemplateInstallApplyInput) =>
@@ -1355,6 +1358,7 @@ const EndpointTemplateInstallApply = (raw: RawClient["template-install"]) => (in
       names: input["names"],
       bindings: input["bindings"],
       chatOnly: input["chatOnly"],
+      start: input["start"],
       digest: input["digest"],
     },
   }).pipe(Effect.mapError(mapClientError))
