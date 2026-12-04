@@ -8,7 +8,7 @@ Run Ren on one machine with Docker. You bring the model keys. This is a preview:
 - At least one model key: Anthropic, OpenAI or OpenRouter.
 - For HTTPS: a domain whose DNS record points at the machine, and ports 80 and 443 open.
 
-On AWS, a `t3.xlarge` or larger. On Google Cloud, an `e2-standard-4` or larger. Use Ubuntu 24.04, a 30 GB disk, and allow inbound TCP 22, 80 and 443.
+On AWS, a `t3.xlarge` or larger with Ubuntu 24.04 and a 30 GB disk; allow inbound TCP 22, 80 and 443. On Google Cloud, follow [Google Cloud](https://useren.ai/docs/developers/self-hosting/#google-cloud).
 
 ## Start
 
