@@ -53,7 +53,6 @@ import {
 
 const route = getRouteApi("/_authed/_shell/add-template/$slug")
 const decode = Schema.decodeUnknownSync(Template.Entry)
-const listOf = (items: ReadonlyArray<string>) => new Intl.ListFormat("en", { type: "conjunction" }).format(items)
 
 type Update = (change: (state: Draft) => Draft) => void
 
@@ -111,7 +110,7 @@ function LoadingTemplate() {
         <Skeleton className="mt-auto h-7 w-32 rounded-full" />
       </Aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="grid flex-1 grid-cols-1 content-start gap-y-6 p-9 sm:grid-cols-[8rem_1fr]">
+        <div className="grid flex-1 grid-cols-1 content-start gap-y-10 p-9 sm:grid-cols-[9rem_1fr]">
           {["agents", "app", "memory", "schedule"].map((row) => (
             <div key={row} className="contents">
               <Skeleton className="h-3 w-16" />
@@ -182,8 +181,8 @@ function Destination(props: FormProps & { spaceProblem: string | undefined }) {
   const nameError = props.submitted && nameErrorOf(draft)
   const label = fresh ? draft.newName.trim() : props.spaceName
   return (
-    <div className="mt-auto flex flex-col gap-2 pt-4">
-      <span className="text-xs text-muted-foreground">Add to</span>
+    <div className="mt-auto flex flex-col gap-2.5 pt-6">
+      <span className="text-sm font-medium">Add to</span>
       <SpacePicker
         value={fresh ? "" : draft.spaceId}
         heading="Add to a space"
@@ -196,20 +195,21 @@ function Destination(props: FormProps & { spaceProblem: string | undefined }) {
         onChange={(spaceId) => props.update((current) => ({ ...current, destination: "existing", spaceId }))}
         trigger={
           <Button
-            variant="outline"
-            size="sm"
+            variant="ghost"
             type="button"
             disabled={props.busy}
             aria-invalid={nameError || props.spaceProblem !== undefined || undefined}
-            className="max-w-full self-start rounded-full px-3 font-normal text-foreground aria-invalid:border-destructive"
+            className="-mx-2.5 h-12 justify-start gap-3 px-2.5 text-base font-medium text-foreground aria-invalid:text-destructive"
             aria-label={`Add to: ${fresh ? `new space ${label}` : label}`}
           />
         }
       >
-        {fresh ? <IconPlus /> : <IconCube />}
-        <span className="truncate">{label}</span>
-        {fresh ? <span className="text-muted-foreground">New</span> : null}
-        <IconChevronDown className="text-muted-foreground" />
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-muted" aria-hidden="true">
+          {fresh ? <IconPlus className="size-4" /> : <IconCube className="size-4" />}
+        </span>
+        <span className="min-w-0 truncate">{label}</span>
+        {fresh ? <span className="font-normal text-muted-foreground">New</span> : null}
+        <IconChevronDown className="ml-auto text-muted-foreground" />
       </SpacePicker>
       {nameError ? <FieldError>Name the new space: type a name in the list, then choose New space.</FieldError> : null}
       {!nameError && props.spaceProblem ? (
@@ -390,19 +390,17 @@ function ChannelRow(props: FormProps & { onConnected: () => void }) {
   if (!install && !offered.data.items.some((provider) => provider.id === first.kind)) return null
   const info = Channels.byId[first.kind]
   return (
-    <GridRow label="Channel" section>
+    <GridRow label="Channel">
       {install ? (
-        <>
-          <Item
-            name={
-              <>
-                <ChannelMark provider={first.kind} className="size-8" />
-                {info.title}
-              </>
-            }
-            meta={`Connected as ${install.name}`}
-          />
-          {channels.map(([slug, channel]) => (
+        <Item
+          name={
+            <>
+              <ChannelMark provider={first.kind} className="size-8" />
+              {info.title}
+            </>
+          }
+          meta={`Connected as ${install.name}`}
+          action={channels.map(([slug, channel]) => (
             <ChannelBindingField
               key={slug}
               channel={channel}
@@ -419,7 +417,7 @@ function ChannelRow(props: FormProps & { onConnected: () => void }) {
               }
             />
           ))}
-        </>
+        />
       ) : (
         <Item
           name={
@@ -453,7 +451,7 @@ function AutomationRows(props: FormProps & { appName: (slug: string) => string }
   return (
     <>
       {schedules.length ? (
-        <GridRow label={schedules.length === 1 ? "Schedule" : "Schedules"} section>
+        <GridRow label={schedules.length === 1 ? "Schedule" : "Schedules"}>
           {schedules.map(([slug, schedule]) => (
             <SwitchItem
               key={slug}
@@ -473,7 +471,7 @@ function AutomationRows(props: FormProps & { appName: (slug: string) => string }
         </GridRow>
       ) : null}
       {webhooks.length ? (
-        <GridRow label={webhooks.length === 1 ? "Webhook" : "Webhooks"} section={!schedules.length}>
+        <GridRow label={webhooks.length === 1 ? "Webhook" : "Webhooks"}>
           {webhooks.map(([slug, hook]) => {
             const ready = startable(slug) ?? (!("app" in hook) && hook.signature.kind === "none")
             return (
@@ -496,39 +494,10 @@ function AutomationRows(props: FormProps & { appName: (slug: string) => string }
           })}
         </GridRow>
       ) : null}
-      <dd className="-mt-2 text-sm text-pretty text-muted-foreground sm:col-start-2">
+      <dd className="-mt-7 text-sm text-pretty text-muted-foreground sm:col-start-2">
         Off means paused, or debug mode for a webhook. Turn on what should start right after the install.
       </dd>
     </>
-  )
-}
-
-function NotAddedRow(props: FormProps) {
-  const fragment = props.entry.fragment
-  const kept = [
-    fragment.factory ? "factory" : undefined,
-    Object.keys(fragment.memory).length ? "memory" : undefined,
-    Object.values(fragment.settings).some((value) => (Array.isArray(value) ? value.length : value !== undefined))
-      ? "settings"
-      : undefined,
-  ].filter((part) => part !== undefined)
-  const newOnly = [
-    Object.keys(fragment.schedules).length ? "schedules" : undefined,
-    Object.keys(fragment.webhooks).length ? "webhooks" : undefined,
-  ].filter((part) => part !== undefined)
-  if (!kept.length && !newOnly.length) return null
-  const newOnlyText = listOf(newOnly)
-  return (
-    <GridRow label="Not added" section>
-      <span className="pt-1.5 text-sm text-pretty text-muted-foreground">
-        {[
-          kept.length ? `${props.spaceName} keeps its own ${listOf(kept)}.` : undefined,
-          newOnly.length ? `The template’s ${newOnlyText} are added only to a new space.` : undefined,
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      </span>
-    </GridRow>
   )
 }
 
@@ -594,7 +563,10 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
   const channel = channelsOf(entry).at(0)?.[1]
   const openChat = (result: ApplyResult, approved: PreviewOutput) => {
     const tasks = result.created.filter((item) => item.kind === "task")
-    const link = channel && !linkingOf(entry, draft) ? `${Channels.byId[channel.kind].title} ${Channels.byId[channel.kind].noun}` : undefined
+    const link =
+      channel && !linkingOf(entry, draft)
+        ? `${Channels.byId[channel.kind].title} ${Channels.byId[channel.kind].noun}`
+        : undefined
     const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
     if (!tasks.length && !link && (hasFactory(result) || !agentId))
       return void navigate({ ...destinationOf(result), replace: true })
@@ -693,14 +665,14 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         }}
       >
         <div className="min-h-0 flex-1 px-9 pt-9 pb-4 sm:scroll-fade-y sm:overflow-y-auto sm:overscroll-contain sm:[--scroll-fade-b-size:--spacing(16)] sm:[--scroll-fade-t-size:--spacing(8)]">
-          <dl className="grid grid-cols-1 gap-y-6 sm:grid-cols-[9rem_minmax(0,1fr)]">
+          <dl className="grid grid-cols-1 gap-y-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-10">
             <AgentsRow {...form} />
             {fresh ? <FactoryRow entry={entry} /> : null}
             <AppsRow {...form} />
             <UsesRow {...form} apps={apps} onConnected={() => void preview.refetch()} />
             {fresh ? <NewSpaceRows entry={entry} /> : null}
             <ChannelRow {...form} onConnected={() => void preview.refetch()} />
-            {fresh ? <AutomationRows {...form} appName={appName} /> : <NotAddedRow {...form} />}
+            {fresh ? <AutomationRows {...form} appName={appName} /> : null}
           </dl>
         </div>
         <ProblemList problems={problems} />
