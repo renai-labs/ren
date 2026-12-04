@@ -1,3 +1,9 @@
+import type {
+  TemplateDetail as ApiTemplateDetail,
+  TemplateListing,
+  TemplateSummary as ApiTemplateSummary,
+  TemplateUsedApp,
+} from "@ren/client"
 import { IconSearch } from "@tabler/icons-react"
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react"
 import { ChevronRightIcon } from "../ui/icons.js"
@@ -33,31 +39,41 @@ const asTexts = (value: unknown) =>
 
 const asKeys = (value: unknown) => (isRecord(value) ? Object.keys(value) : [])
 
+// An API object that the site has not validated: each field of `T` can be missing or have any value.
+// The parsers read responses through it, so a field that the API renames or removes is a type error.
+type Unchecked<T> = { readonly [K in keyof T]?: unknown }
+
+function unchecked<T>(value: unknown): Unchecked<T> | undefined {
+  return isRecord(value) ? value : undefined
+}
+
 const parseListing = (value: unknown): Listing => {
-  if (!isRecord(value)) return { categories: [], examplePrompts: [], body: "" }
+  const listing = unchecked<TemplateListing>(value)
+  if (!listing) return { categories: [], examplePrompts: [], body: "" }
+  const image = asText(listing.image)
   return {
     categories: [
       ...new Set(
-        (isRecord(value.categories)
-          ? Object.values(value.categories).flatMap(asTexts)
-          : asTexts(value.categories)
+        (isRecord(listing.categories)
+          ? Object.values(listing.categories).flatMap(asTexts)
+          : asTexts(listing.categories)
         ).filter(Boolean),
       ),
     ],
-    examplePrompts: asTexts(value.examplePrompts),
-    body: asText(value.body),
-    ...(asText(value.image).startsWith("https://") && { image: asText(value.image) }),
+    examplePrompts: asTexts(listing.examplePrompts),
+    body: asText(listing.body),
+    ...(image.startsWith("https://") && { image }),
   }
 }
 
 const parseSummary = (value: unknown): TemplateSummary | undefined => {
-  if (!isRecord(value)) return
-  const slug = asString(value.slug)
-  const name = asString(value.name)
-  const description = asString(value.description)
-  const publisher = asString(value.publisher)
-  if (!slug || !name || !description || !publisher) return
-  return { slug, name, description, publisher, listing: parseListing(value.listing) }
+  const summary = unchecked<ApiTemplateSummary>(value)
+  if (!summary) return
+  const slug = asString(summary.slug)
+  const name = asString(summary.name)
+  const description = asString(summary.description)
+  if (!slug || !name || !description || !asString(summary.publisher)) return
+  return { slug, name, description, listing: parseListing(summary.listing) }
 }
 
 const providers: Record<string, string> = { github: "GitHub", slack: "Slack" }
@@ -66,15 +82,16 @@ const accessNotes: Record<string, string> = {
   credits: "Runs on Ren credits. No account needed.",
   none: "No account needed.",
   "sign-in": "Connect your account in the first chat.",
-}
+} satisfies Record<TemplateUsedApp["access"], string>
 
 const entriesOf = (value: unknown) =>
   isRecord(value) ? Object.entries(value).flatMap(([key, item]) => (isRecord(item) ? [[key, item] as const] : [])) : []
 
 const parseDetail = (value: unknown): TemplateDetail | undefined => {
   const summary = parseSummary(value)
-  if (!summary || !isRecord(value)) return
-  const fragment: Record<string, unknown> = isRecord(value.fragment) ? value.fragment : {}
+  const detail = unchecked<ApiTemplateDetail>(value)
+  if (!summary || !detail) return
+  const fragment: Record<string, unknown> = isRecord(detail.fragment) ? detail.fragment : {}
   const factory: Record<string, unknown> = isRecord(fragment.factory) ? fragment.factory : {}
   const agents = entriesOf(fragment.agents)
   const usesApps = isRecord(fragment.uses) ? asTexts(fragment.uses.apps) : []
@@ -85,7 +102,10 @@ const parseDetail = (value: unknown): TemplateDetail | undefined => {
   })
   const memory = asKeys(fragment.memory)
   const registry = new Map(
-    (Array.isArray(value.apps) ? value.apps : []).flatMap((app) => (isRecord(app) ? [[asText(app.slug), app]] : [])),
+    (Array.isArray(detail.apps) ? detail.apps : []).flatMap((item) => {
+      const app = unchecked<TemplateUsedApp>(item)
+      return app ? [[asText(app.slug), app] as const] : []
+    }),
   )
   const additions: Addition[] = [
     ...agents.map(([name, agent]) => ({
