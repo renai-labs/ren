@@ -26,7 +26,7 @@ Then it makes `.env` with new secrets, pulls Ren's images, starts Ren and makes 
 
 To run it without questions, set `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`.
 
-To update Ren, run the installer again. It keeps `.env`, `litellm.yaml` and `ren-settings.json`. `./setup.sh --check` checks Docker, disk and ports, and changes nothing.
+To update Ren, run the installer again. It keeps `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`. `./setup.sh --check` checks Docker, disk and ports, and changes nothing.
 
 People you invite get their sign-up email in Ren's log, unless you set up email below:
 
@@ -75,6 +75,8 @@ browser ──HTTP :8080──▶ web (Caddy) ──/app/──▶ the app's fil
 ## Models
 
 `litellm.yaml` lists the models. Each model needs the key of its provider in `.env`. To add a model, copy an entry, then run `docker compose restart litellm server`.
+
+With an OpenRouter key, `setup.sh` sets `LITELLM_CONFIG=./litellm.openrouter.yaml`: the same models, each through OpenRouter.
 
 ## A domain with HTTPS
 
