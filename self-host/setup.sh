@@ -20,10 +20,9 @@ put() {
   printf '%s=%s\n' "$1" "$2" >>.env
 }
 
-# ask <variable> <question> [hidden]: the variable if set, else the typed answer.
+# ask <variable> <question> [hidden]: the variable if set, even empty, else the typed answer.
 ask() {
-  answer=$(printenv "$1" || true)
-  [ -n "$answer" ] && return 0
+  answer=$(printenv "$1") && return 0
   [ -t 0 ] || fail "$2: no terminal to ask on; set $1"
   printf '%s: ' "$2"
   if [ "${3:-}" = hidden ]; then
