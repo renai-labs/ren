@@ -54,6 +54,7 @@ const entries = (useCases: SiteLinkItem[]): (Group | SiteLinkItem)[] => [
         links: [
           { label: "Docs", href: DOCS_URL },
           { label: "Quickstart", href: "/docs/quickstart/" },
+          { label: "Templates", href: "/templates/" },
           { label: "Developer docs", href: DEVELOPER_DOCS_URL },
         ],
       },
@@ -68,7 +69,6 @@ const entries = (useCases: SiteLinkItem[]): (Group | SiteLinkItem)[] => [
     ],
   },
   { label: "Docs", href: DOCS_URL },
-  { label: "Templates", href: "/templates/" },
   { label: "Pricing", href: "/pricing/" },
 ]
 

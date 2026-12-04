@@ -32117,6 +32117,11 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "image": {
+            "type": "string",
+            "pattern": "^https:\\/\\/\\S+$",
+            "description": "The template’s cover art, shown on its catalog card and its page."
           }
         },
         "additionalProperties": false

@@ -64,10 +64,7 @@ export function GridRow(props: { label: string; section?: boolean; children: Rea
   return (
     <>
       <dt
-        className={cn(
-          "pt-0.5 text-xs text-muted-foreground sm:pr-5",
-          props.section && "sm:border-t sm:pt-[1.375rem]",
-        )}
+        className={cn("pt-0.5 text-xs text-muted-foreground sm:pr-5", props.section && "sm:border-t sm:pt-[1.375rem]")}
       >
         {props.label}
       </dt>

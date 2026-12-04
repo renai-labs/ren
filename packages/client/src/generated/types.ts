@@ -1346,6 +1346,7 @@ export type TemplateListing = {
   body?: string | null
   categories?: AppListingCategories
   examplePrompts?: Array<string>
+  image?: string
 }
 
 export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
