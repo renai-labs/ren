@@ -19,12 +19,12 @@
   "dependencies": {
     "@effect/sql-pg": "catalog:",
     "@ren/schema": "workspace:*",
+    "drizzle-kit": "catalog:",
     "drizzle-orm": "catalog:",
     "effect": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",
-    "drizzle-kit": "catalog:",
     "tsrs": "catalog:"
   }
 }
