@@ -76,7 +76,7 @@ services:
     image: ghcr.io/berriai/litellm:v1.106.6
     command: ["--config", "/app/config.yaml", "--port", "4000"]
     environment:
-      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?run setup.sh}
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?run install.sh}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
@@ -113,7 +113,7 @@ services:
       NODE_ENV: production
       PORT: "4100"
       DATABASE_URL: postgres://ren:${POSTGRES_PASSWORD}@postgres:5432/ren
-      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run setup.sh}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?run install.sh}
       BETTER_AUTH_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
       TRUSTED_ORIGINS: ${REN_PUBLIC_URL:-http://localhost:8080}
       APP_URL: ${REN_PUBLIC_URL:-http://localhost:8080}
@@ -125,9 +125,9 @@ services:
       POSTMARK_SERVER_TOKEN: ${POSTMARK_SERVER_TOKEN:-}
       EMAIL_FROM: ${EMAIL_FROM:-Ren <ren@localhost>}
       SIGNUP_MX_CHECK: ${SIGNUP_MX_CHECK:-true}
-      ENVELOPE_KEYS: ${ENVELOPE_KEYS:?run setup.sh}
-      BRAIN_KEYS: ${BRAIN_KEYS:?run setup.sh}
-      ENVIRONMENT_KEYS: ${ENVIRONMENT_KEYS:?run setup.sh}
+      ENVELOPE_KEYS: ${ENVELOPE_KEYS:?run install.sh}
+      BRAIN_KEYS: ${BRAIN_KEYS:?run install.sh}
+      ENVIRONMENT_KEYS: ${ENVIRONMENT_KEYS:?run install.sh}
       DRIVE_BUCKET: ren-drives
       DRIVE_ENDPOINT: http://rustfs:9000
       DRIVE_ACCESS_KEY_ID: ${DRIVE_ACCESS_KEY_ID}

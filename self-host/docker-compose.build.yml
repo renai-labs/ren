@@ -1,4 +1,4 @@
-# Builds the images from this checkout: ./setup.sh --build.
+# Builds the images from this checkout: ./install.sh --build.
 services:
   egress:
     build: ../repos/iron-proxy

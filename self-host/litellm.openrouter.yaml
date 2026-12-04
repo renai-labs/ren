@@ -1,4 +1,4 @@
-# Every model through OpenRouter, with OPENROUTER_API_KEY. setup.sh picks this file for an OpenRouter key
+# Every model through OpenRouter, with OPENROUTER_API_KEY. install.sh picks this file for an OpenRouter key
 # (LITELLM_CONFIG in .env). The models and their model_info match litellm.yaml.
 # Ren reads these models at start: run docker compose restart server after a change.
 # model_name is the id agents use. model_info.ren is what Ren needs of a model:

@@ -1,4 +1,4 @@
-// oxlint-disable-next-line ren/no-comments -- The steps of self-host/setup.sh that need Ren's code; they run in the ren-server image.
+// oxlint-disable-next-line ren/no-comments -- The steps of self-host/install.sh that need Ren's code; they run in the ren-server image.
 import { Auth } from "@ren/schema/auth"
 import { Signature } from "@ren/schema/signature"
 import { SQL } from "bun"
