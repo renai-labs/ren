@@ -489,8 +489,8 @@ export const layer = Layer.effect(
             ),
             Effect.catchTags({
               BrainRejectedError: Effect.die,
-              "SessionRunner.NotFound": (error) =>
-                input.agentId ? Effect.fail(new Primitive.NotFound({ message: error.message })) : Effect.die(error),
+              "SessionRunner.NotFound": Effect.die,
+              "SessionRunner.AgentNotFound": (error) => Effect.fail(new Primitive.NotFound({ message: error.message })),
             }),
           )
         return toInfo(yield* read(actor, input.id))

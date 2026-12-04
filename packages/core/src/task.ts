@@ -329,6 +329,8 @@ export const layer = Layer.effect(
                 "SessionRunner.AlreadyExists": Effect.die,
                 "SessionRunner.NotFound": () =>
                   Effect.fail(new Primitive.Conflict({ message: "The task’s agent is no longer available." })),
+                "SessionRunner.AgentNotFound": () =>
+                  Effect.fail(new Primitive.Conflict({ message: "The task’s agent is no longer available." })),
               }),
               Effect.onError(() => release),
             )

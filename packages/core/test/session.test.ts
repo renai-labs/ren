@@ -263,7 +263,7 @@ describe("Session", () => {
       const refused = yield* Effect.flip(
         sessions.create(actor, { id: Session.ID.create(), spaceId: owner.spaceId, agentId: elsewhere }),
       )
-      expect(refused._tag).toBe("Primitive.NotFound")
+      expect(refused).toMatchObject({ _tag: "Primitive.NotFound", message: "Agent not found." })
     }),
   )
 

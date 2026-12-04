@@ -519,6 +519,8 @@ export const layer = Layer.effect(
         Effect.catchTags({
           "SessionRunner.NotFound": (error) =>
             Effect.succeed(Option.some<Outcome>({ status: "failed", error: error.message })),
+          "SessionRunner.AgentNotFound": (error) =>
+            Effect.succeed(Option.some<Outcome>({ status: "failed", error: error.message })),
           BrainUnavailable: () =>
             Effect.succeed(Option.some<Outcome>({ status: "failed", error: "The brain is unavailable." })),
           BrainRejectedError: (error) =>

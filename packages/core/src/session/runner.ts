@@ -18,6 +18,10 @@ import { OpenCodeStore } from "./opencode-store.js"
 
 export class NotFound extends Schema.TaggedError<NotFound>()("SessionRunner.NotFound", { message: Schema.String }) {}
 
+export class AgentNotFound extends Schema.TaggedError<AgentNotFound>()("SessionRunner.AgentNotFound", {
+  message: Schema.String,
+}) {}
+
 export class AlreadyExists extends Schema.TaggedError<AlreadyExists>()("SessionRunner.AlreadyExists", {
   message: Schema.String,
 }) {}
@@ -47,7 +51,7 @@ export interface Interface {
     owner: Owner,
     input: Omit<Session.StartInput, "hand">,
     options?: { readonly agentId?: Agent.ID },
-  ) => Effect.Effect<void, AlreadyExists | NotFound | Brains.BrainRejectedError>
+  ) => Effect.Effect<void, AlreadyExists | NotFound | AgentNotFound | Brains.BrainRejectedError>
   readonly send: (
     input: Session.SendInput,
   ) => Effect.Effect<Session.Accepted, NotFound | BrainHost.BrainUnavailable | Brains.BrainRejectedError>
@@ -108,7 +112,7 @@ export const layer = Layer.effect(
                 )
                 .for("share")).length === 0
             )
-              return yield* new NotFound({ message: "Agent not found." })
+              return yield* new AgentNotFound({ message: "Agent not found." })
             return yield* transaction
               .insert(Database.Schema.agent_session)
               .values({
