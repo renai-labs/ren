@@ -3,10 +3,10 @@ export * as TemplateInstaller from "./template-installer.js"
 import { Database } from "@ren/db/database"
 import { Agent as AgentSchema } from "@ren/schema/agent"
 import type { App as AppSchema } from "@ren/schema/app"
-import { ChannelMapping } from "@ren/schema/channel-mapping"
+import type { AppProfile as AppProfileSchema } from "@ren/schema/app-profile"
 import { Template } from "@ren/schema/template"
 import type { TemplateInstall } from "@ren/schema/template-install"
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull, or, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
 import type { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
@@ -23,7 +23,6 @@ import { Schedules } from "./schedules.js"
 import { SettingsRows } from "./settings/rows.js"
 import { Space } from "./space.js"
 import { Task } from "./task.js"
-import { SpaceQueries } from "./space/queries.js"
 import { TemplateCatalog } from "./template-catalog.js"
 import { TemplateChoices } from "./template-choices.js"
 import { Webhooks } from "./webhooks.js"
@@ -58,6 +57,8 @@ const sections = {
   factory: true,
   uses: true,
 } as const satisfies Record<keyof Template.Fragment, true>
+
+const channelTitles: Readonly<Record<string, string>> = { github: "GitHub", slack: "Slack" }
 
 export const layer = Layer.effect(
   Service,
@@ -202,7 +203,7 @@ export const layer = Layer.effect(
           const appIds = new Map<string, AppSchema.ID>()
           const presets = new Map<string, AppSchema.Definition["webhooks"]>()
           const addApps: Array<{ id: AppSchema.ID; slug: string; name: string }> = []
-          const connectLater = new Set<string>()
+          const grants = new Set<AppProfileSchema.ID>()
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
             const reachable = existing
@@ -211,13 +212,20 @@ export const layer = Layer.effect(
                   spaceId: Option.some(existing.id),
                 })
               : yield* tx
-                  .select({ id: table.app_profile.id, appId: table.app_profile.app_id })
+                  .select({
+                    id: table.app_profile.id,
+                    appId: table.app_profile.app_id,
+                    allSpaces: table.app_profile.all_spaces,
+                  })
                   .from(table.app_profile)
                   .where(
                     and(
                       eq(table.app_profile.organization_id, actor.organizationId),
                       eq(table.app_profile.kind, "shared"),
-                      eq(table.app_profile.all_spaces, true),
+                      or(
+                        eq(table.app_profile.all_spaces, true),
+                        eq(table.app_profile.created_by_user_id, actor.userId),
+                      ),
                     ),
                   )
             for (const slug of required) {
@@ -252,12 +260,12 @@ export const layer = Layer.effect(
                   !app.requiredCredentials.length &&
                   Object.values(app.mcps).every((mcp) => mcp.transport.type === "managed")
                 if (!selfServe) {
-                  connectLater.add(slug)
+                  problems.push(`Registry app “${slug}” needs a connected account.`)
                   changes.push({
                     action: "skip",
                     kind: "app",
                     name: slug,
-                    description: `Connect ${app.name} in your first chat after the install.`,
+                    description: `Connect ${app.name} before you add the template.`,
                   })
                   continue
                 }
@@ -268,6 +276,10 @@ export const layer = Layer.effect(
                 plus("app", slug, `Ren adds ${app.name} to the space.`)
                 continue
               }
+              const granted =
+                !existing &&
+                !reachable.some((profile) => profile.appId === app.id && "allSpaces" in profile && profile.allSpaces)
+              for (const id of granted ? profiles : []) grants.add(id)
               appIds.set(slug, app.id)
               presets.set(slug, app.webhooks)
               dependencies.push({ id: app.id, revision: app.revision, profiles })
@@ -319,20 +331,26 @@ export const layer = Layer.effect(
               )
             }),
           )
-          return { appIds, presets, addApps, connectLater, dependencies, channels: channels.flat() }
+          for (const kind of new Set(Object.values(source.channels).map((channel) => channel.kind))) {
+            const provider = providers.get(kind)
+            if (Option.isNone(provider)) continue
+            const installed = yield* tx
+              .select({ id: table.channel_install.id })
+              .from(table.channel_install)
+              .where(
+                and(
+                  eq(table.channel_install.organization_id, actor.organizationId),
+                  eq(table.channel_install.provider, kind),
+                ),
+              )
+              .limit(1)
+            if (!installed.length) problems.push(`Connect ${channelTitles[kind] ?? kind} before you add the template.`)
+          }
+          return { appIds, presets, addApps, grants, dependencies, channels: channels.flat() }
         }),
       )
       if (!existing)
         for (const [slug, hook] of Object.entries(source.webhooks)) {
-          if ("app" in hook && live.connectLater.has(hook.app)) {
-            changes.push({
-              action: "skip",
-              kind: "webhook",
-              name: slug,
-              description: `Add it after you connect ${hook.app}.`,
-            })
-            continue
-          }
           const preset = "app" in hook ? live.presets.get(hook.app)?.[hook.preset] : undefined
           const startable =
             "app" in hook
@@ -421,6 +439,7 @@ export const layer = Layer.effect(
         channels: channels.flat(),
         appIds: live.appIds,
         addApps: live.addApps,
+        grants: live.grants,
       }
     })
 
@@ -468,6 +487,10 @@ export const layer = Layer.effect(
                     ...(plan.source.description && { description: plan.source.description }),
                   })).id
             if (target.kind === "new") created.push({ kind: "space", id: spaceId, name: target.name })
+            if (target.kind === "new" && plan.grants.size)
+              yield* tx
+                .insert(table.app_profile_space)
+                .values([...plan.grants].map((profileId) => ({ profile_id: profileId, space_id: spaceId })))
             if (target.kind === "new") {
               yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
               for (const [path, content] of Object.entries(plan.source.memory))

@@ -490,13 +490,13 @@ describe("TemplateInstaller", () => {
       }),
   )
 
-  it.live("adds the managed apps a template uses, and leaves the apps that need a login to the first chat", () =>
+  it.live("adds the managed apps a template uses, and gives a new space the accounts connected for it", () =>
     Effect.gen(function* () {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
       const registry = yield* AppRegistry.Service
       const o = yield* InfraFixture.org
-      yield* registry.publish({
+      const published = yield* registry.publish({
         apps: [
           Schema.decodeUnknownSync(AppRegistry.Publication)({
             slug: "credits-search",
@@ -538,14 +538,26 @@ describe("TemplateInstaller", () => {
       yield* catalog({ templates: [entry] })
       const request = input(entry.slug, { kind: "new", name: "Apps Space", slug: "apps-space" })
 
-      const preview = yield* installer.preview(o.admin, request)
-      expect(preview.problems).toEqual([])
+      const blocked = yield* installer.preview(o.admin, request)
+      expect(blocked.problems).toEqual(["Registry app “design-tool” needs a connected account."])
       expect(
-        preview.changes.filter((change) => change.kind === "app").map((change) => [change.action, change.name]),
+        blocked.changes.filter((change) => change.kind === "app").map((change) => [change.action, change.name]),
       ).toEqual([
         ["create", "credits-search"],
         ["skip", "design-tool"],
       ])
+
+      const designId = published.apps.find((app) => app.slug === "design-tool")?.appId
+      if (!designId) return yield* Effect.die("design-tool was not published")
+      yield* (yield* AppProfiles.Service).create(o.admin, {
+        appId: designId,
+        name: "My design account",
+        slug: "my-design",
+        kind: "shared",
+        spaceIds: [],
+      })
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
 
       const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
       expect(receipt.created.filter((item) => item.kind === "app-account").map((item) => item.source)).toEqual([
@@ -555,7 +567,7 @@ describe("TemplateInstaller", () => {
         organizationId: o.admin.organizationId,
         spaceId: Option.some(receipt.spaceId),
       })
-      expect(reached.map((profile) => profile.appSlug)).toEqual(["credits-search"])
+      expect(reached.map((profile) => profile.appSlug).toSorted()).toEqual(["credits-search", "design-tool"])
     }),
   )
 
@@ -593,13 +605,24 @@ describe("TemplateInstaller", () => {
     }),
   )
 
-  it.live("links every repository the person chooses to the template's channel", () =>
+  it.live("needs GitHub connected, and links every repository the person chooses to the template's channel", () =>
     Effect.gen(function* () {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
       const mappings = yield* ChannelMappings.Service
       const database = yield* Database.Service
       const o = yield* InfraFixture.org
+      const unconnected = template("code-review-unconnected", {
+        channels: { repository: { kind: "github", purpose: "Review pull requests.", triggers: { pull_request_ready: {} } } },
+      })
+      yield* catalog({ templates: [unconnected] })
+      expect(
+        (yield* installer.preview(o.admin, {
+          slug: unconnected.slug,
+          destination: { kind: "new", name: "Unconnected", slug: "unconnected" },
+          chatOnly: true,
+        })).problems,
+      ).toEqual(["Connect GitHub before you add the template."])
       const installId = ChannelInstall.ID.create()
       yield* database.db.insert(Database.Schema.channel_install).values({
         id: installId,
@@ -626,6 +649,10 @@ describe("TemplateInstaller", () => {
         bindings: { repository: { installId, places: ["101", "102"] } },
       })
 
+      expect(
+        (yield* installer.preview(o.admin, { slug: entry.slug, destination: request.destination, chatOnly: true }))
+          .problems,
+      ).toEqual([])
       const preview = yield* installer.preview(o.admin, request)
       expect(preview.problems).toEqual([])
       expect(preview.changes.filter((change) => change.kind === "channel").map((change) => change.name)).toEqual([
