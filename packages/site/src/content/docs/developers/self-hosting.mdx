@@ -141,6 +141,8 @@ Run `docker compose` commands in `~/ren`, or in `self-host` for an install from 
 
 A model whose key is empty stays in the model picker and fails when someone uses it.
 
+With only an OpenRouter key, every model can go through OpenRouter. When you give `setup.sh` an OpenRouter key, it sets `LITELLM_CONFIG=./litellm.openrouter.yaml` in `.env`, so Ren uses `litellm.openrouter.yaml`: the same models, each sent through OpenRouter. To add a model to that list, edit that file instead.
+
 To add a model, copy an entry in `litellm.yaml` and change it. `model_name` is the ID agents use, and `model_info.ren` tells Ren how to show and call the model:
 
 ```yaml title="litellm.yaml"
@@ -204,7 +206,7 @@ To let people sign in with Google, create an OAuth client with the redirect URI 
 
 ## Update
 
-Run the installer again. It installs the newest release and keeps your `.env`, `litellm.yaml` and `ren-settings.json`.
+Run the installer again. It installs the newest release and keeps your `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`.
 
 To stay on one release, set `REN_VERSION` in `.env` to its tag, such as `v1.2.3`.
 
