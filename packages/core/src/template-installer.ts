@@ -206,7 +206,10 @@ export const layer = Layer.effect(
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
             const reachable = existing
-              ? yield* AppProfiles.reachable(tx, { organizationId: actor.organizationId, spaceId: Option.some(existing.id) })
+              ? yield* AppProfiles.reachable(tx, {
+                  organizationId: actor.organizationId,
+                  spaceId: Option.some(existing.id),
+                })
               : yield* tx
                   .select({ id: table.app_profile.id, appId: table.app_profile.app_id })
                   .from(table.app_profile)
@@ -470,8 +473,7 @@ export const layer = Layer.effect(
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
             }
-            const spaceSlug =
-              target.kind === "new" ? target.slug : (yield* spaces.get(actor, target.spaceId)).slug
+            const spaceSlug = target.kind === "new" ? target.slug : (yield* spaces.get(actor, target.spaceId)).slug
             const privateSpace =
               target.kind === "existing" && (yield* spaces.get(actor, target.spaceId)).kind === "private"
             for (const app of plan.addApps) {
