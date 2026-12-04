@@ -30,9 +30,9 @@ main() {
 
   mkdir -p "$dir"
   cd "$dir"
-  for file in setup.sh docker-compose.yml egress.yaml .env.example README.md litellm.yaml ren-settings.json; do
+  for file in setup.sh docker-compose.yml egress.yaml .env.example README.md litellm.yaml litellm.openrouter.yaml ren-settings.json; do
     case "$file" in
-      litellm.yaml | ren-settings.json) [ -f "$file" ] && continue ;;
+      litellm.yaml | litellm.openrouter.yaml | ren-settings.json) [ -f "$file" ] && continue ;;
     esac
     curl -fsSL "$source/self-host/$file" -o "$file.download"
     mv "$file.download" "$file"
