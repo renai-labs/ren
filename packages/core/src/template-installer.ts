@@ -58,8 +58,6 @@ const sections = {
   factory: true,
   uses: true,
 } as const satisfies Record<keyof Template.Fragment, true>
-const requirePerson = (actor: Actor.Info) =>
-  actor.agent ? Effect.fail(new Primitive.Forbidden({ message: "An agent cannot install a template." })) : Effect.void
 
 export const layer = Layer.effect(
   Service,
@@ -326,11 +324,9 @@ export const layer = Layer.effect(
 
     return Service.of({
       preview: Effect.fn("TemplateInstaller.preview")(function* (actor, input) {
-        yield* requirePerson(actor)
         return (yield* prepare(actor, input, yield* catalog.get(input.slug))).preview
       }),
       apply: Effect.fn("TemplateInstaller.apply")(function* (actor, approval) {
-        yield* requirePerson(actor)
         const input = Struct.omit(approval, ["digest"])
         const entry = yield* catalog.get(input.slug)
         const plan = yield* prepare(actor, input, entry)

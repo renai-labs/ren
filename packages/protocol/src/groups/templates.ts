@@ -17,7 +17,8 @@ export const TemplateCatalogGroup = HttpApiGroup.make("template-catalog")
       OpenApi.annotations({
         identifier: "template-catalog.list",
         summary: "List templates",
-        description: "Return every template in the catalog, sorted by slug, without its fragment.",
+        description:
+          "Return every template in the catalog, sorted by slug, without its fragment. A template link ends with the template’s slug: /templates/<slug>, on Ren’s site or in the repository that holds the templates.",
       }),
     ),
   )
@@ -30,11 +31,12 @@ export const TemplateCatalogGroup = HttpApiGroup.make("template-catalog")
       OpenApi.annotations({
         identifier: "template-catalog.get",
         summary: "Get a template",
-        description: "Return one template with its fragment and listing, by slug.",
+        description:
+          "Return one template by slug: what it installs (fragment), its listing and its onboarding tasks. Take the slug from the end of a template link, /templates/<slug>.",
       }),
     ),
   )
-  .annotate(Exposure, "internal")
+  .annotate(Exposure, "sdk")
   .annotateMerge(OpenApi.annotations({ title: "template-catalog" }))
 
 export const TemplateInstallGroup = HttpApiGroup.make("template-install")
@@ -48,7 +50,7 @@ export const TemplateInstallGroup = HttpApiGroup.make("template-install")
         identifier: "template-install.preview",
         summary: "Preview a template install",
         description:
-          "Return the changes that installing a template would make in its destination, the problems that stop it, and the digest that apply needs. The destination must be a space that the caller can write.",
+          "Return the changes that installing a template would make in its destination, the problems that stop it, and the digest that apply needs. The destination must be a space that the caller can write: the current chat’s space, another space, or a new one. Show the person every change and problem, and ask them to confirm before you call template-install.apply.",
       }),
     ),
   )
@@ -62,12 +64,12 @@ export const TemplateInstallGroup = HttpApiGroup.make("template-install")
         identifier: "template-install.apply",
         summary: "Apply a template install",
         description:
-          "Preview the install again and write its changes, when the digest matches. The destination must be a space that the caller can write.",
+          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. Then onboard the person: do each onboarding task (kind task) of the receipt in order. Read it with task_get, ask the person its questions, apply each answer, and mark the task done.",
       }),
     ),
   )
   .middleware(ActiveOrganization)
   .middleware(Authentication)
   .annotate(HttpApi.PayloadParseOptions, { onExcessProperty: "error" })
-  .annotate(Exposure, "internal")
+  .annotate(Exposure, "sdk")
   .annotateMerge(OpenApi.annotations({ title: "template-install" }))

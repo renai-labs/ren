@@ -1,5 +1,6 @@
 import { describe, expect } from "bun:test"
 import type { Space as SpaceSchema } from "@ren/schema/space"
+import { Session } from "@ren/schema/session"
 import { Template } from "@ren/schema/template"
 import { TemplateInstall } from "@ren/schema/template-install"
 import { ChannelInstall } from "@ren/schema/channel-install"
@@ -327,6 +328,37 @@ describe("TemplateInstaller", () => {
         agentId,
         session: null,
       })
+    }),
+  )
+
+  it.live("installs for the person an agent works for, as that person may", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const agents = yield* Agent.Service
+      const o = yield* InfraFixture.org
+      const ren = yield* agents.create(o.admin, {
+        ownerSpaceId: o.home.id,
+        name: "concierge",
+        isSubagent: false,
+        settings: { permissions: [], references: [] },
+      })
+      const entry = standalone("review-crew-by-agent")
+      yield* catalog({ templates: [entry] })
+      const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
+      const actor = {
+        ...o.admin,
+        agent: { agentId: ren.id, sessionId: Session.ID.create(), spaceId: o.home.id, fence: null },
+      }
+
+      const preview = yield* installer.preview(actor, request)
+      expect(preview.problems).toEqual([])
+      const receipt = yield* installer.apply(actor, { ...request, digest: preview.digest })
+      expect(receipt.created.map((item) => [item.kind, item.source])).toEqual([["agent", "reviewer"]])
+
+      const outsider = yield* Seed.actor(o.organizationId, "member")
+      const denied = yield* Effect.flip(installer.preview({ ...outsider, agent: actor.agent }, request))
+      expect(denied._tag).toBe("Primitive.Forbidden")
     }),
   )
 

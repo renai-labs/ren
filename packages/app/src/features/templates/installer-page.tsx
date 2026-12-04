@@ -51,6 +51,7 @@ import {
   chosenAgentsOf,
   firstMessageOf,
   initialDraft,
+  onboardingMessageOf,
   installsFor,
   invalidOf,
   isStraightInstall,
@@ -450,7 +451,7 @@ const primaryLabelOf = (state: { applying: boolean; checking: boolean; failed: b
   return state.ready ? "Add template" : "Continue"
 }
 
-type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string; source?: string }> }
+type ApplyResult = { spaceId: string; created: ReadonlyArray<{ kind: string; id: string; name: string }> }
 
 const firstAgentOf = (result: ApplyResult) => result.created.find((item) => item.kind === "agent")
 const hasFactory = (result: ApplyResult) => result.created.some((item) => item.kind === "factory")
@@ -489,15 +490,21 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     apply.reset()
   }
   const openChat = (result: ApplyResult, reviewed: PreviewOutput) => {
-    const agent = firstAgentOf(result)
-    const agentId = agent?.id
-    if (hasFactory(result) || !agentId) return void navigate({ ...destinationOf(result), replace: true })
-    const tasks = result.created.filter(
-      (item) => item.kind === "task" && item.source && entry.onboarding[item.source]?.agent === agent.source,
-    )
+    const tasks = result.created.filter((item) => item.kind === "task")
+    const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
+    if (!tasks.length && (hasFactory(result) || !agentId))
+      return void navigate({ ...destinationOf(result), replace: true })
     const sessionId = Session.ID.create()
-    const message = { id: SessionMessage.ID.create(), text: firstMessageOf(entry, reviewed, tasks) }
-    const created = chat.mutateAsync({ id: sessionId, spaceId: Space.ID.make(result.spaceId), agentId, message })
+    const message = {
+      id: SessionMessage.ID.create(),
+      text: tasks.length ? onboardingMessageOf(entry, tasks) : firstMessageOf(entry, reviewed),
+    }
+    const created = chat.mutateAsync({
+      id: sessionId,
+      spaceId: Space.ID.make(result.spaceId),
+      ...(agentId && { agentId }),
+      message,
+    })
     startChat(platform, me.user.id, sessionId, { spaceId: result.spaceId, created, message })
     void navigate({ to: "/sessions/$sessionId", params: { sessionId }, replace: true })
     created.catch((error: unknown) => {
