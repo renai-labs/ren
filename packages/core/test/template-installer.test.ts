@@ -1,0 +1,328 @@
+import { describe, expect } from "bun:test"
+import type { Space as SpaceSchema } from "@ren/schema/space"
+import { Template } from "@ren/schema/template"
+import { TemplateInstall } from "@ren/schema/template-install"
+import { ChannelInstall } from "@ren/schema/channel-install"
+import { Database } from "@ren/db/database"
+import { ConfigProvider, Context, Effect, Layer, Option, Schema } from "effect"
+import { Agent } from "../src/agent.js"
+import type { Actor } from "../src/actor.js"
+import { ChannelMappings } from "../src/channel-mappings.js"
+import { ChannelProvider } from "../src/channel-provider.js"
+import { Space } from "../src/space.js"
+import { TemplateCatalog } from "../src/template-catalog.js"
+import { TemplateInstaller } from "../src/template-installer.js"
+import { testEffect } from "./lib/effect.js"
+import { InfraFixture } from "./lib/infra.js"
+import { Seed } from "./lib/seed.js"
+
+class CatalogFixture extends Context.Service<CatalogFixture, (batch: Template.Batch) => Effect.Effect<void>>()(
+  "test/TemplateCatalog",
+) {}
+const source = Layer.effectContext(
+  Effect.gen(function* () {
+    let batch: Template.Batch = { templates: [] }
+    const server = yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch: () => Response.json(Schema.encodeSync(Template.Batch)(batch)),
+        }),
+      ),
+      (server) => Effect.promise(() => server.stop(true)),
+    )
+    const catalog = yield* Layer.build(
+      TemplateCatalog.layer.pipe(
+        Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ REN_TEMPLATE_CATALOG_URL: server.url.href }))),
+      ),
+    )
+    return Context.add(catalog, CatalogFixture, (next) =>
+      Effect.sync(() => {
+        batch = next
+      }),
+    )
+  }),
+)
+const repositories = [
+  { id: "101", name: "acme/web", private: true, anyoneCanWrite: false },
+  { id: "102", name: "acme/api", private: true, anyoneCanWrite: false },
+]
+
+const github: ChannelProvider.Provider = {
+  id: "github",
+  triggers: [
+    {
+      id: "pull_request_ready",
+      title: "Review ready pull requests",
+      description: "A pull request that is ready for review.",
+      defaultPrompt: "Review this pull request.",
+    },
+  ],
+  verify: () => Effect.void,
+  parse: () => Effect.succeed({ _tag: "Ignore", reason: "a test" }),
+  fetchFile: () => Effect.fail(new ChannelProvider.FileUnavailable({ message: "No files in tests" })),
+  context: () => Effect.succeedNone,
+  linkOf: () => Option.none(),
+  send: () => Effect.succeedNone,
+  progress: () => Effect.void,
+  email: () => Effect.succeedNone,
+  installUrl: () => "https://provider.test/install",
+  completeInstall: () => Effect.fail(new ChannelProvider.InstallFailed({ message: "No installs in tests" })),
+  changedOnProvider: () => false,
+  revoke: () => Effect.void,
+  places: () => Effect.succeed(repositories),
+  place: (_workspace, placeId) =>
+    Effect.succeed(Option.fromNullishOr(repositories.find((place) => place.id === placeId))),
+  announce: () => Effect.void,
+}
+
+const it = testEffect(
+  TemplateInstaller.layer.pipe(
+    Layer.provideMerge(source),
+    Layer.provideMerge(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([Option.some(github)])))),
+  ),
+)
+
+const page = { page: 1, pageSize: 50 }
+
+const template = (slug: string, fragment: Record<string, unknown>, listing: Record<string, unknown> = {}) =>
+  Schema.decodeUnknownSync(Template.Entry)({
+    slug,
+    name: "Review Crew",
+    description: "Reviews pull requests.",
+    publisher: "ren",
+    fragment,
+    listing: { body: "A reviewer for pull requests.", ...listing },
+  })
+
+const standalone = (slug: string, extra: Record<string, unknown> = {}) =>
+  template(slug, {
+    agents: { reviewer: { description: "Reviews pull requests." } },
+    factory: { agents: [{ agent: "reviewer", to: [] }] },
+    ...extra,
+  })
+
+const input = (slug: string, destination: TemplateInstall.Input["destination"], agents?: ReadonlyArray<string>) =>
+  Schema.decodeUnknownSync(TemplateInstall.Input)({
+    slug,
+    destination,
+    ...(agents && { agents }),
+  })
+
+const agentsIn = Effect.fnUntraced(function* (actor: Actor.Info, spaceId: SpaceSchema.ID) {
+  const agents = yield* Agent.Service
+  return (yield* agents.list(actor, { spaceId, ...page })).items
+})
+
+const spacesWithSlug = Effect.fnUntraced(function* (actor: Actor.Info, slug: string) {
+  const spaces = yield* Space.Service
+  return (yield* spaces.list(actor, page)).items.filter((space) => space.slug === slug)
+})
+
+describe("TemplateInstaller", () => {
+  it.live("previews and installs a template into a new space once, even when the approved request is retried", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const spaces = yield* Space.Service
+      const o = yield* InfraFixture.org
+      const entry = standalone("review-crew-new")
+      yield* catalog({ templates: [entry] })
+
+      const request = input(entry.slug, { kind: "new", name: "Review Space", slug: "review-space" })
+      expect(yield* spacesWithSlug(o.admin, "review-space")).toHaveLength(0)
+
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      expect(preview.digest).toMatch(/^[a-f0-9]{64}$/u)
+      expect(preview.changes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ action: "create", kind: "space" }),
+          expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" }),
+        ]),
+      )
+      expect(preview.changes.some((change) => !["create", "reuse", "skip"].includes(change.action))).toBe(false)
+      expect(yield* spacesWithSlug(o.admin, "review-space")).toHaveLength(0)
+
+      const approved = { ...request, digest: preview.digest }
+      const receipt = yield* installer.apply(o.admin, approved)
+      expect(receipt).toMatchObject({ factory: true })
+      expect(receipt.agentIds).toHaveProperty("reviewer")
+      expect((yield* spaces.get(o.admin, receipt.spaceId)).slug).toBe("review-space")
+      expect((yield* agentsIn(o.admin, receipt.spaceId)).filter((agent) => agent.name === "reviewer")).toHaveLength(1)
+
+      expect((yield* Effect.flip(installer.apply(o.admin, approved)))._tag).toBe("Primitive.Conflict")
+      expect(yield* spacesWithSlug(o.admin, "review-space")).toHaveLength(1)
+      expect((yield* agentsIn(o.admin, receipt.spaceId)).filter((agent) => agent.name === "reviewer")).toHaveLength(1)
+    }),
+  )
+
+  it.live("adds to an existing space without removing what is there, and a repeated confirmation creates nothing", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const agents = yield* Agent.Service
+      const o = yield* InfraFixture.org
+      const existing = yield* agents.create(o.admin, {
+        ownerSpaceId: o.home.id,
+        name: "existing",
+        isSubagent: false,
+        settings: { permissions: [], references: [] },
+      })
+      const entry = standalone("review-crew-existing")
+      yield* catalog({ templates: [entry] })
+
+      const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      expect(preview.changes).toEqual(
+        expect.arrayContaining([expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" })]),
+      )
+      expect(preview.changes.some((change) => !["create", "reuse", "skip"].includes(change.action))).toBe(false)
+
+      const approved = { ...request, digest: preview.digest }
+      const receipt = yield* installer.apply(o.admin, approved)
+      expect(receipt).toMatchObject({ spaceId: o.home.id, factory: false })
+      expect(receipt.agentIds).toHaveProperty("reviewer")
+
+      expect((yield* Effect.flip(installer.apply(o.admin, approved)))._tag).toBe("Primitive.Conflict")
+
+      const listed = yield* agentsIn(o.admin, o.home.id)
+      expect(listed.filter((agent) => agent.name === "reviewer")).toHaveLength(1)
+      expect(listed.some((agent) => agent.id === existing.id)).toBe(true)
+    }),
+  )
+
+  it.live("refuses a destination the actor cannot write, before installing anything", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const o = yield* InfraFixture.org
+      const outsider = yield* Seed.actor(o.organizationId, "member")
+      const stranger = yield* Seed.actor(yield* Seed.organization(), "admin")
+      const entry = standalone("review-crew-permissions")
+      yield* catalog({ templates: [entry] })
+
+      const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
+      const denied = yield* Effect.flip(installer.preview(outsider, request))
+      expect(denied._tag).toBe("Primitive.Forbidden")
+
+      const hidden = yield* Effect.flip(installer.preview(stranger, request))
+      expect(["Primitive.Forbidden", "Primitive.NotFound"]).toContain(hidden._tag)
+
+      const preview = yield* installer.preview(o.admin, request)
+      const deniedApply = yield* Effect.flip(installer.apply(outsider, { ...request, digest: preview.digest }))
+      expect(deniedApply._tag).toBe("Primitive.Forbidden")
+      expect((yield* agentsIn(o.admin, o.home.id)).filter((agent) => agent.name === "reviewer")).toHaveLength(0)
+    }),
+  )
+
+  it.live("a catalog update under the same slug invalidates an approved digest", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const o = yield* InfraFixture.org
+      const entry = standalone("review-crew-stale")
+      yield* catalog({ templates: [entry] })
+
+      const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
+      const first = yield* installer.preview(o.admin, request)
+
+      const updated = standalone(entry.slug, {
+        schedules: {
+          review: {
+            agent: "reviewer",
+            cron: "0 9 * * 1-5",
+            timeZone: "UTC",
+            message: "Review the open pull requests.",
+            enabled: false,
+          },
+        },
+      })
+      yield* catalog({ templates: [updated] })
+
+      const second = yield* installer.preview(o.admin, request)
+      expect(second.digest).not.toBe(first.digest)
+
+      const stale = yield* Effect.flip(installer.apply(o.admin, { ...request, digest: first.digest }))
+      expect(stale._tag).toBe("Primitive.Conflict")
+      expect((yield* agentsIn(o.admin, o.home.id)).filter((agent) => agent.name === "reviewer")).toHaveLength(0)
+
+      const receipt = yield* installer.apply(o.admin, {
+        ...request,
+        digest: second.digest,
+      })
+      expect(receipt.agentIds).toHaveProperty("reviewer")
+    }),
+  )
+
+  it.live("refuses a withdrawn listing before installing anything", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const o = yield* InfraFixture.org
+      const entry = standalone("review-crew-withdrawn")
+      yield* catalog({ templates: [entry] })
+
+      const request = input(entry.slug, { kind: "existing", spaceId: o.home.id }, ["reviewer"])
+      const preview = yield* installer.preview(o.admin, request)
+      yield* catalog({ templates: [] })
+
+      const withdrawnPreview = yield* Effect.flip(installer.preview(o.admin, request))
+      expect(withdrawnPreview._tag).toBe("Primitive.NotFound")
+
+      const withdrawnApply = yield* Effect.flip(installer.apply(o.admin, { ...request, digest: preview.digest }))
+      expect(withdrawnApply._tag).toBe("Primitive.NotFound")
+      expect((yield* agentsIn(o.admin, o.home.id)).filter((agent) => agent.name === "reviewer")).toHaveLength(0)
+    }),
+  )
+
+  it.live("links every repository the person chooses to the template's channel", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const mappings = yield* ChannelMappings.Service
+      const database = yield* Database.Service
+      const o = yield* InfraFixture.org
+      const installId = ChannelInstall.ID.create()
+      yield* database.db.insert(Database.Schema.channel_install).values({
+        id: installId,
+        organization_id: o.organizationId,
+        provider: "github",
+        workspace: `W${crypto.randomUUID()}`,
+        name: "acme",
+      })
+      const entry = template("code-review-many", {
+        agents: { reviewer: { description: "Reviews pull requests." } },
+        channels: {
+          repository: {
+            kind: "github",
+            purpose: "Review pull requests.",
+            agent: "reviewer",
+            triggers: { pull_request_ready: {} },
+          },
+        },
+      })
+      yield* catalog({ templates: [entry] })
+      const request = Schema.decodeUnknownSync(TemplateInstall.Input)({
+        slug: entry.slug,
+        destination: { kind: "new", name: "Reviews", slug: "reviews" },
+        bindings: { repository: { installId, places: ["101", "102"] } },
+      })
+
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      expect(preview.changes.filter((change) => change.kind === "channel").map((change) => change.name)).toEqual([
+        "acme/web",
+        "acme/api",
+      ])
+
+      const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
+      const linked = (yield* mappings.list(o.admin, { page: 1, pageSize: 100 })).items.filter(
+        (mapping) => mapping.space.id === receipt.spaceId,
+      )
+      expect(linked.map((mapping) => mapping.place).toSorted()).toEqual(["101", "102"])
+    }),
+  )
+})

@@ -22,6 +22,7 @@ import { Route as JoinTokenRouteImport } from "./routes/join.$token"
 import { Route as AuthedShellIndexRouteImport } from "./routes/_authed/_shell/index"
 import { Route as AuthedShellSplatRouteImport } from "./routes/_authed/_shell/$"
 import { Route as AuthedOrganizationsNewRouteImport } from "./routes/_authed/organizations/new"
+import { Route as AuthedShellAddTemplateSlugRouteImport } from "./routes/_authed/_shell/add-template/$slug"
 import { Route as AuthedShellAppsIndexRouteImport } from "./routes/_authed/_shell/apps/index"
 import { Route as AuthedShellAutomationsIndexRouteImport } from "./routes/_authed/_shell/automations/index"
 import { Route as AuthedShellAutomationsNewRouteImport } from "./routes/_authed/_shell/automations/new"
@@ -142,6 +143,12 @@ const AuthedOrganizationsNewRoute = AuthedOrganizationsNewRouteImport.update({
   path: "/organizations/new",
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedShellAddTemplateSlugRoute =
+  AuthedShellAddTemplateSlugRouteImport.update({
+    id: "/add-template/$slug",
+    path: "/add-template/$slug",
+    getParentRoute: () => AuthedShellRoute,
+  } as any)
 const AuthedShellAppsIndexRoute = AuthedShellAppsIndexRouteImport.update({
   id: "/apps/",
   path: "/apps/",
@@ -498,6 +505,7 @@ export interface FileRoutesByFullPath {
   "/$": typeof AuthedShellSplatRoute
   "/organizations/new": typeof AuthedOrganizationsNewRoute
   "/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdRouteRouteWithChildren
+  "/add-template/$slug": typeof AuthedShellAddTemplateSlugRoute
   "/automations/new": typeof AuthedShellAutomationsNewRoute
   "/drive/artifacts": typeof AuthedShellDriveArtifactsRoute
   "/settings": typeof AuthedShellSettingsAdminRouteWithChildren
@@ -566,6 +574,7 @@ export interface FileRoutesByTo {
   "/join/$token": typeof JoinTokenRoute
   "/$": typeof AuthedShellSplatRoute
   "/organizations/new": typeof AuthedOrganizationsNewRoute
+  "/add-template/$slug": typeof AuthedShellAddTemplateSlugRoute
   "/automations/new": typeof AuthedShellAutomationsNewRoute
   "/drive/artifacts": typeof AuthedShellDriveArtifactsRoute
   "/settings": typeof AuthedShellSettingsIndexRoute
@@ -637,6 +646,7 @@ export interface FileRoutesById {
   "/_authed/organizations/new": typeof AuthedOrganizationsNewRoute
   "/_authed/_shell/": typeof AuthedShellIndexRoute
   "/_authed/_shell/spaces/$spaceId": typeof AuthedShellSpacesSpaceIdRouteRouteWithChildren
+  "/_authed/_shell/add-template/$slug": typeof AuthedShellAddTemplateSlugRoute
   "/_authed/_shell/automations/new": typeof AuthedShellAutomationsNewRoute
   "/_authed/_shell/drive/artifacts": typeof AuthedShellDriveArtifactsRoute
   "/_authed/_shell/settings/_admin": typeof AuthedShellSettingsAdminRouteWithChildren
@@ -708,6 +718,7 @@ export interface FileRouteTypes {
     | "/$"
     | "/organizations/new"
     | "/spaces/$spaceId"
+    | "/add-template/$slug"
     | "/automations/new"
     | "/drive/artifacts"
     | "/settings"
@@ -776,6 +787,7 @@ export interface FileRouteTypes {
     | "/join/$token"
     | "/$"
     | "/organizations/new"
+    | "/add-template/$slug"
     | "/automations/new"
     | "/drive/artifacts"
     | "/settings"
@@ -846,6 +858,7 @@ export interface FileRouteTypes {
     | "/_authed/organizations/new"
     | "/_authed/_shell/"
     | "/_authed/_shell/spaces/$spaceId"
+    | "/_authed/_shell/add-template/$slug"
     | "/_authed/_shell/automations/new"
     | "/_authed/_shell/drive/artifacts"
     | "/_authed/_shell/settings/_admin"
@@ -1007,6 +1020,13 @@ declare module "@tanstack/react-router" {
       fullPath: "/organizations/new"
       preLoaderRoute: typeof AuthedOrganizationsNewRouteImport
       parentRoute: typeof AuthedRoute
+    }
+    "/_authed/_shell/add-template/$slug": {
+      id: "/_authed/_shell/add-template/$slug"
+      path: "/add-template/$slug"
+      fullPath: "/add-template/$slug"
+      preLoaderRoute: typeof AuthedShellAddTemplateSlugRouteImport
+      parentRoute: typeof AuthedShellRoute
     }
     "/_authed/_shell/apps/": {
       id: "/_authed/_shell/apps/"
@@ -1513,6 +1533,7 @@ interface AuthedShellRouteChildren {
   AuthedShellSplatRoute: typeof AuthedShellSplatRoute
   AuthedShellIndexRoute: typeof AuthedShellIndexRoute
   AuthedShellSpacesSpaceIdRouteRoute: typeof AuthedShellSpacesSpaceIdRouteRouteWithChildren
+  AuthedShellAddTemplateSlugRoute: typeof AuthedShellAddTemplateSlugRoute
   AuthedShellAutomationsNewRoute: typeof AuthedShellAutomationsNewRoute
   AuthedShellDriveArtifactsRoute: typeof AuthedShellDriveArtifactsRoute
   AuthedShellSettingsAdminRoute: typeof AuthedShellSettingsAdminRouteWithChildren
@@ -1544,6 +1565,7 @@ const AuthedShellRouteChildren: AuthedShellRouteChildren = {
   AuthedShellIndexRoute: AuthedShellIndexRoute,
   AuthedShellSpacesSpaceIdRouteRoute:
     AuthedShellSpacesSpaceIdRouteRouteWithChildren,
+  AuthedShellAddTemplateSlugRoute: AuthedShellAddTemplateSlugRoute,
   AuthedShellAutomationsNewRoute: AuthedShellAutomationsNewRoute,
   AuthedShellDriveArtifactsRoute: AuthedShellDriveArtifactsRoute,
   AuthedShellSettingsAdminRoute: AuthedShellSettingsAdminRouteWithChildren,

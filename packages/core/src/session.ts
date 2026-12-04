@@ -466,6 +466,7 @@ export const layer = Layer.effect(
           .create(
             { organizationId: actor.organizationId, spaceId: input.spaceId, createdBy: actor.userId, origin: "chat" },
             start,
+            input.agentId ? { agentId: input.agentId } : {},
           )
           .pipe(
             Effect.catchTag("SessionRunner.AlreadyExists", () =>
@@ -488,7 +489,8 @@ export const layer = Layer.effect(
             ),
             Effect.catchTags({
               BrainRejectedError: Effect.die,
-              "SessionRunner.NotFound": Effect.die,
+              "SessionRunner.NotFound": (error) =>
+                input.agentId ? Effect.fail(new Primitive.NotFound({ message: error.message })) : Effect.die(error),
             }),
           )
         return toInfo(yield* read(actor, input.id))

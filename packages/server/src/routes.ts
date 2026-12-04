@@ -26,6 +26,9 @@ import { MachineTemplates } from "@ren/core/machine-templates"
 import { Feedback } from "@ren/core/feedback"
 import { Health } from "@ren/core/health"
 import { InfraSpecs } from "@ren/core/infra-specs"
+import { TemplateCatalog } from "@ren/core/template-catalog"
+import { TemplateInstaller } from "@ren/core/template-installer"
+import { TemplateCatalogHandler, TemplateInstallHandler } from "./handlers/api/templates.js"
 import { Favicon } from "@ren/core/favicon"
 import { Icons } from "@ren/core/icons"
 import { Insights } from "@ren/core/insights"
@@ -247,6 +250,8 @@ export const layer = Layer.mergeAll(
         RepositoryHandler,
         SignInHandler,
         InfraHandler,
+        TemplateCatalogHandler,
+        TemplateInstallHandler,
         InsightsHandler,
         FeedbackHandler,
       ]),
@@ -267,6 +272,18 @@ export const layer = Layer.mergeAll(
         Limits.layer,
         Feedback.layer,
         settingsAndAgents,
+        TemplateCatalog.layer,
+        TemplateInstaller.layer.pipe(
+          Layer.provide([
+            TemplateCatalog.layer,
+            Space.layer,
+            settingsAndAgents,
+            ChannelMappings.layer,
+            Memory.layer,
+            schedules,
+            webhooks,
+          ]),
+        ),
         InfraSpecs.layer.pipe(
           Layer.provide([
             Space.layer,

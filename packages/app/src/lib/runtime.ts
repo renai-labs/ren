@@ -14,6 +14,25 @@ import { ProductEvents } from "./product-events.js"
 import { RewardToasts } from "./reward-toasts.js"
 import { pickerPageSize } from "./pagination.js"
 
+const templateInstallGroups = [
+  "space",
+  "space-settings",
+  "space-member",
+  "agent",
+  "schedule",
+  "webhook",
+  "channel-mapping",
+  "channel-install",
+  "channel-connect",
+  "memory",
+  "files",
+  "app",
+  "app-profile",
+  "app-profile-reach",
+  "session",
+  "onboarding",
+] as const
+
 export interface Context {
   readonly platform: Platform.Info
   readonly queryClient: QueryClient
@@ -32,7 +51,10 @@ export function make(platform: Platform.Info) {
       onSuccess: async (_data, _variables, _context, mutation) => {
         const group = mutation.options.mutationKey?.[0]
         if (typeof group !== "string") return
-        const groups = Invalidation.affected(group)
+        const groups =
+          group === "template-install" && mutation.options.mutationKey?.[1] === "apply"
+            ? templateInstallGroups
+            : Invalidation.affected(group)
         const before = groups.includes("onboarding") ? RewardToasts.snapshot({ queryClient, api }) : undefined
         await queryClient.invalidateQueries({
           predicate: (query) => groups.some((name) => name === query.queryKey[0]),

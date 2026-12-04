@@ -29,6 +29,7 @@ const RenamedFrom = Schema.optionalKey(
 
 export interface Uses extends Schema.Schema.Type<typeof Uses> {}
 export const Uses = Schema.Struct({
+  apps: Schema.optionalKey(Schema.Array(Primitive.Slug).check(Schema.isUnique())),
   agents: Schema.Array(Agent.Name).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 }).annotate({ identifier: "Infra.Uses" })
 
@@ -130,6 +131,216 @@ export const SpaceDeclaration = Schema.Struct({
   uses: Uses.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({ agents: [] }))),
 }).annotate({ identifier: "Infra.SpaceDeclaration" })
 
+export const declarationIssues = (
+  declarations: Readonly<Record<string, SpaceDeclaration>>,
+  environments: typeof Environments.Type,
+  org?: OrganizationSettings.UpdateInput,
+) => {
+  const spaces = Object.entries(declarations)
+  const owners = {
+    agents: Map.groupBy(
+      spaces.flatMap(([space, declaration]) => Object.keys(declaration.agents).map((name) => ({ space, name }))),
+      (owned) => owned.name,
+    ),
+    apps: Map.groupBy(
+      spaces.flatMap(([space, declaration]) =>
+        Object.entries(declaration.apps).map(([name, app]) => ({ space, name, app })),
+      ),
+      (owned) => owned.name,
+    ),
+  }
+  const apps = [...owners.apps.values()].flatMap((owned) => owned.slice(0, 1))
+  const subagents = new Set(
+    spaces.flatMap(([, declaration]) =>
+      Object.entries(declaration.agents).flatMap(([name, owned]) => (owned.isSubagent ? [name] : [])),
+    ),
+  )
+  return [
+    ...App.dependencyIssues(new Map(apps.map((owned) => [owned.name, owned.app])))
+      .filter((issue) => issue.kind !== "missing")
+      .map((issue) => ({ path: ["spaces"], issue: App.describeIssue(issue) })),
+    ...(["agents", "apps"] as const).flatMap((kind) =>
+      [...owners[kind]].flatMap(([name, owned]) =>
+        owned.slice(1).map((duplicate) => ({
+          path: ["spaces", duplicate.space, kind, name],
+          issue: `${kind === "agents" ? "Agent" : "App"} "${name}" is defined in ${owned.map((entry) => entry.space).join(" and ")}.`,
+        })),
+      ),
+    ),
+    ...[...owners.agents.values()]
+      .flat()
+      .filter((owned) => Agent.reserved.has(owned.name))
+      .map((owned) => ({
+        path: ["spaces", owned.space, "agents", owned.name],
+        issue: `The name ${owned.name} is reserved.`,
+      })),
+    ...spaces.flatMap(([space, declaration]) =>
+      declaration.uses.agents.flatMap((name, index) => {
+        const path = ["spaces", space, "uses", "agents", index]
+        if (name in declaration.agents)
+          return [{ path, issue: `Space "${space}" owns agent "${name}", so it does not list it in uses.` }]
+        if (!owners.agents.has(name))
+          return [{ path, issue: `Space "${space}" uses agent "${name}", which no space defines.` }]
+        return []
+      }),
+    ),
+    ...spaces.flatMap(([space, declaration]) =>
+      [
+        ...(declaration.brain?.environment ? [{ part: "brain", name: declaration.brain.environment }] : []),
+        ...(declaration.hand?.placement === "remote" ? [{ part: "hand", name: declaration.hand.environment }] : []),
+      ].flatMap((named) =>
+        named.name in environments
+          ? []
+          : [
+              {
+                path: ["spaces", space, named.part, "environment"],
+                issue: `The ${named.part} of space "${space}" names environment template "${named.name}", which the folder does not declare.`,
+              },
+            ],
+      ),
+    ),
+    ...[
+      ...spaces.map(([space, declaration]) => ({
+        noun: "Space",
+        path: ["spaces", space],
+        name: space,
+        renamedFrom: declaration.renamedFrom,
+        defined: (earlier: string) => earlier in declarations,
+      })),
+      ...spaces.flatMap(([space, declaration]) =>
+        Object.entries(declaration.agents).map(([name, owned]) => ({
+          noun: "Agent",
+          path: ["spaces", space, "agents", name],
+          name,
+          renamedFrom: owned.renamedFrom,
+          defined: (earlier: string) => owners.agents.has(earlier),
+        })),
+      ),
+    ].flatMap((renamed) =>
+      (renamed.renamedFrom ?? []).filter(renamed.defined).map((earlier) => ({
+        path: [...renamed.path, "renamedFrom"],
+        issue: `${renamed.noun} "${renamed.name}" is renamed from "${earlier}", which the folder still defines.`,
+      })),
+    ),
+    ...(["skills", "mcps"] as const).flatMap((kind) =>
+      [
+        ...Map.groupBy(
+          apps.flatMap((owned) =>
+            Object.keys(owned.app[kind]).map((name) => ({ space: owned.space, name: owned.name, resource: name })),
+          ),
+          (entry) => entry.resource,
+        ),
+      ].flatMap(([name, defined]) =>
+        defined.slice(1).map((duplicate) => ({
+          path: ["spaces", duplicate.space, "apps", duplicate.name, kind, name],
+          issue: `${kind === "skills" ? "Skill" : "MCP"} "${name}" is defined in apps ${defined.map((entry) => entry.name).join(" and ")}. Move it into an app that both depend on.`,
+        })),
+      ),
+    ),
+    ...spaces.flatMap(([space, declaration]) =>
+      Object.entries(declaration.agents)
+        .filter(([, owned]) => owned.isSubagent)
+        .flatMap(([name, owned]) =>
+          [
+            {
+              failed: !owned.description?.trim(),
+              path: ["spaces", space, "agents", name, "description"],
+              issue: "A subagent needs a description, so other agents know when to use it.",
+            },
+            {
+              failed: owned.settings.references.length > 0,
+              path: ["spaces", space, "agents", name, "settings", "references"],
+              issue: "A subagent cannot have references.",
+            },
+          ]
+            .filter((check) => check.failed)
+            .map((check) => ({ path: check.path, issue: check.issue })),
+        ),
+    ),
+    ...[
+      ...(org ? [{ path: ["org", "settings"], settings: org.settings }] : []),
+      ...spaces.flatMap(([space, declaration]) => [
+        { path: ["spaces", space, "settings"], settings: declaration.settings },
+        ...Object.entries(declaration.agents).map(([name, owned]) => ({
+          path: ["spaces", space, "agents", name, "settings"],
+          settings: owned.settings,
+        })),
+      ]),
+    ].flatMap((owner) => {
+      const aliases = owner.settings.references.map((reference) => reference.alias)
+      return aliases.flatMap((alias, index) =>
+        aliases.indexOf(alias) === index
+          ? []
+          : [
+              {
+                path: [...owner.path, "references", index, "alias"],
+                issue: `Two references use the alias ${alias}.`,
+              },
+            ],
+      )
+    }),
+    ...spaces.flatMap(([space, declaration]) => {
+      const agents = new Set([...Object.keys(declaration.agents), ...declaration.uses.agents])
+      return [
+        ...Object.entries(declaration.schedules).map(([name, schedule]) => ({
+          kind: "schedules" as const,
+          name,
+          agent: schedule.agent,
+        })),
+        ...Object.entries(declaration.webhooks).map(([name, webhook]) => ({
+          kind: "webhooks" as const,
+          name,
+          agent: webhook.agent,
+        })),
+        ...Object.entries(declaration.channels).map(([name, channel]) => ({
+          kind: "channels" as const,
+          name,
+          agent: channel.agent,
+        })),
+      ].flatMap((runner) => {
+        const path = ["spaces", space, runner.kind, runner.name, "agent"]
+        if (!runner.agent) return []
+        if (!agents.has(runner.agent))
+          return [
+            {
+              path,
+              issue: `${runners[runner.kind]} "${runner.name}" in space "${space}" runs on agent "${runner.agent}", which is not in the space.`,
+            },
+          ]
+        return subagents.has(runner.agent)
+          ? [
+              {
+                path,
+                issue: `Agent "${runner.agent}" is a subagent, so it cannot run a ${runners[runner.kind].toLowerCase()}. Pick another agent.`,
+              },
+            ]
+          : []
+      })
+    }),
+    ...spaces.flatMap(([space, declaration]) => {
+      const agents = new Set(["ren", ...Object.keys(declaration.agents), ...declaration.uses.agents])
+      return (declaration.factory?.agents ?? []).flatMap((entry, index) => {
+        const path = ["spaces", space, "factory", "agents", index, "agent"]
+        if (!agents.has(entry.agent))
+          return [
+            {
+              path,
+              issue: `The factory of space "${space}" names agent "${entry.agent}", which is not in the space.`,
+            },
+          ]
+        return subagents.has(entry.agent)
+          ? [
+              {
+                path,
+                issue: `Agent "${entry.agent}" is a subagent, so it cannot be in the factory. Pick another agent.`,
+              },
+            ]
+          : []
+      })
+    }),
+  ]
+}
+
 export interface Spec extends Schema.Schema.Type<typeof Spec> {}
 export const Spec = Schema.Struct({
   org: OrganizationSettings.UpdateInput,
@@ -137,213 +348,7 @@ export const Spec = Schema.Struct({
   environments: Environments.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
   spaces: Schema.Record(Primitive.Slug, SpaceDeclaration),
 })
-  .check(
-    Schema.makeFilter((spec) => {
-      const spaces = Object.entries(spec.spaces)
-      const owners = {
-        agents: Map.groupBy(
-          spaces.flatMap(([space, declaration]) => Object.keys(declaration.agents).map((name) => ({ space, name }))),
-          (owned) => owned.name,
-        ),
-        apps: Map.groupBy(
-          spaces.flatMap(([space, declaration]) =>
-            Object.entries(declaration.apps).map(([name, app]) => ({ space, name, app })),
-          ),
-          (owned) => owned.name,
-        ),
-      }
-      const apps = [...owners.apps.values()].flatMap((owned) => owned.slice(0, 1))
-      const subagents = new Set(
-        spaces.flatMap(([, declaration]) =>
-          Object.entries(declaration.agents).flatMap(([name, owned]) => (owned.isSubagent ? [name] : [])),
-        ),
-      )
-      return [
-        ...App.dependencyIssues(new Map(apps.map((owned) => [owned.name, owned.app])))
-          .filter((issue) => issue.kind !== "missing")
-          .map((issue) => ({ path: ["spaces"], issue: App.describeIssue(issue) })),
-        ...(["agents", "apps"] as const).flatMap((kind) =>
-          [...owners[kind]].flatMap(([name, owned]) =>
-            owned.slice(1).map((duplicate) => ({
-              path: ["spaces", duplicate.space, kind, name],
-              issue: `${kind === "agents" ? "Agent" : "App"} "${name}" is defined in ${owned.map((entry) => entry.space).join(" and ")}.`,
-            })),
-          ),
-        ),
-        ...[...owners.agents.values()]
-          .flat()
-          .filter((owned) => Agent.reserved.has(owned.name))
-          .map((owned) => ({
-            path: ["spaces", owned.space, "agents", owned.name],
-            issue: `The name ${owned.name} is reserved.`,
-          })),
-        ...spaces.flatMap(([space, declaration]) =>
-          declaration.uses.agents.flatMap((name, index) => {
-            const path = ["spaces", space, "uses", "agents", index]
-            if (name in declaration.agents)
-              return [{ path, issue: `Space "${space}" owns agent "${name}", so it does not list it in uses.` }]
-            if (!owners.agents.has(name))
-              return [{ path, issue: `Space "${space}" uses agent "${name}", which no space defines.` }]
-            return []
-          }),
-        ),
-        ...spaces.flatMap(([space, declaration]) =>
-          [
-            ...(declaration.brain?.environment ? [{ part: "brain", name: declaration.brain.environment }] : []),
-            ...(declaration.hand?.placement === "remote" ? [{ part: "hand", name: declaration.hand.environment }] : []),
-          ].flatMap((named) =>
-            named.name in spec.environments
-              ? []
-              : [
-                  {
-                    path: ["spaces", space, named.part, "environment"],
-                    issue: `The ${named.part} of space "${space}" names environment template "${named.name}", which the folder does not declare.`,
-                  },
-                ],
-          ),
-        ),
-        ...[
-          ...spaces.map(([space, declaration]) => ({
-            noun: "Space",
-            path: ["spaces", space],
-            name: space,
-            renamedFrom: declaration.renamedFrom,
-            defined: (earlier: string) => earlier in spec.spaces,
-          })),
-          ...spaces.flatMap(([space, declaration]) =>
-            Object.entries(declaration.agents).map(([name, owned]) => ({
-              noun: "Agent",
-              path: ["spaces", space, "agents", name],
-              name,
-              renamedFrom: owned.renamedFrom,
-              defined: (earlier: string) => owners.agents.has(earlier),
-            })),
-          ),
-        ].flatMap((renamed) =>
-          (renamed.renamedFrom ?? []).filter(renamed.defined).map((earlier) => ({
-            path: [...renamed.path, "renamedFrom"],
-            issue: `${renamed.noun} "${renamed.name}" is renamed from "${earlier}", which the folder still defines.`,
-          })),
-        ),
-        ...(["skills", "mcps"] as const).flatMap((kind) =>
-          [
-            ...Map.groupBy(
-              apps.flatMap((owned) =>
-                Object.keys(owned.app[kind]).map((name) => ({ space: owned.space, name: owned.name, resource: name })),
-              ),
-              (entry) => entry.resource,
-            ),
-          ].flatMap(([name, defined]) =>
-            defined.slice(1).map((duplicate) => ({
-              path: ["spaces", duplicate.space, "apps", duplicate.name, kind, name],
-              issue: `${kind === "skills" ? "Skill" : "MCP"} "${name}" is defined in apps ${defined.map((entry) => entry.name).join(" and ")}. Move it into an app that both depend on.`,
-            })),
-          ),
-        ),
-        ...spaces.flatMap(([space, declaration]) =>
-          Object.entries(declaration.agents)
-            .filter(([, owned]) => owned.isSubagent)
-            .flatMap(([name, owned]) =>
-              [
-                {
-                  failed: !owned.description?.trim(),
-                  path: ["spaces", space, "agents", name, "description"],
-                  issue: "A subagent needs a description, so other agents know when to use it.",
-                },
-                {
-                  failed: owned.settings.references.length > 0,
-                  path: ["spaces", space, "agents", name, "settings", "references"],
-                  issue: "A subagent cannot have references.",
-                },
-              ]
-                .filter((check) => check.failed)
-                .map((check) => ({ path: check.path, issue: check.issue })),
-            ),
-        ),
-        ...[
-          { path: ["org", "settings"], settings: spec.org.settings },
-          ...spaces.flatMap(([space, declaration]) => [
-            { path: ["spaces", space, "settings"], settings: declaration.settings },
-            ...Object.entries(declaration.agents).map(([name, owned]) => ({
-              path: ["spaces", space, "agents", name, "settings"],
-              settings: owned.settings,
-            })),
-          ]),
-        ].flatMap((owner) => {
-          const aliases = owner.settings.references.map((reference) => reference.alias)
-          return aliases.flatMap((alias, index) =>
-            aliases.indexOf(alias) === index
-              ? []
-              : [
-                  {
-                    path: [...owner.path, "references", index, "alias"],
-                    issue: `Two references use the alias ${alias}.`,
-                  },
-                ],
-          )
-        }),
-        ...spaces.flatMap(([space, declaration]) => {
-          const agents = new Set([...Object.keys(declaration.agents), ...declaration.uses.agents])
-          return [
-            ...Object.entries(declaration.schedules).map(([name, schedule]) => ({
-              kind: "schedules" as const,
-              name,
-              agent: schedule.agent,
-            })),
-            ...Object.entries(declaration.webhooks).map(([name, webhook]) => ({
-              kind: "webhooks" as const,
-              name,
-              agent: webhook.agent,
-            })),
-            ...Object.entries(declaration.channels).map(([name, channel]) => ({
-              kind: "channels" as const,
-              name,
-              agent: channel.agent,
-            })),
-          ].flatMap((runner) => {
-            const path = ["spaces", space, runner.kind, runner.name, "agent"]
-            if (!runner.agent) return []
-            if (!agents.has(runner.agent))
-              return [
-                {
-                  path,
-                  issue: `${runners[runner.kind]} "${runner.name}" in space "${space}" runs on agent "${runner.agent}", which is not in the space.`,
-                },
-              ]
-            return subagents.has(runner.agent)
-              ? [
-                  {
-                    path,
-                    issue: `Agent "${runner.agent}" is a subagent, so it cannot run a ${runners[runner.kind].toLowerCase()}. Pick another agent.`,
-                  },
-                ]
-              : []
-          })
-        }),
-        ...spaces.flatMap(([space, declaration]) => {
-          const agents = new Set(["ren", ...Object.keys(declaration.agents), ...declaration.uses.agents])
-          return (declaration.factory?.agents ?? []).flatMap((entry, index) => {
-            const path = ["spaces", space, "factory", "agents", index, "agent"]
-            if (!agents.has(entry.agent))
-              return [
-                {
-                  path,
-                  issue: `The factory of space "${space}" names agent "${entry.agent}", which is not in the space.`,
-                },
-              ]
-            return subagents.has(entry.agent)
-              ? [
-                  {
-                    path,
-                    issue: `Agent "${entry.agent}" is a subagent, so it cannot be in the factory. Pick another agent.`,
-                  },
-                ]
-              : []
-          })
-        }),
-      ]
-    }),
-  )
+  .check(Schema.makeFilter((spec) => declarationIssues(spec.spaces, spec.environments, spec.org)))
   .annotate({ identifier: "Infra.Spec" })
 
 export interface SpaceBindings extends Schema.Schema.Type<typeof SpaceBindings> {}

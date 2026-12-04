@@ -1,4 +1,15 @@
-var site = ["/delete-account", "/demo", "/docs", "/pricing", "/privacy", "/raw", "/terms", "/use-cases", "/why"]
+var site = [
+  "/delete-account",
+  "/demo",
+  "/docs",
+  "/pricing",
+  "/privacy",
+  "/raw",
+  "/templates",
+  "/terms",
+  "/use-cases",
+  "/why",
+]
 var hint = "ren_signed_in"
 
 function query(querystring) {
@@ -37,6 +48,11 @@ function handler(event) {
     return request
   }
   if (uri.startsWith("/ren/") || file) {
+    return request
+  }
+  var template = /^\/templates(?:\/([a-z0-9]+(?:-[a-z0-9]+)*))?\/?$/.exec(uri)
+  if (template && (!template[1] || template[1].length <= 64)) {
+    request.uri = "/templates/index.html"
     return request
   }
   if (uri === "/") {

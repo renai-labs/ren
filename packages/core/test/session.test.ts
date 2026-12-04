@@ -241,6 +241,32 @@ describe("Session", () => {
     }),
   )
 
+  it.live("a chat started with an agent of its space runs that agent, and an agent of another space is not found", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const owner = yield* Seed.owner()
+      const reviewer = yield* Seed.agent(owner, "reviewer", { isSubagent: false })
+      const elsewhere = yield* Seed.agent(
+        { organizationId: owner.organizationId, spaceId: yield* Seed.space(owner.organizationId) },
+        "outsider",
+        { isSubagent: false },
+      )
+      const actor = actorOf(owner)
+
+      const started = yield* sessions.create(actor, {
+        id: Session.ID.create(),
+        spaceId: owner.spaceId,
+        agentId: reviewer,
+      })
+
+      expect(started.agentId).toBe(reviewer)
+      const refused = yield* Effect.flip(
+        sessions.create(actor, { id: Session.ID.create(), spaceId: owner.spaceId, agentId: elsewhere }),
+      )
+      expect(refused._tag).toBe("Primitive.NotFound")
+    }),
+  )
+
   it.live("any member of the space archives a chat, which leaves the list (AC7)", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

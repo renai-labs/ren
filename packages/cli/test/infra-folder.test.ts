@@ -16,6 +16,23 @@ const folder = async (files: Record<string, string | Uint8Array>) => {
 const skill = (name: string, body: string) =>
   `---\nname: ${name}\ndescription: Writes release notes.\nmetadata:\n  requiredCredentials:\n    - kind: env\n      name: TOKEN\n---\n${body}`
 
+describe("InfraFolder.template", () => {
+  test("reads a portable agent and its instructions without an organization file", async () => {
+    const root = await folder({ "agents/writer/instructions.md": "Write a brief.\n" })
+    const result = await InfraFolder.template(root)
+    if (result.kind !== "template") throw new Error(JSON.stringify(result.problems))
+    expect(result.fragment.agents["writer"]?.settings.instructions).toBe("Write a brief.")
+    expect((await InfraFolder.validate(root)).kind).toBe("invalid")
+  })
+
+  test("does not accept a deployment or an unknown file in the fragment", async () => {
+    const root = await folder({ "deploy.yaml": "organization: example", "agents/writer/extra.yaml": "x: y" })
+    const result = await InfraFolder.template(root)
+    expect(result.kind).toBe("invalid")
+    expect(result.problems.map((problem) => problem.path)).toContain("deploy.yaml")
+  })
+})
+
 describe("InfraFolder.validate", () => {
   test("reads each file of an org spec into its place in the spec", async () => {
     const root = await folder({

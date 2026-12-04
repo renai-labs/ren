@@ -24,7 +24,7 @@ export interface LiveProfile {
 export interface Live {
   readonly profiles: ReadonlyArray<LiveProfile>
   readonly private: ReadonlyArray<{ readonly appSlug: string; readonly slug: string }>
-  readonly apps: ReadonlyArray<{ readonly slug: string; readonly isWithdrawn: boolean }>
+  readonly apps: ReadonlyArray<{ readonly slug: string; readonly isRegistry: boolean; readonly isWithdrawn: boolean }>
 }
 
 export type Catalogue = Readonly<Record<string, Readonly<Record<string, Infra.ProfileDeclaration>>>>
@@ -110,7 +110,11 @@ export const load = Effect.fnUntraced(function* (
       spaces: (spaces.get(row.id) ?? []).map((listing) => listing.spaceId),
     })),
     private: rows.filter((row) => row.kind === "private").map((row) => ({ appSlug: row.appSlug, slug: row.slug })),
-    apps: apps.map((app) => ({ slug: app.slug, isWithdrawn: !app.organizationId && !app.isListed })),
+    apps: apps.map((app) => ({
+      slug: app.slug,
+      isRegistry: app.organizationId === null,
+      isWithdrawn: !app.organizationId && !app.isListed,
+    })),
   } satisfies Live
 })
 
@@ -199,6 +203,29 @@ export const make = Effect.gen(function* () {
 
     const inSpec = new Set(context.spaces.flatMap((space) => Object.keys(space.declaration.apps)))
     const reached = new Map(live.apps.map((app) => [app.slug, app]))
+    for (const space of context.spaces) {
+      for (const slug of space.declaration.uses.apps ?? []) {
+        const app = reached.get(slug)
+        const target = `spaces/${space.slug}/uses/apps/${slug}`
+        if (!app?.isRegistry || app.isWithdrawn) {
+          problems.push({ path: target, message: "Use a listed registry app." })
+          continue
+        }
+        const selected = space.bindings?.profiles[slug]
+        const available = (byApp.get(slug) ?? []).some(
+          (profile) =>
+            isShared(slug, profile.slug) ||
+            (selected === undefined && space.liveId && profile.spaces.includes(space.liveId)),
+        )
+        if (
+          !available &&
+          !Object.values(catalogue[slug] ?? {}).some((profile) => profile.allSpaces) &&
+          !selected?.length
+        ) {
+          problems.push({ path: target, message: "Select a shared profile for this registry app in deploy.yaml." })
+        }
+      }
+    }
     const owned = new Set(live.private.map((profile) => `${profile.appSlug}/${profile.slug}`))
     const creates = declared.filter((entry) => {
       if (entry.live) return false

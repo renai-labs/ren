@@ -8431,6 +8431,270 @@
         "summary": "Archive task-comment"
       }
     },
+    "/template-catalog": {
+      "get": {
+        "tags": ["template-catalog"],
+        "operationId": "template-catalog.list",
+        "parameters": [],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Template.Summary"
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return every template in the catalog, sorted by slug, without its fragment.",
+        "summary": "List templates"
+      }
+    },
+    "/template-catalog/{slug}": {
+      "get": {
+        "tags": ["template-catalog"],
+        "operationId": "template-catalog.get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Primitive.Slug_1"
+            },
+            "required": true
+          }
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Template.Detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template.Detail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return one template with its fragment and listing, by slug.",
+        "summary": "Get a template"
+      }
+    },
+    "/template-install/preview": {
+      "post": {
+        "tags": ["template-install"],
+        "operationId": "template-install.preview",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TemplateInstall.Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateInstall.Preview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Return the changes that installing a template would make in its destination, the problems that stop it, and the digest that apply needs. The destination must be a space that the caller can write.",
+        "summary": "Preview a template install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateInstall.Input"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/template-install/apply": {
+      "post": {
+        "tags": ["template-install"],
+        "operationId": "template-install.apply",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TemplateInstall.Receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateInstall.Receipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Preview the install again and write its changes, when the digest matches. The destination must be a space that the caller can write.",
+        "summary": "Apply a template install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateInstall.Apply"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/task-activities": {
       "get": {
         "tags": ["task-activity"],
@@ -22512,6 +22776,13 @@
       "Infra.Uses": {
         "type": "object",
         "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Primitive.Slug_1"
+            },
+            "uniqueItems": true
+          },
           "agents": {
             "type": "array",
             "items": {
@@ -27314,6 +27585,17 @@
               }
             ]
           },
+          "agentId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Agent.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent of the space that the chat runs. Without it, Ren runs the chat."
+          },
           "defaultModels": {
             "anyOf": [
               {
@@ -31632,6 +31914,596 @@
         "type": "string",
         "maxLength": 2048
       },
+      "Template.Detail": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/Primitive.Slug_1"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "publisher": {
+            "type": "string",
+            "enum": ["ren"]
+          },
+          "listing": {
+            "$ref": "#/components/schemas/Template.Listing"
+          },
+          "fragment": {
+            "type": "object"
+          }
+        },
+        "required": ["slug", "name", "description", "publisher", "listing", "fragment"],
+        "additionalProperties": false
+      },
+      "Template.Listing": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The detailed page and setup instructions."
+          },
+          "categories": {
+            "$ref": "#/components/schemas/AppListing.Categories"
+          },
+          "examplePrompts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "setup": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["choice"]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["schedule.cron"]
+                        },
+                        "resource": {
+                          "$ref": "#/components/schemas/Primitive.Slug_1"
+                        }
+                      },
+                      "required": ["kind", "resource"],
+                      "additionalProperties": false
+                    },
+                    "options": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": ["label", "value"],
+                        "additionalProperties": false
+                      },
+                      "minProperties": 1
+                    }
+                  },
+                  "required": ["label", "type", "target", "options"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["choice"]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["channel.triggers"]
+                        },
+                        "resource": {
+                          "$ref": "#/components/schemas/Primitive.Slug_1"
+                        }
+                      },
+                      "required": ["kind", "resource"],
+                      "additionalProperties": false
+                    },
+                    "options": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "uniqueItems": true
+                          }
+                        },
+                        "required": ["label", "value"],
+                        "additionalProperties": false
+                      },
+                      "minProperties": 1
+                    }
+                  },
+                  "required": ["label", "type", "target", "options"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["timezone"]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["schedule.timeZone"]
+                        },
+                        "resource": {
+                          "$ref": "#/components/schemas/Primitive.Slug_1"
+                        }
+                      },
+                      "required": ["kind", "resource"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["label", "type", "target"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "type": {
+                      "type": "string",
+                      "enum": ["choice"]
+                    },
+                    "target": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": ["agent.preference"]
+                        },
+                        "resource": {
+                          "$ref": "#/components/schemas/Primitive.Slug_1"
+                        }
+                      },
+                      "required": ["kind", "resource"],
+                      "additionalProperties": false
+                    },
+                    "default": {
+                      "$ref": "#/components/schemas/Primitive.Slug_1"
+                    },
+                    "options": {
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                          "label": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": ["label", "value"],
+                        "additionalProperties": false
+                      },
+                      "minProperties": 1
+                    }
+                  },
+                  "required": ["label", "type", "target", "default", "options"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Template.Summary": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/Primitive.Slug_1"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1
+          },
+          "publisher": {
+            "type": "string",
+            "enum": ["ren"]
+          },
+          "listing": {
+            "$ref": "#/components/schemas/Template.Listing"
+          }
+        },
+        "required": ["slug", "name", "description", "publisher", "listing"],
+        "additionalProperties": false
+      },
+      "TemplateInstall.Apply": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/Primitive.Slug_1"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["existing"]
+                  },
+                  "spaceId": {
+                    "$ref": "#/components/schemas/Space.ID"
+                  }
+                },
+                "required": ["kind", "spaceId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["new"]
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "slug": {
+                    "$ref": "#/components/schemas/Primitive.Slug_1"
+                  }
+                },
+                "required": ["kind", "name", "slug"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agent.Name"
+            },
+            "uniqueItems": true
+          },
+          "names": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Agent.Name"
+            }
+          },
+          "answers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "bindings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "installId": {
+                  "$ref": "#/components/schemas/ChannelInstall.ID"
+                },
+                "places": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ],
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "uniqueItems": true
+                }
+              },
+              "required": ["installId", "places"],
+              "additionalProperties": false
+            }
+          },
+          "chatOnly": {
+            "type": "boolean"
+          },
+          "digest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          }
+        },
+        "required": ["slug", "destination", "digest"],
+        "additionalProperties": false
+      },
+      "TemplateInstall.Change": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["create", "reuse", "skip"]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        },
+        "required": ["action", "kind", "name"],
+        "additionalProperties": false
+      },
+      "TemplateInstall.Input": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "$ref": "#/components/schemas/Primitive.Slug_1"
+          },
+          "destination": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["existing"]
+                  },
+                  "spaceId": {
+                    "$ref": "#/components/schemas/Space.ID"
+                  }
+                },
+                "required": ["kind", "spaceId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["new"]
+                  },
+                  "name": {
+                    "type": "string",
+                    "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  "slug": {
+                    "$ref": "#/components/schemas/Primitive.Slug_1"
+                  }
+                },
+                "required": ["kind", "name", "slug"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Agent.Name"
+            },
+            "uniqueItems": true
+          },
+          "names": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Agent.Name"
+            }
+          },
+          "answers": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "bindings": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "installId": {
+                  "$ref": "#/components/schemas/ChannelInstall.ID"
+                },
+                "places": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  ],
+                  "minItems": 1,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "uniqueItems": true
+                }
+              },
+              "required": ["installId", "places"],
+              "additionalProperties": false
+            }
+          },
+          "chatOnly": {
+            "type": "boolean"
+          }
+        },
+        "required": ["slug", "destination"],
+        "additionalProperties": false
+      },
+      "TemplateInstall.Preview": {
+        "type": "object",
+        "properties": {
+          "digest": {
+            "type": "string",
+            "minLength": 1
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateInstall.Change"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["digest", "changes", "problems"],
+        "additionalProperties": false
+      },
+      "TemplateInstall.Receipt": {
+        "type": "object",
+        "properties": {
+          "spaceId": {
+            "$ref": "#/components/schemas/Space.ID"
+          },
+          "agentIds": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Agent.ID"
+            }
+          },
+          "factory": {
+            "type": "boolean"
+          }
+        },
+        "required": ["spaceId", "agentIds", "factory"],
+        "additionalProperties": false
+      },
       "TooLargeErrorEncoded": {
         "type": "object",
         "properties": {
@@ -33311,6 +34183,12 @@
     },
     {
       "name": "task-comment"
+    },
+    {
+      "name": "template-catalog"
+    },
+    {
+      "name": "template-install"
     },
     {
       "name": "task-activity"

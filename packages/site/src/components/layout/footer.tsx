@@ -18,6 +18,7 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
     heading: "Resources",
     links: [
       { label: "Docs", href: DOCS_URL },
+      { label: "Templates", href: "/templates/" },
       { label: "Developer docs", href: DEVELOPER_DOCS_URL },
       { label: "Changelog", href: CHANGELOG_URL, external: true },
       { label: "Community", href: DISCORD_URL, external: true },
