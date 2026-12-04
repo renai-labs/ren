@@ -1,4 +1,4 @@
-import type { ChannelInstallInfo, ChannelPlaceInfo } from "@ren/client"
+import type { ChannelInstallInfo } from "@ren/client"
 import { useQuery } from "@tanstack/react-query"
 import {
   IconBuildingFactory2,
@@ -12,19 +12,17 @@ import {
 } from "@tabler/icons-react"
 import { IconAgent } from "@ren/ui/heroicons"
 import { Button } from "@ren/ui/button"
-import { Checkbox } from "@ren/ui/checkbox"
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandList } from "@ren/ui/command"
 import { Field, FieldError } from "@ren/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
-import { Switch } from "@ren/ui/switch"
+import type { Template } from "@ren/schema/template"
 import type { ReactNode } from "react"
+import { PlaceRow } from "../../components/add-channels-dialog.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { TemplateInstaller } from "./installer.js"
-
-type Provider = "github" | "slack"
 
 const categoryIcons: Readonly<Record<string, ReactNode>> = {
   engineering: <IconCode className="size-8" stroke={1.5} />,
@@ -35,7 +33,7 @@ const categoryIcons: Readonly<Record<string, ReactNode>> = {
   design: <IconPalette className="size-8" stroke={1.5} />,
 }
 
-export function TemplateGlyph(props: { entry: TemplateInstaller.Entry }) {
+export function TemplateGlyph(props: { entry: Template.Entry }) {
   return (
     <span className="flex text-foreground" aria-hidden="true">
       {Object.values(props.entry.listing.categories)
@@ -72,34 +70,8 @@ export function Item(props: { name: ReactNode; meta?: ReactNode; action?: ReactN
   )
 }
 
-export function SwitchItem(props: {
-  name: string
-  meta: ReactNode
-  note?: string | undefined
-  checked: boolean
-  disabled: boolean
-  onChange: (checked: boolean) => void
-}) {
-  return (
-    <div className="flex items-start gap-4">
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-base font-medium break-words">{props.name}</span>
-        <span className="text-sm text-pretty text-muted-foreground">{props.meta}</span>
-        {props.note ? <span className="text-sm text-pretty text-muted-foreground">{props.note}</span> : null}
-      </div>
-      <Switch
-        className="mt-0.5"
-        checked={props.checked}
-        disabled={props.disabled}
-        onCheckedChange={props.onChange}
-        aria-label={`Turn on ${props.name} after the install`}
-      />
-    </div>
-  )
-}
-
 function AccountSelect(props: {
-  provider: Provider
+  provider: Channels.Provider
   installs: ReadonlyArray<ChannelInstallInfo>
   value: string
   disabled: boolean
@@ -131,28 +103,8 @@ function AccountSelect(props: {
   )
 }
 
-const placeSummary = (names: ReadonlyArray<string>) => {
-  const first = names.at(0)
-  if (first === undefined) return
-  return names.length === 1 ? first : `${first} +${names.length - 1}`
-}
-
-function PlaceItem(props: { provider: Provider; place: ChannelPlaceInfo; picked: boolean; onToggle: () => void }) {
-  return (
-    // ast-grep-ignore: require-item-group -- rows render inside the picker's CommandGroup
-    <CommandItem value={props.place.id} keywords={[props.place.name]} onSelect={props.onToggle}>
-      <Checkbox checked={props.picked} tabIndex={-1} aria-hidden className="pointer-events-none" />
-      <span className="min-w-0 flex-1 truncate">
-        {props.place.mapping
-          ? `${Channels.label(props.provider, props.place.name)} · ${props.place.mapping.space.name}`
-          : Channels.label(props.provider, props.place.name)}
-      </span>
-    </CommandItem>
-  )
-}
-
 function PlacePicker(props: {
-  provider: Provider
+  provider: Channels.Provider
   installId: string
   value: ReadonlyArray<string>
   invalid: true | undefined
@@ -167,7 +119,9 @@ function PlacePicker(props: {
   })
   const items = places.data ?? []
   const chosen = new Set(props.value)
-  const summary = placeSummary(items.filter((each) => chosen.has(each.id)).map((each) => each.name))
+  const picked = items.filter((each) => chosen.has(each.id))
+  const first = picked.at(0)?.name
+  const summary = first && picked.length > 1 ? `${first} +${picked.length - 1}` : first
   const toggle = (id: string) =>
     props.onChange(chosen.has(id) ? props.value.filter((each) => each !== id) : [...props.value, id])
   return (
@@ -204,8 +158,9 @@ function PlacePicker(props: {
               <CommandEmpty>{places.isPending ? "Loading…" : `Ren found no ${info.plural}.`}</CommandEmpty>
               <CommandGroup>
                 {items.map((place) => (
-                  <PlaceItem
+                  <PlaceRow
                     key={place.id}
+                    value={place.id}
                     provider={props.provider}
                     place={place}
                     picked={chosen.has(place.id)}
@@ -222,7 +177,7 @@ function PlacePicker(props: {
 }
 
 export function ChannelBindingField(props: {
-  channel: TemplateInstaller.Entry["fragment"]["channels"][string]
+  channel: Template.Entry["fragment"]["channels"][string]
   installs: ReadonlyArray<ChannelInstallInfo>
   binding: TemplateInstaller.Binding | undefined
   problem: string | undefined
