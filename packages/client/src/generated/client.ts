@@ -377,6 +377,8 @@ import type {
   ChannelConnectChannelProviderListOutput,
   ChannelConnectChannelInstallStartInput,
   ChannelConnectChannelInstallStartOutput,
+  ChannelConnectChannelInstallRequestConnectInput,
+  ChannelConnectChannelInstallRequestConnectOutput,
   ChannelConnectChannelPlaceListInput,
   ChannelConnectChannelPlaceListOutput,
   RepositoryListOutput,
@@ -3166,6 +3168,18 @@ export function make(options: ClientOptions) {
               body: { provider: input["provider"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 403, 404, 409],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        "request-connect": (input: ChannelConnectChannelInstallRequestConnectInput, requestOptions?: RequestOptions) =>
+          request<ChannelConnectChannelInstallRequestConnectOutput>(
+            {
+              method: "POST",
+              path: `/channel-installs/request-connect`,
+              body: { provider: input["provider"], agentId: input["agentId"], triggers: input["triggers"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 404],
               empty: false,
             },
             requestOptions,

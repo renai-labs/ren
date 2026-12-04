@@ -182,6 +182,7 @@ import type {
   ChannelMappingCreateInput,
   ChannelMappingRemoveInput,
   ChannelConnectChannelInstallStartInput,
+  ChannelConnectChannelInstallRequestConnectInput,
   ChannelConnectChannelPlaceListInput,
   InfraPullInput,
   InfraPlanInput,
@@ -2022,6 +2023,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
               mutationKey: ["channel-connect", "channel-install", "start"] as const,
               mutationFn: (input: ChannelConnectChannelInstallStartInput) =>
                 client["channel-connect"]["channel-install"]["start"](input),
+            }),
+        },
+        "request-connect": {
+          mutationKey: () => ["channel-connect", "channel-install", "request-connect"] as const,
+          mutationOptions: () =>
+            mutationOptions({
+              mutationKey: ["channel-connect", "channel-install", "request-connect"] as const,
+              mutationFn: (input: ChannelConnectChannelInstallRequestConnectInput) =>
+                client["channel-connect"]["channel-install"]["request-connect"](input),
             }),
         },
       },

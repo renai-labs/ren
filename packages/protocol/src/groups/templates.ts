@@ -64,7 +64,7 @@ export const TemplateInstallGroup = HttpApiGroup.make("template-install")
         identifier: "template-install.apply",
         summary: "Apply a template install",
         description:
-          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. Then onboard the person: do each onboarding task (kind task) of the receipt in order. Read it with task_get, ask the person its questions, apply each answer, and mark the task done.",
+          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. For each channel that the template declares and the install skipped, call channel_install_request_connect so the person can link it. Then onboard the person: do each onboarding task (kind task) of the receipt in order. Read it with task_get, ask the person its questions, apply each answer, and mark the task done.",
       }),
     ),
   )

@@ -42,7 +42,7 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
   const duplicateNames = [...Map.groupBy(installedNames, (name) => name)]
     .filter((group) => group[1].length > 1)
     .map((group) => group[0])
-  const reservedNames = [...new Set(installedNames.filter((name) => Agent.reserved.has(name)))]
+  const reservedNames = [...new Set(Object.values(names).filter((name) => Agent.reserved.has(name)))]
   const unknownSelected = (input.agents ?? []).filter((name) => !sourceNameSet.has(name))
   const provided = input.agents
   const subsetProblem =

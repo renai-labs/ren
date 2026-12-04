@@ -95,9 +95,46 @@ export const layer = Layer.effect(
       if (existing && (!existing.membershipId || !existing.canUpdate)) {
         return yield* new Primitive.Forbidden({ message: "You cannot install templates in this space." })
       }
+      const taken = yield* database.transaction((tx) =>
+        Effect.gen(function* () {
+          const names = yield* tx
+            .select({ name: table.agent.name })
+            .from(table.agent)
+            .where(and(eq(table.agent.organization_id, actor.organizationId), isNull(table.agent.archived_at)))
+          const claims = Object.keys(source.apps).length
+            ? [...(yield* AppValidation.claims(tx, actor.organizationId)).members.values()].flatMap((member) =>
+                Object.keys(member.row.skills),
+              )
+            : []
+          return { agents: new Set(names.map((row) => row.name)), skills: new Set(claims) }
+        }),
+      )
+      const free = (used: Set<string>, base: string) => {
+        const name = [base, ...Array.from({ length: 98 }, (_, index) => `${base}-${index + 2}`)].find(
+          (candidate) => !used.has(candidate) && !AgentSchema.reserved.has(candidate),
+        )
+        if (name !== undefined) used.add(name)
+        return name ?? base
+      }
+      const installAgents = resolved.agents.map((agent) => {
+        if (input.names?.[agent.source] === undefined) return { ...agent, name: free(taken.agents, agent.name) }
+        if (taken.agents.has(agent.name))
+          problems.push(`Agent name “${agent.name}” is already in use. Choose another name.`)
+        taken.agents.add(agent.name)
+        return agent
+      })
+      const installApps = Object.entries(source.apps).map(([slug, app]) => ({
+        slug,
+        app: {
+          ...app,
+          skills: Object.fromEntries(
+            Object.entries(app.skills).map(([skill, content]) => [free(taken.skills, skill), content] as const),
+          ),
+        },
+      }))
       if (destination.kind === "new") plus("space", destination.name)
-      for (const agent of resolved.agents) plus("agent", agent.name)
-      const installedName = new Map(resolved.agents.map((agent) => [agent.source, agent.name]))
+      for (const agent of installAgents) plus("agent", agent.name)
+      const installedName = new Map(installAgents.map((agent) => [agent.source, agent.name]))
       for (const [slug, task] of Object.entries(entry.onboarding)) {
         const agentName = installedName.get(task.agent)
         if (agentName)
@@ -125,21 +162,13 @@ export const layer = Layer.effect(
         Object.values(source.settings).some((value) => (Array.isArray(value) ? value.length : value !== undefined))
       )
         skip("settings", "Keep this space’s settings")
-      for (const app of Object.values(source.apps)) {
-        const skills = `Skills: ${Object.keys(app.skills).join(", ")}.`
-        plus("app", app.name, existing ? `${skills} Every agent in this space can use them.` : skills)
+      for (const item of installApps) {
+        const skills = `Skills: ${Object.keys(item.app.skills).join(", ")}.`
+        plus("app", item.app.name, existing ? `${skills} Every agent in this space can use them.` : skills)
       }
 
       const live = yield* database.transaction((tx) =>
         Effect.gen(function* () {
-          const names = yield* tx
-            .select({ name: table.agent.name })
-            .from(table.agent)
-            .where(and(eq(table.agent.organization_id, actor.organizationId), isNull(table.agent.archived_at)))
-          const taken = new Set(names.map((row) => row.name))
-          for (const agent of resolved.agents)
-            if (taken.has(agent.name))
-              problems.push(`Agent name “${agent.name}” is already in use. Choose another name.`)
           if (destination.kind === "new") {
             const collision = yield* tx
               .select({ id: table.space.id })
@@ -159,20 +188,6 @@ export const layer = Layer.effect(
               ...(!existing ? Object.values(source.webhooks).flatMap((hook) => ("app" in hook ? [hook.app] : [])) : []),
             ]),
           ]
-          if (Object.keys(source.apps).length) {
-            const claimed = new Map(
-              [...(yield* AppValidation.claims(tx, actor.organizationId)).members.values()].flatMap((member) =>
-                Object.keys(member.row.skills).map((skill) => [skill, member.row.slug] as const),
-              ),
-            )
-            for (const skill of Object.values(source.apps).flatMap((app) => Object.keys(app.skills))) {
-              const owner = claimed.get(skill)
-              if (owner)
-                problems.push(
-                  `Skill “${skill}” is already in app “${owner}”. An organization can have one skill with this name.`,
-                )
-            }
-          }
           const appIds = new Map<string, AppSchema.ID>()
           const dependencies: Array<{ id: AppSchema.ID; revision: number; profiles: string[] }> = []
           if (required.length) {
@@ -320,7 +335,7 @@ export const layer = Layer.effect(
         changes,
         problems,
       }
-      return { preview, resolved, source, channels: channels.flat(), appIds: live.appIds }
+      return { preview, resolved, installAgents, installApps, source, channels: channels.flat(), appIds: live.appIds }
     })
 
     return Service.of({
@@ -372,10 +387,10 @@ export const layer = Layer.effect(
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
             }
-            for (const [slug, app] of Object.entries(plan.source.apps)) {
-              const installed = `${slug}-${suffix()}`
-              const added = yield* apps.create(actor, { ...app, slug: installed, ownerSpaceId: spaceId })
-              created.push({ kind: "app", id: added.id, name: installed, source: slug })
+            for (const item of plan.installApps) {
+              const installed = `${item.slug}-${suffix()}`
+              const added = yield* apps.create(actor, { ...item.app, slug: installed, ownerSpaceId: spaceId })
+              created.push({ kind: "app", id: added.id, name: installed, source: item.slug })
             }
             const agentIds = new Map<string, AgentSchema.ID>()
             const global = (yield* tx
@@ -385,7 +400,7 @@ export const layer = Layer.effect(
                 and(isNull(table.agent.organization_id), eq(table.agent.name, "ren"), isNull(table.agent.archived_at)),
               )
               .limit(1)).at(0)?.id
-            for (const item of plan.resolved.agents) {
+            for (const item of plan.installAgents) {
               const added = yield* agents.create(actor, {
                 ownerSpaceId: spaceId,
                 name: item.name,
@@ -493,7 +508,12 @@ export const layer = Layer.effect(
                 description: item.task.description,
                 agentId: yield* resolveAgent(item.task.agent),
               })
-              created.push({ kind: "task", id: added.id, name: item.task.title, source: item.slug })
+              created.push({
+                kind: "task",
+                id: added.id,
+                name: `${added.identifier} ${added.title}`,
+                source: item.slug,
+              })
             }
             return { spaceId, created }
           }),

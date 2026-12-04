@@ -188,11 +188,13 @@ export const addsOneAgent = (plan: PreviewOutput) => {
 
 export const onboardingMessageOf = (
   entry: Entry,
+  appUrl: string,
   tasks: ReadonlyArray<{ readonly id: string; readonly name: string }>,
 ) =>
   [
     `Onboard me to the ${entry.name} template with these tasks:`,
-    ...tasks.map((task) => `- ${task.name}: /tasks/${task.id}`),
+    "",
+    ...tasks.map((task) => `- [${task.name.replaceAll(/[[\]\\]/gu, "\\$&")}](${appUrl}/tasks/${task.id})`),
   ].join("\n")
 
 export const firstMessageOf = (entry: Entry, plan: PreviewOutput) => {

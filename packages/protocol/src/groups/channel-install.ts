@@ -48,6 +48,20 @@ export const ChannelConnectGroup = HttpApiGroup.make("channel-connect")
     ),
   )
   .add(
+    HttpApiEndpoint.post("channel-install.request-connect", "/channel-installs/request-connect", {
+      payload: ChannelInstall.RequestConnectInput,
+      success: ChannelInstall.ConnectRequest,
+      error: [NotFoundError, ForbiddenError, InvalidRequestError],
+    }).annotateMerge(
+      OpenApi.annotations({
+        identifier: "channel-install.request-connect",
+        summary: "Ask the person to link a channel",
+        description:
+          "Show the person a card in this chat that connects the provider when the organization has no install, then lets them pick the places to link to this chat’s space, with the agent and triggers given here. Call it for a channel that a template declares when the install was chat only, or when the person asks to link a channel. Only an agent in a chat can call it. When they link one, their next message says so.",
+      }),
+    ),
+  )
+  .add(
     HttpApiEndpoint.get("channel-place.list", "/channel-places", {
       query: ChannelPlace.ListInput,
       success: ChannelPlace.Page,
