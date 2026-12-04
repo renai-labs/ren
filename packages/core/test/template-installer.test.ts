@@ -314,7 +314,7 @@ describe("TemplateInstaller", () => {
         action: "create",
         kind: "task",
         name: "Choose when to review",
-        description: "Onboarding for critic. It runs in the agent’s first chat.",
+        description: "Onboarding for critic. Ren goes through it with you after the install.",
       })
       const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
       const agentId = receipt.created.find((item) => item.kind === "agent")?.id

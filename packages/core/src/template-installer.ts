@@ -100,7 +100,8 @@ export const layer = Layer.effect(
       const installedName = new Map(resolved.agents.map((agent) => [agent.source, agent.name]))
       for (const [slug, task] of Object.entries(entry.onboarding)) {
         const agentName = installedName.get(task.agent)
-        if (agentName) plus("task", task.title, `Onboarding for ${agentName}. It runs in the agent’s first chat.`)
+        if (agentName)
+          plus("task", task.title, `Onboarding for ${agentName}. Ren goes through it with you after the install.`)
         else skip("task", slug)
       }
       if (source.factory) {
