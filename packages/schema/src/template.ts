@@ -1,10 +1,11 @@
 export * as Template from "./template.js"
 
 import { Effect, Schema, Struct } from "effect"
+import { Agent } from "./agent.js"
 import { AppListing } from "./app-listing.js"
 import { Infra } from "./infra.js"
 import { Primitive } from "./primitive.js"
-import { Schedule } from "./schedule.js"
+import { Task } from "./task.js"
 
 export const appSuffixLength = 6
 
@@ -58,38 +59,22 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
   )
   .annotate({ identifier: "Template.Fragment" })
 
-const question = { label: Schema.NonEmptyString }
-const target = <K extends string>(kind: K) => Schema.Struct({ kind: Schema.Literal(kind), resource: Primitive.Slug })
-const options = <S extends Schema.Constraint>(value: S) =>
-  Schema.Record(Primitive.Slug, Schema.Struct({ label: Schema.NonEmptyString, value })).check(Schema.isMinProperties(1))
-const Setting = Schema.Union([
-  Schema.Struct({
-    ...question,
-    type: Schema.Literal("choice"),
-    target: target("schedule.cron"),
-    options: options(Schema.NonEmptyString),
-  }),
-  Schema.Struct({
-    ...question,
-    type: Schema.Literal("choice"),
-    target: target("channel.triggers"),
-    options: options(Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())),
-  }),
-  Schema.Struct({ ...question, type: Schema.Literal("timezone"), target: target("schedule.timeZone") }),
-  Schema.Struct({
-    ...question,
-    type: Schema.Literal("choice"),
-    target: target("agent.preference"),
-    default: Primitive.Slug,
-    options: options(Schema.NonEmptyString),
-  }),
-])
-
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
-export const Listing = Schema.Struct({
-  ...Struct.pick(AppListing.Input.fields, ["body", "categories", "examplePrompts"]),
-  setup: Schema.optionalKey(Schema.Record(Primitive.Slug, Setting)),
-}).annotate({ identifier: "Template.Listing" })
+export const Listing = Schema.Struct(
+  Struct.pick(AppListing.Input.fields, ["body", "categories", "examplePrompts"]),
+).annotate({ identifier: "Template.Listing" })
+
+export interface OnboardingTask extends Schema.Schema.Type<typeof OnboardingTask> {}
+export const OnboardingTask = Schema.Struct({
+  title: Task.Title,
+  agent: Agent.Name.annotate({ description: "The template agent that runs the task." }),
+  description: Schema.NonEmptyString.annotate({
+    description: "What the agent asks the person, the choices it offers, and how it applies the answer.",
+  }),
+}).annotate({
+  identifier: "Template.OnboardingTask",
+  description: "A task that the install creates for an agent. The agent runs it in its first chat.",
+})
 
 export interface Entry extends Schema.Schema.Type<typeof Entry> {}
 export const Entry = Schema.Struct({
@@ -102,48 +87,19 @@ export const Entry = Schema.Struct({
   publisher: Schema.Literal("ren"),
   fragment: Fragment,
   listing: Listing,
+  onboarding: Schema.Record(Primitive.Slug, OnboardingTask)
+    .annotate({ description: "Onboarding tasks by slug, in the order the agent runs them." })
+    .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
 })
   .check(
-    Schema.makeFilter((entry) => {
-      const used = new Set<string>()
-      return Object.entries(entry.listing.setup ?? {}).flatMap(([key, setting]) => {
-        const resource = setting.target.resource
-        const kind = setting.target.kind
-        const path = ["listing", "setup", key]
-        const field = `${kind}/${resource}`
-        if (kind !== "agent.preference" && used.has(field))
-          return [{ path, issue: "Two questions configure the same field." }]
-        used.add(field)
-        if (kind === "agent.preference") {
-          return Object.hasOwn(entry.fragment.agents, resource) &&
-            "default" in setting &&
-            Object.hasOwn(setting.options, setting.default)
-            ? []
-            : [{ path, issue: "A preference needs a declared agent and a listed default option." }]
-        }
-        if (kind === "channel.triggers" && setting.type === "choice") {
-          const channel = entry.fragment.channels[resource]
-          if (!channel) return [{ path, issue: "The template does not declare this channel." }]
-          const declared = Object.keys(channel.triggers ?? {})
-          const values = Object.values(setting.options).map((option) => option.value)
-          if (values.some((value) => !Array.isArray(value) || value.some((trigger) => !declared.includes(trigger))))
-            return [{ path, issue: "An option requests an undeclared trigger." }]
-          return values.filter((value) => Array.isArray(value) && value.length === declared.length).length === 1
-            ? []
-            : [{ path, issue: "One option must match the declared triggers." }]
-        }
-        const schedule = entry.fragment.schedules[resource]
-        if (!schedule) return [{ path, issue: "The template does not declare this schedule." }]
-        if (kind === "schedule.cron" && setting.type === "choice") {
-          const values = Object.values(setting.options).map((option) => option.value)
-          if (!values.every(Schema.is(Schedule.Cron)))
-            return [{ path, issue: "Each option must contain a valid cron expression." }]
-          if (values.filter((value) => value === schedule.cron).length !== 1)
-            return [{ path, issue: "One option must match the declared schedule." }]
-        }
-        return []
-      })
-    }),
+    Schema.makeFilter((entry) =>
+      Object.entries(entry.onboarding)
+        .filter(([, task]) => !Object.hasOwn(entry.fragment.agents, task.agent))
+        .map(([slug, task]) => ({
+          path: ["onboarding", slug, "agent"],
+          issue: `The template declares no agent "${task.agent}".`,
+        })),
+    ),
   )
   .annotate({ identifier: "Template.Entry" })
 

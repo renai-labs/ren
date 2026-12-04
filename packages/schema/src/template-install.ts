@@ -15,7 +15,6 @@ export const Input = Schema.Struct({
   ]),
   agents: Schema.optionalKey(Schema.Array(Agent.Name).check(Schema.isUnique())),
   names: Schema.optionalKey(Schema.Record(Agent.Name, Agent.Name)),
-  answers: Schema.optionalKey(Schema.Record(Primitive.Slug, Schema.NonEmptyString)),
   bindings: Schema.optionalKey(
     Schema.Record(
       Primitive.Slug,

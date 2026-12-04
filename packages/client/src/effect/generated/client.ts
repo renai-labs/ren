@@ -1321,7 +1321,6 @@ type TemplateInstallPreviewInput = {
   readonly destination: TemplateInstallPreviewRequest["payload"]["destination"]
   readonly agents?: TemplateInstallPreviewRequest["payload"]["agents"]
   readonly names?: TemplateInstallPreviewRequest["payload"]["names"]
-  readonly answers?: TemplateInstallPreviewRequest["payload"]["answers"]
   readonly bindings?: TemplateInstallPreviewRequest["payload"]["bindings"]
   readonly chatOnly?: TemplateInstallPreviewRequest["payload"]["chatOnly"]
 }
@@ -1332,7 +1331,6 @@ const EndpointTemplateInstallPreview = (raw: RawClient["template-install"]) => (
       destination: input["destination"],
       agents: input["agents"],
       names: input["names"],
-      answers: input["answers"],
       bindings: input["bindings"],
       chatOnly: input["chatOnly"],
     },
@@ -1344,7 +1342,6 @@ type TemplateInstallApplyInput = {
   readonly destination: TemplateInstallApplyRequest["payload"]["destination"]
   readonly agents?: TemplateInstallApplyRequest["payload"]["agents"]
   readonly names?: TemplateInstallApplyRequest["payload"]["names"]
-  readonly answers?: TemplateInstallApplyRequest["payload"]["answers"]
   readonly bindings?: TemplateInstallApplyRequest["payload"]["bindings"]
   readonly chatOnly?: TemplateInstallApplyRequest["payload"]["chatOnly"]
   readonly digest: TemplateInstallApplyRequest["payload"]["digest"]
@@ -1356,7 +1353,6 @@ const EndpointTemplateInstallApply = (raw: RawClient["template-install"]) => (in
       destination: input["destination"],
       agents: input["agents"],
       names: input["names"],
-      answers: input["answers"],
       bindings: input["bindings"],
       chatOnly: input["chatOnly"],
       digest: input["digest"],

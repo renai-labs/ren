@@ -285,6 +285,8 @@ export type TaskLinkKind = "github_pr" | "github_issue" | "linear_issue" | "slac
 
 export type TaskCommentID = string
 
+export type AgentName = string
+
 export type TemplateInstallChange = {
   action: "create" | "reuse" | "skip"
   kind: string
@@ -535,8 +537,6 @@ export type InfraSpaceHand =
   | { placement: "colocated" }
   | { placement: "remote"; environment: string }
   | { placement: "none" }
-
-export type AgentName = string
 
 export type InfraLock = { organization: string; resources: { [x: string]: string } }
 
@@ -953,6 +953,10 @@ export type LabelInfo = {
 
 export type TaskLinkInfo = { id: TaskLinkID; kind: TaskLinkKind; url: string }
 
+export type TemplateOnboardingTask = { title: string; agent: AgentName; description: string }
+
+export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
+
 export type TemplateInstallPreview = { digest: string; changes: Array<TemplateInstallChange>; problems: Array<string> }
 
 export type TemplateInstallReceipt = { spaceId: SpaceID; created: Array<TemplateInstallCreated> }
@@ -1304,8 +1308,6 @@ export type ChannelDeclaration =
       triggers?: { [x: ChannelTriggerID]: { prompt?: string } }
     }
 
-export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
-
 export type InfraChange = {
   action: "create" | "update" | "archive"
   status?: "conflict" | "changed" | "new"
@@ -1343,29 +1345,6 @@ export type TemplateListing = {
   body?: string | null
   categories?: AppListingCategories
   examplePrompts?: Array<string>
-  setup?: {
-    [x: PrimitiveSlug]:
-      | {
-          label: string
-          type: "choice"
-          target: { kind: "schedule.cron"; resource: PrimitiveSlug }
-          options: { [x: PrimitiveSlug]: { label: string; value: string } }
-        }
-      | {
-          label: string
-          type: "choice"
-          target: { kind: "channel.triggers"; resource: PrimitiveSlug }
-          options: { [x: PrimitiveSlug]: { label: string; value: Array<string> } }
-        }
-      | { label: string; type: "timezone"; target: { kind: "schedule.timeZone"; resource: PrimitiveSlug } }
-      | {
-          label: string
-          type: "choice"
-          target: { kind: "agent.preference"; resource: PrimitiveSlug }
-          default: PrimitiveSlug
-          options: { [x: PrimitiveSlug]: { label: string; value: string } }
-        }
-  }
 }
 
 export type EnvironmentProviderInfos = Array<EnvironmentProviderInfo>
@@ -1765,6 +1744,7 @@ export type TemplateSummary = {
   description: string
   publisher: "ren"
   listing: TemplateListing
+  onboarding?: { [x: PrimitiveSlug]: TemplateOnboardingTask }
 }
 
 export type TemplateDetail = {
@@ -1774,6 +1754,7 @@ export type TemplateDetail = {
   description: string
   publisher: "ren"
   listing: TemplateListing
+  onboarding?: { [x: PrimitiveSlug]: TemplateOnboardingTask }
   fragment: { [x: string]: JsonValue }
 }
 
@@ -8515,7 +8496,6 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8528,7 +8508,6 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8541,7 +8520,6 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8554,25 +8532,11 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
   }["names"]
-  readonly answers?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-  }["answers"]
   readonly bindings?: {
     readonly slug: string
     readonly destination:
@@ -8580,7 +8544,6 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8593,7 +8556,6 @@ export type TemplateInstallPreviewInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8611,7 +8573,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8625,7 +8586,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8639,7 +8599,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8653,27 +8612,12 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
     readonly chatOnly?: boolean
     readonly digest: string
   }["names"]
-  readonly answers?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly digest: string
-  }["answers"]
   readonly bindings?: {
     readonly slug: string
     readonly destination:
@@ -8681,7 +8625,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8695,7 +8638,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }
@@ -8709,7 +8651,6 @@ export type TemplateInstallApplyInput = {
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
     readonly agents?: ReadonlyArray<string>
     readonly names?: { readonly [x: string]: string }
-    readonly answers?: { readonly [x: string]: string }
     readonly bindings?: {
       readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
     }

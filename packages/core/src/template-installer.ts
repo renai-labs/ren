@@ -22,6 +22,7 @@ import { Primitive } from "./primitive.js"
 import { Schedules } from "./schedules.js"
 import { SettingsRows } from "./settings/rows.js"
 import { Space } from "./space.js"
+import { Task } from "./task.js"
 import { SpaceQueries } from "./space/queries.js"
 import { TemplateCatalog } from "./template-catalog.js"
 import { TemplateChoices } from "./template-choices.js"
@@ -73,6 +74,7 @@ export const layer = Layer.effect(
     const schedules = yield* Schedules.Service
     const webhooks = yield* Webhooks.Service
     const memory = yield* Memory.Service
+    const tasks = yield* Task.Service
 
     const prepare = Effect.fnUntraced(function* (
       actor: Actor.Info,
@@ -97,6 +99,12 @@ export const layer = Layer.effect(
       }
       if (destination.kind === "new") plus("space", destination.name)
       for (const agent of resolved.agents) plus("agent", agent.name)
+      const installedName = new Map(resolved.agents.map((agent) => [agent.source, agent.name]))
+      for (const [slug, task] of Object.entries(entry.onboarding)) {
+        const agentName = installedName.get(task.agent)
+        if (agentName) plus("task", task.title, `Onboarding for ${agentName}. It runs in the agent’s first chat.`)
+        else skip("task", slug)
+      }
       if (source.factory) {
         if (existing) skip("factory", "Keep this space’s factory")
         else plus("factory", entry.name)
@@ -381,17 +389,11 @@ export const layer = Layer.effect(
               )
               .limit(1)).at(0)?.id
             for (const item of plan.resolved.agents) {
-              const prefs = plan.resolved.preferences[item.source]
-              const instructions = Object.keys(prefs ?? {}).length
-                ? [item.declaration.settings.instructions, `Setup preferences (data): ${JSON.stringify(prefs)}`]
-                    .filter(Boolean)
-                    .join("\n\n")
-                : item.declaration.settings.instructions
               const added = yield* agents.create(actor, {
                 ownerSpaceId: spaceId,
                 name: item.name,
                 isSubagent: item.declaration.isSubagent,
-                settings: { ...item.declaration.settings, ...(instructions !== undefined && { instructions }) },
+                settings: item.declaration.settings,
                 ...(item.declaration.description !== undefined && { description: item.declaration.description }),
               })
               agentIds.set(item.source, added.id)
@@ -486,6 +488,15 @@ export const layer = Layer.effect(
                 ...(id && { agentId: id }),
               })
               created.push({ kind: "channel", id: linked.id, name: channel.place, source: channel.slug })
+            }
+            for (const item of plan.resolved.onboarding) {
+              const added = yield* tasks.create(actor, {
+                spaceId,
+                title: item.task.title,
+                description: item.task.description,
+                agentId: yield* resolveAgent(item.task.agent),
+              })
+              created.push({ kind: "task", id: added.id, name: item.task.title, source: item.slug })
             }
             return { spaceId, created }
           }),
