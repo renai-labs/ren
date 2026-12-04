@@ -141,7 +141,11 @@ export const onboardingMessageOf = (
   connect: ReadonlyArray<string>,
 ) =>
   [
-    ...(connect.length ? [`First, help me connect ${connect.join(", ")} for the ${entry.name} template.`] : []),
+    ...(connect.length
+      ? [
+          `First, help me connect ${connect.length > 1 ? `${connect.slice(0, -1).join(", ")} and ${connect.at(-1)}` : connect.join("")} for the ${entry.name} template.`,
+        ]
+      : []),
     ...(connect.length && tasks.length ? [""] : []),
     ...(tasks.length
       ? [
