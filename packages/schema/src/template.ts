@@ -1,6 +1,6 @@
 export * as Template from "./template.js"
 
-import { Schema, Struct } from "effect"
+import { Effect, Schema, Struct } from "effect"
 import { AppListing } from "./app-listing.js"
 import { Infra } from "./infra.js"
 import { Primitive } from "./primitive.js"
@@ -10,14 +10,12 @@ export const appSuffixLength = 6
 
 export interface Fragment extends Schema.Schema.Type<typeof Fragment> {}
 export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
-  ...Struct.omit(fields, ["renamedFrom"]),
+  ...Struct.omit(fields, ["renamedFrom", "brainScope", "brain", "hand"]),
   name: Schema.optionalKey(fields.name),
 }))
   .check(
     Schema.makeFilter((space) => {
-      if (space.brain?.environment || space.hand?.placement === "remote" || space.uses.agents.length) {
-        return "A template cannot use destination machines or agents."
-      }
+      if (space.uses.agents.length) return "A template cannot use agents of other spaces."
       const apps = Object.entries(space.apps)
       if (
         apps.some(
@@ -95,6 +93,9 @@ export const Listing = Schema.Struct({
 
 export interface Entry extends Schema.Schema.Type<typeof Entry> {}
 export const Entry = Schema.Struct({
+  kind: Schema.Literal("space")
+    .annotate({ description: "What the template installs. A space template adds resources to a space." })
+    .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed("space"))),
   slug: Primitive.Slug,
   name: Primitive.Name,
   description: Schema.NonEmptyString,

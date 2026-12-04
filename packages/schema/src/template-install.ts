@@ -46,12 +46,15 @@ export const Apply = Schema.Struct({
   ...Input.fields,
   digest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
 }).annotate({ identifier: "TemplateInstall.Apply" })
+export interface Created extends Schema.Schema.Type<typeof Created> {}
+export const Created = Schema.Struct({
+  kind: Schema.String.annotate({ description: "The kind of resource, as in the preview." }),
+  id: Schema.String,
+  name: Schema.String,
+  source: Schema.optionalKey(Schema.String.annotate({ description: "Its key in the template." })),
+}).annotate({ identifier: "TemplateInstall.Created" })
 export interface Receipt extends Schema.Schema.Type<typeof Receipt> {}
 export const Receipt = Schema.Struct({
   spaceId: Space.ID,
-  agentIds: Schema.Record(Agent.Name, Agent.ID),
-  apps: Schema.Record(Primitive.Slug, Primitive.Slug).annotate({
-    description: "The slug of each installed app, by its slug in the template.",
-  }),
-  factory: Schema.Boolean,
+  created: Schema.Array(Created).annotate({ description: "What the install created, in order." }),
 }).annotate({ identifier: "TemplateInstall.Receipt" })

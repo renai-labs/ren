@@ -292,7 +292,7 @@ export type TemplateInstallChange = {
   description?: string
 }
 
-export type AgentName = string
+export type TemplateInstallCreated = { kind: string; id: string; name: string; source?: string }
 
 export type TaskEventID = string
 
@@ -535,6 +535,8 @@ export type InfraSpaceHand =
   | { placement: "colocated" }
   | { placement: "remote"; environment: string }
   | { placement: "none" }
+
+export type AgentName = string
 
 export type InfraLock = { organization: string; resources: { [x: string]: string } }
 
@@ -953,26 +955,7 @@ export type TaskLinkInfo = { id: TaskLinkID; kind: TaskLinkKind; url: string }
 
 export type TemplateInstallPreview = { digest: string; changes: Array<TemplateInstallChange>; problems: Array<string> }
 
-export type TemplateInstallReceipt = {
-  spaceId: SpaceID
-  agentIds: { [x: AgentName]: AgentID }
-  apps: { [x: PrimitiveSlug]: PrimitiveSlug }
-  factory: boolean
-}
-
-export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
-
-export type InfraPulledSchedule = {
-  name?: string
-  agent?: AgentName
-  cron: string
-  timeZone: string
-  message: string
-  until?: string
-  enabled?: boolean
-}
-
-export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
+export type TemplateInstallReceipt = { spaceId: SpaceID; created: Array<TemplateInstallCreated> }
 
 export type TaskEventStarted = { _tag: "started"; agentId: AgentID; sessionId: SessionID; mode: TaskStartMode }
 
@@ -1027,13 +1010,6 @@ export type ScheduleRunInfo = {
   reason: ScheduleRunReason | null
   error: string | null
   sessionId: SessionID | null
-}
-
-export type WebhookPresetDeclaration = {
-  app: PrimitiveSlug
-  preset: PrimitiveSlug
-  agent?: AgentName
-  mode?: WebhookMode
 }
 
 export type WebhookLastRequest = {
@@ -1282,6 +1258,36 @@ export type ChannelTriggerSetting = { id: ChannelTriggerID; prompt?: string }
 
 export type ChannelTrigger = { id: ChannelTriggerID; title: string; description: string; defaultPrompt: string }
 
+export type GitHostRepository = { kind: GitHostKind; url: string; name: string; description?: string }
+
+export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
+
+export type InfraPulledBindings = {
+  channels?: { [x: PrimitiveSlug]: ChannelTarget }
+  profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
+}
+
+export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
+
+export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
+
+export type InfraPulledSchedule = {
+  name?: string
+  agent?: AgentName
+  cron: string
+  timeZone: string
+  message: string
+  until?: string
+  enabled?: boolean
+}
+
+export type WebhookPresetDeclaration = {
+  app: PrimitiveSlug
+  preset: PrimitiveSlug
+  agent?: AgentName
+  mode?: WebhookMode
+}
+
 export type ChannelDeclaration =
   | {
       kind: "slack"
@@ -1298,16 +1304,7 @@ export type ChannelDeclaration =
       triggers?: { [x: ChannelTriggerID]: { prompt?: string } }
     }
 
-export type GitHostRepository = { kind: GitHostKind; url: string; name: string; description?: string }
-
-export type AuthSignInProviders = { items: Array<AuthSignInProvider> }
-
-export type InfraPulledBindings = {
-  channels?: { [x: PrimitiveSlug]: ChannelTarget }
-  profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
-}
-
-export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
+export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
 
 export type InfraChange = {
   action: "create" | "update" | "archive"
@@ -1614,11 +1611,6 @@ export type TaskInfo = {
   archivedAt: string | null
 }
 
-export type InfraFactoryDeclaration = {
-  maxHandoffs?: number
-  agents: Array<{ agent: AgentName; maxRuns?: number; finish?: true; to?: Array<InfraFactoryEdgeDeclaration> }>
-}
-
 export type TaskEventData =
   | TaskEventCreated
   | TaskEventAssigned
@@ -1744,6 +1736,11 @@ export type ChannelInstallProviderInfo = { id: ChannelProvider; title: string; t
 
 export type GitHostListing = { kind: GitHostKind; installed: boolean; repositories: Array<GitHostRepository> }
 
+export type InfraFactoryDeclaration = {
+  maxHandoffs?: number
+  agents: Array<{ agent: AgentName; maxRuns?: number; finish?: true; to?: Array<InfraFactoryEdgeDeclaration> }>
+}
+
 export type InfraPlan = { changes: Array<InfraChange>; problems: Array<InfraProblem>; digest: string; lock: InfraLock }
 
 export type InfraApplied = { changes: Array<InfraChange>; lock: InfraLock }
@@ -1762,6 +1759,7 @@ export type AppRegistryInfo = {
 }
 
 export type TemplateSummary = {
+  kind?: "space"
   slug: PrimitiveSlug
   name: string
   description: string
@@ -1770,6 +1768,7 @@ export type TemplateSummary = {
 }
 
 export type TemplateDetail = {
+  kind?: "space"
   slug: PrimitiveSlug
   name: string
   description: string

@@ -31917,6 +31917,11 @@
       "Template.Detail": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["space"],
+            "description": "What the template installs. A space template adds resources to a space."
+          },
           "slug": {
             "$ref": "#/components/schemas/Primitive.Slug_1"
           },
@@ -32181,6 +32186,11 @@
       "Template.Summary": {
         "type": "object",
         "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["space"],
+            "description": "What the template installs. A space template adds resources to a space."
+          },
           "slug": {
             "$ref": "#/components/schemas/Primitive.Slug_1"
           },
@@ -32343,6 +32353,27 @@
         "required": ["action", "kind", "name"],
         "additionalProperties": false
       },
+      "TemplateInstall.Created": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "The kind of resource, as in the preview."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "Its key in the template."
+          }
+        },
+        "required": ["kind", "id", "name"],
+        "additionalProperties": false
+      },
       "TemplateInstall.Input": {
         "type": "object",
         "properties": {
@@ -32486,34 +32517,15 @@
           "spaceId": {
             "$ref": "#/components/schemas/Space.ID"
           },
-          "agentIds": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          "created": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateInstall.Created"
             },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Agent.ID"
-            }
-          },
-          "apps": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Primitive.Slug_1"
-            },
-            "description": "The slug of each installed app, by its slug in the template."
-          },
-          "factory": {
-            "type": "boolean"
+            "description": "What the install created, in order."
           }
         },
-        "required": ["spaceId", "agentIds", "apps", "factory"],
+        "required": ["spaceId", "created"],
         "additionalProperties": false
       },
       "TooLargeErrorEncoded": {
