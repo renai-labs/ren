@@ -81,7 +81,9 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
   if (!override) yield* ensureListed(current.models, type, selected)
   const models = current.models.flatMap((endpoint) =>
-    endpoint.models.filter((model) => model.type === ModelTypes.modelType[type]).map((model) => ({ endpoint, model })),
+    endpoint.models
+      .filter((model) => model.type === ModelTypes.modelType[type])
+      .map((model) => ({ endpoint, model, gateway: model.gateway ?? model.id })),
   )
   const ref = override ?? (selected && `${selected.providerId}/${selected.modelId}`)
   const found = ref
@@ -95,7 +97,7 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
   return {
     agent: agent.name,
     provider: found.endpoint,
-    model: found.model.id,
+    model: found.gateway,
     key: ProviderHttp.key(found.endpoint, input.keyFor),
     ref: `${found.endpoint.id}/${found.model.id}`,
   }
