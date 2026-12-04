@@ -19,7 +19,7 @@ import { useState, type ReactNode } from "react"
 import { AppIcon } from "../../components/app-icon.js"
 import { ConnectButton } from "../../components/channel-connect-button.js"
 import { ChannelMark } from "../../components/channel-mark.js"
-import { ProfileDialog } from "../../components/profile-dialog.js"
+import { ProfileFlow } from "../../components/profile-dialog.js"
 import { SpacePicker } from "../../components/space-picker.js"
 import { Platform } from "../../platform/platform.js"
 import { startChat } from "../../lib/chat.js"
@@ -285,12 +285,9 @@ function AppsRow(props: FormProps) {
   )
 }
 
-function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>; onConnected: () => void }) {
-  const spaces = useSpaces()
+function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>; onManage: (appId: string) => void }) {
   const slugs = requiredAppsOf(props.entry, props.draft)
   const apps = props.apps
-  const [connecting, setConnecting] = useState<string>()
-  const space = props.draft.destination === "existing" ? spaces.space(props.draft.spaceId) : undefined
   if (!slugs.length) return null
   const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
   const statusOf = (slug: string) =>
@@ -317,7 +314,7 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
                   variant={action === "skip" ? "default" : "outline"}
                   disabled={props.busy}
                   aria-label={`${action === "skip" ? "Connect" : "Manage"} ${app.name}`}
-                  onClick={() => setConnecting(app.id)}
+                  onClick={() => props.onManage(app.id)}
                 >
                   {action === "skip" ? "Connect" : "Manage"}
                 </Button>
@@ -327,25 +324,6 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
           />
         )
       })}
-      {connecting ? (
-        <ProfileDialog
-          appId={connecting}
-          from={
-            space
-              ? {
-                  spaceId: space.id,
-                  name: space.name,
-                  members: space.memberCount,
-                  private: space.kind === "private",
-                }
-              : { spaceId: "", name: props.spaceName, members: 1, newSpace: true }
-          }
-          onClose={() => {
-            setConnecting(undefined)
-            props.onConnected()
-          }}
-        />
-      ) : null}
     </GridRow>
   )
 }
@@ -542,6 +520,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     initialDraft(entry, spaces.joined.find((space) => space.kind === "private")?.id),
   )
   const [submitted, setSubmitted] = useState(false)
+  const [panel, setPanel] = useState<{ appId: string; open: boolean }>()
   const [checking, setChecking] = useState(false)
   const apps = SpaceApps.useApps(context.api, requiredAppsOf(entry, draft))
   const payload = payloadOf(entry, draft)
@@ -616,6 +595,14 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     )
   }
   const form = { entry, draft, plan, spaceName, busy, submitted, update }
+  const space = fresh ? undefined : spaces.space(draft.spaceId)
+  const target = space
+    ? { spaceId: space.id, name: space.name, members: space.memberCount, private: space.kind === "private" }
+    : { spaceId: "", name: spaceName, members: 1, newSpace: true }
+  const closePanel = () => {
+    setPanel((current) => current && { ...current, open: false })
+    void preview.refetch()
+  }
   const changed = apply.isError && errorStatus(apply.error) === 409
   const appName = (slug: string) => apps.of(slug)?.name ?? slug
   const problems = [
@@ -652,42 +639,64 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         </div>
         <Destination {...form} spaceProblem={spaceProblem} />
       </Aside>
-      <form
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-        aria-label={`Add ${entry.name}`}
-        onSubmit={(event) => {
-          event.preventDefault()
-          if (event.target !== event.currentTarget) return
-          if (changed) {
-            apply.reset()
-            void preview.refetch()
-            return
-          }
-          submit()
-        }}
-      >
-        <div className="min-h-0 flex-1 px-9 pt-9 pb-4 sm:scroll-fade-y sm:overflow-y-auto sm:overscroll-contain sm:[--scroll-fade-b-size:--spacing(16)] sm:[--scroll-fade-t-size:--spacing(8)]">
-          <dl className="grid grid-cols-1 gap-y-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-10">
-            <AgentsRow {...form} />
-            {fresh ? <FactoryRow entry={entry} /> : null}
-            <AppsRow {...form} />
-            <UsesRow {...form} apps={apps} onConnected={() => void preview.refetch()} />
-            {fresh ? <NewSpaceRows entry={entry} /> : null}
-            <ChannelRow {...form} onConnected={() => void preview.refetch()} />
-            {fresh ? <AutomationRows {...form} appName={appName} /> : null}
-          </dl>
-        </div>
-        <ProblemList problems={problems} />
-        <Footer>
-          <Button variant="ghost" type="button" className="h-9 px-4" disabled={adding} onClick={props.onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" className="h-9 px-4" disabled={busy || blocked}>
-            {busy ? <Spinner data-icon="inline-start" /> : null}
-            {label}
-          </Button>
-        </Footer>
-      </form>
+      <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
+        <form
+          className={cn(
+            "flex min-h-0 w-full min-w-0 flex-col transition-transform duration-300 ease-out motion-reduce:transition-none",
+            panel?.open && "-translate-x-full",
+          )}
+          inert={panel?.open}
+          aria-label={`Add ${entry.name}`}
+          onSubmit={(event) => {
+            event.preventDefault()
+            if (event.target !== event.currentTarget) return
+            if (changed) {
+              apply.reset()
+              void preview.refetch()
+              return
+            }
+            submit()
+          }}
+        >
+          <div className="min-h-0 flex-1 px-9 pt-9 pb-4 sm:scroll-fade-y sm:overflow-y-auto sm:overscroll-contain sm:[--scroll-fade-b-size:--spacing(16)] sm:[--scroll-fade-t-size:--spacing(8)]">
+            <dl className="grid grid-cols-1 gap-y-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-10">
+              <AgentsRow {...form} />
+              {fresh ? <FactoryRow entry={entry} /> : null}
+              <AppsRow {...form} />
+              <UsesRow {...form} apps={apps} onManage={(appId) => setPanel({ appId, open: true })} />
+              {fresh ? <NewSpaceRows entry={entry} /> : null}
+              <ChannelRow {...form} onConnected={() => void preview.refetch()} />
+              {fresh ? <AutomationRows {...form} appName={appName} /> : null}
+            </dl>
+          </div>
+          <ProblemList problems={problems} />
+          <Footer>
+            <Button variant="ghost" type="button" className="h-9 px-4" disabled={adding} onClick={props.onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" className="h-9 px-4" disabled={busy || blocked}>
+              {busy ? <Spinner data-icon="inline-start" /> : null}
+              {label}
+            </Button>
+          </Footer>
+        </form>
+        {panel ? (
+          <div
+            className={cn(
+              "absolute inset-0 flex animate-in flex-col bg-popover transition-transform duration-300 ease-out slide-in-from-right motion-reduce:animate-none motion-reduce:transition-none",
+              !panel.open && "translate-x-full",
+            )}
+            inert={!panel.open}
+            onTransitionEnd={(event) => {
+              if (event.target === event.currentTarget && !panel.open) setPanel(undefined)
+            }}
+          >
+            <div className="mx-auto flex min-h-0 w-full max-w-md flex-1 flex-col">
+              <ProfileFlow appId={panel.appId} from={target} onClose={closePanel} onBack={closePanel} />
+            </div>
+          </div>
+        ) : null}
+      </div>
     </InstallDialog>
   )
 }
