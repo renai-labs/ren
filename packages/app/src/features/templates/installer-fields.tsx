@@ -64,11 +64,11 @@ export function GridRow(props: { label: string; section?: boolean; children: Rea
   return (
     <>
       <dt
-        className={cn("pt-0.5 text-xs text-muted-foreground sm:pr-5", props.section && "sm:border-t sm:pt-[1.375rem]")}
+        className={cn("pt-1.5 text-sm text-muted-foreground sm:pr-5", props.section && "sm:border-t sm:pt-[1.875rem]")}
       >
         {props.label}
       </dt>
-      <dd className={cn("flex min-w-0 flex-col gap-3", props.section && "sm:border-t sm:pt-5")}>{props.children}</dd>
+      <dd className={cn("flex min-w-0 flex-col gap-4", props.section && "sm:border-t sm:pt-6")}>{props.children}</dd>
     </>
   )
 }
@@ -77,8 +77,8 @@ export function Item(props: { name: ReactNode; meta?: ReactNode; action?: ReactN
   return (
     <div className="flex min-w-0 items-center gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-center gap-2.5 text-sm font-medium break-words">{props.name}</span>
-        {props.meta ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span> : null}
+        <span className="flex min-w-0 items-center gap-3 text-base font-medium break-words">{props.name}</span>
+        {props.meta ? <span className="text-sm text-pretty text-muted-foreground">{props.meta}</span> : null}
       </div>
       {props.action ? <div className="shrink-0">{props.action}</div> : null}
     </div>
@@ -96,9 +96,9 @@ export function SwitchItem(props: {
   return (
     <div className="flex items-start gap-4">
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm font-medium break-words">{props.name}</span>
-        <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span>
-        {props.note ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.note}</span> : null}
+        <span className="text-base font-medium break-words">{props.name}</span>
+        <span className="text-sm text-pretty text-muted-foreground">{props.meta}</span>
+        {props.note ? <span className="text-sm text-pretty text-muted-foreground">{props.note}</span> : null}
       </div>
       <Switch
         className="mt-0.5"

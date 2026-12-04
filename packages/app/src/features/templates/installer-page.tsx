@@ -18,6 +18,7 @@ import { DateTime, Schema } from "effect"
 import { useState, type ReactNode } from "react"
 import { AppIcon } from "../../components/app-icon.js"
 import { ConnectButton } from "../../components/channel-connect-button.js"
+import { ChannelMark } from "../../components/channel-mark.js"
 import { ProfileDialog } from "../../components/profile-dialog.js"
 import { SpacePicker } from "../../components/space-picker.js"
 import { Platform } from "../../platform/platform.js"
@@ -74,7 +75,7 @@ function InstallDialog(props: { busy?: boolean; small?: boolean; onClose: () => 
           "flex flex-col gap-0 p-0 motion-reduce:animate-none",
           props.small
             ? "sm:max-w-md"
-            : "max-h-[calc(100dvh-2rem)] sm:h-[min(42rem,calc(100dvh-2rem))] sm:max-w-[55rem] sm:flex-row sm:overflow-hidden",
+            : "max-h-[calc(100dvh-2rem)] sm:h-[min(46rem,calc(100dvh-2rem))] sm:max-w-[62rem] sm:flex-row sm:overflow-hidden",
         )}
         showCloseButton={!props.busy}
       >
@@ -270,7 +271,7 @@ function AppsRow(props: FormProps) {
           key={app.name}
           name={
             <>
-              <AppIcon name={app.name} description={app.description} icon={app.icon} size="sm" />
+              <AppIcon name={app.name} description={app.description} icon={app.icon} />
               {app.name}
             </>
           }
@@ -292,14 +293,8 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
   const space = props.draft.destination === "existing" ? spaces.space(props.draft.spaceId) : undefined
   if (!slugs.length) return null
   const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
-  const statusOf = (slug: string) => {
-    if (!props.plan) return
-    if (appProblemOf(slug, props.plan.problems) === "unlisted") return "No longer in Ren’s app registry"
-    const action = changeOf(slug)?.action
-    if (action === "create") return "Ren adds it to the space"
-    if (action === "skip") return "Connect it to add the template"
-    return space ? `Connected in ${space.name}` : "Connected"
-  }
+  const statusOf = (slug: string) =>
+    props.plan && appProblemOf(slug, props.plan.problems) === "unlisted" ? "No longer in Ren’s app registry" : undefined
   return (
     <GridRow label="Uses">
       {slugs.map((slug) => {
@@ -310,7 +305,7 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
             key={slug}
             name={
               <>
-                <AppIcon name={app?.name ?? slug} description={app?.description} icon={app?.icon} size="sm" />
+                <AppIcon name={app?.name ?? slug} description={app?.description} icon={app?.icon} />
                 {app?.name ?? slug}
               </>
             }
@@ -384,7 +379,7 @@ function NewSpaceRows(props: { entry: Entry }) {
   )
 }
 
-function ChannelRow(props: FormProps) {
+function ChannelRow(props: FormProps & { onConnected: () => void }) {
   const api = RouterContext.useRouterContext().api
   const installs = useQuery(Channels.installsOptions(api))
   const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
@@ -395,12 +390,17 @@ function ChannelRow(props: FormProps) {
   if (!install && !offered.data.items.some((provider) => provider.id === first.kind)) return null
   const info = Channels.byId[first.kind]
   return (
-    <GridRow label={info.title} section>
+    <GridRow label="Channel" section>
       {install ? (
         <>
           <Item
-            name={`Connected as ${install.name}`}
-            meta={`${first.purpose ? `${first.purpose} ` : ""}Choose the ${info.plural} now, or Ren asks in your first chat.`}
+            name={
+              <>
+                <ChannelMark provider={first.kind} className="size-8" />
+                {info.title}
+              </>
+            }
+            meta={`Connected as ${install.name}`}
           />
           {channels.map(([slug, channel]) => (
             <ChannelBindingField
@@ -422,9 +422,13 @@ function ChannelRow(props: FormProps) {
         </>
       ) : (
         <Item
-          name="Not connected"
-          action={<ConnectButton provider={first.kind} />}
-          meta={`${first.purpose ? `${first.purpose} ` : ""}Connect ${info.title} to add the template.`}
+          name={
+            <>
+              <ChannelMark provider={first.kind} className="size-8" />
+              {info.title}
+            </>
+          }
+          action={<ConnectButton provider={first.kind} onConnected={props.onConnected} />}
         />
       )}
     </GridRow>
@@ -492,7 +496,7 @@ function AutomationRows(props: FormProps & { appName: (slug: string) => string }
           })}
         </GridRow>
       ) : null}
-      <dd className="-mt-2 text-xs/5 text-pretty text-muted-foreground sm:col-start-2">
+      <dd className="-mt-2 text-sm text-pretty text-muted-foreground sm:col-start-2">
         Off means paused, or debug mode for a webhook. Turn on what should start right after the install.
       </dd>
     </>
@@ -516,7 +520,7 @@ function NotAddedRow(props: FormProps) {
   const newOnlyText = listOf(newOnly)
   return (
     <GridRow label="Not added" section>
-      <span className="text-xs/5 text-pretty text-muted-foreground">
+      <span className="pt-1.5 text-sm text-pretty text-muted-foreground">
         {[
           kept.length ? `${props.spaceName} keeps its own ${listOf(kept)}.` : undefined,
           newOnly.length ? `The template’s ${newOnlyText} are added only to a new space.` : undefined,
@@ -689,13 +693,13 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         }}
       >
         <div className="min-h-0 flex-1 px-9 pt-9 pb-4 sm:scroll-fade-y sm:overflow-y-auto sm:overscroll-contain sm:[--scroll-fade-b-size:--spacing(16)] sm:[--scroll-fade-t-size:--spacing(8)]">
-          <dl className="grid grid-cols-1 gap-y-5 sm:grid-cols-[8rem_minmax(0,1fr)]">
+          <dl className="grid grid-cols-1 gap-y-6 sm:grid-cols-[9rem_minmax(0,1fr)]">
             <AgentsRow {...form} />
             {fresh ? <FactoryRow entry={entry} /> : null}
             <AppsRow {...form} />
             <UsesRow {...form} apps={apps} onConnected={() => void preview.refetch()} />
             {fresh ? <NewSpaceRows entry={entry} /> : null}
-            <ChannelRow {...form} />
+            <ChannelRow {...form} onConnected={() => void preview.refetch()} />
             {fresh ? <AutomationRows {...form} appName={appName} /> : <NotAddedRow {...form} />}
           </dl>
         </div>
