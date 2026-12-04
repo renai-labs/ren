@@ -299,8 +299,7 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
   const [connecting, setConnecting] = useState<string>()
   const space = props.draft.destination === "existing" ? spaces.space(props.draft.spaceId) : undefined
   if (!slugs.length) return null
-  const changeOf = (slug: string) =>
-    props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
+  const changeOf = (slug: string) => props.plan?.changes.find((change) => change.kind === "app" && change.name === slug)
   const statusOf = (slug: string) => {
     if (!props.plan) return
     if (appProblemOf(slug, props.plan.problems) === "unlisted") return "No longer in Ren’s app registry"
@@ -519,9 +518,7 @@ function NotAddedRow(props: FormProps) {
       <span className="text-xs/5 text-pretty text-muted-foreground">
         {[
           kept.length ? `${props.spaceName} keeps its own ${listOf(kept)}.` : undefined,
-          newOnly.length
-            ? `The template’s ${newOnlyText} are added only to a new space.`
-            : undefined,
+          newOnly.length ? `The template’s ${newOnlyText} are added only to a new space.` : undefined,
         ]
           .filter(Boolean)
           .join(" ")}
