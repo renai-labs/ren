@@ -1,5 +1,6 @@
 import { afterAll, describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
+import { AgentMembership } from "@ren/schema/agent-membership"
 import { Auth } from "@ren/schema/auth"
 import { Session } from "@ren/schema/session"
 import { Testing } from "@ren/db/testing"
@@ -117,6 +118,24 @@ describe("ChannelInstalls.requestConnect", () => {
         "Primitive.Forbidden",
       )
       expect((yield* Effect.flip(installs.requestConnect(agent, { provider: "github", agentId: outside })))._tag).toBe(
+        "Primitive.NotFound",
+      )
+      const shared = yield* Seed.agent({ organizationId: person.organizationId, spaceId: elsewhere }, "shared", {
+        isSubagent: false,
+      })
+      yield* (yield* Database.Service).db
+        .insert(Database.Schema.agent_membership)
+        .values({ id: AgentMembership.ID.create(), space_id: spaceId, agent_id: shared })
+      expect(yield* installs.requestConnect(agent, { provider: "github", agentId: shared })).toEqual({
+        provider: "github",
+        spaceId,
+        agentId: shared,
+        triggers: [],
+      })
+      const subagent = yield* Seed.agent({ organizationId: person.organizationId, spaceId }, "helper", {
+        isSubagent: true,
+      })
+      expect((yield* Effect.flip(installs.requestConnect(agent, { provider: "github", agentId: subagent })))._tag).toBe(
         "Primitive.NotFound",
       )
       expect(

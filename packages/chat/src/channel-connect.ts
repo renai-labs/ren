@@ -1,19 +1,13 @@
 export * as ChannelConnect from "./channel-connect.js"
 
-import { Channel } from "@ren/schema/channel"
+import { ChannelInstall } from "@ren/schema/channel-install"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Option, Predicate, Schema } from "effect"
 import { ToolState } from "./tool-state.js"
 
-const Request = Schema.Struct({
-  provider: Channel.Provider,
-  spaceId: Schema.String,
-  agentId: Schema.optionalKey(Schema.String),
-  triggers: Schema.Array(Schema.Struct({ id: Schema.String, prompt: Schema.optionalKey(Schema.String) })),
-})
-export type Request = typeof Request.Type
+export type Request = ChannelInstall.ConnectRequest
 
-const isRequest = Schema.is(Request)
+const isRequest = Schema.is(ChannelInstall.ConnectRequest)
 
 const parse = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown))
 

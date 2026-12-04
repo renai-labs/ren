@@ -438,10 +438,10 @@ function AddStep(props: {
 }
 
 // oxlint-disable-next-line ren/no-comments -- Whether the space picks between Managed by Ren and its own accounts: the app has Managed by Ren, and either it is in use, the app is not in the space yet, or an own account replaces it.
-const managedChoiceOf = (input: { app: App; here: ReadonlyArray<AppProfile>; credits: boolean }) => {
+const managedChoiceOf = (input: { app: App; from: Target; here: ReadonlyArray<AppProfile>; credits: boolean }) => {
   if (!hasManaged(input.app) || isBundle(input.app)) return false
   const connected = input.here.filter((profile) => gaps(profile).length === 0)
-  if (connected.length > 0) return replacesManaged(input.app, connected)
+  if (connected.length > 0) return !input.from.newSpace && replacesManaged(input.app, connected)
   return input.credits || input.here.length === 0
 }
 
@@ -457,7 +457,7 @@ function ResolveState(
 ) {
   const here = props.here
   const app = props.app
-  const managed = managedChoiceOf({ app, here, credits: props.credits })
+  const managed = managedChoiceOf({ app, from: props.from, here, credits: props.credits })
   if (managed) return <ManagedState {...props} active={props.credits} />
   if (here.some((profile) => gaps(profile).length === 0)) return <WorkingState {...props} />
   if (props.options.length > 0) return <ExistingState {...props} />

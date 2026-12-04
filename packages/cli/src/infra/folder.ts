@@ -329,7 +329,7 @@ export const template = async (
   | { readonly kind: "invalid"; readonly problems: ReadonlyArray<Output.Problem> }
 > => {
   const problems: Array<Output.Problem> = []
-  if (!(await lstat(root)).isDirectory())
+  if (!(await lstat(root).catch(() => undefined))?.isDirectory())
     return { kind: "invalid", problems: [{ path: ".", message: "Expected a template space folder." }] }
   const entries = await readdir(root, { withFileTypes: true, recursive: true })
   const files = entries.flatMap((entry) => {
@@ -373,25 +373,25 @@ export const template = async (
 export const validate = async (root: string): Promise<Validated> => {
   const files = await list(root)
   const problems: Array<Output.Problem> = []
-  const { present, space, yaml, settled, entries, textFiles } = reader(root, files, problems)
-  if (!present.has("org.yaml"))
+  const read = reader(root, files, problems)
+  if (!read.present.has("org.yaml"))
     return {
       kind: "invalid",
       problems: [
-        present.has("space.yaml")
+        read.present.has("space.yaml")
           ? { path: "space.yaml", message: "Personal spaces can’t be in a folder yet." }
           : { path: ".", message: "No Ren folder here: it needs org.yaml." },
       ],
     }
 
-  const environments = await yaml(environmentsFile)
+  const environments = await read.yaml(environmentsFile)
   const input = {
-    org: await settled("", "org.yaml"),
-    memory: await textFiles("memory/", "A memory"),
+    org: await read.settled("", "org.yaml"),
+    memory: await read.textFiles("memory/", "A memory"),
     ...(!Predicate.isUndefined(environments) && { environments }),
-    spaces: await entries(children(files, "spaces/"), (slug) => space(`spaces/${slug}/`)),
+    spaces: await read.entries(children(files, "spaces/"), (slug) => read.space(`spaces/${slug}/`)),
   }
-  const deploy = await yaml("deploy.yaml")
+  const deploy = await read.yaml("deploy.yaml")
   problems.push(
     ...Object.entries(fields(fields(deploy)["spaces"]))
       .filter(([, space]) => "timezone" in fields(space))

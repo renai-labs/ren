@@ -40,6 +40,7 @@ const actions: Readonly<Record<string, string>> = {
   tool_search: "Searching tools",
   tool_execute: "Executing",
   ren_app_request_connect: "Connecting App",
+  ren_channel_install_request_connect: "Linking Channel",
   ren_search: "Searching catalog",
   ren_pod_list: "Listing teams",
   ren_pod_get: "Reading team",

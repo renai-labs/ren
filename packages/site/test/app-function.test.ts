@@ -52,7 +52,7 @@ describe("a page", () => {
     ["/settings/preferences", {}, "/app/index.html"],
     ["/apps", {}, "/app/index.html"],
     ["/templates", {}, "/templates/index.html"],
-    ["/templates/code-review", { signedIn: true }, "/templates/index.html"],
+    ["/templates/pr-review", { signedIn: true }, "/templates/index.html"],
     ["/add-template/code-review", {}, "/app/index.html"],
     ["/docsearch", {}, "/app/index.html"],
   ])("%s %o is served from %s", (uri, options, file) => expect(request(uri, options)).toMatchObject({ uri: file }))
