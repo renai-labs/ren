@@ -1,13 +1,7 @@
 import { keepPreviousData, queryOptions, useMutation, useQuery } from "@tanstack/react-query"
 import { SpaceApps } from "@ren/client/react"
 import { getRouteApi, useNavigate } from "@tanstack/react-router"
-import {
-  IconAlertCircle,
-  IconChevronDown,
-  IconCube,
-  IconPlus,
-  IconRosetteDiscountCheckFilled,
-} from "@tabler/icons-react"
+import { IconAlertCircle, IconChevronDown, IconCube, IconPlus } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@ren/ui/dialog"
 import { FieldError } from "@ren/ui/field"
@@ -39,6 +33,7 @@ import {
   appProblemOf,
   boundOf,
   channelsOf,
+  connectProblemOf,
   firstMessageOf,
   initialDraft,
   installsFor,
@@ -106,11 +101,8 @@ function LoadingTemplate() {
     <output className="contents" aria-label="Loading template">
       <DialogTitle className="sr-only">Loading template</DialogTitle>
       <Aside>
-        <Skeleton className="size-8" />
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-5 w-36" />
-          <Skeleton className="h-3 w-14" />
-        </div>
+        <Skeleton className="aspect-[4/3] w-full rounded-xl" />
+        <Skeleton className="h-5 w-36" />
         <div className="flex flex-col gap-1.5">
           <Skeleton className="h-3 w-48" />
           <Skeleton className="h-3 w-40" />
@@ -305,14 +297,14 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
     if (appProblemOf(slug, props.plan.problems) === "unlisted") return "No longer in Ren’s app registry"
     const action = changeOf(slug)?.action
     if (action === "create") return "Ren adds it to the space"
-    if (action === "skip") return "Ren asks you to connect it in your first chat"
+    if (action === "skip") return "Connect it to add the template"
     return space ? `Connected in ${space.name}` : "Connected"
   }
   return (
     <GridRow label="Uses">
       {slugs.map((slug) => {
         const app = apps.of(slug)
-        const unconnected = changeOf(slug)?.action === "skip" && space !== undefined
+        const action = changeOf(slug)?.action
         return (
           <Item
             key={slug}
@@ -323,9 +315,16 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
               </>
             }
             action={
-              unconnected && app ? (
-                <Button size="sm" type="button" disabled={props.busy} onClick={() => setConnecting(app.id)}>
-                  Connect
+              app && (action === "skip" || action === "reuse") ? (
+                <Button
+                  size="sm"
+                  type="button"
+                  variant={action === "skip" ? "default" : "outline"}
+                  disabled={props.busy}
+                  aria-label={`${action === "skip" ? "Connect" : "Manage"} ${app.name}`}
+                  onClick={() => setConnecting(app.id)}
+                >
+                  {action === "skip" ? "Connect" : "Manage"}
                 </Button>
               ) : null
             }
@@ -337,12 +336,14 @@ function UsesRow(props: FormProps & { apps: ReturnType<typeof SpaceApps.useApps>
         <ProfileDialog
           appId={connecting}
           from={
-            space && {
-              spaceId: space.id,
-              name: space.name,
-              members: space.memberCount,
-              private: space.kind === "private",
-            }
+            space
+              ? {
+                  spaceId: space.id,
+                  name: space.name,
+                  members: space.memberCount,
+                  private: space.kind === "private",
+                }
+              : { spaceId: "", name: props.spaceName, members: 1, newSpace: true }
           }
           onClose={() => {
             setConnecting(undefined)
@@ -399,7 +400,7 @@ function ChannelRow(props: FormProps) {
         <>
           <Item
             name={`Connected as ${install.name}`}
-            meta={first.purpose ?? `Choose the ${info.plural} to link, or add it without ${info.title}.`}
+            meta={`${first.purpose ? `${first.purpose} ` : ""}Choose the ${info.plural} now, or Ren asks in your first chat.`}
           />
           {channels.map(([slug, channel]) => (
             <ChannelBindingField
@@ -423,7 +424,7 @@ function ChannelRow(props: FormProps) {
         <Item
           name="Not connected"
           action={<ConnectButton provider={first.kind} />}
-          meta={`${first.purpose ? `${first.purpose} ` : ""}Or add it without ${info.title}.`}
+          meta={`${first.purpose ? `${first.purpose} ` : ""}Connect ${info.title} to add the template.`}
         />
       )}
     </GridRow>
@@ -586,20 +587,19 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     setDraft(change)
     apply.reset()
   }
+  const channel = channelsOf(entry).at(0)?.[1]
   const openChat = (result: ApplyResult, approved: PreviewOutput) => {
     const tasks = result.created.filter((item) => item.kind === "task")
-    const connect = approved.changes
-      .filter((change) => change.kind === "app" && change.action === "skip")
-      .map((change) => apps.of(change.name)?.name ?? change.name)
+    const link = channel && !linkingOf(entry, draft) ? `${Channels.byId[channel.kind].title} ${Channels.byId[channel.kind].noun}` : undefined
     const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
-    if (!tasks.length && !connect.length && (hasFactory(result) || !agentId))
+    if (!tasks.length && !link && (hasFactory(result) || !agentId))
       return void navigate({ ...destinationOf(result), replace: true })
     const sessionId = Session.ID.create()
     const message = {
       id: SessionMessage.ID.create(),
       text:
-        tasks.length || connect.length
-          ? onboardingMessageOf(entry, platform.appUrl, tasks, connect)
+        tasks.length || link
+          ? onboardingMessageOf(entry, platform.appUrl, tasks, link)
           : firstMessageOf(entry, approved),
     }
     const created = chat.mutateAsync({
@@ -638,12 +638,11 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     )
   }
   const form = { entry, draft, plan, spaceName, busy, submitted, update }
-  const channel = channelsOf(entry).at(0)?.[1]
   const changed = apply.isError && errorStatus(apply.error) === 409
   const appName = (slug: string) => apps.of(slug)?.name ?? slug
   const problems = [
     ...(plan?.problems ?? [])
-      .filter((problem) => problem !== spaceProblem)
+      .filter((problem) => problem !== spaceProblem && !connectProblemOf(problem))
       .map((problem) => {
         const slug = requiredAppsOf(entry, draft).find((each) => appProblemOf(each, [problem]) === "unlisted")
         return slug === undefined ? problem : `${appName(slug)} is no longer in Ren’s app registry.`
@@ -659,21 +658,20 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
     if (checking) return "Checking…"
     if (changed) return "Review again"
     if (apply.isError) return "Try again"
-    if (channel && !linkingOf(entry, draft)) return `Add without ${Channels.byId[channel.kind].title}`
     return "Add template"
   })()
   return (
     <InstallDialog busy={adding} onClose={props.onClose}>
       <Aside>
-        <TemplateGlyph entry={entry} />
-        <div className="flex flex-col gap-1">
+        {entry.listing.image ? (
+          <img src={entry.listing.image} alt="" className="aspect-[4/3] w-full rounded-xl object-cover" />
+        ) : (
+          <TemplateGlyph entry={entry} />
+        )}
+        <div className="flex flex-col gap-1.5">
           <DialogTitle className="text-xl/7 font-semibold tracking-heading">{entry.name}</DialogTitle>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <IconRosetteDiscountCheckFilled className="size-3.5 text-link" aria-hidden="true" />
-            By Ren
-          </span>
+          <DialogDescription className="text-pretty">{entry.description}</DialogDescription>
         </div>
-        <DialogDescription className="text-pretty">{entry.description}</DialogDescription>
         <Destination {...form} spaceProblem={spaceProblem} />
       </Aside>
       <form
@@ -681,6 +679,7 @@ function Installer(props: { entry: Entry; onClose: () => void }) {
         aria-label={`Add ${entry.name}`}
         onSubmit={(event) => {
           event.preventDefault()
+          if (event.target !== event.currentTarget) return
           if (changed) {
             apply.reset()
             void preview.refetch()
