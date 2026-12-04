@@ -183,7 +183,16 @@ function Block(props: { readonly block: TranscriptBlocks.Block; readonly context
   if (block.kind === "reply") return <Reply tool={block.tool} />
   if (block.kind === "empty") return <Marker>Ren sent an empty response.</Marker>
   if (block.kind === "file") return <DriveFileCards spaceId={context.spaceId} files={[block.file]} />
-  if (block.kind === "link") return null
+  if (block.kind === "link")
+    return (
+      <View className="gap-2">
+        {block.requests.map((request) => (
+          <Marker key={`${request.provider}/${request.agentId ?? ""}`}>
+            {`Open this chat on the web to link ${Channel.titles[request.provider]}.`}
+          </Marker>
+        ))}
+      </View>
+    )
   if (block.kind === "connect")
     return (
       <View className="gap-2">

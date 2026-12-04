@@ -105,7 +105,7 @@ export function useAccounts(api: Api, slugOf: (text: string) => string) {
       name,
       slug: Apps.freeSlug(name, new Set(others.map((profile) => profile.slug)), slugOf),
       kind: from.private ? "private" : "shared",
-      ...(!from.private && { spaceIds: [from.spaceId] }),
+      ...(!from.private && { spaceIds: from.newSpace ? [] : [from.spaceId] }),
     })
   }
   return {

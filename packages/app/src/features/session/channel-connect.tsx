@@ -13,10 +13,17 @@ export function ChannelConnectCard(props: {
   request: ChannelConnect.Request
   onConnected?: ((name: string) => void) | undefined
 }) {
-  const { api } = RouterContext.useRouterContext()
+  const api = RouterContext.useRouterContext().api
   const request = props.request
   const info = Channels.byId[request.provider]
   const installs = useQuery(Channels.installsOptions(api))
+  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
+  const triggers = request.triggers.map((trigger) => {
+    const known = offered.data?.items
+      .find((provider) => provider.id === request.provider)
+      ?.triggers.find((each) => each.id === trigger.id)
+    return { id: trigger.id, title: known?.title ?? trigger.id, prompt: trigger.prompt ?? known?.defaultPrompt }
+  })
   const mappings = useQuery(api["channel-mapping"].list.queryOptions({ ...Channels.all, spaceId: request.spaceId }))
   const create = useMutation(api["channel-mapping"].create.mutationOptions())
   const [picking, setPicking] = useState(false)
@@ -25,6 +32,7 @@ export function ChannelConnectCard(props: {
     (mapping) => mapping.provider === request.provider && (!request.agentId || mapping.agent?.id === request.agentId),
   )
   const status = () => {
+    if (installs.isError) return `Couldn’t check ${info.title}. Reload the chat to try again.`
     if (!install?.length) return "Not connected"
     if (linked.length)
       return `Linked: ${linked.map((mapping) => Channels.label(mapping.provider, mapping.placeName)).join(", ")}`
@@ -46,7 +54,7 @@ export function ChannelConnectCard(props: {
     })
   return (
     <>
-      <div className="flex w-full max-w-lg items-center gap-3 rounded-xl border bg-card p-3">
+      <div className="flex w-full max-w-lg flex-wrap items-center gap-3 rounded-xl border bg-card p-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-background">
           <ChannelMark provider={request.provider} className="size-5" />
         </span>
@@ -69,6 +77,18 @@ export function ChannelConnectCard(props: {
           >
             {linked.length ? "Change" : `Choose ${info.plural}`}
           </Button>
+        ) : null}
+        {triggers.length ? (
+          <ul className="flex basis-full flex-col gap-1.5 border-t pt-3 text-sm">
+            {triggers.map((trigger) => (
+              <li key={trigger.id} className="flex flex-col">
+                <span className="font-medium">Runs on: {trigger.title}</span>
+                {trigger.prompt ? (
+                  <span className="text-pretty whitespace-pre-line text-muted-foreground">{trigger.prompt}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
         ) : null}
       </div>
       {picking && install ? (

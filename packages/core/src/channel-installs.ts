@@ -10,6 +10,7 @@ import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { Random } from "@ren/util/random"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
+import { AgentQueries } from "./agent/queries.js"
 import { ChannelInstallPolicy } from "./channel-install/policy.js"
 import { ChannelProvider } from "./channel-provider.js"
 import { ChannelSecrets } from "./channel-secrets.js"
@@ -303,9 +304,7 @@ export const layer = Layer.effect(
             .where(
               and(
                 eq(Database.Schema.agent.id, input.agentId),
-                eq(Database.Schema.agent.organization_id, actor.organizationId),
-                eq(Database.Schema.agent.owner_space_id, agent.spaceId),
-                isNull(Database.Schema.agent.archived_at),
+                AgentQueries.isUsableIn(agent.spaceId, actor.organizationId),
               ),
             )
             .pipe(Effect.orDie)
