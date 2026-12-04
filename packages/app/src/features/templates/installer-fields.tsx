@@ -18,17 +18,13 @@ import { Field, FieldError } from "@ren/ui/field"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Switch } from "@ren/ui/switch"
-import { cn } from "cn"
 import type { ReactNode } from "react"
-import { GitHubMark, SlackMark } from "../../icons/brands.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { installsFor, placeLabel, type Binding, type Entry } from "./installer.js"
 
 type Provider = "github" | "slack"
-
-const marks = { github: GitHubMark, slack: SlackMark } as const
 
 const categoryIcons: Readonly<Record<string, ReactNode>> = {
   engineering: <IconCode className="size-8" stroke={1.5} />,
@@ -37,11 +33,6 @@ const categoryIcons: Readonly<Record<string, ReactNode>> = {
   marketing: <IconNews className="size-8" stroke={1.5} />,
   research: <IconWorldSearch className="size-8" stroke={1.5} />,
   design: <IconPalette className="size-8" stroke={1.5} />,
-}
-
-function ProviderMark(props: { provider: Provider; className?: string }) {
-  const Mark = marks[props.provider]
-  return <Mark className={props.className} />
 }
 
 export function TemplateGlyph(props: { entry: Entry }) {
@@ -60,15 +51,11 @@ export function TemplateGlyph(props: { entry: Entry }) {
   )
 }
 
-export function GridRow(props: { label: string; section?: boolean; children: ReactNode }) {
+export function GridRow(props: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt
-        className={cn("pt-1.5 text-sm text-muted-foreground sm:pr-5", props.section && "sm:border-t sm:pt-[1.875rem]")}
-      >
-        {props.label}
-      </dt>
-      <dd className={cn("flex min-w-0 flex-col gap-4", props.section && "sm:border-t sm:pt-6")}>{props.children}</dd>
+      <dt className="pt-1.5 text-sm text-muted-foreground sm:pr-5">{props.label}</dt>
+      <dd className="flex min-w-0 flex-col gap-4">{props.children}</dd>
     </>
   )
 }
@@ -180,30 +167,38 @@ function PlacePicker(props: {
   const toggle = (id: string) =>
     props.onChange(chosen.has(id) ? props.value.filter((each) => each !== id) : [...props.value, id])
   return (
-    <>
-      <Popover>
-        <PopoverTrigger
-          disabled={props.disabled || !places.isSuccess}
-          aria-invalid={props.invalid}
-          aria-label={summary ? `${info.plural}: ${summary}` : `Choose ${info.plural}`}
-          render={
-            <Button
-              variant="outline"
-              className="w-full max-w-72 justify-start gap-2 border-input px-2.5 font-normal aria-invalid:border-destructive"
-            />
-          }
-        >
-          <ProviderMark provider={props.provider} className="size-4 shrink-0 text-muted-foreground" />
-          <span className={cn("min-w-0 flex-1 truncate text-left", !summary && "text-muted-foreground")}>
-            {places.isPending ? "Loading…" : (summary ?? `Choose ${info.plural}`)}
-          </span>
-          <IconSelector className="size-4 shrink-0 text-muted-foreground" />
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-(--anchor-width) p-0">
+    <Popover>
+      <PopoverTrigger
+        disabled={props.disabled}
+        aria-invalid={props.invalid}
+        aria-label={summary ? `${info.plural}: ${summary}` : `Choose ${info.plural}`}
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            className="max-w-48 gap-1.5 aria-invalid:border-destructive"
+          />
+        }
+      >
+        <span className="min-w-0 truncate">{summary ?? `Choose ${info.plural}`}</span>
+        <IconSelector className="size-3.5 shrink-0 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 p-0">
+        {places.isError ? (
+          <div className="flex flex-col items-start gap-2 p-3 text-sm">
+            <span className="text-pretty text-muted-foreground">
+              {errorMessage(places.error, `Ren couldn’t load your ${info.plural}.`)}
+            </span>
+            <Button variant="outline" size="sm" type="button" onClick={() => void places.refetch()}>
+              Try again
+            </Button>
+          </div>
+        ) : (
           <Command className="rounded-lg bg-transparent">
             <CommandInput placeholder={`Search ${info.plural}…`} />
             <CommandList className="max-h-64">
-              <CommandEmpty>{`Ren found no ${info.plural}.`}</CommandEmpty>
+              <CommandEmpty>{places.isPending ? "Loading…" : `Ren found no ${info.plural}.`}</CommandEmpty>
               <CommandGroup>
                 {items.map((place) => (
                   <PlaceItem
@@ -217,17 +212,9 @@ function PlacePicker(props: {
               </CommandGroup>
             </CommandList>
           </Command>
-        </PopoverContent>
-      </Popover>
-      {places.isError ? (
-        <FieldError className="flex items-center gap-2">
-          {errorMessage(places.error, `Ren couldn’t load your ${info.plural}.`)}
-          <Button variant="outline" size="sm" type="button" onClick={() => void places.refetch()}>
-            {`Load ${info.plural} again`}
-          </Button>
-        </FieldError>
-      ) : null}
-    </>
+        )}
+      </PopoverContent>
+    </Popover>
   )
 }
 
@@ -245,7 +232,7 @@ export function ChannelBindingField(props: {
   const installId = chosen?.id ?? installs.at(0)?.id ?? ""
   const invalid = props.problem === undefined ? undefined : true
   return (
-    <Field data-invalid={invalid} className="gap-2">
+    <Field data-invalid={invalid} className="items-end gap-2">
       {installs.length > 1 ? (
         <AccountSelect
           provider={provider}
