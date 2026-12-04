@@ -22,7 +22,7 @@ export interface Resolution {
     readonly declaration: Infra.SpaceDeclaration["schedules"][string]
   }>
   readonly onboarding: ReadonlyArray<{ readonly slug: string; readonly task: Template.OnboardingTask }>
-  readonly problems: ReadonlyArray<string>
+  readonly problems: ReadonlyArray<TemplateInstall.Problem>
 }
 
 export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Resolution => {
@@ -50,7 +50,7 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
     provided !== undefined &&
     unknownSelected.length === 0 &&
     !(provided.length === sourceNames.length && sourceNames.every((name) => provided.includes(name)))
-      ? ["The new space installs every agent in the template."]
+      ? [{ code: "agent-subset" as const, message: "The new space installs every agent in the template." }]
       : []
   const includedChannels = Object.entries(entry.fragment.channels).filter(
     ([, declaration]) =>
@@ -74,12 +74,28 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
     .filter(([, task]) => selected.has(task.agent))
     .map(([slug, task]) => ({ slug, task }))
 
-  const problems = [
-    ...unknownSelected.map((name) => `Unknown agent “${name}”.`),
+  const problems: Array<TemplateInstall.Problem> = [
+    ...unknownSelected.map((name) => ({
+      code: "unknown-agent" as const,
+      subject: name,
+      message: `Unknown agent “${name}”.`,
+    })),
     ...subsetProblem,
-    ...duplicateNames.map((name) => `Two agents are named “${name}”.`),
-    ...reservedNames.map((name) => `The name “${name}” is reserved.`),
-    ...excludedBindings.map((key) => `Binding “${key}” applies to a skipped channel.`),
+    ...duplicateNames.map((name) => ({
+      code: "duplicate-agent-name" as const,
+      subject: name,
+      message: `Two agents are named “${name}”.`,
+    })),
+    ...reservedNames.map((name) => ({
+      code: "reserved-agent-name" as const,
+      subject: name,
+      message: `The name “${name}” is reserved.`,
+    })),
+    ...excludedBindings.map((key) => ({
+      code: "binding-skipped-channel" as const,
+      subject: key,
+      message: `Binding “${key}” applies to a skipped channel.`,
+    })),
   ]
 
   return { agents, channels, schedules, onboarding, problems }

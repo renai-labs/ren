@@ -298,9 +298,32 @@ export type TemplateInstallChange = {
   action: "create" | "reuse" | "skip"
   kind: string
   name: string
+  source?: string
   description?: string
   startable?: boolean
 }
+
+export type TemplateInstallProblemCode =
+  | "unknown-agent"
+  | "agent-subset"
+  | "duplicate-agent-name"
+  | "reserved-agent-name"
+  | "agent-name-taken"
+  | "binding-skipped-channel"
+  | "unknown-schedule"
+  | "unknown-webhook"
+  | "webhook-secret"
+  | "space-slug-taken"
+  | "app-unlisted"
+  | "app-account"
+  | "channel-connect"
+  | "channel-destination"
+  | "channel-install"
+  | "channel-trigger"
+  | "channel-place-unreachable"
+  | "channel-place-bound"
+  | "channel-place-repeated"
+  | "nothing-to-add"
 
 export type TemplateInstallCreated = { kind: string; id: string; name: string; source?: string }
 
@@ -965,7 +988,7 @@ export type TemplateOnboardingTask = { title: string; agent: AgentName; descript
 
 export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName> }
 
-export type TemplateInstallPreview = { digest: string; changes: Array<TemplateInstallChange>; problems: Array<string> }
+export type TemplateInstallProblem = { code: TemplateInstallProblemCode; message: string; subject?: string }
 
 export type TemplateInstallReceipt = { spaceId: SpaceID; created: Array<TemplateInstallCreated> }
 
@@ -1597,6 +1620,12 @@ export type TaskInfo = {
   createdAt: string
   updatedAt: string
   archivedAt: string | null
+}
+
+export type TemplateInstallPreview = {
+  digest: string
+  changes: Array<TemplateInstallChange>
+  problems: Array<TemplateInstallProblem>
 }
 
 export type TaskEventData =

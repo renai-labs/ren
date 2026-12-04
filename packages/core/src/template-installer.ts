@@ -4,6 +4,7 @@ import { Database } from "@ren/db/database"
 import { Agent as AgentSchema } from "@ren/schema/agent"
 import type { App as AppSchema } from "@ren/schema/app"
 import type { AppProfile as AppProfileSchema } from "@ren/schema/app-profile"
+import { Channel } from "@ren/schema/channel"
 import { Template } from "@ren/schema/template"
 import type { TemplateInstall } from "@ren/schema/template-install"
 import { and, eq, isNull, or, sql } from "drizzle-orm"
@@ -43,22 +44,19 @@ const suffix = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(Template.appSuffixLength)), (byte) =>
     slugCharacters.charAt(byte % slugCharacters.length),
   ).join("")
-// oxlint-disable-next-line ren/no-comments -- Every section of a fragment, so a new section of native IaC fails typecheck here until the installer handles it.
-const sections = {
-  name: true,
-  description: true,
-  settings: true,
-  agents: true,
-  apps: true,
-  schedules: true,
-  webhooks: true,
-  channels: true,
-  memory: true,
-  factory: true,
-  uses: true,
-} as const satisfies Record<keyof Template.Fragment, true>
-
-const channelTitles: Readonly<Record<string, string>> = { github: "GitHub", slack: "Slack" }
+// oxlint-disable-next-line ren/no-comments -- Every section of a fragment the installer handles, so a new section of native IaC fails typecheck in prepare until the installer handles it.
+type Handled =
+  | "name"
+  | "description"
+  | "settings"
+  | "agents"
+  | "apps"
+  | "schedules"
+  | "webhooks"
+  | "channels"
+  | "memory"
+  | "factory"
+  | "uses"
 
 export const layer = Layer.effect(
   Service,
@@ -83,15 +81,15 @@ export const layer = Layer.effect(
     ) {
       const resolved = TemplateChoices.resolve(entry, input)
       const problems = [...resolved.problems]
+      const problem = (code: TemplateInstall.ProblemCode, message: string, subject?: string) =>
+        problems.push({ code, message, ...(subject !== undefined && { subject }) })
       const changes: Array<TemplateInstall.Change> = []
       const plus = (kind: string, name: string, description?: string) =>
         changes.push({ action: "create", kind, name, ...(description && { description }) })
       const reuse = (kind: string, name: string, description?: string) =>
         changes.push({ action: "reuse", kind, name, ...(description && { description }) })
       const skip = (kind: string, name: string) => changes.push({ action: "skip", kind, name })
-      const source = entry.fragment
-      for (const key of Object.keys(source).filter((key) => !Object.hasOwn(sections, key)))
-        problems.push(`Ren cannot install the “${key}” section of this template yet.`)
+      const source: Template.Fragment & Record<Exclude<keyof Template.Fragment, Handled>, never> = entry.fragment
       const destination = input.destination
       const existing = destination.kind === "existing" ? yield* spaces.get(actor, destination.spaceId) : undefined
       if (existing && (!existing.membershipId || !existing.canUpdate)) {
@@ -121,7 +119,7 @@ export const layer = Layer.effect(
       const installAgents = resolved.agents.map((agent) => {
         if (input.names?.[agent.source] === undefined) return { ...agent, name: free(taken.agents, agent.name) }
         if (taken.agents.has(agent.name))
-          problems.push(`Agent name “${agent.name}” is already in use. Choose another name.`)
+          problem("agent-name-taken", `Agent name “${agent.name}” is already in use. Choose another name.`, agent.name)
         taken.agents.add(agent.name)
         return agent
       })
@@ -135,7 +133,8 @@ export const layer = Layer.effect(
         },
       }))
       if (destination.kind === "new") plus("space", destination.name)
-      for (const agent of installAgents) plus("agent", agent.name)
+      for (const agent of installAgents)
+        changes.push({ action: "create", kind: "agent", name: agent.name, source: agent.source })
       const installedName = new Map(installAgents.map((agent) => [agent.source, agent.name]))
       for (const [slug, task] of Object.entries(entry.onboarding)) {
         const agentName = installedName.get(task.agent)
@@ -160,10 +159,10 @@ export const layer = Layer.effect(
       if (existing) for (const slug of Object.keys(source.webhooks)) skip("webhook", slug)
       for (const slug of start.schedules)
         if (!resolved.schedules.some((schedule) => schedule.slug === slug))
-          problems.push(`Ren adds no schedule “${slug}” to this space.`)
+          problem("unknown-schedule", `Ren adds no schedule “${slug}” to this space.`, slug)
       for (const slug of start.webhooks)
         if (existing || !Object.hasOwn(source.webhooks, slug))
-          problems.push(`Ren adds no webhook “${slug}” to this space.`)
+          problem("unknown-webhook", `Ren adds no webhook “${slug}” to this space.`, slug)
       const ignoredChannels = Object.keys(source.channels).filter(
         (slug) => !resolved.channels.some((channel) => channel.slug === slug),
       )
@@ -192,7 +191,8 @@ export const layer = Layer.effect(
                   isNull(table.space.archived_at),
                 ),
               )
-            if (collision.length) problems.push(`Space slug “${destination.slug}” is already in use.`)
+            if (collision.length)
+              problem("space-slug-taken", `Space slug “${destination.slug}” is already in use.`, destination.slug)
           }
           const required = [
             ...new Set([
@@ -248,7 +248,7 @@ export const layer = Layer.effect(
                   ),
                 )).at(0)
               if (!app) {
-                problems.push(`Registry app “${slug}” is not listed.`)
+                problem("app-unlisted", `Registry app “${slug}” is not listed.`, slug)
                 continue
               }
               const profiles = reachable
@@ -260,7 +260,7 @@ export const layer = Layer.effect(
                   !app.requiredCredentials.length &&
                   Object.values(app.mcps).every((mcp) => mcp.transport.type === "managed")
                 if (!selfServe) {
-                  problems.push(`Registry app “${slug}” needs a connected account.`)
+                  problem("app-account", `Registry app “${slug}” needs a connected account.`, slug)
                   changes.push({
                     action: "skip",
                     kind: "app",
@@ -290,7 +290,7 @@ export const layer = Layer.effect(
             Effect.gen(function* () {
               const inputBinding = input.bindings?.[channel.slug]
               if (!inputBinding) {
-                problems.push(`Choose a destination for “${channel.slug}”.`)
+                problem("channel-destination", `Choose a destination for “${channel.slug}”.`, channel.slug)
                 return []
               }
               const install = (yield* tx
@@ -307,7 +307,11 @@ export const layer = Layer.effect(
                   ),
                 )).at(0)
               if (!install || install.provider !== channel.declaration.kind) {
-                problems.push(`Connect ${channel.declaration.kind} before choosing a destination.`)
+                problem(
+                  "channel-install",
+                  `Connect ${Channel.titles[channel.declaration.kind]} before choosing a destination.`,
+                  channel.slug,
+                )
                 return []
               }
               const provider = providers.get(install.provider)
@@ -315,7 +319,7 @@ export const layer = Layer.effect(
                 Option.isNone(provider) ||
                 channel.triggers.some((rule) => !provider.value.triggers.some((trigger) => trigger.id === rule.id))
               ) {
-                problems.push(`A trigger for “${channel.slug}” is not available.`)
+                problem("channel-trigger", `A trigger for “${channel.slug}” is not available.`, channel.slug)
                 return []
               }
               return yield* Effect.forEach(inputBinding.places, (place) =>
@@ -344,7 +348,8 @@ export const layer = Layer.effect(
                 ),
               )
               .limit(1)
-            if (!installed.length) problems.push(`Connect ${channelTitles[kind] ?? kind} before you add the template.`)
+            if (!installed.length)
+              problem("channel-connect", `Connect ${Channel.titles[kind]} before you add the template.`, kind)
           }
           return { appIds, presets, addApps, grants, dependencies, channels: channels.flat() }
         }),
@@ -358,7 +363,11 @@ export const layer = Layer.effect(
               : hook.signature.kind === "none"
           const started = start.webhooks.has(slug)
           if (started && !startable)
-            problems.push(`Webhook “${slug}” needs its signing secret first. Turn it on after the install.`)
+            problem(
+              "webhook-secret",
+              `Webhook “${slug}” needs its signing secret first. Turn it on after the install.`,
+              slug,
+            )
           changes.push({
             action: "create",
             kind: "webhook",
@@ -372,7 +381,7 @@ export const layer = Layer.effect(
         Effect.gen(function* () {
           const key = `${channel.installId}/${channel.place}`
           if (used.has(key)) {
-            problems.push("Choose a different destination for each channel.")
+            problem("channel-place-repeated", "Choose a different destination for each channel.", channel.slug)
             return []
           }
           used.add(key)
@@ -382,7 +391,11 @@ export const layer = Layer.effect(
             .place(channel.install.workspace, channel.place)
             .pipe(Effect.catchTag("ChannelProvider.Unavailable", () => Effect.succeed(Option.none())))
           if (Option.isNone(place)) {
-            problems.push(`Ren cannot reach the selected place for “${channel.slug}”.`)
+            problem(
+              "channel-place-unreachable",
+              `Ren cannot reach the selected place for “${channel.slug}”.`,
+              channel.slug,
+            )
             return []
           }
           const fallback = channel.declaration.fallback ?? !place.value.anyoneCanWrite
@@ -402,8 +415,10 @@ export const layer = Layer.effect(
               (!fallback || linked.fallback_user_id === actor.userId) &&
               InfraVersions.hash(sortTriggers(linked.triggers)) === InfraVersions.hash(sortTriggers(channel.triggers))
             if (!matches) {
-              problems.push(
+              problem(
+                "channel-place-bound",
                 `“${place.value.name}” already has a different binding. Choose another place or install without channels.`,
+                channel.slug,
               )
               return []
             }
@@ -412,7 +427,8 @@ export const layer = Layer.effect(
           return [{ ...channel, fallback }]
         }),
       )
-      if (!changes.some((change) => change.action === "create")) problems.push("This install has nothing to add.")
+      if (!changes.some((change) => change.action === "create"))
+        problem("nothing-to-add", "This install has nothing to add.")
       const preview = {
         digest: InfraVersions.hash({
           actor: actor.userId,
@@ -458,11 +474,9 @@ export const layer = Layer.effect(
               sql`select pg_advisory_xact_lock(hashtext('ren-template-install'), hashtext(${actor.organizationId}))`,
             )
             const target = input.destination
-            if (target.kind === "existing") {
-              const space = yield* spaces.get(actor, target.spaceId)
-              if (!space.canUpdate || !space.membershipId)
-                return yield* new Primitive.Forbidden({ message: "You cannot install templates in this space." })
-            }
+            const existing = target.kind === "existing" ? yield* spaces.get(actor, target.spaceId) : undefined
+            if (existing && (!existing.canUpdate || !existing.membershipId))
+              return yield* new Primitive.Forbidden({ message: "You cannot install templates in this space." })
             if (
               target.kind === "new" &&
               (yield* tx
@@ -496,9 +510,8 @@ export const layer = Layer.effect(
               for (const [path, content] of Object.entries(plan.source.memory))
                 yield* memory.write(actor, { spaceId, path, content })
             }
-            const spaceSlug = target.kind === "new" ? target.slug : (yield* spaces.get(actor, target.spaceId)).slug
-            const privateSpace =
-              target.kind === "existing" && (yield* spaces.get(actor, target.spaceId)).kind === "private"
+            const spaceSlug = target.kind === "new" ? target.slug : (existing?.slug ?? "")
+            const privateSpace = existing?.kind === "private"
             for (const app of plan.addApps) {
               const taken = new Set(
                 (yield* tx

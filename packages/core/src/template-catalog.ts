@@ -3,7 +3,7 @@ export * as TemplateCatalog from "./template-catalog.js"
 import { Database } from "@ren/db/database"
 import { Template } from "@ren/schema/template"
 import { and, inArray, isNull } from "drizzle-orm"
-import { Config, Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import { Config, Context, Duration, Effect, Exit, Layer, Option, Schema, Struct } from "effect"
 import { AppQueries } from "./app/queries.js"
 import { Primitive } from "./primitive.js"
 
@@ -54,7 +54,8 @@ export const layer = Layer.effect(
     const url = yield* Config.String("REN_TEMPLATE_CATALOG_URL").pipe(
       Config.withDefault("https://cdn.useren.ai/templates/catalog.json"),
     )
-    const load = Effect.tryPromise({
+    const fresh = yield* Config.Duration("REN_TEMPLATE_CATALOG_TTL").pipe(Config.withDefault(Duration.seconds(60)))
+    const load = yield* Effect.tryPromise({
       try: async (signal) => {
         const response = await fetch(url, {
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
@@ -94,6 +95,7 @@ export const layer = Layer.effect(
           }
         }),
       ),
+      Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? fresh : Duration.zero)),
     )
     return Service.of({
       list: () => load.pipe(Effect.map((batch) => batch.templates.map((entry) => Struct.omit(entry, ["fragment"])))),

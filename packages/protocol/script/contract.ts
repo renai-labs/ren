@@ -17,7 +17,7 @@ const exceptions = new Map([
   ],
   [
     "template-catalog",
-    "Reads the published template catalog, which Ren syncs from its own source and no caller writes: a read-only catalog, which no primitive operation is.",
+    "Reads the published template catalog, which Ren fetches from its own source and no caller writes: a read-only catalog, which no primitive operation is.",
   ],
   [
     "template-install",
