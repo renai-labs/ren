@@ -129,13 +129,16 @@ export const fromRegistry = (app: AppRegistryInfo): CatalogApp => ({
 export interface Target {
   readonly spaceId: string
   readonly private: boolean
+  readonly newSpace?: boolean | undefined
 }
 
 export const listsSpace = (profile: Profile, spaceId: string) =>
   profile.allSpaces || profile.spaces.some((space) => space.id === spaceId)
 
-export const reaches = (profile: Profile, target: Target, userId: string) =>
-  profile.kind === "private" ? target.private && profile.userId === userId : listsSpace(profile, target.spaceId)
+export const reaches = (profile: Profile, target: Target, userId: string) => {
+  if (target.newSpace) return profile.kind === "shared" && (profile.allSpaces || profile.createdBy === userId)
+  return profile.kind === "private" ? target.private && profile.userId === userId : listsSpace(profile, target.spaceId)
+}
 
 export const usable = (profile: Profile, target: Target, userId: string) =>
   profile.kind === "private"
@@ -172,6 +175,7 @@ export interface From {
   readonly name: string
   readonly members: number
   readonly private?: boolean
+  readonly newSpace?: boolean
 }
 
 export const freeSlug = (name: string, taken: ReadonlySet<string>, slugOf: (text: string) => string) => {

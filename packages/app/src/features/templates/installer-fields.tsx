@@ -75,12 +75,12 @@ export function GridRow(props: { label: string; section?: boolean; children: Rea
 
 export function Item(props: { name: ReactNode; meta?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-medium break-words">
-        {props.name}
-        {props.action}
-      </span>
-      {props.meta ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span> : null}
+    <div className="flex min-w-0 items-center gap-4">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex min-w-0 items-center gap-2.5 text-sm font-medium break-words">{props.name}</span>
+        {props.meta ? <span className="text-xs/5 text-pretty text-muted-foreground">{props.meta}</span> : null}
+      </div>
+      {props.action ? <div className="shrink-0">{props.action}</div> : null}
     </div>
   )
 }

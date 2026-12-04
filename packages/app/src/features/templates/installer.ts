@@ -128,8 +128,14 @@ export const requiredAppsOf = (entry: Entry, draft: Draft) => [
   ]),
 ]
 
-export const appProblemOf = (slug: string, problems: ReadonlyArray<string>) =>
-  problems.includes(`Registry app “${slug}” is not listed.`) ? "unlisted" : undefined
+export const appProblemOf = (slug: string, problems: ReadonlyArray<string>) => {
+  if (problems.includes(`Registry app “${slug}” is not listed.`)) return "unlisted"
+  if (problems.includes(`Registry app “${slug}” needs a connected account.`)) return "connect"
+  return
+}
+
+export const connectProblemOf = (problem: string) =>
+  /^Registry app “.+” needs a connected account\.$|^Connect \S+ before you add the template\.$/u.test(problem)
 
 export const spaceProblemOf = (draft: Draft, problems: ReadonlyArray<string>) =>
   draft.destination === "new" ? problems.find((problem) => problem.startsWith("Space slug ")) : undefined
@@ -138,15 +144,11 @@ export const onboardingMessageOf = (
   entry: Entry,
   appUrl: string,
   tasks: ReadonlyArray<{ readonly id: string; readonly name: string }>,
-  connect: ReadonlyArray<string>,
+  link: string | undefined,
 ) =>
   [
-    ...(connect.length
-      ? [
-          `First, help me connect ${connect.length > 1 ? `${connect.slice(0, -1).join(", ")} and ${connect.at(-1)}` : connect.join("")} for the ${entry.name} template.`,
-        ]
-      : []),
-    ...(connect.length && tasks.length ? [""] : []),
+    ...(link ? [`First, help me link a ${link} for the ${entry.name} template.`] : []),
+    ...(link && tasks.length ? [""] : []),
     ...(tasks.length
       ? [
           `Onboard me to the ${entry.name} template with these tasks:`,

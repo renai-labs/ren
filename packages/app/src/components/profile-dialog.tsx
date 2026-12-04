@@ -379,7 +379,9 @@ function AddStep(props: {
   const usable = (profile: AppProfile) => Apps.usable(profile, from, me)
   const here = profiles.filter(reaches)
   const expired = here.find((profile) => profile.items.some((item) => item.status === "reconnect"))
-  const elsewhere = profiles.filter((profile) => !expired && !reaches(profile) && gaps(profile).length === 0)
+  const elsewhere = from.newSpace
+    ? []
+    : profiles.filter((profile) => !expired && !reaches(profile) && gaps(profile).length === 0)
   const options = elsewhere.filter(usable)
   const locked = elsewhere.find((profile) => !usable(profile))
   const credits = here.find((profile) => statusOf(app, [profile]) === "credits")
@@ -1135,7 +1137,7 @@ function NewStep(
         name: trimmed,
         slug: Apps.freeSlug(trimmed, new Set(props.others.map((each) => each.slug)), slugOf),
         kind: from.private ? "private" : "shared",
-        ...(!from.private && { spaceIds: [from.spaceId] }),
+        ...(!from.private && { spaceIds: from.newSpace ? [] : [from.spaceId] }),
       },
       after,
     )
