@@ -51,7 +51,7 @@ export const ChannelConnectGroup = HttpApiGroup.make("channel-connect")
     HttpApiEndpoint.post("channel-install.request-connect", "/channel-installs/request-connect", {
       payload: ChannelInstall.RequestConnectInput,
       success: ChannelInstall.ConnectRequest,
-      error: [NotFoundError, ForbiddenError, InvalidRequestError],
+      error: [NotFoundError, ForbiddenError, ConflictError, InvalidRequestError],
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "channel-install.request-connect",

@@ -59,10 +59,10 @@ export const StartInput = Schema.Struct({ provider: Channel.Provider }).annotate
 export interface RequestConnectInput extends Schema.Schema.Type<typeof RequestConnectInput> {}
 export const RequestConnectInput = Schema.Struct({
   provider: Channel.Provider,
-  agentId: Schema.optionalKey(
+  agentId: Schema.optional(
     Agent.ID.annotate({ description: "The agent of this chat’s space that the linked places reach. Without it, Ren." }),
   ),
-  triggers: Schema.optionalKey(
+  triggers: Schema.optional(
     Schema.Array(Channel.TriggerSetting).annotate({
       description: "The provider’s triggers to turn on for the linked places. Without it, none.",
     }),

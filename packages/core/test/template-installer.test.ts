@@ -44,7 +44,10 @@ const source = Layer.effectContext(
           port: 0,
           fetch: () =>
             Response.json({
-              templates: [...(batch.unreadable ?? []), ...batch.templates.map(Schema.encodeSync(Template.Entry))],
+              templates: [
+                ...(batch.unreadable ?? []),
+                ...batch.templates.map((entry) => Schema.encodeSync(Template.Entry)(entry)),
+              ],
             }),
         }),
       ),

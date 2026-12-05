@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test"
+import { Agent } from "@ren/schema/agent"
 import type { SessionMessage } from "@ren/schema/session/message"
+import { Space } from "@ren/schema/space"
 import { DateTime } from "effect"
 import { ChannelConnect } from "../src/channel-connect.js"
 
-const request = { provider: "github", spaceId: "spc_1", agentId: "agt_1", triggers: [{ id: "pull_request_ready" }] }
+const request = {
+  provider: "github" as const,
+  spaceId: Space.ID.create(),
+  agentId: Agent.ID.create(),
+  triggers: [{ id: "pull_request_ready" }],
+}
 
 test("code mode: an execute call that asks to link a channel shows its card, and other calls keep their tool row", () => {
   const tool = (call: string, output: unknown): SessionMessage.Tool => ({
