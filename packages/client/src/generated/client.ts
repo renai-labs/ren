@@ -3181,7 +3181,7 @@ export function make(options: ClientOptions) {
               path: `/channel-installs/request-connect`,
               body: { provider: input["provider"], agentId: input["agentId"], triggers: input["triggers"] },
               successStatus: 200,
-              declaredStatuses: [400, 401, 403, 404, 409],
+              declaredStatuses: [400, 401, 403, 404],
               empty: false,
             },
             requestOptions,

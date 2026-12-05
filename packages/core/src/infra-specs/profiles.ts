@@ -112,11 +112,34 @@ export const load = Effect.fnUntraced(function* (
     private: rows.filter((row) => row.kind === "private").map((row) => ({ appSlug: row.appSlug, slug: row.slug })),
     apps: apps.map((app) => ({
       slug: app.slug,
-      isRegistry: app.organizationId === null,
+      isRegistry: !app.organizationId,
       isWithdrawn: !app.organizationId && !app.isListed,
     })),
   } satisfies Live
 })
+
+const registryUseProblems = (
+  space: InfraPlan.Context["spaces"][number],
+  live: {
+    readonly reached: ReadonlyMap<string, Live["apps"][number]>
+    readonly byApp: ReadonlyMap<string, ReadonlyArray<LiveProfile>>
+    readonly isShared: (app: string, slug: string) => boolean
+  },
+  catalogue: Catalogue,
+): Array<Infra.Problem> =>
+  (space.declaration.uses.apps ?? []).flatMap((slug) => {
+    const app = live.reached.get(slug)
+    const path = `spaces/${space.slug}/uses/apps/${slug}`
+    if (!app?.isRegistry || app.isWithdrawn) return [{ path, message: "Use a listed registry app." }]
+    const selected = space.bindings?.profiles[slug]
+    const available = (live.byApp.get(slug) ?? []).some(
+      (profile) =>
+        live.isShared(slug, profile.slug) || (!selected && space.liveId && profile.spaces.includes(space.liveId)),
+    )
+    if (available || Object.values(catalogue[slug] ?? {}).some((profile) => profile.allSpaces) || selected?.length)
+      return []
+    return [{ path, message: "Select a shared profile for this registry app in deploy.yaml." }]
+  })
 
 export const make = Effect.gen(function* () {
   const database = yield* Database.Service
@@ -203,29 +226,8 @@ export const make = Effect.gen(function* () {
 
     const inSpec = new Set(context.spaces.flatMap((space) => Object.keys(space.declaration.apps)))
     const reached = new Map(live.apps.map((app) => [app.slug, app]))
-    for (const space of context.spaces) {
-      for (const slug of space.declaration.uses.apps ?? []) {
-        const app = reached.get(slug)
-        const target = `spaces/${space.slug}/uses/apps/${slug}`
-        if (!app?.isRegistry || app.isWithdrawn) {
-          problems.push({ path: target, message: "Use a listed registry app." })
-          continue
-        }
-        const selected = space.bindings?.profiles[slug]
-        const available = (byApp.get(slug) ?? []).some(
-          (profile) =>
-            isShared(slug, profile.slug) ||
-            (selected === undefined && space.liveId && profile.spaces.includes(space.liveId)),
-        )
-        if (
-          !available &&
-          !Object.values(catalogue[slug] ?? {}).some((profile) => profile.allSpaces) &&
-          !selected?.length
-        ) {
-          problems.push({ path: target, message: "Select a shared profile for this registry app in deploy.yaml." })
-        }
-      }
-    }
+    for (const space of context.spaces)
+      problems.push(...registryUseProblems(space, { reached, byApp, isShared }, catalogue))
     const owned = new Set(live.private.map((profile) => `${profile.appSlug}/${profile.slug}`))
     const creates = declared.filter((entry) => {
       if (entry.live) return false

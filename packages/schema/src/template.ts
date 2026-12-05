@@ -21,7 +21,7 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
       if (
         apps.some(
           ([, app]) =>
-            app.environment !== undefined ||
+            Boolean(app.environment) ||
             app.requiredCredentials.length ||
             app.dependsOn.length ||
             Object.keys(app.mcps).length ||
@@ -35,10 +35,9 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
         return `Use ${Primitive.maximumSlugLength - appSuffixLength - 1} characters or fewer for a template app slug.`
       if (apps.some(([slug]) => space.uses.apps?.includes(slug)))
         return "A template app cannot have the slug of a registry app it uses."
-      if (Object.values(space.agents).some((agent) => agent.renamedFrom !== undefined))
+      if (Object.values(space.agents).some((agent) => Boolean(agent.renamedFrom)))
         return "A template cannot rename an agent."
-      if (space.factory?.agents.some((entry) => entry.to === undefined))
-        return "Declare the handoff routes for every factory agent."
+      if (space.factory?.agents.some((entry) => !entry.to)) return "Declare the handoff routes for every factory agent."
       if (Object.values(space.schedules).some((schedule) => schedule.enabled))
         return "A template must install schedules paused."
       if (Object.values(space.webhooks).some((hook) => hook.mode !== "listening"))
@@ -51,10 +50,12 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
         )
       )
         return "Unsupported channel trigger."
-      return Infra.declarationIssues({ template: { ...space, name: space.name ?? "Template" } }, {}).map((issue) => ({
-        ...issue,
-        path: issue.path.slice(2),
-      }))
+      return Infra.declarationIssues({ template: { ...space, name: space.name ?? "Template" } }, {}).map(
+        ({ path, issue }) => ({
+          path: path.slice(2),
+          issue,
+        }),
+      )
     }),
   )
   .annotate({ identifier: "Template.Fragment" })

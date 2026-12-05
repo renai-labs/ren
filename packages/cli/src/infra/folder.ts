@@ -518,6 +518,11 @@ const writeApp = async (folder: string, app: PulledApp) => {
 
 const fields = (value: unknown): Record<string, unknown> => (Predicate.isObject(value) ? { ...value } : {})
 
+const usesOf = (base: Record<string, unknown>, agents: ReadonlyArray<string>) => {
+  const uses = fields(base["uses"])
+  return agents.length > 0 || "apps" in uses ? { uses: { ...uses, agents } } : {}
+}
+
 const parsed = async (path: string) => {
   const file = Bun.file(path)
   if (!(await file.exists())) return {}
@@ -691,9 +696,7 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
           file,
           dump({
             ...without(base, ["uses"]),
-            ...((listed.length > 0 || fields(base["uses"])["apps"] !== undefined) && {
-              uses: { ...fields(base["uses"]), agents: listed },
-            }),
+            ...usesOf(base, listed),
           }),
         )
         if (writes.has(folder)) await instructions(folder, space?.settings.instructions)

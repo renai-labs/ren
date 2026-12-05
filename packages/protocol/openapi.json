@@ -16571,16 +16571,6 @@
                 }
               }
             }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
           }
         },
         "description": "Show the person a card in this chat that connects the provider when the organization has no install, then lets them pick the places to link to this chat’s space, with the agent and triggers given here. Call it for a channel that a template declares when the install was chat only, or when the person asks to link a channel. Only an agent in a chat can call it. When they link one, their next message says so.",

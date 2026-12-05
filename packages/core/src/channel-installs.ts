@@ -35,10 +35,7 @@ export interface Interface extends Primitive.Interface<typeof ChannelInstall.def
   readonly requestConnect: (
     actor: Actor.Info,
     input: ChannelInstall.RequestConnectInput,
-  ) => Effect.Effect<
-    ChannelInstall.ConnectRequest,
-    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
-  >
+  ) => Effect.Effect<ChannelInstall.ConnectRequest, Primitive.NotFound | Primitive.Forbidden | Primitive.Invalid>
   readonly complete: (
     provider: string,
     query: Readonly<Record<string, string>>,

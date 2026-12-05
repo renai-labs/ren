@@ -11,6 +11,7 @@ import { Primitive } from "./primitive.js"
 export interface Interface {
   readonly list: () => Effect.Effect<ReadonlyArray<Template.Summary>, Primitive.Conflict>
   readonly get: (slug: string) => Effect.Effect<Template.Entry, Primitive.NotFound | Primitive.Conflict>
+  readonly detail: (slug: string) => Effect.Effect<Template.Detail, Primitive.NotFound | Primitive.Conflict>
 }
 export class Service extends Context.Service<Service, Interface>()("@ren/core/TemplateCatalog") {}
 
@@ -56,10 +57,12 @@ export const listedApps = Effect.fnUntraced(function* (
   )
 })
 
-export const appsOf = Effect.fnUntraced(function* (slugs: ReadonlyArray<string>) {
-  const apps = yield* (yield* Database.Service).transaction((tx) => listedApps(tx, slugs))
-  return apps.map((app): Template.UsedApp => Struct.pick(app, ["slug", "name", "icon", "access"]))
-})
+export const appsOf = (database: Database.Interface, slugs: ReadonlyArray<string>) =>
+  database
+    .transaction((tx) => listedApps(tx, slugs))
+    .pipe(
+      Effect.map((apps) => apps.map((app): Template.UsedApp => Struct.pick(app, ["slug", "name", "icon", "access"]))),
+    )
 
 const decode = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Struct({ templates: Schema.Array(Schema.Unknown) })),
@@ -70,6 +73,7 @@ const unavailable = new Primitive.Conflict({ message: "The template catalog coul
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
+    const database = yield* Database.Service
     const url = yield* Config.String("REN_TEMPLATE_CATALOG_URL").pipe(
       Config.withDefault("https://cdn.useren.ai/templates/catalog.json"),
     )
@@ -92,14 +96,19 @@ export const layer = Layer.effect(
           if (skipped) yield* Effect.logWarning("Skipped template catalog entries that Ren cannot read", { skipped })
           const entries = read.filter(Option.isSome).map((entry) => entry.value)
           return {
-            templates: entries.filter(
-              (entry, index) => entries.findIndex((other) => other.slug === entry.slug) === index,
-            ),
+            templates: [...Map.groupBy(entries, (entry) => entry.slug).values()].flatMap((group) => group.slice(0, 1)),
           }
         }),
       ),
       Effect.cachedWithTTL((exit) => (Exit.isSuccess(exit) ? fresh : Duration.zero)),
     )
+    const get = (slug: string) =>
+      load.pipe(
+        Effect.flatMap((batch) => {
+          const found = batch.templates.find((entry) => entry.slug === slug)
+          return found ? Effect.succeed(found) : Effect.fail(new Primitive.NotFound({ message: "Template not found." }))
+        }),
+      )
     return Service.of({
       list: () =>
         load.pipe(
@@ -109,14 +118,18 @@ export const layer = Layer.effect(
               .toSorted((a, b) => a.slug.localeCompare(b.slug)),
           ),
         ),
-      get: (slug) =>
-        load.pipe(
-          Effect.flatMap((batch) => {
-            const found = batch.templates.find((entry) => entry.slug === slug)
-            return found
-              ? Effect.succeed(found)
-              : Effect.fail(new Primitive.NotFound({ message: "Template not found." }))
-          }),
+      get,
+      detail: (slug) =>
+        get(slug).pipe(
+          Effect.flatMap((entry) =>
+            Effect.map(appsOf(database, entry.fragment.uses.apps ?? []), (apps) => ({
+              ...Struct.omit(entry, ["fragment"]),
+              fragment: Schema.decodeUnknownSync(Schema.JsonObject)(
+                Schema.encodeSync(Template.Fragment)(entry.fragment),
+              ),
+              apps,
+            })),
+          ),
         ),
     })
   }),
