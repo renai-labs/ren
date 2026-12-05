@@ -320,7 +320,9 @@ function ChannelRow(props: FormProps & { kind: Channels.Provider; onConnected: (
   const install = TemplateInstaller.installsFor(items, props.kind).at(0)
   if (
     !failed &&
-    (!installs.data || !offered.data || (!install && !offered.data.items.some((provider) => provider.id === props.kind)))
+    (!installs.data ||
+      !offered.data ||
+      (!install && !offered.data.items.some((provider) => provider.id === props.kind)))
   )
     return null
   const info = Channels.byId[props.kind]
