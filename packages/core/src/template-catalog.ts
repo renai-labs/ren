@@ -77,7 +77,10 @@ export const layer = Layer.effect(
     const client = HttpClient.filterStatusOk(yield* HttpClient.HttpClient)
     const load = yield* client.get(url).pipe(
       Effect.flatMap((response) => response.arrayBuffer),
-      Effect.filterOrFail((body) => body.byteLength <= 2 * 1024 * 1024, () => unavailable),
+      Effect.filterOrFail(
+        (body) => body.byteLength <= 2 * 1024 * 1024,
+        () => unavailable,
+      ),
       Effect.timeout("5 seconds"),
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
       Effect.mapError(() => unavailable),

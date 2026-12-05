@@ -1,4 +1,15 @@
-var site = ["/delete-account", "/demo", "/docs", "/pricing", "/privacy", "/raw", "/terms", "/use-cases", "/why"]
+var site = [
+  "/delete-account",
+  "/demo",
+  "/docs",
+  "/pricing",
+  "/privacy",
+  "/raw",
+  "/templates",
+  "/terms",
+  "/use-cases",
+  "/why",
+]
 var hint = "ren_signed_in"
 
 function query(querystring) {
