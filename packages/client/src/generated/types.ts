@@ -10296,7 +10296,7 @@ export type RenInferenceConnectionRemoveOutput = void
 
 export type RenInferenceKeyListOutput = RenInferenceKeyList
 
-export type RenInferenceKeyUsageInput = { readonly period: { readonly period: "7d" | "30d" | "90d" | "all" }["period"] }
+export type RenInferenceKeyUsageInput = { readonly period: { readonly period: "7d" | "30d" | "90d" }["period"] }
 
 export type RenInferenceKeyUsageOutput = Array<RenInferenceKeyUsage>
 

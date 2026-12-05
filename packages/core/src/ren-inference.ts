@@ -101,10 +101,7 @@ const inferenceKeyNotFound = new Primitive.NotFound({ message: "Inference key no
 
 const inferenceKeyWorkload = "inference-key:"
 
-const periodDays = { "7d": 7, "30d": 30, "90d": 90, all: null } as const satisfies Record<
-  RenInference.Period,
-  number | null
->
+const periodDays = { "7d": 7, "30d": 30, "90d": 90 } as const satisfies Record<RenInference.Period, number>
 
 const events = Database.Schema.usage_event
 
@@ -434,7 +431,7 @@ export const layer = Layer.effect(
             and(
               eq(events.organization, actor.organizationId),
               sql`starts_with(${events.workload}, ${inferenceKeyWorkload})`,
-              days ? gte(events.time, new Date(now - days * 24 * 60 * 60 * 1000)) : undefined,
+              gte(events.time, new Date(now - days * 24 * 60 * 60 * 1000)),
               member ? eq(events.member, member) : undefined,
             ),
           )

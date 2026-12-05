@@ -1037,8 +1037,8 @@ export const RenInferenceConnectionRemove = {
 export const RenInferenceKeyList = {}
 
 export const RenInferenceKeyUsage = {
-  period: Flag.Literals("period", ["7d", "30d", "90d", "all"]).pipe(
-    Flag.withDescription("The usage period: the last 7, 30 or 90 days, or all time."),
+  period: Flag.Literals("period", ["7d", "30d", "90d"]).pipe(
+    Flag.withDescription("The usage period: the last 7, 30 or 90 days."),
   ),
 }
 

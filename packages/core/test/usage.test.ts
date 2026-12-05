@@ -91,7 +91,7 @@ it.live("stores what the producer sent, claims included, and a batch sent two ti
   }),
 )
 
-it.live("Postgres refuses an update of a stored event", () =>
+it.live("Postgres refuses an update of a stored event, and its delete until it is 180 days old", () =>
   Effect.gen(function* () {
     const usage = yield* Usage.Service
     const database = yield* Database.Service
@@ -102,7 +102,14 @@ it.live("Postgres refuses an update of a stored event", () =>
       .set({ cost_micro_usd: 0 })
       .where(eq(Database.Schema.usage_event.id, "call-1"))
       .pipe(Effect.flip)
-    expect(String(update.cause)).toContain("usage_event is append only")
+    const removal = yield* database.db
+      .delete(Database.Schema.usage_event)
+      .where(eq(Database.Schema.usage_event.id, "call-1"))
+      .pipe(Effect.flip)
+    expect([String(update.cause), String(removal.cause)]).toEqual([
+      expect.stringContaining("usage_event is append only: UPDATE refused"),
+      expect.stringContaining("usage_event is append only: DELETE refused"),
+    ])
     expect(yield* stored).toMatchObject([{ cost_micro_usd: 31400 }])
   }),
 )
