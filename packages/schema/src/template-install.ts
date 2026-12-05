@@ -13,9 +13,9 @@ export const Input = Schema.Struct({
     Schema.Struct({ kind: Schema.Literal("existing"), spaceId: Space.ID }),
     Schema.Struct({ kind: Schema.Literal("new"), name: Primitive.Name, slug: Primitive.Slug }),
   ]),
-  agents: Schema.optionalKey(Schema.Array(Agent.Name).check(Schema.isUnique())),
-  names: Schema.optionalKey(Schema.Record(Agent.Name, Agent.Name)),
-  bindings: Schema.optionalKey(
+  agents: Schema.optional(Schema.Array(Agent.Name).check(Schema.isUnique())),
+  names: Schema.optional(Schema.Record(Agent.Name, Agent.Name)),
+  bindings: Schema.optional(
     Schema.Record(
       Primitive.Slug,
       Schema.Struct({
@@ -24,8 +24,8 @@ export const Input = Schema.Struct({
       }),
     ),
   ),
-  chatOnly: Schema.optionalKey(Schema.Boolean),
-  start: Schema.optionalKey(
+  chatOnly: Schema.optional(Schema.Boolean),
+  start: Schema.optional(
     Schema.Struct({
       schedules: Schema.optionalKey(Schema.Array(Primitive.Slug).check(Schema.isUnique())),
       webhooks: Schema.optionalKey(Schema.Array(Primitive.Slug).check(Schema.isUnique())),

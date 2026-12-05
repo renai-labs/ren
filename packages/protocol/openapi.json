@@ -16571,6 +16571,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Show the person a card in this chat that connects the provider when the organization has no install, then lets them pick the places to link to this chat’s space, with the agent and triggers given here. Call it for a channel that a template declares when the install was chat only, or when the person asks to link a channel. Only an agent in a chat can call it. When they link one, their next message says so.",
@@ -19618,14 +19628,28 @@
             "$ref": "#/components/schemas/Channel.Provider"
           },
           "agentId": {
-            "$ref": "#/components/schemas/Agent.ID_1"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Agent.ID_1"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "triggers": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Channel.TriggerSetting"
-            },
-            "description": "The provider’s triggers to turn on for the linked places. Without it, none."
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Channel.TriggerSetting"
+                },
+                "description": "The provider’s triggers to turn on for the linked places. Without it, none."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": ["provider"],
@@ -32270,79 +32294,114 @@
             ]
           },
           "agents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Agent.Name"
-            },
-            "uniqueItems": true
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Agent.Name"
+                },
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "names": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Agent.Name"
-            }
-          },
-          "bindings": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "installId": {
-                  "$ref": "#/components/schemas/ChannelInstall.ID"
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                 },
-                "places": {
-                  "type": "array",
-                  "prefixItems": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  ],
-                  "minItems": 1,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "uniqueItems": true
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Agent.Name"
                 }
               },
-              "required": ["installId", "places"],
-              "additionalProperties": false
-            }
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bindings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "installId": {
+                      "$ref": "#/components/schemas/ChannelInstall.ID"
+                    },
+                    "places": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      ],
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": ["installId", "places"],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "chatOnly": {
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "start": {
-            "type": "object",
-            "properties": {
-              "schedules": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Primitive.Slug_1"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "schedules": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Primitive.Slug_1"
+                    },
+                    "uniqueItems": true
+                  },
+                  "webhooks": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Primitive.Slug_1"
+                    },
+                    "uniqueItems": true
+                  }
                 },
-                "uniqueItems": true
+                "additionalProperties": false,
+                "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
               },
-              "webhooks": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Primitive.Slug_1"
-                },
-                "uniqueItems": true
+              {
+                "type": "null"
               }
-            },
-            "additionalProperties": false,
-            "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
+            ]
           },
           "digest": {
             "type": "string",
@@ -32446,79 +32505,114 @@
             ]
           },
           "agents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Agent.Name"
-            },
-            "uniqueItems": true
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Agent.Name"
+                },
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "names": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "$ref": "#/components/schemas/Agent.Name"
-            }
-          },
-          "bindings": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
-            },
-            "additionalProperties": {
-              "type": "object",
-              "properties": {
-                "installId": {
-                  "$ref": "#/components/schemas/ChannelInstall.ID"
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
                 },
-                "places": {
-                  "type": "array",
-                  "prefixItems": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    }
-                  ],
-                  "minItems": 1,
-                  "items": {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  "uniqueItems": true
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Agent.Name"
                 }
               },
-              "required": ["installId", "places"],
-              "additionalProperties": false
-            }
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "bindings": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "installId": {
+                      "$ref": "#/components/schemas/ChannelInstall.ID"
+                    },
+                    "places": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      ],
+                      "minItems": 1,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "uniqueItems": true
+                    }
+                  },
+                  "required": ["installId", "places"],
+                  "additionalProperties": false
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "chatOnly": {
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "start": {
-            "type": "object",
-            "properties": {
-              "schedules": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Primitive.Slug_1"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "schedules": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Primitive.Slug_1"
+                    },
+                    "uniqueItems": true
+                  },
+                  "webhooks": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Primitive.Slug_1"
+                    },
+                    "uniqueItems": true
+                  }
                 },
-                "uniqueItems": true
+                "additionalProperties": false,
+                "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
               },
-              "webhooks": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/Primitive.Slug_1"
-                },
-                "uniqueItems": true
+              {
+                "type": "null"
               }
-            },
-            "additionalProperties": false,
-            "description": "The schedules and webhooks of a new space to turn on right after the install. The others start paused, or in debug mode."
+            ]
           }
         },
         "required": ["slug", "destination"],

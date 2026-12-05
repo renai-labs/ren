@@ -8540,91 +8540,105 @@ export type TemplateInstallPreviewInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["slug"]
   readonly destination: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["destination"]
   readonly agents?: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["agents"]
   readonly names?: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["names"]
   readonly bindings?: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["bindings"]
   readonly chatOnly?: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["chatOnly"]
   readonly start?: {
     readonly slug: string
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
   }["start"]
 }
 
@@ -8636,13 +8650,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["slug"]
   readonly destination: {
@@ -8650,13 +8666,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["destination"]
   readonly agents?: {
@@ -8664,13 +8682,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["agents"]
   readonly names?: {
@@ -8678,13 +8698,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["names"]
   readonly bindings?: {
@@ -8692,13 +8714,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["bindings"]
   readonly chatOnly?: {
@@ -8706,13 +8730,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["chatOnly"]
   readonly start?: {
@@ -8720,13 +8746,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["start"]
   readonly digest: {
@@ -8734,13 +8762,15 @@ export type TemplateInstallApplyInput = {
     readonly destination:
       | { readonly kind: "existing"; readonly spaceId: string }
       | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string>
-    readonly names?: { readonly [x: string]: string }
-    readonly bindings?: {
-      readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] }
-    }
-    readonly chatOnly?: boolean
-    readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+    readonly agents?: ReadonlyArray<string> | undefined
+    readonly names?: { readonly [x: string]: string } | undefined
+    readonly bindings?:
+      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+      | undefined
+    readonly chatOnly?: boolean | undefined
+    readonly start?:
+      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
+      | undefined
     readonly digest: string
   }["digest"]
 }
@@ -10536,18 +10566,18 @@ export type ChannelConnectChannelInstallStartOutput = WriteResultRedirect
 export type ChannelConnectChannelInstallRequestConnectInput = {
   readonly provider: {
     readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+    readonly agentId?: string | undefined
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
   }["provider"]
   readonly agentId?: {
     readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+    readonly agentId?: string | undefined
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
   }["agentId"]
   readonly triggers?: {
     readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }>
+    readonly agentId?: string | undefined
+    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
   }["triggers"]
 }
 

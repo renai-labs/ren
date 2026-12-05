@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { Space } from "@ren/schema/space"
 import { Template } from "@ren/schema/template"
 import { TemplateInstall } from "@ren/schema/template-install"
 import { Schema } from "effect"
@@ -36,6 +37,8 @@ const onboarding = {
   "brief-time": { title: "Choose a brief time", agent: "writer", description: "Ask for a time zone." },
 }
 
+const spaceId = Space.ID.create()
+
 const entry = (source: Record<string, unknown> = fragment) =>
   Schema.decodeUnknownSync(Template.Entry, { onExcessProperty: "error" })({
     slug: "example",
@@ -63,7 +66,7 @@ describe("template choices", () => {
 
     const writer = TemplateChoices.resolve(
       entry(),
-      input({ destination: { kind: "existing", spaceId: "space" }, agents: ["writer"] }),
+      input({ destination: { kind: "existing", spaceId }, agents: ["writer"] }),
     )
     expect(writer.agents.map((agent) => agent.name)).toEqual(["writer"])
     expect(writer.channels).toEqual([])
@@ -78,12 +81,12 @@ describe("template choices", () => {
     })
     const existing = TemplateChoices.resolve(
       withGeneral,
-      input({ destination: { kind: "existing", spaceId: "space" }, agents: ["writer"] }),
+      input({ destination: { kind: "existing", spaceId }, agents: ["writer"] }),
     )
     expect(existing.channels.map((channel) => channel.slug)).toEqual(["general"])
     const chatOnly = TemplateChoices.resolve(
       withGeneral,
-      input({ destination: { kind: "existing", spaceId: "space" }, agents: ["writer"], chatOnly: true }),
+      input({ destination: { kind: "existing", spaceId }, agents: ["writer"], chatOnly: true }),
     )
     expect(chatOnly.channels).toEqual([])
   })
@@ -92,7 +95,7 @@ describe("template choices", () => {
     const result = TemplateChoices.resolve(
       entry(),
       input({
-        destination: { kind: "existing", spaceId: "space" },
+        destination: { kind: "existing", spaceId },
         agents: ["reviewer"],
         names: { reviewer: "critic" },
       }),
@@ -106,7 +109,7 @@ describe("template choices", () => {
     const result = TemplateChoices.resolve(
       entry(),
       input({
-        destination: { kind: "existing", spaceId: "space" },
+        destination: { kind: "existing", spaceId },
         agents: ["reviewer", "writer", "missing"],
         names: { reviewer: "critic", writer: "critic" },
       }),
@@ -124,7 +127,7 @@ describe("template choices", () => {
     const reserved = TemplateChoices.resolve(
       entry(),
       input({
-        destination: { kind: "existing", spaceId: "space" },
+        destination: { kind: "existing", spaceId },
         agents: ["reviewer"],
         names: { reviewer: "ren" },
       }),
