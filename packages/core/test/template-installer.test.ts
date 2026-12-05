@@ -93,9 +93,7 @@ const it = testEffect(
     Layer.provideMerge(
       InfraFixture.layer(
         ChannelProvider.layer(
-          Effect.succeed([
-            Option.some(FakeChannelProvider.make("github", repositories, [FakeChannelProvider.ready])),
-          ]),
+          Effect.succeed([Option.some(FakeChannelProvider.make("github", repositories, [FakeChannelProvider.ready]))]),
         ),
       ),
     ),
@@ -593,6 +591,41 @@ describe("TemplateInstaller", () => {
       const withdrawnApply = yield* Effect.flip(installer.apply(o.admin, { ...request, digest: preview.digest }))
       expect(withdrawnApply._tag).toBe("Primitive.NotFound")
       expect((yield* agentsIn(o.admin, o.home.id)).filter((agent) => agent.name === "reviewer")).toHaveLength(0)
+    }),
+  )
+
+  it.live("installs without GitHub connected when the install skips the template's channels", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const installer = yield* TemplateInstaller.Service
+      const o = yield* InfraFixture.org
+      const entry = template("code-review-chat-only", {
+        agents: { reviewer: { description: "Reviews pull requests." } },
+        channels: {
+          repository: {
+            kind: "github",
+            purpose: "Review pull requests.",
+            agent: "reviewer",
+            triggers: { pull_request_ready: {} },
+          },
+        },
+      })
+      yield* catalog({ templates: [entry] })
+      const request = Schema.decodeUnknownSync(TemplateInstall.Input)({
+        slug: entry.slug,
+        destination: { kind: "new", name: "Chat Reviews", slug: "chat-reviews" },
+        chatOnly: true,
+      })
+
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      expect(preview.changes).toContainEqual({ action: "skip", kind: "channel", name: "repository" })
+
+      const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
+      expect(receipt.created.map((item) => [item.kind, item.source ?? item.name])).toEqual([
+        ["space", "Chat Reviews"],
+        ["agent", "reviewer"],
+      ])
     }),
   )
 

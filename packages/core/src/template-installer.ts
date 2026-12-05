@@ -270,7 +270,7 @@ export const layer = Layer.effect(
               add("reuse", "app", slug)
             }
           }
-          for (const kind of new Set(Object.values(source.channels).map((channel) => channel.kind))) {
+          for (const kind of new Set(resolved.channels.map((channel) => channel.declaration.kind))) {
             const provider = providers.get(kind)
             if (Option.isNone(provider)) continue
             const installed = yield* tx
