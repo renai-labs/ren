@@ -9,6 +9,55 @@ import { ChannelMark } from "../../components/channel-mark.js"
 import { Channels } from "../../lib/channels.js"
 import { RouterContext } from "../../lib/router-context.js"
 
+const statusOf = (
+  info: { readonly title: string; readonly plural: string },
+  state: { readonly failed: boolean; readonly installed: boolean; readonly linked: ReadonlyArray<string> },
+) => {
+  if (state.failed) return `Couldn’t check ${info.title}. Reload the chat to try again.`
+  if (!state.installed) return "Not connected"
+  if (state.linked.length) return `Linked: ${state.linked.join(", ")}`
+  return `Connected. Choose the ${info.plural} to link.`
+}
+
+function ChannelTriggerList(props: { request: ChannelConnect.Request }) {
+  const api = RouterContext.useRouterContext().api
+  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
+  const provider = offered.data?.items.find((each) => each.id === props.request.provider)
+  const known = new Map((provider?.triggers ?? []).map((each) => [each.id, each]))
+  if (!props.request.triggers.length) return null
+  return (
+    <ul className="flex basis-full flex-col gap-1.5 border-t pt-3 text-sm">
+      {props.request.triggers.map((trigger) => {
+        const found = known.get(trigger.id)
+        const prompt = trigger.prompt ?? found?.defaultPrompt
+        return (
+          <li key={trigger.id} className="flex flex-col">
+            <span className="font-medium">Runs on: {found?.title ?? trigger.id}</span>
+            {prompt ? <span className="text-pretty whitespace-pre-line text-muted-foreground">{prompt}</span> : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
+function ChannelCardAction(props: {
+  provider: ChannelConnect.Request["provider"]
+  installed: number | undefined
+  label: string
+  variant: "default" | "secondary"
+  onConnected: () => void
+  onChoose: () => void
+}) {
+  if (props.installed === 0) return <ConnectButton provider={props.provider} onConnected={props.onConnected} />
+  if (!props.installed) return null
+  return (
+    <Button size="sm" variant={props.variant} className="shrink-0" onClick={props.onChoose}>
+      {props.label}
+    </Button>
+  )
+}
+
 export function ChannelConnectCard(props: {
   request: ChannelConnect.Request
   onConnected?: ((name: string) => void) | undefined
@@ -17,13 +66,6 @@ export function ChannelConnectCard(props: {
   const request = props.request
   const info = Channels.byId[request.provider]
   const installs = useQuery(Channels.installsOptions(api))
-  const offered = useQuery(api["channel-connect"]["channel-provider"].list.queryOptions())
-  const triggers = request.triggers.map((trigger) => {
-    const known = offered.data?.items
-      .find((provider) => provider.id === request.provider)
-      ?.triggers.find((each) => each.id === trigger.id)
-    return { id: trigger.id, title: known?.title ?? trigger.id, prompt: trigger.prompt ?? known?.defaultPrompt }
-  })
   const mappings = useQuery(api["channel-mapping"].list.queryOptions({ ...Channels.all, spaceId: request.spaceId }))
   const create = useMutation(api["channel-mapping"].create.mutationOptions())
   const [picking, setPicking] = useState(false)
@@ -31,13 +73,6 @@ export function ChannelConnectCard(props: {
   const linked = (mappings.data?.items ?? []).filter(
     (mapping) => mapping.provider === request.provider && (!request.agentId || mapping.agent?.id === request.agentId),
   )
-  const status = () => {
-    if (installs.isError) return `Couldn’t check ${info.title}. Reload the chat to try again.`
-    if (!install?.length) return "Not connected"
-    if (linked.length)
-      return `Linked: ${linked.map((mapping) => Channels.label(mapping.provider, mapping.placeName)).join(", ")}`
-    return `Connected. Choose the ${info.plural} to link.`
-  }
   const add = (picked: ReadonlyArray<ChannelMappingCreateInput>) =>
     Promise.all(
       picked.map((input) =>
@@ -60,36 +95,28 @@ export function ChannelConnectCard(props: {
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="truncate font-medium">{info.title}</span>
-          <span className="truncate text-sm text-muted-foreground">{installs.isPending ? "Loading…" : status()}</span>
+          <span className="truncate text-sm text-muted-foreground">
+            {installs.isPending
+              ? "Loading…"
+              : statusOf(info, {
+                  failed: installs.isError,
+                  installed: Boolean(install?.length),
+                  linked: linked.map((mapping) => Channels.label(mapping.provider, mapping.placeName)),
+                })}
+          </span>
         </div>
-        {install?.length === 0 ? (
-          <ConnectButton provider={request.provider} onConnected={() => void installs.refetch()} />
-        ) : null}
-        {install?.length ? (
-          <Button
-            size="sm"
-            variant={linked.length ? "secondary" : "default"}
-            className="shrink-0"
-            onClick={() => {
-              create.reset()
-              setPicking(true)
-            }}
-          >
-            {linked.length ? "Change" : `Choose ${info.plural}`}
-          </Button>
-        ) : null}
-        {triggers.length ? (
-          <ul className="flex basis-full flex-col gap-1.5 border-t pt-3 text-sm">
-            {triggers.map((trigger) => (
-              <li key={trigger.id} className="flex flex-col">
-                <span className="font-medium">Runs on: {trigger.title}</span>
-                {trigger.prompt ? (
-                  <span className="text-pretty whitespace-pre-line text-muted-foreground">{trigger.prompt}</span>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : null}
+        <ChannelCardAction
+          provider={request.provider}
+          installed={install?.length}
+          label={linked.length ? "Change" : `Choose ${info.plural}`}
+          variant={linked.length ? "secondary" : "default"}
+          onConnected={() => void installs.refetch()}
+          onChoose={() => {
+            create.reset()
+            setPicking(true)
+          }}
+        />
+        <ChannelTriggerList request={request} />
       </div>
       {picking && install ? (
         <AddChannelsDialog

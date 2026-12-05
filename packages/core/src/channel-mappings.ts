@@ -22,7 +22,6 @@ export interface Interface extends Primitive.Interface<typeof ChannelMapping.def
     actor: Actor.Info,
     input: ChannelPlace.ListInput,
   ) => Effect.Effect<ChannelPlace.Page, Primitive.NotFound | ChannelProvider.Unavailable>
-  /** `conflictIfDifferent` keeps a place's same mapping as it is, and refuses a different one with `Conflict`. */
   readonly create: (
     actor: Actor.Info,
     input: ChannelMapping.CreateInput,
@@ -54,6 +53,35 @@ const actions = {
 const notFound = new Primitive.NotFound({ message: "Mapping not found." })
 
 const installNotFound = new Primitive.NotFound({ message: "Install not found." })
+
+interface MappingValues {
+  readonly space_id: string
+  readonly agent_id: string | null
+  readonly fallback: boolean
+  readonly fallback_user_id: string | null
+  readonly triggers: ReadonlyArray<Channel.TriggerSetting>
+}
+
+const triggerPairs = (settings: ReadonlyArray<Channel.TriggerSetting>) =>
+  settings
+    .map((trigger) => [trigger.id, trigger.prompt ?? null] as const)
+    .toSorted(([left], [right]) => left.localeCompare(right))
+
+const sameMapping = (before: MappingValues, values: MappingValues) => {
+  const current = triggerPairs(before.triggers)
+  const wanted = triggerPairs(values.triggers)
+  return (
+    before.space_id === values.space_id &&
+    before.agent_id === values.agent_id &&
+    before.fallback === values.fallback &&
+    (!values.fallback || before.fallback_user_id === values.fallback_user_id) &&
+    current.length === wanted.length &&
+    current.every(([id, prompt], index) => {
+      const [otherId, otherPrompt] = wanted.at(index) ?? []
+      return otherId === id && otherPrompt === prompt
+    })
+  )
+}
 
 export const layer = Layer.effect(
   Service,
@@ -282,20 +310,7 @@ export const layer = Layer.effect(
             const before = (yield* transaction.select().from(table).where(where).for("update")).at(0)
             if (!before) return yield* notFound
             if (options?.conflictIfDifferent) {
-              const sorted = (settings: ReadonlyArray<Channel.TriggerSetting>) =>
-                settings
-                  .map((trigger) => [trigger.id, trigger.prompt ?? null] as const)
-                  .toSorted((left, right) => left[0].localeCompare(right[0]))
-              const current = sorted(before.triggers)
-              const wanted = sorted(values.triggers)
-              const same =
-                before.space_id === values.space_id &&
-                before.agent_id === values.agent_id &&
-                before.fallback === values.fallback &&
-                (!values.fallback || before.fallback_user_id === values.fallback_user_id) &&
-                current.length === wanted.length &&
-                current.every(([id, prompt], index) => wanted[index]?.[0] === id && wanted[index]?.[1] === prompt)
-              if (!same)
+              if (!sameMapping(before, values))
                 return yield* new Primitive.Conflict({
                   message: "This place is already mapped with different settings.",
                 })

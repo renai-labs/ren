@@ -1,8 +1,6 @@
 import { TemplateCatalog } from "@ren/core/template-catalog"
 import { TemplateInstaller } from "@ren/core/template-installer"
-import { Database } from "@ren/db/database"
-import { Template } from "@ren/schema/template"
-import { Effect, Schema } from "effect"
+import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Api } from "../../api.js"
 import { Primitive } from "../../primitive.js"
@@ -10,29 +8,16 @@ import { Primitive } from "../../primitive.js"
 export const TemplateCatalogHandler = HttpApiBuilder.group(Api, "template-catalog", (handlers) =>
   Effect.gen(function* () {
     const catalog = yield* TemplateCatalog.Service
-    const database = yield* Database.Service
     return handlers
       .handle("template-catalog.list", () =>
         catalog.list().pipe(Effect.catchTag("Primitive.Conflict", Primitive.conflict)),
       )
       .handle("template-catalog.get", (request) =>
-        catalog.get(request.params.slug).pipe(
-          Effect.flatMap((entry) =>
-            Effect.map(
-              TemplateCatalog.appsOf(entry.fragment.uses.apps ?? []).pipe(
-                Effect.provideService(Database.Service, database),
-              ),
-              (apps) => ({
-                ...entry,
-                fragment: Schema.decodeUnknownSync(Schema.JsonObject)(
-                  Schema.encodeSync(Template.Fragment)(entry.fragment),
-                ),
-                apps,
-              }),
-            ),
+        catalog
+          .detail(request.params.slug)
+          .pipe(
+            Effect.catchTags({ "Primitive.NotFound": Primitive.notFound, "Primitive.Conflict": Primitive.conflict }),
           ),
-          Effect.catchTags({ "Primitive.NotFound": Primitive.notFound, "Primitive.Conflict": Primitive.conflict }),
-        ),
       )
   }),
 )

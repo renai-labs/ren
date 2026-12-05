@@ -5,6 +5,7 @@ import { GithubIcon } from "../ui/github-icon.js"
 import { ChevronRightIcon } from "../ui/icons.js"
 
 type Fragment = {
+  // ast-grep-ignore: no-boolean-mode-props -- the API's field name in a data type, not a component prop
   agents: Record<string, { description?: string; isSubagent?: boolean }>
   factory?: { agents: Array<{ agent: string; to?: Array<{ agent: string }> }> }
   apps: Record<string, { name?: string; skills: Record<string, unknown> }>
@@ -144,23 +145,23 @@ function Section(props: { title: string; children: ReactNode }) {
 export function TemplateDetailContent(props: { template: TemplateDetail }) {
   const template = props.template
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the API encodes a Template.Fragment here, but its contract types it only as a JSON object
-  const fragment = template.fragment as unknown as Fragment
+  const fragment = template.fragment as Fragment
   const registry = new Map(template.apps.map((app) => [app.slug, app]))
   const routes = (fragment.factory?.agents ?? []).flatMap((node) =>
     (node.to ?? []).map((edge) => `${node.agent} → ${edge.agent}`),
   )
   const memory = Object.keys(fragment.memory)
   const additions: Array<Addition> = [
-    ...Object.entries(fragment.agents).map((entry) => ({
-      kind: entry[1].isSubagent ? "Subagent" : "Agent",
-      name: entry[0],
-      detail: entry[1].description ?? "",
+    ...Object.entries(fragment.agents).map(([name, agent]) => ({
+      kind: agent.isSubagent ? "Subagent" : "Agent",
+      name,
+      detail: agent.description ?? "",
     })),
     ...(routes.length ? [{ kind: "Factory", name: routes.join(", "), detail: "Hands work between the agents." }] : []),
-    ...Object.entries(fragment.apps).map((entry) => ({
+    ...Object.entries(fragment.apps).map(([slug, app]) => ({
       kind: "App",
-      name: entry[1].name ?? entry[0],
-      detail: `Part of this template. Skills: ${Object.keys(entry[1].skills).join(", ")}.`,
+      name: app.name ?? slug,
+      detail: `Part of this template. Skills: ${Object.keys(app.skills).join(", ")}.`,
     })),
     ...(fragment.uses.apps ?? []).map((slug) => {
       const app = registry.get(slug)
@@ -176,15 +177,15 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
       name: provider,
       detail: "",
     })),
-    ...Object.entries(fragment.schedules).map((entry) => ({
+    ...Object.entries(fragment.schedules).map(([slug, schedule]) => ({
       kind: "Schedule",
-      name: entry[1].name ?? entry[0],
-      detail: `${entry[1].cron} · ${entry[1].timeZone}. Off until you turn it on.`,
+      name: schedule.name ?? slug,
+      detail: `${schedule.cron} · ${schedule.timeZone}. Off until you turn it on.`,
     })),
-    ...Object.entries(fragment.webhooks).map((entry) => ({
+    ...Object.entries(fragment.webhooks).map(([slug, hook]) => ({
       kind: "Webhook",
-      name: entry[0],
-      detail: entry[1].app ? `From the ${entry[1].app} app` : "A custom webhook. You get its URL after the install.",
+      name: slug,
+      detail: hook.app ? `From the ${hook.app} app` : "A custom webhook. You get its URL after the install.",
     })),
     ...(memory.length ? [{ kind: "Memory", name: memory.join(", "), detail: "Memory for a new space" }] : []),
   ]

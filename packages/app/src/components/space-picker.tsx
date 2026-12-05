@@ -14,6 +14,30 @@ import { cn } from "cn"
 import { useSpaces } from "../lib/use-spaces.js"
 import { Picker } from "./picker.js"
 
+function NewSpaceGroup(props: {
+  name: string | undefined
+  checked: boolean
+  onSelect: (name: string | undefined) => void
+}) {
+  return (
+    <>
+      <CommandSeparator alwaysRender />
+      <CommandGroup forceMount>
+        <CommandItem
+          forceMount
+          value="new"
+          className="gap-2"
+          data-checked={props.checked}
+          onSelect={() => props.onSelect(props.name)}
+        >
+          <IconPlus />
+          <span className="min-w-0 truncate">New space “{props.name}”</span>
+        </CommandItem>
+      </CommandGroup>
+    </>
+  )
+}
+
 export function SpacePicker(props: {
   value: string
   heading: string
@@ -65,25 +89,15 @@ export function SpacePicker(props: {
               ))}
             </CommandGroup>
             {props.newSpace ? (
-              <>
-                <CommandSeparator alwaysRender />
-                <CommandGroup forceMount>
-                  <CommandItem
-                    forceMount
-                    value="new"
-                    className="gap-2"
-                    data-checked={props.newSpace.checked && !query.trim()}
-                    onSelect={() => {
-                      if (newName) props.newSpace?.onSelect(newName)
-                      setOpen(false)
-                      setQuery("")
-                    }}
-                  >
-                    <IconPlus />
-                    <span className="min-w-0 truncate">New space “{newName}”</span>
-                  </CommandItem>
-                </CommandGroup>
-              </>
+              <NewSpaceGroup
+                name={newName}
+                checked={props.newSpace.checked && !query.trim()}
+                onSelect={(name) => {
+                  if (name) props.newSpace?.onSelect(name)
+                  setOpen(false)
+                  setQuery("")
+                }}
+              />
             ) : null}
           </CommandList>
         </Command>

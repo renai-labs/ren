@@ -3,8 +3,10 @@ export * as TemplateChoices from "./template-choices.js"
 import { Agent } from "@ren/schema/agent"
 import { Channel } from "@ren/schema/channel"
 import { Infra } from "@ren/schema/infra"
+import { Primitive } from "@ren/schema/primitive"
 import { Template } from "@ren/schema/template"
 import { TemplateInstall } from "@ren/schema/template-install"
+import { Slug } from "@ren/util/slug"
 
 export interface Resolution {
   readonly agents: ReadonlyArray<{
@@ -40,22 +42,21 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
     .map(([source, declaration]) => ({ source, name: names[source] ?? source, declaration }))
   const installedNames = agents.map((agent) => agent.name)
   const duplicateNames = [...Map.groupBy(installedNames, (name) => name)]
-    .filter((group) => group[1].length > 1)
-    .map((group) => group[0])
+    .filter(([, group]) => group.length > 1)
+    .map(([name]) => name)
   const reservedNames = [...new Set(Object.values(names).filter((name) => Agent.reserved.has(name)))]
   const unknownSelected = (input.agents ?? []).filter((name) => !sourceNameSet.has(name))
   const provided = input.agents
   const subsetProblem =
     input.destination.kind === "new" &&
-    provided !== undefined &&
+    provided &&
     unknownSelected.length === 0 &&
     !(provided.length === sourceNames.length && sourceNames.every((name) => provided.includes(name)))
       ? [{ code: "agent-subset" as const, message: "The new space installs every agent in the template." }]
       : []
   const includedChannels = Object.entries(entry.fragment.channels).filter(
     ([, declaration]) =>
-      !input.chatOnly &&
-      (input.destination.kind === "new" || declaration.agent === undefined || selected.has(declaration.agent)),
+      !input.chatOnly && (input.destination.kind === "new" || !declaration.agent || selected.has(declaration.agent)),
   )
   const includedChannelSlugs = new Set(includedChannels.map(([slug]) => slug))
   const excludedBindings = Object.keys(input.bindings ?? {}).filter((key) => !includedChannelSlugs.has(key))
@@ -64,7 +65,7 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
     slug,
     declaration,
     triggers: Object.entries(declaration.triggers ?? {}).map(([id, trigger]) =>
-      trigger.prompt === undefined ? { id } : { id, prompt: trigger.prompt },
+      trigger.prompt ? { id, prompt: trigger.prompt } : { id },
     ),
   }))
   const schedules = Object.entries(entry.fragment.schedules)
@@ -99,4 +100,40 @@ export const resolve = (entry: Template.Entry, input: TemplateInstall.Input): Re
   ]
 
   return { agents, channels, schedules, onboarding, problems }
+}
+
+export const free = (used: Set<string>, base: string) => {
+  const name = Slug.free(base, used, Primitive.maximumSlugLength)
+  used.add(name)
+  return name
+}
+
+export const nameAgents = (resolution: Resolution, input: TemplateInstall.Input, taken: ReadonlyArray<string>) => {
+  const used = new Set([...taken, ...Agent.reserved])
+  const problems: Array<TemplateInstall.Problem> = []
+  const agents = resolution.agents.map((agent) => {
+    if (!input.names?.[agent.source]) return { ...agent, name: free(used, agent.name) }
+    if (used.has(agent.name) && !Agent.reserved.has(agent.name))
+      problems.push({
+        code: "agent-name-taken",
+        message: `Agent name “${agent.name}” is already in use. Choose another name.`,
+        subject: agent.name,
+      })
+    used.add(agent.name)
+    return agent
+  })
+  return { agents, problems }
+}
+
+export const nameApps = (apps: Template.Fragment["apps"], taken: ReadonlyArray<string>) => {
+  const used = new Set(taken)
+  return Object.entries(apps).map(([slug, app]) => ({
+    slug,
+    app: {
+      ...app,
+      skills: Object.fromEntries(
+        Object.entries(app.skills).map(([skill, content]) => [free(used, skill), content] as const),
+      ),
+    },
+  }))
 }

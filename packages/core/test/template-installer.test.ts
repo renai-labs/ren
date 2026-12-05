@@ -481,6 +481,8 @@ describe("TemplateInstaller", () => {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
       const registry = yield* AppRegistry.Service
+      const appProfiles = yield* AppProfiles.Service
+      const database = yield* Database.Service
       const o = yield* InfraFixture.org
       const published = yield* registry.publish({
         apps: [
@@ -516,7 +518,7 @@ describe("TemplateInstaller", () => {
           }),
         ],
       })
-      expect(yield* TemplateCatalog.appsOf(["design-tool", "unlisted", "credits-search"])).toEqual([
+      expect(yield* TemplateCatalog.appsOf(database, ["design-tool", "unlisted", "credits-search"])).toEqual([
         { slug: "design-tool", name: "Design Tool", icon: null, access: "sign-in" },
         { slug: "credits-search", name: "Credits Search", icon: null, access: "credits" },
       ])
@@ -540,8 +542,8 @@ describe("TemplateInstaller", () => {
       ])
 
       const designId = published.apps.find((app) => app.slug === "design-tool")?.appId
-      if (!designId) return yield* Effect.die("design-tool was not published")
-      yield* (yield* AppProfiles.Service).create(o.admin, {
+      if (!designId) return yield* Effect.die(new Error("design-tool was not published"))
+      yield* appProfiles.create(o.admin, {
         appId: designId,
         name: "My design account",
         slug: "my-design",
@@ -555,7 +557,7 @@ describe("TemplateInstaller", () => {
       expect(receipt.created.filter((item) => item.kind === "app-account").map((item) => item.source)).toEqual([
         "credits-search",
       ])
-      const reached = yield* (yield* AppProfiles.Service).reachable({
+      const reached = yield* appProfiles.reachable({
         organizationId: o.admin.organizationId,
         spaceId: Option.some(receipt.spaceId),
       })

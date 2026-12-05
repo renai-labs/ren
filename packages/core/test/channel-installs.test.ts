@@ -123,7 +123,8 @@ describe("ChannelInstalls.requestConnect", () => {
       const shared = yield* Seed.agent({ organizationId: person.organizationId, spaceId: elsewhere }, "shared", {
         isSubagent: false,
       })
-      yield* (yield* Database.Service).db
+      const database = yield* Database.Service
+      yield* database.db
         .insert(Database.Schema.agent_membership)
         .values({ id: AgentMembership.ID.create(), space_id: spaceId, agent_id: shared })
       expect(yield* installs.requestConnect(agent, { provider: "github", agentId: shared })).toEqual({

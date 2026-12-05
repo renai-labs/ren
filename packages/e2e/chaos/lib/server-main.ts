@@ -82,7 +82,7 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(Envelope.layerLocal, Access.layer, OAuthFetch.layerPublic)),
 )
 
-const server = HttpRouter.serve(Routes.layer).pipe(
+const routed = HttpRouter.serve(Routes.layer).pipe(
   Layer.provide([
     Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer).pipe(
       Layer.provideMerge(BrainHost.layerCell),
@@ -112,6 +112,9 @@ const server = HttpRouter.serve(Routes.layer).pipe(
   Layer.provideMerge(DurableRunner.layerEffect),
   Layer.provideMerge(PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreSql()))),
   Layer.provide([BrainClient.layer, Settings.layer]),
+)
+
+const server = routed.pipe(
   Layer.provide([
     ChaosModels.layer,
     ProviderSettings.layer.pipe(
