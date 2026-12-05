@@ -1,49 +1,106 @@
 ---
 title: Models
 icon: Server
-description: Choose the model for each chat, set the default model, run agents on your own Claude or ChatGPT subscription, and create keys to call Ren's models from other tools.
+description: Use Ren's models on Ren credits, add providers with an API key or your members' subscriptions, choose which models chats can use, and create inference keys for other tools.
 ---
 
-Ren runs your agents on models from Anthropic, OpenAI, Google and other providers. By default, model calls use Ren credits. You can also run them on your organization's own Claude or ChatGPT subscription.
+A provider is a source of models for your agents. **Ren** is built in and uses Ren credits. You can add other providers, such as Anthropic, OpenAI or Groq, with your own API key or your members' subscriptions.
 
 <Screenshot
   shot="model-providers/providers"
-  alt="Settings Providers with the Anthropic and OpenAI tabs, Inference keys and Connect Claude"
+  alt="Settings Providers: the cards of Ren, Anthropic and OpenAI show On with their models and subscriptions, and the other providers show Connect"
   caption="Settings → Providers."
 />
+
+Some providers take only a key. Others, such as Anthropic, take a key or subscriptions.
+
+On a self-hosted Ren, the models come from its own config. See [Self-hosting](/docs/developers/self-hosting/).
 
 ## Pick a model
 
 In a [chat](/docs/chats/#model), select the model name in the composer, or press `⌘` + `'`. Next to it, pick the effort for models that think longer on hard work.
 
+The list groups the models by provider. A provider that has a key and subscriptions shows which of the two chats use, such as `Anthropic (subscription)`.
+
 When nobody picks one, Ren uses the first that is set: the chat's model, the [agent's](/docs/agents/), the [space's](/docs/spaces/#settings) **Default model**, the [organization's](/docs/organization/#default-model), then Ren's own default.
 
-## Run on your own subscription
+## Use Ren's models
 
-If your organization already pays for Claude or ChatGPT, agents can run on that subscription instead of Ren credits.
+Select **Ren** in **Settings → Providers**. The page shows the prices of each model per 1M tokens.
+
+Paid models use your organization's [Ren credits](/docs/billing/). Models with a **Free** badge use none. Ren counts your organization's requests to them against a daily limit, which starts again at 00:00 UTC.
+
+## Add a provider with an API key
 
 <Steps>
 
-1. An admin opens **Settings → Providers** and picks **Anthropic** or **OpenAI**.
-2. Select **Connect Claude** or **Connect ChatGPT**, and sign in to the subscription in the tab that opens.
+1. An admin opens **Settings → Providers** and searches for the provider.
+2. Select **Connect** on the provider's card.
+3. If the provider also has subscriptions, select the **API key** tab.
+4. Paste the API key. Some providers have more fields.
+5. Select **Save key**.
 
 </Steps>
 
-The subscription shows with its usage limits and when they reset. Calls to that provider's models then use it. When the sign-in expires, it shows **Expired**: sign in again to keep using it.
+The provider bills your organization per token. After you save the key, Ren shows only its last 4 characters. The provider's models then show in the model list of each chat. A wrong key fails at the first call in a chat.
 
-## Call Ren's models from other tools
+You can also open the provider and select **Add key**. **Replace key** and **Remove key** are on the same page.
 
-An inference key lets Claude Code, Codex or your own scripts call the models Ren offers, billed to your organization.
+## Run on your own subscription
+
+A subscription is a plan with a provider, such as Claude or ChatGPT. Every member can connect one, and the chats of your organization share it.
 
 <Steps>
 
-1. Open **Settings → Providers → Inference keys** and select **Create inference key**.
+1. Open **Settings → Providers** and select the provider, such as **Anthropic**.
+2. Under **Subscriptions**, select the button to connect, such as **Connect your Claude**.
+3. Under **1. Sign in**, select the button, and sign in to the provider in the tab that opens.
+4. Paste what the sign-in page shows under **2. Paste it here**.
+5. Select **Connect subscription**.
+
+</Steps>
+
+Each subscription shows as a card with its plan. When the provider reports limits, the card also shows the part of each limit it used and when each limit starts again. Calls to that provider's models then use the connected subscriptions, within their limits and with no bill per token.
+
+<Screenshot
+  shot="model-providers/subscriptions"
+  frame="detail"
+  alt="The Anthropic page: under Chats use, Subscriptions shows In use with 2 connected and API key shows Not added, and two Claude subscription cards show Active with their weekly limits"
+  caption="A provider that runs on two subscriptions."
+/>
+
+A subscription that needs a new sign-in shows **Sign in again** on its card. A subscription at its limit shows the time when it is free again. In a chat, Ren tells you when a subscription passes 75% of a limit.
+
+When every subscription that serves a model is at its limit, the chat stops and shows when the next limit ends.
+
+You can rename or remove a subscription that you connected. Admins can do this for every subscription.
+
+## Switch between a key and subscriptions
+
+A provider that has both uses only one of them for chats. An admin opens the provider and picks **Subscriptions** or **API key** under **Chats use**. The one that chats use shows **In use**.
+
+## Choose which models chats can use
+
+Only the models that are on show in the model list of a chat. An admin sets this on the page of each provider:
+
+- **A provider**: the switch at the top sets all its models to **On** or **Off**.
+- **One model**: the switch at the end of its row. A provider on subscriptions has no switch for each model. It lists the models that your plans include.
+
+A new model of a provider is on from the start. To find a model, filter the list by **On** or **Free**, or by type, such as **Chat** or **Image**.
+
+## Call Ren's models from other tools
+
+An inference key lets Claude Code, Codex or your own scripts call your organization's models. Calls to Ren's models use Ren credits, and calls to a provider on subscriptions use those subscriptions. Every member can create a key.
+
+<Steps>
+
+1. Open **Settings → Providers → Inference keys** and select **Create key**.
 2. Name it, such as `Work laptop`, and pick when it expires.
 3. Copy the key and the base URL into the tool. Ren shows the key only once.
 
 </Steps>
 
-Each key shows its calls, tokens and cost. **Revoke** stops it at once. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
+Open a key's row to see its calls, tokens and cost. To end a key, select **Revoke** in `⋯`. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
 
 ## Pricing
 
