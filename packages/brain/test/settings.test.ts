@@ -5,7 +5,7 @@ import type { Models } from "@ren/schema/models"
 import type { Session } from "@ren/schema/session"
 import type { SessionSettings } from "@ren/schema/session/settings"
 import { Settings } from "@ren/schema/settings"
-import { Option, Result, Struct } from "effect"
+import { Option, Result } from "effect"
 import { BrainSettings } from "../src/settings.js"
 
 const layer = (settings: Partial<Settings.Info>): Settings.Info => ({ permissions: [], references: [], ...settings })
@@ -146,9 +146,9 @@ describe("BrainSettings.resolve", () => {
         { name: "explore", isSubagent: true, settings: layer({}) },
       ],
     })
-    const resolved = (defaultModels: ModelTypes.Defaults = {}, available = catalogs) =>
+    const resolved = (defaultModels: ModelTypes.Defaults = {}) =>
       Result.getOrThrow(
-        BrainSettings.resolve(layers, { agent: null, model: Option.none(), defaultModels }, lookup, available),
+        BrainSettings.resolve(layers, { agent: null, model: Option.none(), defaultModels }, lookup, catalogs),
       )
     expect(resolved().primary.defaultModels).toEqual({
       image_generation: selection("agent"),
@@ -158,47 +158,51 @@ describe("BrainSettings.resolve", () => {
     expect(resolved({ image_generation: selection("chat") }).subagents.at(0)?.defaultModels?.image_generation).toEqual(
       selection("chat"),
     )
-    expect(resolved({ image_generation: selection("missing") }).primary.defaultModels?.image_generation).toEqual(
-      selection("agent"),
-    )
+  })
+  test("a chosen default model holds when it is gone, so the tool can say so; Ren's own default applies only while available", () => {
+    const selection = (modelId: string) => ({ providerId: "openai", modelId })
+    const served: Models.Catalog = {
+      endpoints: [
+        {
+          id: "openai",
+          protocol: "openai-responses",
+          baseUrl: "https://llm.ren.test/v1",
+          method: "subscription",
+          models: [
+            { id: "gpt-image", type: "image", protocol: "openai-images" },
+            { id: "transcribe", type: "transcription", protocol: "openai-transcription" },
+          ],
+        },
+      ],
+    }
+    const resolved = (stored: Omit<Stored, "agents">, available: Models.Catalog = served) =>
+      Result.getOrThrow(
+        BrainSettings.resolve(
+          read({ ...stored, agents: [primary()] }),
+          { agent: null, model: Option.none() },
+          lookup,
+          available,
+        ),
+      ).primary.defaultModels
+    const ren = layer({
+      model: stub,
+      defaultModels: { image_generation: selection("gpt-image"), video_generation: selection("sora") },
+    })
+    expect(
+      resolved({
+        ren,
+        organization: layer({ defaultModels: { video_generation: selection("sora") } }),
+        space: layer({ defaultModels: { image_generation: selection("gone") } }),
+      }),
+    ).toEqual({ image_generation: selection("gone"), video_generation: selection("sora") })
+    expect(resolved({ ren })).toEqual({ image_generation: selection("gpt-image") })
     expect(
       resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) => ({
-            ...endpoint,
-            models: endpoint.models.filter((model) => ["org", "ren", "audio"].includes(model.id)),
-          })),
-        },
-      ).primary.defaultModels?.image_generation,
-    ).toEqual(selection("org"))
-    expect(
-      resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) => ({
-            ...endpoint,
-            models: endpoint.models.filter((model) => ["ren", "audio"].includes(model.id)),
-          })),
-        },
-      ).primary.defaultModels?.image_generation,
-    ).toEqual(selection("ren"))
-    expect(
-      resolved(
-        {},
-        {
-          endpoints: catalogs.endpoints.map((endpoint) =>
-            Struct.evolve(endpoint, {
-              models: (models) =>
-                models.map((model) =>
-                  model.type === "image" ? Struct.assign(model, { type: "decision" as const }) : model,
-                ),
-            }),
-          ),
-        },
-      ).primary.defaultModels,
-    ).toEqual({ audio_transcription: selection("audio") })
-    expect(resolved({}, { endpoints: [] }).primary.defaultModels).toBeUndefined()
+        { ren, organization: layer({ defaultModels: { audio_transcription: selection("gpt-image") } }) },
+        { endpoints: [] },
+      ),
+    ).toEqual({ audio_transcription: selection("gpt-image") })
+    expect(resolved({ ren }, { endpoints: [] })).toBeUndefined()
   })
   test("the main agent gets the layers' instructions in order and the most specific model; a subagent gets its own instructions and falls back to that model", () => {
     const resolved = resolve({

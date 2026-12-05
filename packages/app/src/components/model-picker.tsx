@@ -47,6 +47,8 @@ const providerLabel = (model: Choice) =>
 
 const priceLabel = (model: Choice) => {
   if (model.free) return "Free"
+  if (model.price?.image !== undefined) return `${formatPerMillion(model.price.image)} / image`
+  if (model.price?.second !== undefined) return `${formatPerMillion(model.price.second)} / second`
   return model.price && `${formatPerMillion(model.price.input)} / ${formatPerMillion(model.price.output)}`
 }
 
@@ -138,7 +140,7 @@ function Highlight(props: { text: string; query: string }) {
 }
 
 interface Picker {
-  readonly current: Choice
+  readonly current: Choice | undefined
   readonly listed: boolean
   readonly variant: string | undefined
   readonly isCurrent: (model: Choice) => boolean
@@ -150,24 +152,25 @@ const usePicker = (
   models: ReadonlyArray<Choice>,
   value: SessionModel.Ref | undefined,
   onChange: (model: SessionModel.Ref) => void,
-): Picker | undefined => {
+  options: { readonly remember: boolean },
+): Picker => {
   const recent = Preference.usePreference(ChatPreferences.modelRecent)
   const setPreference = Preference.useSetPreference()
   const shown = ModelChoice.chip(models, value)
-  if (!shown) return undefined
-  const key = modelKey(shown.model)
-  const variant = value?.variant ?? shown.model.variants.at(0)?.id
+  const key = shown && modelKey(shown.model)
+  const variant = value?.variant ?? shown?.model.variants.at(0)?.id
   return {
-    current: shown.model,
-    listed: shown.listed,
+    current: shown?.model,
+    listed: shown?.listed ?? true,
     variant,
     isCurrent: (model) => modelKey(model) === key,
     variantOf: (model) => (modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, undefined)),
     pick: (model, next) => {
-      setPreference(
-        ChatPreferences.modelRecent,
-        [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
-      )
+      if (options.remember)
+        setPreference(
+          ChatPreferences.modelRecent,
+          [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
+        )
       onChange(ModelChoice.choose(model, next ?? (modelKey(model) === key ? variant : undefined)))
     },
   }
@@ -175,14 +178,33 @@ const usePicker = (
 
 const chipClass = "min-w-0 justify-start font-normal text-muted-foreground"
 
-function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOpen: () => void }) {
+function ModelChip(props: {
+  picker: Picker
+  placeholder?: string | undefined
+  disabled?: boolean | undefined
+  onOpen: () => void
+}) {
   const current = props.picker.current
+  if (!current)
+    return (
+      <InputGroupButton
+        size="sm"
+        disabled={props.disabled}
+        aria-label={`Choose model, ${props.placeholder ?? "none"}`}
+        aria-haspopup="dialog"
+        className={cn(chipClass, "max-w-72 shrink")}
+        onClick={props.onOpen}
+      >
+        <span className="truncate">{props.placeholder}</span>
+        <IconChevronDown className="-mr-1 -ml-0.5" />
+      </InputGroupButton>
+    )
   return (
     <InputGroupButton
       size="sm"
       disabled={props.disabled}
       title={props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`}
-      aria-label={`Choose model, ${props.picker.current.name}${props.picker.listed ? "" : ", not available"}`}
+      aria-label={`Choose model, ${current.name}${props.picker.listed ? "" : ", not available"}`}
       aria-haspopup="dialog"
       className={cn(chipClass, "max-w-72 shrink")}
       onMouseDown={(event) => event.preventDefault()}
@@ -206,9 +228,10 @@ function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOp
 }
 
 function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
-  const efforts = ModelChoice.efforts(props.picker.current)
+  const current = props.picker.current
+  const efforts = current ? ModelChoice.efforts(current) : []
   const variant = props.picker.variant
-  if (efforts.length === 0) return null
+  if (!current || efforts.length === 0) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -221,7 +244,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
       <DropdownMenuContent side="top" align="start" className="w-auto min-w-36">
         <DropdownMenuRadioGroup
           value={variant ?? ""}
-          onValueChange={(value: string) => props.picker.pick(props.picker.current, value)}
+          onValueChange={(value: string) => props.picker.pick(current, value)}
         >
           {efforts.map((effort) => (
             <DropdownMenuRadioItem key={effort} value={effort} closeOnClick>
@@ -384,10 +407,13 @@ function MoreModels(props: { count: number; onClick: () => void }) {
 function ModelDialog(props: {
   models: ReadonlyArray<Choice>
   picker: Picker
+  remember: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const recent = Preference.usePreference(ChatPreferences.modelRecent)
+  const remembered = Preference.usePreference(ChatPreferences.modelRecent)
+  const chosen = props.picker.current
+  const recent = props.remember ? remembered : []
   const logos = useProviderLogos()
   const [query, setQuery] = useState("")
   const [navigated, setNavigated] = useState(false)
@@ -402,7 +428,7 @@ function ModelDialog(props: {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const groups = groupsOf(props.models, {
     query,
-    recent: [modelKey(props.picker.current), ...recent.filter((key) => key !== modelKey(props.picker.current))],
+    recent: chosen ? [modelKey(chosen), ...recent.filter((key) => key !== modelKey(chosen))] : recent,
     expanded,
   })
   const rows = groups.flatMap((group) => group.models.map((model): Row => ({ key: modelKey(model), model, group })))
@@ -580,13 +606,16 @@ function ModelDialog(props: {
 export function ModelPicker(props: {
   models: ReadonlyArray<Choice>
   value: SessionModel.Ref | undefined
+  placeholder?: string | undefined
+  remember?: boolean | undefined
   loading?: boolean | undefined
   disabled?: boolean | undefined
   onChange: (model: SessionModel.Ref) => void
   open?: boolean | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
 }) {
-  const picker = usePicker(props.models, props.value, props.onChange)
+  const remember = props.remember ?? true
+  const picker = usePicker(props.models, props.value, props.onChange, { remember })
   const [own, setOwn] = useState(false)
   const open = props.open ?? own
   const setOpen = (next: boolean) => {
@@ -602,12 +631,17 @@ export function ModelPicker(props: {
         </InputGroupButton>
       </Loading>
     )
-  if (!picker) return null
+  if (!picker.current && props.placeholder === undefined) return null
   return (
     <span className="ml-auto flex min-w-0 items-center gap-0.5">
-      <ModelChip picker={picker} disabled={props.disabled} onOpen={() => setOpen(true)} />
+      <ModelChip
+        picker={picker}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        onOpen={() => setOpen(true)}
+      />
       <EffortChip picker={picker} disabled={props.disabled} />
-      <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />
+      <ModelDialog models={props.models} picker={picker} remember={remember} open={open} onOpenChange={setOpen} />
     </span>
   )
 }

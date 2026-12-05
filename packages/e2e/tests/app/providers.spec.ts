@@ -10,7 +10,7 @@ test("an admin connects a key from the grid (bad, then good) and turns the provi
   await page.getByRole("textbox", { name: "Search providers" }).fill("groq")
   await expect(grid.getByRole("listitem")).toHaveCount(1)
   const card = grid.getByRole("listitem", { name: "Groq" })
-  await expect(card.getByText("1 model")).toBeVisible()
+  await expect(card.getByText("1 chat · 1 image")).toBeVisible()
   await card.getByRole("button", { name: "Connect Groq" }).click()
 
   const connect = page.getByRole("dialog", { name: "Connect Groq" })
@@ -92,10 +92,10 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByText("Anthropic subscription connected")).toBeVisible()
 
   await card.getByRole("link", { name: "Anthropic" }).click()
-  const chatsUse = page.getByRole("group", { name: "Chats use" })
-  await expect(chatsUse.getByRole("radio", { name: /Subscriptions/u })).toBeChecked()
-  await expect(chatsUse.getByText("1 connected")).toBeVisible()
-  await expect(chatsUse.getByRole("radio", { name: /API key/u })).toBeDisabled()
+  const modelsUse = page.getByRole("group", { name: "Models use" })
+  await expect(modelsUse.getByRole("radio", { name: /Subscriptions/u })).toBeChecked()
+  await expect(modelsUse.getByText("1 connected")).toBeVisible()
+  await expect(modelsUse.getByRole("radio", { name: /API key/u })).toBeDisabled()
   await expect(page.getByRole("heading", { name: "Models your subscriptions serve (2)" })).toBeVisible()
   await expect(
     page.getByRole("table", { name: "Models" }).getByRole("row", { name: /Claude Opus 5.5/u }),
@@ -111,4 +111,38 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toHaveCount(0)
   await page.getByRole("button", { name: "More models (1)" }).click()
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toBeVisible()
+})
+
+test("an admin picks the organization's image model from a connected provider; it shows Not available while that provider is off", async ({
+  page,
+}) => {
+  await createOrganization(page.request, { name: "Mary Jackson" })
+  await page.goto("/settings/general")
+  await expect(page.getByRole("heading", { name: "Tool models" })).toHaveCount(0)
+
+  await page.goto("/settings/providers")
+  const card = page.getByRole("list", { name: "Providers" }).getByRole("listitem", { name: "Groq" })
+  await card.getByRole("button", { name: "Connect Groq" }).click()
+  const connect = page.getByRole("dialog", { name: "Connect Groq" })
+  await connect.getByLabel("API key").fill("sk-good-1234")
+  await connect.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Groq key saved")).toBeVisible()
+
+  await page.goto("/settings/general")
+  await page.getByRole("button", { name: "Choose model, Automatic" }).click()
+  await page
+    .getByRole("dialog", { name: "Choose model" })
+    .getByRole("button", { name: /^Flux 5/u })
+    .click()
+  await expect(page.getByRole("button", { name: "Choose model, Flux 5" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Choose model, Flux 5" })).toBeVisible()
+
+  await page.goto("/settings/providers/groq")
+  await page.getByRole("switch", { name: "Groq on" }).click()
+  await expect(page.getByRole("switch", { name: "Groq on" })).not.toBeChecked()
+  await page.goto("/settings/general")
+  await expect(page.getByRole("button", { name: "Choose model, flux-5, not available" })).toBeVisible()
+  await page.getByRole("button", { name: "Use automatic: image model" }).click()
+  await expect(page.getByRole("heading", { name: "Tool models" })).toHaveCount(0)
 })

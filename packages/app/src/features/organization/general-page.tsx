@@ -4,6 +4,7 @@ import { Session } from "@ren/schema/session"
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { toast } from "@ren/ui/sonner"
 import { InstructionsField } from "../../components/instructions-field.js"
+import { DefaultModels } from "../../components/default-models.js"
 import { EditableText } from "../../components/editable-text.js"
 import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
@@ -86,6 +87,14 @@ export function GeneralSettingsPage() {
           </Row>,
         ]}
       </Rows>
+      <DefaultModels
+        description="The model each tool uses in every space, from any provider that is on. A space can choose its own."
+        own={current.defaultModels}
+        placeholder="Automatic"
+        clearLabel="Use automatic"
+        disabled={!canUpdate}
+        onChange={(defaultModels) => saveSettings({ defaultModels })}
+      />
       <Section
         title="Instructions"
         description="Shared guidance for every agent in your organization. Spaces can add their own."

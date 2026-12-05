@@ -1,8 +1,18 @@
 import { useState } from "react"
-import type { ProviderInfo, ProviderModel, ProviderModelList, RenInferenceConnection } from "@ren/client"
+import type { ModelsPrice, ProviderInfo, ProviderModel, ProviderModelList, RenInferenceConnection } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { IconArrowLeft, IconBrain, IconFileText, IconKey, IconPhoto, IconPlus, IconTrash } from "@tabler/icons-react"
+import {
+  IconArrowLeft,
+  IconBrain,
+  IconFileText,
+  IconKey,
+  IconMicrophone,
+  IconPhoto,
+  IconPlus,
+  IconTrash,
+  IconVideo,
+} from "@tabler/icons-react"
 import { Badge } from "@ren/ui/badge"
 import { Button, buttonVariants } from "@ren/ui/button"
 import { Card } from "@ren/ui/card"
@@ -70,7 +80,23 @@ const features = [
   { label: "Reasoning", icon: IconBrain, has: (model: ProviderModel) => model.reasoning },
   { label: "Reads images", icon: IconPhoto, has: (model: ProviderModel) => model.input.includes("image") },
   { label: "Reads PDFs", icon: IconFileText, has: (model: ProviderModel) => model.input.includes("pdf") },
+  { label: "Reads video", icon: IconVideo, has: (model: ProviderModel) => model.input.includes("video") },
+  { label: "Reads audio", icon: IconMicrophone, has: (model: ProviderModel) => model.input.includes("audio") },
 ]
+
+const prices = (
+  type: string,
+): ReadonlyArray<{ readonly label: string; readonly of: (price: ModelsPrice) => number | undefined }> => {
+  if (type === "image") return [{ label: "Per image", of: (price) => price.image }]
+  if (type === "video") return [{ label: "Per second", of: (price) => price.second }]
+  return [
+    { label: "Input /1M", of: (price) => price.input },
+    { label: "Output /1M", of: (price) => price.output },
+    { label: "Cache read /1M", of: (price) => price.cacheRead },
+  ]
+}
+
+const hasContext = (type: string) => type !== "image" && type !== "video"
 
 function Features(props: { model: ProviderModel }) {
   return (
@@ -106,22 +132,22 @@ function ModelName(props: { model: ProviderModel }) {
   )
 }
 
-function ModelHeader(props: { subscription: boolean }) {
+function ModelHeader(props: { subscription: boolean; type: string }) {
   return (
     <TableHeader>
       <TableRow>
         <TableHead>Model</TableHead>
         <TableHead>Features</TableHead>
         <TableHead className="text-right">Released</TableHead>
-        <TableHead className="text-right">Context</TableHead>
+        {hasContext(props.type) ? <TableHead className="text-right">Context</TableHead> : null}
         {props.subscription ? (
           <TableHead>Plans</TableHead>
         ) : (
-          <>
-            <TableHead className="text-right">Input /1M</TableHead>
-            <TableHead className="text-right">Output /1M</TableHead>
-            <TableHead className="text-right">Cache read /1M</TableHead>
-          </>
+          prices(props.type).map((column) => (
+            <TableHead key={column.label} className="text-right">
+              {column.label}
+            </TableHead>
+          ))
         )}
         {props.subscription ? null : <TableHead className="w-16">On</TableHead>}
       </TableRow>
@@ -131,6 +157,7 @@ function ModelHeader(props: { subscription: boolean }) {
 
 function ModelRow(props: {
   model: ProviderModel
+  type: string
   subscription: boolean
   onSwitch?: ((enabled: boolean) => void) | undefined
 }) {
@@ -144,15 +171,17 @@ function ModelRow(props: {
         <Features model={model} />
       </TableCell>
       <TableCell className="text-right whitespace-nowrap tabular-nums">{released(model.released)}</TableCell>
-      <TableCell className="text-right tabular-nums">{tokens(model.context)}</TableCell>
+      {hasContext(props.type) ? (
+        <TableCell className="text-right tabular-nums">{tokens(model.context)}</TableCell>
+      ) : null}
       {props.subscription ? (
         <TableCell className="whitespace-nowrap">{model.plans?.join(", ") ?? "–"}</TableCell>
       ) : (
-        <>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.input)}</TableCell>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.output)}</TableCell>
-          <TableCell className="text-right tabular-nums">{usd(model.price?.cacheRead)}</TableCell>
-        </>
+        prices(props.type).map((column) => (
+          <TableCell key={column.label} className="text-right tabular-nums">
+            {usd(model.price ? column.of(model.price) : undefined)}
+          </TableCell>
+        ))
       )}
       {props.subscription ? null : (
         <TableCell>
@@ -235,12 +264,13 @@ function Models(props: { providerId: string; name: string; provider: ProviderInf
           <EmptyState>{list.isError ? errorMessage(list.error) : emptyText(props.name, type, filter)}</EmptyState>
         ) : (
           <Table aria-label="Models">
-            <ModelHeader subscription={subscription} />
+            <ModelHeader subscription={subscription} type={type} />
             <TableBody>
               {shown.map((model) => (
                 <ModelRow
                   key={model.id}
                   model={model}
+                  type={type}
                   subscription={subscription}
                   onSwitch={
                     data.canManage && !subscription
@@ -409,7 +439,7 @@ function ProviderControls(props: { provider: ProviderInfo }) {
   )
 }
 
-function ChatsUse(props: { provider: ProviderInfo }) {
+function ModelsUse(props: { provider: ProviderInfo }) {
   const { api } = RouterContext.useRouterContext()
   const update = useMutation(api.provider.update.mutationOptions())
   const provider = props.provider
@@ -449,7 +479,7 @@ function ChatsUse(props: { provider: ProviderInfo }) {
   const active = provider.method === "key" ? "key" : "subscription"
   return (
     <FieldSet>
-      <FieldLegend variant="label">Chats use</FieldLegend>
+      <FieldLegend variant="label">Models use</FieldLegend>
       <RadioGroup
         value={active}
         className="grid-cols-1 sm:grid-cols-2"
@@ -471,11 +501,11 @@ function ChatsUse(props: { provider: ProviderInfo }) {
           >
             <RadioGroupItem
               value={option.value}
-              id={`chats-use-${option.value}`}
+              id={`models-use-${option.value}`}
               disabled={!ready[option.value] && option.value !== active}
             />
             <FieldContent>
-              <FieldLabel htmlFor={`chats-use-${option.value}`}>
+              <FieldLabel htmlFor={`models-use-${option.value}`}>
                 {option.title}
                 {option.value === active ? <Badge variant="secondary">In use</Badge> : null}
               </FieldLabel>
@@ -488,8 +518,8 @@ function ChatsUse(props: { provider: ProviderInfo }) {
         <Alert>
           <AlertDescription>
             {active === "subscription" && unusable.length > 0
-              ? `Chats can’t use ${provider.name} now: ${unusable.join(", ")}.`
-              : `Chats can’t use ${provider.name} yet: ${active === "key" ? "add a key" : "connect a subscription"}, or switch to the other once it is connected.`}
+              ? `Agents can’t use ${provider.name} now: ${unusable.join(", ")}.`
+              : `Agents can’t use ${provider.name} yet: ${active === "key" ? "add a key" : "connect a subscription"}, or switch to the other once it is connected.`}
           </AlertDescription>
         </Alert>
       )}
@@ -508,7 +538,7 @@ function ProviderConnection(props: { provider: ProviderInfo }) {
   const failed = (action: string) => (error: unknown) => toast.error(action, { description: errorMessage(error) })
   return (
     <div className="flex flex-col gap-6">
-      {provider.methods.length > 1 ? <ChatsUse provider={provider} /> : null}
+      {provider.methods.length > 1 ? <ModelsUse provider={provider} /> : null}
       {provider.methods.includes("key") ? (
         <KeySection
           provider={provider}

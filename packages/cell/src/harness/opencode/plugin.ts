@@ -656,13 +656,14 @@ export const make = (
             }),
           )
           yield* tool.hook("execute.before", (event) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (event.tool === "subagent") event.input = withoutModel(event.input)
               const type = mediaTypes[event.tool]
               if (!type || !Predicate.isObject(event.input)) return
               const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
-              if (Predicate.isUndefined(event.input.model) && selected)
-                event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
+              if (!Predicate.isUndefined(event.input.model) || !selected) return
+              yield* OpenCodeModelTools.ensureListed(Ref.getUnsafe(models), type, selected)
+              event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
             }),
           )
           yield* context.permission.hook("evaluate", (event) =>

@@ -205,23 +205,7 @@ export const layer = Layer.effect(
     const historyMemory = yield* Semaphore.make(historyMemoryBytes)
 
     const choices = (actor: Actor.Info) =>
-      catalog.catalog(actor.organizationId).pipe(
-        Effect.map((found) =>
-          found.endpoints.flatMap((endpoint) =>
-            endpoint.models
-              .filter((model) => model.type === "chat")
-              .map((model): SessionModel.Choice => {
-                const row = {
-                  id: model.id,
-                  providerID: endpoint.id,
-                  name: model.name ?? model.id,
-                  variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
-                }
-                return Object.assign(row, SessionModel.listed(endpoint, model))
-              }),
-          ),
-        ),
-      )
+      catalog.catalog(actor.organizationId).pipe(Effect.map((found) => SessionModel.choices(found.endpoints, "chat")))
 
     const visibleTo = (actor: Actor.Info, action: string) =>
       and(
