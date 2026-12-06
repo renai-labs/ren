@@ -18,13 +18,16 @@ description: Read when someone asks to invite or add a person, whether an invite
 
 - A space's members: `tools.ren.space_member_list({ spaceId })` lists them, active and pending (invited people who have not accepted yet). Answer "has Sam accepted?" from it.
 - People who asked to join a space: `space_join_request_list`.
-- The organization's full member list and its email invitations are on **Settings → Members** (tabs **Members**, **Invitations** and **Links**), for admins. You cannot read them; say so and point there.
+- The organization's members: `tools.ren.organization_member_list()` lists each person with their role and the date they joined. Any member can read it.
+- The organization's email invitations: `organization_invitation_list({ status? })` lists them with their status (`pending`, `accepted`, `rejected`, `canceled` or `expired`), newest first. Only admins and owners see them; for anyone else the list is empty. Answer "did Sam accept the invitation?" from it.
+- In the app, both are on **Settings → Members** (tabs **Members**, **Invitations** and **Links**), for admins.
 - Use a person's name only as a tool gave it.
 
 ## Add people
 
 - **To a space**, when the person is already in the organization or has a pending invitation to it: `tools.ren.space_member_create({ spaceId, userId })` or `{ spaceId, email }`, after a yes. Otherwise it fails with "Invite this person to the organization first."
-- **To the organization**: only an admin can invite, from **Settings → Members**. **Invite members** sends an email (the person joins the spaces picked there when they accept); **Invite links** makes a link that expires after 1, 7 or 30 days, and anyone who opens it joins as a **Member**, in General Space and the spaces picked. You can make an organization invite link with `tools.ren.organization_invite_link_create` when an admin asks; list and revoke them with `organization_invite_link_list` and `organization_invite_link_revoke`. You cannot send an email invitation: tell an admin where to do it.
+- **To the organization**: only an admin or owner can invite. When one asks, `tools.ren.organization_invitation_create({ email, role?, spaceIds? })` sends the invitation email. The role is `member` (the default) or `admin`; `spaceIds` are shared spaces that the person who asks is in. When the invitee accepts, they join the organization, General Space and those spaces. `organization_invitation_cancel({ id })` stops a pending invitation. In the app, **Invite members** on **Settings → Members** does the same.
+- **Invite links**: a link that expires after 1, 7 or 30 days; anyone who opens it joins as a **Member**, in General Space and the spaces picked. Make one with `tools.ren.organization_invite_link_create` when an admin asks; list and revoke them with `organization_invite_link_list` and `organization_invite_link_revoke`.
 - **A space invite link** adds anyone in the organization to the space: `space_invite_link_get`, and `space_invite_link_reset` to replace a leaked one.
 - **Requests to join a space**: approve or decline with `space_join_request_approve` and `space_join_request_decline` when a member of the space asks you to.
 - **Remove** someone from a space with `space_member_archive`, only on a clear ask: they lose its chats, apps and secrets. Removing someone from the organization or changing a role is an admin's, on **Settings → Members**.
