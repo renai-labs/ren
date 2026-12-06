@@ -1,16 +1,18 @@
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { Artifact } from "@ren/schema/artifact"
-import type { Auth } from "@ren/schema/auth"
+import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Channel } from "@ren/schema/channel"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
 import { Memory } from "@ren/schema/memory"
 import { Models } from "@ren/schema/models"
+import { Schedule } from "@ren/schema/schedule"
 import { Session } from "@ren/schema/session"
 import { SessionSettings } from "@ren/schema/session/settings"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
+import { Webhook } from "@ren/schema/webhook"
 import { Context, Effect, Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
 import { Host } from "./host.js"
@@ -107,6 +109,56 @@ export const PullMemory = Schema.Struct({
   description: "The root files of the organization’s memory and of the brain’s space’s memory (memory M8).",
 })
 
+export interface PullPerson extends Schema.Schema.Type<typeof PullPerson> {}
+export const PullPerson = Schema.Struct({
+  userId: Auth.UserID,
+  name: Schema.String,
+  role: Auth.Role.annotate({ description: "The person’s role in the organization." }),
+  timeZone: Schema.NullOr(Schema.String).annotate({ description: "Null when the person has not set one." }),
+}).annotate({ identifier: "Host.PullPerson" })
+
+export interface PullSchedule extends Schema.Schema.Type<typeof PullSchedule> {}
+export const PullSchedule = Schema.Struct({
+  name: Schema.String,
+  slug: Schema.String,
+  status: Schedule.Status,
+  when: Schedule.When,
+  target: Schema.Literals(["new-chat", "chat"]).annotate({
+    description: "`new-chat` starts a chat at each run; `chat` sends the message to one chat.",
+  }),
+}).annotate({ identifier: "Host.PullSchedule" })
+
+export interface PullWebhook extends Schema.Schema.Type<typeof PullWebhook> {}
+export const PullWebhook = Schema.Struct({
+  name: Schema.String,
+  slug: Schema.String,
+  mode: Webhook.Mode,
+}).annotate({ identifier: "Host.PullWebhook" })
+
+export interface PullPlace extends Schema.Schema.Type<typeof PullPlace> {}
+export const PullPlace = Schema.Struct({
+  provider: Channel.Provider,
+  place: Schema.String.annotate({ description: "The name of the Slack channel, repository or team." }),
+}).annotate({ identifier: "Host.PullPlace" })
+
+export interface PullContext extends Schema.Schema.Type<typeof PullContext> {}
+export const PullContext = Schema.Struct({
+  organization: Schema.Struct({ name: Schema.String }),
+  space: Schema.Struct({ id: Space.ID, name: Schema.String, description: Schema.NullOr(Schema.String) }),
+  appUrl: Schema.NullOr(Schema.String).annotate({
+    description: "The app’s address, without a trailing slash. Null when this Ren has none.",
+  }),
+  people: Schema.Array(PullPerson).annotate({ description: "The space’s members, at most 50." }),
+  schedules: Schema.Array(PullSchedule).annotate({ description: "The space’s live schedules, at most 30." }),
+  webhooks: Schema.Array(PullWebhook).annotate({ description: "The space’s live webhooks, at most 30." }),
+  channels: Schema.Array(PullPlace).annotate({
+    description: "The channels, repositories and teams linked to the space, at most 30.",
+  }),
+}).annotate({
+  identifier: "Host.PullContext",
+  description: "What the brain’s root chats know at each turn about their organization, space, app and people.",
+})
+
 export interface PullChat extends Schema.Schema.Type<typeof PullChat> {}
 export const PullChat = Schema.Struct({
   id: Session.ID,
@@ -143,6 +195,7 @@ export const PullReply = Schema.Struct({
   ),
   layers: SessionSettings.Layers,
   memory: Schema.optionalKey(PullMemory).annotate({ description: "Omitted by a Ren that has no memory yet." }),
+  context: Schema.optionalKey(PullContext).annotate({ description: "Omitted by an older Ren." }),
   chats: Schema.Array(PullChat),
   computeRevision: Schema.optionalKey(Schema.Int).annotate({
     description:
