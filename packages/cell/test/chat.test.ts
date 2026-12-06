@@ -120,7 +120,7 @@ test("a message whose id comes from a client clock 1 s ahead gets exactly one re
     }),
   ))
 
-test("the model learns who speaks when another member sends a message, and the transcript keeps what each typed", () =>
+test("the model learns who speaks at the first message and when another member sends one, and the transcript keeps what each typed", () =>
   live(
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()
@@ -129,7 +129,7 @@ test("the model learns who speaks when another member sends a message, and the t
       const ada = yield* brain.chatAs({ sub: "user_1", name: "Ada (ada@example.com)" })
       const grace = yield* brain.chatAs({ sub: "user_2", name: "Grace Hopper" })
       const turns = [
-        { chat: ada, note: "" },
+        { chat: ada, note: '\n\n<message_from user="Ada (ada@example.com)" user_id="user_1" />' },
         { chat: grace, note: '\n\n<message_from user="Grace Hopper" user_id="user_2" />' },
         { chat: grace, note: "" },
         { chat: ada, note: '\n\n<message_from user="Ada (ada@example.com)" user_id="user_1" />' },
@@ -159,7 +159,7 @@ test("the model learns who speaks when another member sends a message, and the t
     }),
   ))
 
-test("the model sees where a channel message came from above its text on every call, and the transcript keeps the typed text and each origin", () =>
+test("the model sees where a channel message or a schedule run came from above its text on every call, and the transcript keeps the typed text and each origin", () =>
   live(
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()
@@ -183,7 +183,9 @@ test("the model sees where a channel message came from above its text on every c
       const schedule = { scheduleId: "sch_1", name: "Daily report", scheduledAt: "2026-10-28T08:00:00.000Z" }
       yield* brain.send(`and then ${second.marker}`, { schedule })
       const call = yield* Effect.promise(() => second.called())
-      expect(call.text).toBe(`and then ${second.marker}`)
+      expect(call.text).toBe(
+        `Schedule “Daily report” · run for 2026-10-28 08:00 UTC\nAutomated run: nobody wrote to you. Below is the schedule’s saved message, sent as its owner. Follow it, and send the result only where it says.\n---\n\nand then ${second.marker}`,
+      )
       expect(JSON.stringify(call.body.messages)).toContain(JSON.stringify(`${header}${text}`))
       yield* brain.opencode.experimental.session.wait({ sessionID: SessionID.make(brain.id) })
       const page = yield* brain.chat.session["session.messages"]({ params: { sessionID: brain.id }, query: {} })

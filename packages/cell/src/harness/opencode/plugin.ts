@@ -21,6 +21,7 @@ import { Models } from "@ren/schema/models"
 import type { ModelTypes } from "@ren/schema/model-types"
 import { Channel } from "@ren/schema/channel"
 import { ChannelOrigin } from "@ren/schema/channel-origin"
+import { ScheduleOrigin } from "@ren/schema/schedule-origin"
 import { WebhookOrigin } from "@ren/schema/webhook-origin"
 import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
@@ -194,11 +195,21 @@ const webhookHeader = (origin: WebhookOrigin.Info) =>
     "---\n\n",
   ].join("\n")
 
+const decodeSchedule = Schema.decodeUnknownOption(Schema.Struct({ schedule: ScheduleOrigin.Info }))
+
+const scheduleHeader = (origin: ScheduleOrigin.Info) =>
+  [
+    `Schedule “${origin.name}” · run for ${origin.scheduledAt.slice(0, 16).replace("T", " ")} UTC`,
+    "Automated run: nobody wrote to you. Below is the schedule’s saved message, sent as its owner. Follow it, and send the result only where it says.",
+    "---\n\n",
+  ].join("\n")
+
 const headerOf = (metadata: unknown) =>
-  Option.orElse(
+  Option.firstSomeOf([
     Option.map(decodeOrigin(metadata), (found) => channelHeader(found.channel)),
-    () => Option.map(decodeWebhook(metadata), (found) => webhookHeader(found.webhook)),
-  )
+    Option.map(decodeWebhook(metadata), (found) => webhookHeader(found.webhook)),
+    Option.map(decodeSchedule(metadata), (found) => scheduleHeader(found.schedule)),
+  ])
 
 const metadataOf = (session: Plugin.Context["session"], sessionID: SessionID) =>
   session.context({ sessionID }).pipe(
@@ -403,7 +414,10 @@ export const make = (
             event.messages = event.messages.map((message, index) => {
               const speaker = speakers[index]
               const previous = speakers.slice(0, index).findLast(Predicate.isNotUndefined)
-              if (message.role !== "user" || !speaker || !previous || previous.userID === speaker.userID) return message
+              // oxlint-disable-next-line ren/no-comments -- The first person is named too, unless a channel, webhook or schedule header already says where the message came from.
+              const first = !previous && Option.isNone(headerOf(metadata.get(message.id ?? "")))
+              if (message.role !== "user" || !speaker || (!first && (!previous || previous.userID === speaker.userID)))
+                return message
               const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
               return Message.make({
                 ...Struct.omit(message, ["content"]),
