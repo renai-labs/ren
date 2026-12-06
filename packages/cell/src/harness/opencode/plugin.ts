@@ -21,6 +21,7 @@ import { Models } from "@ren/schema/models"
 import type { ModelTypes } from "@ren/schema/model-types"
 import { Channel } from "@ren/schema/channel"
 import { ChannelOrigin } from "@ren/schema/channel-origin"
+import { RelayOrigin } from "@ren/schema/relay-origin"
 import { ScheduleOrigin } from "@ren/schema/schedule-origin"
 import { WebhookOrigin } from "@ren/schema/webhook-origin"
 import { Hand } from "@ren/schema/hand"
@@ -204,11 +205,21 @@ const scheduleHeader = (origin: ScheduleOrigin.Info) =>
     "---\n\n",
   ].join("\n")
 
+const decodeRelay = Schema.decodeUnknownOption(Schema.Struct({ relay: RelayOrigin.Info }))
+
+const relayHeader = (origin: RelayOrigin.Info) =>
+  [
+    `Message from the chat ${origin.fromTitle ? `“${origin.fromTitle}” (${origin.fromSessionId})` : origin.fromSessionId} · sent for ${origin.person} by the agent “${origin.agent}”`,
+    "An agent relayed it from that chat on the person’s behalf: the person did not write it here. Your replies stay in this chat; send a message to that chat only when this message asks you to.",
+    "---\n\n",
+  ].join("\n")
+
 const headerOf = (metadata: unknown) =>
   Option.firstSomeOf([
     Option.map(decodeOrigin(metadata), (found) => channelHeader(found.channel)),
     Option.map(decodeWebhook(metadata), (found) => webhookHeader(found.webhook)),
     Option.map(decodeSchedule(metadata), (found) => scheduleHeader(found.schedule)),
+    Option.map(decodeRelay(metadata), (found) => relayHeader(found.relay)),
   ])
 
 const metadataOf = (session: Plugin.Context["session"], sessionID: SessionID) =>
@@ -414,7 +425,7 @@ export const make = (
             event.messages = event.messages.map((message, index) => {
               const speaker = speakers[index]
               const previous = speakers.slice(0, index).findLast(Predicate.isNotUndefined)
-              // oxlint-disable-next-line ren/no-comments -- The first person is named too, unless a channel, webhook or schedule header already says where the message came from.
+              // oxlint-disable-next-line ren/no-comments -- The first person is named too, unless a channel, webhook, schedule or relay header already says where the message came from.
               const first = !previous && Option.isNone(headerOf(metadata.get(message.id ?? "")))
               if (message.role !== "user" || !speaker || (!first && (!previous || previous.userID === speaker.userID)))
                 return message

@@ -22,7 +22,7 @@ A chat is a conversation with Ren in a space. It uses that space's instructions,
 
 ## Send work to an existing chat
 
-Ren has no tool to post a message into another chat directly. To send one, create a schedule that targets that chat and runs right away: `schedule_create({ spaceId, name, when: { in: "1 minute" }, target: { sessionId }, message })`. The message arrives as the schedule's owner, so write who it is from and why. Tell the person it will arrive within a minute. Use it only when someone asked you to tell that chat something.
+`tools.ren.session_prompt({ id, text })` sends a message into another chat as the person you act for. It waits behind that chat's current turn and starts a turn when the chat is idle; `delivery: "steer"` makes the chat read it in its current turn. That chat sees which chat it came from and who it was sent for, but not this chat's messages, so write a message that stands alone. Use it only when someone asked you to tell or ask that chat something, find the chat with `session_list` first, and never send to the chat you are in. The answer stays in that chat: read it later with `chat_messages` when the person asks.
 
 ## Models
 

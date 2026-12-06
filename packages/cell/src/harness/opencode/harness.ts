@@ -463,6 +463,7 @@ const send = Effect.fn("OpenCodeHarness.send")(function* (
         ...(input.channel && { channel: input.channel }),
         ...(input.schedule && { schedule: input.schedule }),
         ...(input.webhook && { webhook: input.webhook }),
+        ...(input.relay && { relay: input.relay }),
         ...(input.task && { task: input.task }),
       },
     })

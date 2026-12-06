@@ -154,6 +154,7 @@ const resources: ReadonlyArray<Resource> = [
     name: "session",
     one: "a session",
     many: "sessions",
+    descriptions: { prompt: "Send a message into a chat" },
   },
   {
     group: "task",

@@ -2,6 +2,7 @@ export * as SessionMessage from "./message.js"
 
 import { Schema } from "effect"
 import { ChannelOrigin } from "../channel-origin.js"
+import { RelayOrigin } from "../relay-origin.js"
 import { ScheduleOrigin } from "../schedule-origin.js"
 import { WebhookOrigin } from "../webhook-origin.js"
 import { TaskAssignment } from "../task-assignment.js"
@@ -174,6 +175,7 @@ export const User = Schema.Struct({
   channel: Schema.optionalKey(ChannelOrigin.Info),
   schedule: Schema.optionalKey(ScheduleOrigin.Info),
   webhook: Schema.optionalKey(WebhookOrigin.Info),
+  relay: Schema.optionalKey(RelayOrigin.Info),
   task: Schema.optionalKey(TaskAssignment.Info),
 }).annotate({ identifier: "SessionMessage.User" })
 

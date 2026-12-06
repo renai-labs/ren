@@ -17,6 +17,7 @@ import { ChannelOrigin } from "@ren/schema/channel-origin"
 import { FileSystem } from "@ren/schema/file-system"
 import { Form } from "@ren/schema/form"
 import { Permission } from "@ren/schema/permission"
+import { RelayOrigin } from "@ren/schema/relay-origin"
 import { ScheduleOrigin } from "@ren/schema/schedule-origin"
 import { WebhookOrigin } from "@ren/schema/webhook-origin"
 import { SessionError } from "@ren/schema/session/error"
@@ -43,6 +44,9 @@ const decodeSchedule = Schema.decodeUnknownOption(FromSchedule)
 
 const FromWebhook = Schema.Struct({ metadata: Schema.Struct({ webhook: WebhookOrigin.Info }) })
 const decodeWebhook = Schema.decodeUnknownOption(FromWebhook)
+
+const FromRelay = Schema.Struct({ metadata: Schema.Struct({ relay: RelayOrigin.Info }) })
+const decodeRelay = Schema.decodeUnknownOption(FromRelay)
 
 const FromTask = Schema.Struct({ metadata: Schema.Struct({ task: TaskAssignment.Info }) })
 const decodeTask = Schema.decodeUnknownOption(FromTask)
@@ -75,6 +79,7 @@ const withMetadata = (value: unknown): unknown => {
   const channel = decodeChannel(value)
   const schedule = decodeSchedule(value)
   const webhook = decodeWebhook(value)
+  const relay = decodeRelay(value)
   const uploads = decodeUploads(value)
   const task = taskOf(value)
   const presentation = decodePresentation(value)
@@ -84,6 +89,7 @@ const withMetadata = (value: unknown): unknown => {
     ...(Option.isSome(channel) && { channel: channel.value.metadata.channel }),
     ...(Option.isSome(schedule) && { schedule: schedule.value.metadata.schedule }),
     ...(Option.isSome(webhook) && { webhook: webhook.value.metadata.webhook }),
+    ...(Option.isSome(relay) && { relay: relay.value.metadata.relay }),
     ...(Option.isSome(task) && { task: task.value }),
     ...(Option.isSome(presentation) && {
       presentation: {

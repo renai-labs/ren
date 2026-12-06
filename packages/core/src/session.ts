@@ -8,6 +8,7 @@ import { SessionCapabilities } from "@ren/schema/session/capabilities"
 import type { PullRequest as PullRequestSchema } from "@ren/schema/pull-request"
 import type { SessionLinks } from "@ren/schema/session/links"
 import type { SessionUsage } from "@ren/schema/session/usage"
+import type { RelayOrigin } from "@ren/schema/relay-origin"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
 import { Settings } from "@ren/schema/settings"
@@ -60,10 +61,18 @@ export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()("Session.Pa
 
 type Create = Primitive.Interface<typeof Session.definition>["create"]
 
-export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create"> & {
+export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create" | "prompt"> & {
   readonly create: (
     ...args: Parameters<Create>
   ) => Effect.Effect<Effect.Success<ReturnType<Create>>, Effect.Error<ReturnType<Create>> | Models.Unavailable>
+  readonly prompt: (
+    actor: Actor.Info,
+    id: Session.ID,
+    input: Session.PromptInput,
+  ) => Effect.Effect<
+    Session.Prompted,
+    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
+  >
   readonly access: (
     actor: Actor.Info,
     id: Session.ID,
@@ -186,6 +195,9 @@ const cutDataUrls = (message: SessionMessage.Info): SessionMessage.Info => {
 }
 
 const actions = SessionPolicy.actions
+
+const personOf = (user: { readonly name: string; readonly email: string }) =>
+  user.name.trim() ? `${user.name.trim()} (${user.email})` : user.email
 
 export const layer = Layer.effect(
   Service,
@@ -310,6 +322,29 @@ export const layer = Layer.effect(
           }),
         )
         .pipe(Effect.timeoutOrElse({ duration: historyReadsWithin, orElse: () => Effect.fail(busy) }))
+    })
+
+    const relayOf = Effect.fnUntraced(function* (actor: Actor.AgentInfo) {
+      const found = (yield* database.db
+        .select({
+          title: OpenCodeStore.state.title,
+          agent: Database.Schema.agent.name,
+          name: Database.Schema.user.name,
+          email: Database.Schema.user.email,
+        })
+        .from(Database.Schema.user)
+        .innerJoin(Database.Schema.agent, eq(Database.Schema.agent.id, actor.agent.agentId))
+        .leftJoin(OpenCodeStore.chat, eq(OpenCodeStore.chat.session_id, actor.agent.sessionId))
+        .where(eq(Database.Schema.user.id, actor.userId))
+        .pipe(Effect.orDie)).at(0)
+      if (!found)
+        return yield* Effect.die(new Error(`The caller of chat ${actor.agent.sessionId} has no user or agent`))
+      return {
+        fromSessionId: actor.agent.sessionId,
+        fromTitle: found.title,
+        agent: found.agent,
+        person: personOf(found),
+      } satisfies RelayOrigin.Info
     })
 
     const rootOf = Effect.fnUntraced(function* (actor: Actor.Info, id: Session.ID) {
@@ -689,13 +724,40 @@ export const layer = Layer.effect(
         )).at(0)
         return yield* brain.access(
           id,
-          {
-            userId: actor.userId,
-            memberId: yield* memberOf(actor),
-            ...(user && { name: user.name.trim() ? `${user.name.trim()} (${user.email})` : user.email }),
-          },
+          { userId: actor.userId, memberId: yield* memberOf(actor), ...(user && { name: personOf(user) }) },
           options,
         )
+      }),
+      prompt: Effect.fn("Session.prompt")(function* (actor: Actor.Info, id: Session.ID, input: Session.PromptInput) {
+        if (actor.agent?.sessionId === id)
+          return yield* new Primitive.Invalid({
+            message: "This is the chat you are in. Send the message to another chat.",
+            field: "id",
+          })
+        const row = yield* read(actor, id)
+        if (!access.isAllowed({ actor, action: actions.prompt, resource: SessionPolicy.resource(row.membershipId) }))
+          return yield* new Primitive.Forbidden({ message: "You cannot send messages in this chat." })
+        if (row.session.archived_at)
+          return yield* new Primitive.Conflict({ message: "The chat is archived. Send the message to a chat in use." })
+        const relay = actor.agent && (yield* relayOf({ ...actor, agent: actor.agent }))
+        const messageId = SessionMessage.ID.create()
+        yield* sessions
+          .send({
+            sessionId: id,
+            messageId: Session.MessageID.make(messageId),
+            prompt: { text: input.text },
+            delivery: input.delivery,
+            sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
+            ...(relay && { relay }),
+          })
+          .pipe(
+            Effect.catchTags({
+              "SessionRunner.NotFound": () => Effect.fail(notFound),
+              BrainUnavailable: Effect.die,
+              BrainRejectedError: (error) => Effect.fail(new Primitive.Conflict({ message: error.message })),
+            }),
+          )
+        return { messageId }
       }),
     })
   }),

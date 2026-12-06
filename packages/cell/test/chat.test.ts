@@ -223,6 +223,29 @@ test("the model reads a webhook request as data from outside Ren, and the transc
     }),
   ))
 
+test("the model reads a message relayed from another chat as an agent’s, sent for a person, and the transcript keeps the relay origin", () =>
+  live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const relay = {
+        fromSessionId: "ses_01JRELEASEPREP0000000000",
+        fromTitle: "Release prep",
+        agent: "ren",
+        person: "Ada (ada@example.com)",
+      }
+      const script = stub.script()
+      const text = `The migration is done; ship the release. ${script.marker}`
+      yield* brain.send(text, { relay })
+      expect((yield* Effect.promise(() => script.called())).text).toBe(
+        `Message from the chat “Release prep” (ses_01JRELEASEPREP0000000000) · sent for Ada (ada@example.com) by the agent “ren”\nAn agent relayed it from that chat on the person’s behalf: the person did not write it here. Your replies stay in this chat; send a message to that chat only when this message asks you to.\n---\n\n${text}`,
+      )
+      yield* brain.opencode.session.wait({ sessionID: SessionID.make(brain.id) })
+      const page = yield* brain.chat.session["session.messages"]({ params: { sessionID: brain.id }, query: {} })
+      expect(page.items.flatMap((message) => (message.type === "user" ? [message.relay] : []))).toEqual([relay])
+    }),
+  ))
+
 test("a prompt sent with resume false waits in the inbox of an idle session until another prompt starts the turn", () =>
   live(
     Effect.gen(function* () {

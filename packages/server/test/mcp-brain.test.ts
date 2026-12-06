@@ -137,6 +137,18 @@ describe("Ren MCP for a brain", () => {
       }),
   )
 
+  it.live("session_prompt refuses the chat that calls it", () =>
+    Effect.gen(function* () {
+      const subject = yield* chat()
+      expect(
+        yield* tool(yield* subject.headers(), "session_prompt", { id: subject.sessionId, text: "Hello." }),
+      ).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("InvalidRequestError: This is the chat you are in.") }],
+      })
+    }),
+  )
+
   it.live(
     "an agent keeps its space’s memory through the memory tools, and only reads the organization’s (memory M5)",
     () =>

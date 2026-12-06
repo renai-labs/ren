@@ -8,6 +8,7 @@ import { Drive } from "./drive.js"
 import { Identifier } from "./identifier.js"
 import { Pagination } from "./pagination.js"
 import { Primitive } from "./primitive.js"
+import { RelayOrigin } from "./relay-origin.js"
 import { Search } from "./search.js"
 import { ScheduleOrigin } from "./schedule-origin.js"
 import { WebhookOrigin } from "./webhook-origin.js"
@@ -145,6 +146,7 @@ export const SendInput = Schema.Struct({
   channel: Schema.optionalKey(ChannelOrigin.Info),
   schedule: Schema.optionalKey(ScheduleOrigin.Info),
   webhook: Schema.optionalKey(WebhookOrigin.Info),
+  relay: Schema.optionalKey(RelayOrigin.Info),
   task: Schema.optionalKey(TaskAssignment.Info),
   synthetic: Schema.optionalKey(Synthetic),
 }).annotate({ identifier: "Session.SendInput" })
@@ -288,6 +290,23 @@ export const CreateInput = Schema.Struct({
   }),
 }).annotate({ identifier: "Session.CreateInput" })
 
+export interface PromptInput extends Schema.Schema.Type<typeof PromptInput> {}
+export const PromptInput = Schema.Struct({
+  text: Schema.NonEmptyString.annotate({
+    description: "The message. Write it so that it stands alone: that chat has not read this one.",
+  }),
+  delivery: Delivery.pipe(Schema.withDecodingDefaultKey(Effect.succeed("queue" as const))).annotate({
+    description:
+      "`queue`, the default, waits for the chat’s current turn to end; `steer` makes the chat read it in its current turn.",
+  }),
+}).annotate({ identifier: "Session.PromptInput" })
+
+export interface Prompted extends Schema.Schema.Type<typeof Prompted> {}
+export const Prompted = Schema.Struct({ messageId: SessionMessage.ID }).annotate({
+  identifier: "Session.Prompted",
+  description: "The message that the chat got.",
+})
+
 export const definition = Primitive.define({
   name: "session",
   plural: "sessions",
@@ -297,4 +316,5 @@ export const definition = Primitive.define({
   get: "id",
   create: { input: CreateInput, result: Info },
   archive: true,
+  actions: { prompt: { input: PromptInput, result: Prompted } },
 })

@@ -8,10 +8,11 @@ import type { Space as SpaceSchema } from "@ren/schema/space"
 import { Task } from "@ren/schema/task"
 import { TaskLink } from "@ren/schema/task-link"
 import { eq } from "drizzle-orm"
-import { DateTime, Deferred, Effect, Fiber, Layer, Schedule } from "effect"
+import { Context, DateTime, Deferred, Effect, Fiber, Layer, Queue, Schedule } from "effect"
 import { SqlClient, Statement } from "effect/sql"
 import type { Actor } from "../src/actor.js"
 import { Session } from "../src/session.js"
+import { SessionRunner } from "../src/session/runner.js"
 import { Models } from "../src/models.js"
 import { SettingsRows } from "../src/settings/rows.js"
 import { Space } from "../src/space.js"
@@ -23,6 +24,29 @@ import { Seed } from "./lib/seed.js"
 setDefaultTimeout(60_000)
 
 const it = testEffect(Configured.sessionLayer)
+
+// oxlint-disable-next-line ren/no-comments -- The messages a chat gets: SessionRunner is the edge of a prompt, and the brain behind it has its own suites.
+class Sent extends Context.Service<Sent, Queue.Queue<SessionSchema.SendInput>>()("@ren/core/test/Session/Sent") {}
+
+const relaying = testEffect(
+  Layer.fresh(Session.layer).pipe(
+    Layer.provideMerge(
+      Layer.effect(
+        SessionRunner.Service,
+        Effect.gen(function* () {
+          const runner = yield* SessionRunner.Service
+          const sent = yield* Sent
+          return SessionRunner.Service.of({
+            ...runner,
+            send: (input) => Queue.offer(sent, input).pipe(Effect.as({ messageId: input.messageId })),
+          })
+        }),
+      ),
+    ),
+    Layer.provideMerge(Layer.effect(Sent, Queue.unbounded<SessionSchema.SendInput>())),
+    Layer.provideMerge(Configured.sessionLayer),
+  ),
+)
 
 const picker = testEffect(
   Layer.fresh(Session.layer).pipe(
@@ -265,6 +289,53 @@ describe("Session", () => {
       )
       expect(refused).toMatchObject({ _tag: "Primitive.NotFound", message: "Agent not found." })
     }),
+  )
+
+  relaying.live(
+    "a member prompts another chat of their space as themselves, queued, with the chat an agent sent it from; a non-member, the calling chat and an archived chat are refused",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        const sent = yield* Sent
+        const owner = yield* Seed.owner()
+        const agentId = yield* Seed.agent(owner, "release", { isSubagent: false })
+        const from = yield* chat(owner, "2026-01-01", {}, { title: "Release prep" })
+        const target = yield* Seed.session(owner)
+        const ada = { ...actorOf(owner), agent: { agentId, sessionId: from, spaceId: owner.spaceId, fence: null } }
+        const prompt = { text: "The migration is done; ship the release.", delivery: "queue" as const }
+
+        const accepted = yield* sessions.prompt(ada, target, prompt)
+
+        expect(yield* Queue.take(sent)).toEqual({
+          sessionId: target,
+          messageId: accepted.messageId,
+          prompt: { text: prompt.text },
+          delivery: "queue",
+          sender: { userId: owner.createdBy, memberId: owner.memberId },
+          relay: {
+            fromSessionId: from,
+            fromTitle: "Release prep",
+            agent: "release",
+            person: `Ada (${owner.createdBy.toLowerCase()}@example.com)`,
+          },
+        })
+        yield* sessions.prompt(actorOf(owner), target, { text: "Thanks.", delivery: "steer" })
+        const typed = yield* Queue.take(sent)
+        expect(typed).toMatchObject({ sessionId: target, delivery: "steer", prompt: { text: "Thanks." } })
+        expect(typed).not.toHaveProperty("relay")
+        expect(yield* Effect.flip(sessions.prompt(ada, from, prompt))).toMatchObject({
+          _tag: "Primitive.Invalid",
+          field: "id",
+        })
+        const grace = { userId: (yield* Seed.user({ name: "Grace" })).id, organizationId: owner.organizationId }
+        yield* Seed.member(grace.organizationId, grace.userId, "member")
+        expect((yield* Effect.flip(sessions.prompt({ ...grace, roles: ["member"] }, target, prompt)))._tag).toBe(
+          "Primitive.NotFound",
+        )
+        const archived = yield* chat(owner, "2026-01-02", { archived_at: new Date("2026-01-03") })
+        expect((yield* Effect.flip(sessions.prompt(ada, archived, prompt)))._tag).toBe("Primitive.Conflict")
+        expect(yield* Queue.size(sent)).toBe(0)
+      }),
   )
 
   it.live("any member of the space archives a chat, which leaves the list (AC7)", () =>
