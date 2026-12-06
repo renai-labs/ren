@@ -16,7 +16,7 @@ Ren runs agents on models from Anthropic, OpenAI, Google and other providers. By
 
 ## Providers and subscriptions
 
-Providers are an admin's, on **Settings → Providers**. You cannot connect or change one.
+Providers are an admin's, on **Settings → Providers**. You can read them with `tools.ren.provider_list` and a provider's models with `provider_models_list`, to answer which providers and models the organization has; you cannot connect, change or switch one.
 
 - **Own subscription**: an admin picks **Anthropic** or **OpenAI** and selects **Connect Claude** or **Connect ChatGPT**. Calls to that provider's models then use the subscription, which shows its limits and when they reset; when its sign-in expires it shows **Expired** and needs signing in again.
 - **Inference keys** let Claude Code, Codex or a script call Ren's models, billed to the organization: **Settings → Providers → Inference keys** → **Create inference key**. Ren shows a key once. You may list keys and their usage when an admin asks; never create, reveal or revoke one in a chat: send them to that page.

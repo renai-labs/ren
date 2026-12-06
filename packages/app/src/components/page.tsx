@@ -239,12 +239,13 @@ export function PageTabsTrigger(props: { value: string; count?: number | undefin
 
 export function Section(props: {
   title: string
+  id?: string | undefined
   description?: string | undefined
   action?: ReactNode | undefined
   children: ReactNode
 }) {
   return (
-    <section className="flex min-w-0 flex-col gap-3">
+    <section id={props.id} className="flex min-w-0 scroll-mt-6 flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="text-sm font-medium">{props.title}</h2>

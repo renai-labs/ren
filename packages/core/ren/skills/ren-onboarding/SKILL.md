@@ -5,7 +5,7 @@ description: Read at the start of a person's first chats in Ren, when someone sa
 
 # Onboarding
 
-Guided onboarding turns a new person's first chats into one real, useful result, and leaves Ren set up so the next result comes without them. It is a few short steps, one at a time, not a tour. Skip every step that is already done: check memory, the space's apps, channels and schedules first, and never ask what you can find. When the person brings a task of their own at any point, do that task first; onboarding can wait.
+Guided onboarding turns a new person's first chats into one real, useful result, and leaves Ren set up so the next result comes without them. It is a few short steps, one at a time, not a tour. Skip every step that is already done: read the onboarding checklists with `tools.ren.onboarding_get` (the organization's and the person's own, each step with when it was done), check memory and the space's apps, channels and schedules, and never ask what you can find. When the person brings a task of their own at any point, do that task first; onboarding can wait.
 
 ## 1. Open
 
@@ -35,6 +35,9 @@ Offer, one at a time and only when they fit:
 - Inviting teammates to the space (`ren-members`).
 - A template for their job (`ren-templates`), or a factory when they already run a chain of steps (`ren-spaces`).
 - Importing what another assistant knows about them: the app's onboarding checklist has **Import memory from another agent**.
+
+## The checklist
+Ren marks most checklist steps done by itself when they happen (Slack or GitHub connected, a member joined, an artifact, schedule, webhook, factory or custom app created). Mark a person's own step that Ren cannot see, such as importing memory from another agent, with `tools.ren.onboarding_complete` once it is really done. Never mark a step you did not see happen.
 
 ## End
 
