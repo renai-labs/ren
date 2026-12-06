@@ -46,7 +46,6 @@ const resettable = [
   ChatPreferences.backgroundActivity,
   ChatPreferences.followUp,
   ChatPreferences.notifications,
-  TimeZone.chosen,
 ]
 
 const notificationRows = [
@@ -61,7 +60,7 @@ export function PreferencesPage() {
   const me = useMe()
   const notifications = Preference.usePreference(ChatPreferences.notifications)
   const [permission, setPermission] = useState(() => platform.notificationPermission?.())
-  const timeZone = Preference.usePreference(TimeZone.chosen) ?? ""
+  const timeZone = TimeZone.usePreferred()
   const setPreference = Preference.useSetPreference()
   const allDefault = Preference.useAllDefault(resettable)
   const reset = Preference.useReset(resettable)
@@ -81,6 +80,10 @@ export function PreferencesPage() {
     },
     // ast-grep-ignore: no-manual-invalidation -- Better Auth changes the user
     onSuccess: () => queryClient.invalidateQueries({ queryKey: api.me.get.queryKey() }),
+  })
+  const changeTimeZone = useMutation({
+    ...api.me.update.mutationOptions(),
+    onError: (error) => toast.error("Couldn’t change your timezone", { description: errorMessage(error) }),
   })
   const navigate = useNavigate()
   const signOut = useSignOut()
@@ -241,13 +244,16 @@ export function PreferencesPage() {
       <Section id="time" title="Time">
         <Rows>
           {[
-            <Row key="time-zone" title="Timezone" description="New schedules start in this timezone.">
+            <Row
+              key="time-zone"
+              title="Timezone"
+              description="Ren uses it for your schedules and the times it tells you."
+            >
               <TimeZonePicker
-                automatic
                 value={timeZone}
                 variant="ghost"
                 className="gap-2 text-muted-foreground"
-                onChange={(value) => setPreference(TimeZone.chosen, value || null)}
+                onChange={(value) => changeTimeZone.mutate({ timeZone: value })}
               />
             </Row>,
           ]}

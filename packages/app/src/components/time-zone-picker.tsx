@@ -7,11 +7,10 @@ import {
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
 import { cn } from "cn"
-import { localTimeZone, timeZones } from "../lib/schedules.js"
+import { timeZones } from "../lib/schedules.js"
 import { MenuSearch } from "./menu-search.js"
 
 const readable = (zone: string) => zone.replaceAll("_", " ")
@@ -19,14 +18,12 @@ const readable = (zone: string) => zone.replaceAll("_", " ")
 export function TimeZonePicker(props: {
   value: string
   onChange: (value: string) => void
-  automatic?: boolean | undefined
   variant?: "outline" | "ghost" | undefined
   className?: string | undefined
 }) {
   const [query, setQuery] = useState("")
   const matches = timeZones().filter((zone) => Search.matches(query, zone))
-  const label =
-    props.automatic && props.value === "" ? `Automatic · ${readable(localTimeZone())}` : readable(props.value)
+  const label = readable(props.value)
   return (
     <DropdownMenu
       onOpenChange={(open) => {
@@ -54,14 +51,6 @@ export function TimeZonePicker(props: {
           <p className="px-2 py-6 text-center text-sm text-muted-foreground">No timezones match “{query.trim()}”</p>
         ) : null}
         <DropdownMenuRadioGroup value={props.value} onValueChange={(value: string) => props.onChange(value)}>
-          {props.automatic && !query.trim() ? (
-            <>
-              <DropdownMenuRadioItem value="" closeOnClick>
-                Automatic · {readable(localTimeZone())}
-              </DropdownMenuRadioItem>
-              <DropdownMenuSeparator />
-            </>
-          ) : null}
           {matches.map((zone) => (
             <DropdownMenuRadioItem key={zone} value={zone} closeOnClick>
               {readable(zone)}

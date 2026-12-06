@@ -7,7 +7,8 @@ import { errorMessage } from "./errors.js"
 import { Pages } from "./pages.js"
 import { pickerPageSize } from "./pagination.js"
 import { RouterContext } from "./router-context.js"
-import { localTimeZone, refreshEvery, runReasons, whenOf } from "./schedules.js"
+import { refreshEvery, runReasons, whenOf } from "./schedules.js"
+import { TimeZone } from "./time-zone.js"
 import { Webhooks } from "./webhooks.js"
 
 type Listed<A> = {
@@ -169,7 +170,7 @@ interface Created extends Saved {
 
 // oxlint-disable-next-line ren/no-comments -- Writes a draft to the one schedule or webhook of an automation. Its kind and its space are set when it is made.
 export function useAutomationActions() {
-  const { api, client, platform } = RouterContext.useRouterContext()
+  const { api, client, platform, queryClient } = RouterContext.useRouterContext()
   const createSchedule = useMutation(api.schedule.create.mutationOptions())
   const updateSchedule = useMutation(api.schedule.update.mutationOptions())
   const archiveSchedule = useMutation(api.schedule.archive.mutationOptions())
@@ -357,7 +358,7 @@ export function useAutomationActions() {
     testing: runNow.isPending || dryRun.isPending || revealSecret.isPending,
     duplicate: (automation: Automation) => {
       const draft = {
-        ...Automations.draftOf(automation, automation.spaceId, localTimeZone()),
+        ...Automations.draftOf(automation, automation.spaceId, TimeZone.preferred({ queryClient, api })),
         name: `${automation.name} copy`,
         active: false,
       }

@@ -449,8 +449,7 @@ function UserFooter(props: {
   onRetry?: (() => void) | undefined
   onRemove?: (() => void) | undefined
 }) {
-  const platform = Platform.usePlatform()
-  const timeZone = TimeZone.current(platform.storage)
+  const timeZone = TimeZone.usePreferred()
   const label = props.status && statusLabels[props.status]
   const unsent = props.status === "unsent"
   return (
