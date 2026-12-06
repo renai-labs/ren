@@ -23,6 +23,7 @@ import manifest from "../package.json"
 import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"
 import { MemoryStore } from "./memory-store.js"
+import { ContextStore } from "./context-store.js"
 import { BrainStorage } from "./brain-storage.js"
 import { Env } from "./env.js"
 import { Fence } from "./fence.js"
@@ -228,6 +229,7 @@ export const hostLayer = Layer.unwrap(
           AppStore.layer,
           ChannelStore.layer,
           MemoryStore.layer,
+          ContextStore.layer,
           ModelCatalog.layer,
         ),
       ),

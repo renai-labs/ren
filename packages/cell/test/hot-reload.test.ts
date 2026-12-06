@@ -9,6 +9,7 @@ import { GenerationRetiredError } from "@ren/host-api/errors"
 import { PullReply, PullRequest, type PullApps } from "@ren/host-api/ren-host-api"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { App } from "@ren/schema/app"
+import { Auth } from "@ren/schema/auth"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
@@ -19,6 +20,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { AppStore } from "../src/app-store.js"
 import { ChannelStore } from "../src/channel-store.js"
+import { ContextStore } from "../src/context-store.js"
 import { MemoryStore } from "../src/memory-store.js"
 import { BrainKeys } from "../src/brain-keys.js"
 import { BrainStorage } from "../src/brain-storage.js"
@@ -234,6 +236,7 @@ const open = Effect.fnUntraced(function* (
               const settings = yield* ChatSettings.Service
               const apps = yield* AppStore.Service
               const memory = yield* MemoryStore.Service
+              const context = yield* ContextStore.Service
               return Harness.layer(
                 options.active
                   ? Effect.gen(function* () {
@@ -268,6 +271,7 @@ const open = Effect.fnUntraced(function* (
                         Option.some(settings),
                         Option.none(),
                         yield* memory.current,
+                        yield* context.current,
                       )
                     })
                   : Effect.die(new Error("A pull must not open the closed harness")),
@@ -282,6 +286,7 @@ const open = Effect.fnUntraced(function* (
           AppStore.layer,
           ChannelStore.layer,
           MemoryStore.layer,
+          ContextStore.layer,
           ChatSettings.layer,
           Cell.activityLayer,
           CredentialEnv.layer,
@@ -547,6 +552,98 @@ it.live(
       expect(cleared).toContain(`<space id="${spaceId}">\n\n</space>`)
       expect(cleared).not.toContain("Ship on Fridays.")
       expect(cleared).not.toContain("Prefers long replies.")
+    }),
+)
+
+it.live(
+  "a root chat gets the space's context after its instructions and memory, a change at its next turn, and its subagent gets none",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* open({ active: true })
+      const spaceId = Space.ID.create()
+      const ada = Auth.UserID.create()
+      const grace = Auth.UserID.create()
+      const context = {
+        organization: { name: "Northwind" },
+        space: { id: spaceId, name: "Engineering", description: "Builds the <b>storefront</b>." },
+        appUrl: "https://app.example.com",
+        people: [
+          { userId: ada, name: "Ada Lovelace", role: "admin" as const, timeZone: "Europe/Berlin" },
+          { userId: grace, name: "Grace Hopper", role: "member" as const, timeZone: null },
+        ],
+        schedules: [
+          {
+            name: "Daily digest",
+            slug: "daily-digest",
+            status: "active" as const,
+            when: { cron: "0 8 * * 1-5", timeZone: "Europe/Berlin" },
+            target: "new-chat" as const,
+          },
+        ],
+        webhooks: [{ name: "Stripe payments", slug: "stripe-payments", mode: "live" as const }],
+        channels: [
+          { provider: "slack" as const, place: "eng" },
+          { provider: "github" as const, place: "acme/api" },
+        ],
+      }
+      opened.answer(undefined, {
+        layers: TestSettings.layers({ ren: { instructions: "Answer in English." } }),
+        memory: { spaceId, organization: null, space: { content: "- Ships on Fridays.", truncated: false } },
+        context,
+      })
+      yield* opened.reload.pull
+      const harness = yield* opened.harness.get
+      const sessionId = Session.ID.create()
+      yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+      const client = yield* OpenCodeServer.client(harness.fetch)
+      const sessionID = SessionID.make(sessionId)
+      const stub = Shared.stub()
+      const child = stub.script()
+      const parent = stub.script({
+        tool: { name: "subagent", input: { agent: "general", description: "Help", prompt: `${child.marker} help` } },
+      })
+      yield* client.session.prompt({ sessionID, text: `${parent.marker} go` }).pipe(Effect.orDie)
+      yield* client.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
+      const system = parent.calls[0]?.system ?? ""
+      const block = [
+        "<ren_context>",
+        "Organization: Northwind",
+        `Space: Engineering (${spaceId}): Builds the bstorefront/b.`,
+        `Ren app: https://app.example.com. Link a page as <app>/<path> and a chat as <app>/sessions/<id>. This chat: https://app.example.com/sessions/${sessionId}`,
+        `People in this space: Ada Lovelace (${ada}, admin, Europe/Berlin); Grace Hopper (${grace}, member, time zone unknown)`,
+        "Schedules: Daily digest (daily-digest) active, 0 8 * * 1-5 Europe/Berlin, new chat",
+        "Webhooks: Stripe payments (stripe-payments) live",
+        "Channels: Slack #eng; GitHub acme/api",
+        "</ren_context>",
+      ].join("\n")
+      expect(system).toContain(block)
+      expect(system.indexOf("Answer in English.")).toBeLessThan(system.indexOf("</memory>"))
+      expect(system.indexOf("</memory>")).toBeLessThan(system.indexOf(block))
+      expect((yield* Effect.promise(() => child.called())).system).not.toContain("<ren_context>")
+      opened.answer(undefined, {
+        layers: TestSettings.layers({ ren: { instructions: "Answer in English." } }),
+        context: {
+          ...context,
+          appUrl: null,
+          people: [{ userId: grace, name: "Grace Hopper", role: "member", timeZone: "America/New_York" }],
+          schedules: [],
+          webhooks: [],
+          channels: [],
+        },
+      })
+      yield* opened.reload.pull
+      const next = Shared.stub().script()
+      yield* client.session.prompt({ sessionID, text: `${next.marker} go` }).pipe(Effect.orDie)
+      yield* client.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
+      expect(next.calls[0]?.system).toContain(
+        [
+          "<ren_context>",
+          "Organization: Northwind",
+          `Space: Engineering (${spaceId}): Builds the bstorefront/b.`,
+          `People in this space: Grace Hopper (${grace}, member, America/New_York)`,
+          "</ren_context>",
+        ].join("\n"),
+      )
     }),
 )
 

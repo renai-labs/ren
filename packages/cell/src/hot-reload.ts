@@ -10,6 +10,7 @@ import { BrainKeys } from "./brain-keys.js"
 import { BrainStorage } from "./brain-storage.js"
 import { Cell } from "./cell.js"
 import { ChatSettings } from "./chat-settings.js"
+import { ContextStore } from "./context-store.js"
 import { CredentialEnv } from "./credential-env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
@@ -41,6 +42,7 @@ export const layer = Layer.effect(
     const apps = yield* AppStore.Service
     const channels = yield* ChannelStore.Service
     const memory = yield* MemoryStore.Service
+    const context = yield* ContextStore.Service
     const settings = yield* ChatSettings.Service
     const keys = yield* BrainKeys.Service
     const fence = yield* Fence.Service
@@ -121,6 +123,15 @@ export const layer = Layer.effect(
               ),
             )
         : false
+      const contextChanged = reply.context
+        ? yield* context
+            .save(reply.context)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("The brain keeps its last context", error).pipe(Effect.as(false)),
+              ),
+            )
+        : false
       // oxlint-disable-next-line ren/no-comments -- Ren applied another hand at the brain's wake: each session asks for its hand again, so no call reaches the one it used before.
       const revision = Option.fromNullishOr(reply.computeRevision)
       const previous = yield* Ref.getAndSet(computeRevision, revision)
@@ -139,6 +150,7 @@ export const layer = Layer.effect(
             ...(appsChanged && { apps: yield* apps.current }),
             ...(channelsChanged && { channels: yield* channels.current }),
             ...(memoryChanged && { memory: yield* memory.current }),
+            ...(contextChanged && { context: yield* context.current }),
           })
           yield* opened.refreshModels
           // oxlint-disable-next-line ren/no-comments -- A chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted.

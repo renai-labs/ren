@@ -15,6 +15,7 @@ import { Drives } from "@ren/brain/reference/drives"
 import { BrainSettings } from "@ren/brain/settings"
 import { UsageClaims } from "@ren/brain/usage-claims"
 import { HostMcp } from "@ren/host-api/host-mcp"
+import type { PullContext, PullSchedule } from "@ren/host-api/ren-host-api"
 import type { Memory } from "@ren/schema/memory"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
@@ -29,6 +30,7 @@ import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import {
   Clock,
+  DateTime,
   Deferred,
   Effect,
   Equal,
@@ -94,6 +96,47 @@ const never = Number.MAX_SAFE_INTEGER
 
 const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
   [`<${tag}${attributes}${root?.truncated ? ' truncated="true"' : ""}>`, root?.content ?? "", `</${tag}>`].join("\n")
+
+const plain = (text: string) => text.replaceAll(/[<>]/gu, "").replaceAll(/\s+/gu, " ").trim()
+
+const whenText = (when: PullSchedule["when"]) => {
+  if ("at" in when) return `once at ${DateTime.formatIso(when.at)}`
+  return `${when.cron} ${when.timeZone}${when.until ? ` until ${DateTime.formatIso(when.until)}` : ""}`
+}
+
+const line = <A>(label: string, items: ReadonlyArray<A>, text: (item: A) => string) =>
+  items.length ? [`${label}: ${items.map(text).join("; ")}`] : []
+
+// oxlint-disable-next-line ren/no-comments -- Names and descriptions lose < and >, so none of them can open or close a tag of the prompt.
+const contextText = (known: PullContext, sessionId: string) =>
+  [
+    "<ren_context>",
+    `Organization: ${plain(known.organization.name)}`,
+    `Space: ${plain(known.space.name)} (${known.space.id})${known.space.description ? `: ${plain(known.space.description)}` : ""}`,
+    ...(known.appUrl
+      ? [
+          `Ren app: ${known.appUrl}. Link a page as <app>/<path> and a chat as <app>/sessions/<id>. This chat: ${known.appUrl}/sessions/${sessionId}`,
+        ]
+      : []),
+    ...line(
+      "People in this space",
+      known.people,
+      (person) => `${plain(person.name)} (${person.userId}, ${person.role}, ${person.timeZone ?? "time zone unknown"})`,
+    ),
+    ...line(
+      "Schedules",
+      known.schedules,
+      (schedule) =>
+        `${plain(schedule.name)} (${schedule.slug}) ${schedule.status}, ${whenText(schedule.when)}, ${schedule.target === "chat" ? "existing chat" : "new chat"}`,
+    ),
+    ...line("Webhooks", known.webhooks, (webhook) => `${plain(webhook.name)} (${webhook.slug}) ${webhook.mode}`),
+    ...line(
+      "Channels",
+      known.channels,
+      (place) => `${Channel.titles[place.provider]} ${place.provider === "slack" ? "#" : ""}${plain(place.place)}`,
+    ),
+    "</ren_context>",
+  ].join("\n")
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
@@ -677,6 +720,9 @@ export const make = (
                     "</memory>",
                   ].join("\n"),
                 })
+              const brainContext = Ref.getUnsafe(applied).context
+              if (isSession && event.sessionID === sessionId && Option.isSome(brainContext))
+                event.system.push({ type: "text", text: contextText(brainContext.value, sessionId) })
               const subagent = event.tools.subagent
               if (subagent && Predicate.isObject(subagent.input) && Predicate.isObject(subagent.input.properties))
                 subagent.input = { ...subagent.input, properties: withoutModel(subagent.input.properties) }
