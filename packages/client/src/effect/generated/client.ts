@@ -1107,11 +1107,24 @@ type SessionArchiveInput = { readonly id: SessionArchiveRequest["params"]["id"] 
 const EndpointSessionArchive = (raw: RawClient["session"]) => (input: SessionArchiveInput) =>
   raw["session.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
+type SessionPromptRequest = Parameters<RawClient["session"]["session.prompt"]>[0]
+type SessionPromptInput = {
+  readonly id: SessionPromptRequest["params"]["id"]
+  readonly text: SessionPromptRequest["payload"]["text"]
+  readonly delivery: SessionPromptRequest["payload"]["delivery"]
+}
+const EndpointSessionPrompt = (raw: RawClient["session"]) => (input: SessionPromptInput) =>
+  raw["session.prompt"]({
+    params: { id: input["id"] },
+    payload: { text: input["text"], delivery: input["delivery"] },
+  }).pipe(Effect.mapError(mapClientError))
+
 const adaptGroupSession = (raw: RawClient["session"]) => ({
   list: EndpointSessionList(raw),
   get: EndpointSessionGet(raw),
   create: EndpointSessionCreate(raw),
   archive: EndpointSessionArchive(raw),
+  prompt: EndpointSessionPrompt(raw),
 })
 
 type ChatAccessRequest = Parameters<RawClient["chat"]["chat.access"]>[0]
@@ -1473,6 +1486,25 @@ const adaptGroupLink = (raw: RawClient["link"]) => ({
     pullRequests: EndpointLinkSessionPullRequests(raw),
   },
   task: { pullRequests: EndpointLinkTaskPullRequests(raw) },
+})
+
+type SessionPermissionsSessionPermissionsRequest = Parameters<
+  RawClient["session-permissions"]["session.permissions"]
+>[0]
+type SessionPermissionsSessionPermissionsInput = {
+  readonly id: SessionPermissionsSessionPermissionsRequest["params"]["id"]
+  readonly action?: SessionPermissionsSessionPermissionsRequest["query"]["action"]
+  readonly resource?: SessionPermissionsSessionPermissionsRequest["query"]["resource"]
+}
+const EndpointSessionPermissionsSessionPermissions =
+  (raw: RawClient["session-permissions"]) => (input: SessionPermissionsSessionPermissionsInput) =>
+    raw["session.permissions"]({
+      params: { id: input["id"] },
+      query: { action: input["action"], resource: input["resource"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupSessionPermissions = (raw: RawClient["session-permissions"]) => ({
+  session: { permissions: EndpointSessionPermissionsSessionPermissions(raw) },
 })
 
 type LabelListRequest = Parameters<RawClient["label"]["label.list"]>[0]
@@ -2575,6 +2607,7 @@ const adaptClient = (raw: RawClient) => ({
   "template-install": adaptGroupTemplateInstall(raw["template-install"]),
   "task-activity": adaptGroupTaskActivity(raw["task-activity"]),
   link: adaptGroupLink(raw["link"]),
+  "session-permissions": adaptGroupSessionPermissions(raw["session-permissions"]),
   label: adaptGroupLabel(raw["label"]),
   view: adaptGroupView(raw["view"]),
   schedule: adaptGroupSchedule(raw["schedule"]),

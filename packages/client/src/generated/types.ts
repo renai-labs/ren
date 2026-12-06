@@ -176,6 +176,8 @@ export type SessionCapabilitiesInfo = {
   files: boolean
 }
 
+export type SessionMessageID = string
+
 export type SessionReadyAccess = { status: "ready"; url: string; token: string; expiresAt: string }
 
 export type SessionStartingAccess = { status: "starting"; phase: string }
@@ -183,8 +185,6 @@ export type SessionStartingAccess = { status: "starting"; phase: string }
 export type SessionFailedAccess = { status: "failed"; reason: string }
 
 export type SessionStoppedAccess = { status: "stopped" }
-
-export type SessionMessageID = string
 
 export type SessionModelRef = { id: string; providerID: string; variant?: string }
 
@@ -203,6 +203,8 @@ export type ChannelProvider = "slack" | "linear" | "github"
 export type ScheduleOriginInfo = { scheduleId: string; name: string; scheduledAt: string }
 
 export type WebhookOriginInfo = { webhookId: string; name: string; requestId: string; receivedAt: string }
+
+export type RelayOriginInfo = { fromSessionId: string; fromTitle: string | null; agent: string; person: string }
 
 export type TaskAssignmentInfo = { taskId: string; identifier: string; title: string; brief: string }
 
@@ -362,6 +364,8 @@ export type SessionLinksIssue = { kind: "github_issue" | "linear_issue"; url: st
 export type SessionUsageSource = "provider" | "billed"
 
 export type PullRequestState = "open" | "draft" | "merged" | "closed"
+
+export type SessionPermissionsLevel = "ren" | "organization" | "space" | "agent"
 
 export type ViewID = string
 
@@ -853,11 +857,7 @@ export type SessionInfo = {
   filesResetAt: string | null
 }
 
-export type SessionClientAccess =
-  | SessionReadyAccess
-  | SessionStartingAccess
-  | SessionFailedAccess
-  | SessionStoppedAccess
+export type SessionPrompted = { messageId: SessionMessageID }
 
 export type SessionMessageAgentSwitched = {
   id: SessionMessageID
@@ -893,6 +893,12 @@ export type SessionMessageCompactionRunning = {
   summary: string
   recent: string
 }
+
+export type SessionClientAccess =
+  | SessionReadyAccess
+  | SessionStartingAccess
+  | SessionFailedAccess
+  | SessionStoppedAccess
 
 export type SessionMessageModelSwitched = {
   id: SessionMessageID
@@ -1043,6 +1049,13 @@ export type SessionUsageInfo = {
 }
 
 export type PullRequestInfo = { url: string; number: number; title: string | null; state: PullRequestState | null }
+
+export type SessionPermissionsRule = {
+  action: string
+  resource: string
+  effect: PermissionRuleEffect
+  level: SessionPermissionsLevel
+}
 
 export type ViewInfo = {
   id: ViewID
@@ -1613,6 +1626,7 @@ export type SessionMessageUser = {
   channel?: ChannelOriginInfo
   schedule?: ScheduleOriginInfo
   webhook?: WebhookOriginInfo
+  relay?: RelayOriginInfo
   task?: TaskAssignmentInfo
 }
 
@@ -1710,6 +1724,13 @@ export type TaskEventData =
   | TaskEventLinksChanged
   | TaskEventParentChanged
   | TaskEventArchived
+
+export type SessionPermissionsDecision = {
+  action: string
+  resource: string
+  effect: "allow" | "ask" | "deny"
+  rules: Array<SessionPermissionsRule>
+}
 
 export type ViewPage = { items: Array<ViewInfo>; page: number; pageSize: number; total: number }
 
@@ -1999,6 +2020,14 @@ export type TaskEventInfo = {
   data: TaskEventData
   actor: TaskActor
   createdAt: string
+}
+
+export type SessionPermissionsInfo = {
+  agent: string
+  interactive: boolean
+  rules: Array<SessionPermissionsRule>
+  note: string
+  decision?: SessionPermissionsDecision
 }
 
 export type SchedulePage = { items: Array<ScheduleInfo>; page: number; pageSize: number; total: number }
@@ -8037,6 +8066,14 @@ export type SessionArchiveInput = { readonly id: { readonly id: string }["id"] }
 
 export type SessionArchiveOutput = SessionInfo
 
+export type SessionPromptInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly text: { readonly text: string; readonly delivery?: "steer" | "queue" }["text"]
+  readonly delivery: { readonly text: string; readonly delivery?: "steer" | "queue" }["delivery"]
+}
+
+export type SessionPromptOutput = SessionPrompted
+
 export type ChatAccessInput = {
   readonly id: { readonly id: string }["id"]
   readonly unreachable?: { readonly unreachable?: "true" | "false" | undefined }["unreachable"]
@@ -8896,6 +8933,14 @@ export type LinkSessionPullRequestsOutput = Array<PullRequestInfo>
 export type LinkTaskPullRequestsInput = { readonly id: { readonly id: string }["id"] }
 
 export type LinkTaskPullRequestsOutput = Array<PullRequestInfo>
+
+export type SessionPermissionsSessionPermissionsInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly action?: { readonly action?: string | undefined; readonly resource?: string | undefined }["action"]
+  readonly resource?: { readonly action?: string | undefined; readonly resource?: string | undefined }["resource"]
+}
+
+export type SessionPermissionsSessionPermissionsOutput = SessionPermissionsInfo
 
 export type LabelListInput = {
   readonly spaceId?: {

@@ -141,6 +141,8 @@ export type ScheduleOriginInfo = { scheduleId: string; name: string; scheduledAt
 
 export type WebhookOriginInfo = { webhookId: string; name: string; requestId: string; receivedAt: string }
 
+export type RelayOriginInfo = { fromSessionId: string; fromTitle: string | null; agent: string; person: string }
+
 export type TaskAssignmentInfo = { taskId: string; identifier: string; title: string; brief: string }
 
 export type SessionMessageSyntheticMetadata1 = {
@@ -952,6 +954,7 @@ export type SessionMessageUser = {
   channel?: ChannelOriginInfo
   schedule?: ScheduleOriginInfo
   webhook?: WebhookOriginInfo
+  relay?: RelayOriginInfo
   task?: TaskAssignmentInfo
 }
 

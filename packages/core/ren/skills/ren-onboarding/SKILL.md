@@ -37,6 +37,7 @@ Offer, one at a time and only when they fit:
 - Importing what another assistant knows about them: the app's onboarding checklist has **Import memory from another agent**.
 
 ## The checklist
+
 Ren marks most checklist steps done by itself when they happen (Slack or GitHub connected, a member joined, an artifact, schedule, webhook, factory or custom app created). Mark a person's own step that Ren cannot see, such as importing memory from another agent, with `tools.ren.onboarding_complete` once it is really done. Never mark a step you did not see happen.
 
 ## End

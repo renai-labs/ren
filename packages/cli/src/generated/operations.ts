@@ -731,6 +731,21 @@ export const SessionArchive = (input: Command.Command.Config.Infer<typeof Comman
     (client, request) => client["session"]["archive"]({ ...request.params }),
   )
 
+export const SessionPrompt = (input: Command.Command.Config.Infer<typeof Commands.SessionPrompt>) =>
+  Operation.run(
+    ClientApi.groups["session"].endpoints["session.prompt"],
+    {
+      params: { id: input["id"] },
+      payload: { text: input["text"], delivery: input["delivery"] },
+      input: input["input"],
+      labels: { id: "<session>", text: "--text", delivery: "--delivery" },
+      lookups: {
+        id: (client, value) => client["session"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["session"]["prompt"]({ ...request.params, ...request.payload }),
+  )
+
 export const TaskList = (input: Command.Command.Config.Infer<typeof Commands.TaskList>) =>
   Operation.run(
     ClientApi.groups["task"].endpoints["task.list"],
@@ -1970,6 +1985,21 @@ export const SessionPullRequests = (input: Command.Command.Config.Infer<typeof C
       },
     },
     (client, request) => client["link"]["session"]["pullRequests"]({ ...request.params }),
+  )
+
+export const SessionPermissions = (input: Command.Command.Config.Infer<typeof Commands.SessionPermissions>) =>
+  Operation.run(
+    ClientApi.groups["session-permissions"].endpoints["session.permissions"],
+    {
+      params: { id: input["id"] },
+      query: { action: input["action"], resource: input["resource"] },
+      labels: { id: "<session>", action: "--action", resource: "--resource" },
+      lookups: {
+        id: (client, value) => client["session"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) =>
+      client["session-permissions"]["session"]["permissions"]({ ...request.params, ...request.query }),
   )
 
 export const TaskPullRequests = (input: Command.Command.Config.Infer<typeof Commands.TaskPullRequests>) =>

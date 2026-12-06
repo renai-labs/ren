@@ -27,7 +27,8 @@ A space's sidebar (`/spaces/<space>`) has four groups:
 - **Agents**: **Agents** (and **New agent**), **Factory** (the chain of agents that tasks pass through), **Instructions** (the space's instructions), **Memory**, **Permissions**.
 - **Connections**: **Apps** (installed and custom apps, **Add app**), **Channels** (**Add channel** links a Slack channel or a GitHub repository), **Secrets**, **Repositories**.
 - **Space**: **Usage**, **Members**, **Settings**.
-  A space also has an **Overview** page (`/spaces/<space>/overview`) and a **Compute** page for its machines (`/spaces/<space>/compute`).
+
+A space also has an **Overview** page (`/spaces/<space>/overview`) and a **Compute** page for its machines (`/spaces/<space>/compute`).
 
 ## Settings
 
@@ -49,7 +50,8 @@ Sections, in order:
 - **Security**: **Password**.
 - **Organization**.
 - **Account**: **Delete account**.
-  You cannot change Preferences: they are kept in the person's browser. Tell them where the switch is.
+
+The time zone is kept by Ren: set the sender's own with `me_update` when they tell you it. The other preferences are kept in the person's browser, so you can't read or change them: tell them where the switch is.
 
 ### Organization pages
 

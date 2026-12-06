@@ -13,8 +13,10 @@ A chat is a conversation with Ren in a space. It uses that space's instructions,
 
 - `search`: words to find in any case; each must be part of the title or of a message from a person or an assistant. Use the person's own key words, then try a synonym if nothing matches.
 - `spaceId`, `agentId`, `createdBy`, `origin` (where it started: chat, task, schedule, webhook, slack, github, linear), `status`, and `from`/`to` for when it last changed.
-  Read a chat's messages with `tools.ren.chat_messages({ id })`, newest first; follow `cursor.next` for older ones. Read only what the question needs.
-  A message may name a chat ID (`ses_…`) or link to one. When someone mentions a chat with `@`, you get its ID. Never go looking through other people's chats unless the request needs it, and never through chats you were not asked about.
+
+Read a chat's messages with `tools.ren.chat_messages({ id })`, newest first; follow `cursor.next` for older ones. Read only what the question needs.
+
+A message may name a chat ID (`ses_…`) or link to one. When someone mentions a chat with `@`, you get its ID. Never go looking through other people's chats unless the request needs it, and never through chats you were not asked about.
 
 ## Start a new chat
 

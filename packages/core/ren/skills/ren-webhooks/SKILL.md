@@ -70,7 +70,8 @@ Read the recent requests and their outcome before you change anything:
 - `recorded`: it is still listening, or its owner or agent left the space.
 - `throttled`: more than 60 requests a minute; filter harder at the service.
 - `duplicate`: an earlier request had the same event ID.
-  Ren switches a webhook back to listening when 5 requests in a row broke the parser, when its owner and fallback person left the space, when its agent was removed, or when its app no longer has the preset. Say which, fix it, and then make it live again.
+
+Ren switches a webhook back to listening when 5 requests in a row broke the parser, when its owner and fallback person left the space, when its agent was removed, or when its app no longer has the preset. Say which, fix it, and then make it live again.
 
 ## Untrusted
 

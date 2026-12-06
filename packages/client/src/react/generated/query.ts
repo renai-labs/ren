@@ -86,6 +86,7 @@ import type {
   SessionGetInput,
   SessionCreateInput,
   SessionArchiveInput,
+  SessionPromptInput,
   ChatAccessInput,
   ChatMessagesInput,
   ChatRetryInput,
@@ -111,6 +112,7 @@ import type {
   LinkSessionUsageInput,
   LinkSessionPullRequestsInput,
   LinkTaskPullRequestsInput,
+  SessionPermissionsSessionPermissionsInput,
   LabelListInput,
   LabelCreateInput,
   LabelUpdateInput,
@@ -1063,6 +1065,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
             mutationFn: (input: SessionArchiveInput) => client["session"]["archive"](input),
           }),
       },
+      prompt: {
+        mutationKey: () => ["session", "prompt"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["session", "prompt"] as const,
+            mutationFn: (input: SessionPromptInput) => client["session"]["prompt"](input),
+          }),
+      },
     },
     chat: {
       access: {
@@ -1304,6 +1314,22 @@ export function make(client: ReturnType<typeof Ren.make>) {
             queryOptions({
               queryKey: ["link", "task", "pullRequests", input] as const,
               queryFn: (context) => client["link"]["task"]["pullRequests"](input, { signal: context.signal }),
+            }),
+        },
+      },
+    },
+    "session-permissions": {
+      session: {
+        permissions: {
+          queryKey: (input?: SessionPermissionsSessionPermissionsInput) =>
+            input === undefined
+              ? (["session-permissions", "session", "permissions"] as const)
+              : (["session-permissions", "session", "permissions", input] as const),
+          queryOptions: (input: SessionPermissionsSessionPermissionsInput) =>
+            queryOptions({
+              queryKey: ["session-permissions", "session", "permissions", input] as const,
+              queryFn: (context) =>
+                client["session-permissions"]["session"]["permissions"](input, { signal: context.signal }),
             }),
         },
       },
