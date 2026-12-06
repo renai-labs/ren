@@ -225,6 +225,65 @@ const adaptGroupJoinLink = (raw: RawClient["join-link"]) => ({
   accept: EndpointJoinLinkAccept(raw),
 })
 
+type OrganizationMemberListRequest = Parameters<RawClient["organization-member"]["organization-member.list"]>[0]
+type OrganizationMemberListInput = {
+  readonly page: OrganizationMemberListRequest["query"]["page"]
+  readonly pageSize: OrganizationMemberListRequest["query"]["pageSize"]
+}
+const EndpointOrganizationMemberList =
+  (raw: RawClient["organization-member"]) => (input: OrganizationMemberListInput) =>
+    raw["organization-member.list"]({ query: { page: input["page"], pageSize: input["pageSize"] } }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+const adaptGroupOrganizationMember = (raw: RawClient["organization-member"]) => ({
+  list: EndpointOrganizationMemberList(raw),
+})
+
+type OrganizationInvitationListRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.list"]
+>[0]
+type OrganizationInvitationListInput = {
+  readonly status?: OrganizationInvitationListRequest["query"]["status"]
+  readonly page: OrganizationInvitationListRequest["query"]["page"]
+  readonly pageSize: OrganizationInvitationListRequest["query"]["pageSize"]
+}
+const EndpointOrganizationInvitationList =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationListInput) =>
+    raw["organization-invitation.list"]({
+      query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+type OrganizationInvitationCreateRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.create"]
+>[0]
+type OrganizationInvitationCreateInput = {
+  readonly email: OrganizationInvitationCreateRequest["payload"]["email"]
+  readonly role: OrganizationInvitationCreateRequest["payload"]["role"]
+  readonly spaceIds: OrganizationInvitationCreateRequest["payload"]["spaceIds"]
+}
+const EndpointOrganizationInvitationCreate =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationCreateInput) =>
+    raw["organization-invitation.create"]({
+      payload: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+type OrganizationInvitationCancelRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.cancel"]
+>[0]
+type OrganizationInvitationCancelInput = { readonly id: OrganizationInvitationCancelRequest["params"]["id"] }
+const EndpointOrganizationInvitationCancel =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationCancelInput) =>
+    raw["organization-invitation.cancel"]({ params: { id: input["id"] }, payload: {} }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+const adaptGroupOrganizationInvitation = (raw: RawClient["organization-invitation"]) => ({
+  list: EndpointOrganizationInvitationList(raw),
+  create: EndpointOrganizationInvitationCreate(raw),
+  cancel: EndpointOrganizationInvitationCancel(raw),
+})
+
 type OrganizationInviteLinkCreateRequest = Parameters<
   RawClient["organization-invite-link"]["organization-invite-link.create"]
 >[0]
@@ -2481,6 +2540,8 @@ const adaptClient = (raw: RawClient) => ({
   "space-join-request": adaptGroupSpaceJoinRequest(raw["space-join-request"]),
   "space-invite-link": adaptGroupSpaceInviteLink(raw["space-invite-link"]),
   "join-link": adaptGroupJoinLink(raw["join-link"]),
+  "organization-member": adaptGroupOrganizationMember(raw["organization-member"]),
+  "organization-invitation": adaptGroupOrganizationInvitation(raw["organization-invitation"]),
   "organization-invite-link": adaptGroupOrganizationInviteLink(raw["organization-invite-link"]),
   "organization-join-link": adaptGroupOrganizationJoinLink(raw["organization-join-link"]),
   "environment-template": adaptGroupEnvironmentTemplate(raw["environment-template"]),

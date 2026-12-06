@@ -1624,6 +1624,335 @@
         "summary": "Join a space with its invite link"
       }
     },
+    "/organization-members": {
+      "get": {
+        "tags": ["organization-member"],
+        "operationId": "organization-member.list",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationMember.Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationMember.Page"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the people in the organization with their role (owner, admin or member) and when they joined, oldest first. Any member can.",
+        "summary": "List organization-members"
+      }
+    },
+    "/organization-invitations": {
+      "get": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationInvitation.Status"
+            },
+            "required": false
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Page"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the organization’s email invitations with their status, newest first. Use it to answer whether someone accepted. Only an admin or owner sees them; for anyone else the list is empty.",
+        "summary": "List organization-invitations"
+      },
+      "post": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.create",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Invite a person to the organization by email. Only an admin or owner can. Ren sends them the invitation email; when they accept, they join the organization and the spaces you list. Call it only when a person in the chat asked for exactly this invitation.",
+        "summary": "Create organization-invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInvitation.CreateInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/organization-invitations/{id}/cancel": {
+      "post": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Auth.InvitationID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Cancel a pending invitation, so that its link stops working. Only an admin or owner can. Call it only when a person in the chat asked for it.",
+        "summary": "cancel organization-invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInvitation.CancelInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/organization-invite-links": {
       "post": {
         "tags": ["organization-invite-link"],
@@ -18934,6 +19263,10 @@
         },
         "additionalProperties": false
       },
+      "Auth.InvitationID": {
+        "type": "string",
+        "pattern": "^inv_"
+      },
       "Auth.Me": {
         "type": "object",
         "properties": {
@@ -18993,6 +19326,10 @@
       "Auth.OrganizationID": {
         "type": "string",
         "pattern": "^org_"
+      },
+      "Auth.Role": {
+        "type": "string",
+        "enum": ["owner", "admin", "member"]
       },
       "Auth.SignInProvider": {
         "type": "string",
@@ -25355,6 +25692,125 @@
         "required": ["step", "completedAt", "reward", "earnedMicroUsd", "earnedByCallerMicroUsd"],
         "additionalProperties": false
       },
+      "OrganizationInvitation.CancelInput": {
+        "not": {
+          "type": "null"
+        }
+      },
+      "OrganizationInvitation.CreateInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "role": {
+            "$ref": "#/components/schemas/OrganizationInvitation.Role"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Space.ID"
+            }
+          }
+        },
+        "required": ["email"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Auth.InvitationID"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Auth.Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrganizationInvitation.Status"
+          },
+          "invitedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Auth.UserID"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Space.ID"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            },
+            "description": "The shared spaces that the person joins when they accept, in addition to the organization’s first space. Empty when the invitation is not pending."
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "email", "role", "status", "invitedBy", "spaces", "expiresAt", "createdAt"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationInvitation.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["items", "page", "pageSize", "total"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Role": {
+        "type": "string",
+        "enum": ["member", "admin"],
+        "description": "The role the person gets when they join."
+      },
+      "OrganizationInvitation.Status": {
+        "type": "string",
+        "enum": ["pending", "accepted", "rejected", "canceled", "expired"],
+        "description": "`pending`: sent and not answered yet. `accepted`: the person joined. `rejected`: the person said no. `canceled`: an admin or owner stopped it. `expired`: it was not answered in time."
+      },
       "OrganizationInviteLink.CreateInput": {
         "type": "object",
         "properties": {
@@ -25554,6 +26010,59 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 128
+      },
+      "OrganizationMember.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Auth.MemberID"
+          },
+          "userId": {
+            "$ref": "#/components/schemas/Auth.UserID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Auth.Role"
+          },
+          "joinedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "userId", "name", "email", "role", "joinedAt"],
+        "additionalProperties": false
+      },
+      "OrganizationMember.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationMember.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["items", "page", "pageSize", "total"],
+        "additionalProperties": false
       },
       "OrganizationSettings.Info": {
         "type": "object",
@@ -34302,6 +34811,12 @@
     },
     {
       "name": "join-link"
+    },
+    {
+      "name": "organization-member"
+    },
+    {
+      "name": "organization-invitation"
     },
     {
       "name": "organization-invite-link"

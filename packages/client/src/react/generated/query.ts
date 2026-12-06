@@ -20,6 +20,10 @@ import type {
   SpaceInviteLinkResetInput,
   JoinLinkPreviewInput,
   JoinLinkAcceptInput,
+  OrganizationMemberListInput,
+  OrganizationInvitationListInput,
+  OrganizationInvitationCreateInput,
+  OrganizationInvitationCancelInput,
   OrganizationInviteLinkCreateInput,
   OrganizationInviteLinkRevokeInput,
   OrganizationJoinLinkPreviewInput,
@@ -393,6 +397,50 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["join-link", "accept"] as const,
             mutationFn: (input: JoinLinkAcceptInput) => client["join-link"]["accept"](input),
+          }),
+      },
+    },
+    "organization-member": {
+      list: {
+        queryKey: (input?: OrganizationMemberListInput) =>
+          input === undefined
+            ? (["organization-member", "list"] as const)
+            : (["organization-member", "list", input] as const),
+        queryOptions: (input: OrganizationMemberListInput) =>
+          queryOptions({
+            queryKey: ["organization-member", "list", input] as const,
+            queryFn: (context) => client["organization-member"]["list"](input, { signal: context.signal }),
+          }),
+      },
+    },
+    "organization-invitation": {
+      list: {
+        queryKey: (input?: OrganizationInvitationListInput) =>
+          input === undefined
+            ? (["organization-invitation", "list"] as const)
+            : (["organization-invitation", "list", input] as const),
+        queryOptions: (input: OrganizationInvitationListInput) =>
+          queryOptions({
+            queryKey: ["organization-invitation", "list", input] as const,
+            queryFn: (context) => client["organization-invitation"]["list"](input, { signal: context.signal }),
+          }),
+      },
+      create: {
+        mutationKey: () => ["organization-invitation", "create"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["organization-invitation", "create"] as const,
+            mutationFn: (input: OrganizationInvitationCreateInput) =>
+              client["organization-invitation"]["create"](input),
+          }),
+      },
+      cancel: {
+        mutationKey: () => ["organization-invitation", "cancel"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["organization-invitation", "cancel"] as const,
+            mutationFn: (input: OrganizationInvitationCancelInput) =>
+              client["organization-invitation"]["cancel"](input),
           }),
       },
     },

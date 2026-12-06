@@ -88,6 +88,26 @@ const resources: ReadonlyArray<Resource> = [
     descriptions: { get: "Show the organization’s settings", update: "Update the organization’s settings" },
   },
   {
+    group: "organization-member",
+    about: "List the organization’s members",
+    path: ["organization", "member"],
+    name: "member",
+    one: "an organization member",
+    many: "the organization’s members",
+  },
+  {
+    group: "organization-invitation",
+    about: "Manage email invitations to the organization",
+    path: ["organization", "invitation"],
+    name: "invitation",
+    one: "an invitation",
+    many: "the organization’s email invitations",
+    descriptions: {
+      create: "Invite a person to the organization by email",
+      cancel: "Cancel a pending invitation",
+    },
+  },
+  {
     group: "agent",
     about: "Manage agents",
     path: ["agent"],

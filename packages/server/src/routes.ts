@@ -43,7 +43,9 @@ import { Webhooks } from "@ren/core/webhooks"
 import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
 import { SessionSync } from "@ren/core/session-sync"
+import { OrganizationInvitation } from "@ren/core/organization-invitation"
 import { OrganizationInviteLink } from "@ren/core/organization-invite-link"
+import { OrganizationMember } from "@ren/core/organization-member"
 import { Space } from "@ren/core/space"
 import { SpaceJoinRequest } from "@ren/core/space/join-request"
 import { SpaceInviteLink } from "@ren/core/space/invite-link"
@@ -114,6 +116,8 @@ import { HostPullHandler } from "./handlers/ren-host/pull.js"
 import { HostTokenHandler } from "./handlers/ren-host/token.js"
 import { SessionHandler } from "./handlers/api/session.js"
 import { OrganizationInviteLinkHandler, OrganizationJoinLinkHandler } from "./handlers/api/organization-invite-link.js"
+import { OrganizationInvitationHandler } from "./handlers/api/organization-invitation.js"
+import { OrganizationMemberHandler } from "./handlers/api/organization-member.js"
 import { SpaceHandler } from "./handlers/api/space.js"
 import { SpaceJoinRequestHandler } from "./handlers/api/space-join-request.js"
 import { SpaceMemberHandler } from "./handlers/api/space-member.js"
@@ -203,6 +207,8 @@ export const layer = Layer.mergeAll(
         SpaceJoinRequestHandler,
         SpaceInviteLinkHandler,
         JoinLinkHandler,
+        OrganizationMemberHandler,
+        OrganizationInvitationHandler,
         OrganizationInviteLinkHandler,
         OrganizationJoinLinkHandler,
         MachineTemplateHandler,
@@ -263,6 +269,8 @@ export const layer = Layer.mergeAll(
         SpaceMember.layer,
         SpaceJoinRequest.layer,
         SpaceInviteLink.layer,
+        OrganizationMember.layer,
+        OrganizationInvitation.layer,
         OrganizationInviteLink.layer,
         MachineTemplates.layer,
         Memory.layer,

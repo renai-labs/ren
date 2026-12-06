@@ -40,6 +40,14 @@ import type {
   JoinLinkPreviewOutput,
   JoinLinkAcceptInput,
   JoinLinkAcceptOutput,
+  OrganizationMemberListInput,
+  OrganizationMemberListOutput,
+  OrganizationInvitationListInput,
+  OrganizationInvitationListOutput,
+  OrganizationInvitationCreateInput,
+  OrganizationInvitationCreateOutput,
+  OrganizationInvitationCancelInput,
+  OrganizationInvitationCancelOutput,
   OrganizationInviteLinkCreateInput,
   OrganizationInviteLinkCreateOutput,
   OrganizationInviteLinkListOutput,
@@ -746,6 +754,58 @@ export function make(options: ClientOptions) {
             path: `/join-links/${encodeURIComponent(input.token)}/accept`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "organization-member": {
+      list: (input: OrganizationMemberListInput, requestOptions?: RequestOptions) =>
+        request<OrganizationMemberListOutput>(
+          {
+            method: "GET",
+            path: `/organization-members`,
+            query: { page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "organization-invitation": {
+      list: (input: OrganizationInvitationListInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationListOutput>(
+          {
+            method: "GET",
+            path: `/organization-invitations`,
+            query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      create: (input: OrganizationInvitationCreateInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationCreateOutput>(
+          {
+            method: "POST",
+            path: `/organization-invitations`,
+            body: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      cancel: (input: OrganizationInvitationCancelInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationCancelOutput>(
+          {
+            method: "POST",
+            path: `/organization-invitations/${encodeURIComponent(input.id)}/cancel`,
+            body: {},
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

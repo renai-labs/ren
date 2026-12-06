@@ -36,6 +36,14 @@ export type SpaceInviteLinkToken = string
 
 export type SpaceInviteLinkState = "joinable" | "member" | "outside" | "invalid"
 
+export type AuthMemberID = string
+
+export type AuthRole = "owner" | "admin" | "member"
+
+export type AuthInvitationID = string
+
+export type OrganizationInvitationStatus = "pending" | "accepted" | "rejected" | "canceled" | "expired"
+
 export type OrganizationInviteLinkID = string
 
 export type OrganizationInviteLinkToken = string
@@ -450,8 +458,6 @@ export type InferenceBackendWindow = { key: string; title: string; percent: numb
 
 export type RenInferenceKeyStatus = "active" | "revoke_pending" | "revoked" | "expired"
 
-export type AuthMemberID = string
-
 export type UsagePayer = "ren" | "customer"
 
 export type RenInferenceKeySecret = { secret: string; baseUrl: string }
@@ -693,6 +699,28 @@ export type SpaceInviteLinkPreview = {
   state: SpaceInviteLinkState
   organization: { id: AuthOrganizationID; name: string } | null
   space: { id: SpaceID; slug: string; name: string } | null
+}
+
+export type RenInferenceKeyOwner = { memberId: AuthMemberID; name: string | null }
+
+export type OrganizationMemberInfo = {
+  id: AuthMemberID
+  userId: AuthUserID
+  name: string
+  email: string
+  role: AuthRole
+  joinedAt: string
+}
+
+export type OrganizationInvitationInfo = {
+  id: AuthInvitationID
+  email: string
+  role: AuthRole
+  status: OrganizationInvitationStatus
+  invitedBy: { id: AuthUserID; name: string }
+  spaces: Array<{ id: SpaceID; name: string }>
+  expiresAt: string
+  createdAt: string
 }
 
 export type OrganizationInviteLinkInfo = {
@@ -1160,8 +1188,6 @@ export type RenInferenceConnection = {
   limits: Array<InferenceBackendWindow>
 }
 
-export type RenInferenceKeyOwner = { memberId: AuthMemberID; name: string | null }
-
 export type RenInferenceModelUsage = {
   model: string
   payer: UsagePayer
@@ -1386,6 +1412,48 @@ export type FactoryEntry = { agentId: string; maxRuns?: number; finish?: true; t
 export type SpaceMemberInfo = SpaceMemberActive | SpaceMemberPending
 
 export type SpaceJoinRequestPage = { items: Array<SpaceJoinRequestInfo>; page: number; pageSize: number; total: number }
+
+export type RenInferenceKey = {
+  id: string
+  name: string
+  prefix: string
+  status: RenInferenceKeyStatus
+  owner: RenInferenceKeyOwner
+  expiresAt: string | null
+  lastUsedAt: string | null
+  createdAt: string
+  canRevoke: boolean
+}
+
+export type RenInferenceCreatedKey = {
+  id: string
+  name: string
+  prefix: string
+  status: RenInferenceKeyStatus
+  owner: RenInferenceKeyOwner
+  expiresAt: string | null
+  lastUsedAt: string | null
+  createdAt: string
+  canRevoke: boolean
+  secret: string
+  baseUrl: string
+}
+
+export type ProviderKey = { last4: string; savedBy: RenInferenceKeyOwner | null }
+
+export type OrganizationMemberPage = {
+  items: Array<OrganizationMemberInfo>
+  page: number
+  pageSize: number
+  total: number
+}
+
+export type OrganizationInvitationPage = {
+  items: Array<OrganizationInvitationInfo>
+  page: number
+  pageSize: number
+  total: number
+}
 
 export type OrganizationInviteLinkList = { items: Array<OrganizationInviteLinkInfo> }
 
@@ -1673,34 +1741,6 @@ export type ArtifactPage = { items: Array<ArtifactInfo>; page: number; pageSize:
 
 export type OAuthAppPage = { items: Array<OAuthAppInfo>; page: number; pageSize: number; total: number }
 
-export type RenInferenceKey = {
-  id: string
-  name: string
-  prefix: string
-  status: RenInferenceKeyStatus
-  owner: RenInferenceKeyOwner
-  expiresAt: string | null
-  lastUsedAt: string | null
-  createdAt: string
-  canRevoke: boolean
-}
-
-export type RenInferenceCreatedKey = {
-  id: string
-  name: string
-  prefix: string
-  status: RenInferenceKeyStatus
-  owner: RenInferenceKeyOwner
-  expiresAt: string | null
-  lastUsedAt: string | null
-  createdAt: string
-  canRevoke: boolean
-  secret: string
-  baseUrl: string
-}
-
-export type ProviderKey = { last4: string; savedBy: RenInferenceKeyOwner | null }
-
 export type RenInferenceKeyUsage = {
   keyId: string
   charged: number
@@ -1807,6 +1847,27 @@ export type TemplateDetail = {
 export type FactoryInfo = { maxHandoffs?: number; agents: Array<FactoryEntry> }
 
 export type SpaceMemberPage = { items: Array<SpaceMemberInfo>; page: number; pageSize: number; total: number }
+
+export type RenInferenceKeyList = { baseUrl: string; keys: Array<RenInferenceKey> }
+
+export type ProviderInfo = {
+  id: string
+  name: string
+  logo?: string
+  payer: InferenceBackendPayer
+  builtIn: boolean
+  added: boolean
+  enabled: boolean
+  method?: ModelsMethod
+  methods: Array<ModelsMethod>
+  paste?: string
+  signIn?: string
+  fields: Array<InferenceBackendField>
+  key: ProviderKey | null
+  subscriptions: Array<RenInferenceConnection>
+  modelTypes: { [x: string]: number }
+  canManage: boolean
+}
 
 export type EnvironmentTemplatePage = {
   items: Array<EnvironmentTemplateInfo>
@@ -1941,27 +2002,6 @@ export type TaskEventInfo = {
 
 export type SchedulePage = { items: Array<ScheduleInfo>; page: number; pageSize: number; total: number }
 
-export type RenInferenceKeyList = { baseUrl: string; keys: Array<RenInferenceKey> }
-
-export type ProviderInfo = {
-  id: string
-  name: string
-  logo?: string
-  payer: InferenceBackendPayer
-  builtIn: boolean
-  added: boolean
-  enabled: boolean
-  method?: ModelsMethod
-  methods: Array<ModelsMethod>
-  paste?: string
-  signIn?: string
-  fields: Array<InferenceBackendField>
-  key: ProviderKey | null
-  subscriptions: Array<RenInferenceConnection>
-  modelTypes: { [x: string]: number }
-  canManage: boolean
-}
-
 export type OnboardingChecklist = { steps: Array<OnboardingStepState>; dismissedAt: string | null }
 
 export type ChannelMappingPage = { items: Array<ChannelMappingInfo>; page: number; pageSize: number; total: number }
@@ -2007,6 +2047,8 @@ export type SpaceInfo = {
   updatedAt: string
   archivedAt: string | null
 }
+
+export type ProviderPage = { providers: Array<ProviderInfo> }
 
 export type SpaceSettingsInfo = { id: SpaceID; settings: SettingsInfo; canUpdate: boolean; updatedAt: string | null }
 
@@ -2094,8 +2136,6 @@ export type SessionMessageTool = {
 export type TaskActivityInfo =
   | { id: TaskEventID; type: "event"; event: TaskEventInfo }
   | { id: TaskCommentID; type: "comment"; comment: TaskCommentInfo }
-
-export type ProviderPage = { providers: Array<ProviderInfo> }
 
 export type OnboardingInfo = { organization: OnboardingChecklist; personal: OnboardingChecklist }
 
@@ -2641,6 +2681,57 @@ export type JoinLinkPreviewOutput = SpaceInviteLinkPreview
 export type JoinLinkAcceptInput = { readonly token: { readonly token: string }["token"] }
 
 export type JoinLinkAcceptOutput = SpaceInviteLinkJoined
+
+export type OrganizationMemberListInput = {
+  readonly page: { readonly page: number; readonly pageSize: number }["page"]
+  readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
+}
+
+export type OrganizationMemberListOutput = OrganizationMemberPage
+
+export type OrganizationInvitationListInput = {
+  readonly status?: {
+    readonly status?: ("pending" | "accepted" | "rejected" | "canceled" | "expired") | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["status"]
+  readonly page: {
+    readonly status?: ("pending" | "accepted" | "rejected" | "canceled" | "expired") | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["page"]
+  readonly pageSize: {
+    readonly status?: ("pending" | "accepted" | "rejected" | "canceled" | "expired") | undefined
+    readonly page: number
+    readonly pageSize: number
+  }["pageSize"]
+}
+
+export type OrganizationInvitationListOutput = OrganizationInvitationPage
+
+export type OrganizationInvitationCreateInput = {
+  readonly email: {
+    readonly email: string
+    readonly role?: "member" | "admin"
+    readonly spaceIds?: ReadonlyArray<string>
+  }["email"]
+  readonly role: {
+    readonly email: string
+    readonly role?: "member" | "admin"
+    readonly spaceIds?: ReadonlyArray<string>
+  }["role"]
+  readonly spaceIds: {
+    readonly email: string
+    readonly role?: "member" | "admin"
+    readonly spaceIds?: ReadonlyArray<string>
+  }["spaceIds"]
+}
+
+export type OrganizationInvitationCreateOutput = OrganizationInvitationInfo
+
+export type OrganizationInvitationCancelInput = { readonly id: { readonly id: string }["id"] }
+
+export type OrganizationInvitationCancelOutput = OrganizationInvitationInfo
 
 export type OrganizationInviteLinkCreateInput = {
   readonly spaceIds: { readonly spaceIds: ReadonlyArray<string>; readonly expiresIn: "1d" | "7d" | "30d" }["spaceIds"]

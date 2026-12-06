@@ -125,6 +125,39 @@ export const OrganizationSettingsUpdate = {
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
+export const OrganizationMemberList = {
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
+export const OrganizationInvitationList = {
+  status: Flag.Literals("status", ["pending", "accepted", "rejected", "canceled", "expired"]).pipe(
+    Flag.optional,
+    Flag.withDescription("`pending`: sent and not answered yet."),
+  ),
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
+export const OrganizationInvitationCreate = {
+  email: Flag.String("email").pipe(Flag.optional),
+  role: Flag.Literals("role", ["member", "admin"]).pipe(
+    Flag.optional,
+    Flag.withDescription("`member` when you leave it out."),
+  ),
+  spaceIds: Flag.String("space-ids").pipe(
+    Flag.atLeast(0),
+    Flag.withMetavar("list"),
+    Flag.withDescription("Shared spaces that you are in. Separate values with commas."),
+  ),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
+export const OrganizationInvitationCancel = {
+  id: Argument.String("invitation").pipe(Argument.withDescription("Invitation ID")),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
 export const AgentList = {
   spaceId: Flag.String("space").pipe(Flag.optional, Flag.withDescription("Space slug or ID")),
   isSubagent: Flag.Boolean("is-subagent").pipe(Flag.optional),
@@ -1291,6 +1324,70 @@ export const commands = [
       ),
     ]),
   ),
+  Command.make("organization").pipe(
+    Command.withDescription("Manage the organization"),
+    Command.withSubcommands([
+      Command.make("member").pipe(
+        Command.withDescription("List the organization’s members"),
+        Command.withAlias("members"),
+        Command.withSubcommands([
+          Command.make("list", OrganizationMemberList).pipe(
+            Command.withDescription("List the organization’s members"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationMemberList(input)),
+            ),
+          ),
+        ]),
+      ),
+      Command.make("invitation").pipe(
+        Command.withDescription("Manage email invitations to the organization"),
+        Command.withAlias("invitations"),
+        Command.withSubcommands([
+          Command.make("list", OrganizationInvitationList).pipe(
+            Command.withDescription("List the organization’s email invitations"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationList(input)),
+            ),
+          ),
+          Command.make("create", OrganizationInvitationCreate).pipe(
+            Command.withDescription("Invite a person to the organization by email"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationCreate(input)),
+            ),
+          ),
+          Command.make("cancel", OrganizationInvitationCancel).pipe(
+            Command.withDescription("Cancel a pending invitation"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationCancel(input)),
+            ),
+          ),
+        ]),
+      ),
+      Command.make("invite-link").pipe(
+        Command.withDescription("Manage organization invite links"),
+        Command.withSubcommands([
+          Command.make("create", OrganizationInviteLinkCreate).pipe(
+            Command.withDescription("Make a link that brings people into the organization"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkCreate(input)),
+            ),
+          ),
+          Command.make("list", OrganizationInviteLinkList).pipe(
+            Command.withDescription("List the invite links that still work"),
+            Command.withHandler(() =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkList()),
+            ),
+          ),
+          Command.make("revoke", OrganizationInviteLinkRevoke).pipe(
+            Command.withDescription("Stop an organization invite link"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkRevoke(input)),
+            ),
+          ),
+        ]),
+      ),
+    ]),
+  ),
   Command.make("agent").pipe(
     Command.withDescription("Manage agents"),
     Command.withAlias("agents"),
@@ -2215,34 +2312,6 @@ export const commands = [
         ]),
       ),
       ...subcommands,
-    ]),
-  ),
-  Command.make("organization").pipe(
-    Command.withDescription("Manage the organization"),
-    Command.withSubcommands([
-      Command.make("invite-link").pipe(
-        Command.withDescription("Manage organization invite links"),
-        Command.withSubcommands([
-          Command.make("create", OrganizationInviteLinkCreate).pipe(
-            Command.withDescription("Make a link that brings people into the organization"),
-            Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkCreate(input)),
-            ),
-          ),
-          Command.make("list", OrganizationInviteLinkList).pipe(
-            Command.withDescription("List the invite links that still work"),
-            Command.withHandler(() =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkList()),
-            ),
-          ),
-          Command.make("revoke", OrganizationInviteLinkRevoke).pipe(
-            Command.withDescription("Stop an organization invite link"),
-            Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkRevoke(input)),
-            ),
-          ),
-        ]),
-      ),
     ]),
   ),
   Command.make("repository").pipe(

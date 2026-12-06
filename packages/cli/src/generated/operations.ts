@@ -264,6 +264,54 @@ export const OrganizationSettingsUpdate = (
     (client, request) => client["organization-settings"]["update"]({ ...request.params, ...request.payload }),
   )
 
+export const OrganizationMemberList = (input: Command.Command.Config.Infer<typeof Commands.OrganizationMemberList>) =>
+  Operation.run(
+    ClientApi.groups["organization-member"].endpoints["organization-member.list"],
+    {
+      query: { page: input["page"], pageSize: input["pageSize"] },
+      labels: { page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["organization-member"]["list"]({ ...request.query }),
+  )
+
+export const OrganizationInvitationList = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationList>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.list"],
+    {
+      query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+      labels: { status: "--status", page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["organization-invitation"]["list"]({ ...request.query }),
+  )
+
+export const OrganizationInvitationCreate = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationCreate>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.create"],
+    {
+      payload: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+      input: input["input"],
+      labels: { email: "--email", role: "--role", spaceIds: "--space-ids" },
+      lookups: {
+        spaceIds: (client, value) =>
+          client["space"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["organization-invitation"]["create"]({ ...request.payload }),
+  )
+
+export const OrganizationInvitationCancel = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationCancel>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.cancel"],
+    { params: { id: input["id"] }, input: input["input"], labels: { id: "<invitation>" } },
+    (client, request) => client["organization-invitation"]["cancel"]({ ...request.params, ...request.payload }),
+  )
+
 export const AgentList = (input: Command.Command.Config.Infer<typeof Commands.AgentList>) =>
   Operation.run(
     ClientApi.groups["agent"].endpoints["agent.list"],

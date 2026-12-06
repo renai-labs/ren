@@ -7,6 +7,8 @@ import { BillingEnrollment } from "@ren/core/billing-enrollment"
 import { GitHubAccounts } from "@ren/core/github-accounts"
 import { Mailer } from "@ren/core/mailer"
 import { Onboarding } from "@ren/core/onboarding"
+import type { OrganizationInvitation } from "@ren/core/organization-invitation"
+import { Primitive } from "@ren/core/primitive"
 import { ProviderSettings } from "@ren/core/provider-settings"
 import { RenInferenceRemoval } from "@ren/core/ren-inference-removal"
 import { SignupGuard } from "@ren/core/signup-guard"
@@ -17,8 +19,9 @@ import { AuthDatabase } from "@ren/db/auth-database"
 import { type AuthenticatedSession } from "@ren/protocol/middleware/authentication"
 import { Auth } from "@ren/schema/auth"
 import { Hand } from "@ren/util/environment"
+import { dispatchAuthEndpoint, isAPIError } from "better-auth/api"
 import { verifyJwsAccessToken } from "better-auth/oauth2"
-import { Cause, Config, Context, Effect, FiberSet, Layer, Option, Redacted, Schema } from "effect"
+import { Cause, Clock, Config, Context, Effect, FiberSet, Layer, Option, Redacted, Schema } from "effect"
 import { BetterAuth } from "./better-auth.js"
 
 interface Interface {
@@ -31,6 +34,8 @@ interface Interface {
     readonly userId: Auth.UserID
     readonly organizationId: Auth.OrganizationID
   }) => Effect.Effect<void>
+  readonly createInvitation: OrganizationInvitation.Invite
+  readonly cancelInvitation: OrganizationInvitation.Cancel
   readonly mcpChallenge: string
   readonly getActiveMembership: (
     session: AuthenticatedSession,
@@ -63,6 +68,8 @@ export const ClientMetadataFetch = Context.Reference<ClientMetadataResourceFetch
 export const mcpPath = "/mcp"
 
 export const consentOrganizationHeader = Auth.consentOrganizationHeader
+
+const CreatedInvitation = Schema.Struct({ id: Auth.InvitationID })
 
 const AccessToken = Schema.Struct({
   sub: Auth.UserID,
@@ -203,6 +210,41 @@ export const layer = Layer.effect(
         session: { activeOrganizationId: caller.organizationId, fixedOrganization: true },
       })
     })
+    const asMember = Effect.fnUntraced(function* (
+      endpoint: Parameters<typeof dispatchAuthEndpoint>[0],
+      caller: Caller,
+      body: Readonly<Record<string, unknown>>,
+    ) {
+      const user = yield* Effect.promise(() => context.internalAdapter.findUserById(caller.userId))
+      if (!user) return yield* new Primitive.Forbidden({ message: "You are not a member of this organization." })
+      const now = new Date(yield* Clock.currentTimeMillis)
+      const session = {
+        user,
+        session: {
+          id: "",
+          token: "",
+          userId: user.id,
+          createdAt: now,
+          updatedAt: now,
+          expiresAt: now,
+          activeOrganizationId: caller.organizationId,
+        },
+      }
+      return yield* Effect.tryPromise({
+        try: () => dispatchAuthEndpoint(endpoint, { body, headers: new Headers(), context: { ...context, session } }),
+        catch: (error) => error,
+      }).pipe(
+        Effect.catch((error) =>
+          isAPIError(error)
+            ? Effect.fail(
+                error.statusCode === 403
+                  ? new Primitive.Forbidden({ message: error.message })
+                  : new Primitive.Conflict({ message: error.message }),
+              )
+            : Effect.die(error),
+        ),
+      )
+    })
     return Service.of({
       handler: auth.handler,
       trustedOrigins: config.trustedOrigins,
@@ -237,6 +279,22 @@ export const layer = Layer.effect(
         readonly organizationId: Auth.OrganizationID
       }) {
         yield* Effect.promise(() => auth.api.addMember({ body: { ...input, role: "member" } }))
+      }),
+      createInvitation: Effect.fn("Auth.createInvitation")(function* (
+        input: Parameters<OrganizationInvitation.Invite>[0],
+      ) {
+        const created = yield* asMember(auth.invitations.create, input, {
+          email: input.email,
+          role: input.role,
+          organizationId: input.organizationId,
+          resend: false,
+        })
+        return (yield* Schema.decodeUnknownEffect(CreatedInvitation)(created).pipe(Effect.orDie)).id
+      }),
+      cancelInvitation: Effect.fn("Auth.cancelInvitation")(function* (
+        input: Parameters<OrganizationInvitation.Cancel>[0],
+      ) {
+        yield* asMember(auth.invitations.cancel, input, { invitationId: input.invitationId })
       }),
       mcpChallenge: `Bearer resource_metadata="${new URL(`/.well-known/oauth-protected-resource${mcpPath}`, config.baseURL).href}", scope="${BetterAuth.mcpScope}"`,
       getActiveMembership: Effect.fn("Auth.getActiveMembership")(function* (

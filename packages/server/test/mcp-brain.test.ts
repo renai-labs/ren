@@ -7,7 +7,7 @@ import { HostMcp } from "@ren/host-api/host-mcp"
 import { Brain } from "@ren/schema/brain"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
-import { Clock, Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter } from "effect/http"
 import { Routes } from "../src/routes.js"
 import { SlackMcp } from "../src/slack-mcp.js"
@@ -172,6 +172,44 @@ describe("Ren MCP for a brain", () => {
         ).toMatchObject({
           isError: true,
           content: [{ text: expect.stringContaining("ForbiddenError") }],
+        })
+      }),
+  )
+
+  it.live(
+    "an admin's agent invites a person by email into a space through Better Auth, sees it pending and cancels it",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* chat()
+        const admin = yield* subject.join("admin", { inSpace: true })
+        const headers = yield* subject.headers({ userId: admin })
+        const invited = yield* tool(headers, "organization_invitation_create", {
+          email: "Newcomer@Example.com",
+          role: "admin",
+          spaceIds: [subject.spaceId],
+        })
+        expect(invited).toMatchObject({
+          isError: false,
+          structuredContent: {
+            email: "newcomer@example.com",
+            role: "admin",
+            status: "pending",
+            invitedBy: { id: admin },
+            spaces: [{ id: subject.spaceId }],
+          },
+        })
+        const id = Schema.decodeUnknownSync(Schema.Struct({ structuredContent: Schema.Struct({ id: Schema.String }) }))(
+          invited,
+        ).structuredContent.id
+        expect(yield* tool(headers, "organization_invitation_list")).toMatchObject({
+          structuredContent: { items: [{ id, status: "pending" }], total: 1 },
+        })
+        expect(
+          yield* tool(headers, "organization_invitation_create", { email: "newcomer@example.com", role: "member" }),
+        ).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("ConflictError") }] })
+        expect(yield* tool(headers, "organization_invitation_cancel", { id })).toMatchObject({
+          isError: false,
+          structuredContent: { id, status: "canceled" },
         })
       }),
   )
