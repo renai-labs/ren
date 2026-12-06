@@ -467,6 +467,7 @@ export const make = (
           )
         }
         const initial = yield* Ref.get(desired)
+        const renSkillsOf = (snapshot: HarnessConfig.Snapshot) => snapshot.chats.get(sessionId)?.resolved.skills
         const installed = yield* Ref.make(Option.fromUndefinedOr(initial.chats.get(sessionId)))
         // oxlint-disable-next-line ren/no-comments -- One rule: a chat's file and shell tools leave its tool list unless it has a hand now: environments, a workspace, and a space with a hand. A chat created without a workspace never gets one; a space that loses its hand takes them at the next pull and gives them back with the hand.
         yield* tool.transform((editor) => {
@@ -500,6 +501,7 @@ export const make = (
           hasWorkspace,
           sources: sources.skills,
           apps: (yield* Ref.get(applied)).apps,
+          ren: renSkillsOf(yield* Ref.get(applied)),
           onPrompt: Effect.flatten(Ref.get(refreshSkills)),
         })
         // oxlint-disable-next-line ren/no-comments -- One record of copies for the chat's apps' setup, references and skills.
@@ -841,13 +843,15 @@ export const make = (
             }
           }),
           offer: (snapshot) =>
-            skills.prepare(snapshot.apps).pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
+            skills
+              .prepare(snapshot.apps, renSkillsOf(snapshot))
+              .pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
         }
         yield* Ref.set(
           refreshSkills,
           Effect.gen(function* () {
             const snapshot = yield* Ref.get(desired)
-            const prepared = yield* skills.prepare(snapshot.apps)
+            const prepared = yield* skills.prepare(snapshot.apps, renSkillsOf(snapshot))
             if (skills.isChanged(prepared)) yield* offer(snapshot, prepared)
           }),
         )

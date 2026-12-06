@@ -6,7 +6,7 @@ import { Models } from "@ren/schema/models"
 import { Permission } from "@ren/schema/permission"
 import { Reference } from "@ren/schema/reference"
 import { Session } from "@ren/schema/session"
-import type { SessionSettings } from "@ren/schema/session/settings"
+import { SessionSettings } from "@ren/schema/session/settings"
 import { Settings } from "@ren/schema/settings"
 import { Array, Option, Predicate, Result, Schema, Struct } from "effect"
 
@@ -30,6 +30,7 @@ export const Resolved = Schema.Struct({
   primary: Agent,
   subagents: Schema.Array(Agent),
   references: Reference.List,
+  skills: Schema.optionalKey(SessionSettings.Skills),
   drives: Schema.optionalKey(Drive.Availability),
   hasHand: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "BrainSettings.Resolved" })
@@ -166,6 +167,7 @@ export const resolve = (
         own.flatMap((settings) => settings.references.map((reference) => [reference.alias, reference] as const)),
       ).values(),
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
+    ...(layers.ren.skills && { skills: layers.ren.skills }),
     ...(chat.drives && { drives: chat.drives }),
     ...(chat.hasHand === false && { hasHand: false }),
   })

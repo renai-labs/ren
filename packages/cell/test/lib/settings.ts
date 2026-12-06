@@ -18,11 +18,19 @@ export const agent = (name: string, settings: Partial<Settings.Info> = {}, input
 })
 
 export const layers = (
-  input: { readonly ren?: Partial<Settings.Info>; readonly agents?: ReadonlyArray<SessionSettings.AgentLayer> } = {},
+  input: {
+    readonly ren?: Partial<Settings.Info>
+    readonly renSkills?: SessionSettings.Skills
+    readonly agents?: ReadonlyArray<SessionSettings.AgentLayer>
+  } = {},
 ): SessionSettings.Layers => {
   const ren = layer({ model: { endpointId: "stub", modelId: "stub-model" }, ...input.ren })
   return {
-    ren: { hash: JSON.stringify(ren), settings: ren },
+    ren: {
+      hash: JSON.stringify([ren, input.renSkills]),
+      settings: ren,
+      ...(input.renSkills && { skills: input.renSkills }),
+    },
     organization: { hash: null },
     space: { hash: null },
     agents: input.agents ?? [agent("ren", {}, { isSubagent: false }), agent("general"), agent("explore")],
