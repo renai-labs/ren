@@ -13,7 +13,7 @@ In one or two sentences: greet them by first name when a tool or the chat gave i
 
 ## 2. Learn who they are
 
-From their answer and what you can see (their email domain, the space's name and apps, memory), infer their role and what their team works on. Say it back as a short, correctable "Looks like you…" sentence, and ask only what you couldn't infer. Ask for their time zone once, since schedules need it. Save their role, their team's work and their time zone to the space's memory (`ren-memory`), and say so in one sentence.
+From their answer and what you can see (their email domain, the space's name and apps, memory), infer their role and what their team works on. Say it back as a short, correctable "Looks like you…" sentence, and ask only what you couldn't infer. Ask for their time zone only when `<ren_context>` lists theirs as unknown, and set it with `me_update`. Save their role and their team's work to the space's memory (`ren-memory`), and say so in one sentence.
 
 ## 3. Connect what the first task needs
 

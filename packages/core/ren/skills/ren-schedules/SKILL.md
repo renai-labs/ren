@@ -39,7 +39,7 @@ Write the message as an intent, not a frozen tool recipe: describe what to do an
 
 `cron` is a 5-field expression, "minute hour day-of-month month day-of-week", read in `timeZone`. For example, "0 7 * * *" is every day at 7am, "0 * * * *" is hourly, "15 9 * * 1" is 9:15am every Monday, "0 9 * * 1-5" is 9am on weekdays, "0 9-17 * * 1-5" is hourly through the weekday workday, and "0,30 9-17 * * 1-5" is every half hour through the weekday workday. Runs must be at least 5 minutes apart. A space can have at most 50 active schedules.
 
-**Time zone.** Ren does not know a person's time zone. Use the one memory gives for that person or team; otherwise ask once ("Which time zone should I use?"), save the answer to memory with `ren-memory`, and use it. Never guess a zone from a name, a language or a server clock. After saving, report times in that zone with a short label naming it.
+**Time zone.** `<ren_context>` lists each person's time zone. Use the sender's; for a team, use the one memory gives. When it says "time zone unknown", ask once ("Which time zone should I use?"), set the sender's with `me_update` (or save a team's to memory with `ren-memory`), and use it. Never guess a zone from a name, a language or a server clock. Report times in that zone with a short label naming it.
 
 Use the time the person asked for. "8am" is "0 8 * * *", "9:30" is "30 9 * * *", and "hourly" is "0 * * * *". Don't take the minute from the current time, and don't make one up. The same goes for moving a schedule to a new time.
 

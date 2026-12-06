@@ -45,7 +45,7 @@ Sections, in order:
 - **Timeline**: **Ren's steps**, **Fold long messages**, **Timeline width**, **Background activity**.
 - **Chats**: **Messages sent while Ren works**.
 - **Notifications**: switches for **Ren finishes**, **Permissions** (when Ren needs a permission), **Questions** (when Ren asks a question) and **Errors** (when a turn fails), and **Play a sound**. These are browser notifications for this browser only; if the browser blocks them, the page says so and the person allows them in the browser's site settings.
-- **Time**: **Timezone**. It only sets the time zone that new schedules start with in the app; Ren itself does not read it.
+- **Time**: **Timezone**. The person's time zone: Ren uses it for their schedules and the times it tells them. The app saves the browser's zone at the first sign-in.
 - **Security**: **Password**.
 - **Organization**.
 - **Account**: **Delete account**.

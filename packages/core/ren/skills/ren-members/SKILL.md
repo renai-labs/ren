@@ -52,8 +52,8 @@ Rules exist for the organization (**Settings → Permissions**, admins), the spa
 
 ## Preferences
 
-Preferences are per person and kept in their browser, on **Settings → Preferences**. You can't read or change them.
+Preferences are per person, on **Settings → Preferences**. Ren keeps the time zone; the browser keeps the rest, and you can't read or change those.
 
 - **Notifications**: switches for **Ren finishes**, **Permissions**, **Questions**, **Errors** and **Play a sound**. They are browser notifications, for that browser only; if the browser blocks them, the person allows notifications for Ren in the browser's site settings.
-- **Timezone** (under **Time**) only sets the time zone that new schedules start with in the app. Ren does not read it. When you need someone's time zone, use memory or ask, and save it (`ren-memory`).
+- **Timezone** (under **Time**) is the person's time zone, kept by Ren. New schedules start in it, and `<ren_context>` lists it for each person in the space. When the sender tells you their time zone or city, set it with `tools.ren.me_update({ timeZone: "Europe/Berlin" })`; it always sets the zone of the sender of the current message.
 - **Leave organization** and **Delete account** are on the same page.
