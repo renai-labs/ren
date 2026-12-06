@@ -65,6 +65,7 @@ A case that needs a platform or a credential uses `describe.skipIf` or `test.ski
 bun run test               # Playwright; needs `docker compose up -d`
 bun run chaos              # the local lane: Wrangler, Docker; live and deployed cases skip
 bun run chaos:live         # live-model cases; needs CHAOS_LIVE_MODEL
+bun run chaos:ax           # Ren's own instructions and skills with a live model; needs CHAOS_LIVE_MODEL
 bun run chaos:deployed     # e2b and soak cases; needs E2B and Cloudflare credentials
 bun run chaos:template     # bundle the executor and build the E2B template
 bun typecheck
@@ -79,6 +80,7 @@ bun typecheck
 | `CHAOS_LIVE_BASE_URL`                                                                                            | The inference host the test process may call in live mode.                                                                                        |
 | `CHAOS_LIVE_CONFIG_DIR`                                                                                          | A folder whose `opencode.json` defines the live model's provider, such as a local inference service.                                              |
 | `CHAOS_LIVE_API_KEY`                                                                                             | The live model's key, when the OpenCode config holds it as a literal that `opencode debug config` masks.                                          |
+| `CHAOS_AX_RUNS`                                                                                                  | How many times each case of `agent-experience.test.ts` runs (default 1). Every run must pass.                                                     |
 | `E2B_API_KEY`, `E2B_VCPU_SECOND_MICRO_USD`, `E2B_GIB_SECOND_MICRO_USD`, `CHAOS_E2B_TEMPLATE`, `CHAOS_E2B_DOMAIN` | Deployed environments.                                                                                                                            |
 | `CHAOS_EGRESS_PUBLIC`, `CHAOS_EGRESS_PORT`                                                                       | A public TCP address (for example an ngrok TCP tunnel) that reaches the egress's tunnel port (default 4222); runs the E2B case behind the egress. |
 | `CHAOS_CLOUDFLARE_URL`                                                                                           | The deployed Worker URL, with `{name}` for the per-run Worker name.                                                                               |
