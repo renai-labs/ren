@@ -338,6 +338,60 @@ describe("Session", () => {
       }),
   )
 
+  it.live(
+    "a member reads the rules that apply in a chat with the level of each and the decision for one request, where ask works like deny when nobody can approve",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const sessions = yield* Session.Service
+        const owner = yield* Seed.owner()
+        yield* Seed.ren()
+        const reviewer = yield* Seed.agent(owner, "reviewer", { isSubagent: false })
+        const rule = (action: string, resource: string, effect: "ask" | "deny") => ({ action, resource, effect })
+        const write = (row: SettingsRows.Owner, permissions: ReadonlyArray<ReturnType<typeof rule>>) =>
+          database.transaction((transaction) => SettingsRows.write(transaction, row, { permissions, references: [] }))
+        yield* write(SettingsRows.ren, [rule("bash", "rm -rf /*", "deny")])
+        yield* write({ organization_id: owner.organizationId }, [rule("bash", "git push *", "ask")])
+        yield* write({ space_id: owner.spaceId }, [rule("edit", "*.env", "deny")])
+        yield* write({ agent_id: reviewer }, [rule("bash", "git push --force*", "deny")])
+        const reviewed = yield* chat(owner, "2026-01-01", { agent_id: reviewer })
+        const scheduled = yield* Seed.session(owner, { interactive: false })
+        const shared = [
+          { ...rule("bash", "rm -rf /*", "deny"), level: "ren" },
+          { ...rule("bash", "git push *", "ask"), level: "organization" },
+          { ...rule("edit", "*.env", "deny"), level: "space" },
+        ]
+        const push = { action: "bash", resource: "git push origin main" }
+
+        expect(yield* sessions.permissions(actorOf(owner), reviewed, push)).toMatchObject({
+          agent: "reviewer",
+          interactive: true,
+          rules: [...shared, { ...rule("bash", "git push --force*", "deny"), level: "agent" }],
+          decision: { ...push, effect: "ask", rules: [shared[1]] },
+        })
+        expect(
+          yield* sessions.permissions(actorOf(owner), reviewed, { action: "bash", resource: "git push --force" }),
+        ).toMatchObject({ decision: { effect: "deny" } })
+        const unattended = yield* sessions.permissions(actorOf(owner), scheduled, push)
+        expect(unattended).toMatchObject({
+          agent: "ren",
+          interactive: false,
+          rules: shared,
+          decision: { effect: "deny", rules: [shared[1]] },
+        })
+        expect(yield* sessions.permissions(actorOf(owner), scheduled, {})).not.toHaveProperty("decision")
+        expect(yield* Effect.flip(sessions.permissions(actorOf(owner), scheduled, { action: "bash" }))).toMatchObject({
+          _tag: "Primitive.Invalid",
+          field: "resource",
+        })
+        const grace = { userId: (yield* Seed.user({ name: "Grace" })).id, organizationId: owner.organizationId }
+        yield* Seed.member(grace.organizationId, grace.userId, "member")
+        expect((yield* Effect.flip(sessions.permissions({ ...grace, roles: ["member"] }, reviewed, {})))._tag).toBe(
+          "Primitive.NotFound",
+        )
+      }),
+  )
+
   it.live("any member of the space archives a chat, which leaves the list (AC7)", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

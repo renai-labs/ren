@@ -137,14 +137,19 @@ describe("Ren MCP for a brain", () => {
       }),
   )
 
-  it.live("session_prompt refuses the chat that calls it", () =>
+  it.live("session_prompt refuses the chat that calls it, and session_permissions decides a request in it", () =>
     Effect.gen(function* () {
       const subject = yield* chat()
-      expect(
-        yield* tool(yield* subject.headers(), "session_prompt", { id: subject.sessionId, text: "Hello." }),
-      ).toMatchObject({
+      const headers = yield* subject.headers()
+      expect(yield* tool(headers, "session_prompt", { id: subject.sessionId, text: "Hello." })).toMatchObject({
         isError: true,
         content: [{ text: expect.stringContaining("InvalidRequestError: This is the chat you are in.") }],
+      })
+      expect(
+        yield* tool(headers, "session_permissions", { id: subject.sessionId, action: "bash", resource: "ls" }),
+      ).toMatchObject({
+        isError: false,
+        structuredContent: { agent: "ren", interactive: true, decision: { effect: "allow", rules: [] } },
       })
     }),
   )

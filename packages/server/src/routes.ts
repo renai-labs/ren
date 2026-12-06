@@ -125,6 +125,7 @@ import { JoinLinkHandler, SpaceInviteLinkHandler } from "./handlers/api/space-in
 import { SpaceSettingsHandler } from "./handlers/api/space-settings.js"
 import { TaskHandler } from "./handlers/api/task.js"
 import { LinkHandler } from "./handlers/api/link.js"
+import { SessionPermissionsHandler } from "./handlers/api/session-permissions.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
 import { SyncHandler } from "./handlers/sync.js"
@@ -233,6 +234,7 @@ export const layer = Layer.mergeAll(
         TaskHandler,
         TaskActivityHandler,
         LinkHandler,
+        SessionPermissionsHandler,
         TaskCommentHandler,
         LabelHandler,
         ViewHandler,

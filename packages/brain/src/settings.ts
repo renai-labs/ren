@@ -175,17 +175,21 @@ export const resolve = (
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
+export const matching = <R extends Permission.Rule>(rules: ReadonlyArray<R>, request: Request) =>
+  rules.filter(
+    (rule) =>
+      matches(request.action, rule.action) && request.resources.some((resource) => matches(resource, rule.resource)),
+  )
+
 export const evaluate = (
-  agent: Agent,
+  agent: Pick<Agent, "permissions">,
   request: Request,
   options: { readonly interactive: boolean; readonly denied: Permission.RuleList },
 ): Decision => {
-  const effect = [...agent.permissions, ...options.denied]
-    .filter(
-      (rule) =>
-        matches(request.action, rule.action) && request.resources.some((resource) => matches(resource, rule.resource)),
-    )
-    .reduce<Decision["effect"]>((worst, rule) => (rank[rule.effect] > rank[worst] ? rule.effect : worst), "allow")
+  const effect = matching([...agent.permissions, ...options.denied], request).reduce<Decision["effect"]>(
+    (worst, rule) => (rank[rule.effect] > rank[worst] ? rule.effect : worst),
+    "allow",
+  )
   if (effect === "ask" && !options.interactive)
     return {
       effect: "deny",

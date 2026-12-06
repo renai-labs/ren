@@ -392,6 +392,12 @@ const extra: ReadonlyArray<EmitCli.Command> = [
     ...resolved("session", "session.get"),
   },
   {
+    operation: "session.permissions",
+    path: ["session", "permissions"],
+    description: "Show the permission rules of a chat, or decide one request",
+    ...resolved("session", "session.get"),
+  },
+  {
     operation: "task.pullRequests",
     path: ["task", "pull-requests"],
     description: "List a task’s pull requests and their state",

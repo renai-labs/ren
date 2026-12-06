@@ -40,6 +40,7 @@ import { OrganizationInvitationGroup } from "./groups/organization-invitation.js
 import { OrganizationInviteLinkGroup, OrganizationJoinLinkGroup } from "./groups/organization-invite-link.js"
 import { OrganizationMemberGroup } from "./groups/organization-member.js"
 import { SessionGroup } from "./groups/session.js"
+import { SessionPermissionsGroup } from "./groups/session-permissions.js"
 import { SpaceGroup } from "./groups/space.js"
 import { SpaceJoinRequestGroup } from "./groups/space-join-request.js"
 import { JoinLinkGroup, SpaceInviteLinkGroup } from "./groups/space-invite-link.js"
@@ -89,6 +90,7 @@ export const Api = HttpApi.make("server")
   .add(TemplateInstallGroup)
   .add(TaskActivityGroup)
   .add(LinkGroup)
+  .add(SessionPermissionsGroup)
   .add(LabelGroup)
   .add(ViewGroup)
   .add(ScheduleGroup)
