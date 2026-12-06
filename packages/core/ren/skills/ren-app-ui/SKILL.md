@@ -7,7 +7,7 @@ description: Read before you guide someone around the Ren app, name a page, menu
 
 A compact map of the Ren app's real interface, so you can guide people. Use only what is listed here. For anything else, say you're not sure rather than inventing a path: the rule "Never fabricate data" covers menus and buttons too. Some pages are for organization admins only; if someone can't find a page listed here, it may be because they are not an admin, so say so.
 
-Write a place as its click-path in words, with bold labels, such as **Settings → Billing & plans**. The app's address differs between Ren Cloud and a self-hosted Ren, so link a page only when you know the address; the paths below are relative to it.
+Write a place as its click-path in words, with bold labels, such as **Settings → Billing & plans**, and in the Ren app also link it: the `Ren app` line of `<ren_context>` gives the app's address, and the paths below are relative to it, such as `[Billing & plans](<app>/settings/billing)`. Each section of Preferences has its own link: `/settings/preferences#notifications`, `#time`, `#appearance`, `#timeline`, `#chats`, `#security`, `#organization` and `#account`. A chat is `<app>/sessions/<id>` and a task is `<app>/tasks/<id>`. When `<ren_context>` has no `Ren app` line, give the click-path only. In Slack or GitHub, give the click-path and the link.
 
 ## Main sidebar
 

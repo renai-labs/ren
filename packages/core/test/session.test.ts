@@ -319,6 +319,17 @@ describe("Session", () => {
             person: `Ada (${owner.createdBy.toLowerCase()}@example.com)`,
           },
         })
+        const elsewhere = yield* Seed.space(owner.organizationId)
+        yield* Seed.join(elsewhere, owner.createdBy)
+        const secret = yield* chat({ ...owner, spaceId: elsewhere }, "2026-01-01", {}, { title: "Salary review" })
+        const fromElsewhere = { ...ada, agent: { ...ada.agent, sessionId: secret, spaceId: elsewhere } }
+        yield* sessions.prompt(fromElsewhere, target, prompt)
+        expect((yield* Queue.take(sent)).relay).toEqual({
+          fromSessionId: secret,
+          fromTitle: null,
+          agent: "release",
+          person: `Ada (${owner.createdBy.toLowerCase()}@example.com)`,
+        })
         yield* sessions.prompt(actorOf(owner), target, { text: "Thanks.", delivery: "steer" })
         const typed = yield* Queue.take(sent)
         expect(typed).toMatchObject({ sessionId: target, delivery: "steer", prompt: { text: "Thanks." } })

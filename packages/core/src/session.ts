@@ -332,7 +332,8 @@ export const layer = Layer.effect(
         .pipe(Effect.timeoutOrElse({ duration: historyReadsWithin, orElse: () => Effect.fail(busy) }))
     })
 
-    const relayOf = Effect.fnUntraced(function* (actor: Actor.AgentInfo) {
+    // oxlint-disable-next-line ren/no-comments -- The sending chat's title stays in its own space: a chat in another space, such as a personal one, is named by its ID only.
+    const relayOf = Effect.fnUntraced(function* (actor: Actor.AgentInfo, targetSpaceId: string) {
       const found = (yield* database.db
         .select({
           title: OpenCodeStore.state.title,
@@ -349,7 +350,7 @@ export const layer = Layer.effect(
         return yield* Effect.die(new Error(`The caller of chat ${actor.agent.sessionId} has no user or agent`))
       return {
         fromSessionId: actor.agent.sessionId,
-        fromTitle: found.title,
+        fromTitle: actor.agent.spaceId === targetSpaceId ? found.title : null,
         agent: found.agent,
         person: personOf(found),
       } satisfies RelayOrigin.Info
@@ -747,7 +748,7 @@ export const layer = Layer.effect(
           return yield* new Primitive.Forbidden({ message: "You cannot send messages in this chat." })
         if (row.session.archived_at)
           return yield* new Primitive.Conflict({ message: "The chat is archived. Send the message to a chat in use." })
-        const relay = actor.agent && (yield* relayOf({ ...actor, agent: actor.agent }))
+        const relay = actor.agent && (yield* relayOf({ ...actor, agent: actor.agent }, row.session.space_id))
         const messageId = SessionMessage.ID.create()
         yield* sessions
           .send({
