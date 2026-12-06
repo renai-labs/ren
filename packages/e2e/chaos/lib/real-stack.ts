@@ -13,6 +13,8 @@ import { Shared, TestToken, Wrangler } from "@ren/cell/testing"
 import { BrainClient } from "@ren/core/brain-client"
 import { BrainRegistry } from "@ren/core/brain-registry"
 import { Settings } from "@ren/core/settings"
+import { RenSettings } from "@ren/core/settings/ren"
+import { RenFiles } from "@ren/core/settings/ren-files"
 import { Brain } from "@ren/schema/brain"
 import { Access } from "@ren/core/access"
 import { Agent } from "@ren/core/agent"
@@ -119,6 +121,7 @@ export const start = async (options: {
   readonly tokenLifetime?: string
   readonly cellVars?: Readonly<Record<string, string>>
   readonly models?: Models.Access
+  readonly ren?: "test" | "product"
 }) => {
   const name = `ren_e2e_${crypto.randomUUID().replaceAll("-", "")}`
   const admin = new Bun.SQL(adminUrl)
@@ -143,9 +146,21 @@ export const start = async (options: {
   const owner = await databaseRuntime.runPromise(Seed.owner())
   await direct`UPDATE space SET brain_scope = 'session' WHERE id = ${owner.spaceId}`
   await databaseRuntime.runPromise(
-    Seed.ren({
-      instructions:
-        "This is an automated test. Keep every answer under 40 words. Use at most four tool calls per turn. Never ask questions.",
+    Effect.gen(function* () {
+      if (options.ren !== "product")
+        return yield* Seed.ren({
+          instructions:
+            "This is an automated test. Keep every answer under 40 words. Use at most four tool calls per turn. Never ask questions.",
+        })
+      const defaults = yield* RenFiles.read()
+      const database = yield* Database.Service
+      yield* database.transaction((transaction) =>
+        RenSettings.apply(transaction, {
+          ...defaults,
+          // oxlint-disable-next-line ren/no-comments -- The product's default model is on the inference service's endpoint, which this stack does not serve; Seed.ren's stub model keeps scripted turns working, and a live session names its own model.
+          settings: { ...defaults.settings, model: { endpointId: "stub", modelId: "stub-model" } },
+        }),
+      )
     }),
   )
 
@@ -466,9 +481,9 @@ export const start = async (options: {
         return messages()
       },
       // oxlint-disable-next-line ren/no-comments -- Right after a send the chat can still be idle, so a wait for idle alone can return before the turn starts; this waits for an answer after the message.
-      ask: async (text: string, ms = 180_000) => {
+      ask: async (text: string, sendOptions: Omit<Sending, "messageId"> = {}, ms = 180_000) => {
         const id = Session.MessageID.create()
-        await send(text, { messageId: id })
+        await send(text, { ...sendOptions, messageId: id })
         return Wait.until(`an answer to ${id} in session ${sessionId}`, ms, async () => {
           const busy = (await chat.session.status())[sessionId]?.type === "busy"
           const read = busy ? [] : await messages()
