@@ -2,6 +2,7 @@ import { Onboarding } from "@ren/schema/onboarding"
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { ForbiddenError } from "../errors.js"
 import { Exposure } from "../exposure.js"
+import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
@@ -38,16 +39,18 @@ export const OnboardingGroup = HttpApiGroup.make("onboarding")
       payload: Onboarding.DismissInput,
       success: Onboarding.Info,
       error: ForbiddenError,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "onboarding.dismiss",
-        summary: "Hide an onboarding checklist",
-        description:
-          "Hide the organization’s checklist for every member, which only admins do, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
-      }),
-    ),
+    })
+      .annotate(Mcp.Hidden, "Hiding a checklist is a person’s choice in the app; an agent marks steps done instead.")
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "onboarding.dismiss",
+          summary: "Hide an onboarding checklist",
+          description:
+            "Hide the organization’s checklist for every member, which only admins do, or the caller’s own one for the caller. Steps still complete after it. Hiding it again keeps the first time.",
+        }),
+      ),
   )
   .middleware(ActiveOrganization)
   .middleware(Authentication)
-  .annotate(Exposure, "internal")
+  .annotate(Exposure, "sdk")
   .annotateMerge(OpenApi.annotations({ title: "onboarding" }))

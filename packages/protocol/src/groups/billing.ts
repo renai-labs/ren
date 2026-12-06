@@ -3,6 +3,7 @@ import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UnavailableError } from "../errors.js"
 import { Exposure } from "../exposure.js"
+import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
 
@@ -65,53 +66,74 @@ export const BillingGroup = HttpApiGroup.make("billing")
       payload: Billing.PlanInput,
       success: Billing.Checkout,
       error: errors,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "billing.subscribe",
-        summary: "Start a subscription",
-        description:
-          "Return a checkout page for the plan. The plan changes after the payment. Only for an organization on Free. Admins and owners only.",
-      }),
-    ),
+    })
+      .annotate(
+        Mcp.Hidden,
+        "Money moves only on a person’s own click in Billing & plans: an agent never subscribes, changes or cancels a plan, or opens the payment portal.",
+      )
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "billing.subscribe",
+          summary: "Start a subscription",
+          description:
+            "Return a checkout page for the plan. The plan changes after the payment. Only for an organization on Free. Admins and owners only.",
+        }),
+      ),
   )
   .add(
     HttpApiEndpoint.post("billing.change-plan", "/billing/change-plan", {
       payload: Billing.PlanInput,
       success: HttpApiSchema.NoContent,
       error: errors,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "billing.change-plan",
-        summary: "Change the plan",
-        description:
-          "Upgrade now, charged to the saved card, or downgrade on the next billing date. The plan changes when the payment clears. `409` means a payment is still processing. Admins and owners only.",
-      }),
-    ),
+    })
+      .annotate(
+        Mcp.Hidden,
+        "Money moves only on a person’s own click in Billing & plans: an agent never subscribes, changes or cancels a plan, or opens the payment portal.",
+      )
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "billing.change-plan",
+          summary: "Change the plan",
+          description:
+            "Upgrade now, charged to the saved card, or downgrade on the next billing date. The plan changes when the payment clears. `409` means a payment is still processing. Admins and owners only.",
+        }),
+      ),
   )
   .add(
     HttpApiEndpoint.post("billing.cancel", "/billing/cancel", {
       success: HttpApiSchema.NoContent,
       error: errors,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "billing.cancel",
-        summary: "Cancel the plan",
-        description: "End the plan on the next billing date. Then the organization is on Free. Admins and owners only.",
-      }),
-    ),
+    })
+      .annotate(
+        Mcp.Hidden,
+        "Money moves only on a person’s own click in Billing & plans: an agent never subscribes, changes or cancels a plan, or opens the payment portal.",
+      )
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "billing.cancel",
+          summary: "Cancel the plan",
+          description:
+            "End the plan on the next billing date. Then the organization is on Free. Admins and owners only.",
+        }),
+      ),
   )
   .add(
     HttpApiEndpoint.post("billing.portal", "/billing/portal", {
       success: Billing.Link,
       error: errors,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "billing.portal",
-        summary: "Open the billing portal",
-        description:
-          "Return the address of the payment provider’s portal, to change the payment method. Admins and owners only.",
-      }),
-    ),
+    })
+      .annotate(
+        Mcp.Hidden,
+        "Money moves only on a person’s own click in Billing & plans: an agent never subscribes, changes or cancels a plan, or opens the payment portal.",
+      )
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "billing.portal",
+          summary: "Open the billing portal",
+          description:
+            "Return the address of the payment provider’s portal, to change the payment method. Admins and owners only.",
+        }),
+      ),
   )
   .middleware(ActiveOrganization)
   .middleware(Authentication)

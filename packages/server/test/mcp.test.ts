@@ -167,6 +167,41 @@ describe("Ren MCP tools", () => {
     expect(listed.tools).not.toContainEqual(expect.objectContaining({ name: "sign_in_provider_list" }))
   })
 
+  test("lists the usage, limit, onboarding and provider reads, and no tool that moves money, reveals a key or signs in", async () => {
+    const caller = await accessToken(app, "money@example.com")
+    const listed = Schema.decodeUnknownSync(Tools)(await result(await modern(app, caller.token, "tools/list")))
+    const names = new Set(listed.tools.map((tool) => tool.name))
+    expect(
+      [
+        "insights_query",
+        "limits_get",
+        "onboarding_get",
+        "onboarding_complete",
+        "provider_list",
+        "provider_models_list",
+      ].filter((name) => !names.has(name)),
+    ).toEqual([])
+    expect(
+      [
+        "billing_subscribe",
+        "billing_change_plan",
+        "billing_cancel",
+        "billing_portal",
+        "ren_inference_key_secret",
+        "ren_inference_key_create",
+        "ren_inference_key_revoke",
+        "ren_inference_signIn_start",
+        "ren_inference_signIn_complete",
+        "ren_inference_connection_remove",
+        "provider_update",
+        "provider_key_save",
+        "provider_key_remove",
+        "provider_models_update",
+        "onboarding_dismiss",
+      ].filter((name) => names.has(name)),
+    ).toEqual([])
+  })
+
   test("runs a tool through its endpoint as the caller, in the protocol versions before and after 2026-07-28", async () => {
     const caller = await accessToken(app, "call@example.com")
     const current = await result(await modern(app, caller.token, "tools/call", { name: "me_get", arguments: {} }))
