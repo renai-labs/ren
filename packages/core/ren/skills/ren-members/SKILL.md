@@ -7,12 +7,13 @@ description: Read when someone asks to invite or add a person, whether an invite
 
 ## Roles
 
-| Role                                                                                                                                                                    | Can                                                                                            |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| **Owner**                                                                                                                                                               | Everything an admin can, and change every member's role, including other owners                |
-| **Admin**                                                                                                                                                               | Manage members, settings, permissions, machines, usage and billing, and see every shared space |
-| **Member**                                                                                                                                                              | Work in the spaces they belong to, and create spaces                                           |
-| All members of a space have the same rights in it. Without joining, admins see each shared space with its members and usage, but not its chats, tasks, Drive or memory. |
+| Role       | Can                                                                                            |
+| ---------- | ---------------------------------------------------------------------------------------------- |
+| **Owner**  | Everything an admin can, and change every member's role, including other owners                |
+| **Admin**  | Manage members, settings, permissions, machines, usage and billing, and see every shared space |
+| **Member** | Work in the spaces they belong to, and create spaces                                           |
+
+All members of a space have the same rights in it. Without joining, admins see each shared space with its members and usage, but not its chats, tasks, Drive or memory.
 
 ## Who is here
 
@@ -37,12 +38,13 @@ description: Read when someone asks to invite or add a person, whether an invite
 
 Permissions decide whether an agent may take an action, such as run a command, edit a file or fetch a web page:
 
-| Effect                                                                                                                                                                                                                                                                                            | Result                                                                                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Allow**                                                                                                                                                                                                                                                                                         | The agent goes ahead.                                                                                                                                           |
-| **Ask**                                                                                                                                                                                                                                                                                           | The agent stops and shows a permission card in the Ren app. Someone in the chat picks **Allow once**, **Always allow** (for the rest of this chat) or **Deny**. |
-| **Deny**                                                                                                                                                                                                                                                                                          | The agent can't do it.                                                                                                                                          |
-| Rules exist for the organization (**Settings → Permissions**, admins), the space (its **Permissions** page) and the agent (its page). Ren checks every level, and the strictest answer wins: **Deny** over **Ask** over **Allow**. A rule can cover one pattern, such as `git push *` or `*.env`. |
+| Effect    | Result                                                                                                                                                          |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Allow** | The agent goes ahead.                                                                                                                                           |
+| **Ask**   | The agent stops and shows a permission card in the Ren app. Someone in the chat picks **Allow once**, **Always allow** (for the rest of this chat) or **Deny**. |
+| **Deny**  | The agent can't do it.                                                                                                                                          |
+
+Rules exist for the organization (**Settings → Permissions**, admins), the space (its **Permissions** page) and the agent (its page). Ren checks every level, and the strictest answer wins: **Deny** over **Ask** over **Allow**. A rule can cover one pattern, such as `git push *` or `*.env`.
 
 - A chat that a schedule, a webhook or a channel started has nobody to approve a card, so **Ask** works like **Deny** there. A task's chat waits until someone answers. When work in such a chat needs an action that asks, say what to allow, at which level, and let a person decide.
 - To answer "what may you do here?" or "why was that blocked?", read the rules of the chat with `session_permissions({ id })`: each rule with its level (Ren, organization, space or agent), and whether anyone can approve in the chat. Pass `action` and `resource`, such as `bash` and `git push origin main`, for the decision on one request and the rules that match it. Name the rule and where it is set.

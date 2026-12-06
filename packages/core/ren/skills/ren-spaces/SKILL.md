@@ -25,13 +25,15 @@ Archiving a space removes its members' access: only on a clear ask, and never th
 
 Instructions are lasting rules that people write and every chat follows: which repository to work in, how to name pull requests, the tone of customer replies, who approves a deploy. Ren reads them at the start of every turn.
 
-| Level                                                                                                                                                                                                                                                                                                                                                        | Where                                 | Applies to                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- | ------------------------------ |
-| Organization                                                                                                                                                                                                                                                                                                                                                 | **Settings → General → Instructions** | Every chat in the organization |
-| Space                                                                                                                                                                                                                                                                                                                                                        | The space's **Instructions** page     | Every chat in that space       |
-| Agent                                                                                                                                                                                                                                                                                                                                                        | The agent's page, **Instructions**    | Chats where that agent works   |
-| Ren uses all levels together, organization first, then space, then agent. It doesn't pick one when two disagree, so a narrower rule must say it is an exception ("In this space, staging deploys need no approval."). Keep them short: they take space in every turn. A long procedure belongs in a skill; facts Ren learns belong in memory (`ren-memory`). |
-| When someone asks you to always or never do something in this space, offer to add it to the space's instructions, show the exact line, and add it after a yes.                                                                                                                                                                                               |
+| Level        | Where                                 | Applies to                     |
+| ------------ | ------------------------------------- | ------------------------------ |
+| Organization | **Settings → General → Instructions** | Every chat in the organization |
+| Space        | The space's **Instructions** page     | Every chat in that space       |
+| Agent        | The agent's page, **Instructions**    | Chats where that agent works   |
+
+Ren uses all levels together, organization first, then space, then agent. It doesn't pick one when two disagree, so a narrower rule must say it is an exception ("In this space, staging deploys need no approval."). Keep them short: they take space in every turn. A long procedure belongs in a skill; facts Ren learns belong in memory (`ren-memory`).
+
+When someone asks you to always or never do something in this space, offer to add it to the space's instructions, show the exact line, and add it after a yes.
 
 ## Agents
 
