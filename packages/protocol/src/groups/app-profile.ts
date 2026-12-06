@@ -12,7 +12,11 @@ import { Primitive } from "../primitive.js"
 const errors = [NotFoundError, ForbiddenError, ConflictError]
 
 export const AppProfileGroup = Primitive.group(AppProfile.definition, "sdk", [
-  Primitive.list(AppProfile.definition),
+  Primitive.list(AppProfile.definition).annotateMerge(
+    OpenApi.annotations({
+      description: "List app accounts: whose access Ren uses for each app, and the spaces that use it.",
+    }),
+  ),
   Primitive.get(AppProfile.definition),
   Primitive.create(AppProfile.definition),
   Primitive.update(AppProfile.definition),

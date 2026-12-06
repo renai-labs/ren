@@ -10,15 +10,31 @@ import { Authentication } from "../middleware/authentication.js"
 import { Primitive } from "../primitive.js"
 
 export const ChannelInstallGroup = Primitive.group(ChannelInstall.definition, "sdk", [
-  Primitive.list(ChannelInstall.definition),
+  Primitive.list(ChannelInstall.definition).annotateMerge(
+    OpenApi.annotations({ description: "List the organization's Slack and GitHub installs." }),
+  ),
   Primitive.update(ChannelInstall.definition),
   Primitive.action(ChannelInstall.definition, "remove"),
 ])
 
 export const ChannelMappingGroup = Primitive.group(ChannelMapping.definition, "sdk", [
-  Primitive.list(ChannelMapping.definition),
-  Primitive.create(ChannelMapping.definition),
-  Primitive.action(ChannelMapping.definition, "remove"),
+  Primitive.list(ChannelMapping.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "List which Slack channels and GitHub repositories are linked to which space, with the person Ren runs unknown senders as.",
+    }),
+  ),
+  Primitive.create(ChannelMapping.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Link a Slack channel or a GitHub repository to a space, after a person's yes. Each place links to one space. A Slack channel must have Ren invited (/invite @Ren) before it can be found or heard.",
+    }),
+  ),
+  Primitive.action(ChannelMapping.definition, "remove").annotateMerge(
+    OpenApi.annotations({
+      description: "Unlink a Slack channel or a GitHub repository from its space, after a person's yes.",
+    }),
+  ),
 ])
 
 export const ChannelConnectGroup = HttpApiGroup.make("channel-connect")
