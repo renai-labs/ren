@@ -426,6 +426,9 @@ export const make = (input: Input) => {
     account: {
       accountLinking: { enabled: true, trustedProviders: ["google"] },
     },
+    user: {
+      additionalFields: { timeZone: { type: "string", required: false, input: false } },
+    },
     databaseHooks: {
       user: {
         create: {

@@ -511,6 +511,7 @@ const extra: ReadonlyArray<EmitCli.Command> = [
 const elsewhere = new Map([
   ["health.get", "ren health"],
   ["me.get", "ren whoami"],
+  ["me.update", "A person sets their time zone in Settings in the app; an agent sets it in chat."],
   ["me.requestDeletion", "A person deletes their account from Settings in the app, after a confirmation."],
   ["infra.plan", "ren infra plan"],
   ["infra.apply", "ren infra apply"],

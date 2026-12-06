@@ -1,6 +1,8 @@
 import type {
   HealthGetOutput,
   MeGetOutput,
+  MeUpdateInput,
+  MeUpdateOutput,
   MeRequestDeletionOutput,
   InvitationPreviewInput,
   InvitationPreviewOutput,
@@ -500,6 +502,18 @@ export function make(options: ClientOptions) {
       get: (requestOptions?: RequestOptions) =>
         request<MeGetOutput>(
           { method: "GET", path: `/me`, successStatus: 200, declaredStatuses: [401], empty: false },
+          requestOptions,
+        ),
+      update: (input: MeUpdateInput, requestOptions?: RequestOptions) =>
+        request<MeUpdateOutput>(
+          {
+            method: "PATCH",
+            path: `/me`,
+            body: { timeZone: input["timeZone"] },
+            successStatus: 200,
+            declaredStatuses: [401],
+            empty: false,
+          },
           requestOptions,
         ),
       requestDeletion: (requestOptions?: RequestOptions) =>

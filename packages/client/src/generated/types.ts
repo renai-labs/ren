@@ -613,6 +613,7 @@ export type AuthUser = {
   email: string
   emailVerified: boolean
   image?: string | null | undefined
+  timeZone?: string | null | undefined
 }
 
 export type CredentialAccount = { userId: AuthUserID; name: string }
@@ -2296,6 +2297,10 @@ export const isTooLargeError = (value: unknown): value is TooLargeError =>
 export type HealthGetOutput = HealthInfo
 
 export type MeGetOutput = AuthMe
+
+export type MeUpdateInput = { readonly timeZone: { readonly timeZone: string | null }["timeZone"] }
+
+export type MeUpdateOutput = AuthMe
 
 export type MeRequestDeletionOutput = void
 

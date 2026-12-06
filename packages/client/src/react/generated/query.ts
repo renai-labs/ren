@@ -1,6 +1,7 @@
 import { queryOptions, mutationOptions } from "@tanstack/react-query"
 import type {
   Ren,
+  MeUpdateInput,
   InvitationPreviewInput,
   SpaceListInput,
   SpaceGetInput,
@@ -214,6 +215,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
           queryOptions({
             queryKey: ["me", "get"] as const,
             queryFn: (context) => client["me"]["get"]({ signal: context.signal }),
+          }),
+      },
+      update: {
+        mutationKey: () => ["me", "update"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["me", "update"] as const,
+            mutationFn: (input: MeUpdateInput) => client["me"]["update"](input),
           }),
       },
       requestDeletion: {

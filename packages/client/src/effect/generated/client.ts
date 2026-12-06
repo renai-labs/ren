@@ -20,11 +20,17 @@ const adaptGroupHealth = (raw: RawClient["health"]) => ({ get: EndpointHealthGet
 
 const EndpointMeGet = (raw: RawClient["me"]) => () => raw["me.get"]({}).pipe(Effect.mapError(mapClientError))
 
+type MeUpdateRequest = Parameters<RawClient["me"]["me.update"]>[0]
+type MeUpdateInput = { readonly timeZone: MeUpdateRequest["payload"]["timeZone"] }
+const EndpointMeUpdate = (raw: RawClient["me"]) => (input: MeUpdateInput) =>
+  raw["me.update"]({ payload: { timeZone: input["timeZone"] } }).pipe(Effect.mapError(mapClientError))
+
 const EndpointMeRequestDeletion = (raw: RawClient["me"]) => () =>
   raw["me.requestDeletion"]({}).pipe(Effect.mapError(mapClientError))
 
 const adaptGroupMe = (raw: RawClient["me"]) => ({
   get: EndpointMeGet(raw),
+  update: EndpointMeUpdate(raw),
   requestDeletion: EndpointMeRequestDeletion(raw),
 })
 

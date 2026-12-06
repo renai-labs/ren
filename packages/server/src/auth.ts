@@ -198,7 +198,9 @@ export const layer = Layer.effect(
       const member = yield* Effect.promise(() =>
         database.db.query.member.findFirst({
           columns: {},
-          with: { user: { columns: { id: true, name: true, email: true, emailVerified: true, image: true } } },
+          with: {
+            user: { columns: { id: true, name: true, email: true, emailVerified: true, image: true, timeZone: true } },
+          },
           where: { userId: caller.userId, organizationId: caller.organizationId },
         }),
       )

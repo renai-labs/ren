@@ -117,6 +117,28 @@ describe("Ren MCP for a brain", () => {
       }),
   )
 
+  it.live("me_update sets the time zone of the sender that a call names, and refuses a zone that is not IANA", () =>
+    Effect.gen(function* () {
+      const subject = yield* chat()
+      const member = yield* subject.join("member", { inSpace: true })
+      const headers = yield* subject.headers({ userId: member })
+      expect(yield* tool(headers, "me_update", { timeZone: "Europe/Berlin" })).toMatchObject({
+        isError: false,
+        structuredContent: { user: { id: member, timeZone: "Europe/Berlin" } },
+      })
+      expect(yield* tool(headers, "me_get")).toMatchObject({
+        structuredContent: { user: { id: member, timeZone: "Europe/Berlin" } },
+      })
+      expect(yield* tool(yield* subject.headers(), "me_get")).toMatchObject({
+        structuredContent: { user: { id: subject.createdBy, timeZone: null } },
+      })
+      expect(yield* tool(headers, "me_update", { timeZone: "Mars/Olympus_Mons" })).toMatchObject({ isError: true })
+      expect(yield* tool(headers, "me_update", { timeZone: null })).toMatchObject({
+        structuredContent: { user: { id: member, timeZone: null } },
+      })
+    }),
+  )
+
   it.live(
     "schedule_create with this-chat sets a follow-up for the chat that calls it, owned by its sender (schedules S20)",
     () =>

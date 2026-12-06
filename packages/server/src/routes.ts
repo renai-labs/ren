@@ -37,6 +37,7 @@ import { Label } from "@ren/core/label"
 import { FileSystem } from "@ren/core/file-system"
 import { Memory } from "@ren/core/memory"
 import { OrganizationSettings } from "@ren/core/organization-settings"
+import { People } from "@ren/core/people"
 import { ScheduleTrigger } from "@ren/core/schedule-trigger"
 import { Schedules } from "@ren/core/schedules"
 import { Webhooks } from "@ren/core/webhooks"
@@ -266,6 +267,7 @@ export const layer = Layer.mergeAll(
       Layer.provide([ActiveOrganizationLayer, AuthenticationLayer, Compression]),
       Layer.provide([
         Health.layer,
+        People.layer,
         Invitation.layer,
         Space.layer,
         SpaceMember.layer,

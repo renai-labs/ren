@@ -65,6 +65,53 @@
         },
         "description": "Return the signed-in user and their active organization, or `null` if they have none yet (for example, while an invitation is pending).",
         "summary": "Get the signed-in user"
+      },
+      "patch": {
+        "tags": ["me"],
+        "operationId": "me.update",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Auth.Me",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Auth.Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Set the time zone of the person you act for (the sender of the current message). Call it when they tell you their time zone or city; never guess one from a name, language or server clock. Ren uses it for their schedules and for the times you report to them.",
+        "summary": "Set the time zone of the signed-in user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Me.UpdateInput"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/me/deletion": {
@@ -19375,6 +19422,20 @@
                 "type": "null"
               }
             ]
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person’s IANA time zone, such as Europe/Berlin. Ren uses it for their schedules and the times it tells them. Null until it is set."
           }
         },
         "required": ["id", "name", "email", "emailVerified"],
@@ -24767,6 +24828,24 @@
         },
         "additionalProperties": false,
         "description": "What the server says about itself, in its initialize answer or its server card."
+      },
+      "Me.UpdateInput": {
+        "type": "object",
+        "properties": {
+          "timeZone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule.TimeZone"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, such as Europe/Berlin or America/New_York. Null forgets it."
+          }
+        },
+        "required": ["timeZone"],
+        "additionalProperties": false
       },
       "Memory.EditInput": {
         "type": "object",
