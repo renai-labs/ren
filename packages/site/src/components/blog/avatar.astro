@@ -1,0 +1,38 @@
+---
+import type { ImageMetadata } from "astro"
+import { Image } from "astro:assets"
+
+interface Props {
+  name: string
+  image?: ImageMetadata | undefined
+  size: number
+}
+
+const size = Astro.props.size
+---
+
+{
+  Astro.props.image ? (
+    <Image
+      src={Astro.props.image}
+      alt=""
+      width={size}
+      height={size}
+      layout="fixed"
+      class="shrink-0 rounded-full object-cover"
+      style={{ width: `${size}px`, height: `${size}px` }}
+    />
+  ) : (
+    <span
+      aria-hidden="true"
+      class="grid shrink-0 place-items-center rounded-full bg-l-soft font-medium text-l-fg"
+      style={{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.36)}px` }}
+    >
+      {Astro.props.name
+        .split(" ")
+        .map((word) => word.at(0))
+        .join("")
+        .slice(0, 2)}
+    </span>
+  )
+}

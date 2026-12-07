@@ -1,0 +1,76 @@
+---
+import Author from "../../components/blog/author.astro"
+import CoverImage from "../../components/blog/cover-image.astro"
+import PostCard from "../../components/blog/post-card.astro"
+import Layout from "../../layouts/layout.astro"
+import { authorOf, listPosts, postMeta } from "../../lib/blog.js"
+
+const posts = (await listPosts()).map((post) => ({ post, meta: postMeta(post), href: `/blog/${post.id}/` }))
+const featured = posts.at(0)
+const featuredAuthor = featured && (await authorOf(featured.post))
+const latest = posts.slice(1)
+const label = "l-small font-medium tracking-[0.05em] text-l-muted uppercase"
+const outline = "outline-1 -outline-offset-1 outline-white/10 [[data-theme=light]_&]:outline-black/10"
+---
+
+<Layout
+  title="Blog"
+  description="Essays from the Ren team on agents, agent infrastructure and how companies own their intelligence."
+  themed
+>
+  <main class="l-root">
+    <div class="l-wrap pt-10 pb-20 lg:pt-16 lg:pb-28">
+      <h1 class="sr-only">Blog</h1>
+
+      {
+        featured ? (
+          <article class="group relative l-rise">
+            {featured.post.data.cover ? (
+              <CoverImage
+                src={featured.post.data.cover.src}
+                alt={featured.post.data.cover.alt}
+                priority
+                class:list={["block h-auto w-full rounded-2xl object-cover max-sm:aspect-video", outline]}
+              />
+            ) : null}
+            <p class:list={["mt-6 lg:mt-8", label]}>{featured.post.data.category}</p>
+            <div class="mt-3 grid gap-x-16 gap-y-5 lg:grid-cols-2">
+              <div>
+                <h2 class="l-display-sm text-balance text-l-fg transition-colors-quick group-hover:text-l-muted lg:l-display-lg">
+                  <a
+                    href={featured.href}
+                    class="after:absolute after:-inset-3 after:rounded-3xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-l-muted"
+                  >
+                    {featured.post.data.title}
+                  </a>
+                </h2>
+                {featuredAuthor ? <Author author={featuredAuthor} class="mt-6" /> : null}
+              </div>
+              <div class="flex flex-col gap-3 lg:pt-2">
+                <p class="l-lead text-pretty text-l-muted">{featured.post.data.description}</p>
+                <p class="l-small text-l-muted">
+                  <time datetime={featured.meta.isoDate}>{featured.meta.date}</time>
+                  <span aria-hidden="true"> · </span>
+                  {featured.meta.readingTime}
+                </p>
+              </div>
+            </div>
+          </article>
+        ) : null
+      }
+
+      {
+        latest.length > 0 ? (
+          <section class="mt-20 lg:mt-28">
+            <h2 class="l-title-sm text-l-fg lg:l-title">Latest</h2>
+            <ul class="mt-8 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+              {latest.map((item) => (
+                <PostCard post={item.post} />
+              ))}
+            </ul>
+          </section>
+        ) : null
+      }
+    </div>
+  </main>
+</Layout>

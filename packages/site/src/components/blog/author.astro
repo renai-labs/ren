@@ -1,0 +1,19 @@
+---
+import type { CollectionEntry } from "astro:content"
+import Avatar from "./avatar.astro"
+
+interface Props {
+  author: CollectionEntry<"authors">["data"]
+  class?: string
+}
+
+const author = Astro.props.author
+---
+
+<div class:list={["flex items-center gap-3", Astro.props.class]}>
+  <Avatar name={author.name} image={author.avatar} size={40} />
+  <div class="flex flex-col">
+    <span class="l-body text-l-fg">{author.name}</span>
+    <span class="l-small text-l-muted">{author.role}</span>
+  </div>
+</div>

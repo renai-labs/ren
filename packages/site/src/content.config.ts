@@ -1,8 +1,24 @@
 import { glob } from "astro/loaders"
-import { defineCollection } from "astro:content"
+import { defineCollection, reference } from "astro:content"
 import { z } from "astro/zod"
 
 export const collections = {
+  authors: defineCollection({
+    loader: glob({ pattern: "*.yaml", base: "./src/content/authors" }),
+    schema: (context) => z.object({ name: z.string(), role: z.string(), avatar: context.image().optional() }),
+  }),
+  blog: defineCollection({
+    loader: glob({ pattern: "*/index.mdx", base: "./src/content/blog" }),
+    schema: (context) =>
+      z.object({
+        title: z.string(),
+        description: z.string(),
+        date: z.coerce.date(),
+        category: z.enum(["Article"]).default("Article"),
+        author: reference("authors"),
+        cover: z.object({ src: context.image(), alt: z.string() }).optional(),
+      }),
+  }),
   docs: defineCollection({
     loader: glob({ pattern: "**/*.mdx", base: "./src/content/docs" }),
     schema: z.object({

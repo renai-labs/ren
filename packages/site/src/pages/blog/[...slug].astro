@@ -1,0 +1,214 @@
+---
+import { IconArrowLeft, IconBrandFacebook, IconBrandLinkedin, IconBrandX, IconMail } from "@tabler/icons-react"
+import type { InferGetStaticPropsType } from "astro"
+import { render } from "astro:content"
+import Author from "../../components/blog/author.astro"
+import CoverImage from "../../components/blog/cover-image.astro"
+import PostCard from "../../components/blog/post-card.astro"
+import Quote from "../../components/blog/quote.astro"
+import FinalCta from "../../components/landing/final-cta.astro"
+import Layout from "../../layouts/layout.astro"
+import { authorOf, listPosts, postMeta } from "../../lib/blog.js"
+
+export const getStaticPaths = async () => {
+  const posts = await listPosts()
+  return posts.map((post) => ({
+    params: { slug: post.id },
+    props: { post, others: posts.filter((other) => other.id !== post.id).slice(0, 3) },
+  }))
+}
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>
+
+const post = Astro.props.post
+const meta = postMeta(post)
+const content = await render(post)
+const author = await authorOf(post)
+const cover = post.data.cover
+const url = `${import.meta.env.SITE}/blog/${post.id}/`
+const shares = [
+  { label: "Share on X", href: `https://x.com/intent/post?${new URLSearchParams({ url, text: post.data.title })}`, Icon: IconBrandX },
+  { label: "Share on LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?${new URLSearchParams({ url })}`, Icon: IconBrandLinkedin },
+  { label: "Share on Facebook", href: `https://www.facebook.com/sharer/sharer.php?${new URLSearchParams({ u: url })}`, Icon: IconBrandFacebook },
+  { label: "Share by email", href: `mailto:?${new URLSearchParams({ subject: post.data.title, body: url }).toString().replaceAll("+", "%20")}`, Icon: IconMail },
+]
+const sections = content.headings.filter((heading) => heading.depth === 2)
+---
+
+<Layout title={post.data.title} description={post.data.description} ogImagePath={cover?.src.src} themed>
+  <script
+    type="application/ld+json"
+    set:html={JSON.stringify({
+      "@context": "https://schema.org",
+      "@type": "BlogPosting",
+      headline: post.data.title,
+      description: post.data.description,
+      datePublished: meta.isoDate,
+      author: { "@type": "Person", name: author.name, jobTitle: author.role },
+      image: cover ? `${import.meta.env.SITE}${cover.src.src}` : undefined,
+      url,
+      publisher: { "@type": "Organization", name: "Ren AI", url: import.meta.env.SITE },
+    })}
+  />
+
+  <main class="l-root">
+    <article>
+      <header class="bg-l-surface">
+        <div class="l-wrap grid items-center gap-10 py-12 lg:grid-cols-2 lg:gap-16 lg:py-16">
+          <div class="l-rise">
+            <a
+              href="/blog/"
+              aria-label="Back to blog"
+              class="-ml-2 grid size-9 place-items-center rounded-full text-l-muted transition-colors-quick hover:bg-l-soft hover:text-l-fg focus-visible:outline-2 focus-visible:outline-l-muted"
+            >
+              <IconArrowLeft aria-hidden="true" size={20} stroke={1.75} />
+            </a>
+            <p class="mt-8 l-small text-l-muted lg:mt-12">
+              Published <time datetime={meta.isoDate}>{meta.date}</time>
+              <span aria-hidden="true"> · </span>
+              {meta.readingTime}
+            </p>
+            <h1 class="mt-3 l-display-sm text-balance text-l-fg lg:l-display-lg">{post.data.title}</h1>
+            <Author author={author} class="mt-6" />
+          </div>
+          {
+            cover ? (
+              <CoverImage
+                src={cover.src}
+                alt={cover.alt}
+                aspect={2}
+                sizes="(min-width: 64rem) 39rem, 100vw"
+                priority
+                class="aspect-[2/1] h-auto w-full rounded-xl object-cover outline-1 -outline-offset-1 outline-white/10 l-rise [--i:1] [[data-theme=light]_&]:outline-black/10"
+              />
+            ) : null
+          }
+        </div>
+      </header>
+
+      <div class="l-wrap pt-12 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,48rem)] lg:gap-x-16 lg:pt-20 xl:gap-x-24">
+        <aside class="hidden lg:block">
+          <ul class="flex items-center gap-6 text-l-muted">
+            {
+              shares.map((share) => (
+                <li>
+                  <a
+                    href={share.href}
+                    target={share.href.startsWith("mailto:") ? undefined : "_blank"}
+                    rel={share.href.startsWith("mailto:") ? undefined : "noopener noreferrer"}
+                    aria-label={share.label}
+                    class="grid size-6 place-items-center transition-colors-quick hover:text-l-fg"
+                  >
+                    <share.Icon aria-hidden="true" size={20} stroke={1.5} />
+                  </a>
+                </li>
+              ))
+            }
+          </ul>
+
+          <div class="sticky top-[calc(var(--header-height)+1.5rem)] mt-12">
+            {
+              sections.length > 0 ? (
+                <nav aria-labelledby="toc-title" data-toc>
+                  <p id="toc-title" class="border-b border-l-line pb-4 l-label text-l-fg">
+                    In this article
+                  </p>
+                  <ol class="mt-4 flex flex-col gap-2.5">
+                    {sections.map((section) => (
+                      <li>
+                        <a
+                          href={`#${section.slug}`}
+                          class="l-small text-pretty text-l-muted transition-colors-quick hover:text-l-fg aria-[current=location]:text-l-fg"
+                        >
+                          {section.text}
+                        </a>
+                      </li>
+                    ))}
+                  </ol>
+                </nav>
+              ) : null
+            }
+          </div>
+        </aside>
+
+        <div class="post l-prose l-rise [--i:2]">
+          <content.Content components={{ Quote }} />
+        </div>
+      </div>
+    </article>
+
+    {
+      Astro.props.others.length > 0 ? (
+        <section class="l-wrap pt-24 lg:pt-32">
+          <h2 class="l-display-sm text-l-fg lg:l-display-lg">Don’t miss these</h2>
+          <ul class="mt-10 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+            {Astro.props.others.map((other) => (
+              <PostCard post={other} />
+            ))}
+          </ul>
+        </section>
+      ) : null
+    }
+
+    <FinalCta />
+  </main>
+</Layout>
+
+<script>
+  const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-toc] a[href^='#']")]
+  const headings = links.flatMap((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))) ?? [])
+  const offset = (Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-height")) || 64) + 56
+  let frame = 0
+
+  const update = () => {
+    frame = 0
+    const current = headings.findLast((heading) => heading.getBoundingClientRect().top <= offset)
+    for (const link of links) {
+      if (current && link.hash === `#${current.id}`) link.setAttribute("aria-current", "location")
+      else link.removeAttribute("aria-current")
+    }
+  }
+
+  addEventListener(
+    "scroll",
+    () => {
+      if (frame === 0) frame = requestAnimationFrame(update)
+    },
+    { passive: true },
+  )
+  update()
+</script>
+
+<style>
+  .post {
+    font-size: 1.125rem;
+    line-height: 1.6667;
+    color: color-mix(in oklab, var(--l-fg) 62%, var(--l-bg));
+  }
+
+  .post :global(p) {
+    text-wrap: pretty;
+  }
+
+  .post :global(h2) {
+    margin-top: 4rem;
+    font-size: 1.75rem;
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  .post :global(h2 + p) {
+    margin-top: 1.5rem;
+  }
+
+  .post :global(h3) {
+    margin-top: 2.5rem;
+    font-size: 1.25rem;
+    line-height: 1.3;
+  }
+
+  .post :global(h3 + p) {
+    margin-top: 0.75rem;
+  }
+</style>

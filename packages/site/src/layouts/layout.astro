@@ -9,6 +9,7 @@ interface Props {
   title: string
   description: string
   themed?: boolean
+  ogImagePath?: string | undefined
 }
 
 const site = import.meta.env.SITE
@@ -17,7 +18,7 @@ const useCases = (await listUseCases()).map((entry) => ({
   href: `/use-cases/${entry.id}/`,
 }))
 const title = `${Astro.props.title} | Ren`
-const ogImage = `${site}/og-image.png`
+const ogImage = `${site}${Astro.props.ogImagePath ?? "/og-image.png"}`
 ---
 
 <!doctype html>

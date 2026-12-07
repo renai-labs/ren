@@ -1,0 +1,70 @@
+---
+import type { ImageMetadata } from "astro"
+import { Image } from "astro:assets"
+
+interface Props {
+  src: ImageMetadata
+  alt: string
+  aspect?: number
+  sizes?: string
+  priority?: boolean
+  class?: string
+}
+
+const src = Astro.props.src
+const aspect = Astro.props.aspect
+const cropWidth = aspect === undefined ? undefined : Math.min(src.width, Math.round(src.height * aspect))
+const crop =
+  aspect === undefined || cropWidth === undefined ? undefined : { width: cropWidth, height: Math.round(cropWidth / aspect) }
+const photo = src.format !== "png"
+const priority = Astro.props.priority ?? false
+const loading = priority ? "eager" : "lazy"
+const fetchpriority = priority ? "high" : "auto"
+const width = crop?.width ?? src.width
+---
+
+{
+  photo ? (
+    <Image
+      src={src}
+      alt={Astro.props.alt}
+      width={width}
+      height={crop?.height ?? src.height}
+      fit="cover"
+      layout="constrained"
+      quality={85}
+      sizes={Astro.props.sizes ?? `(min-width: ${width}px) ${width}px, 100vw`}
+      priority={priority}
+      class={Astro.props.class}
+    />
+  ) : null
+}
+{
+  !photo && crop ? (
+    <Image
+      src={src}
+      alt={Astro.props.alt}
+      width={crop.width}
+      height={crop.height}
+      fit="cover"
+      format="png"
+      loading={loading}
+      fetchpriority={fetchpriority}
+      class={Astro.props.class}
+    />
+  ) : null
+}
+{
+  !photo && !crop ? (
+    <img
+      src={src.src}
+      alt={Astro.props.alt}
+      width={src.width}
+      height={src.height}
+      decoding="async"
+      loading={loading}
+      fetchpriority={fetchpriority}
+      class={Astro.props.class}
+    />
+  ) : null
+}
