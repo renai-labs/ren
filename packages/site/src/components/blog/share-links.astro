@@ -1,0 +1,35 @@
+---
+import { IconBrandFacebook, IconBrandLinkedin, IconBrandX, IconMail } from "@tabler/icons-react"
+
+interface Props {
+  title: string
+  url: string
+}
+
+const title = Astro.props.title
+const url = Astro.props.url
+const shares = [
+  { label: "Share on X", href: `https://x.com/intent/post?${new URLSearchParams({ url, text: title })}`, Icon: IconBrandX },
+  { label: "Share on LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?${new URLSearchParams({ url })}`, Icon: IconBrandLinkedin },
+  { label: "Share on Facebook", href: `https://www.facebook.com/sharer/sharer.php?${new URLSearchParams({ u: url })}`, Icon: IconBrandFacebook },
+  { label: "Share by email", href: `mailto:?${new URLSearchParams({ subject: title, body: url }).toString().replaceAll("+", "%20")}`, Icon: IconMail },
+]
+---
+
+<ul class="flex items-center gap-4 text-l-fg">
+  {
+    shares.map((share) => (
+      <li>
+        <a
+          href={share.href}
+          target={share.href.startsWith("mailto:") ? undefined : "_blank"}
+          rel={share.href.startsWith("mailto:") ? undefined : "noopener noreferrer"}
+          aria-label={share.label}
+          class="grid size-6 place-items-center transition-colors-quick hover:text-l-muted"
+        >
+          <share.Icon aria-hidden="true" size={20} stroke={1.5} />
+        </a>
+      </li>
+    ))
+  }
+</ul>

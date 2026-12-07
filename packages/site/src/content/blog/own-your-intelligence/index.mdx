@@ -6,27 +6,27 @@ author: shreyansh-chandak
 cover:
   src: ./cover.svg
   alt: "A stack of four layers labeled Apps, Harness, Compute and Inference, beside the words “Own your intelligence.”"
-cta:
-  title: Own your intelligence.
-  subtitle: Skip the platform team.
+theme: light
 ---
 
+import ponnappa from "./ponnappa.jpg"
+import purugovind from "./purugovind.jpg"
 import { UReviewChart } from "./ureview-chart.js"
 
 Everyone’s trying to sell you an agent. For support, code reviews, QA, on-call. But why would you want to outsource your business outcomes to someone else’s agent?
 
 You already know how to run your company. The best AI is probably sitting on one of your engineers’ laptops. They’ve spent months trying to build an agent that works for _you_. Your whole team should be able to use it.
 
-We call this owning your intelligence.
+We call this, owning your intelligence.
 
 ## Don’t lose your moat
 
 When everyone has access to the same models, your competitive advantage becomes context and taste.
 
-- **Context:** what you’ve learned from years in the business. Relations built with your customers to know their preferences, proprietary data.
+- **Context:** what you’ve learned from years in the business. Relations build with your customers to know their preferences, proprietary data.
 - **Taste:** your workflows. What you review strictly, what you ship fast, how you talk to customers. Your workflows are your culture.
 
-Sierra, which sells a customer support agent to its customers, explained why they built an internal agent, _instead of buying a solution_:
+Sierra, which sells a customer support agent to its customers, [explained why they built an internal agent](https://sierra.ai/blog/pinecone-harnessing-the-wisdom-of-the-workforce), _instead of buying a solution_:
 
 <Quote
   source="Sierra"
@@ -44,14 +44,6 @@ When you buy an agent, this knowledge gets fed into a black box you don’t own.
 
 In short, you are helping someone else build a better product instead.
 
-## Buying 5 diff agents doesn’t make you AI native
-
-Companies are organized into departments, and each department buys its own SaaS. That made sense because people specialize: nobody can keep support, engineering and sales in their head at once. Agents don’t have that limit.
-
-Razorpay described it well when they wrote about their internal agent: “Every handoff between humans drops context… An agent can read all of it in one pass: the ticket, the call transcript, the Slack thread, the linked doc, and the previous attempt.” [Razorpay Engineering](https://razorpay.com/blog/razorpay-engineers-built-slash-slash-builds-the-rest)
-
-If your agents can’t talk to each other, humans become the bottleneck. You end up with a lossy system that’s not moving at AI speed.
-
 ## What are you really paying for?
 
 ### Pay per seat
@@ -60,23 +52,34 @@ This is unfair for both parties. If your engineering team is consuming far more 
 
 ### Pay per outcome
 
-<Quote source="Sidu Ponnappa" title="post on X" href="https://x.com/ponnappa/status/2127020710107418667">
+<Tweet
+  name="Sidu Ponnappa"
+  handle="ponnappa"
+  avatar={ponnappa}
+  verified
+  href="https://x.com/ponnappa/status/2127020710107418667"
+  date="2026-11-29T12:43:50Z"
+  text={
+    "Spot on.\n\nAll of this is great in theory while on sm and when giving gyaan.\nIn practice though it's a shit show.\n\nThe only outcome we link revenue/pricing to in enterprise deals is timelines. Everything else is just putting revenue and more importantly the client relationship at severe risk."
+  }
+  quote={{
+    name: "Puru Govind",
+    handle: "PuruGovind",
+    avatar: purugovind,
+    verified: true,
+    href: "https://x.com/PuruGovind/status/2127008608739012741",
+    date: "2026-11-29T11:55:44Z",
+    text: "My timeline is filled with outcome-as-a-service pricing. It works until the vendor and the customer disagree on what counted as an outcome.",
+  }}
+/>
 
-Spot on.
-
-All of this is great in theory while on sm and when giving gyaan. In practice though it’s a shit show.
-
-The only outcome we link revenue/pricing to in enterprise deals is timelines. Everything else is just putting revenue and more importantly the client relationship at…
-
-</Quote>
-
-Also, [the cost of intelligence is going down every three months](https://marginalrevolution.com/marginalrevolution/2026/09/the-price-of-intelligence-is-falling.html). So pricing per outcome is also not fair.
+Also, [the cost of intelligence is going down every three months](https://epoch.ai/publications/the-plunging-price-of-thought). So pricing per outcome is also not fair.
 
 Outcome-based pricing leads to misaligned incentives. You end up paying for a review agent that introduces more bugs or an email agent that’s blasting slop cannons at your audience.
 
 What you’d want to optimize for depends on the workflow: it could be quality, speed or cost.
 
-For example, Razorpay ran their own evals:
+For example, Razorpay [ran their own evals](https://razorpay.com/blog/the-winner-doesnt-take-it-all):
 
 <Quote
   source="Razorpay"
@@ -88,7 +91,7 @@ For example, Razorpay ran their own evals:
 
 </Quote>
 
-Uber does the same for every agent they run:
+Uber [does the same for every agent they run](https://www.uber.com/us/en/blog/efficient-software-factory/):
 
 <Quote
   source="Uber"
@@ -126,7 +129,7 @@ Here’s a fun experiment: pick an agent you’re paying for today (say PR revie
 
 Besides, these leads don’t last. The frontier changes by the week. [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) is, your sophisticated harness, tuned for a task, will get stale [every few months as the next model handles these tasks out of the box](https://www.anthropic.com/research/managed-agents).
 
-Sierra found the same thing with workflows:
+[Sierra](https://sierra.ai/blog/pinecone-harnessing-the-wisdom-of-the-workforce) found the same thing with workflows:
 
 <Quote
   source="Sierra"
@@ -138,9 +141,9 @@ Sierra found the same thing with workflows:
 
 </Quote>
 
-Don’t be swayed by [merchants of complexity](https://world.hey.com/dhh/merchants-of-complexity-4851301b) and their misaligned incentives.
+Don’t be suaded by [merchants of complexity](https://world.hey.com/dhh/merchants-of-complexity-4851301b) and their misaligned incentives.
 
-Deploy → Measure → Iterate
+**Deploy > Measure > Iterate**
 
 ## The best teams are already doing this
 
@@ -168,5 +171,3 @@ To build an internal agent platform you need to solve for:
 ## What’s changed?
 
 In the last few months, open source has caught up. You don’t need a platform team to build every primitive from scratch. We think infrastructure should not be a bottleneck for companies deploying agent swarms.
-
-If you believe in owning your intelligence, we’d love to chat.

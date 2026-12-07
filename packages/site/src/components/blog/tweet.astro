@@ -1,0 +1,75 @@
+---
+import { IconBrandX } from "@tabler/icons-react"
+import type { ImageMetadata } from "astro"
+import Avatar from "./avatar.astro"
+
+interface Post {
+  name: string
+  handle: string
+  avatar: ImageMetadata
+  verified?: boolean
+  href: string
+  date: string
+  text: string
+}
+
+interface Props extends Post {
+  quote?: Post
+}
+
+const badge =
+  "M20.4 11c0-1.3-.8-2.5-2-3 .4-1.3.1-2.7-.8-3.6-.9-.9-2.3-1.2-3.6-.8-.5-1.2-1.7-2-3-2s-2.5.8-3 2c-1.3-.4-2.7-.1-3.6.8-.9.9-1.2 2.3-.8 3.6-1.2.5-2 1.7-2 3s.8 2.5 2 3c-.4 1.3-.1 2.7.8 3.6.9.9 2.3 1.2 3.6.8.5 1.2 1.7 2 3 2s2.5-.8 3-2c1.3.4 2.7.1 3.6-.8.9-.9 1.2-2.3.8-3.6 1.2-.5 2-1.7 2-3zm-10.6 4.3L6.1 11.6l1.4-1.4 2.3 2.3 4.9-5 1.4 1.4-6.3 6.4z"
+const tweet = Astro.props
+const quote = tweet.quote
+const format = (date: string) =>
+  new Date(date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })
+---
+
+<figure class="not-prose mx-auto my-10 max-w-[34.375rem] rounded-2xl border border-l-line px-4 py-3.5 sm:px-5 sm:py-4">
+  <figcaption class="flex items-start gap-3">
+    <Avatar name={tweet.name} image={tweet.avatar} size={40} />
+    <a href={`https://x.com/${tweet.handle}`} class="group flex min-w-0 flex-1 flex-col">
+      <span class="flex items-center gap-1 l-label text-l-fg">
+        <span class="truncate group-hover:underline">{tweet.name}</span>
+        {
+          tweet.verified ? (
+            <svg viewBox="0 0 22 22" class="size-4 shrink-0 text-[#1d9bf0]" fill="currentColor" role="img" aria-label="Verified account">
+              <path d={badge} />
+            </svg>
+          ) : null
+        }
+      </span>
+      <span class="truncate l-small text-l-muted">@{tweet.handle}</span>
+    </a>
+    <IconBrandX aria-hidden="true" size={20} stroke={1.75} className="shrink-0 text-l-fg" />
+  </figcaption>
+
+  <blockquote cite={tweet.href} class="mt-3 l-body whitespace-pre-line text-pretty text-l-fg">{tweet.text}</blockquote>
+
+  {
+    quote ? (
+      <a
+        href={quote.href}
+        class="mt-3 block rounded-xl border border-l-line px-3 py-2.5 transition-colors-quick hover:bg-l-surface focus-visible:outline-2 focus-visible:outline-l-muted"
+      >
+        <span class="flex min-w-0 items-center gap-1.5 l-small">
+          <Avatar name={quote.name} image={quote.avatar} size={20} />
+          <span class="max-w-3/5 shrink-0 truncate font-medium text-l-fg">{quote.name}</span>
+          {quote.verified ? (
+            <svg viewBox="0 0 22 22" class="size-3.5 shrink-0 text-[#1d9bf0]" fill="currentColor" role="img" aria-label="Verified account">
+              <path d={badge} />
+            </svg>
+          ) : null}
+          <span class="truncate text-l-muted">
+            @{quote.handle} · <time datetime={quote.date}>{format(quote.date)}</time>
+          </span>
+        </span>
+        <span class="mt-1 block l-small whitespace-pre-line text-pretty text-l-fg">{quote.text}</span>
+      </a>
+    ) : null
+  }
+
+  <a href={tweet.href} class="mt-3 inline-block l-small text-l-muted hover:underline">
+    <time datetime={tweet.date}>{format(tweet.date)}</time> · View on X
+  </a>
+</figure>
