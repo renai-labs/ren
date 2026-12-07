@@ -423,7 +423,7 @@ export function UReviewChart() {
                 }}
                 onFocus={() => setActive(point.id)}
                 onBlur={() => setActive(undefined)}
-                onClick={() => setActive((previous) => (previous === point.id ? undefined : point.id))}
+                onClick={() => setActive(point.id)}
               />
             ))}
 
