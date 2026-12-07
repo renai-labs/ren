@@ -17,7 +17,7 @@ export const collections = {
         category: z.enum(["Article"]).default("Article"),
         author: reference("authors"),
         cover: z.object({ src: context.image(), alt: z.string() }).optional(),
-        cta: z.object({ title: z.string(), subtitle: z.string() }).optional(),
+        theme: z.enum(["dark", "light"]).optional(),
       }),
   }),
   docs: defineCollection({

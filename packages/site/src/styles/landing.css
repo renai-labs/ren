@@ -561,7 +561,7 @@
     color: var(--l-fg);
   }
 
-  & a {
+  & a:where(:not(.not-prose a)) {
     color: var(--l-fg);
     text-decoration: underline;
     text-decoration-color: var(--l-dim);
@@ -570,7 +570,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    & a:hover {
+    & a:where(:not(.not-prose a)):hover {
       text-decoration-color: currentcolor;
     }
   }

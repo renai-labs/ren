@@ -9,6 +9,7 @@ interface Props {
   title: string
   description: string
   themed?: boolean
+  theme?: "dark" | "light" | undefined
   ogImagePath?: string | undefined
 }
 
@@ -49,8 +50,8 @@ const ogImage = `${site}${Astro.props.ogImagePath ?? "/og-image.png"}`
     <Analytics />
     {
       Astro.props.themed ? (
-        <script is:inline>
-          if (localStorage.getItem("ren-theme") === "light") {
+        <script is:inline define:vars={{ theme: Astro.props.theme ?? null }}>
+          if ((theme ?? localStorage.getItem("ren-theme")) === "light") {
             document.documentElement.dataset.theme = "light"
             document.querySelector('meta[name="theme-color"]').content = "#fafafa"
           }

@@ -1,14 +1,13 @@
 ---
-import { IconArrowLeft, IconBrandFacebook, IconBrandLinkedin, IconBrandX, IconMail } from "@tabler/icons-react"
+import { IconChevronDown, IconLink } from "@tabler/icons-react"
 import type { InferGetStaticPropsType } from "astro"
 import { getImage } from "astro:assets"
 import { render } from "astro:content"
 import Author from "../../components/blog/author.astro"
-import Avatar from "../../components/blog/avatar.astro"
-import CoverImage from "../../components/blog/cover-image.astro"
 import PostCard from "../../components/blog/post-card.astro"
-import PostCta from "../../components/blog/post-cta.astro"
 import Quote from "../../components/blog/quote.astro"
+import ShareLinks from "../../components/blog/share-links.astro"
+import Tweet from "../../components/blog/tweet.astro"
 import Layout from "../../layouts/layout.astro"
 import { authorOf, listPosts, postMeta } from "../../lib/blog.js"
 
@@ -29,16 +28,16 @@ const author = await authorOf(post)
 const cover = post.data.cover
 const shareImage = cover && (await getImage({ src: cover.src, format: "png", width: 1500 })).src
 const url = `${import.meta.env.SITE}/blog/${post.id}/`
-const shares = [
-  { label: "Share on X", href: `https://x.com/intent/post?${new URLSearchParams({ url, text: post.data.title })}`, Icon: IconBrandX },
-  { label: "Share on LinkedIn", href: `https://www.linkedin.com/sharing/share-offsite/?${new URLSearchParams({ url })}`, Icon: IconBrandLinkedin },
-  { label: "Share on Facebook", href: `https://www.facebook.com/sharer/sharer.php?${new URLSearchParams({ u: url })}`, Icon: IconBrandFacebook },
-  { label: "Share by email", href: `mailto:?${new URLSearchParams({ subject: post.data.title, body: url }).toString().replaceAll("+", "%20")}`, Icon: IconMail },
-]
 const sections = content.headings.filter((heading) => heading.depth === 2)
 ---
 
-<Layout title={post.data.title} description={post.data.description} ogImagePath={shareImage} themed>
+<Layout
+  title={post.data.title}
+  description={post.data.description}
+  ogImagePath={shareImage}
+  themed
+  theme={post.data.theme}
+>
   <script
     type="application/ld+json"
     set:html={JSON.stringify({
@@ -56,132 +55,196 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
 
   <main class="l-root">
     <article>
-      <header class="bg-l-surface">
-        <div class="l-wrap grid items-center gap-10 py-12 lg:grid-cols-2 lg:gap-16 lg:py-16">
-          <div class="l-rise">
-            <a
-              href="/blog/"
-              aria-label="Back to blog"
-              class="-ml-2 grid size-9 place-items-center rounded-full text-l-muted transition-colors-quick hover:bg-l-soft hover:text-l-fg focus-visible:outline-2 focus-visible:outline-l-muted"
-            >
-              <IconArrowLeft aria-hidden="true" size={20} stroke={1.75} />
-            </a>
-            <p class="mt-8 l-small text-l-muted lg:mt-12">
-              Published <time datetime={meta.isoDate}>{meta.date}</time>
-              <span aria-hidden="true"> · </span>
-              {meta.readingTime}
-            </p>
-            <h1 class="mt-3 l-display-sm text-balance text-l-fg lg:l-display-lg">{post.data.title}</h1>
-            <Author author={author} class="mt-6" />
-          </div>
-          {
-            cover ? (
-              <CoverImage
-                src={cover.src}
-                alt={cover.alt}
-                aspect={2}
-                sizes="(min-width: 64rem) 39rem, 100vw"
-                priority
-                class="aspect-[2/1] h-auto w-full rounded-xl object-cover outline-1 -outline-offset-1 outline-white/10 l-rise [--i:1] [[data-theme=light]_&]:outline-black/10"
-              />
-            ) : null
-          }
-        </div>
+      <header class="l-wrap pt-14 text-center lg:pt-24">
+        <p class="flex flex-wrap justify-center gap-x-4 gap-y-1 l-label l-rise">
+          <time datetime={meta.isoDate} class="text-l-fg">{meta.date}</time>
+          <a href="/blog/" class="text-l-muted transition-colors-quick hover:text-l-fg">{post.data.category}</a>
+          <span class="text-l-muted">{meta.readingTime}</span>
+        </p>
+        <h1
+          class="mx-auto mt-6 max-w-[62.5rem] text-[2.5rem]/[1.05] font-medium tracking-[-0.03em] text-balance text-l-fg l-rise [--i:1] lg:mt-8 lg:text-[4rem]/[1]"
+        >
+          {post.data.title}
+        </h1>
       </header>
 
-      <div class="l-wrap pt-12 pb-24 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,48rem)] lg:gap-x-16 lg:pt-20 lg:pb-36 xl:gap-x-24">
-        <aside class="hidden lg:block">
-          <ul class="flex items-center gap-6 text-l-muted">
-            {
-              shares.map((share) => (
-                <li>
-                  <a
-                    href={share.href}
-                    target={share.href.startsWith("mailto:") ? undefined : "_blank"}
-                    rel={share.href.startsWith("mailto:") ? undefined : "noopener noreferrer"}
-                    aria-label={share.label}
-                    class="grid size-6 place-items-center transition-colors-quick hover:text-l-fg"
-                  >
-                    <share.Icon aria-hidden="true" size={20} stroke={1.5} />
-                  </a>
-                </li>
-              ))
-            }
-          </ul>
+      <div class="relative mt-16 pb-24 lg:mt-32 lg:pb-32">
+        {
+          sections.length > 0 ? (
+            <nav
+              aria-label="In this article"
+              data-toc
+              data-toc-bar
+              class="pointer-events-none sticky top-(--header-height) z-30 h-0 opacity-0 transition-opacity duration-200 data-visible:pointer-events-auto data-visible:opacity-100 xl:hidden"
+            >
+              <div class="border-y border-l-line bg-l-bg">
+                <button
+                  type="button"
+                  aria-expanded="false"
+                  data-toc-toggle
+                  class="l-wrap flex h-12 items-center justify-between gap-4 text-left"
+                >
+                  <span data-toc-label class="truncate text-xs text-l-fg">
+                    {sections[0]?.text}
+                  </span>
+                  <IconChevronDown
+                    aria-hidden="true"
+                    size={16}
+                    stroke={1.75}
+                    className="shrink-0 text-l-fg transition-transform duration-200 [[aria-expanded=true]_&]:rotate-180"
+                  />
+                </button>
+                <ol data-toc-list hidden class="l-wrap max-h-[60dvh] overflow-y-auto pb-3">
+                  {sections.map((section) => (
+                    <li>
+                      <a
+                        href={`#${section.slug}`}
+                        class="block py-2.5 text-xs text-l-muted transition-colors-quick hover:text-l-fg aria-[current=location]:text-l-fg"
+                      >
+                        {section.text}
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            </nav>
+          ) : null
+        }
 
-          <div class="sticky top-[calc(var(--header-height)+1.5rem)] mt-12">
-            {
-              sections.length > 0 ? (
-                <nav aria-labelledby="toc-title" data-toc>
-                  <p id="toc-title" class="border-b border-l-line pb-4 l-label text-l-fg">
-                    In this article
-                  </p>
-                  <ol class="mt-4 flex flex-col gap-2.5">
-                    {sections.map((section) => (
-                      <li>
-                        <a
-                          href={`#${section.slug}`}
-                          class="l-small text-pretty text-l-muted transition-colors-quick hover:text-l-fg aria-[current=location]:text-l-fg"
-                        >
-                          {section.text}
-                        </a>
-                      </li>
-                    ))}
-                  </ol>
-                </nav>
-              ) : null
-            }
+        <div class="l-wrap xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(0,42.5rem)_minmax(0,1fr)] xl:gap-x-12">
+          {
+            sections.length > 0 ? (
+              <nav aria-label="In this article" data-toc class="hidden xl:block">
+                <ol class="sticky top-[calc(var(--header-height)+3rem)] flex max-w-60 flex-col">
+                  {sections.map((section) => (
+                    <li>
+                      <a
+                        href={`#${section.slug}`}
+                        class="block py-2 text-xs text-pretty text-l-muted transition-colors-quick hover:text-l-fg aria-[current=location]:text-l-fg"
+                      >
+                        {section.text}
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            ) : null
+          }
+
+          <div data-post-body class="post mx-auto w-full max-w-[42.5rem] l-prose xl:col-start-2">
+            <content.Content components={{ Quote, Tweet }} />
           </div>
-        </aside>
-
-        <div>
-          <div class="post l-prose l-rise [--i:2]">
-            <content.Content components={{ Quote }} />
-          </div>
-
-          <footer class="mt-20 flex items-center gap-4">
-            <Avatar name={author.name} image={author.avatar} size={56} />
-            <div class="flex flex-col">
-              <span class="l-small text-l-muted">Written by</span>
-              <span class="mt-1 l-body text-l-fg">{author.name}</span>
-              <span class="l-small text-l-muted">{author.role}</span>
-            </div>
-          </footer>
-
-          {post.data.cta ? <PostCta cta={post.data.cta} source={`blog-${post.id}`} class="mt-12" /> : null}
         </div>
       </div>
     </article>
 
+    <section aria-label="About the author" class="l-wrap">
+      <div class="rounded-2xl bg-l-surface px-6 py-12 lg:py-16">
+        <div class="mx-auto max-w-[42.5rem]">
+          <p class="inline-flex h-9 items-center rounded-full bg-l-soft px-3 l-label text-l-fg">{post.data.category}</p>
+          <div class="mt-8 flex flex-wrap items-end justify-between gap-x-12 gap-y-8">
+            <div>
+              <p class="l-small text-l-muted">Written by</p>
+              <Author author={author} class="mt-3" />
+            </div>
+            <div>
+              <p class="l-small text-l-muted">Share this article</p>
+              <div class="mt-3 flex h-10 items-center gap-4">
+                <ShareLinks title={post.data.title} url={url} />
+                <button
+                  type="button"
+                  data-copy-link={url}
+                  title="Copy link"
+                  class="flex items-center gap-1.5 l-label text-l-fg transition-colors-quick hover:text-l-muted"
+                >
+                  <IconLink aria-hidden="true" size={18} stroke={1.75} />
+                  <span data-copy-label aria-live="polite">Share</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     {
       Astro.props.others.length > 0 ? (
-        <section class="l-wrap pb-24 lg:pb-36">
-          <h2 class="l-display-sm text-l-fg lg:l-display-lg">Don’t miss these</h2>
-          <ul class="mt-10 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+        <section class="l-wrap pt-24 pb-24 lg:pt-32 lg:pb-36">
+          <div class="flex items-baseline justify-between gap-6">
+            <h2 class="text-[1.375rem]/[1.26] font-medium tracking-[-0.01em] text-l-fg">Keep reading</h2>
+            <a href="/blog/" class="l-label text-l-fg transition-colors-quick hover:text-l-muted">
+              View all
+            </a>
+          </div>
+          <ul class="mt-8 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
             {Astro.props.others.map((other) => (
               <PostCard post={other} />
             ))}
           </ul>
         </section>
-      ) : null
+      ) : (
+        <div class="pb-24 lg:pb-36" />
+      )
     }
-
   </main>
 </Layout>
 
 <script>
   const links = [...document.querySelectorAll<HTMLAnchorElement>("[data-toc] a[href^='#']")]
-  const headings = links.flatMap((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))) ?? [])
-  const offset = (Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-height")) || 64) + 56
+  const headings = [
+    ...new Set(links.flatMap((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))) ?? [])),
+  ]
+  const bar = document.querySelector<HTMLElement>("[data-toc-bar]")
+  const toggle = document.querySelector<HTMLButtonElement>("[data-toc-toggle]")
+  const list = document.querySelector<HTMLElement>("[data-toc-list]")
+  const label = document.querySelector<HTMLElement>("[data-toc-label]")
+  const body = document.querySelector<HTMLElement>("[data-post-body]")
+  const header = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--header-height")) || 64
   let frame = 0
 
-  const update = () => {
-    frame = 0
+  const setOpen = (open: boolean) => {
+    toggle?.setAttribute("aria-expanded", String(open))
+    if (list) list.hidden = !open
+  }
+
+  const showBar = () => {
+    const shown = bar !== null && getComputedStyle(bar).display !== "none"
+    const rect = body?.getBoundingClientRect()
+    const visible = rect !== undefined && rect.top < header && rect.bottom > header + 48
+    bar?.toggleAttribute("data-visible", visible)
+    document.documentElement.toggleAttribute("data-header-solid", shown && visible)
+    if (!visible) setOpen(false)
+    return shown
+  }
+
+  const highlight = (offset: number) => {
     const current = headings.findLast((heading) => heading.getBoundingClientRect().top <= offset)
     for (const link of links) {
       if (current && link.hash === `#${current.id}`) link.setAttribute("aria-current", "location")
       else link.removeAttribute("aria-current")
     }
+    if (label) label.textContent = (current ?? headings[0])?.textContent ?? ""
+  }
+
+  const update = () => {
+    frame = 0
+    highlight(header + (showBar() ? 48 : 0) + 56)
+  }
+
+  toggle?.addEventListener("click", () => setOpen(toggle.getAttribute("aria-expanded") !== "true"))
+  list?.addEventListener("click", (event) => {
+    if (event.target instanceof HTMLAnchorElement) setOpen(false)
+  })
+
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-copy-link]")) {
+    button.addEventListener("click", async () => {
+      const text = button.querySelector("[data-copy-label]")
+      await navigator.clipboard.writeText(button.dataset.copyLink ?? location.href)
+      if (text) text.textContent = "Copied"
+      setTimeout(() => {
+        if (text) text.textContent = "Share"
+      }, 2000)
+    })
   }
 
   addEventListener(
@@ -196,29 +259,45 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
 
 <style>
   .post {
-    font-size: 1.125rem;
-    line-height: 1.6667;
-    color: color-mix(in oklab, var(--l-fg) 62%, var(--l-bg));
+    font-size: 1.0625rem;
+    line-height: 1.75rem;
+    letter-spacing: -0.01em;
+    color: var(--l-fg);
   }
 
-  .post :global(p) {
+  .post > :global(:first-child) {
+    margin-top: 0;
+  }
+
+  .post > :global(p) {
+    margin-top: 1.5rem;
     text-wrap: pretty;
   }
 
-  .post :global(a) {
+  .post > :global(:is(ul, ol)) {
+    margin-top: 1.5rem;
+  }
+
+  .post :global(li + li) {
+    margin-top: 0.5rem;
+  }
+
+  .post :global(strong) {
+    font-weight: 600;
+    color: var(--l-fg);
+  }
+
+  .post :global(a:where(:not(.not-prose a))) {
     color: inherit;
     text-decoration-line: underline;
     text-decoration-thickness: 1px;
-    text-decoration-color: color-mix(in oklab, currentcolor 35%, transparent);
-    text-underline-offset: 0.25em;
-    transition:
-      color 150ms var(--l-ease-out),
-      text-decoration-color 150ms var(--l-ease-out);
+    text-decoration-color: color-mix(in oklab, currentcolor 45%, transparent);
+    text-underline-offset: 4px;
+    transition: text-decoration-color 150ms var(--l-ease-out);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .post :global(a:hover) {
-      color: var(--l-fg);
+    .post :global(a:where(:not(.not-prose a)):hover) {
       text-decoration-color: currentcolor;
     }
   }
@@ -228,29 +307,48 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
     text-decoration-line: none;
   }
 
-  .post :global(strong) {
-    color: color-mix(in oklab, var(--l-fg) 82%, var(--l-bg));
-  }
-
-  .post :global(h2) {
+  .post > :global(h2) {
     margin-top: 4rem;
-    font-size: 1.75rem;
-    line-height: 1.15;
-    letter-spacing: -0.03em;
+    font-size: 1.875rem;
+    line-height: 1.32;
+    font-weight: 500;
+    letter-spacing: -0.01em;
     text-wrap: balance;
   }
 
-  .post :global(h2 + p) {
-    margin-top: 1.5rem;
-  }
-
-  .post :global(h3) {
+  .post > :global(h3) {
     margin-top: 2.5rem;
-    font-size: 1.25rem;
-    line-height: 1.3;
+    font-size: 1.375rem;
+    line-height: 1.26;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
 
-  .post :global(h3 + p) {
-    margin-top: 0.75rem;
+  .post > :global(:is(h2, h3) + *) {
+    margin-top: 1rem;
+  }
+
+  .post :global(:is(h2, h3)) {
+    scroll-margin-top: calc(var(--header-height) + 4.5rem);
+  }
+
+  .post > :global(blockquote) {
+    margin-block: 2.5rem;
+    padding-inline-start: 1.5rem;
+    border-inline-start: 1px solid var(--l-line);
+    font-size: 1.375rem;
+    line-height: 1.45;
+    font-weight: 400;
+    font-style: italic;
+    letter-spacing: -0.01em;
+  }
+
+  .post > :global(blockquote::before) {
+    content: none;
+  }
+
+  .post :global(figcaption) {
+    font-size: 0.875rem;
+    line-height: 1.4375rem;
   }
 </style>
