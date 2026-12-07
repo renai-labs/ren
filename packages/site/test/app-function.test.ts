@@ -49,6 +49,8 @@ describe("a page", () => {
     ["/docs", {}, "/docs/index.html"],
     ["/docs/quickstart/", {}, "/docs/quickstart/index.html"],
     ["/use-cases/pr-reviews/", { signedIn: true }, "/use-cases/pr-reviews/index.html"],
+    ["/blog", { signedIn: true }, "/blog/index.html"],
+    ["/blog/own-your-intelligence/", { signedIn: true }, "/blog/own-your-intelligence/index.html"],
     ["/settings/preferences", {}, "/app/index.html"],
     ["/apps", {}, "/app/index.html"],
     ["/templates", {}, "/templates/index.html"],

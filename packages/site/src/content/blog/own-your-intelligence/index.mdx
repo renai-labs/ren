@@ -1,0 +1,169 @@
+---
+title: Own your intelligence
+description: "When every company has the same models, your context and taste are the moat. Why the best teams run their own agents, and what it takes to build the platform for them."
+date: 2026-12-07
+author: shreyansh-chandak
+cover:
+  src: ./cover.png
+  alt: "A stack of four layers labeled Apps, Harness, Compute and Inference, beside the words “Own your intelligence.”"
+---
+
+import { UReviewChart } from "./ureview-chart.js"
+
+Everyone’s trying to sell you an agent. For support, code reviews, QA, on-call. But why would you want to outsource your business outcomes to someone else’s agent?
+
+You already know how to run your company. The best AI is probably sitting on one of your engineers’ laptops. They’ve spent months trying to build an agent that works for _you_. Your whole team should be able to use it.
+
+We call this owning your intelligence.
+
+## Don’t lose your moat
+
+When everyone has access to the same models, your competitive advantage becomes context and taste.
+
+- **Context:** what you’ve learned from years in the business. Relations built with your customers to know their preferences, proprietary data.
+- **Taste:** your workflows. What you review strictly, what you ship fast, how you talk to customers. Your workflows are your culture.
+
+Sierra, which sells a customer support agent to its customers, explained why they built an internal agent, _instead of buying a solution_:
+
+<Quote
+  source="Sierra"
+  title="Pinecone: Harnessing the wisdom of the workforce"
+  href="https://sierra.ai/blog/pinecone-harnessing-the-wisdom-of-the-workforce"
+>
+
+“As frontier models improve, every business will have access to extraordinary intelligence. What will remain unique is a company’s context — in particular the accumulated knowledge, judgment, and experience of their workforce.”
+
+</Quote>
+
+The trending word for it is the company “brain”. This knowledge compounds over time. Every piece of feedback your team gives, every edge case they explain, improves the agent’s performance.
+
+When you buy an agent, this knowledge gets fed into a black box you don’t own. Migrating out of a system of record is simpler: you never lose the data. When you switch from an agent, you lose access to the traces, memory, skills and workflows.
+
+In short, you are helping someone else build a better product instead.
+
+## Buying 5 diff agents doesn’t make you AI native
+
+Companies are organized into departments, and each department buys its own SaaS. That made sense because people specialize: nobody can keep support, engineering and sales in their head at once. Agents don’t have that limit.
+
+Razorpay described it well when they wrote about their internal agent: “Every handoff between humans drops context… An agent can read all of it in one pass: the ticket, the call transcript, the Slack thread, the linked doc, and the previous attempt.” [Razorpay Engineering](https://razorpay.com/blog/razorpay-engineers-built-slash-slash-builds-the-rest)
+
+If your agents can’t talk to each other, humans become the bottleneck. You end up with a lossy system that’s not moving at AI speed.
+
+## What are you really paying for?
+
+### Pay per seat
+
+This is unfair for both parties. If your engineering team is consuming far more tokens than marketing, you are overpaying for every marketing seat. Conversely, a small AI-pilled team can have more usage than a large team of hundreds, and the vendor eats the cost.
+
+### Pay per outcome
+
+<Quote source="Sidu Ponnappa" title="post on X" href="https://x.com/ponnappa/status/2127020710107418667">
+
+Spot on.
+
+All of this is great in theory while on sm and when giving gyaan. In practice though it’s a shit show.
+
+The only outcome we link revenue/pricing to in enterprise deals is timelines. Everything else is just putting revenue and more importantly the client relationship at…
+
+</Quote>
+
+Also, [the cost of intelligence is going down every three months](https://marginalrevolution.com/marginalrevolution/2026/09/the-price-of-intelligence-is-falling.html). So pricing per outcome is also not fair.
+
+Outcome-based pricing leads to misaligned incentives. You end up paying for a review agent that introduces more bugs or an email agent that’s blasting slop cannons at your audience.
+
+What you’d want to optimize for depends on the workflow: it could be quality, speed or cost.
+
+For example, Razorpay ran their own evals:
+
+<Quote
+  source="Razorpay"
+  title="The Winner Doesn’t Take it All"
+  href="https://razorpay.com/blog/the-winner-doesnt-take-it-all"
+>
+
+“Across our own production code-review evaluation, one model leads on precision, a different model is most trusted at the merge gate, an open model is the quietest reviewer, and a different open model is the cheapest. Four axes, four different winners.”
+
+</Quote>
+
+Uber does the same for every agent they run:
+
+<Quote
+  source="Uber"
+  title="Running a Software Factory Efficiently at Uber Scale"
+  href="https://www.uber.com/us/en/blog/efficient-software-factory/"
+>
+
+“The vendor sets the token price. We pick which model runs which workload.”
+
+</Quote>
+
+<figure className="my-10 lg:my-12">
+  <UReviewChart client:visible />
+  <figcaption className="mt-3 text-sm text-l-muted">
+    Every configuration Uber tested for uReview, their code review agent. Source:{" "}
+    <a href="https://www.uber.com/us/en/blog/efficient-software-factory/">Uber Engineering</a>.
+  </figcaption>
+</figure>
+
+Is the vendor incentivized to let you optimize on these parameters?
+
+### Pay per usage
+
+What you’d want is fair and predictable pricing. When models become commoditized, why would someone pay a markup on inference when they can bring their own?
+
+## Benchmarks are overrated
+
+> Their benchmarks measure their task, not yours
+
+A vendor agent or model topping a benchmark is great. But it doesn’t say anything about what’s best for **your** setup.
+
+Here’s a fun experiment: pick an agent you’re paying for today (say PR reviews) and run an internal eval against a custom OpenCode setup. You’d be surprised that a [few hours of hill-climbing](https://github.com/renai-labs/evals/tree/main/t3-code-review) will get you on par, if not better.
+
+[Stripe’s](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents) backend is mostly Ruby with Sorbet, “a relatively uncommon stack,” full of homegrown libraries that are “natively unfamiliar to LLMs.” No leaderboard measures that. [Ramp](https://builders.ramp.com/post/why-we-built-our-background-agent) said it in one line when they explained why they built their own: “After all, it only has to work on your code.”
+
+Besides, these leads don’t last. The frontier changes by the week. [The Bitter Lesson](http://www.incompleteideas.net/IncIdeas/BitterLesson.html) is, your sophisticated harness, tuned for a task, will get stale [every few months as the next model handles these tasks out of the box](https://www.anthropic.com/research/managed-agents).
+
+Sierra found the same thing with workflows:
+
+<Quote
+  source="Sierra"
+  title="Pinecone: Harnessing the wisdom of the workforce"
+  href="https://sierra.ai/blog/pinecone-harnessing-the-wisdom-of-the-workforce"
+>
+
+“The models got too smart, the workflows had to be rewritten, and people had to be retrained.”
+
+</Quote>
+
+Don’t be swayed by [merchants of complexity](https://world.hey.com/dhh/merchants-of-complexity-4851301b) and their misaligned incentives.
+
+Deploy → Measure → Iterate
+
+## The best teams are already doing this
+
+- [Ramp, Inspect](https://ramp.com/blog/introducing-inspect): 74% of merged PRs
+- [Stripe, Minions](https://stripe.dev/blog/minions-stripes-one-shot-end-to-end-coding-agents-part-2): 1,300+ agent-written PRs merged weekly
+- [Shopify, River](https://shopify.engineering/under-the-river): coauthors one in eight merged PRs
+- [Razorpay, Slash](https://razorpay.com/blog/razorpay-engineers-built-slash-slash-builds-the-rest): 10x weekly PRs in a month
+- [Uber](https://www.uber.com/us/en/blog/efficient-software-factory/): 70%+ of PRs come from agents
+
+The catch is that every one of them had a platform team to build it.
+
+## What does it actually take?
+
+To build an internal agent platform you need to solve for:
+
+- **Inference.** Bring your own: APIs, subscriptions, open models.
+- **Brain.** The harness (OpenCode, Claude Code, Codex, Pi), running locally, in a Durable Object or in a sandbox.
+- **Hand.** The code execution environment: your laptop, EC2 or a Firecracker VM.
+- **Multiplayer.** Your team and agents should be able to work together in a shared workspace.
+- **Context.** Access to files, memory and a knowledge graph.
+- **Artifacts.** You should be able to build custom apps without worrying about hosting.
+- **Triggers.** Schedules and custom webhooks, so your agents can get to work without explicit prompting.
+- **Control.** Secrets, network limits, permissions, RBAC, policies.
+
+## What’s changed?
+
+In the last few months, open source has caught up. You don’t need a platform team to build every primitive from scratch. We think infrastructure should not be a bottleneck for companies deploying agent swarms.
+
+If you believe in owning your intelligence, we’d love to chat.
