@@ -104,9 +104,8 @@ export const resolve = (
   )
   const own = [...shared, primary.settings]
   const find = Models.lookup(catalog)
-  // oxlint-disable-next-line ren/no-comments -- A person's choice holds even when its model is gone, so the tool says so instead of billing another provider; Ren's own default applies only while available.
   const defaultModels = (agent: Settings.Info) => {
-    const chosen = [
+    const choices = [
       chat.defaultModels,
       agent.defaultModels,
       layers.space.settings?.defaultModels,
@@ -114,12 +113,13 @@ export const resolve = (
     ]
     const defaults = Object.fromEntries(
       ModelTypes.Type.literals.flatMap((type) => {
-        const picked = chosen.map((defaults) => defaults?.[type]).find(Predicate.isNotUndefined)
-        const ren = layers.ren.settings?.defaultModels?.[type]
+        const chosen = choices.map((defaults) => defaults?.[type]).find(Predicate.isNotUndefined)
+        const renDefault = layers.ren.settings?.defaultModels?.[type]
         const selected =
-          picked ??
-          (ren && find({ providerID: ren.providerId, id: ren.modelId })?.model.type === ModelTypes.modelType[type]
-            ? ren
+          chosen ??
+          (renDefault &&
+          find({ providerID: renDefault.providerId, id: renDefault.modelId })?.model.type === ModelTypes.modelType[type]
+            ? renDefault
             : undefined)
         return selected ? [[type, selected] as const] : []
       }),

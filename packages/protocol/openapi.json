@@ -14623,11 +14623,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The organization’s models of one type from every provider that is on, for a default model picker. The provider pays for each call: Ren credits, or the organization’s key or subscriptions.",
+            "description": "SessionModel.Choices",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Provider.Choices"
+                  "$ref": "#/components/schemas/SessionModel.Choices"
                 }
               }
             }
@@ -25485,20 +25485,6 @@
         "maxLength": 64,
         "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
         "description": "The slug of an app that the space reaches."
-      },
-      "Provider.Choices": {
-        "type": "object",
-        "properties": {
-          "models": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SessionModel.Choice"
-            }
-          }
-        },
-        "required": ["models"],
-        "additionalProperties": false,
-        "description": "The organization’s models of one type from every provider that is on, for a default model picker. The provider pays for each call: Ren credits, or the organization’s key or subscriptions."
       },
       "Provider.Info": {
         "type": "object",

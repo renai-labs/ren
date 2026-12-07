@@ -37,7 +37,7 @@ import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ConnectDialog, type Method } from "./connect-dialog.js"
 import { ModelTypes } from "./model-types.js"
-import { formatPerMillion } from "../../lib/format.js"
+import { formatPrice } from "../../lib/format.js"
 
 const route = getRouteApi("/_authed/_shell/settings/providers/$id/")
 
@@ -50,7 +50,7 @@ const shownBy: Readonly<Record<Filter, (model: ProviderModel) => boolean>> = {
   Free: (model) => model.free,
 }
 
-const usd = (value: number | undefined) => (value === undefined ? "–" : formatPerMillion(value))
+const usd = (value: number | undefined) => (value === undefined ? "–" : formatPrice(value))
 
 const tokens = (value: number | undefined) => {
   if (value === undefined) return "–"

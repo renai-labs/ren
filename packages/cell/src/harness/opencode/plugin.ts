@@ -662,7 +662,7 @@ export const make = (
               if (!type || !Predicate.isObject(event.input)) return
               const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
               if (!Predicate.isUndefined(event.input.model) || !selected) return
-              yield* OpenCodeModelTools.ensureListed(Ref.getUnsafe(models), type, selected)
+              yield* OpenCodeModelTools.requireAvailable(Ref.getUnsafe(models), type, selected)
               event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
             }),
           )

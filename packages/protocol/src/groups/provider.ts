@@ -1,4 +1,5 @@
 import { Provider } from "@ren/schema/provider"
+import { SessionModel } from "@ren/schema/session/model"
 import { Schema } from "effect"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import { ConflictError, ForbiddenError, InvalidRequestError, NotFoundError, UnavailableError } from "../errors.js"
@@ -81,7 +82,7 @@ export const ProviderGroup = HttpApiGroup.make("provider")
   .add(
     HttpApiEndpoint.get("provider.choices", "/model-choices", {
       query: Provider.ChoicesQuery,
-      success: Provider.Choices,
+      success: SessionModel.Choices,
       error: errors,
     }).annotateMerge(
       OpenApi.annotations({

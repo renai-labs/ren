@@ -1539,8 +1539,6 @@ export type SessionMessageIdle = {
 
 export type SessionModelChoices = { models: Array<SessionModelChoice>; default?: SessionModelRef }
 
-export type ProviderChoices = { models: Array<SessionModelChoice> }
-
 export type SessionLinksInfo = {
   tasks: Array<SessionLinksLinkedTask>
   pullRequests: Array<SessionLinksLinkedPullRequest>
@@ -10040,7 +10038,7 @@ export type ProviderChoicesInput = {
   }["type"]
 }
 
-export type ProviderChoicesOutput = ProviderChoices
+export type ProviderChoicesOutput = SessionModelChoices
 
 export type ProviderModelsUpdateInput = {
   readonly id: { readonly id: string }["id"]

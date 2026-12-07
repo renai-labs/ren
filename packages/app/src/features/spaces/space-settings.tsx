@@ -99,7 +99,7 @@ function Details(props: { space: Space; model: ReactNode }) {
   )
 }
 
-function ToolModels(props: { settings: ReturnType<typeof useSpaceSettings> }) {
+function SpaceDefaultModels(props: { settings: ReturnType<typeof useSpaceSettings> }) {
   const { api } = RouterContext.useRouterContext()
   const organization = useQuery(api["organization-settings"].get.queryOptions({ idOrSlug: useMe().organization.id }))
   return (
@@ -122,7 +122,7 @@ export function SpaceSettingsTab() {
   return (
     <>
       <Details space={space} model={<DefaultModel settings={settings} />} />
-      <ToolModels settings={settings} />
+      <SpaceDefaultModels settings={settings} />
     </>
   )
 }

@@ -25,7 +25,7 @@ export interface Interface {
   readonly saveKey: (actor: Actor.Info, providerId: string, fields: Fields) => Effect.Effect<void, Failure>
   readonly removeKey: (actor: Actor.Info, providerId: string) => Effect.Effect<void, Failure>
   readonly models: (actor: Actor.Info, providerId: string) => Effect.Effect<Provider.ModelList, Failure>
-  readonly choices: (actor: Actor.Info, type: Models.Type) => Effect.Effect<Provider.Choices, Failure>
+  readonly choices: (actor: Actor.Info, type: Models.Type) => Effect.Effect<SessionModel.Choices, Failure>
   readonly updateModels: (
     actor: Actor.Info,
     providerId: string,
