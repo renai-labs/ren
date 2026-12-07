@@ -1,12 +1,14 @@
 ---
 import { IconArrowLeft, IconBrandFacebook, IconBrandLinkedin, IconBrandX, IconMail } from "@tabler/icons-react"
 import type { InferGetStaticPropsType } from "astro"
+import { getImage } from "astro:assets"
 import { render } from "astro:content"
 import Author from "../../components/blog/author.astro"
+import Avatar from "../../components/blog/avatar.astro"
 import CoverImage from "../../components/blog/cover-image.astro"
 import PostCard from "../../components/blog/post-card.astro"
+import PostCta from "../../components/blog/post-cta.astro"
 import Quote from "../../components/blog/quote.astro"
-import FinalCta from "../../components/landing/final-cta.astro"
 import Layout from "../../layouts/layout.astro"
 import { authorOf, listPosts, postMeta } from "../../lib/blog.js"
 
@@ -25,6 +27,7 @@ const meta = postMeta(post)
 const content = await render(post)
 const author = await authorOf(post)
 const cover = post.data.cover
+const shareImage = cover && (await getImage({ src: cover.src, format: "png", width: 1500 })).src
 const url = `${import.meta.env.SITE}/blog/${post.id}/`
 const shares = [
   { label: "Share on X", href: `https://x.com/intent/post?${new URLSearchParams({ url, text: post.data.title })}`, Icon: IconBrandX },
@@ -35,7 +38,7 @@ const shares = [
 const sections = content.headings.filter((heading) => heading.depth === 2)
 ---
 
-<Layout title={post.data.title} description={post.data.description} ogImagePath={cover?.src.src} themed>
+<Layout title={post.data.title} description={post.data.description} ogImagePath={shareImage} themed>
   <script
     type="application/ld+json"
     set:html={JSON.stringify({
@@ -45,7 +48,7 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
       description: post.data.description,
       datePublished: meta.isoDate,
       author: { "@type": "Person", name: author.name, jobTitle: author.role },
-      image: cover ? `${import.meta.env.SITE}${cover.src.src}` : undefined,
+      image: shareImage ? `${import.meta.env.SITE}${shareImage}` : undefined,
       url,
       publisher: { "@type": "Organization", name: "Ren AI", url: import.meta.env.SITE },
     })}
@@ -86,7 +89,7 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
         </div>
       </header>
 
-      <div class="l-wrap pt-12 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,48rem)] lg:gap-x-16 lg:pt-20 xl:gap-x-24">
+      <div class="l-wrap pt-12 pb-24 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,48rem)] lg:gap-x-16 lg:pt-20 lg:pb-36 xl:gap-x-24">
         <aside class="hidden lg:block">
           <ul class="flex items-center gap-6 text-l-muted">
             {
@@ -131,15 +134,28 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
           </div>
         </aside>
 
-        <div class="post l-prose l-rise [--i:2]">
-          <content.Content components={{ Quote }} />
+        <div>
+          <div class="post l-prose l-rise [--i:2]">
+            <content.Content components={{ Quote }} />
+          </div>
+
+          <footer class="mt-20 flex items-center gap-4">
+            <Avatar name={author.name} image={author.avatar} size={56} />
+            <div class="flex flex-col">
+              <span class="l-small text-l-muted">Written by</span>
+              <span class="mt-1 l-body text-l-fg">{author.name}</span>
+              <span class="l-small text-l-muted">{author.role}</span>
+            </div>
+          </footer>
+
+          {post.data.cta ? <PostCta cta={post.data.cta} source={`blog-${post.id}`} class="mt-12" /> : null}
         </div>
       </div>
     </article>
 
     {
       Astro.props.others.length > 0 ? (
-        <section class="l-wrap pt-24 lg:pt-32">
+        <section class="l-wrap pb-24 lg:pb-36">
           <h2 class="l-display-sm text-l-fg lg:l-display-lg">Don’t miss these</h2>
           <ul class="mt-10 grid gap-x-6 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
             {Astro.props.others.map((other) => (
@@ -150,7 +166,6 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
       ) : null
     }
 
-    <FinalCta />
   </main>
 </Layout>
 
@@ -188,6 +203,33 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
 
   .post :global(p) {
     text-wrap: pretty;
+  }
+
+  .post :global(a) {
+    color: inherit;
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: color-mix(in oklab, currentcolor 35%, transparent);
+    text-underline-offset: 0.25em;
+    transition:
+      color 150ms var(--l-ease-out),
+      text-decoration-color 150ms var(--l-ease-out);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .post :global(a:hover) {
+      color: var(--l-fg);
+      text-decoration-color: currentcolor;
+    }
+  }
+
+  .post :global(:is(h2, h3) > a) {
+    color: inherit;
+    text-decoration-line: none;
+  }
+
+  .post :global(strong) {
+    color: color-mix(in oklab, var(--l-fg) 82%, var(--l-bg));
   }
 
   .post :global(h2) {

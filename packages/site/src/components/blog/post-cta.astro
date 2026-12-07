@@ -1,0 +1,25 @@
+---
+import type { CollectionEntry } from "astro:content"
+import { demoHref, signupHref } from "../../lib/links.js"
+import { ChevronRightIcon } from "../ui/icons.js"
+
+interface Props {
+  cta: NonNullable<CollectionEntry<"blog">["data"]["cta"]>
+  source: string
+  class?: string
+}
+---
+
+<aside class:list={["rounded-2xl bg-l-surface p-6 lg:p-8", Astro.props.class]}>
+  <p class="l-title-sm">
+    <span class="block text-l-fg">{Astro.props.cta.title}</span>
+    <span class="block text-l-dim">{Astro.props.cta.subtitle}</span>
+  </p>
+  <div class="mt-6 flex flex-wrap gap-3">
+    <a href={demoHref(Astro.props.source)} class="l-btn l-btn-solid">
+      Book a demo
+      <ChevronRightIcon />
+    </a>
+    <a href={signupHref(Astro.props.source)} class="l-btn l-btn-soft">Get started</a>
+  </div>
+</aside>
