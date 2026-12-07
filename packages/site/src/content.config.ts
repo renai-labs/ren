@@ -12,6 +12,7 @@ export const collections = {
     schema: (context) =>
       z.object({
         title: z.string(),
+        subtitle: z.string().optional(),
         description: z.string(),
         date: z.coerce.date(),
         category: z.enum(["Article"]).default("Article"),
