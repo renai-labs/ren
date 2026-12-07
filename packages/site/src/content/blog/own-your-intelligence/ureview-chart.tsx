@@ -416,7 +416,7 @@ export function UReviewChart() {
                 type="button"
                 aria-label={`${point.name}: ${point.costExact ? "" : "about "}${money(point.cost)} per review, F1 ${point.f1Exact ? "" : "about "}${point.f1.toFixed(3)}`}
                 className="absolute size-7 -translate-x-1/2 -translate-y-1/2 cursor-pointer rounded-full focus-visible:outline-2 focus-visible:outline-l-fg"
-                style={{ left: x(point.cost), top: y(point.f1) }}
+                style={{ left: `${(x(point.cost) / width) * 100}%`, top: y(point.f1) }}
                 onPointerEnter={() => setActive(point.id)}
                 onPointerLeave={(event) => {
                   if (event.pointerType === "mouse") setActive(undefined)
