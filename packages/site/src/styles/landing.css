@@ -420,6 +420,8 @@
     z-index: 1;
     pointer-events: none;
     background: var(--l-media) var(--poster-dark) center / cover no-repeat;
+    filter: blur(20px);
+    scale: 1.1;
     transition: opacity 240ms var(--l-ease-out);
 
     :root[data-theme="light"] & {

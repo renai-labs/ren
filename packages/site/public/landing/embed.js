@@ -20,6 +20,8 @@ const fix=()=>{ const el=find(); if(!el) return ++tries<50?setTimeout(fix,100):c
   el.classList.add('embed-t'); target=el; setTheme(theme);
   if(matchMedia('(hover: none)').matches) new IntersectionObserver(([e])=>{ for(let n=el;n&&n!==document.body;n=n.parentElement) n.dispatchEvent(new MouseEvent(e.isIntersecting?'mouseenter':'mouseleave')); },{threshold:.6}).observe(el);
   for(let n=el;n!==document.body&&n.parentElement;n=n.parentElement) for(const s of n.parentElement.children) if(s!==n&&!/^(script|style|link|svg)$/i.test(s.tagName)) s.style.setProperty('display','none','important');
-  parent.postMessage({embedReady:true},'*'); };
+  ready(el).then(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>parent.postMessage({embedReady:true},'*')))); };
+const ready=el=>{ const urls=new Set(); for(const n of [el,...el.querySelectorAll('*')]) for(const m of getComputedStyle(n).backgroundImage.matchAll(/url\(["']?([^"')]+)["']?\)/g)) urls.add(m[1]);
+  return Promise.all([...[...urls].map(u=>{ const i=new Image(); i.src=u; return i.decode().catch(()=>{}); }),...[...el.querySelectorAll('img')].map(i=>i.decode().catch(()=>{}))]); };
 addEventListener('load',()=>document.fonts.ready.then(()=>setTimeout(fix,250)));
 })();

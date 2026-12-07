@@ -2,7 +2,7 @@
 interface Props {
   src: string
   label: string
-  poster: string
+  poster?: string
   compactPoster?: string
   query?: string
   width?: number
@@ -32,16 +32,20 @@ function poster(name: string, theme: "light" | "dark") {
   data-height={Astro.props.height}
   data-label={Astro.props.label}
 >
-  <span
-    class="l-embed-poster"
-    aria-hidden="true"
-    style={{
-      "--poster-dark": poster(Astro.props.poster, "dark"),
-      "--poster-light": poster(Astro.props.poster, "light"),
-      "--poster-compact-dark": Astro.props.compactPoster && poster(Astro.props.compactPoster, "dark"),
-      "--poster-compact-light": Astro.props.compactPoster && poster(Astro.props.compactPoster, "light"),
-    }}
-  ></span>
+  {
+    Astro.props.poster ? (
+      <span
+        class="l-embed-poster"
+        aria-hidden="true"
+        style={{
+          "--poster-dark": poster(Astro.props.poster, "dark"),
+          "--poster-light": poster(Astro.props.poster, "light"),
+          "--poster-compact-dark": Astro.props.compactPoster && poster(Astro.props.compactPoster, "dark"),
+          "--poster-compact-light": Astro.props.compactPoster && poster(Astro.props.compactPoster, "light"),
+        }}
+      />
+    ) : null
+  }
 </div>
 
 <script>
