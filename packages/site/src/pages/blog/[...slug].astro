@@ -66,6 +66,13 @@ const sections = content.headings.filter((heading) => heading.depth === 2)
         >
           {post.data.title}
         </h1>
+        {
+          post.data.subtitle ? (
+            <p class="mx-auto mt-6 max-w-[37.5rem] text-[1.0625rem]/[1.75rem] tracking-[-0.01em] text-balance text-l-fg l-rise [--i:2]">
+              {post.data.subtitle}
+            </p>
+          ) : null
+        }
       </header>
 
       <div class="relative mt-16 pb-24 lg:mt-32 lg:pb-32">
