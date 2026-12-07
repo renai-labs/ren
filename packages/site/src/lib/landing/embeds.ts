@@ -15,32 +15,30 @@ function fit(host: HTMLElement) {
 const resized = new ResizeObserver((entries) => {
   for (const entry of entries) if (entry.target instanceof HTMLElement) fit(entry.target)
 })
-const near = new IntersectionObserver(
-  (entries, observer) => {
-    for (const entry of entries) {
-      const host = entry.target
-      if (!entry.isIntersecting || !(host instanceof HTMLElement)) continue
-      observer.unobserve(host)
-      const frame = document.createElement("iframe")
-      const query = new URLSearchParams(host.dataset.query)
-      query.set("theme", theme())
-      frame.title = host.dataset.label ?? ""
-      frame.src = `${host.dataset.src}?${query}`
-      if (host.dataset.width) {
-        frame.tabIndex = -1
-        frame.width = "1200"
-        frame.height = host.dataset.height ?? ""
-      } else frame.className = "size-full"
-      host.append(frame)
-      fit(host)
-    }
-  },
-  { rootMargin: "600px 0px" },
-)
-for (const host of document.querySelectorAll("[data-embed]")) {
-  near.observe(host)
-  resized.observe(host)
+function load(host: HTMLElement) {
+  const frame = document.createElement("iframe")
+  const query = new URLSearchParams(host.dataset.query)
+  query.set("theme", theme())
+  frame.title = host.dataset.label ?? ""
+  frame.src = `${host.dataset.src}?${query}`
+  if (host.dataset.width) {
+    frame.tabIndex = -1
+    frame.width = "1200"
+    frame.height = host.dataset.height ?? ""
+  } else frame.className = "size-full"
+  host.append(frame)
+  fit(host)
 }
+
+const hosts = [...document.querySelectorAll<HTMLElement>("[data-embed]")]
+for (const host of hosts) resized.observe(host)
+
+const start = () => {
+  for (const host of hosts) load(host)
+}
+const idle = () => ("requestIdleCallback" in window ? requestIdleCallback(start, { timeout: 1000 }) : setTimeout(start))
+if (document.readyState === "complete") idle()
+else addEventListener("load", idle, { once: true })
 
 addEventListener("message", (event: MessageEvent<unknown>) => {
   if (event.origin !== location.origin) return
