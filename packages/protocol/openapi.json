@@ -3850,7 +3850,7 @@
             }
           }
         },
-        "description": "Return a file: text as `utf8`, anything else as `base64`. A file over 1 MiB returns its start, with truncated set; drive.download gives a link to a whole drive file. source picks the files: `drive` for a drive, `memory` for a memory. Pass spaceId for a space’s; omit it for the organization’s.",
+        "description": "Return a file: text as `utf8`, anything else as `base64`. A file over 1 MiB, or an image over 8 MiB, returns its start, with truncated set; drive.download gives a link to a whole drive file. source picks the files: `drive` for a drive, `memory` for a memory. Pass spaceId for a space’s; omit it for the organization’s.",
         "summary": "Read a file"
       }
     },

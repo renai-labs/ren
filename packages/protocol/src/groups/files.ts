@@ -33,7 +33,7 @@ export const FilesGroup = HttpApiGroup.make("files")
       OpenApi.annotations({
         identifier: "files.read",
         summary: "Read a file",
-        description: `Return a file: text as \`utf8\`, anything else as \`base64\`. A file over ${FileSystem.readLimit / 1024 / 1024} MiB returns its start, with truncated set; drive.download gives a link to a whole drive file. ${scope}`,
+        description: `Return a file: text as \`utf8\`, anything else as \`base64\`. A file over ${FileSystem.readLimit / 1024 / 1024} MiB, or an image over ${FileSystem.imageReadLimit / 1024 / 1024} MiB, returns its start, with truncated set; drive.download gives a link to a whole drive file. ${scope}`,
       }),
     ),
   )

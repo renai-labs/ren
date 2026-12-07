@@ -682,6 +682,7 @@ for (const place of places) {
               Bun.write(place.real(join(directory, "notes.md")), "# Notes ✓\n"),
               Bun.write(place.real(join(directory, "src/image.bin")), new Uint8Array([137, 80, 0, 255])),
               Bun.write(place.real(join(directory, "src/large.txt")), "a".repeat(2 * 1024 * 1024)),
+              Bun.write(place.real(join(directory, "src/large.png")), new Uint8Array(4 * 1024 * 1024).fill(1)),
             ]).then(() => undefined),
         })
         const chat = opened.harness.chat
@@ -695,6 +696,7 @@ for (const place of places) {
         })
         expect((yield* chat.listFiles(session.sessionId, "src/")).entries).toEqual([
           { path: "src/image.bin", type: "file" },
+          { path: "src/large.png", type: "file" },
           { path: "src/large.txt", type: "file" },
         ])
         expect(yield* chat.readFile(session.sessionId, "notes.md")).toEqual({
@@ -712,6 +714,8 @@ for (const place of places) {
         })
         const large = yield* chat.readFile(session.sessionId, "src/large.txt")
         expect([large.size, large.content.length, large.truncated]).toEqual([2 * 1024 * 1024, 1024 * 1024, true])
+        const image = yield* chat.readFile(session.sessionId, "src/large.png")
+        expect([image.mime, image.size, image.truncated]).toEqual(["image/png", 4 * 1024 * 1024, false])
         expect(
           (yield* Effect.all([
             chat.readFile(session.sessionId, "missing.md").pipe(Effect.flip),

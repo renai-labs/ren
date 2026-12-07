@@ -371,7 +371,7 @@ export const make = (
             (file.size === 0
               ? Effect.succeed(new Uint8Array())
               : file
-                  .stream({ bytesToRead: Math.min(file.size, FileSystem.readLimit) })
+                  .stream({ bytesToRead: Math.min(file.size, FileSystem.readLimitOf(file.mime)) })
                   .pipe(Stream.mkUint8Array, Effect.orDie)
             ).pipe(Effect.map((bytes) => FileSystem.contentOf({ path, mime: file.mime, size: file.size, bytes }))),
           ),

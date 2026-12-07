@@ -7,6 +7,10 @@ import { Space } from "./space.js"
 // oxlint-disable-next-line ren/no-comments -- The most of a file that a read returns; a larger file returns its start, with truncated set.
 export const readLimit = 1024 * 1024
 
+export const imageReadLimit = 8 * 1024 * 1024
+
+export const readLimitOf = (mime: string) => (mime.startsWith("image/") ? imageReadLimit : readLimit)
+
 export const EntryType = Schema.Literals(["file", "directory"]).annotate({ identifier: "FileSystem.EntryType" })
 export type EntryType = typeof EntryType.Type
 

@@ -278,7 +278,11 @@ export const layer = Layer.effect(
           const mime = Drive.typeOf(file.path)
           const object = yield* send((signal) =>
             s3.send(
-              new GetObjectCommand({ Bucket: bucket, Key: file.key, Range: `bytes=0-${FileSystem.readLimit - 1}` }),
+              new GetObjectCommand({
+                Bucket: bucket,
+                Key: file.key,
+                Range: `bytes=0-${FileSystem.readLimitOf(mime) - 1}`,
+              }),
               { abortSignal: signal },
             ),
           ).pipe(
