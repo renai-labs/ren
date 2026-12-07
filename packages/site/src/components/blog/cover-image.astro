@@ -16,7 +16,8 @@ const aspect = Astro.props.aspect
 const cropWidth = aspect === undefined ? undefined : Math.min(src.width, Math.round(src.height * aspect))
 const crop =
   aspect === undefined || cropWidth === undefined ? undefined : { width: cropWidth, height: Math.round(cropWidth / aspect) }
-const photo = src.format !== "png"
+const vector = src.format === "svg"
+const photo = !vector && src.format !== "png"
 const priority = Astro.props.priority ?? false
 const loading = priority ? "eager" : "lazy"
 const fetchpriority = priority ? "high" : "auto"
@@ -40,7 +41,7 @@ const width = crop?.width ?? src.width
   ) : null
 }
 {
-  !photo && crop ? (
+  !vector && !photo && crop ? (
     <Image
       src={src}
       alt={Astro.props.alt}
@@ -55,7 +56,7 @@ const width = crop?.width ?? src.width
   ) : null
 }
 {
-  !photo && !crop ? (
+  vector || (!photo && !crop) ? (
     <img
       src={src.src}
       alt={Astro.props.alt}

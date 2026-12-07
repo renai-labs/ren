@@ -9,6 +9,7 @@ import { rehypeAutolinkHeadings } from "./src/lib/docs/rehype-autolink.ts"
 export default defineConfig({
   site: "https://useren.ai",
   output: "static",
+  image: { dangerouslyProcessSVG: true },
   compressHTML: true,
   prefetch: { prefetchAll: true, defaultStrategy: "hover" },
   vite: { plugins: [tailwind()] },
