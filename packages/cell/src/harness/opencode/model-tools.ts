@@ -6,7 +6,7 @@ import type { PermissionDomain } from "@opencode/plugin/effect/permission"
 import type { HandConnections } from "@ren/brain/hand/connections"
 import { Tool } from "@opencode/schema/tool"
 import { ModelTypes } from "@ren/schema/model-types"
-import type { Models } from "@ren/schema/models"
+import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { Effect, Layer, Option, Ref, Schema, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -46,17 +46,14 @@ const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, mod
 const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
   snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
 
-export const ensureListed = (
+export const requireAvailable = (
   endpoints: ReadonlyArray<Models.Endpoint>,
   type: ModelTypes.Type,
   ref: ModelTypes.ModelRef | undefined,
 ) =>
   !ref ||
-  endpoints.some(
-    (endpoint) =>
-      endpoint.id === ref.providerId &&
-      endpoint.models.some((model) => model.id === ref.modelId && model.type === ModelTypes.modelType[type]),
-  )
+  Models.lookup({ endpoints })({ providerID: ref.providerId, id: ref.modelId })?.model.type ===
+    ModelTypes.modelType[type]
     ? Effect.void
     : Effect.fail(
         new Tool.Error({
@@ -79,7 +76,6 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
     )
   const selected = agent?.defaultModels?.[type]
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
-  if (!override) yield* ensureListed(current.models, type, selected)
   const models = current.models.flatMap((endpoint) =>
     endpoint.models
       .filter((model) => model.type === ModelTypes.modelType[type])

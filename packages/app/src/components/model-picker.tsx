@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { IconCheck, IconChevronDown, IconChevronRight } from "@tabler/icons-react"
 import { ModelChoice } from "@ren/chat"
 import type { SessionModel as ModelSetting } from "@ren/client"
+import type { ModelTypes } from "@ren/schema/model-types"
 import type { SessionModel } from "@ren/schema/session/model"
 import {
   DropdownMenu,
@@ -16,7 +17,7 @@ import { Separator } from "@ren/ui/separator"
 import { Loading } from "@ren/ui/loading"
 import { cn } from "cn"
 import { ChatPreferences } from "../lib/chat-preferences.js"
-import { formatPerMillion, modelKey } from "../lib/format.js"
+import { formatPrice, modelKey } from "../lib/format.js"
 import { Preference } from "../lib/preference.js"
 import { PaletteDialog, PaletteEmpty, PaletteHeading } from "./palette.js"
 import { ProviderMark } from "./provider-mark.js"
@@ -36,6 +37,16 @@ export const modelSetting = (model: SessionModel.Ref): ModelSetting => ({
   ...(model.variant && { variant: model.variant }),
 })
 
+export const defaultModelRef = (model: ModelTypes.ModelRef): SessionModel.Ref => ({
+  id: model.modelId,
+  providerID: model.providerId,
+})
+
+export const defaultModelSetting = (model: SessionModel.Ref): ModelTypes.ModelRef => ({
+  providerId: model.providerID,
+  modelId: model.id,
+})
+
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
 const providerOf = (model: Choice) => model.providerName ?? capitalize(model.providerID)
@@ -47,9 +58,9 @@ const providerLabel = (model: Choice) =>
 
 const priceLabel = (model: Choice) => {
   if (model.free) return "Free"
-  if (model.price?.image !== undefined) return `${formatPerMillion(model.price.image)} / image`
-  if (model.price?.second !== undefined) return `${formatPerMillion(model.price.second)} / second`
-  return model.price && `${formatPerMillion(model.price.input)} / ${formatPerMillion(model.price.output)}`
+  if (model.price?.image !== undefined) return `${formatPrice(model.price.image)} / image`
+  if (model.price?.second !== undefined) return `${formatPrice(model.price.second)} / second`
+  return model.price && `${formatPrice(model.price.input)} / ${formatPrice(model.price.output)}`
 }
 
 const normalize = (value: string) =>
@@ -185,43 +196,33 @@ function ModelChip(props: {
   onOpen: () => void
 }) {
   const current = props.picker.current
-  if (!current)
-    return (
-      <InputGroupButton
-        size="sm"
-        disabled={props.disabled}
-        aria-label={`Choose model, ${props.placeholder ?? "none"}`}
-        aria-haspopup="dialog"
-        className={cn(chipClass, "max-w-72 shrink")}
-        onClick={props.onOpen}
-      >
-        <span className="truncate">{props.placeholder}</span>
-        <IconChevronDown className="-mr-1 -ml-0.5" />
-      </InputGroupButton>
-    )
   return (
     <InputGroupButton
       size="sm"
       disabled={props.disabled}
-      title={props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`}
-      aria-label={`Choose model, ${current.name}${props.picker.listed ? "" : ", not available"}`}
+      title={current && (props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`)}
+      aria-label={`Choose model, ${current?.name ?? props.placeholder ?? "none"}${props.picker.listed ? "" : ", not available"}`}
       aria-haspopup="dialog"
       className={cn(chipClass, "max-w-72 shrink")}
       onMouseDown={(event) => event.preventDefault()}
       onClick={props.onOpen}
     >
-      {/* oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer. */}
-      <span className="flex min-w-0 items-center whitespace-nowrap">
-        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
-        <span aria-hidden className="mx-1 text-muted-foreground/40">
-          /
+      {current ? (
+        // oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer.
+        <span className="flex min-w-0 items-center whitespace-nowrap">
+          <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
+          <span aria-hidden className="mx-1 text-muted-foreground/40">
+            /
+          </span>
+          <bdi className="min-w-0 truncate text-foreground/90">
+            {current.name}
+            {current.free ? " · Free" : ""}
+          </bdi>
+          {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
         </span>
-        <bdi className="min-w-0 truncate text-foreground/90">
-          {current.name}
-          {current.free ? " · Free" : ""}
-        </bdi>
-        {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
-      </span>
+      ) : (
+        <span className="truncate">{props.placeholder}</span>
+      )}
       <IconChevronDown className="-mr-1 -ml-0.5" />
     </InputGroupButton>
   )

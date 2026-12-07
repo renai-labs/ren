@@ -118,7 +118,7 @@ test("an admin picks the organization's image model from a connected provider; i
 }) => {
   await createOrganization(page.request, { name: "Mary Jackson" })
   await page.goto("/settings/general")
-  await expect(page.getByRole("heading", { name: "Tool models" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Image, transcription and decisions" })).toHaveCount(0)
 
   await page.goto("/settings/providers")
   const card = page.getByRole("list", { name: "Providers" }).getByRole("listitem", { name: "Groq" })
@@ -144,5 +144,5 @@ test("an admin picks the organization's image model from a connected provider; i
   await page.goto("/settings/general")
   await expect(page.getByRole("button", { name: "Choose model, flux-5, not available" })).toBeVisible()
   await page.getByRole("button", { name: "Use automatic: image model" }).click()
-  await expect(page.getByRole("heading", { name: "Tool models" })).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: "Image, transcription and decisions" })).toHaveCount(0)
 })
