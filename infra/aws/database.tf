@@ -47,7 +47,9 @@ resource "aws_db_instance" "database" {
   final_snapshot_identifier = "${var.database_identifier}-final"
 
   performance_insights_enabled = false
-  auto_minor_version_upgrade   = true
+  # Read-only logins sign in with an AWS token from their IAM user, not a stored password.
+  iam_database_authentication_enabled = true
+  auto_minor_version_upgrade          = true
   # A size change restarts the instance at apply, not at the next maintenance window.
   apply_immediately = true
 
