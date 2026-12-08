@@ -9,7 +9,9 @@ function fit(host: HTMLElement) {
   const height = Number(host.dataset.height)
   const box = host.getBoundingClientRect()
   const scale = Math.max(box.width / width, box.height / height)
-  frame.style.transform = `translate(${(box.width - width * scale) / 2}px, ${(box.height - height * scale) / 2}px) scale(${scale})`
+  const focus = Number(host.dataset.focusX ?? 0.5)
+  const x = Math.min(0, Math.max(box.width - width * scale, box.width / 2 - focus * width * scale))
+  frame.style.transform = `translate(${x}px, ${(box.height - height * scale) / 2}px) scale(${scale})`
 }
 
 const resized = new ResizeObserver((entries) => {

@@ -7,6 +7,7 @@ interface Props {
   query?: string
   width?: number
   height?: number
+  focusX?: number
   class?: string | undefined
 }
 
@@ -30,6 +31,7 @@ function poster(name: string, theme: "light" | "dark") {
   data-query={Astro.props.query}
   data-width={Astro.props.width}
   data-height={Astro.props.height}
+  data-focus-x={Astro.props.focusX}
   data-label={Astro.props.label}
 >
   {

@@ -1,0 +1,33 @@
+---
+import { ChevronRightIcon } from "../ui/icons.js"
+import { signupHref } from "../../lib/links.js"
+import Embed from "../landing/embed.astro"
+import { HERO } from "./grok-bot-data.js"
+---
+
+<section class="l-wrap pt-16 pb-16 lg:pt-36 lg:pb-24">
+  <h1 class="l-display-sm l-rise text-balance text-l-fg lg:l-display">
+    {HERO.before}
+    <img src="/logos/grok-bot.svg" alt="" width="36" height="36" class="inline-block size-[0.82em] align-[-0.1em] l-logo" />
+    {HERO.after}
+  </h1>
+  <div class="mt-5 flex flex-col gap-8 l-rise [--i:1] lg:flex-row lg:items-end lg:justify-between">
+    <p class="max-w-[520px] l-lead text-pretty text-l-muted">{HERO.lead}</p>
+    <div class="flex flex-wrap gap-3">
+      <a href={signupHref("grok-bot-hero")} class="l-btn l-btn-solid">
+        Get started
+        <ChevronRightIcon />
+      </a>
+      <a href="#migrate" class="l-btn l-btn-soft">Migrate from Grok Bot</a>
+    </div>
+  </div>
+  <Embed
+    src="grok-bot-hero.html"
+    query="embed=.shot"
+    width={1200}
+    height={700}
+    focusX={716 / 1200}
+    label="A Ren chat shared by Anita, Jon and Ana, where an agent runs a product launch over four days. Animated preview"
+    class="mt-12 aspect-[640/700] rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] l-rise [--i:2] md:aspect-[1200/700] lg:mt-16"
+  />
+</section>
