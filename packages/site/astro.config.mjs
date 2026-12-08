@@ -1,9 +1,11 @@
 import mdx from "@astrojs/mdx"
 import { unified } from "@astrojs/markdown-remark"
 import react from "@astrojs/react"
+import sitemap from "@astrojs/sitemap"
 import tailwind from "@tailwindcss/vite"
 import { defineConfig } from "astro/config"
 import { rehypeCode, remarkHeading } from "fumadocs-core/mdx-plugins"
+import { agentMarkdown } from "./src/lib/agent-markdown.ts"
 import { rehypeAutolinkHeadings } from "./src/lib/docs/rehype-autolink.ts"
 
 export default defineConfig({
@@ -15,6 +17,8 @@ export default defineConfig({
   vite: { plugins: [tailwind()] },
   integrations: [
     react(),
+    sitemap(),
+    agentMarkdown(),
     mdx({
       syntaxHighlight: false,
       processor: unified({
