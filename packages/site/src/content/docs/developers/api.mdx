@@ -169,10 +169,12 @@ An error has a status and a JSON body with its type in `_tag` and a `message`:
 | `TooLargeError`       | 413    |                | The body or file is too large                                           |
 | `UnavailableError`    | 503    | `retryAfterMs` | Ren can't answer now. Ask again after `retryAfterMs` milliseconds       |
 
-Two responses are less obvious:
+A `404` for something the person can open in the app usually means the token belongs to another organization.
 
-- A `404` for something the person can open in the app usually means the token belongs to another organization.
-- A `400` with an empty body means the path, query or body doesn't match the operation's schema. Check the request against the OpenAPI document.
+An error that comes before an operation runs has no `_tag`. It is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem document, with the `application/problem+json` content type and `title`, `status`, `detail`, `code` and `resolution` fields:
+
+- A `400` means the path, query or body doesn't match the operation's schema. Check the request against the OpenAPI document.
+- A `404` with the code `not_found` means no operation matches the method and path.
 
 ## OpenAPI
 
