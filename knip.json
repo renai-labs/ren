@@ -8,7 +8,8 @@
         "oxlint.config.ts",
         ".opencode/plugins/*.ts",
         "infra/cloudflare/dispatcher.js",
-        "infra/aws/app-function.js"
+        "infra/aws/app-function.js",
+        "infra/aws/app-response-function.js"
       ],
       "ignoreBinaries": ["fmt"],
       "ignoreDependencies": ["@opencode/plugin"]
