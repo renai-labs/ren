@@ -979,11 +979,11 @@ export function FaultsChart() {
   )
 }
 
-const ISOLATION: { layout: string; files: boolean; processes: boolean }[] = [
-  { layout: "Separate hand per session", files: true, processes: true },
-  { layout: "One shared hand", files: false, processes: false },
-  { layout: "Colocated", files: false, processes: false },
-  { layout: "Laptop hand", files: false, processes: false },
+const ISOLATION: { layout: string; isolated: boolean }[] = [
+  { layout: "Separate hand per session", isolated: true },
+  { layout: "One shared hand", isolated: false },
+  { layout: "Colocated", isolated: false },
+  { layout: "Laptop hand", isolated: false },
 ]
 
 function Cell(props: { isolated: boolean }) {
@@ -1007,17 +1007,15 @@ export function IsolationMatrix() {
     <table className="w-full table-fixed border-separate border-spacing-0">
       <thead>
         <tr>
-          <th className="w-2/5 pb-2 text-left l-small font-normal text-l-muted">Hand layout</th>
-          <th className="pb-2 text-center l-small font-normal text-l-muted">Other session’s files</th>
-          <th className="pb-2 text-center l-small font-normal text-l-muted">Other session’s processes</th>
+          <th className="w-1/2 pb-2 text-left l-small font-normal text-l-muted">Hand layout</th>
+          <th className="pb-2 text-center l-small font-normal text-l-muted">Sessions</th>
         </tr>
       </thead>
       <tbody>
         {ISOLATION.map((row) => (
           <tr key={row.layout}>
             <td className="py-1 pr-3 l-small text-l-fg">{row.layout}</td>
-            <Cell isolated={row.files} />
-            <Cell isolated={row.processes} />
+            <Cell isolated={row.isolated} />
           </tr>
         ))}
       </tbody>
