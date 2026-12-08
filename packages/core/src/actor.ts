@@ -6,7 +6,7 @@ import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, isNull, ne, type SQL, type SQLWrapper } from "drizzle-orm"
+import { and, eq, isNull, ne, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
 import { Access } from "./access.js"
 import { Primitive } from "./primitive.js"
@@ -27,8 +27,8 @@ export interface Info {
 // oxlint-disable-next-line ren/no-comments -- The sender's private space, hidden from an agent whose chat is elsewhere.
 export const isFenced = (actor: Info) => Boolean(actor.agent?.fence)
 
-export const fenced = (actor: Info, spaceId: SQLWrapper): SQL | undefined =>
-  actor.agent?.fence ? ne(spaceId, actor.agent.fence) : undefined
+export const fenced = (actor: Info, spaceId: SQLWrapper): SQL =>
+  actor.agent?.fence ? ne(spaceId, actor.agent.fence) : sql`true`
 
 export interface AgentInfo extends Info {
   readonly agent: NonNullable<Info["agent"]>
@@ -111,7 +111,7 @@ export const layer = Layer.effect(
         const sender = session.userId ?? row.session.created_by
         if (
           !access.isAllowed({
-            actor: { userId: sender, organizationId: session.organizationId, roles: row.role.split(",") },
+            actor: { userId: sender, organizationId: session.organizationId, roles: Auth.roles(row.role) },
             action: SessionPolicy.actions.send,
             resource: SessionPolicy.resource(row.spaceMember),
           })
@@ -146,7 +146,7 @@ export const layer = Layer.effect(
         return {
           userId: sender,
           organizationId: session.organizationId,
-          roles: row.role.split(","),
+          roles: Auth.roles(row.role),
           agent: {
             agentId,
             sessionId: session.sessionId,

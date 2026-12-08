@@ -20,7 +20,7 @@ export const isOwnerMember = (actor: Actor.Info) =>
     where ${Database.Schema.space_member.space_id} = ${Database.Schema.agent.owner_space_id}
       and ${Database.Schema.space_member.user_id} = ${actor.userId}
       and ${Database.Schema.space_member.archived_at} is null
-      and ${Actor.fenced(actor, Database.Schema.space_member.space_id) ?? sql`true`}
+      and ${Actor.fenced(actor, Database.Schema.space_member.space_id)}
   )`
 
 export const isSpaceMember = (actor: Actor.Info) =>
@@ -31,7 +31,7 @@ export const isSpaceMember = (actor: Actor.Info) =>
     where ${Database.Schema.agent_membership.agent_id} = ${Database.Schema.agent.id}
       and ${Database.Schema.space_member.user_id} = ${actor.userId}
       and ${Database.Schema.space_member.archived_at} is null
-      and ${Actor.fenced(actor, Database.Schema.space_member.space_id) ?? sql`true`}
+      and ${Actor.fenced(actor, Database.Schema.space_member.space_id)}
   ))`
 
 // oxlint-disable-next-line ren/no-comments -- The SQL of the agent facts.

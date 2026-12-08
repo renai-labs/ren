@@ -61,7 +61,7 @@ const toInfo = (row: Row): View.Info => ({
 const view = Database.Schema.view
 
 const memberOf = (actor: Actor.Info) =>
-  sql<boolean>`exists (select 1 from ${Database.Schema.space_member} where ${Database.Schema.space_member.space_id} = ${view.space_id} and ${Database.Schema.space_member.user_id} = ${actor.userId} and ${Database.Schema.space_member.archived_at} is null and ${Actor.fenced(actor, Database.Schema.space_member.space_id) ?? sql`true`})`
+  sql<boolean>`exists (select 1 from ${Database.Schema.space_member} where ${Database.Schema.space_member.space_id} = ${view.space_id} and ${Database.Schema.space_member.user_id} = ${actor.userId} and ${Database.Schema.space_member.archived_at} is null and ${Actor.fenced(actor, Database.Schema.space_member.space_id)})`
 
 const facts = (actor: Actor.Info): ReadonlyMap<string, SQL> =>
   new Map([

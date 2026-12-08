@@ -219,8 +219,6 @@ const members = Database.Schema.space_member
 const profiles = Database.Schema.app_profile
 const listed = Database.Schema.app_profile_space
 
-const fence = (actor: Actor.Info) => Actor.fenced(actor, members.space_id) ?? sql`true`
-
 // oxlint-disable-next-line ren/no-comments -- A workload acts for one space: a brain's, a co-located hand's (its brain's), or a remote hand's (one space per environment).
 export const scopeOf = Effect.fnUntraced(function* (
   client: Pick<Database.Transaction, "select">,
@@ -458,7 +456,7 @@ export const layer = Layer.effect(
         .select({
           profile: profiles,
           app: Database.Schema.app,
-          isListedMember: sql<boolean>`exists (select 1 from ${listed} inner join ${members} on ${members.space_id} = ${listed.space_id} where ${listed.profile_id} = ${profiles.id} and ${members.user_id} = ${actor.userId} and ${members.archived_at} is null and ${fence(actor)})`,
+          isListedMember: sql<boolean>`exists (select 1 from ${listed} inner join ${members} on ${members.space_id} = ${listed.space_id} where ${listed.profile_id} = ${profiles.id} and ${members.user_id} = ${actor.userId} and ${members.archived_at} is null and ${Actor.fenced(actor, members.space_id)})`,
         })
         .from(profiles)
         .innerJoin(Database.Schema.app, eq(Database.Schema.app.id, profiles.app_id))

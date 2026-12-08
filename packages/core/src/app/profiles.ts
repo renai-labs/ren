@@ -314,7 +314,7 @@ export const layer = Layer.effect(
     })
 
     const isMemberOf = (actor: Actor.Info) =>
-      sql<boolean>`exists (select 1 from ${members} where ${members.space_id} = ${spaces.id} and ${members.user_id} = ${actor.userId} and ${members.archived_at} is null and ${Actor.fenced(actor, members.space_id) ?? sql`true`})`
+      sql<boolean>`exists (select 1 from ${members} where ${members.space_id} = ${spaces.id} and ${members.user_id} = ${actor.userId} and ${members.archived_at} is null and ${Actor.fenced(actor, members.space_id)})`
 
     const targetOf = (
       actor: Actor.Info,
