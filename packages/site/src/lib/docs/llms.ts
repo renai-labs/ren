@@ -31,6 +31,7 @@ export const index = () =>
       "## API",
       "",
       "- [Ren API OpenAPI document](https://api.useren.ai/openapi.json): OpenAPI 3.1 description of the Ren HTTP API",
+      `- [API catalog](${absolute("/.well-known/api-catalog")}): RFC 9727 catalog of Ren's APIs`,
       `- [Ren API reference](${absolute("/docs/developers/api/")}): authentication, paths, pagination and errors`,
       `- [Ren MCP server](${absolute("/docs/developers/mcp/")}): connect a coding agent to Ren at https://api.useren.ai/mcp`,
       `- [Ren CLI](${absolute("/docs/developers/cli/")}): run Ren from the terminal`,
