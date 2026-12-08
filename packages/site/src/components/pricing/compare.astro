@@ -98,15 +98,9 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10 shadow-[inset_0
 </section>
 
 <script>
-  const root = document.documentElement
-  const table = document.querySelector("[data-compare]")
-  const edge = Number.parseFloat(getComputedStyle(root).getPropertyValue("--header-height"))
-  const sync = () => {
-    const box = table?.getBoundingClientRect()
-    root.toggleAttribute("data-header-solid", Boolean(box && box.top < edge && box.bottom > edge))
-  }
-  addEventListener("scroll", sync, { passive: true })
-  sync()
+  import { trackHeaderSolid } from "../../lib/landing/header-solid.js"
+
+  trackHeaderSolid(document.querySelector("[data-compare]"))
 
   const closeOthers = (keep: Element | null) => {
     for (const help of document.querySelectorAll("[data-help][data-open]"))

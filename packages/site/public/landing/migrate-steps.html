@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="embed.js"></script>
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrate from Grok Bot</title>
+<style>
+@font-face{font-family:"SF Pro Variable";font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
+:root{--canvas:#fff;--ink:#171717;color-scheme:light;--bd:url(assets/dunes-field/uc1-light.avif);--warn:#9a6700;
+  --t-p:#fff;--t-l:#e6e6e6;--t-i:#1e1e1e;--t-m:#757575;--t-f:#8a8a8a;--t-c:rgba(0,0,0,.08);--ln:#3b9eff}
+:root[data-theme=dark]{--canvas:#000;--ink:#EDEDED;color-scheme:dark;--bd:url(assets/dunes-field/uc1-dark.avif);--warn:#e3b341;
+  --t-p:#2c2c2c;--t-l:#444;--t-i:#f5f5f5;--t-m:#a8a8a8;--t-f:#777;--t-c:rgba(255,255,255,.08);--ln:#6cb6ff}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--canvas);color:var(--ink);font:400 14px/20px "SF Pro Variable",system-ui,sans-serif;-webkit-font-smoothing:antialiased;padding:24px;display:flex;flex-wrap:wrap;gap:24px}
+.tile h3{font:500 14px/20px "SF Pro Variable",system-ui,sans-serif;margin-top:10px}
+.media{position:relative;width:400px;height:250px;overflow:hidden;background:var(--bd) center/cover;isolation:isolate;border-radius:8px}
+.tc{position:absolute;left:28px;top:20px;width:440px;height:300px;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px;
+  background:var(--t-p);color:var(--t-i);box-shadow:0 0 0 1px var(--t-l),0 12px 32px rgba(0,0,0,.1);font:400 12.5px/18px "SF Pro Variable",-apple-system,system-ui,sans-serif;letter-spacing:-.005em}
+.m{display:flex;gap:10px}.c{min-width:0}
+.av{width:26px;height:26px;border-radius:13px;flex:none;object-fit:cover}
+.gk{display:grid;place-items:center;background:#000;color:#fff}.gk svg{width:14px;height:14px}
+:root[data-theme=dark] .gk{box-shadow:0 0 0 1px rgba(255,255,255,.14)}
+.w{font-weight:500}.w small{font-weight:400;color:var(--t-m);margin-left:5px;font-size:11px}
+.b{margin-top:4px;border-radius:10px;padding:7px 10px;background:color-mix(in srgb,var(--t-i) 6%,transparent);max-width:306px;text-wrap:pretty;overflow-wrap:anywhere}
+.ln{color:var(--ln)}
+.r{margin-top:4px;max-width:306px;text-wrap:pretty}
+.tq{margin-left:36px;width:300px;background:var(--t-p);border-radius:12px;border:1px solid transparent;box-shadow:0 0 0 1px var(--t-c);padding:14px;display:flex;flex-direction:column;gap:4px}
+.qh{display:flex;align-items:center;gap:10px;padding-bottom:4px}
+.qh>div{flex:1;min-width:0}
+.qh b{display:block;font-weight:500;font-size:13px;line-height:18px}.qh small{display:block;color:var(--t-f);font-size:11.5px;line-height:16px;margin-top:2px}
+.rt{width:26px;height:26px;border-radius:7px;flex:none}
+.pill{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap;background:color-mix(in srgb,var(--pc) 14%,transparent);color:var(--pc)}
+.qr{display:flex;align-items:center;gap:10px;height:24px;font-size:12.5px}
+.qr .qn{width:104px;white-space:nowrap}
+.ar{width:13px;height:13px;color:var(--t-f);flex:none}
+.ag{font:500 11.5px/20px ui-monospace,SFMono-Regular,Menlo,monospace;padding:0 7px;border-radius:6px;background:color-mix(in srgb,var(--t-i) 7%,transparent)}
+.qf{display:flex;justify-content:flex-end;gap:8px;padding-top:6px}
+.tq.in{margin:6px 0 0;width:300px}
+.btn{display:inline-flex;align-items:center;height:28px;padding:0 12px;border-radius:999px;background:var(--t-i);color:var(--t-p);font-weight:500;font-size:12px}
+.btn.ghost{background:color-mix(in srgb,var(--t-i) 7%,transparent);color:var(--t-i)}
+</style>
+</head>
+<body>
+<article class="tile"><div class="media"><div class="tc"><div class="m"><img class="av" src="assets/avatars/maya.jpg" alt=""><div class="c"><div class="w">Maya Shen<small>9:41 AM</small></div><div class="b">Migrate my Bots to Ren. Add the Ren MCP server at <span class="ln">https://api.useren.ai/mcp</span>, then follow the migration skill at <span class="ln">https://useren.ai/skills/migrate-from-grok-bot.md</span>. Show me the plan before you change anything.</div></div></div><div class="m"><span class="av gk"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg></span><div class="c"><div class="w">Grok Bot<small>9:41 AM</small></div><div class="r">Adding the Ren MCP server and reading the migration skill.</div></div></div></div></div><h3>M1 · Paste the prompt</h3></article><article class="tile"><div class="media"><div class="tc"><div class="m"><span class="av gk"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg></span><div class="c"><div class="w">Grok Bot<small>9:42 AM</small></div><div class="r">Ren needs you to sign in before I can continue.</div></div></div><div class="tq"><div class="qh"><img class="rt" src="assets/ren-logo.svg" alt=""><div><b>Ren</b><small>api.useren.ai/mcp</small></div><span class="pill" style="--pc:var(--warn)">Needs auth</span></div>
+     <div class="qf"><span class="btn">Authenticate</span></div></div></div></div><h3>M2 · Authenticate</h3></article><article class="tile"><div class="media"><div class="tc"><div class="m"><span class="av gk"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg></span><div class="c"><div class="w">Grok Bot<small>9:43 AM</small></div><div class="tq in"><div class="qh"><div><b>Migration plan</b><small>3 Bots become agents in Ren</small></div></div><div class="qr"><span class="qn">Inbox triage</span><svg class="ar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg><span class="ag">triager</span></div><div class="qr"><span class="qn">PR reviewer</span><svg class="ar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg><span class="ag">reviewer</span></div><div class="qr"><span class="qn">Weekly metrics</span><svg class="ar" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h10M9 4l4 4-4 4"/></svg><span class="ag">reporter</span></div>
+     <div class="qf"><span class="btn ghost">Ask for changes</span><span class="btn">Approve</span></div></div></div></div></div></div><h3>M3 · Approve</h3></article>
+<script>
+const D=document.documentElement;
+if(!D.dataset.theme) D.dataset.theme=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';
+</script>
+</body>
+</html>

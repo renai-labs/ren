@@ -1,0 +1,74 @@
+---
+import { ArrowRightIcon } from "../ui/icons.js"
+import Embed from "../landing/embed.astro"
+import SectionHead from "../landing/section-head.astro"
+import { MIGRATE, MIGRATE_PROMPT_TEXT, MIGRATE_STEPS } from "./grok-bot-data.js"
+---
+
+<section id="migrate" class="l-wrap scroll-mt-(--header-height) py-16 lg:py-24">
+  <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,800px)] lg:gap-16">
+    <div class="flex flex-col items-start gap-8 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
+      <SectionHead first={MIGRATE.first} second={MIGRATE.second} />
+      <a href="/docs/ren-mcp/" class="l-link">
+        Read the migration guide
+        <ArrowRightIcon />
+      </a>
+    </div>
+  <ol class="flex flex-col gap-12 lg:gap-16">
+    {
+      MIGRATE_STEPS.map((step, index) => (
+        <li class="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-8">
+          <div class="max-lg:order-last lg:flex-1">
+            <p class="font-l-mono text-[13px]/5 text-l-muted tabular-nums">{`0${index + 1}`}</p>
+            <h3 class="mt-3 max-w-[460px] l-title-sm text-balance text-l-fg">{step.title}</h3>
+            <p class="mt-2 max-w-[460px] l-body text-pretty text-l-muted">{step.detail}</p>
+            {index === 0 ? (
+              <button type="button" data-migrate-copy={MIGRATE_PROMPT_TEXT} class="group mt-5 l-btn l-btn-solid">
+                <span data-migrate-label>Copy prompt</span>
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4" aria-hidden="true">
+                  <path
+                    class="origin-center transition-[opacity,scale] duration-200 ease-(--l-ease-out) [transform-box:fill-box] group-data-done:scale-50 group-data-done:opacity-0"
+                    d="M7 5.5h5A1.5 1.5 0 0 1 13.5 7v5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 12V7A1.5 1.5 0 0 1 7 5.5zm3.5 0V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"
+                  />
+                  <path
+                    class="origin-center scale-50 opacity-0 transition-[opacity,scale] duration-200 ease-(--l-ease-out) [transform-box:fill-box] group-data-done:scale-100 group-data-done:opacity-100"
+                    d="m3.5 8.5 3 3 6-7"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+              </button>
+            ) : null}
+          </div>
+          <Embed
+            src="migrate-steps.html"
+            query={`embed=.media&has=M${index + 1}&bd=uc${index + 1}`}
+            width={400}
+            height={250}
+            label={`${step.title} Preview`}
+            class="aspect-[400/250] w-full max-w-[440px] rounded-lg lg:w-[400px] lg:shrink-0"
+          />
+        </li>
+      ))
+    }
+  </ol>
+  </div>
+</section>
+
+<script>
+  const copy = document.querySelector<HTMLElement>("[data-migrate-copy]")
+  copy?.addEventListener("click", async () => {
+    const copied = await navigator.clipboard.writeText(copy.dataset.migrateCopy ?? "").then(
+      () => true,
+      () => false,
+    )
+    if (!copied) return
+    const label = copy.querySelector("[data-migrate-label]")
+    copy.dataset.done = ""
+    label?.replaceChildren("Copied")
+    setTimeout(() => {
+      delete copy.dataset.done
+      label?.replaceChildren("Copy prompt")
+    }, 1400)
+  })
+</script>

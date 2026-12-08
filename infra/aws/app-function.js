@@ -9,6 +9,7 @@ var site = [
   "/templates",
   "/terms",
   "/use-cases",
+  "/vs",
   "/why",
 ]
 var hint = "ren_signed_in"

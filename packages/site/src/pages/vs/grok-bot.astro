@@ -1,0 +1,32 @@
+---
+import sans from "@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2?url"
+import Cta from "../../components/landing/cta.astro"
+import SectionHead from "../../components/landing/section-head.astro"
+import Compare from "../../components/vs/compare.astro"
+import Hero from "../../components/vs/hero.astro"
+import Migrate from "../../components/vs/migrate.astro"
+import OnlyInRen from "../../components/vs/only-in-ren.astro"
+import Usage from "../../components/vs/usage.astro"
+import { CLOSING, PAGE } from "../../components/vs/grok-bot-data.js"
+import Layout from "../../layouts/layout.astro"
+---
+
+<Layout title={PAGE.title} description={PAGE.description} themed>
+  <link slot="head" rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+  <link slot="head" rel="alternate" type="text/markdown" href="/vs/grok-bot.md" title="Markdown" />
+
+  <main class="l-root">
+    <Hero />
+    <OnlyInRen />
+    <Compare />
+    <Usage />
+    <Migrate />
+
+    <section class="l-wrap py-16 lg:py-24">
+      <SectionHead first={CLOSING.first} second={CLOSING.second}>
+        <p class="l-lead text-pretty text-l-muted">{CLOSING.lead}</p>
+        <Cta source="grok-bot-cta" demo class="mt-8" />
+      </SectionHead>
+    </section>
+  </main>
+</Layout>

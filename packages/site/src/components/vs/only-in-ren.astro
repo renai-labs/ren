@@ -1,0 +1,30 @@
+---
+import Embed from "../landing/embed.astro"
+import SectionHead from "../landing/section-head.astro"
+import { ONLY_IN_REN, STACK } from "./grok-bot-data.js"
+---
+
+<section class="l-wrap py-16 lg:py-24">
+  <SectionHead first={STACK.first} second={STACK.second}>
+    <p class="l-lead text-pretty text-l-muted">{STACK.lead}</p>
+  </SectionHead>
+  <div class="mt-10 grid grid-cols-6 gap-px overflow-hidden rounded-lg border border-l-line bg-l-line lg:mt-14">
+    {
+      ONLY_IN_REN.map((item) => (
+        <article class="col-span-6 flex flex-col bg-l-bg md:col-span-2">
+          <Embed
+            src="stack-tiles.html"
+            query={`embed=.t.${item.tile}`}
+            width={372}
+            height={280}
+            label={`${item.title}. Animated preview`}
+            class="h-[280px] lg:aspect-[372/280] lg:h-auto"
+          />
+          <p class="grow border-t border-l-line px-6 pt-5 pb-6 l-body text-l-muted">
+            <b class="font-medium text-l-fg">{item.title}.</b> {item.body}
+          </p>
+        </article>
+      ))
+    }
+  </div>
+</section>

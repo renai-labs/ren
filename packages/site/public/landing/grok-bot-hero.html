@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<script src="embed.js"></script>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grok Bot page · Hero product shot</title>
+<style>
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-in-out:cubic-bezier(0.77,0,0.175,1)}
+@font-face{font-family:"SF Pro Variable";font-style:normal;font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
+[data-theme]{--canvas:#fff;--win:#FAFAFA;--win-line:#EBEBEB;--win-ink:#666666;--win-shadow:0 1px 2px rgba(0,0,0,.04),0 24px 64px rgba(0,0,0,.12);
+  --r-outer:#f2f2f2;--r-card:#f9f9f9;--r-sec:#ffffff;--r-fill:rgba(0,0,0,.04);--r-fill2:rgba(0,0,0,.08);--r-ink:#1b1b1b;--r-ink2:#5d5d5d;--r-ink3:#8a8a8a;--r-line:rgba(0,0,0,.08);--r-inv:#ffffff;--r-link:#1967d2;--r-ok:#197735;--r-dot:#2f8a52;--r-chart3:#8a5700;color-scheme:light}
+[data-theme="dark"]{--canvas:#0a0a0a;--win:#1A1A1A;--win-line:#2A2A2A;--win-ink:#8F8F8F;--win-shadow:0 1px 2px rgba(0,0,0,.4),0 24px 64px rgba(0,0,0,.55);
+  --r-outer:#101010;--r-card:#151515;--r-sec:#1f1f1f;--r-fill:rgba(255,255,255,.04);--r-fill2:rgba(255,255,255,.08);--r-ink:#f1f1f1;--r-ink2:#a3a3a3;--r-ink3:#777777;--r-line:rgba(255,255,255,.08);--r-inv:#101010;--r-link:#8ab4f8;--r-ok:#53c878;--r-dot:#53c878;--r-chart3:#e0a33a;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--canvas)}
+body{font:400 16px/24px Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;display:grid;place-items:center;padding:48px 24px}
+
+/* Window */
+.panel{border-radius:14px;overflow:hidden;background:var(--win);box-shadow:0 0 0 1px var(--win-line),var(--win-shadow)}
+.panel .chrome{height:36px;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--win-line);background:var(--win);font:400 12px/16px 'Geist Mono',ui-monospace,monospace;color:var(--win-ink)}
+.panel .chrome .dots{display:flex;gap:8px}.panel .chrome .dots i{width:12px;height:12px;border-radius:6px;background:var(--r-fill2)}
+.panel .chrome .url{flex:1;text-align:center;padding-right:44px}
+
+/* Ren app */
+.ren{position:relative;width:1200px;height:700px;background:var(--r-outer);display:grid;grid-template-columns:240px 1fr;font-family:"SF Pro Variable",-apple-system,system-ui,sans-serif;color:var(--r-ink);-webkit-font-smoothing:antialiased;letter-spacing:-.005em}
+.ren svg{flex:none;display:block}
+.rs{display:flex;flex-direction:column;padding:14px 10px 12px 12px;font-size:15px;line-height:20px;color:var(--r-ink2);min-width:0}
+.rs .logo{display:flex;align-items:center;gap:8px;padding:4px 8px 14px;color:var(--r-ink);font-size:19px;font-weight:600;letter-spacing:-.02em}
+.rs .logo .s{margin-left:auto;color:var(--r-ink)}
+.rs .it{display:flex;align-items:center;gap:12px;height:34px;padding:0 8px;border-radius:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rs .it svg{color:var(--r-ink2)}
+.rs .it .el{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.tile{display:grid;place-items:center;border-radius:50%;color:#fff;flex:none}
+.tile svg{color:#fff!important}
+[data-theme]{--av-azure:#0065cc;--av-violet:#8250df;--av-green:#197735;--av-amber:#8a5700;--av-coral:#bd2634}
+[data-theme="dark"]{--av-azure:#0065cc;--av-violet:#8250df;--av-green:#197735;--av-amber:#8a5700;--av-coral:#bd2634}
+.rs .hd{display:flex;align-items:center;justify-content:space-between;padding:18px 8px 6px;font-weight:600;color:var(--r-ink2)}
+.rs .ch{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:8px;white-space:nowrap;overflow:hidden}
+.rs .ch span{overflow:hidden;text-overflow:ellipsis}
+.rs .ch.on{background:var(--r-fill2);color:var(--r-ink)}
+.rs .ch .live{margin-left:auto;width:7px;height:7px;border-radius:4px;background:var(--r-dot);flex:none;opacity:0;transition:opacity 300ms ease}
+.rs .ch .live.on{opacity:1}
+.rs .me{margin-top:auto;display:flex;align-items:center;gap:10px;padding:8px}
+.rs .me .av{width:32px;height:32px;border-radius:16px;background:#8a8a8a;overflow:hidden;flex:none}
+.rs .me .av img{width:100%;height:100%;display:block;object-fit:cover}
+.rs .me b{display:block;font-weight:500;color:var(--r-ink)}.rs .me small{font-size:13px;line-height:16px}
+.rs .me .ic{margin-left:auto;display:flex;gap:10px;color:var(--r-ink)}
+
+.rc{margin:8px 8px 8px 0;border:1px solid var(--r-line);border-radius:12px;background:var(--r-card);display:flex;overflow:hidden;min-width:0}
+.rchat{position:relative;flex:1;min-width:0;display:flex;flex-direction:column}
+.rhead{height:52px;flex:none;display:flex;align-items:center;gap:10px;padding:0 16px 0 22px;font-size:16px;color:var(--r-ink)}
+.rhead .crumb2{color:var(--r-ink2)}
+.rhead .r{margin-left:auto;display:flex;align-items:center;gap:16px;color:var(--r-ink2)}
+.rhead .tog{width:34px;height:34px;border-radius:8px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink)}
+.rscroll{position:relative;flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.rlist{width:600px;margin:0 auto;display:flex;flex-direction:column;gap:22px;padding:0 0 150px}
+
+.rmsg-u{align-self:flex-end;max-width:80%;background:var(--r-fill);border-radius:12px;border-top-right-radius:8px;padding:8px 16px;font-size:16px;line-height:24px}
+.umsg{align-self:flex-end;max-width:84%;display:flex;flex-direction:column;align-items:flex-end}
+.umsg .who{font-size:13px;line-height:16px;color:var(--r-ink2);margin:0 38px 6px 0}
+.umsg .urow{display:flex;align-items:flex-end;gap:10px}
+.umsg .rmsg-u{max-width:none}
+.umsg .uav{width:28px;height:28px;border-radius:14px;object-fit:cover;flex:none}
+.rhead .ppl{display:flex;align-items:center}
+.rhead .ppl img{width:24px;height:24px;border-radius:12px;object-fit:cover;box-shadow:0 0 0 2px var(--r-card);margin-left:-6px}
+.rhead .ppl img:first-child{margin-left:0}
+.rmsg-a{font-size:16px;line-height:26px;color:var(--r-ink)}
+.rmsg-a p{margin:0}
+.rmsg-a b{font-weight:600}
+.via{display:flex;align-items:center;gap:8px;font-size:13px;line-height:16px;color:var(--r-ink2);margin:0 0 8px}
+.via svg{color:var(--r-ink2)}
+.mention{color:var(--r-link);font-weight:500}
+.checks{margin-top:12px;display:inline-flex;flex-direction:column;gap:6px;padding:10px 14px;border-radius:10px;background:var(--r-fill);border:1px solid var(--r-line);font-size:15px;line-height:22px}
+.checks div{display:flex;align-items:center;gap:8px}
+.checks svg{color:var(--r-ok)}
+.checks .arr{color:var(--r-ink3)}
+
+.day{align-self:center;font-size:13px;line-height:16px;color:var(--r-ink3);padding:4px 0}
+.rmsg-a + .rmsg-a{margin-top:-10px}
+
+/* Permission request, as packages/app/src/features/session/requests.tsx draws it */
+.perm{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:12px;border:1px solid var(--r-line);background:var(--r-sec);font-size:14px;line-height:20px;max-width:520px}
+.perm .top{display:flex;align-items:flex-start;gap:12px}
+.perm .pi{width:32px;height:32px;border-radius:8px;background:var(--r-fill2);color:var(--r-chart3);display:grid;place-items:center;flex:none}
+.perm .t{display:flex;flex-direction:column;gap:2px;min-width:0}
+.perm .t b{font-weight:500;color:var(--r-ink)}
+.perm .t span{color:var(--r-ink2)}
+.perm .acts{margin-left:44px;display:flex;align-items:center;gap:8px;height:32px}
+.perm .btn{height:32px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;font-size:14px;font-weight:500;transition:transform 140ms var(--ease-out),opacity 200ms ease}
+.perm .btn.p{background:var(--r-ink);color:var(--r-inv)}
+.perm .btn.o{box-shadow:inset 0 0 0 1px var(--r-line);color:var(--r-ink)}
+.perm .btn.g{color:var(--r-ink2)}
+.perm .btn.press{transform:scale(.94)}
+.perm .done{display:flex;align-items:center;gap:8px;color:var(--r-ink2)}
+.perm .done svg{color:var(--r-ok)}
+.perm .done img{width:20px;height:20px;border-radius:10px;object-fit:cover}
+
+.status{display:flex;align-items:center;gap:10px;font-size:15px;line-height:22px;color:var(--r-ink2);height:22px}
+.status .label{transition:opacity 200ms ease}
+.lattice{position:relative;width:14px;height:14px;color:var(--r-ink2);flex:none}
+.lattice i{position:absolute;width:4px;height:4px;border-radius:.7px;background:currentColor;opacity:.25;animation:comet 1.7s cubic-bezier(0.22,1,0.36,1) infinite both}
+@keyframes comet{0%{opacity:.9;transform:scale(1.12);animation-timing-function:linear}45%,100%{opacity:.25;transform:scale(1)}}
+
+.rin{opacity:0;transform:translateY(8px)}
+.rin.on{opacity:1;transform:none;transition:opacity 300ms var(--ease-out),transform 360ms var(--ease-out)}
+.hide{display:none!important}
+
+.rcomp{position:absolute;left:50%;bottom:16px;width:600px;margin-left:-300px;background:var(--r-sec);border:1px solid var(--r-line);border-radius:16px;box-shadow:0 4px 16px rgba(0,0,0,.05)}
+.rcomp .ta{min-height:54px;padding:15px 18px 5px;font-size:16px;line-height:24px;color:var(--r-ink)}
+.rcomp .ta .ph{color:var(--r-ink3)}
+.rcomp .ta .caret{display:inline-block;width:1.5px;height:19px;background:var(--r-ink);vertical-align:-3px;margin-left:1px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.rcomp .row{display:flex;align-items:center;gap:12px;padding:6px 10px 10px}
+.rcomp .pl{width:32px;height:32px;border-radius:16px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink)}
+.rcomp .apps{display:flex;align-items:center;gap:8px;font-size:15px;color:var(--r-ink2)}
+.rcomp .model{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:15px;color:var(--r-ink2)}.rcomp .model span{color:var(--r-ink3)}
+.rcomp .send{width:32px;height:32px;border-radius:16px;background:var(--r-fill2);display:grid;place-items:center;color:var(--r-ink3);transition:background 160ms ease,color 160ms ease,transform 160ms var(--ease-out)}
+.rcomp .send.on{background:var(--r-ink);color:var(--r-inv)}
+.rcomp .send.press{transform:scale(.92)}
+@media (prefers-reduced-motion:reduce){.rin.on,.lattice i{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="shot panel">
+  <div class="ren" id="ren"></div>
+</div>
+<script>
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// The icons the Ren app shows: filled Heroicons (20/solid) under Tabler names, aliased in packages/app/vite.config.ts
+// through @ren/ui/heroicons. The sidebar toggle has no Heroicon there, so it stays Tabler outline, as in the app.
+const HERO = {
+  edit: '<path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z"/>',
+  subtask: '<path d="M2 4.5A2.5 2.5 0 0 1 4.5 2h11a2.5 2.5 0 0 1 0 5h-11A2.5 2.5 0 0 1 2 4.5ZM2.75 9.083a.75.75 0 0 0 0 1.5h14.5a.75.75 0 0 0 0-1.5H2.75ZM2.75 12.663a.75.75 0 0 0 0 1.5h14.5a.75.75 0 0 0 0-1.5H2.75ZM2.75 16.25a.75.75 0 0 0 0 1.5h14.5a.75.75 0 1 0 0-1.5H2.75Z"/>',
+  webhook: '<path d="M11.983 1.907a.75.75 0 0 0-1.292-.657l-8.5 9.5A.75.75 0 0 0 2.75 12h6.572l-1.305 6.093a.75.75 0 0 0 1.292.657l8.5-9.5A.75.75 0 0 0 17.25 8h-6.572l1.305-6.093Z"/>',
+  folder: '<path d="M3.75 3A1.75 1.75 0 0 0 2 4.75v3.26a3.235 3.235 0 0 1 1.75-.51h12.5c.644 0 1.245.188 1.75.51V6.75A1.75 1.75 0 0 0 16.25 5h-4.836a.25.25 0 0 1-.177-.073L9.823 3.513A1.75 1.75 0 0 0 8.586 3H3.75ZM3.75 9A1.75 1.75 0 0 0 2 10.75v4.5c0 .966.784 1.75 1.75 1.75h12.5A1.75 1.75 0 0 0 18 15.25v-4.5A1.75 1.75 0 0 0 16.25 9H3.75Z"/>',
+  apps: '<path fill-rule="evenodd" clip-rule="evenodd" d="M4.25 2A2.25 2.25 0 0 0 2 4.25v2.5A2.25 2.25 0 0 0 4.25 9h2.5A2.25 2.25 0 0 0 9 6.75v-2.5A2.25 2.25 0 0 0 6.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 2 13.25v2.5A2.25 2.25 0 0 0 4.25 18h2.5A2.25 2.25 0 0 0 9 15.75v-2.5A2.25 2.25 0 0 0 6.75 11h-2.5Zm9-9A2.25 2.25 0 0 0 11 4.25v2.5A2.25 2.25 0 0 0 13.25 9h2.5A2.25 2.25 0 0 0 18 6.75v-2.5A2.25 2.25 0 0 0 15.75 2h-2.5Zm0 9A2.25 2.25 0 0 0 11 13.25v2.5A2.25 2.25 0 0 0 13.25 18h2.5A2.25 2.25 0 0 0 18 15.75v-2.5A2.25 2.25 0 0 0 15.75 11h-2.5Z"/>',
+  search: '<path fill-rule="evenodd" clip-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z"/>',
+  cube: '<path d="M10.362 1.093a.75.75 0 0 0-.724 0L2.523 5.018 10 9.143l7.477-4.125-7.115-3.925ZM18 6.443l-7.25 4v8.25l6.862-3.786A.75.75 0 0 0 18 14.25V6.443ZM9.25 18.693v-8.25l-7.25-4v7.807a.75.75 0 0 0 .388.657l6.862 3.786Z"/>',
+  filter: '<path fill-rule="evenodd" clip-rule="evenodd" d="M2.628 1.601C5.028 1.206 7.49 1 10 1s4.973.206 7.372.601a.75.75 0 0 1 .628.74v2.288a2.25 2.25 0 0 1-.659 1.59l-4.682 4.683a2.25 2.25 0 0 0-.659 1.59v3.037c0 .684-.31 1.33-.844 1.757l-1.937 1.55A.75.75 0 0 1 8 18.25v-5.757a2.25 2.25 0 0 0-.659-1.591L2.659 6.22A2.25 2.25 0 0 1 2 4.629V2.34a.75.75 0 0 1 .628-.74Z"/>',
+  help: '<path fill-rule="evenodd" clip-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM8.94 6.94a.75.75 0 1 1-1.061-1.061 3 3 0 1 1 2.871 5.026v.345a.75.75 0 0 1-1.5 0v-.5c0-.72.57-1.172 1.081-1.287A1.5 1.5 0 1 0 8.94 6.94ZM10 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/>',
+  gear: '<path fill-rule="evenodd" clip-rule="evenodd" d="M7.84 1.804A1 1 0 0 1 8.82 1h2.36a1 1 0 0 1 .98.804l.331 1.652a6.993 6.993 0 0 1 1.929 1.115l1.598-.54a1 1 0 0 1 1.186.447l1.18 2.044a1 1 0 0 1-.205 1.251l-1.267 1.113a7.047 7.047 0 0 1 0 2.228l1.267 1.113a1 1 0 0 1 .206 1.25l-1.18 2.045a1 1 0 0 1-1.187.447l-1.598-.54a6.993 6.993 0 0 1-1.929 1.115l-.33 1.652a1 1 0 0 1-.98.804H8.82a1 1 0 0 1-.98-.804l-.331-1.652a6.993 6.993 0 0 1-1.929-1.115l-1.598.54a1 1 0 0 1-1.186-.447l-1.18-2.044a1 1 0 0 1 .205-1.251l1.267-1.114a7.05 7.05 0 0 1 0-2.227L1.821 7.773a1 1 0 0 1-.206-1.25l1.18-2.045a1 1 0 0 1 1.187-.447l1.598.54A6.992 6.992 0 0 1 7.51 3.456l.33-1.652ZM10 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/>',
+  plus: '<path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/>',
+  up: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10 17a.75.75 0 0 1-.75-.75V5.612L5.29 9.77a.75.75 0 0 1-1.08-1.04l5.25-5.5a.75.75 0 0 1 1.08 0l5.25 5.5a.75.75 0 1 1-1.08 1.04l-3.96-4.158V16.25A.75.75 0 0 1 10 17Z"/>',
+  chev: '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"/>',
+  chevd: '<path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>',
+  dots: '<path d="M3 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM8.5 10a1.5 1.5 0 1 1 3 0 1.5 1.5 0 0 1-3 0ZM15.5 8.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3Z"/>',
+  check: '<path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>',
+  bulb: '<path d="M10 1a6 6 0 0 0-3.815 10.631C7.237 12.5 8 13.443 8 14.456v.644a.75.75 0 0 0 .572.729 6.016 6.016 0 0 0 2.856 0A.75.75 0 0 0 12 15.1v-.644c0-1.013.762-1.957 1.815-2.825A6 6 0 0 0 10 1ZM8.863 17.414a.75.75 0 0 0-.226 1.483 9.066 9.066 0 0 0 2.726 0 .75.75 0 0 0-.226-1.483 7.553 7.553 0 0 1-2.274 0Z"/>',
+  rocket: '<path fill-rule="evenodd" clip-rule="evenodd" d="M4.606 12.97a.75.75 0 0 1-.134 1.051 2.494 2.494 0 0 0-.93 2.437 2.494 2.494 0 0 0 2.437-.93.75.75 0 1 1 1.186.918 3.995 3.995 0 0 1-4.482 1.332.75.75 0 0 1-.461-.461 3.994 3.994 0 0 1 1.332-4.482.75.75 0 0 1 1.052.134Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M5.752 12A13.07 13.07 0 0 0 8 14.248v4.002c0 .414.336.75.75.75a5 5 0 0 0 4.797-6.414 12.984 12.984 0 0 0 5.45-10.848.75.75 0 0 0-.735-.735 12.984 12.984 0 0 0-10.849 5.45A5 5 0 0 0 1 11.25c.001.414.337.75.751.75h4.002ZM13 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>',
+  terminal: '<path fill-rule="evenodd" clip-rule="evenodd" d="M3.25 3A2.25 2.25 0 0 0 1 5.25v9.5A2.25 2.25 0 0 0 3.25 17h13.5A2.25 2.25 0 0 0 19 14.75v-9.5A2.25 2.25 0 0 0 16.75 3H3.25Zm.943 8.752a.75.75 0 0 1 .055-1.06L6.128 9l-1.88-1.693a.75.75 0 1 1 1.004-1.114l2.5 2.25a.75.75 0 0 1 0 1.114l-2.5 2.25a.75.75 0 0 1-1.06-.055ZM9.75 10.25a.75.75 0 0 0 0 1.5h2.5a.75.75 0 0 0 0-1.5h-2.5Z"/>',
+  code: '<path fill-rule="evenodd" clip-rule="evenodd" d="M6.28 5.22a.75.75 0 0 1 0 1.06L2.56 10l3.72 3.72a.75.75 0 0 1-1.06 1.06L.97 10.53a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Zm7.44 0a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L17.44 10l-3.72-3.72a.75.75 0 0 1 0-1.06ZM11.377 2.011a.75.75 0 0 1 .612.867l-2.5 14.5a.75.75 0 0 1-1.478-.255l2.5-14.5a.75.75 0 0 1 .866-.612Z"/>',
+  swatch: '<path fill-rule="evenodd" clip-rule="evenodd" d="M3.5 2A1.5 1.5 0 0 0 2 3.5V15a3 3 0 1 0 6 0V3.5A1.5 1.5 0 0 0 6.5 2h-3Zm11.753 6.99L9.5 14.743V6.257l1.51-1.51a1.5 1.5 0 0 1 2.122 0l2.121 2.121a1.5 1.5 0 0 1 0 2.122ZM8.364 18H16.5a1.5 1.5 0 0 0 1.5-1.5v-3a1.5 1.5 0 0 0-1.5-1.5h-2.136l-6 6ZM5 16a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/>',
+  sparkles: '<path d="M15.98 1.804a1 1 0 0 0-1.96 0l-.24 1.192a1 1 0 0 1-.784.785l-1.192.238a1 1 0 0 0 0 1.962l1.192.238a1 1 0 0 1 .785.785l.238 1.192a1 1 0 0 0 1.962 0l.238-1.192a1 1 0 0 1 .785-.785l1.192-.238a1 1 0 0 0 0-1.962l-1.192-.238a1 1 0 0 1-.785-.785l-.238-1.192ZM6.949 5.684a1 1 0 0 0-1.898 0l-.683 2.051a1 1 0 0 1-.633.633l-2.051.683a1 1 0 0 0 0 1.898l2.051.684a1 1 0 0 1 .633.632l.683 2.051a1 1 0 0 0 1.898 0l.683-2.051a1 1 0 0 1 .633-.633l2.051-.683a1 1 0 0 0 0-1.898l-2.051-.683a1 1 0 0 1-.633-.633L6.95 5.684ZM13.949 13.684a1 1 0 0 0-1.898 0l-.184.551a1 1 0 0 1-.632.633l-.551.183a1 1 0 0 0 0 1.898l.551.183a1 1 0 0 1 .633.633l.183.551a1 1 0 0 0 1.898 0l.184-.551a1 1 0 0 1 .632-.633l.551-.183a1 1 0 0 0 0-1.898l-.551-.184a1 1 0 0 1-.633-.632l-.183-.551Z"/>',
+  lock: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z"/>',
+  shield: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10.339 2.237a.531.531 0 0 0-.678 0 11.947 11.947 0 0 1-7.078 2.75.5.5 0 0 0-.479.425A12.11 12.11 0 0 0 2 7c0 5.163 3.26 9.564 7.834 11.257a.48.48 0 0 0 .332 0C14.74 16.564 18 12.163 18 7c0-.538-.035-1.069-.104-1.589a.5.5 0 0 0-.48-.425 11.947 11.947 0 0 1-7.077-2.75ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/>',
+  ok: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z"/>',
+  sun: '<path d="M10 2a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 2ZM10 15a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 10 15ZM10 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM15.657 5.404a.75.75 0 1 0-1.06-1.06l-1.061 1.06a.75.75 0 0 0 1.06 1.06l1.06-1.06ZM6.464 14.596a.75.75 0 1 0-1.06-1.06l-1.06 1.06a.75.75 0 0 0 1.06 1.06l1.06-1.06ZM18 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 18 10ZM5 10a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 5 10ZM14.596 15.657a.75.75 0 0 0 1.06-1.06l-1.06-1.061a.75.75 0 1 0-1.06 1.06l1.06 1.06ZM5.404 6.464a.75.75 0 0 0 1.06-1.06l-1.06-1.06a.75.75 0 1 0-1.061 1.06l1.06 1.06Z"/>',
+};
+const SIDE = '<path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2l0 -12"/><path d="M15 4l0 16"/>';
+const tb = (k, s = 20) => k === "side"
+  ? `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${SIDE}</svg>`
+  : `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="currentColor">${HERO[k]}</svg>`;
+// A space with an icon, like SpaceAvatar in the app: a round colored tile with a white glyph at 3/5 of its size.
+const tile = (color, k, s = 22) => `<span class="tile" style="width:${s}px;height:${s}px;background:${color === 'neutral' ? 'linear-gradient(#b5b5b5,#555555)' : `var(--av-${color})`}">${tb(k, Math.round(s * 0.64))}</span>`;
+const REN_MARK = '<svg width="20" height="20" viewBox="0 0 148 151" fill="currentColor"><rect x="81" y="27" width="28.4" height="82.7" rx="10"/><path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z"/><path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z"/></svg>';
+const LATTICE = (() => { let s = '<span class="lattice">'; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) s += `<i style="left:${c * 5}px;top:${r * 5}px;animation-delay:${(r + c) * 0.12}s"></i>`; return s + '</span>'; })();
+
+// Story
+// The same story and depth as Grok Bot's hero demo (about 38 seconds over four days, then it stops),
+// told in Ren: a space chat that several people share, permission requests for the sends, and another agent.
+const ANITA = 'assets/avatars/p3.jpg', JON = 'assets/avatars/jon.jpg', ANA = 'assets/avatars/maya.jpg';
+const M = name => `<span class="mention">@${name}</span>`;
+const SCRIPT = [
+  { day: 'Friday 7:48 AM' },
+  { agent: 'Morning! Heads up on the Aero 2 launch. Battery life moved to <b>36 hours</b> this week, but the product page, retail cards and press kit still say 28.', via: true },
+  { me: 'Oh no, good catch. Did engineering confirm 36?' },
+  { work: ['Thinking', 'Reading the Aero 2 spec sheet in Drive', 'Editing the product page'] },
+  { agent: `Yes, engineering confirmed 36 hours with noise cancelling on. I made the changes and told ${M('Jon Ortiz')} and ${M('Ana Reyes')}.`,
+    checks: [['Product page', 'updated to 36 hours'], ['Press kit', 'refreshed with the new spec']] },
+  { work: ['Checking the retail cards'] },
+  { agent: 'The retail cards were already at the printer, so I asked the vendor to hold the run.' },
+  { perm: 'p1', title: 'Allow Ren to send the new retail cards to the printer?', body: 'Retail shelf cards v3 · battery life updated to 36 hours' },
+  { peer: ['Jon Ortiz', JON], text: 'Send it. Can we still make the store date?', allow: ['p1', 'Jon Ortiz', JON] },
+  { work: ['Thinking', 'Checking the printer’s schedule'] },
+  { agent: 'Yes. Proofs are back Monday, and the printer can still get cards to stores by Wednesday.' },
+  { day: 'Monday 9:15 AM' },
+  { agent: 'Proofs look right, so the cards ship tomorrow. Reviewers have their units, and the social posts are queued. Last thing is the launch email. The copy is ready, and I set it for 9 AM, when your last launch email got the most opens.' },
+  { perm: 'p2', title: 'Allow Ren to schedule the launch email?', body: 'Meet Aero 2 · waitlist · Thursday 9:00 AM PT' },
+  { peer: ['Ana Reyes', ANA], text: 'Love the subject line. Schedule it.', allow: ['p2', 'Ana Reyes', ANA] },
+  { day: 'Thursday 10:12 AM' },
+  { agent: `Aero 2 is live! I asked ${M('social')} to keep an eye on the conversation on X.` },
+  { me: 'Amazing, what are people saying so far?' },
+  { work: ['Thinking', 'Reading the latest from social'] },
+  { agent: `Mostly battery life questions. A reviewer’s first look is getting a lot of replies, so ${M('social')} flagged it and I drafted a response for you to post.` },
+  { agent: 'Want a launch-day recap for leadership?' },
+  { me: 'Yes, send it to me first.' },
+  { work: ['Thinking'] },
+  { agent: 'You’ll have it by 5 PM. You added an executive summary to the top of the last one, so I’ll include that too.' }
+];
+
+document.getElementById('ren').innerHTML = `
+  <aside class="rs">
+    <div class="logo">${REN_MARK}Ren<span class="s">${tb('search', 20)}</span></div>
+    <div class="it">${tb('edit')}New Chat</div><div class="it">${tb('subtask')}Tasks</div><div class="it">${tb('webhook')}Automations</div><div class="it">${tb('folder')}Drive</div><div class="it">${tb('apps')}Apps</div>
+    <div class="hd">Spaces${tb('cube', 18)}</div>
+    <div class="it">${tile('neutral', 'bulb')}<span class="el">Private Space</span></div><div class="it">${tile('coral', 'rocket')}Marketing</div><div class="it">${tile('green', 'terminal')}Engineering</div><div class="it">${tile('violet', 'swatch')}Design</div>
+    <div class="hd">Chats${tb('filter', 18)}</div>
+    <div class="ch on"><span>Aero 2 launch</span><i class="live" data-k="live"></i></div>
+    <div class="ch"><span>Retail cards for launch week</span></div>
+    <div class="ch"><span>Press list for Aero 2</span></div>
+    <div class="ch"><span>Weekly churn summary</span></div>
+    <div class="ch"><span>October expense report</span></div>
+    <div class="me"><span class="av"><img src="${ANITA}" alt=""></span><span><b>Anita Break</b><small>Northwind</small></span><span class="ic">${tb('help', 20)}${tb('gear', 20)}</span></div>
+  </aside>
+  <section class="rc">
+    <div class="rchat">
+      <div class="rhead">${tile('coral', 'rocket')}Marketing<span style="color:var(--r-ink3)">${tb('chev', 16)}</span><span class="crumb2">Aero 2 launch</span>
+        <span class="r"><span class="ppl" title="Anita Break, Jon Ortiz and Ana Reyes"><img src="${ANITA}" alt=""><img src="${JON}" alt=""><img src="${ANA}" alt=""></span>${tb('dots', 20)}<span class="tog">${tb('side', 20)}</span></span></div>
+      <div class="rscroll"><div class="rlist" data-k="list"></div></div>
+      <div class="rcomp"><div class="ta" data-k="ta"><span class="ph">Ask anything, @ to mention</span></div>
+        <div class="row"><span class="pl">${tb('plus', 18)}</span><span class="apps">${tb('apps', 18)}Add Apps</span><span class="model"><span>Anthropic /</span>Claude Opus 5.5 ${tb('chevd', 16)}</span><span class="send" data-k="send">${tb('up', 18)}</span></div></div>
+    </div>
+  </section>`;
+
+const q = k => document.querySelector(`[data-k="${k}"]`);
+const list = q('list'), ta = q('ta'), send = q('send');
+const PH = '<span class="ph">Ask anything, @ to mention</span>';
+const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const flip = fn => { const h0 = list.offsetHeight; fn(); const h1 = list.offsetHeight; if (!reduce) list.animate([{ transform: `translateY(${h1 - h0}px)` }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(0.23,1,0.32,1)' }); };
+const add = el => { el.classList.add('rin'); flip(() => list.appendChild(el)); if (reduce) el.classList.add('on'); else requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on'))); return el; };
+const umsg = (name, img, text) => h(`<div class="umsg"><div class="who">${name}</div><div class="urow"><div class="rmsg-u">${text}</div><img class="uav" src="${img}" alt=""></div></div>`);
+const permEl = step => h(`<section class="perm" data-p="${step.perm}"><div class="top"><span class="pi">${tb('shield', 16)}</span><div class="t"><b>${step.title}</b><span>${step.body}</span></div></div>
+  <div class="acts"><span class="btn p">Allow once</span><span class="btn o">Always allow</span><span class="btn g">Deny</span></div></section>`);
+const agentEl = step => h(`<div class="rmsg-a">${step.via ? `<div class="via">${tb('webhook', 14)}Started by the Morning launch check automation</div>` : ''}<p></p>${step.checks ? `<div class="checks">${step.checks.map(c => `<div>${tb('check', 16)}<b>${c[0]}</b><span class="arr">→</span>${c[1]}</div>`).join('')}</div>` : ''}</div>`);
+async function stream(el, html, ms = 38) { const parts = html.split(/(<[^>]+>[^<]*<\/[^>]+>|\s+)/).filter(Boolean); let acc = ''; for (const w of parts) { acc += w; el.innerHTML = acc; await sleep(w.trim() ? ms : 0); } }
+const allow = async (id, name, img) => {
+  const acts = list.querySelector(`[data-p="${id}"] .acts`); if (!acts) return;
+  const btn = acts.querySelector('.btn.p'); btn.classList.add('press'); await sleep(160); btn.classList.remove('press');
+  acts.innerHTML = `<span class="done">${tb('ok', 16)}Allowed once by <img src="${img}" alt="">${name}</span>`;
+};
+
+async function play() {
+  q('live').classList.add('on');
+  for (const step of SCRIPT) {
+    if (step.day) { add(h(`<div class="day">${step.day}</div>`)); await sleep(500); continue; }
+    if (step.agent) {
+      const el = add(agentEl(step)); const p = el.querySelector('p'); const checks = el.querySelector('.checks');
+      if (checks) checks.style.display = 'none';
+      await stream(p, step.agent);
+      if (checks) { await sleep(250); flip(() => { checks.style.display = ''; }); }
+      await sleep(900); continue;
+    }
+    if (step.perm) { add(permEl(step)); await sleep(1500); continue; }
+    if (step.me) {
+      for (let i = 1; i <= step.me.length; i++) { ta.innerHTML = step.me.slice(0, i) + '<span class="caret"></span>'; if (i === 1) send.classList.add('on'); await sleep(34); }
+      await sleep(250); send.classList.add('press'); await sleep(140); send.classList.remove('press', 'on'); ta.innerHTML = PH;
+      add(umsg('Anita Break', ANITA, step.me)); await sleep(600); continue;
+    }
+    if (step.peer) {
+      if (step.allow) await allow(...step.allow);
+      await sleep(300); add(umsg(step.peer[0], step.peer[1], step.text)); await sleep(1100); continue;
+    }
+    if (step.work) {
+      const st = add(h(`<div class="status">${LATTICE}<span class="label">${step.work[0]}</span></div>`)); const l = st.querySelector('.label');
+      for (const [i, label] of step.work.entries()) { if (i) { l.style.opacity = 0; await sleep(160); l.textContent = label; l.style.opacity = 1; } await sleep(1000); }
+      flip(() => st.remove()); continue;
+    }
+  }
+  q('live').classList.remove('on');
+}
+
+function finalState() {
+  q('live').classList.remove('on');
+  for (const step of SCRIPT) {
+    if (step.day) add(h(`<div class="day">${step.day}</div>`));
+    else if (step.agent) { const el = add(agentEl(step)); el.querySelector('p').innerHTML = step.agent; }
+    else if (step.perm) add(permEl(step));
+    else if (step.me) add(umsg('Anita Break', ANITA, step.me));
+    else if (step.peer) { const id = step.allow[0]; const acts = list.querySelector(`[data-p="${id}"] .acts`); if (acts) acts.innerHTML = `<span class="done">${tb('ok', 16)}Allowed once by <img src="${step.allow[2]}" alt="">${step.allow[1]}</span>`; add(umsg(step.peer[0], step.peer[1], step.text)); }
+  }
+}
+
+// Play once, like Grok's demo, and start when the shot scrolls into view.
+const shot = document.querySelector('.shot');
+if (reduce) finalState();
+else new IntersectionObserver((entries, obs) => { if (entries.some(e => e.isIntersecting)) { obs.disconnect(); document.fonts.ready.then(play); } }, { threshold: 0.25 }).observe(shot);
+</script>
+</body>
+</html>
