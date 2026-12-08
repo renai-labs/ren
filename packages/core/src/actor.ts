@@ -111,7 +111,7 @@ export const layer = Layer.effect(
         const sender = session.userId ?? row.session.created_by
         if (
           !access.isAllowed({
-            actor: { userId: sender, organizationId: session.organizationId, roles: Auth.roles(row.role) },
+            actor: { userId: sender, organizationId: session.organizationId, roles: row.role.split(",") },
             action: SessionPolicy.actions.send,
             resource: SessionPolicy.resource(row.spaceMember),
           })
@@ -146,7 +146,7 @@ export const layer = Layer.effect(
         return {
           userId: sender,
           organizationId: session.organizationId,
-          roles: Auth.roles(row.role),
+          roles: row.role.split(","),
           agent: {
             agentId,
             sessionId: session.sessionId,

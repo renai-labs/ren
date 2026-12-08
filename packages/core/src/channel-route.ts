@@ -2,7 +2,7 @@ export * as ChannelRoute from "./channel-route.js"
 
 import { Database } from "@ren/db/database"
 import type { Agent } from "@ren/schema/agent"
-import { Auth } from "@ren/schema/auth"
+import type { Auth } from "@ren/schema/auth"
 import type { Channel } from "@ren/schema/channel"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
@@ -160,7 +160,7 @@ export const layer = Layer.effect(
         return Option.map(Option.fromNullishOr(found), (member): Actor.Info => ({
           userId: sender.value,
           organizationId,
-          roles: Auth.roles(member.role),
+          roles: member.role.split(","),
         }))
       }),
       resolve: Effect.fn("ChannelRoute.resolve")(function* (event: Channel.Event) {
