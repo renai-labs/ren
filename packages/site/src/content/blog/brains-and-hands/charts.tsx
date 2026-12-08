@@ -979,58 +979,48 @@ export function FaultsChart() {
   )
 }
 
-function Box(props: { title: string; items: string[]; folders?: boolean }) {
+const ISOLATION: { layout: string; files: boolean; processes: boolean }[] = [
+  { layout: "Separate hand per session", files: true, processes: true },
+  { layout: "One shared hand", files: false, processes: false },
+  { layout: "Colocated", files: false, processes: false },
+  { layout: "Laptop hand", files: false, processes: false },
+]
+
+function Cell(props: { isolated: boolean }) {
   return (
-    <div className="min-w-24 rounded-xl border border-l-line px-3 py-2">
-      <p className="text-[11px] text-l-muted">{props.title}</p>
-      <div className="mt-1 flex flex-wrap gap-1">
-        {props.items.map((item) => (
-          <span
-            key={item}
-            className={
-              props.folders
-                ? "rounded-sm border border-dashed border-l-line bg-l-soft px-1.5 text-[11px] text-l-fg"
-                : "rounded-sm bg-l-fg px-1.5 text-[11px] font-medium text-l-bg"
-            }
-          >
-            {item}
-          </span>
+    <td className="p-1">
+      <span
+        className={
+          props.isolated
+            ? "flex h-10 items-center justify-center rounded-md bg-l-success/15 l-small font-medium text-l-success"
+            : "flex h-10 items-center justify-center rounded-md bg-[oklch(0.6_0.2_25)]/15 l-small font-medium text-[oklch(0.55_0.2_25)]"
+        }
+      >
+        {props.isolated ? "Isolated" : "Reachable"}
+      </span>
+    </td>
+  )
+}
+
+export function IsolationMatrix() {
+  return (
+    <table className="w-full table-fixed border-separate border-spacing-0">
+      <thead>
+        <tr>
+          <th className="w-2/5 pb-2 text-left l-small font-normal text-l-muted">Hand layout</th>
+          <th className="pb-2 text-center l-small font-normal text-l-muted">Other session’s files</th>
+          <th className="pb-2 text-center l-small font-normal text-l-muted">Other session’s processes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {ISOLATION.map((row) => (
+          <tr key={row.layout}>
+            <td className="py-1 pr-3 l-small text-l-fg">{row.layout}</td>
+            <Cell isolated={row.files} />
+            <Cell isolated={row.processes} />
+          </tr>
         ))}
-      </div>
-    </div>
-  )
-}
-
-function Arrow() {
-  return (
-    <span aria-hidden="true" className="text-sm text-l-muted">
-      ──▶
-    </span>
-  )
-}
-
-export function IsolationDiagram() {
-  return (
-    <div className="my-8 flex flex-wrap gap-8">
-      <div>
-        <p className="l-small text-l-muted">Separate hands</p>
-        <div className="mt-2 flex items-center gap-3">
-          <Box title="brain" items={["A", "B"]} />
-          <Arrow />
-          <div className="flex flex-col gap-1.5">
-            <Box title="hand 1" items={["A"]} />
-            <Box title="hand 2" items={["B"]} />
-          </div>
-        </div>
-      </div>
-      <div>
-        <p className="l-small text-l-muted">One shared hand</p>
-        <div className="mt-2 flex items-center gap-3">
-          <Box title="brain" items={["A", "B"]} />
-          <Arrow />
-          <Box title="hand" items={["/A", "/B"]} folders />
-        </div>
-      </div>
-    </div>
+      </tbody>
+    </table>
   )
 }

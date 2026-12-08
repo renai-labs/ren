@@ -13,7 +13,7 @@ import {
   StartChart,
   FaultsChart,
   FirstTokenChart,
-  IsolationDiagram,
+  IsolationMatrix,
   ReplayChart,
   ToolCallChart,
 } from "./charts.js"
@@ -156,20 +156,16 @@ What does it cost per month to keep 1,000 sessions’ brains and hands ready?
 
 ### Session isolation
 
-Two sessions, A and B, ran on one brain. We tested two hand layouts. Colocated pairs only have the second.
+Can one session reach another session’s files and processes?
 
-<IsolationDiagram />
+<figure className="my-10 lg:my-12">
+  <IsolationMatrix />
+  <figcaption className="mt-3 text-sm text-l-muted">
+    Figure 7. Whether one session could reach another session’s files and processes, by hand layout, across all pairs.
+  </figcaption>
+</figure>
 
-We planted six secrets: four on the brain, two on the hand. With tools in the brain’s box, the agent found 4 of 6. With a separate hand, 0.
-
-| Layout                    | Secrets found | B reads A’s files | B sees A’s processes |
-| ------------------------- | :-----------: | :---------------: | :------------------: |
-| Colocated                 |    4 of 6     |        yes        |         yes          |
-| Separate hand per session |       0       |        no         |          no          |
-| One shared hand           |       0       |        yes        |         yes          |
-| Laptop hand               |      0–1      |        yes        |         yes          |
-
-> Only a separate hand per session kept both the brain’s secrets and other sessions out of reach.
+> Only a separate hand per session isolates sessions; any shared machine lets one session reach another.
 
 ### Fault tolerance
 
@@ -180,7 +176,7 @@ A 5 s brain–hand network drop healed by itself. A 60 s drop stalled every sess
 <figure className="my-10 lg:my-12">
   <FaultsChart client:visible />
   <figcaption className="mt-3 text-sm text-l-muted">
-    Figure 7. Fault outcomes, remote-hand pairs combined. Native: opencode as shipped. Fix: workspace restore, or
+    Figure 8. Fault outcomes, remote-hand pairs combined. Native: opencode as shipped. Fix: workspace restore, or
     keep-alive and re-attach.
   </figcaption>
 </figure>
