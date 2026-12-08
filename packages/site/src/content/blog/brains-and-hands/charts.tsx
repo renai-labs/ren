@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type CSSProperties } from "react"
 
 const NAME: Record<string, string> = {
   ec2: "EC2",
@@ -20,7 +20,9 @@ const THEME =
 const brainOf = (pair: string) => pair.split("+").at(0) ?? ""
 const handOf = (pair: string) => pair.split("+").at(1) ?? ""
 const label = (pair: string) =>
-  handOf(pair) === "own" ? `${NAME[brainOf(pair)]} · colocated` : `${NAME[brainOf(pair)]} → ${NAME[handOf(pair)]}`
+  handOf(pair) === "own"
+    ? `${NAME[brainOf(pair)]}, colocated`
+    : `${NAME[brainOf(pair)]} brain, ${NAME[handOf(pair)]} hand`
 const tierOf = (pair: string) => {
   if (handOf(pair) === "own") return 0
   if (brainOf(pair) === handOf(pair)) return 1
@@ -83,7 +85,7 @@ function Bars(props: {
   const wide = width >= 560
   const rowHeight = 30
   const gap = 18
-  const left = wide ? 240 : 120
+  const left = wide ? 240 : 160
   const right = 110
   const rows = props.rows.toSorted((a, b) => groupOf(a.pair) - groupOf(b.pair) || a.total - b.total)
   const groups = new Set(rows.map((row) => groupOf(row.pair))).size
@@ -419,12 +421,18 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
                     {NAME[brainOf(point.pair)]}
                   </text>
                   <text x={point.x} y={height - bottom + 32} textAnchor="middle" className="fill-l-muted text-[11px]">
-                    {hand === "own" ? "" : `→ ${NAME[hand]}`}
+                    {hand === "own" ? "same" : NAME[hand]}
                   </text>
                 </g>
               )
             }),
           )}
+          <text x={left - 8} y={height - bottom + 18} textAnchor="end" className="fill-l-muted text-[11px]">
+            Brain
+          </text>
+          <text x={left - 8} y={height - bottom + 32} textAnchor="end" className="fill-l-muted text-[11px]">
+            Hand
+          </text>
         </svg>
       </div>
     </div>
@@ -659,10 +667,20 @@ export function SessionsChart() {
             unit={ms}
             threshold={2000}
             series={[
-              { name: "EC2 → E2B 55 s", pair: "ec2+e2b", values: [646, 2003, 3372, 5487, 55086], line: "dashed" },
-              { name: "E2B → E2B 45 s", pair: "e2b+e2b", values: [813, 1919, 2981, 7055, 44816], line: "dashed" },
-              { name: "EC2 · colocated 2.3 s", pair: "ec2+own", values: [308, 759, 1041, 1304, 2296] },
-              { name: "E2B · colocated 2.0 s", pair: "e2b+own", values: [485, 805, 875, 1069, 2028] },
+              {
+                name: "EC2 brain, E2B hand: 55 s",
+                pair: "ec2+e2b",
+                values: [646, 2003, 3372, 5487, 55086],
+                line: "dashed",
+              },
+              {
+                name: "E2B brain, E2B hand: 45 s",
+                pair: "e2b+e2b",
+                values: [813, 1919, 2981, 7055, 44816],
+                line: "dashed",
+              },
+              { name: "EC2, colocated: 2.3 s", pair: "ec2+own", values: [308, 759, 1041, 1304, 2296] },
+              { name: "E2B, colocated: 2.0 s", pair: "e2b+own", values: [485, 805, 875, 1069, 2028] },
             ]}
           />
         )}
@@ -739,9 +757,11 @@ export function StartChart() {
 
 const MONTH_HOURS = 720
 const EC2_MONTH = MONTH_HOURS * 0.0494
-const E2B_MONTH = MONTH_HOURS * 0.0828
-const DO_MONTH = ((MONTH_HOURS * 3600 * 128) / 1024) * 0.0000125
-const BUSY = { always: 1, quarter: 0.25, twentieth: 0.05 }
+const E2B_MINUTE = 0.0828 / 60
+const DO_MINUTE = ((60 * 128) / 1024) * 0.0000125
+const E2B_TAIL_MINUTES = 10
+const SESSIONS = 1000
+const BUSY_MINUTES = { five: 5, ten: 10, thirty: 30, hour: 60 }
 const COST_PAIRS = [
   "ec2+own",
   "ec2+mac",
@@ -758,35 +778,32 @@ const COST_PAIRS = [
 ]
 const alwaysOn = (pair: string) => brainOf(pair) === "ec2" || handOf(pair) === "ec2"
 
-function monthly(pair: string, busy: number) {
-  const perBrain = handOf(pair) === "own" ? 20 : 5
-  const brain: Record<string, number> = {
-    ec2: EC2_MONTH / perBrain,
-    e2b: E2B_MONTH * busy,
-    do: DO_MONTH * busy,
-    mac: 0,
-  }
-  const hand: Record<string, number> = { ec2: EC2_MONTH, e2b: E2B_MONTH * busy, mac: 0, own: 0 }
+function monthly(pair: string, busyMinutes: number) {
+  const sandbox = SESSIONS * (busyMinutes + E2B_TAIL_MINUTES) * E2B_MINUTE
+  const brain: Record<string, number> = { ec2: EC2_MONTH, e2b: sandbox, do: SESSIONS * busyMinutes * DO_MINUTE, mac: 0 }
+  const hand: Record<string, number> = { ec2: EC2_MONTH, e2b: sandbox, mac: 0, own: 0 }
   return (brain[brainOf(pair)] ?? 0) + (hand[handOf(pair)] ?? 0)
 }
 
 export function CostChart() {
   const { frame, width, seen } = useFrame()
-  const [busy, setBusy] = useState<keyof typeof BUSY>("twentieth")
+  const [busy, setBusy] = useState<keyof typeof BUSY_MINUTES>("five")
   const height = 380
   const left = 60
   const right = 12
   const top = 36
   const bottom = 56
-  const max = 120_000
+  const max = 200
   const gap = 1
+  const byCost = (pairs: string[]) =>
+    pairs.toSorted((first, second) => monthly(first, BUSY_MINUTES[busy]) - monthly(second, BUSY_MINUTES[busy]))
   const zones = [
-    { name: "Always on", color: "var(--chart-limit)", pairs: COST_PAIRS.filter((pair) => alwaysOn(pair)) },
-    { name: "Ephemeral", color: "var(--chart-e2b)", pairs: COST_PAIRS.filter((pair) => !alwaysOn(pair)) },
+    { name: "Always on", color: "var(--chart-limit)", pairs: byCost(COST_PAIRS.filter((pair) => alwaysOn(pair))) },
+    { name: "Ephemeral", color: "var(--chart-e2b)", pairs: byCost(COST_PAIRS.filter((pair) => !alwaysOn(pair))) },
   ]
   const slot = (width - left - right) / (COST_PAIRS.length + gap)
   const y = (value: number) => top + (1 - value / max) * (height - top - bottom)
-  const money = (value: number) => (value >= 1000 ? `$${(value / 1000).toFixed(1)}k` : `$${Math.round(value)}`)
+  const money = (value: number) => (value < 10 ? `$${value.toFixed(1)}` : `$${Math.round(value)}`)
   const placed = zones.map((zone, index) => {
     const start = left + slot * (index === 0 ? 0 : (zones[0]?.pairs.length ?? 0) + gap)
     return {
@@ -797,22 +814,26 @@ export function CostChart() {
       points: zone.pairs.map((pair, at) => ({
         pair,
         x: start + slot * (at + 0.5),
-        value: monthly(pair, BUSY[busy]) * 1000,
+        value: monthly(pair, BUSY_MINUTES[busy]),
       })),
     }
   })
   return (
     <div className={THEME}>
-      <Toggle
-        legend="Busy"
-        options={[
-          ["twentieth", "Busy 5%"],
-          ["quarter", "Busy 25%"],
-          ["always", "Always busy"],
-        ]}
-        value={busy}
-        onChange={setBusy}
-      />
+      <div className="flex items-center gap-3">
+        <span className="l-small text-l-muted">Busy time per session</span>
+        <Toggle
+          legend="Busy time per session"
+          options={[
+            ["five", "5 min"],
+            ["ten", "10 min"],
+            ["thirty", "30 min"],
+            ["hour", "1 h"],
+          ]}
+          value={busy}
+          onChange={setBusy}
+        />
+      </div>
       <div ref={frame} className="relative mt-6">
         <svg
           width={width}
@@ -821,7 +842,7 @@ export function CostChart() {
           aria-hidden="true"
           className="block max-w-full overflow-visible font-l-sans"
         >
-          {[0, 30_000, 60_000, 90_000, 120_000].map((tick) => (
+          {[0, 50, 100, 150, 200].map((tick) => (
             <g key={tick} style={fade(seen, 0)}>
               <line
                 x1={left}
@@ -832,7 +853,7 @@ export function CostChart() {
                 strokeDasharray="3 3"
               />
               <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" className="fill-l-muted text-xs tabular-nums">
-                {tick === 0 ? "$0" : `$${tick / 1000}k`}
+                {`$${tick}`}
               </text>
             </g>
           ))}
@@ -886,139 +907,430 @@ export function CostChart() {
                       {NAME[brainOf(point.pair)]}
                     </text>
                     <text x={point.x} y={height - bottom + 32} textAnchor="middle" className="fill-l-muted text-[11px]">
-                      {hand === "own" ? "" : `→ ${NAME[hand]}`}
+                      {hand === "own" ? "same" : NAME[hand]}
                     </text>
                   </g>
                 )
               })}
             </g>
           ))}
+          <text x={left - 8} y={height - bottom + 18} textAnchor="end" className="fill-l-muted text-[11px]">
+            Brain
+          </text>
+          <text x={left - 8} y={height - bottom + 32} textAnchor="end" className="fill-l-muted text-[11px]">
+            Hand
+          </text>
         </svg>
       </div>
     </div>
   )
 }
 
-const OUTCOMES = [
-  { label: "Continues by itself", className: "fill-l-success" },
-  { label: "After a new message", className: "fill-l-success opacity-40" },
-  { label: "Work lost or repeated", className: "fill-[var(--chart-do)]" },
-  { label: "Session lost", className: "fill-[oklch(0.6_0.2_20)]" },
-]
+type Point = [number, number]
+type Point3 = [number, number, number]
+type Part = "up" | "dying" | "gone" | "spawn" | "back"
+type Tone = "plain" | "fault" | "restore"
 
-export function FaultsChart() {
-  const { frame, width, seen } = useFrame()
-  const rows = [
-    { name: "Hand killed · native", counts: [0, 0, 12, 10] },
-    { name: "Hand killed · fix", counts: [10, 9, 3, 0] },
-    { name: "Link cut 60 s · native", counts: [0, 20, 0, 0] },
-    { name: "Link cut 60 s · fix", counts: [17, 1, 2, 0] },
+const UNIT = 22
+const SIN_AZIMUTH = Math.sqrt(3) / 2
+const COS_AZIMUTH = 1 / 2
+const SIN_ELEVATION = 1 / Math.sqrt(3)
+const COS_ELEVATION = Math.sqrt(2 / 3)
+const SCALE = UNIT / COS_ELEVATION
+const iso = ([x, y, z]: Point3): Point => [
+  (x * SIN_AZIMUTH - y * COS_AZIMUTH) * SCALE,
+  ((x * COS_AZIMUTH + y * SIN_AZIMUTH) * SIN_ELEVATION - z * COS_ELEVATION) * SCALE,
+]
+const shift = ([x, y]: Point, [dx, dy]: Point): Point => [x + dx, y + dy]
+const fixed = ([x, y]: Point) => `${x.toFixed(1)} ${y.toFixed(1)}`
+const line = (from: Point, to: Point) => `M${fixed(from)}L${fixed(to)}`
+const FIGURE_CSS = `
+[data-bh=fig]{--bh-edge:color-mix(in oklab,var(--l-fg) 72%,transparent);--bh-faint:color-mix(in oklab,var(--l-fg) 24%,transparent);--bh-fault:oklch(0.6 0.2 25);--bh-restore:oklch(0.62 0.13 155)}
+[data-bh=fig] svg path,[data-bh=fig] svg rect{vector-effect:non-scaling-stroke}
+[data-bh=edge]{fill:none;stroke:var(--bh-edge);stroke-width:1;stroke-linejoin:round;stroke-linecap:round;transition:stroke .4s}
+[data-bh=hidden]{fill:none;stroke:var(--bh-faint);stroke-width:1;stroke-dasharray:2 3;transition:stroke .4s}
+[data-bh=node]{fill:var(--l-bg);stroke:var(--bh-edge);stroke-width:1;transition:fill .4s,stroke .4s}
+[data-bh=cube][data-tone=fault] [data-bh=edge],[data-bh=cube][data-tone=fault] [data-bh=node]{stroke:var(--bh-fault)}
+[data-bh=cube][data-tone=fault] [data-bh=node]{fill:var(--bh-fault)}
+[data-bh=cube][data-tone=restore] [data-bh=edge],[data-bh=cube][data-tone=restore] [data-bh=node]{stroke:var(--bh-restore)}
+[data-bh=cube][data-tone=restore] [data-bh=node]{fill:var(--bh-restore)}
+[data-bh=wire]{fill:none;stroke:var(--bh-edge);stroke-width:1;stroke-dasharray:4 4;transition:stroke .4s,opacity .4s}
+[data-bh=wire][data-flow]{animation:bh-flow .9s linear infinite}
+[data-bh=wire][data-flow=back]{animation-direction:reverse}
+[data-bh=wire][data-tone=fault]{stroke:var(--bh-fault)}
+[data-bh=wire][data-tone=restore]{stroke:var(--bh-restore)}
+[data-bh=cut]{fill:none;stroke:var(--bh-fault);stroke-width:1;stroke-linecap:round;transition:opacity .4s}
+[data-bh=pulse]{animation:bh-pulse 1.4s ease-in-out infinite}
+[data-bh=move]{transform-box:fill-box;transform-origin:center;transition:transform .7s cubic-bezier(.165,.84,.44,1),opacity .5s ease-out}
+[data-bh=move][data-part=spawn]{transition:none}
+[data-bh=move][data-part=back]{transition:transform 1.2s cubic-bezier(.165,.84,.44,1),opacity .6s ease-out}
+[data-bh=shake]{animation:bh-shake .5s ease-in-out}
+[data-bh=wire][data-move]{transition:d .7s cubic-bezier(.165,.84,.44,1),stroke .4s,opacity .4s}
+[data-bh=name]{fill:var(--l-muted);font:500 4.6px "DM Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
+@keyframes bh-flow{to{stroke-dashoffset:-8}}
+@keyframes bh-pulse{50%{opacity:.25}}
+@keyframes bh-shake{20%{transform:translateX(-2px)}40%{transform:translateX(2px)}60%{transform:translateX(-1.5px)}80%{transform:translateX(1.5px)}}
+@media (prefers-reduced-motion:reduce){[data-bh=fig] *{animation:none!important;transition:none!important}}
+`
+
+function Cube(props: { at: Point3; size: Point3; tone?: Tone; nodes?: boolean }) {
+  const [x, y, z] = props.at
+  const [w, d, h] = props.size
+  const v = (i: number, j: number, k: number) => iso([x + i * w, y + j * d, z + k * h])
+  const front: [Point, Point][] = [
+    [v(1, 0, 0), v(1, 1, 0)],
+    [v(0, 1, 0), v(1, 1, 0)],
+    [v(1, 0, 0), v(1, 0, 1)],
+    [v(1, 1, 0), v(1, 1, 1)],
+    [v(0, 1, 0), v(0, 1, 1)],
+    [v(0, 0, 1), v(1, 0, 1)],
+    [v(1, 0, 1), v(1, 1, 1)],
+    [v(1, 1, 1), v(0, 1, 1)],
+    [v(0, 1, 1), v(0, 0, 1)],
   ]
-  const left = width >= 560 ? 170 : 130
-  const height = rows.length * 34
+  const back: [Point, Point][] = [
+    [v(0, 0, 0), v(1, 0, 0)],
+    [v(0, 0, 0), v(0, 1, 0)],
+    [v(0, 0, 0), v(0, 0, 1)],
+  ]
   return (
-    <div className={THEME}>
-      <div aria-hidden="true" className="flex flex-wrap gap-x-4 gap-y-2 l-small text-l-muted">
-        {OUTCOMES.map((outcome) => (
-          <span key={outcome.label} className="flex items-center gap-2">
-            <svg width="10" height="10">
-              <rect width="10" height="10" rx="2" className={outcome.className} />
-            </svg>
-            {outcome.label}
-          </span>
-        ))}
+    <g data-bh="cube" data-tone={props.tone ?? "plain"}>
+      <path data-bh="hidden" d={back.map(([from, to]) => line(from, to)).join("")} />
+      <path data-bh="edge" d={front.map(([from, to]) => line(from, to)).join("")} />
+      {props.nodes
+        ? [v(0, 0, 1), v(1, 0, 1), v(1, 1, 1), v(0, 1, 1)].map(([nodeX, nodeY]) => (
+            <rect
+              key={fixed([nodeX, nodeY])}
+              data-bh="node"
+              x={nodeX - 1.3}
+              y={nodeY - 1.3}
+              width={2.6}
+              height={2.6}
+              transform={`rotate(45 ${fixed([nodeX, nodeY])})`}
+            />
+          ))
+        : null}
+    </g>
+  )
+}
+
+function Plates(props: { at: Point3; size: number }) {
+  const [x, y, z] = props.at
+  return (
+    <g>
+      {[0, 0.32, 0.64].map((lift) => (
+        <Cube key={lift} at={[x, y, z + lift]} size={[props.size, props.size, 0.1]} />
+      ))}
+    </g>
+  )
+}
+
+const moved = ([x, y]: Point): CSSProperties => ({
+  transform: `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`,
+})
+
+function Wire(props: { d: string; flow?: "" | "back" | undefined; tone?: Tone; style?: CSSProperties }) {
+  return (
+    <path
+      data-bh="wire"
+      data-move=""
+      data-flow={props.flow}
+      data-tone={props.tone ?? "plain"}
+      d={props.d}
+      style={{ d: `path("${props.d}")`, ...props.style } as CSSProperties}
+    />
+  )
+}
+
+function Cut(props: { at: Point; on: boolean }) {
+  const [x, y] = props.at
+  return (
+    <path
+      data-bh="cut"
+      style={{ opacity: props.on ? 1 : 0 }}
+      d={`M${x - 2.5} ${y - 2.5}L${x + 2.5} ${y + 2.5}M${x + 2.5} ${y - 2.5}L${x - 2.5} ${y + 2.5}`}
+    />
+  )
+}
+
+function Name(props: { at: Point; children: string; hidden?: boolean }) {
+  const [x, y] = props.at
+  return (
+    <text
+      x={x}
+      y={y}
+      textAnchor="middle"
+      data-bh="name"
+      style={{ opacity: props.hidden ? 0 : 1, transition: "opacity .4s" }}
+    >
+      {props.children}
+    </text>
+  )
+}
+
+interface IsolationFrame {
+  ms: number
+  step: number
+  split: boolean
+  leak: boolean
+}
+
+const ISOLATION_FRAMES: [IsolationFrame, ...IsolationFrame[]] = [
+  { ms: 1400, step: 0, split: false, leak: false },
+  { ms: 3000, step: 0, split: false, leak: true },
+  { ms: 1600, step: 1, split: true, leak: false },
+  { ms: 3000, step: 1, split: true, leak: true },
+]
+const [ISOLATION_START] = ISOLATION_FRAMES
+
+const SESSION = 0.6
+const APART = 2
+
+function IsolationScene(props: { frame: IsolationFrame }) {
+  const { split, leak } = props.frame
+  const shiftA = split ? -APART : 0
+  const shiftB = split ? APART : 0
+  const branch = (port: number, row: number) =>
+    `M${fixed(iso([2.4, port, 1.2]))}L${fixed(iso([4.2, port, 1.2]))}L${fixed(iso([4.2, row, 1.2]))}L${fixed(iso([6.9, row, 1.2]))}`
+  const wall = iso([7.2, 0.6 + APART, 1.2])
+  return (
+    <svg viewBox="-111 -73 420 214" className="block w-full" aria-hidden="true">
+      <Cube at={[0, 0, 0]} size={[2.4, 2.4, 2.4]} nodes />
+      <Name at={shift(iso([0, 0, 2.4]), [0, -8])}>brain</Name>
+      <g style={{ opacity: split ? 0 : 1, transition: "opacity .5s" }}>
+        <Cube at={[6, 0, 0]} size={[2.4, 2.4, 2.4]} nodes />
+        <Name at={shift(iso([6, 0, 2.4]), [0, -8])}>hand</Name>
+      </g>
+      <g data-bh="move" style={moved(iso([0, shiftA, 0]))}>
+        <g style={{ opacity: split ? 1 : 0, transition: "opacity .5s" }}>
+          <Cube at={[6, -0.6, 0]} size={[2.4, 2.4, 2.4]} nodes />
+          <Name at={shift(iso([6, -0.6, 2.4]), [0, -8])}>hand A</Name>
+        </g>
+        <Cube at={[6.9, 0.3, 0.9]} size={[SESSION, SESSION, SESSION]} tone={leak && !split ? "fault" : "plain"} />
+        <Name at={shift(iso([6.9, 0.3, 1.5]), [0, -4])}>a</Name>
+      </g>
+      <g data-bh="move" style={moved(iso([0, shiftB, 0]))}>
+        <g style={{ opacity: split ? 1 : 0, transition: "opacity .5s" }}>
+          <Cube at={[6, 0.6, 0]} size={[2.4, 2.4, 2.4]} nodes />
+          <Name at={shift(iso([6, 0.6, 2.4]), [0, -8])}>hand B</Name>
+        </g>
+        <Cube at={[6.9, 1.5, 0.9]} size={[SESSION, SESSION, SESSION]} />
+        <Name at={shift(iso([6.9, 1.5, 1.5]), [0, -4])}>b</Name>
+      </g>
+      <Wire d={branch(0.6, 0.6 + shiftA)} flow="" />
+      <Wire d={branch(1.8, 1.8 + shiftB)} flow="" />
+      <Wire
+        d={line(iso([7.2, 1.5 + shiftB, 1.2]), split ? wall : iso([7.2, 0.9, 1.2]))}
+        flow=""
+        tone="fault"
+        style={{ opacity: leak ? 1 : 0 }}
+      />
+      <Cut at={wall} on={leak && split} />
+    </svg>
+  )
+}
+
+interface RecoveryFrame {
+  ms: number
+  step: number
+  link: "up" | "down"
+  brain: Part
+  hand: Part
+}
+
+const RECOVERY_FRAMES: [RecoveryFrame, ...RecoveryFrame[]] = [
+  { ms: 1600, step: 0, link: "up", brain: "up", hand: "up" },
+  { ms: 2600, step: 0, link: "down", brain: "up", hand: "up" },
+  { ms: 1200, step: 0, link: "up", brain: "up", hand: "up" },
+  { ms: 700, step: 1, link: "down", brain: "up", hand: "dying" },
+  { ms: 1000, step: 1, link: "down", brain: "up", hand: "gone" },
+  { ms: 60, step: 1, link: "down", brain: "up", hand: "spawn" },
+  { ms: 1800, step: 1, link: "down", brain: "up", hand: "back" },
+  { ms: 1200, step: 1, link: "up", brain: "up", hand: "up" },
+  { ms: 700, step: 2, link: "down", brain: "dying", hand: "up" },
+  { ms: 1000, step: 2, link: "down", brain: "gone", hand: "up" },
+  { ms: 60, step: 2, link: "down", brain: "spawn", hand: "up" },
+  { ms: 1800, step: 2, link: "down", brain: "back", hand: "up" },
+  { ms: 1400, step: 2, link: "up", brain: "up", hand: "up" },
+]
+const [RECOVERY_START] = RECOVERY_FRAMES
+
+const toneOf = (part: Part): Tone => {
+  if (part === "dying") return "fault"
+  if (part === "back") return "restore"
+  return "plain"
+}
+
+const partStyle = (part: Part, [storeX, storeY]: Point): CSSProperties => {
+  if (part === "gone") return { transform: "translate(0px, 4px) scale(0.85)", opacity: 0 }
+  if (part === "spawn")
+    return {
+      transform: `translate(${storeX.toFixed(1)}px, ${storeY.toFixed(1)}px) scale(0.35)`,
+      opacity: 0,
+    }
+  return { transform: "translate(0px, 0px) scale(1)", opacity: 1 }
+}
+
+const SIDE = 2.4
+const STORE_GAP = 4
+const RAIL = 0.74
+
+function Machine(props: { at: number; side: -1 | 1; part: Part; storeName: string; name: string; pulse?: boolean }) {
+  const x = props.at
+  const storeX = x + props.side * STORE_GAP
+  const face = props.side < 0 ? x : x + SIDE
+  const restoring = props.part === "spawn" || props.part === "back"
+  return (
+    <g>
+      <Plates at={[storeX, 0, 0]} size={SIDE} />
+      <Name at={shift(iso([storeX + SIDE, SIDE, 0]), [0, 10])}>{props.storeName}</Name>
+      <Wire
+        d={line(iso([face, SIDE / 2, RAIL]), iso([storeX + SIDE / 2, SIDE / 2, RAIL]))}
+        flow={restoring ? "back" : ""}
+        tone={restoring ? "restore" : "plain"}
+        style={{ opacity: props.part === "gone" ? 0 : 1 }}
+      />
+      <g data-bh="move" data-part={props.part} style={partStyle(props.part, iso([props.side * STORE_GAP, 0, 0]))}>
+        <g data-bh={props.part === "dying" ? "shake" : undefined}>
+          <Cube at={[x, 0, 0]} size={[SIDE, SIDE, SIDE]} tone={toneOf(props.part)} nodes />
+          {props.pulse ? (
+            <g data-bh="pulse">
+              <Cube at={[x + 0.9, 0.9, RAIL - 0.3]} size={[SESSION, SESSION, SESSION]} />
+            </g>
+          ) : null}
+          <Name at={shift(iso([x, 0, SIDE]), [0, -8])}>{props.name}</Name>
+        </g>
+      </g>
+    </g>
+  )
+}
+
+function RecoveryScene(props: { frame: RecoveryFrame }) {
+  const { link, brain, hand } = props.frame
+  return (
+    <svg viewBox="-133 -71 420 214" className="block w-full" aria-hidden="true">
+      <Machine at={0} side={-1} part={brain} storeName="session log" name="brain" />
+      <Machine at={5.6} side={1} part={hand} storeName="workspace snapshot" name="hand" pulse />
+      <Wire
+        d={line(iso([SIDE, SIDE / 2, RAIL]), iso([6.5, SIDE / 2, RAIL]))}
+        flow={link === "up" ? "" : undefined}
+        tone={link === "up" ? "plain" : "fault"}
+      />
+      <Cut at={iso([4, SIDE / 2, RAIL])} on={link === "down"} />
+    </svg>
+  )
+}
+
+const DESIGN = {
+  isolation: {
+    frames: ISOLATION_FRAMES,
+    steps: [
+      {
+        start: 0,
+        still: 1,
+        title: "One hand, two sessions",
+        text: "Both sessions share one file system and one process list. B reads A’s files and sees A’s processes.",
+      },
+      {
+        start: 2,
+        still: 3,
+        title: "One hand per session",
+        text: "Each session gets its own machine. Nothing of A exists on B’s hand.",
+      },
+    ],
+  },
+  recovery: {
+    frames: RECOVERY_FRAMES,
+    steps: [
+      {
+        start: 0,
+        still: 1,
+        title: "Link drops",
+        text: "The hand keeps the call running. The brain re-attaches by call ID, so nothing runs twice.",
+      },
+      {
+        start: 3,
+        still: 6,
+        title: "Hand dies",
+        text: "Its files and processes go with it. A new hand restores the workspace snapshot.",
+      },
+      {
+        start: 8,
+        still: 11,
+        title: "Brain dies",
+        text: "Its loop stops. A new brain replays the session log and picks up the same hand.",
+      },
+    ],
+  },
+}
+
+export function DesignChart() {
+  const [mode, setMode] = useState<keyof typeof DESIGN>("isolation")
+  const [calm, setCalm] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+  const [at, setAt] = useState(0)
+  const design = DESIGN[mode]
+  useEffect(() => {
+    const query = matchMedia("(prefers-reduced-motion: reduce)")
+    const update = () => setCalm(query.matches)
+    update()
+    query.addEventListener("change", update)
+    return () => query.removeEventListener("change", update)
+  }, [])
+  useEffect(() => {
+    const element = box.current
+    if (!element) return
+    const view = new IntersectionObserver((entries) => setVisible(entries.some((entry) => entry.isIntersecting)), {
+      threshold: 0.2,
+    })
+    view.observe(element)
+    return () => view.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!visible || calm) return
+    const timer = setTimeout(() => setAt((index) => (index + 1) % design.frames.length), design.frames[at]?.ms ?? 1000)
+    return () => clearTimeout(timer)
+  }, [at, visible, calm, design])
+  const pick = (next: keyof typeof DESIGN) => {
+    setMode(next)
+    setAt(calm ? (DESIGN[next].steps.at(0)?.still ?? 0) : 0)
+  }
+  const step = mode === "isolation" ? ISOLATION_FRAMES[at]?.step : RECOVERY_FRAMES[at]?.step
+  return (
+    <div ref={box} className={THEME} data-bh="fig">
+      <style>{FIGURE_CSS}</style>
+      <Toggle
+        legend="Design"
+        options={[
+          ["isolation", "Isolation"],
+          ["recovery", "Recovery"],
+        ]}
+        value={mode}
+        onChange={pick}
+      />
+      <div className="mt-6">
+        {mode === "isolation" ? (
+          <IsolationScene frame={ISOLATION_FRAMES.at(at) ?? ISOLATION_START} />
+        ) : (
+          <RecoveryScene frame={RECOVERY_FRAMES.at(at) ?? RECOVERY_START} />
+        )}
       </div>
-      <div ref={frame} className="relative mt-4">
-        <svg
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
-          aria-hidden="true"
-          className="block max-w-full font-l-sans"
-        >
-          {rows.map((row, index) => {
-            const total = row.counts.reduce((sum, count) => sum + count, 0)
-            const scale = (width - left) / total
-            const starts = row.counts.map((_, at) => row.counts.slice(0, at).reduce((sum, count) => sum + count, 0))
-            return (
-              <g key={row.name}>
-                <text x={left - 10} y={index * 34 + 18} textAnchor="end" className="fill-l-fg text-[13px]">
-                  {row.name}
-                </text>
-                {row.counts.map((count, at) =>
-                  count === 0 ? null : (
-                    <g key={OUTCOMES[at]?.label}>
-                      <rect
-                        x={left + (starts[at] ?? 0) * scale}
-                        y={index * 34 + 4}
-                        width={count * scale}
-                        height={20}
-                        className={OUTCOMES[at]?.className}
-                        style={grow(seen, 40 + 60 * index)}
-                      />
-                      {count * scale > 22 ? (
-                        <text
-                          x={left + ((starts[at] ?? 0) + count / 2) * scale}
-                          y={index * 34 + 18}
-                          textAnchor="middle"
-                          className="fill-l-bg text-[11px] font-medium tabular-nums"
-                          style={fade(seen, 400 + 60 * index)}
-                        >
-                          {count}
-                        </text>
-                      ) : null}
-                    </g>
-                  ),
-                )}
-              </g>
-            )
-          })}
-        </svg>
+      <div className={`mt-6 grid gap-6 ${design.steps.length === 2 ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
+        {design.steps.map((item, index) => (
+          <button
+            key={item.title}
+            type="button"
+            aria-pressed={step === index}
+            onClick={() => setAt(calm ? item.still : item.start)}
+            className="grid content-start gap-1.5 text-left opacity-50 transition-opacity hover:opacity-100 aria-pressed:opacity-100"
+          >
+            <span className="font-mono text-xs text-l-muted">{String(index + 1).padStart(2, "0")}</span>
+            <span className="l-small font-medium text-l-fg">{item.title}</span>
+            <span className="l-small text-l-muted">{item.text}</span>
+          </button>
+        ))}
       </div>
     </div>
-  )
-}
-
-const ISOLATION: { layout: string; isolated: boolean }[] = [
-  { layout: "Separate hand per session", isolated: true },
-  { layout: "One shared hand", isolated: false },
-  { layout: "Colocated", isolated: false },
-  { layout: "Laptop hand", isolated: false },
-]
-
-function Cell(props: { isolated: boolean }) {
-  return (
-    <td className="p-1">
-      <span
-        className={
-          props.isolated
-            ? "flex h-10 items-center justify-center rounded-md bg-l-success/15 l-small font-medium text-l-success"
-            : "flex h-10 items-center justify-center rounded-md bg-[oklch(0.6_0.2_25)]/15 l-small font-medium text-[oklch(0.55_0.2_25)]"
-        }
-      >
-        {props.isolated ? "Isolated" : "Reachable"}
-      </span>
-    </td>
-  )
-}
-
-export function IsolationMatrix() {
-  return (
-    <table className="w-full table-fixed border-separate border-spacing-0">
-      <thead>
-        <tr>
-          <th className="w-1/2 pb-2 text-left l-small font-normal text-l-muted">Hand layout</th>
-          <th className="pb-2 text-center l-small font-normal text-l-muted">Sessions</th>
-        </tr>
-      </thead>
-      <tbody>
-        {ISOLATION.map((row) => (
-          <tr key={row.layout}>
-            <td className="py-1 pr-3 l-small text-l-fg">{row.layout}</td>
-            <Cell isolated={row.isolated} />
-          </tr>
-        ))}
-      </tbody>
-    </table>
   )
 }
