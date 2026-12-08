@@ -53,13 +53,13 @@ function useFrame() {
   return { frame, width, seen }
 }
 
-const grow = (seen: boolean, delay: number) => ({
+const grow = ({ seen, delay }: { seen: boolean; delay: number }) => ({
   transform: seen ? "scaleX(1)" : "scaleX(0)",
   transformBox: "fill-box" as const,
   transformOrigin: "left center",
   transition: `transform 450ms ${EASE} ${delay}ms`,
 })
-const fade = (seen: boolean, delay: number) => ({
+const fade = ({ seen, delay }: { seen: boolean; delay: number }) => ({
   opacity: seen ? 1 : 0,
   transition: `opacity 240ms ease-out ${delay}ms`,
 })
@@ -114,7 +114,7 @@ function Bars(props: {
         className="block max-w-full font-l-sans"
       >
         {ticks.map((tick) => (
-          <g key={tick} style={fade(seen, 0)}>
+          <g key={tick} style={fade({ seen, delay: 0 })}>
             <line x1={x(tick)} x2={x(tick)} y1={0} y2={height - 24} className="stroke-l-line" strokeDasharray="3 3" />
             <text x={x(tick)} y={height - 6} textAnchor="middle" className="fill-l-muted text-xs tabular-nums">
               {props.unit(tick)}
@@ -127,7 +127,7 @@ function Bars(props: {
           return (
             <g key={item.row.pair}>
               {wide && item.first ? (
-                <text x={0} y={item.y + 19} className="fill-l-muted text-xs" style={fade(seen, 0)}>
+                <text x={0} y={item.y + 19} className="fill-l-muted text-xs" style={fade({ seen, delay: 0 })}>
                   {names[groupOf(item.row.pair)]}
                 </text>
               ) : null}
@@ -136,7 +136,7 @@ function Bars(props: {
                 y={item.y + 19}
                 textAnchor="end"
                 className="fill-l-fg text-[13px]"
-                style={fade(seen, delay)}
+                style={fade({ seen, delay })}
               >
                 {label(item.row.pair)}
               </text>
@@ -146,24 +146,24 @@ function Bars(props: {
                 width={Math.max(3, x(item.row.total) - left)}
                 height={20}
                 fill={color}
-                opacity={item.row.part === undefined ? 1 : 0.4}
-                style={grow(seen, delay)}
+                opacity={item.row.part ? 0.4 : 1}
+                style={grow({ seen, delay })}
               />
-              {item.row.part === undefined ? null : (
+              {!item.row.part ? null : (
                 <rect
                   x={left}
                   y={item.y + 5}
                   width={Math.max(2, x(item.row.part) - left)}
                   height={20}
                   fill={color}
-                  style={grow(seen, delay)}
+                  style={grow({ seen, delay })}
                 />
               )}
               <text
                 x={x(item.row.total) + 8}
                 y={item.y + 19}
                 className="fill-l-fg text-[13px] tabular-nums"
-                style={fade(seen, delay + 300)}
+                style={fade({ seen, delay: delay + 300 })}
               >
                 {item.row.text ?? props.unit(item.row.total)}
                 {item.row.note ? ` (${item.row.note})` : ""}
@@ -220,15 +220,15 @@ function Toggle<T extends string>(props: {
   return (
     <fieldset className="inline-flex rounded-lg bg-l-soft p-0.5">
       <legend className="sr-only">{props.legend}</legend>
-      {props.options.map((option) => (
+      {props.options.map(([value, text]) => (
         <button
-          key={option[0]}
+          key={value}
           type="button"
-          aria-pressed={props.value === option[0]}
-          onClick={() => props.onChange(option[0])}
+          aria-pressed={props.value === value}
+          onClick={() => props.onChange(value)}
           className="rounded-md px-3 py-1 l-small text-l-muted transition-colors-quick hover:text-l-fg aria-pressed:bg-l-bg aria-pressed:text-l-fg aria-pressed:shadow-[0_1px_2px_rgb(0_0_0/0.08)]"
         >
-          {option[1]}
+          {text}
         </button>
       ))}
     </fieldset>
@@ -325,7 +325,7 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
   const gap = 0.8
   const zones = TIERS.map((name, tier) => ({
     name,
-    points: props.points.filter((point) => tierOf(point[0]) === tier).toSorted((a, b) => a[1] - b[1]),
+    points: props.points.filter(([pair]) => tierOf(pair) === tier).toSorted(([, first], [, second]) => first - second),
   }))
   const slot = (width - left - right) / (props.points.length + (zones.length - 1) * gap)
   const y = (value: number) => top + (1 - value / max) * (height - top - bottom)
@@ -335,7 +335,7 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
       name: zone.name,
       start,
       end: start + slot * zone.points.length,
-      points: zone.points.map((point, at) => ({ pair: point[0], value: point[1], x: start + slot * (at + 0.5) })),
+      points: zone.points.map(([pair, value], at) => ({ pair, value, x: start + slot * (at + 0.5) })),
     }
   })
   const path = placed
@@ -354,7 +354,7 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
         >
           {Array.from({ length: Math.floor(props.max / props.step) + 1 }, (_, index) => index * props.step).map(
             (tick) => (
-              <g key={tick} style={fade(seen, 0)}>
+              <g key={tick} style={fade({ seen, delay: 0 })}>
                 <line
                   x1={left}
                   x2={width - right}
@@ -376,7 +376,7 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
             ),
           )}
           {placed.map((zone, index) => (
-            <g key={zone.name} style={fade(seen, 0)}>
+            <g key={zone.name} style={fade({ seen, delay: 0 })}>
               {index === 0 ? null : (
                 <line
                   x1={zone.start - (slot * gap) / 2}
@@ -407,7 +407,7 @@ function ZoneLine(props: { points: [string, number][]; max: number; step: number
             zone.points.map((point, at) => {
               const hand = handOf(point.pair)
               return (
-                <g key={point.pair} style={fade(seen, 200 + 120 * index + 40 * at)}>
+                <g key={point.pair} style={fade({ seen, delay: 200 + 120 * index + 40 * at })}>
                   <circle cx={point.x} cy={y(point.value)} r={5} fill={COLOR[brainOf(point.pair)]} />
                   <text
                     x={point.x}
@@ -499,7 +499,7 @@ function Lines(props: {
         className="block max-w-full overflow-visible font-l-sans"
       >
         {props.yTicks.map((tick) => (
-          <g key={tick} style={fade(seen, 0)}>
+          <g key={tick} style={fade({ seen, delay: 0 })}>
             <line
               x1={left}
               x2={width - right}
@@ -513,8 +513,8 @@ function Lines(props: {
             </text>
           </g>
         ))}
-        {props.threshold === undefined ? null : (
-          <g style={fade(seen, 0)}>
+        {!props.threshold ? null : (
+          <g style={fade({ seen, delay: 0 })}>
             <line
               x1={left}
               x2={width - right}
@@ -537,7 +537,7 @@ function Lines(props: {
             y={height - 24}
             textAnchor="middle"
             className="fill-l-muted text-xs tabular-nums"
-            style={fade(seen, 0)}
+            style={fade({ seen, delay: 0 })}
           >
             {tick}
           </text>
@@ -570,13 +570,13 @@ function Lines(props: {
                     cy={y(value)}
                     r={3.5}
                     fill={COLOR[brainOf(series.pair)]}
-                    style={fade(seen, 420 + 12 * (at * series.values.length + index))}
+                    style={fade({ seen, delay: 420 + 12 * (at * series.values.length + index) })}
                   />
                 ))}
           </g>
         ))}
         {ends.map((end) => (
-          <g key={end.series.name} style={fade(seen, 620)}>
+          <g key={end.series.name} style={fade({ seen, delay: 620 })}>
             <line
               x1={end.x}
               x2={width - right + 10}
@@ -713,7 +713,7 @@ export function StartChart() {
           className="block max-w-full font-l-sans"
         >
           {[0, 2, 4, 6, 8, 10].map((tick) => (
-            <g key={tick} style={fade(seen, 0)}>
+            <g key={tick} style={fade({ seen, delay: 0 })}>
               <line x1={x(tick)} x2={x(tick)} y1={0} y2={height - 24} className="stroke-l-line" strokeDasharray="3 3" />
               <text x={x(tick)} y={height - 6} textAnchor="middle" className="fill-l-muted text-xs tabular-nums">
                 {`${tick} s`}
@@ -727,7 +727,7 @@ export function StartChart() {
                 y={index * 34 + 19}
                 textAnchor="end"
                 className="fill-l-fg text-[13px]"
-                style={fade(seen, 40 + 30 * index)}
+                style={fade({ seen, delay: 40 + 30 * index })}
               >
                 {row.label}
               </text>
@@ -737,13 +737,13 @@ export function StartChart() {
                 width={Math.max(3, x(row.value) - left)}
                 height={20}
                 fill={row.color}
-                style={grow(seen, 40 + 30 * index)}
+                style={grow({ seen, delay: 40 + 30 * index })}
               />
               <text
                 x={x(row.value) + 8}
                 y={index * 34 + 19}
                 className="fill-l-fg text-[13px] tabular-nums"
-                style={fade(seen, 340 + 30 * index)}
+                style={fade({ seen, delay: 340 + 30 * index })}
               >
                 {row.text}
               </text>
@@ -805,7 +805,7 @@ export function CostChart() {
   const y = (value: number) => top + (1 - value / max) * (height - top - bottom)
   const money = (value: number) => (value < 10 ? `$${value.toFixed(1)}` : `$${Math.round(value)}`)
   const placed = zones.map((zone, index) => {
-    const start = left + slot * (index === 0 ? 0 : (zones[0]?.pairs.length ?? 0) + gap)
+    const start = left + slot * (index === 0 ? 0 : (zones.at(0)?.pairs.length ?? 0) + gap)
     return {
       name: zone.name,
       color: zone.color,
@@ -843,7 +843,7 @@ export function CostChart() {
           className="block max-w-full overflow-visible font-l-sans"
         >
           {[0, 50, 100, 150, 200].map((tick) => (
-            <g key={tick} style={fade(seen, 0)}>
+            <g key={tick} style={fade({ seen, delay: 0 })}>
               <line
                 x1={left}
                 x2={width - right}
@@ -885,7 +885,7 @@ export function CostChart() {
                 stroke={zone.color}
                 strokeWidth={2}
                 strokeDasharray="4 4"
-                style={fade(seen, 150)}
+                style={fade({ seen, delay: 150 })}
               />
               {zone.points.map((point) => {
                 const hand = handOf(point.pair)
@@ -1037,7 +1037,7 @@ function Wire(props: { d: string; flow?: "" | "back" | undefined; tone?: Tone; s
       data-flow={props.flow}
       data-tone={props.tone ?? "plain"}
       d={props.d}
-      style={{ d: `path("${props.d}")`, ...props.style } as CSSProperties}
+      style={{ d: `path("${props.d}")`, ...props.style }}
     />
   )
 }
