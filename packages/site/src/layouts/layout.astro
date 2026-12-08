@@ -4,6 +4,7 @@ import Analytics from "../components/analytics.astro"
 import { Footer } from "../components/layout/footer.js"
 import { Navbar } from "../components/layout/navbar.js"
 import { listUseCases } from "../lib/landing/use-cases.js"
+import { GITHUB_ORG_URL, GITHUB_URL, SUPPORT_EMAIL } from "../lib/links.js"
 
 interface Props {
   title: string
@@ -67,6 +68,9 @@ const ogImage = `${site}${Astro.props.ogImagePath ?? "/og-image.png"}`
         url: site,
         logo: `${site}/ren_logo_dark.svg`,
         description: Astro.props.description,
+        knowsAbout: ["Agent factory", "AI agents"],
+        sameAs: [GITHUB_ORG_URL, GITHUB_URL],
+        contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: SUPPORT_EMAIL },
       })}
     />
   </head>
