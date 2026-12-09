@@ -129,6 +129,7 @@ import { BillingChangedHandler, InferenceHandler, UsageAuthenticationLayer, Usag
 import { ActiveOrganizationLayer } from "./middleware/active-organization.js"
 import { AuthenticationLayer } from "./middleware/authentication.js"
 import { bodyLimit } from "./middleware/body-limit.js"
+import { ApiHeaders } from "./middleware/api-headers.js"
 import { ProblemDetails } from "./middleware/problem-details.js"
 import { RenMcp } from "./ren-mcp.js"
 import { SlackMcp } from "./slack-mcp.js"
@@ -365,5 +366,6 @@ export const layer = Layer.mergeAll(
     ]),
   ),
   Cors,
+  ApiHeaders,
   ProblemDetails,
 ).pipe(Layer.provide(Auth.layer), Layer.provide(Access.layer), Layer.provide(PullRequest.layer))

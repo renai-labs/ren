@@ -1,7 +1,7 @@
 ---
-title: API reference
+title: Ren API reference
 icon: Globe
-description: Call the Ren API over HTTP with an OAuth access token, and find its paths, pagination, errors and OpenAPI document.
+description: Call the Ren API over HTTP with an OAuth access token, and find its paths, pagination, errors, versions, rate limits and OpenAPI document.
 ---
 
 The Ren API is the HTTP API that the Ren app, the [CLI](/docs/developers/cli/) and the [MCP server](/docs/developers/mcp/) call. Its base URL is:
@@ -175,6 +175,28 @@ An error that comes before an operation runs has no `_tag`. It is an [RFC 9457](
 
 - A `400` means the path, query or body doesn't match the operation's schema. Check the request against the OpenAPI document.
 - A `404` with the code `not_found` means no operation matches the method and path.
+
+## Versions
+
+The API is at version 1. Every response names the version that served it in the `Ren-Api-Version` header:
+
+```text title="Response"
+Ren-Api-Version: 1
+```
+
+Within a version, Ren only adds operations, fields and values, so a client written for version 1 keeps working when new ones ship. To pin your client, send the same header with your request. Ren answers a version it doesn't serve with a `400` problem document with the code `unsupported_api_version`, before the operation runs.
+
+Before Ren removes or changes an operation, its responses carry a `Deprecation` header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) and a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) with the date it stops working, at least 90 days ahead. The [changelog](https://github.com/renai-labs/ren/releases) lists each change.
+
+## Rate limits
+
+Each IP address can send 2,000 requests in 5 minutes. Responses state the limit in the `RateLimit-Policy` header:
+
+```text title="Response"
+RateLimit-Policy: "ip";q=2000;w=300
+```
+
+Past the limit, Ren answers `429` with a `Retry-After` header in seconds. Wait that long, then send requests more slowly.
 
 ## OpenAPI
 
