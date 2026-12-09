@@ -1,4 +1,5 @@
 import { describe, expect } from "bun:test"
+import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Signature } from "@ren/schema/signature"
 import { ConfigProvider, Effect, Layer, Option, Queue, Schema } from "effect"
@@ -60,6 +61,8 @@ const it = testEffect(
 
 const grant = (org: string, microUsd: number, key: string) => ({ org, body: { microUsd, key } })
 
+const capped = testEffect(layer({ [Onboarding.steps.personal.appsConnected]: { microUsd: 3_000_000, upTo: 2 } }))
+
 describe("OnboardingRewards", () => {
   it.live("pays an organization step once, the first time it completes", () =>
     Effect.gen(function* () {
@@ -94,7 +97,7 @@ describe("OnboardingRewards", () => {
     }),
   )
 
-  testEffect(layer({ [Onboarding.steps.personal.appsConnected]: { microUsd: 3_000_000, upTo: 2 } })).live(
+  capped.live(
     "pays a personal step for an organization's members up to the reward's limit, and offers each member one payment",
     () =>
       Effect.gen(function* () {
@@ -123,6 +126,32 @@ describe("OnboardingRewards", () => {
           expect.objectContaining({ reward: { microUsd: 3_000_000 }, earnedMicroUsd: 0 }),
         )
       }),
+  )
+
+  capped.live("counts the members who completed a personal step before the limit applied", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const onboarding = yield* Onboarding.Service
+      const organizationId = yield* Seed.organization()
+      const ada = yield* Seed.actor(organizationId, "owner")
+      const grace = yield* Seed.actor(organizationId, "member")
+      yield* database.db.insert(Database.Schema.onboarding).values(
+        [ada, grace].map((member) => ({
+          id: Onboarding.ID.create(),
+          organization_id: organizationId,
+          user_id: member.userId,
+          steps: { [Onboarding.steps.personal.appsConnected]: new Date().toISOString() },
+          rewards: { [Onboarding.steps.personal.appsConnected]: { microUsd: 3_000_000, userId: member.userId } },
+        })),
+      )
+      const joan = yield* Seed.actor(organizationId, "member")
+      yield* onboarding.recordPersonal(joan, Onboarding.steps.personal.appsConnected)
+      expect(
+        (yield* onboarding.get(joan)).personal.steps.find(
+          (state) => state.step === Onboarding.steps.personal.appsConnected,
+        ),
+      ).toEqual(expect.objectContaining({ earnedMicroUsd: 0 }))
+    }),
   )
 
   it.live("pays for each member who joins, once each, up to the reward's limit", () =>
