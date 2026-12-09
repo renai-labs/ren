@@ -1,6 +1,6 @@
 # Self-hosted Ren
 
-Run Ren on one machine with Docker, on model keys you bring. This is a preview: one machine, for one team.
+Run Ren on one machine with Docker, on model keys you bring, for one team.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | sh
