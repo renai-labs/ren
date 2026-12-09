@@ -138,7 +138,7 @@ export const action = <
 >(
   definition: Identified<Name, Plural, ID> & { readonly actions: Actions },
   action: Action,
-  options?: { readonly invalid: true },
+  options?: { readonly invalid?: true; readonly unavailable?: true },
 ) => {
   const identifier = Primitive.action(definition, action)
   const input: Actions[Action]["input"] = definition.actions[action].input
@@ -147,7 +147,13 @@ export const action = <
     params: { id: definition.id },
     payload: input,
     success: result,
-    error: [NotFoundError, ForbiddenError, ConflictError, ...(options?.invalid ? [InvalidRequestError] : [])],
+    error: [
+      NotFoundError,
+      ForbiddenError,
+      ConflictError,
+      ...(options?.invalid ? [InvalidRequestError] : []),
+      ...(options?.unavailable ? [UnavailableError] : []),
+    ],
   }).annotateMerge(
     OpenApi.annotations({
       identifier,
