@@ -2,32 +2,81 @@
 import { ChevronRightIcon } from "../ui/icons.js"
 import { signupHref } from "../../lib/links.js"
 import Embed from "../landing/embed.astro"
-import { HERO } from "./grok-bot-data.js"
+import type { VsPage } from "./vs-page.js"
+
+interface Props {
+  page: VsPage
+}
+
+const page = Astro.props.page
+const after = page.hero.after ?? ""
+const firstWord = after.split(" ", 1)[0] ?? ""
 ---
 
 <section class="l-wrap pt-16 pb-16 lg:pt-36 lg:pb-24">
   <h1 class="l-display-sm l-rise text-balance text-l-fg lg:l-display">
-    {HERO.before}
-    <img src="/logos/grok-bot.svg" alt="" width="36" height="36" class="inline-block size-[0.82em] align-[-0.1em] l-logo" />
-    {HERO.after}
+    {page.hero.before}
+    {
+      page.hero.after ? (
+        <>
+          <span class="inline-block whitespace-nowrap"><img
+              src={page.logo}
+              alt=""
+              width="36"
+              height="36"
+              class:list={["inline-block size-[0.82em] align-[-0.1em]", page.logoTone === "mono" && "l-logo"]}
+            /> {firstWord}</span>{after.slice(firstWord.length)}
+        </>
+      ) : null
+    }
   </h1>
   <div class="mt-5 flex flex-col gap-8 l-rise [--i:1] lg:flex-row lg:items-end lg:justify-between">
-    <p class="max-w-[520px] l-lead text-pretty text-l-muted">{HERO.lead}</p>
+    <p class="max-w-[560px] l-lead text-balance text-l-muted">{page.hero.lead}</p>
     <div class="flex flex-wrap gap-3">
-      <a href={signupHref("grok-bot-hero")} class="l-btn l-btn-solid">
+      <a href={signupHref(`${page.slug}-hero`)} class="l-btn l-btn-solid">
         Get started
         <ChevronRightIcon />
       </a>
-      <a href="#migrate" class="l-btn l-btn-soft">Migrate from Grok Bot</a>
+      <a href="#migrate" class="l-btn l-btn-soft">Migrate from {page.name}</a>
     </div>
   </div>
-  <Embed
-    src="grok-bot-hero.html"
-    query="embed=.shot"
-    width={1200}
-    height={700}
-    focusX={716 / 1200}
-    label="A Ren chat shared by Anita, Jon and Ana, where an agent runs a product launch over four days. Animated preview"
-    class="mt-12 aspect-[640/700] rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] l-rise [--i:2] md:aspect-[1200/700] lg:mt-16"
-  />
+  <div data-hero-embed class="relative mt-12 l-rise [--i:2] lg:mt-16">
+    <Embed
+      src={page.hero.embed.src}
+      query={page.hero.embed.query}
+      width={1200}
+      height={700}
+      focusX={page.hero.embed.focusX}
+      label={page.hero.embed.label}
+      class="aspect-[640/700] rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] md:aspect-[1200/700]"
+    />
+    {
+      page.hero.embed.pausable ? (
+        <button
+          type="button"
+          data-hero-pause
+          aria-label="Pause animation"
+          aria-pressed="false"
+          class="group absolute bottom-3 left-3 z-10 grid size-9 place-items-center rounded-full bg-l-bg/80 text-l-fg shadow-[0_0_0_1px_var(--l-line)] backdrop-blur-md transition-colors duration-150 hover:bg-l-bg motion-reduce:hidden md:bottom-4 md:left-4"
+        >
+          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="size-3 group-aria-pressed:hidden">
+            <rect x="2.5" y="2" width="2.5" height="8" rx="0.75" />
+            <rect x="7" y="2" width="2.5" height="8" rx="0.75" />
+          </svg>
+          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="hidden size-3 translate-x-px group-aria-pressed:block">
+            <path d="M3.5 2.4v7.2a.6.6 0 0 0 .9.5l6-3.6a.6.6 0 0 0 0-1l-6-3.6a.6.6 0 0 0-.9.5Z" />
+          </svg>
+        </button>
+      ) : null
+    }
+  </div>
 </section>
+
+<script>
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-hero-pause]"))
+    button.addEventListener("click", () => {
+      const paused = button.getAttribute("aria-pressed") !== "true"
+      button.setAttribute("aria-pressed", String(paused))
+      button.closest("[data-hero-embed]")?.querySelector("iframe")?.contentWindow?.postMessage({ paused }, location.origin)
+    })
+</script>
