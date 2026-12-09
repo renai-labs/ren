@@ -3,7 +3,7 @@ export * as Onboarding from "./onboarding.js"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import { Onboarding } from "@ren/schema/onboarding"
-import { and, eq, isNull, or, sql } from "drizzle-orm"
+import { and, count, eq, isNotNull, isNull, or, sql } from "drizzle-orm"
 import { Clock, Context, DateTime, Effect, Layer } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
@@ -126,32 +126,43 @@ export const layer = Layer.effect(
         const key = options.occurrence ? `${step}:${options.occurrence}` : step
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const insert = (user: Auth.UserID | null, key: string) =>
-              transaction
-                .insert(table)
-                .values({
-                  id: Onboarding.ID.create(),
-                  organization_id: organizationId,
-                  user_id: user,
-                  steps: { [step]: now, [key]: now },
-                })
-                .onConflictDoUpdate({
-                  target: [table.organization_id, table.user_id],
-                  set: { steps: sql`excluded.steps || ${table.steps}`, updated_at: sql`now()` },
-                  setWhere: sql`not jsonb_exists(${table.steps}, ${key})`,
-                })
-                .returning({ steps: table.steps })
-                .pipe(Effect.map((rows) => rows.at(0)?.steps))
-            const recorded = yield* insert(userId, key)
+            const [recorded] = yield* transaction
+              .insert(table)
+              .values({
+                id: Onboarding.ID.create(),
+                organization_id: organizationId,
+                user_id: userId,
+                steps: { [step]: now, [key]: now },
+              })
+              .onConflictDoUpdate({
+                target: [table.organization_id, table.user_id],
+                set: { steps: sql`excluded.steps || ${table.steps}`, updated_at: sql`now()` },
+                setWhere: sql`not jsonb_exists(${table.steps}, ${key})`,
+              })
+              .returning({ steps: table.steps })
             if (!recorded) return null
-            const keys = Object.keys(recorded)
+            const keys = Object.keys(recorded.steps)
             const reward = rewards[step]
-            const occurrences = (steps: Readonly<Record<string, string>>) =>
-              Object.keys(steps).filter((each) => each.startsWith(`${step}:`)).length
-            const members = userId ? yield* insert(null, `${step}:${userId}`) : undefined
+            const completions = Effect.gen(function* () {
+              yield* transaction
+                .insert(table)
+                .values({ id: Onboarding.ID.create(), organization_id: organizationId, user_id: null })
+                .onConflictDoUpdate({ target: [table.organization_id, table.user_id], set: { updated_at: sql`now()` } })
+              const [counted] = yield* transaction
+                .select({ total: count() })
+                .from(table)
+                .where(
+                  and(
+                    eq(table.organization_id, organizationId),
+                    isNotNull(table.user_id),
+                    sql`jsonb_exists(${table.steps}, ${step})`,
+                  ),
+                )
+              return counted?.total ?? 0
+            })
             const pays = userId
-              ? !reward?.upTo || Boolean(members && occurrences(members) <= reward.upTo)
-              : !options.occurrence || occurrences(recorded) <= (reward?.upTo ?? 1)
+              ? !reward?.upTo || (yield* completions) <= reward.upTo
+              : !options.occurrence || keys.filter((each) => each.startsWith(`${step}:`)).length <= (reward?.upTo ?? 1)
             if (!reward || !pays) return { keys, grant: null }
             yield* transaction
               .update(table)
