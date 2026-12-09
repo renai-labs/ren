@@ -87,7 +87,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
       const chat = (yield* connected(sessionId)).chat
       if (!(yield* chat.session.get({ sessionID: sessionId })).capabilities.revert)
         return yield* new ControlError({ message: "This Ren session cannot undo." })
-      if (messageID === undefined) return yield* chat.session.revert.clear({ sessionID: sessionId })
+      if (!messageID) return yield* chat.session.revert.clear({ sessionID: sessionId })
       yield* chat.session.revert.stage({ sessionID: sessionId, messageID: SessionMessage.ID.make(messageID) })
     }).pipe(Effect.scoped)
 

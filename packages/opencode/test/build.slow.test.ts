@@ -31,11 +31,11 @@ const workspace = fileURLToPath(new URL("../../..", import.meta.url))
 
 test("the build inlines the Ren packages, only the chat modules the plugin uses, and no copy of what OpenCode provides", async () => {
   const inlined = built.inputs.map((file) => relative(workspace, file))
-  expect(inlined.filter((file) => file.startsWith("packages/chat/"))).toEqual([
+  expect(inlined.filter((file) => file.startsWith("packages/chat/")).toSorted()).toEqual([
     "packages/chat/src/chat-access.ts",
     "packages/chat/src/connection.ts",
-    "packages/chat/src/repositories.ts",
     "packages/chat/src/mentions.ts",
+    "packages/chat/src/repositories.ts",
   ])
   expect(inlined.filter((file) => /node_modules\/(effect|@opencode|@opentui|solid-js|react)\//.test(file))).toEqual([])
   expect(await Bun.file(join(directory, "package.json")).text()).not.toMatch(/workspace:|catalog:/)

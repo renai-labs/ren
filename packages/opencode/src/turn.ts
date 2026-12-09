@@ -4,6 +4,7 @@ import type { LanguageModelV3StreamPart } from "@ai-sdk/provider"
 import type { Session } from "@ren/schema/session"
 import type { SessionEvent } from "@ren/schema/session/event"
 import type { SessionMessage } from "@ren/schema/session/message"
+import { Predicate } from "effect"
 
 export type Part = LanguageModelV3StreamPart
 
@@ -44,9 +45,7 @@ const fragment = (
 const withTool = (state: State, id: string, tool: Tool) => ({ ...state, tools: new Map(state.tools).set(id, tool) })
 
 const childOf = (value: unknown) =>
-  typeof value === "object" && value !== null && "sessionID" in value && typeof value.sessionID === "string"
-    ? value.sessionID
-    : undefined
+  Predicate.isObject(value) && "sessionID" in value && Predicate.isString(value.sessionID) ? value.sessionID : undefined
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode links a subagent row to the session in its input's sessionID, and keeps no metadata of a tool the provider ran, so the call waits until the brain names its child.
 const held = (name: string, input: unknown) => name === "subagent" && !childOf(input)
