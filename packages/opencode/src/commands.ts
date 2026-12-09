@@ -72,6 +72,60 @@ export const space = (surface: Surface) => {
     .catch(fail(surface))
 }
 
+const states: Record<RenRpc.AppList["apps"][number]["status"], string> = {
+  ok: "Connected",
+  missing: "Not connected",
+  reconnect: "Sign in again",
+  unavailable: "Unavailable",
+}
+
+const browse = (surface: InfoSurface, title: string, url: string) => {
+  if (!surface.open(url)) void surface.ui.dialog.alert({ title, message: `Open this address in your browser:\n${url}` })
+}
+
+export const apps = (surface: InfoSurface) => {
+  const rpc = surface.client.rpc(RenRpc.Definition)
+  const web = "web"
+  return rpc
+    .apps({}, at(surface))
+    .then(async (listed) => {
+      const chosen = await surface.ui.dialog.select({
+        title: "Apps of the Ren space",
+        placeholder: listed.apps.length > 0 ? "Search apps" : "This space has no apps yet",
+        options: [
+          ...listed.apps.map((each) => ({
+            title: each.name,
+            value: each.profileId,
+            description: states[each.status],
+          })),
+          { title: "Add or manage apps in the web app…", value: web },
+        ],
+        search: (query, options) =>
+          options.filter((option) => option.title.toLowerCase().includes(query.trim().toLowerCase())),
+      })
+      if (!chosen) return
+      const found = listed.apps.find((each) => each.profileId === chosen)
+      if (!found) return browse(surface, "Ren apps", listed.web)
+      const mcp = found.signIn.at(0)
+      if (found.status === "ok") {
+        surface.ui.toast.show({ message: `${found.name} is connected.`, variant: "info" })
+        return
+      }
+      if (!mcp) return browse(surface, found.name, listed.web)
+      const started = await rpc.connectApp({ profileId: found.profileId, mcp }, at(surface))
+      if (!started.url) {
+        surface.ui.toast.show({ message: `${found.name} is connected.`, variant: "success" })
+        return
+      }
+      browse(surface, `Sign in to ${found.name}`, started.url)
+      surface.ui.toast.show({
+        message: `Finish signing in to ${found.name} in the browser. The next turn of the space's sessions can use it.`,
+        variant: "info",
+      })
+    })
+    .catch(fail(surface))
+}
+
 const adding = "add"
 
 export interface RepositorySurface extends InfoSurface {

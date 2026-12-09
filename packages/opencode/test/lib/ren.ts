@@ -20,7 +20,9 @@ import { Factory } from "@ren/schema/factory"
 import { Form } from "@ren/schema/form"
 import { Permission } from "@ren/schema/permission"
 import { Pagination } from "@ren/schema/pagination"
+import { AppProfile } from "@ren/schema/app-profile"
 import { GitHost } from "@ren/schema/git-host"
+import { WriteResult } from "@ren/schema/write-result"
 import { Settings } from "@ren/schema/settings"
 import { Space } from "@ren/schema/space"
 import { SpaceSettings } from "@ren/schema/space-settings"
@@ -90,6 +92,7 @@ export interface Upload {
 const Command = Schema.Struct({ command: Schema.String })
 const Staged = Schema.Struct({ messageID: SessionMessage.ID })
 const Ran = Schema.Struct({ name: Schema.String, text: Schema.String })
+const SignIn = Schema.Struct({ profileId: Schema.String, item: Schema.Struct({ mcp: Schema.String }) })
 
 export interface Revert {
   readonly sessionID: string
@@ -190,6 +193,8 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     settings: Schema.decodeUnknownSync(Settings.Info)({}),
     canUpdate: true,
     github: Array.of<GitHost.Repository>(),
+    profiles: Array.of<AppProfile.Info>(),
+    signIns: Array.of<{ readonly profileId: string; readonly mcp: string }>(),
     ran: Array.of<{ readonly sessionID: string; readonly name: string; readonly text: string }>(),
     refusing: false,
     answer: (_prompt: Prompt): void => undefined,
@@ -732,6 +737,18 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
       state.created.push(input)
       await options.created?.(input.id)
       return Response.json(info(input.id, input.spaceId))
+    }
+    if (url.pathname === `/spaces/${state.spaceId}/profiles`)
+      return Response.json(Schema.encodeSync(AppProfile.Reach)({ profiles: state.profiles }))
+    if (url.pathname === "/credentials/connect") {
+      const input = Schema.decodeUnknownSync(SignIn)(await request.json())
+      state.signIns.push({ profileId: input.profileId, mcp: input.item.mcp })
+      return Response.json(
+        Schema.encodeSync(WriteResult.Redirect)({
+          redirectUrl: `https://sign-in.test/${input.item.mcp}`,
+          expiresAt: DateTime.nowUnsafe(),
+        }),
+      )
     }
     if (url.pathname.startsWith("/space-settings/")) {
       if (request.method === "PATCH")

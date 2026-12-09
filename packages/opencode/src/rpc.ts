@@ -72,6 +72,20 @@ export const Filter = Schema.Struct({
   pageSize: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RenRpc.Filter" })
 
+export interface AppList extends Schema.Schema.Type<typeof AppList> {}
+export const AppList = Schema.Struct({
+  apps: Schema.Array(
+    Schema.Struct({
+      profileId: Schema.String,
+      appId: Schema.String,
+      name: Schema.String,
+      status: Schema.Literals(["ok", "missing", "reconnect", "unavailable"]),
+      signIn: Schema.Array(Schema.String),
+    }),
+  ),
+  web: Schema.String,
+}).annotate({ identifier: "RenRpc.AppList" })
+
 export interface RepositoryList extends Schema.Schema.Type<typeof RepositoryList> {}
 export const RepositoryList = Schema.Struct({
   references: Schema.Array(
@@ -327,6 +341,12 @@ export const Definition = Rpc.define({
       output: Schema.toStandardSchemaV1(
         Schema.Struct({ sessionID: Schema.String, outcome: Outcome, import: Schema.optionalKey(Imported) }),
       ),
+      errors,
+    },
+    apps: { input: none, output: Schema.toStandardSchemaV1(AppList), errors },
+    connectApp: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ profileId: Schema.String, mcp: Schema.String })),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ url: Schema.optionalKey(Schema.String) })),
       errors,
     },
     repositories: { input: none, output: Schema.toStandardSchemaV1(RepositoryList), errors },

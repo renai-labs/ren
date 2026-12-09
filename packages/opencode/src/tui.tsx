@@ -105,6 +105,15 @@ export default Plugin.define({
           run: () => RenCommands.sessions(surface),
         },
         {
+          id: "ren.apps",
+          title: "Ren apps",
+          description: "The selected Ren space’s apps, and sign in to one",
+          group: "Ren",
+          palette: true,
+          slash: { name: "ren:apps" },
+          run: () => RenCommands.apps(surface),
+        },
+        {
           id: "ren.repos",
           title: "Ren repositories",
           description: "The selected Ren space’s repositories, and add one",

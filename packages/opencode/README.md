@@ -220,6 +220,8 @@ Every command the plugin adds is `/ren:<command>`, in the slash completion and i
 - `/ren:new` creates a local session bound to the selected space, with the prompt's `ren/<model>` model when the space offers it, else the space's default, and opens it.
 - `/ren:move` moves the open local session to the selected space (Moving a session).
 - `/ren:sessions` lists the Ren sessions of the selected space and opens the chosen one (Open and catch up).
+- `/ren:apps` lists the apps a new chat of the selected space reaches, with their state (the worst of their required items). Choosing one that needs a sign-in starts it (`credential.connect`) and opens the sign-in page in the browser; anything else, and adding an app, opens the space's apps in the web app.
+- `/ren:repos` lists the selected space's repositories (`space-settings`) and, for a person who may change them, adds one from the GitHub repositories Ren can reach (`repository.list`) or a pasted address, with the web app's rules (`Repositories` in `@ren/chat`).
 - `/ren:retry` retries the open Ren session (Status and retry).
 - `/ren:diff`, `/ren:files` and `/ren:shell` open a panel with the changes, the files or the commands on the open Ren session's hand (Panels).
 - `/ren:open` opens the open Ren session in the web app, and `/ren:links` lists its tasks, pull requests, issues and threads and opens the chosen one (Session info).

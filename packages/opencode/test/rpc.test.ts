@@ -4,9 +4,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { OpenCodeHost } from "@ren/cell/testing"
+import { AppIdentity } from "@ren/schema/app/identity"
+import { AppProfile } from "@ren/schema/app-profile"
 import { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { Effect, Queue, type Scope, Stream } from "effect"
+import { DateTime, Effect, Queue, type Scope, Stream } from "effect"
 import { Binding } from "../src/binding.js"
 import { RenRpc } from "../src/rpc.js"
 import { RenServer } from "./lib/ren.js"
@@ -143,5 +145,74 @@ test("the plugin lists the selected space's repositories and the GitHub ones to 
       expect(after.candidates.map((candidate) => candidate.name)).toEqual(["acme/api"])
       const again = yield* Effect.flip(opened.rpc.addRepository({ url: "https://github.com/acme/web" }, opened.at))
       expect(again.message).toContain("already in this space")
+    }),
+  ))
+
+const profile = (
+  name: string,
+  items: ReadonlyArray<{
+    readonly mcp: string
+    readonly kind: "oauth" | "fields"
+    readonly status: AppProfile.ItemStatus
+    readonly optional?: boolean
+  }>,
+): AppProfile.Info => ({
+  id: AppProfile.ID.make(`apf_${name.toLowerCase()}`),
+  appId: AppIdentity.ID.make(`app_${name.toLowerCase()}`),
+  appSlug: name.toLowerCase(),
+  slug: name.toLowerCase(),
+  name,
+  kind: "shared",
+  userId: null,
+  allSpaces: true,
+  spaces: [],
+  hiddenSpaces: 0,
+  canAccess: true,
+  canShareEverySpace: true,
+  canAdd: [],
+  canRemove: [],
+  links: [],
+  items: items.map((item) => ({
+    item: { mcp: item.mcp },
+    kind: item.kind,
+    label: item.mcp.toUpperCase(),
+    name: item.mcp,
+    status: item.status,
+    optional: item.optional ?? false,
+    credentialId: null,
+    holder: null,
+  })),
+  unused: [],
+  oauthApps: [],
+  skipped: [],
+  createdBy: null,
+  createdAt: DateTime.nowUnsafe(),
+  updatedAt: DateTime.nowUnsafe(),
+})
+
+test("the plugin lists the space's apps by their worst required item, and starts a sign-in for one that needs it", () =>
+  run(
+    Effect.gen(function* () {
+      const ren = yield* RenServer.make()
+      ren.state.profiles = [
+        profile("Linear", [
+          { mcp: "linear", kind: "oauth", status: "missing" },
+          { mcp: "extra", kind: "oauth", status: "reconnect", optional: true },
+        ]),
+        profile("Stripe", [{ mcp: "stripe", kind: "fields", status: "missing" }]),
+        profile("Notion", [{ mcp: "notion", kind: "oauth", status: "ok" }]),
+      ]
+      const opened = yield* open(ren)
+      const listed = yield* opened.rpc.apps({}, opened.at)
+      expect(listed.apps.map((each) => [each.name, each.status, each.signIn])).toEqual([
+        ["Linear", "missing", ["linear"]],
+        ["Stripe", "missing", []],
+        ["Notion", "ok", []],
+      ])
+      expect(listed.web).toBe(`${new URL(ren.url).origin}/spaces/${ren.state.spaceId}/apps`)
+      expect(yield* opened.rpc.connectApp({ profileId: "apf_linear", mcp: "linear" }, opened.at)).toEqual({
+        url: "https://sign-in.test/linear",
+      })
+      expect(ren.state.signIns).toEqual([{ profileId: "apf_linear", mcp: "linear" }])
     }),
   ))

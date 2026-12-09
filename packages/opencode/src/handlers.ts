@@ -12,6 +12,7 @@ import { Hand } from "./hand.js"
 import { Info } from "./info.js"
 import { RenProvider } from "./provider.js"
 import { RenApi } from "./ren.js"
+import { Connections } from "./connections.js"
 import { Repos } from "./repos.js"
 import { Requests } from "./requests.js"
 import { RenRpc } from "./rpc.js"
@@ -60,6 +61,7 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
   const hand = yield* Hand.make
   const details = yield* Info.make(ctx.options)
   const repos = yield* Repos.make
+  const connections = yield* Connections.make(ctx.options)
   const pending: { attempt: string; redirect: RenAuth.Authorization["redirect"] } = {
     attempt: "",
     redirect: () => Effect.void,
@@ -282,6 +284,9 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
           queued: input.queued ?? false,
         })
         .pipe(Effect.mapError(answer(context))),
+    apps: (_input, context) => connections.list.pipe(Effect.mapError(answer(context))),
+    connectApp: (input, context) =>
+      connections.connect(input.profileId, input.mcp).pipe(Effect.mapError(answer(context))),
     repositories: (_input, context) => repos.list.pipe(Effect.mapError(answer(context))),
     addRepository: (input, context) => repos.add(input.url).pipe(Effect.mapError(answer(context))),
     child: (input, context) =>
