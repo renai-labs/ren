@@ -1475,21 +1475,25 @@ describe("timeline detail levels", () => {
     ])
   })
 
-  test.each([
-    ["grouped", true],
-    ["grouped", false],
-    ["hidden", true],
-    ["hidden", false],
-  ] as const)(
-    "%s commentary keeps an answer whose run ended before background work resumed (busy: %p)",
-    (placement, busy) => {
+  test.each(
+    (["grouped", "hidden"] as const).flatMap((placement) =>
+      [true, false].flatMap((busy) => (["text", "tool"] as const).map((last) => [placement, busy, last] as const)),
+    ),
+  )(
+    "%s commentary keeps an answer whose run ended before background work resumed (busy: %p, run ends with %s)",
+    (placement, busy, last) => {
       const result = Projection.project({
         messages: [
           user("msg_user"),
-          assistant("msg_a1", [
-            { type: "reasoning", text: "Planning." },
-            { type: "text", text: "Answer." },
-          ]),
+          assistant(
+            "msg_a1",
+            last === "text"
+              ? [
+                  { type: "reasoning", text: "Planning." },
+                  { type: "text", text: "Answer." },
+                ]
+              : [{ type: "text", text: "Answer." }, tool("tool_first", "read", "completed")],
+          ),
           { id: SessionMessage.ID.make("msg_done"), type: "idle", outcome: "succeeded", time: { created: at(4) } },
           notice("msg_background", 5),
           assistant(
