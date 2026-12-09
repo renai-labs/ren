@@ -26,7 +26,8 @@ const GrantRun = DurableRunner.make("OnboardingReward", {
 
 const payable = (step: string) => Schema.is(Onboarding.Step)(step) && !Schema.is(Onboarding.ReportedStep)(step)
 
-const repeatable = Schema.is(Onboarding.RepeatableStep)
+const repeatable = (step: string) =>
+  Schema.is(Onboarding.RepeatableStep)(step) || Schema.is(Onboarding.PersonalStep)(step)
 
 const rewards = Layer.effect(
   Onboarding.Rewards,
