@@ -86,6 +86,7 @@ export interface Upload {
 }
 const Command = Schema.Struct({ command: Schema.String })
 const Staged = Schema.Struct({ messageID: SessionMessage.ID })
+const Ran = Schema.Struct({ name: Schema.String, text: Schema.String })
 
 export interface Revert {
   readonly sessionID: string
@@ -182,6 +183,8 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     titles: new Map<string, string>(),
     renames: Array.of<{ readonly sessionID: string; readonly title: string }>(),
     staged: new Map<string, SessionMessage.ID>(),
+    commands: Array.of<SessionCatalog.Command>(),
+    ran: Array.of<{ readonly sessionID: string; readonly name: string; readonly text: string }>(),
     refusing: false,
     answer: (_prompt: Prompt): void => undefined,
     remoteModels: new Map<string, SessionModel.Ref>(),
@@ -407,6 +410,12 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
   }
   const routes: Record<string, ((sessionID: string, request: Request) => Promise<Response>) | undefined> = {
     session,
+    command: async (sessionID, request) => {
+      if (request.method === "GET") return Response.json(state.commands)
+      const ran = Schema.decodeUnknownSync(Ran)(await request.json())
+      state.ran.push({ sessionID, name: ran.name, text: ran.text })
+      return new Response(null, { status: 204 })
+    },
     revert: async (sessionID, request) => {
       if (request.method === "DELETE") {
         state.staged.delete(sessionID)

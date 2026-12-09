@@ -11,6 +11,7 @@ import { RenProvider } from "./provider.js"
 import { RenApi } from "./ren.js"
 import { Requests } from "./requests.js"
 import { Sessions } from "./sessions.js"
+import { Slash } from "./slash.js"
 import { Status } from "./status.js"
 import { Support } from "./support.js"
 import { Title } from "./title.js"
@@ -33,7 +34,11 @@ export default Plugin.define({
       ),
     ).pipe(
       Effect.flatMap((services) =>
-        RenHandlers.register(ctx).pipe(Effect.andThen(Controls.register(ctx)), Effect.provideContext(services)),
+        RenHandlers.register(ctx).pipe(
+          Effect.andThen(Controls.register(ctx)),
+          Effect.andThen(Slash.register(ctx)),
+          Effect.provideContext(services),
+        ),
       ),
       Effect.catch((error) => Effect.logWarning("The Ren plugin registers nothing", error)),
     )

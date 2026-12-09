@@ -55,6 +55,7 @@ export class Service extends Context.Service<
     readonly me: Effect.Effect<Option.Option<string>>
     readonly child: (sessionId: Session.ID) => Effect.Effect<Option.Option<Child>>
     readonly finished: Effect.Effect<Stream.Stream<Child>, never, Scope.Scope>
+    readonly connected: Effect.Effect<Stream.Stream<Session.ID>, never, Scope.Scope>
   }
 >()("@ren/opencode/Mirror") {}
 
@@ -92,6 +93,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
       const lock = yield* Semaphore.make(1)
       const watchers = new Map<Session.ID, { readonly watcher: Watcher; readonly fiber: Fiber.Fiber<void> }>()
       const done = yield* PubSub.unbounded<Child>()
+      const opened = yield* PubSub.unbounded<Session.ID>()
       const people = new Map<Space.ID, ReadonlyMap<string, string>>()
       const asked = new Set<string>()
       const signedIn: { id?: string } = {}
@@ -179,6 +181,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
           )
           yield* titles.frame(sessionId, frame)
           yield* requests.frame(sessionId, frame)
+          if (frame.type === "server.connected") yield* PubSub.publish(opened, sessionId)
           // oxlint-disable-next-line ren/no-comments -- A subagent's events come on its root session's chat; its parent is the root or an earlier subagent.
           if (
             frame.type === "session.created" &&
@@ -251,6 +254,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
             ),
           ),
         finished: Effect.map(PubSub.subscribe(done), Stream.fromSubscription),
+        connected: Effect.map(PubSub.subscribe(opened), Stream.fromSubscription),
         watch: Effect.fn("Mirror.watch")(function* (sessionId) {
           yield* lock.withPermit(
             Effect.gen(function* () {

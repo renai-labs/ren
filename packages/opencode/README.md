@@ -271,6 +271,8 @@ The `model` of `createSession` and `moveSession` is the TUI's current model; the
 
 To add a feature: add its methods and events to `rpc.ts`, its handlers to `handlers.ts` (map failures with `answer`), its command logic to `commands.ts` as plain functions over `Surface`, and its keymap entries or slots to `tui.tsx`. Test the handlers through a real OpenCode (`OpenCodeHost`, `host.client.rpc(RenRpc.Definition)`), and the commands with `host.promise`, the Promise client a TUI gets, and a recording stand-in for the dialogs, toasts and router. No test runs `tui.tsx`: OpenCode does not publish its TUI, so check the keymap entries and slots by hand in a stock OpenCode (Install).
 
+Ren's own commands come from a Ren session's brain: Ren's `/feedback`, the space's and agent's commands, and its MCP servers' prompts. When a watched session's chat connects (Multiplayer), `Slash` lists them (`command.list`) and adds each one that OpenCode does not already have as an OpenCode command, described with ` (Ren)`. Running one in a Ren session sends it to the brain (`session.command`), and the mirror shows the brain's message and its turn; in another session it fails with a message. A command OpenCode has too, such as `/init`, stays OpenCode's: it sends its prompt, which reaches the brain as any prompt does.
+
 Built-in commands keep their names and act on Ren sessions through hooks and events: `/rename` (Rename), `/compact` and the model picker (Session controls), and stop.
 
 Planned features:
