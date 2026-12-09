@@ -691,8 +691,8 @@ export function SessionsChart() {
 export function StartChart() {
   const { frame, width, seen } = useFrame()
   const rows = [
-    { label: "EC2 hand, running", value: 0.002, color: COLOR.ec2, text: "2 ms tool call" },
     { label: "Mac, running", value: 0.009, color: COLOR.mac, text: "9 ms tool call" },
+    { label: "EC2, running", value: 0.012, color: COLOR.ec2, text: "12 ms tool call" },
     { label: "Paused E2B sandbox", value: 0.39, color: COLOR.e2b, text: "0.39 s (p95 0.64 s)" },
     { label: "Durable Object, cold", value: 0.74, color: COLOR.do, text: "0.74 s" },
     { label: "New E2B sandbox", value: 2.8, color: COLOR.e2b, text: "2.8 s (p95 3.1 s)" },

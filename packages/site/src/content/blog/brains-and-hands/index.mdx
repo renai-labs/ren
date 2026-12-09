@@ -22,7 +22,7 @@ import {
 
 Every agent has two parts. The **brain** is where the harness is hosted and runs the agent loop. The **hands** are the execution environment where the agent uses its tools: shell, files, git and more.
 
-The idea of [brains and hands](https://www.anthropic.com/research/managed-agents) is that each part can be hosted separately. Splitting them buys flexibility and costs you a distributed system — latency on every tool call, plus questions of scale, recovery, cost and isolation.
+The idea of [brains and hands](https://www.anthropic.com/research/managed-agents) is that each part can be hosted separately. Splitting them buys flexibility and costs you a distributed system - latency on every tool call, plus questions of scale, recovery, cost and isolation.
 
 Everyone is experimenting. Cursor got to 99%+ reliability by [moving their loop to Temporal](https://cursor.com/blog/cloud-agent-lessons). Cloudflare got idle cost to zero with [a Durable Object per agent](https://blog.cloudflare.com/project-think/). Vercel made any harness survive a crash mid-turn with [a durable log](https://vercel.com/blog/making-every-harness-durable).
 
@@ -34,10 +34,10 @@ We picked one environment from each family of infrastructure an agent can run on
 
 - **Dedicated instances** (EC2, ECS). Always on, and billed for every hour, busy or idle. We used Docker containers on one c5.2xlarge, each pinned to 1 core with 2 GB.
 - **Ephemeral sandboxes** (E2B). A fresh VM per session that pauses when idle and scales to zero. We used sandboxes with 1 vCPU and 2 GB.
-- **Durable Objects** (DO). A serverless object per session that keeps its own storage, wakes on request and bills only while it runs. We used one per session, as a brain only: it has no shell or filesystem to serve as a hand.
+- **Durable Objects** (DO). A serverless object with its own storage that wakes on request and bills only while running. We used one per session, as a brain only: it has no shell or filesystem.
 - **The developer’s own machine** (Mac). The laptop already in use day to day. We used an M2 Pro laptop. Cloud brains reached it as a hand through a tunnel.
 
-Each environment served as a brain, a hand or both. Every pair ran [opencode](https://opencode.ai) 2.4.4, unmodified, in us-east-1 (the laptop was in Bangalore).
+Each environment served as a brain, a hand or both. Every pair ran [opencode](https://opencode.ai) 2.4.4, unmodified, in us-east-1 (the laptop was in Bangalore, India).
 
 | Brain \ Hand | Colocated | Mac | EC2 | E2B |
 | ------------ | :-------: | :-: | :-: | :-: |
@@ -120,7 +120,7 @@ We loaded one 1 vCPU, 2 GB machine at a time, with every session fixing a failin
   </figcaption>
 </figure>
 
-> The brain is the limit: about 4 sessions at once stay responsive, regardless of the hand’s distance.
+> The brain is the limit - about 4 sessions at once stay responsive, regardless of the hand’s distance.
 
 ### Why a brain fills up
 
@@ -169,7 +169,7 @@ At real session lengths, compute is cheap: 1,000 five-minute sessions cost $7–
 
 ### Startup
 
-**Pair:** brain and hand on one EC2 container or one E2B sandbox.
+**Pair:** colocated - the brain runs its tools on its own EC2 container or E2B sandbox.
 
 **Best for:** a team’s own trusted agents.
 
@@ -180,40 +180,39 @@ At real session lengths, compute is cheap: 1,000 five-minute sessions cost $7–
 **Trade-offs:**
 
 - No isolation between sessions: sessions on one machine can read each other’s files.
-- No recovery: a machine failure loses the session.
-- Higher latency under load: with 1,000 one-hour sessions a month, more than 4 are busy at once for about 10 hours.
+- No built-in recovery: a new machine needs the session log and a workspace snapshot.
+- Higher latency above 4 busy sessions at once; out of memory at 64.
 
 ### Small and Mid-size Business
 
-**Pair:** a Durable Object brain per session, an E2B hand paused when idle.
+**Pair:** a Durable Object brain and an E2B hand for each session, the hand paused when idle.
 
 **Best for:** automations that wait on CI, reviews or schedules.
 
 - Cost: the Durable Object bills only while busy.
 - Start time: a paused sandbox resumes in 0.4 s with its files and processes; a cold object answers in about 1.2 s.
-- Recovery: after a machine failure, the session continued after one new message, in 12 s.
+- Built-in recovery: the object’s storage survives a machine failure; the session resumed in 12 s.
 
 **Trade-offs:**
 
 - Highest cloud latency: 246 ms per tool call, 16.3 s per 40-step task.
-- One session per object: an object with 5 sessions failed.
 - Session limit: about 1,000 tool calls (see the appendix).
 
 ### Enterprise
 
-**Pair:** an E2B brain, one E2B hand per session, the log outside the brain.
+**Pair:** an E2B brain, with one E2B hand per session.
 
-**Best for:** untrusted code, customer data and many users. Ren runs this pair, or the startup’s colocated sandbox.
+**Best for:** untrusted code, customer data and many users.
 
-- Isolation between sessions: a session can’t read another session’s files or processes.
-- Low latency with one provider: 43 ms per tool call, 8.4 s per 40-step task.
-- Recovery from a brain failure: a new brain replays the log and continues after a new message, in 7.7–16.6 s.
+- Isolation: sessions can’t read each other’s files or processes.
+- Low latency on one provider: 43 ms per tool call.
+- Brain recovery: a new brain replays the log; the session resumed in 7.7–16.6 s.
 
 **Trade-offs:**
 
-- Higher latency with a distant hand: our task took 7.4 s with the hand in the same region and 23.2 s with a hand 216 ms away.
+- Higher latency with a distant hand: 7.4 s per task nearby, 23.2 s at 216 ms.
 - Higher cost: a hand per session raises 1,000 five-minute sessions from $7 to $13.
-- Hand failure: without a workspace snapshot, all work was lost in 10 of 22 runs.
+- No built-in hand recovery: without a workspace snapshot, a hand failure lost all work in 10 of 22 runs.
 
 ## Future work
 
@@ -262,7 +261,7 @@ Our EC2 container was 12% faster than an Intel Fargate task and 2.3× slower tha
 
 ## Limitations
 
-- Figures 1–3 come from the first run: all EC2 containers shared one c5.2xlarge, and the test runner was a laptop in Bangalore, about 270 ms from us-east-1.
+- Figures 1–3 come from the first run: all EC2 containers shared one c5.2xlarge, and the test runner was a laptop in Bangalore, India, about 270 ms from us-east-1.
 - The model service ran in us-east-1, so brains elsewhere paid extra latency for model calls: 4–35 ms for Durable Objects, 71 ms for E2B and 247 ms for the laptop (Figures 1 and 3).
 - A Durable Object takes only a location hint in the API: ours ran in five different cities.
 - Costs are modelled from list prices ([AWS Fargate](https://aws.amazon.com/fargate/pricing/), [E2B](https://e2b.dev/pricing), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)).
