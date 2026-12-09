@@ -168,3 +168,55 @@ test("events of a subagent session stay out of the stream", () => {
   expect(result.state.ended).toBe(false)
   expect(result.parts).toEqual([])
 })
+
+test("a subagent's call waits until the brain names its child session, and names it as the call's sessionID", () => {
+  const child = Session.ID.create()
+  const input = { agent: "general", description: "List files", prompt: "Run ls" }
+  const result = run([
+    { type: "session.tool.input.started", data: { ...step, id: "call_1", name: "subagent" } },
+    { type: "session.tool.called", data: { ...step, id: "call_1", input, executed: false } },
+    { type: "session.created", data: { sessionID: child, parentID: sessionID } },
+    {
+      type: "session.tool.progress",
+      data: { ...step, id: "call_1", metadata: { sessionID: child, status: "running" } },
+    },
+    {
+      type: "session.tool.success",
+      data: { ...step, id: "call_1", content: [{ type: "text", text: "done" }], executed: false },
+    },
+  ])
+  expect(result.parts).toEqual([
+    { type: "tool-input-start", id: "call_1", toolName: "subagent", providerExecuted: true },
+    {
+      type: "tool-call",
+      toolCallId: "call_1",
+      toolName: "subagent",
+      input: JSON.stringify({ ...input, sessionID: child }),
+      providerExecuted: true,
+    },
+    { type: "tool-result", toolCallId: "call_1", toolName: "subagent", result: "done" },
+  ])
+})
+
+test("a subagent that fails before it names a child still reaches the stream as a called tool with the error", () => {
+  const input = { agent: "general", description: "List files", prompt: "Run ls" }
+  const result = run([
+    { type: "session.tool.input.started", data: { ...step, id: "call_1", name: "subagent" } },
+    { type: "session.tool.called", data: { ...step, id: "call_1", input, executed: false } },
+    {
+      type: "session.tool.failed",
+      data: { ...step, id: "call_1", error: { type: "tool.execution", message: "no agent" }, executed: false },
+    },
+  ])
+  expect(result.parts).toEqual([
+    { type: "tool-input-start", id: "call_1", toolName: "subagent", providerExecuted: true },
+    {
+      type: "tool-call",
+      toolCallId: "call_1",
+      toolName: "subagent",
+      input: JSON.stringify(input),
+      providerExecuted: true,
+    },
+    { type: "tool-result", toolCallId: "call_1", toolName: "subagent", result: "no agent", isError: true },
+  ])
+})
