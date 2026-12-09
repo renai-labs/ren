@@ -126,25 +126,32 @@ export const layer = Layer.effect(
         const key = options.occurrence ? `${step}:${options.occurrence}` : step
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const [recorded] = yield* transaction
-              .insert(table)
-              .values({
-                id: Onboarding.ID.create(),
-                organization_id: organizationId,
-                user_id: userId,
-                steps: { [step]: now, [key]: now },
-              })
-              .onConflictDoUpdate({
-                target: [table.organization_id, table.user_id],
-                set: { steps: sql`excluded.steps || ${table.steps}`, updated_at: sql`now()` },
-                setWhere: sql`not jsonb_exists(${table.steps}, ${key})`,
-              })
-              .returning({ steps: table.steps })
+            const insert = (user: Auth.UserID | null, key: string) =>
+              transaction
+                .insert(table)
+                .values({
+                  id: Onboarding.ID.create(),
+                  organization_id: organizationId,
+                  user_id: user,
+                  steps: { [step]: now, [key]: now },
+                })
+                .onConflictDoUpdate({
+                  target: [table.organization_id, table.user_id],
+                  set: { steps: sql`excluded.steps || ${table.steps}`, updated_at: sql`now()` },
+                  setWhere: sql`not jsonb_exists(${table.steps}, ${key})`,
+                })
+                .returning({ steps: table.steps })
+                .pipe(Effect.map((rows) => rows.at(0)?.steps))
+            const recorded = yield* insert(userId, key)
             if (!recorded) return null
-            const keys = Object.keys(recorded.steps)
+            const keys = Object.keys(recorded)
             const reward = rewards[step]
-            const pays =
-              !options.occurrence || keys.filter((each) => each.startsWith(`${step}:`)).length <= (reward?.upTo ?? 1)
+            const occurrences = (steps: Readonly<Record<string, string>>) =>
+              Object.keys(steps).filter((each) => each.startsWith(`${step}:`)).length
+            const members = userId ? yield* insert(null, `${step}:${userId}`) : undefined
+            const pays = userId
+              ? !reward?.upTo || Boolean(members && occurrences(members) <= reward.upTo)
+              : !options.occurrence || occurrences(recorded) <= (reward?.upTo ?? 1)
             if (!reward || !pays) return { keys, grant: null }
             yield* transaction
               .update(table)
@@ -192,7 +199,12 @@ export const layer = Layer.effect(
         ),
         personal: checklist(
           PersonalStep.literals,
-          rewards,
+          Object.fromEntries(
+            PersonalStep.literals.flatMap((step) => {
+              const reward = rewards[step]
+              return reward ? [[step, { microUsd: reward.microUsd }]] : []
+            }),
+          ),
           person.userId,
           rows.find((row) => row.userId === person.userId),
         ),

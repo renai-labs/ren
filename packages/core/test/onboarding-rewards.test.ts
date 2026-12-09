@@ -94,6 +94,37 @@ describe("OnboardingRewards", () => {
     }),
   )
 
+  testEffect(layer({ [Onboarding.steps.personal.appsConnected]: { microUsd: 3_000_000, upTo: 2 } })).live(
+    "pays a personal step for an organization's members up to the reward's limit, and offers each member one payment",
+    () =>
+      Effect.gen(function* () {
+        const onboarding = yield* Onboarding.Service
+        const organizationId = yield* Seed.organization()
+        const ada = yield* Seed.actor(organizationId, "owner")
+        const grace = yield* Seed.actor(organizationId, "member")
+        const joan = yield* Seed.actor(organizationId, "member")
+        yield* Effect.forEach([ada, grace, joan], (member) =>
+          onboarding.recordPersonal(member, Onboarding.steps.personal.appsConnected),
+        )
+        expect(yield* Queue.takeN(grants, 2)).toEqual(
+          [ada, grace].map((member) => grant(organizationId, 3_000_000, `onboarding:apps.connected:${member.userId}`)),
+        )
+        const other = yield* Seed.organization()
+        const hedy = yield* Seed.actor(other, "owner")
+        yield* onboarding.recordPersonal(hedy, Onboarding.steps.personal.appsConnected)
+        expect(yield* Queue.take(grants)).toEqual(grant(other, 3_000_000, `onboarding:apps.connected:${hedy.userId}`))
+        expect(yield* Queue.size(grants)).toBe(0)
+        const apps = (info: Onboarding.Info) =>
+          info.personal.steps.find((state) => state.step === Onboarding.steps.personal.appsConnected)
+        expect(apps(yield* onboarding.get(grace))).toEqual(
+          expect.objectContaining({ reward: { microUsd: 3_000_000 }, earnedMicroUsd: 3_000_000 }),
+        )
+        expect(apps(yield* onboarding.get(joan))).toEqual(
+          expect.objectContaining({ reward: { microUsd: 3_000_000 }, earnedMicroUsd: 0 }),
+        )
+      }),
+  )
+
   it.live("pays for each member who joins, once each, up to the reward's limit", () =>
     Effect.gen(function* () {
       const onboarding = yield* Onboarding.Service
