@@ -1,5 +1,6 @@
 var site = [
   "/blog",
+  "/contact",
   "/delete-account",
   "/demo",
   "/docs",
