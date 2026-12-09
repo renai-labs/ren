@@ -954,13 +954,14 @@ const FIGURE_CSS = `
 [data-bh=cube][data-tone=fault] [data-bh=node]{fill:var(--bh-fault)}
 [data-bh=cube][data-tone=restore] [data-bh=edge],[data-bh=cube][data-tone=restore] [data-bh=node]{stroke:var(--bh-restore)}
 [data-bh=cube][data-tone=restore] [data-bh=node]{fill:var(--bh-restore)}
+[data-bh=session]{fill:var(--bh-edge);transition:fill .4s}
+[data-bh=session][data-tone=fault]{fill:var(--bh-fault)}
 [data-bh=wire]{fill:none;stroke:var(--bh-edge);stroke-width:1;stroke-dasharray:4 4;transition:stroke .4s,opacity .4s}
 [data-bh=wire][data-flow]{animation:bh-flow .9s linear infinite}
 [data-bh=wire][data-flow=back]{animation-direction:reverse}
 [data-bh=wire][data-tone=fault]{stroke:var(--bh-fault)}
 [data-bh=wire][data-tone=restore]{stroke:var(--bh-restore)}
 [data-bh=cut]{fill:none;stroke:var(--bh-fault);stroke-width:1;stroke-linecap:round;transition:opacity .4s}
-[data-bh=pulse]{animation:bh-pulse 1.4s ease-in-out infinite}
 [data-bh=move]{transform-box:fill-box;transform-origin:center;transition:transform .7s cubic-bezier(.165,.84,.44,1),opacity .5s ease-out}
 [data-bh=move][data-part=spawn]{transition:none}
 [data-bh=move][data-part=back]{transition:transform 1.2s cubic-bezier(.165,.84,.44,1),opacity .6s ease-out}
@@ -968,7 +969,6 @@ const FIGURE_CSS = `
 [data-bh=wire][data-move]{transition:d .7s cubic-bezier(.165,.84,.44,1),stroke .4s,opacity .4s}
 [data-bh=name]{fill:var(--l-muted);font:500 4.6px "DM Mono",ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase}
 @keyframes bh-flow{to{stroke-dashoffset:-8}}
-@keyframes bh-pulse{50%{opacity:.25}}
 @keyframes bh-shake{20%{transform:translateX(-2px)}40%{transform:translateX(2px)}60%{transform:translateX(-1.5px)}80%{transform:translateX(1.5px)}}
 @media (prefers-reduced-motion:reduce){[data-bh=fig] *{animation:none!important;transition:none!important}}
 `
@@ -1083,15 +1083,24 @@ const ISOLATION_FRAMES: [IsolationFrame, ...IsolationFrame[]] = [
 ]
 const [ISOLATION_START] = ISOLATION_FRAMES
 
-const SESSION = 0.6
 const APART = 2
+
+function Session(props: { at: Point; name: string; tone?: Tone }) {
+  const [x, y] = props.at
+  return (
+    <g>
+      <circle data-bh="session" data-tone={props.tone ?? "plain"} cx={x} cy={y} r={2.6} />
+      <Name at={[x, y - 7]}>{props.name}</Name>
+    </g>
+  )
+}
 
 function IsolationScene(props: { frame: IsolationFrame }) {
   const { split, leak } = props.frame
   const shiftA = split ? -APART : 0
   const shiftB = split ? APART : 0
   const branch = (port: number, row: number) =>
-    `M${fixed(iso([2.4, port, 1.2]))}L${fixed(iso([4.2, port, 1.2]))}L${fixed(iso([4.2, row, 1.2]))}L${fixed(iso([6.9, row, 1.2]))}`
+    `M${fixed(iso([2.4, port, 1.2]))}L${fixed(iso([4.2, port, 1.2]))}L${fixed(iso([4.2, row, 1.2]))}L${fixed(iso([7.2, row, 1.2]))}`
   const wall = iso([7.2, 0.6 + APART, 1.2])
   return (
     <svg viewBox="-111 -73 420 214" className="block w-full" aria-hidden="true">
@@ -1106,21 +1115,19 @@ function IsolationScene(props: { frame: IsolationFrame }) {
           <Cube at={[6, -0.6, 0]} size={[2.4, 2.4, 2.4]} nodes />
           <Name at={shift(iso([6, -0.6, 2.4]), [0, -8])}>hand A</Name>
         </g>
-        <Cube at={[6.9, 0.3, 0.9]} size={[SESSION, SESSION, SESSION]} tone={leak && !split ? "fault" : "plain"} />
-        <Name at={shift(iso([6.9, 0.3, 1.5]), [0, -4])}>a</Name>
+        <Session at={iso([7.2, 0.6, 1.2])} name="a" tone={leak && !split ? "fault" : "plain"} />
       </g>
       <g data-bh="move" style={moved(iso([0, shiftB, 0]))}>
         <g style={{ opacity: split ? 1 : 0, transition: "opacity .5s" }}>
           <Cube at={[6, 0.6, 0]} size={[2.4, 2.4, 2.4]} nodes />
           <Name at={shift(iso([6, 0.6, 2.4]), [0, -8])}>hand B</Name>
         </g>
-        <Cube at={[6.9, 1.5, 0.9]} size={[SESSION, SESSION, SESSION]} />
-        <Name at={shift(iso([6.9, 1.5, 1.5]), [0, -4])}>b</Name>
+        <Session at={iso([7.2, 1.8, 1.2])} name="b" />
       </g>
       <Wire d={branch(0.6, 0.6 + shiftA)} flow="" />
       <Wire d={branch(1.8, 1.8 + shiftB)} flow="" />
       <Wire
-        d={line(iso([7.2, 1.5 + shiftB, 1.2]), split ? wall : iso([7.2, 0.9, 1.2]))}
+        d={line(iso([7.2, 1.8 + shiftB, 1.2]), split ? wall : iso([7.2, 0.6, 1.2]))}
         flow=""
         tone="fault"
         style={{ opacity: leak ? 1 : 0 }}
@@ -1175,7 +1182,7 @@ const SIDE = 2.4
 const STORE_GAP = 4
 const RAIL = 0.74
 
-function Machine(props: { at: number; side: -1 | 1; part: Part; storeName: string; name: string; pulse?: boolean }) {
+function Machine(props: { at: number; side: -1 | 1; part: Part; storeName: string; name: string }) {
   const x = props.at
   const storeX = x + props.side * STORE_GAP
   const face = props.side < 0 ? x : x + SIDE
@@ -1193,11 +1200,6 @@ function Machine(props: { at: number; side: -1 | 1; part: Part; storeName: strin
       <g data-bh="move" data-part={props.part} style={partStyle(props.part, iso([props.side * STORE_GAP, 0, 0]))}>
         <g data-bh={props.part === "dying" ? "shake" : undefined}>
           <Cube at={[x, 0, 0]} size={[SIDE, SIDE, SIDE]} tone={toneOf(props.part)} nodes />
-          {props.pulse ? (
-            <g data-bh="pulse">
-              <Cube at={[x + 0.9, 0.9, RAIL - 0.3]} size={[SESSION, SESSION, SESSION]} />
-            </g>
-          ) : null}
           <Name at={shift(iso([x, 0, SIDE]), [0, -8])}>{props.name}</Name>
         </g>
       </g>
@@ -1210,9 +1212,9 @@ function RecoveryScene(props: { frame: RecoveryFrame }) {
   return (
     <svg viewBox="-133 -71 420 214" className="block w-full" aria-hidden="true">
       <Machine at={0} side={-1} part={brain} storeName="session log" name="brain" />
-      <Machine at={5.6} side={1} part={hand} storeName="workspace snapshot" name="hand" pulse />
+      <Machine at={5.6} side={1} part={hand} storeName="workspace snapshot" name="hand" />
       <Wire
-        d={line(iso([SIDE, SIDE / 2, RAIL]), iso([6.5, SIDE / 2, RAIL]))}
+        d={line(iso([SIDE, SIDE / 2, RAIL]), iso([5.6, SIDE / 2, RAIL]))}
         flow={link === "up" ? "" : undefined}
         tone={link === "up" ? "plain" : "fault"}
       />
