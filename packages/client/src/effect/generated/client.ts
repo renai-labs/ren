@@ -20,11 +20,17 @@ const adaptGroupHealth = (raw: RawClient["health"]) => ({ get: EndpointHealthGet
 
 const EndpointMeGet = (raw: RawClient["me"]) => () => raw["me.get"]({}).pipe(Effect.mapError(mapClientError))
 
+type MeUpdateRequest = Parameters<RawClient["me"]["me.update"]>[0]
+type MeUpdateInput = { readonly timeZone: MeUpdateRequest["payload"]["timeZone"] }
+const EndpointMeUpdate = (raw: RawClient["me"]) => (input: MeUpdateInput) =>
+  raw["me.update"]({ payload: { timeZone: input["timeZone"] } }).pipe(Effect.mapError(mapClientError))
+
 const EndpointMeRequestDeletion = (raw: RawClient["me"]) => () =>
   raw["me.requestDeletion"]({}).pipe(Effect.mapError(mapClientError))
 
 const adaptGroupMe = (raw: RawClient["me"]) => ({
   get: EndpointMeGet(raw),
+  update: EndpointMeUpdate(raw),
   requestDeletion: EndpointMeRequestDeletion(raw),
 })
 
@@ -223,6 +229,65 @@ const EndpointJoinLinkAccept = (raw: RawClient["join-link"]) => (input: JoinLink
 const adaptGroupJoinLink = (raw: RawClient["join-link"]) => ({
   preview: EndpointJoinLinkPreview(raw),
   accept: EndpointJoinLinkAccept(raw),
+})
+
+type OrganizationMemberListRequest = Parameters<RawClient["organization-member"]["organization-member.list"]>[0]
+type OrganizationMemberListInput = {
+  readonly page: OrganizationMemberListRequest["query"]["page"]
+  readonly pageSize: OrganizationMemberListRequest["query"]["pageSize"]
+}
+const EndpointOrganizationMemberList =
+  (raw: RawClient["organization-member"]) => (input: OrganizationMemberListInput) =>
+    raw["organization-member.list"]({ query: { page: input["page"], pageSize: input["pageSize"] } }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+const adaptGroupOrganizationMember = (raw: RawClient["organization-member"]) => ({
+  list: EndpointOrganizationMemberList(raw),
+})
+
+type OrganizationInvitationListRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.list"]
+>[0]
+type OrganizationInvitationListInput = {
+  readonly status?: OrganizationInvitationListRequest["query"]["status"]
+  readonly page: OrganizationInvitationListRequest["query"]["page"]
+  readonly pageSize: OrganizationInvitationListRequest["query"]["pageSize"]
+}
+const EndpointOrganizationInvitationList =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationListInput) =>
+    raw["organization-invitation.list"]({
+      query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+type OrganizationInvitationCreateRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.create"]
+>[0]
+type OrganizationInvitationCreateInput = {
+  readonly email: OrganizationInvitationCreateRequest["payload"]["email"]
+  readonly role: OrganizationInvitationCreateRequest["payload"]["role"]
+  readonly spaceIds: OrganizationInvitationCreateRequest["payload"]["spaceIds"]
+}
+const EndpointOrganizationInvitationCreate =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationCreateInput) =>
+    raw["organization-invitation.create"]({
+      payload: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+type OrganizationInvitationCancelRequest = Parameters<
+  RawClient["organization-invitation"]["organization-invitation.cancel"]
+>[0]
+type OrganizationInvitationCancelInput = { readonly id: OrganizationInvitationCancelRequest["params"]["id"] }
+const EndpointOrganizationInvitationCancel =
+  (raw: RawClient["organization-invitation"]) => (input: OrganizationInvitationCancelInput) =>
+    raw["organization-invitation.cancel"]({ params: { id: input["id"] }, payload: {} }).pipe(
+      Effect.mapError(mapClientError),
+    )
+
+const adaptGroupOrganizationInvitation = (raw: RawClient["organization-invitation"]) => ({
+  list: EndpointOrganizationInvitationList(raw),
+  create: EndpointOrganizationInvitationCreate(raw),
+  cancel: EndpointOrganizationInvitationCancel(raw),
 })
 
 type OrganizationInviteLinkCreateRequest = Parameters<
@@ -1042,11 +1107,24 @@ type SessionArchiveInput = { readonly id: SessionArchiveRequest["params"]["id"] 
 const EndpointSessionArchive = (raw: RawClient["session"]) => (input: SessionArchiveInput) =>
   raw["session.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
+type SessionPromptRequest = Parameters<RawClient["session"]["session.prompt"]>[0]
+type SessionPromptInput = {
+  readonly id: SessionPromptRequest["params"]["id"]
+  readonly text: SessionPromptRequest["payload"]["text"]
+  readonly delivery: SessionPromptRequest["payload"]["delivery"]
+}
+const EndpointSessionPrompt = (raw: RawClient["session"]) => (input: SessionPromptInput) =>
+  raw["session.prompt"]({
+    params: { id: input["id"] },
+    payload: { text: input["text"], delivery: input["delivery"] },
+  }).pipe(Effect.mapError(mapClientError))
+
 const adaptGroupSession = (raw: RawClient["session"]) => ({
   list: EndpointSessionList(raw),
   get: EndpointSessionGet(raw),
   create: EndpointSessionCreate(raw),
   archive: EndpointSessionArchive(raw),
+  prompt: EndpointSessionPrompt(raw),
 })
 
 type ChatAccessRequest = Parameters<RawClient["chat"]["chat.access"]>[0]
@@ -1408,6 +1486,25 @@ const adaptGroupLink = (raw: RawClient["link"]) => ({
     pullRequests: EndpointLinkSessionPullRequests(raw),
   },
   task: { pullRequests: EndpointLinkTaskPullRequests(raw) },
+})
+
+type SessionPermissionsSessionPermissionsRequest = Parameters<
+  RawClient["session-permissions"]["session.permissions"]
+>[0]
+type SessionPermissionsSessionPermissionsInput = {
+  readonly id: SessionPermissionsSessionPermissionsRequest["params"]["id"]
+  readonly action?: SessionPermissionsSessionPermissionsRequest["query"]["action"]
+  readonly resource?: SessionPermissionsSessionPermissionsRequest["query"]["resource"]
+}
+const EndpointSessionPermissionsSessionPermissions =
+  (raw: RawClient["session-permissions"]) => (input: SessionPermissionsSessionPermissionsInput) =>
+    raw["session.permissions"]({
+      params: { id: input["id"] },
+      query: { action: input["action"], resource: input["resource"] },
+    }).pipe(Effect.mapError(mapClientError))
+
+const adaptGroupSessionPermissions = (raw: RawClient["session-permissions"]) => ({
+  session: { permissions: EndpointSessionPermissionsSessionPermissions(raw) },
 })
 
 type LabelListRequest = Parameters<RawClient["label"]["label.list"]>[0]
@@ -2481,6 +2578,8 @@ const adaptClient = (raw: RawClient) => ({
   "space-join-request": adaptGroupSpaceJoinRequest(raw["space-join-request"]),
   "space-invite-link": adaptGroupSpaceInviteLink(raw["space-invite-link"]),
   "join-link": adaptGroupJoinLink(raw["join-link"]),
+  "organization-member": adaptGroupOrganizationMember(raw["organization-member"]),
+  "organization-invitation": adaptGroupOrganizationInvitation(raw["organization-invitation"]),
   "organization-invite-link": adaptGroupOrganizationInviteLink(raw["organization-invite-link"]),
   "organization-join-link": adaptGroupOrganizationJoinLink(raw["organization-join-link"]),
   "environment-template": adaptGroupEnvironmentTemplate(raw["environment-template"]),
@@ -2508,6 +2607,7 @@ const adaptClient = (raw: RawClient) => ({
   "template-install": adaptGroupTemplateInstall(raw["template-install"]),
   "task-activity": adaptGroupTaskActivity(raw["task-activity"]),
   link: adaptGroupLink(raw["link"]),
+  "session-permissions": adaptGroupSessionPermissions(raw["session-permissions"]),
   label: adaptGroupLabel(raw["label"]),
   view: adaptGroupView(raw["view"]),
   schedule: adaptGroupSchedule(raw["schedule"]),

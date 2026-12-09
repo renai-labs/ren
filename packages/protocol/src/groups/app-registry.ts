@@ -9,8 +9,18 @@ import { Authentication } from "../middleware/authentication.js"
 import { Primitive } from "../primitive.js"
 
 export const AppRegistryGroup = Primitive.group(AppRegistry.definition, "sdk", [
-  Primitive.list(AppRegistry.definition),
-  Primitive.get(AppRegistry.definition),
+  Primitive.list(AppRegistry.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Search Ren's registry of 350+ apps by name or category. Read-only. Use it before you say a service can't be reached, then ask a person to connect the app with app_request_connect.",
+    }),
+  ),
+  Primitive.get(AppRegistry.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Return one registry app: what it does, its tools and their prices, its skills and its webhook presets.",
+    }),
+  ),
 ])
 
 export const AppToolsGroup = HttpApiGroup.make("app-tools")

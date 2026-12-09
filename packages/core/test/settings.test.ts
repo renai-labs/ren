@@ -354,6 +354,30 @@ describe("RenSettings.apply", () => {
     }),
   )
 
+  it.live("Ren's own skills reach a brain's pull in the Ren layer, and an edit of one changes that layer's hash", () =>
+    Effect.gen(function* () {
+      const settings = yield* Settings.Service
+      const s = yield* setup
+      const skill = (instructions: string) => ({
+        type: "content" as const,
+        description: "Use it when the team asks about schedules.",
+        requiredCredentials: [],
+        instructions,
+        files: { "reference.md": "Cron examples." },
+      })
+      yield* apply({ settings: renSettings("House rules."), agents: [], skills: { "ren-schedules": skill("First.") } })
+      const first = yield* layersOf(settings, s.brainId)
+      yield* apply({ settings: renSettings("House rules."), agents: [], skills: { "ren-schedules": skill("Second.") } })
+      const second = yield* layersOf(settings, s.brainId)
+      expect([first.ren.skills, second.ren.settings?.instructions]).toEqual([
+        { "ren-schedules": skill("First.") },
+        "House rules.",
+      ])
+      expect(second.ren.skills?.["ren-schedules"]?.instructions).toBe("Second.")
+      expect(second.ren.hash).not.toBe(first.ren.hash)
+    }),
+  )
+
   it.live("writes the system labels with their fixed IDs, once however often it runs", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service

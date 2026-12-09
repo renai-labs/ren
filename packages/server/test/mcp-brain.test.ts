@@ -7,7 +7,7 @@ import { HostMcp } from "@ren/host-api/host-mcp"
 import { Brain } from "@ren/schema/brain"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
-import { Clock, Effect, Layer } from "effect"
+import { Clock, Effect, Layer, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter } from "effect/http"
 import { Routes } from "../src/routes.js"
 import { SlackMcp } from "../src/slack-mcp.js"
@@ -117,6 +117,28 @@ describe("Ren MCP for a brain", () => {
       }),
   )
 
+  it.live("me_update sets the time zone of the sender that a call names, and refuses a zone that is not IANA", () =>
+    Effect.gen(function* () {
+      const subject = yield* chat()
+      const member = yield* subject.join("member", { inSpace: true })
+      const headers = yield* subject.headers({ userId: member })
+      expect(yield* tool(headers, "me_update", { timeZone: "Europe/Berlin" })).toMatchObject({
+        isError: false,
+        structuredContent: { user: { id: member, timeZone: "Europe/Berlin" } },
+      })
+      expect(yield* tool(headers, "me_get")).toMatchObject({
+        structuredContent: { user: { id: member, timeZone: "Europe/Berlin" } },
+      })
+      expect(yield* tool(yield* subject.headers(), "me_get")).toMatchObject({
+        structuredContent: { user: { id: subject.createdBy, timeZone: null } },
+      })
+      expect(yield* tool(headers, "me_update", { timeZone: "Mars/Olympus_Mons" })).toMatchObject({ isError: true })
+      expect(yield* tool(headers, "me_update", { timeZone: null })).toMatchObject({
+        structuredContent: { user: { id: member, timeZone: null } },
+      })
+    }),
+  )
+
   it.live(
     "schedule_create with this-chat sets a follow-up for the chat that calls it, owned by its sender (schedules S20)",
     () =>
@@ -135,6 +157,23 @@ describe("Ren MCP for a brain", () => {
           structuredContent: { target: { sessionId: subject.sessionId }, ownerId: subject.createdBy, status: "active" },
         })
       }),
+  )
+
+  it.live("session_prompt refuses the chat that calls it, and session_permissions decides a request in it", () =>
+    Effect.gen(function* () {
+      const subject = yield* chat()
+      const headers = yield* subject.headers()
+      expect(yield* tool(headers, "session_prompt", { id: subject.sessionId, text: "Hello." })).toMatchObject({
+        isError: true,
+        content: [{ text: expect.stringContaining("InvalidRequestError: This is the chat you are in.") }],
+      })
+      expect(
+        yield* tool(headers, "session_permissions", { id: subject.sessionId, action: "bash", resource: "ls" }),
+      ).toMatchObject({
+        isError: false,
+        structuredContent: { agent: "ren", interactive: true, decision: { effect: "allow", rules: [] } },
+      })
+    }),
   )
 
   it.live(
@@ -172,6 +211,44 @@ describe("Ren MCP for a brain", () => {
         ).toMatchObject({
           isError: true,
           content: [{ text: expect.stringContaining("ForbiddenError") }],
+        })
+      }),
+  )
+
+  it.live(
+    "an admin's agent invites a person by email into a space through Better Auth, sees it pending and cancels it",
+    () =>
+      Effect.gen(function* () {
+        const subject = yield* chat()
+        const admin = yield* subject.join("admin", { inSpace: true })
+        const headers = yield* subject.headers({ userId: admin })
+        const invited = yield* tool(headers, "organization_invitation_create", {
+          email: "Newcomer@Example.com",
+          role: "admin",
+          spaceIds: [subject.spaceId],
+        })
+        expect(invited).toMatchObject({
+          isError: false,
+          structuredContent: {
+            email: "newcomer@example.com",
+            role: "admin",
+            status: "pending",
+            invitedBy: { id: admin },
+            spaces: [{ id: subject.spaceId }],
+          },
+        })
+        const id = Schema.decodeUnknownSync(Schema.Struct({ structuredContent: Schema.Struct({ id: Schema.String }) }))(
+          invited,
+        ).structuredContent.id
+        expect(yield* tool(headers, "organization_invitation_list")).toMatchObject({
+          structuredContent: { items: [{ id, status: "pending" }], total: 1 },
+        })
+        expect(
+          yield* tool(headers, "organization_invitation_create", { email: "newcomer@example.com", role: "member" }),
+        ).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("ConflictError") }] })
+        expect(yield* tool(headers, "organization_invitation_cancel", { id })).toMatchObject({
+          isError: false,
+          structuredContent: { id, status: "canceled" },
         })
       }),
   )

@@ -252,7 +252,7 @@ export const make = Effect.fnUntraced(function* (input: {
       editor.namespace({
         name: renServer,
         description:
-          "Work with the team’s spaces, chats, tasks, agents and apps. Publish artifacts: pages, sites, dashboards and apps, each at its own URL.",
+          "Ren itself: schedules, webhooks, tasks, chats, spaces, agents, the factory, apps and channels, memory, Drive, members, permissions, usage and billing, templates and onboarding. Publish artifacts: pages, sites, dashboards and apps, each at its own URL. Look here before you say you cannot schedule, track, remember, connect or publish something, and read the matching ren-* skill first.",
       })
     for (const each of namespaces(Ref.getUnsafe(latest), local)) editor.namespace(each)
   })

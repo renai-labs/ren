@@ -1,9 +1,24 @@
 export * as ScheduleTime from "./time.js"
 
 import { Database } from "@ren/db/database"
+import type { Schedule } from "@ren/schema/schedule"
 import { Cron, DateTime, Duration, Option, Result } from "effect"
 
 type Row = typeof Database.Schema.schedule.$inferSelect
+
+export const statusOf = (row: Pick<Row, "paused_reason" | "next_run_at">): Schedule.Status => {
+  if (row.paused_reason) return "paused"
+  return row.next_run_at ? "active" : "ended"
+}
+
+export const whenOf = (row: Pick<Row, "run_at" | "cron" | "time_zone" | "until_at">): Schedule.When =>
+  row.run_at
+    ? { at: DateTime.fromDateUnsafe(row.run_at) }
+    : {
+        cron: row.cron ?? "",
+        timeZone: row.time_zone ?? "UTC",
+        ...(row.until_at && { until: DateTime.fromDateUnsafe(row.until_at) }),
+      }
 
 const hour = Duration.toMillis(Duration.hours(1))
 

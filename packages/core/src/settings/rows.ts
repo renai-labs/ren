@@ -33,10 +33,11 @@ export const write = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   owner: Owner,
   settings: Settings.Info,
+  options: { readonly extra?: Readonly<Record<string, unknown>> } = {},
 ) {
   const duplicate = Settings.duplicateAlias(settings)
   if (duplicate) return yield* new Primitive.Conflict({ message: `Two references use the alias ${duplicate}.` })
-  const encoded = yield* Schema.encodeEffect(Settings.Info)(settings).pipe(Effect.orDie)
+  const encoded = { ...options.extra, ...(yield* Schema.encodeEffect(Settings.Info)(settings).pipe(Effect.orDie)) }
   yield* transaction
     .insert(Database.Schema.settings)
     .values({ ...owner, settings: encoded })

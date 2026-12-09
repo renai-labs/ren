@@ -20,6 +20,7 @@ describe("GET /me", () => {
         email: "ada@gmail.com",
         emailVerified: false,
         image: null,
+        timeZone: null,
       },
       organization: {
         id: expect.stringMatching(/^org_/),

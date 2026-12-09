@@ -3,9 +3,10 @@ export * as RenSettings from "./ren.js"
 import { Database } from "@ren/db/database"
 import { Agent } from "@ren/schema/agent"
 import { Label } from "@ren/schema/label"
+import { SessionSettings } from "@ren/schema/session/settings"
 import type { Settings } from "@ren/schema/settings"
 import { and, eq, isNull, notInArray, sql } from "drizzle-orm"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { SettingsRows } from "./rows.js"
 
 export interface DefaultAgent {
@@ -18,10 +19,13 @@ export interface DefaultAgent {
 export interface Defaults {
   readonly settings: Settings.Info
   readonly agents: ReadonlyArray<DefaultAgent>
+  readonly skills?: SessionSettings.Skills
 }
 
 export const apply = Effect.fnUntraced(function* (transaction: Database.Transaction, defaults: Defaults) {
-  yield* SettingsRows.write(transaction, SettingsRows.ren, defaults.settings)
+  yield* SettingsRows.write(transaction, SettingsRows.ren, defaults.settings, {
+    extra: yield* Schema.encodeEffect(SessionSettings.RenRow)({ skills: defaults.skills ?? {} }).pipe(Effect.orDie),
+  })
   yield* transaction
     .insert(Database.Schema.label)
     .values(Label.system.map((label) => ({ id: label.id, name: label.name })))

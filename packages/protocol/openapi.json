@@ -65,6 +65,53 @@
         },
         "description": "Return the signed-in user and their active organization, or `null` if they have none yet (for example, while an invitation is pending).",
         "summary": "Get the signed-in user"
+      },
+      "patch": {
+        "tags": ["me"],
+        "operationId": "me.update",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Auth.Me",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Auth.Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Set the time zone of the person you act for (the sender of the current message). Call it when they tell you their time zone or city; never guess one from a name, language or server clock. Ren uses it for their schedules and for the times you report to them.",
+        "summary": "Set the time zone of the signed-in user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Me.UpdateInput"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/me/deletion": {
@@ -223,7 +270,7 @@
             }
           }
         },
-        "description": "Return one page of the spaces that the caller can see.",
+        "description": "List the spaces you are in, with their names and descriptions.",
         "summary": "List spaces"
       },
       "post": {
@@ -310,7 +357,7 @@
             }
           }
         },
-        "description": "Create one space.",
+        "description": "Create a shared space for a team or a client, after a person's yes. The person you act for joins it as its first member; add others with space_member_create.",
         "summary": "Create space",
         "requestBody": {
           "content": {
@@ -389,7 +436,7 @@
             }
           }
         },
-        "description": "Return one space by ID or slug.",
+        "description": "Return one space by ID or slug: its name, description, factory and machine settings. To explain what a space is set up to do, also read space_settings_get, agent_list, schedule_list and webhook_list, and describe only what you read.",
         "summary": "Get space"
       }
     },
@@ -477,7 +524,7 @@
             }
           }
         },
-        "description": "Change one space.",
+        "description": "Change a space's name, description, icon, factory or machine settings. Read it first and change only what was asked. Show a factory change in words and save it after a yes; never change machine settings unless a person asks for exactly that.",
         "summary": "Update space",
         "requestBody": {
           "content": {
@@ -563,7 +610,7 @@
             }
           }
         },
-        "description": "Archive one space and return it. Archiving an archived space returns it unchanged.",
+        "description": "Archive a space: its members lose access to its chats, tasks, Drive and secrets. Only on a clear ask, and never the organization's first space.",
         "summary": "Archive space"
       }
     },
@@ -743,7 +790,7 @@
             }
           }
         },
-        "description": "Return one page of the space-members that the caller can see.",
+        "description": "List a space's members, active and pending (invited, not yet joined). Use it to answer who is in a space or whether someone has joined.",
         "summary": "List space-members"
       },
       "post": {
@@ -830,7 +877,7 @@
             }
           }
         },
-        "description": "Create one space-member.",
+        "description": "Add a person to a space by user ID, or by email when they have a pending invitation to the organization, after a member of the space asked. It fails for someone who is not in the organization yet: invite them to the organization first.",
         "summary": "Create space-member",
         "requestBody": {
           "content": {
@@ -918,7 +965,7 @@
             }
           }
         },
-        "description": "Archive one space-member and return it. Archiving an archived space-member returns it unchanged.",
+        "description": "Remove a person from a space: they lose its chats, apps and secrets. Only on a clear ask.",
         "summary": "Archive space-member"
       }
     },
@@ -1007,7 +1054,7 @@
             }
           }
         },
-        "description": "Return one page of the space-join-requests that the caller can see.",
+        "description": "List the requests to join a space, for its members to approve or decline.",
         "summary": "List space-join-requests"
       },
       "post": {
@@ -1622,6 +1669,335 @@
         },
         "description": "Add the signed-in person to the link’s space. Only people already in the space’s organization can join; anyone else gets a `ForbiddenError`. A person already in the space joins nothing and counts no use.",
         "summary": "Join a space with its invite link"
+      }
+    },
+    "/organization-members": {
+      "get": {
+        "tags": ["organization-member"],
+        "operationId": "organization-member.list",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationMember.Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationMember.Page"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the people in the organization with their role (owner, admin or member) and when they joined, oldest first. Any member can.",
+        "summary": "List organization-members"
+      }
+    },
+    "/organization-invitations": {
+      "get": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/OrganizationInvitation.Status"
+            },
+            "required": false
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Page"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "List the organization’s email invitations with their status, newest first. Use it to answer whether someone accepted. Only an admin or owner sees them; for anyone else the list is empty.",
+        "summary": "List organization-invitations"
+      },
+      "post": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.create",
+        "parameters": [],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Invite a person to the organization by email. Only an admin or owner can. Ren sends them the invitation email; when they accept, they join the organization and the spaces you list. Call it only when a person in the chat asked for exactly this invitation.",
+        "summary": "Create organization-invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInvitation.CreateInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
+    "/organization-invitations/{id}/cancel": {
+      "post": {
+        "tags": ["organization-invitation"],
+        "operationId": "organization-invitation.cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Auth.InvitationID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OrganizationInvitation.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationInvitation.Info"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Cancel a pending invitation, so that its link stops working. Only an admin or owner can. Call it only when a person in the chat asked for it.",
+        "summary": "cancel organization-invitation",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationInvitation.CancelInput"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/organization-invite-links": {
@@ -2637,7 +3013,7 @@
             }
           }
         },
-        "description": "Return one space-settings by ID.",
+        "description": "Return a space's settings: its instructions, model, default models, max steps, permission rules and references.",
         "summary": "Get space-settings"
       }
     },
@@ -2725,7 +3101,7 @@
             }
           }
         },
-        "description": "Change one space-settings.",
+        "description": "Change a space's instructions, model, default models, max steps, permission rules or references. Read them first and change only what a person asked; show a new instruction line before you add it. Never loosen a permission rule on your own.",
         "summary": "Update space-settings",
         "requestBody": {
           "content": {
@@ -2804,7 +3180,7 @@
             }
           }
         },
-        "description": "Return one organization-settings by ID.",
+        "description": "Return the organization's settings: its instructions, model, default models, max steps, permission rules and references, which apply in every space.",
         "summary": "Get organization-settings"
       }
     },
@@ -2892,7 +3268,7 @@
             }
           }
         },
-        "description": "Change one organization-settings.",
+        "description": "Change the organization's settings, which apply in every space. Only an admin can, and only on their clear ask. Read them first and change only what they asked.",
         "summary": "Update organization-settings",
         "requestBody": {
           "content": {
@@ -3940,7 +4316,7 @@
             }
           }
         },
-        "description": "Return one page of the agents that the caller can see.",
+        "description": "List the agents and subagents that a space can use, with their descriptions.",
         "summary": "List agents"
       },
       "post": {
@@ -4027,7 +4403,7 @@
             }
           }
         },
-        "description": "Create one agent.",
+        "description": "Create an agent for a space, after a person's yes: a name in lowercase letters and digits joined by dashes, a description, and settings. Its instructions and permission rules add to the organization's and the space's, and the strictest permission wins. A subagent takes no chats or tasks; other agents call it, so its description must say when.",
         "summary": "Create agent",
         "requestBody": {
           "content": {
@@ -4106,7 +4482,7 @@
             }
           }
         },
-        "description": "Return one agent by ID or slug.",
+        "description": "Return one agent with its instructions, model, max steps and permission rules.",
         "summary": "Get agent"
       }
     },
@@ -4194,7 +4570,7 @@
             }
           }
         },
-        "description": "Change one agent.",
+        "description": "Change an agent's name, description or settings. Read it first and change only what a person asked.",
         "summary": "Update agent",
         "requestBody": {
           "content": {
@@ -4280,7 +4656,7 @@
             }
           }
         },
-        "description": "Archive one agent and return it. Archiving an archived agent returns it unchanged.",
+        "description": "Archive an agent: its schedules pause, webhook requests to it are skipped, its open chats go on with Ren, and it leaves the factory. Say so and get a yes first.",
         "summary": "Archive agent"
       }
     },
@@ -4458,7 +4834,7 @@
             }
           }
         },
-        "description": "Return one page of the apps that the caller can see.",
+        "description": "List the apps your spaces can use, with their accounts. An app's `webhooks` are ready-made webhook presets for its service.",
         "summary": "List apps"
       },
       "post": {
@@ -4545,7 +4921,7 @@
             }
           }
         },
-        "description": "Create one app.",
+        "description": "Create an app from an MCP server and skills, for a service that Ren's registry lacks, when a person asks. A sign-in that needs a secret is theirs to finish on the app's page.",
         "summary": "Create app",
         "requestBody": {
           "content": {
@@ -4624,7 +5000,7 @@
             }
           }
         },
-        "description": "Return one app by ID or slug.",
+        "description": "Return one app with its MCP servers, skills and webhook presets.",
         "summary": "Get app"
       }
     },
@@ -5038,7 +5414,7 @@
             }
           }
         },
-        "description": "Return one page of the app-profiles that the caller can see.",
+        "description": "List app accounts: whose access Ren uses for each app, and the spaces that use it.",
         "summary": "List app-profiles"
       },
       "post": {
@@ -5937,7 +6313,7 @@
             }
           }
         },
-        "description": "Return one page of the app-registry that the caller can see.",
+        "description": "Search Ren's registry of 350+ apps by name or category. Read-only. Use it before you say a service can't be reached, then ask a person to connect the app with app_request_connect.",
         "summary": "List app-registry"
       }
     },
@@ -6006,7 +6382,7 @@
             }
           }
         },
-        "description": "Return one app-registry by ID or slug.",
+        "description": "Return one registry app: what it does, its tools and their prices, its skills and its webhook presets.",
         "summary": "Get app-registry"
       }
     },
@@ -6588,7 +6964,7 @@
             }
           }
         },
-        "description": "Return one page of the sessions that the caller can see.",
+        "description": "Find chats. `search` takes words that must each appear in the title or in a message from a person or an assistant; filter by space, agent, creator, origin (chat, task, schedule, webhook, slack, github, linear), status and dates. Read a chat with chat_messages. Look only through chats the request is about.",
         "summary": "List sessions"
       },
       "post": {
@@ -6675,7 +7051,7 @@
             }
           }
         },
-        "description": "Create one session.",
+        "description": "Start a new chat in a space with a first message that stands alone, optionally for one of the space's agents or with a model. Use it to hand separate work to the team's agents when a person asks, and link the new chat in your reply.",
         "summary": "Create session",
         "requestBody": {
           "content": {
@@ -6754,7 +7130,7 @@
             }
           }
         },
-        "description": "Return one session by ID.",
+        "description": "Return one chat: its space, agent, origin, title and status.",
         "summary": "Get session"
       }
     },
@@ -6832,8 +7208,106 @@
             }
           }
         },
-        "description": "Archive one session and return it. Archiving an archived session returns it unchanged.",
+        "description": "Archive a chat. Only on a clear ask, and never a chat that someone else is using.",
         "summary": "Archive session"
+      }
+    },
+    "/sessions/{id}/prompt": {
+      "post": {
+        "tags": ["session"],
+        "operationId": "session.prompt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message that the chat got.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session.Prompted"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Send a message into another existing chat, as the person you act for, to hand it work or tell it something. It queues behind that chat’s current turn and starts a turn when the chat is idle. Use it only when a person asked you to tell or ask that chat something; find the chat with session_list first. The other chat sees that the message came from this chat.",
+        "summary": "Send a message into another chat",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Session.PromptInput"
+              }
+            }
+          },
+          "required": true
+        }
       }
     },
     "/sessions/{id}/chat": {
@@ -7442,7 +7916,7 @@
             }
           }
         },
-        "description": "Return one page of the tasks that the caller can see.",
+        "description": "List tasks across your spaces or in one space, filtered by status, agent, owner, label or `search` (title, description, labels and number). Check for an existing task before you create one.",
         "summary": "List tasks"
       },
       "post": {
@@ -7529,7 +8003,7 @@
             }
           }
         },
-        "description": "Create one task.",
+        "description": "Create a task to track work on a space's board. Creating never starts it: assign an agent with task_assign. Write the title as the outcome, and the description so that someone who never saw this chat can do the work. Read the ren-tasks skill first.",
         "summary": "Create task",
         "requestBody": {
           "content": {
@@ -7608,7 +8082,7 @@
             }
           }
         },
-        "description": "Return one task by ID or slug.",
+        "description": "Return one task by its ID or its number, such as REN-12: its status, assignees, description, parent, labels and review state.",
         "summary": "Get task"
       }
     },
@@ -7696,7 +8170,7 @@
             }
           }
         },
-        "description": "Change one task.",
+        "description": "Change a task's title, description, status, priority, labels, parent or space. Change only what the work or a person calls for.",
         "summary": "Update task",
         "requestBody": {
           "content": {
@@ -7782,7 +8256,7 @@
             }
           }
         },
-        "description": "Archive one task and return it. Archiving an archived task returns it unchanged.",
+        "description": "Archive a task: it leaves Tasks, and its linked threads stop reaching it. Only when a person asks; finish done work with task_finish instead.",
         "summary": "Archive task"
       }
     },
@@ -7870,7 +8344,7 @@
             }
           }
         },
-        "description": "Run the assign action on one task.",
+        "description": "Assign a task to an agent, a person, or both. A newly assigned agent starts at once. In a factory, hand a task off by assigning the next agent the factory allows.",
         "summary": "assign task",
         "requestBody": {
           "content": {
@@ -7958,7 +8432,7 @@
             }
           }
         },
-        "description": "Run the start action on one task.",
+        "description": "Start the task's agent again, in a new chat or its last one.",
         "summary": "start task",
         "requestBody": {
           "content": {
@@ -8046,7 +8520,7 @@
             }
           }
         },
-        "description": "Run the review action on one task.",
+        "description": "Stop and ask a person to decide: the task shows under Needs review with your reason. Say plainly what they must decide and what happens after they approve.",
         "summary": "review task",
         "requestBody": {
           "content": {
@@ -8144,7 +8618,7 @@
             }
           }
         },
-        "description": "Run the finish action on one task.",
+        "description": "Mark a task done when the work is finished and nobody needs to decide. In a factory, only an agent allowed to finish may.",
         "summary": "finish task",
         "requestBody": {
           "content": {
@@ -8243,7 +8717,7 @@
             }
           }
         },
-        "description": "Create one task-comment.",
+        "description": "Comment on a task with a decision, a result or a blocker that people reading the task later should see. A comment is not a log of your commands.",
         "summary": "Create task-comment",
         "requestBody": {
           "content": {
@@ -8767,7 +9241,7 @@
             }
           }
         },
-        "description": "Return one page of the task-activities that the caller can see.",
+        "description": "Read a task's timeline, newest first: its changes, comments and chats.",
         "summary": "List task-activities"
       }
     },
@@ -9049,6 +9523,112 @@
         "summary": "List a task’s pull requests"
       }
     },
+    "/sessions/{id}/permissions": {
+      "get": {
+        "tags": ["session-permissions"],
+        "operationId": "session.permissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ],
+              "description": "With `resource`, the action of one request to decide, as a tool names it, such as `bash`, `edit` or `webfetch`."
+            },
+            "required": false
+          },
+          {
+            "name": "resource",
+            "in": "query",
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ],
+              "description": "With `action`, what the request acts on: a command, a file path or a URL."
+            },
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The permission rules that apply in a chat, each with the level that sets it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionPermissions.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Read the permission rules that apply in a chat, with the level each comes from, to explain why an action was refused or asked for approval, or what you may do. You cannot change rules; people change them in Ren’s settings.",
+        "summary": "Read the permissions of a chat"
+      }
+    },
     "/labels": {
       "get": {
         "tags": ["label"],
@@ -9126,7 +9706,7 @@
             }
           }
         },
-        "description": "Return one page of the labels that the caller can see.",
+        "description": "List the organization's task labels. Labels that start with `ren-` are Ren's own.",
         "summary": "List labels"
       },
       "post": {
@@ -9213,7 +9793,7 @@
             }
           }
         },
-        "description": "Create one label.",
+        "description": "Create a task label for the whole organization, only when a person asks. A name can't start with `ren-`.",
         "summary": "Create label",
         "requestBody": {
           "content": {
@@ -9578,7 +10158,7 @@
             }
           }
         },
-        "description": "Create one view.",
+        "description": "Save a filtered view of tasks, only when a person asks for one.",
         "summary": "Create view",
         "requestBody": {
           "content": {
@@ -9864,7 +10444,7 @@
             }
           }
         },
-        "description": "Return one page of the schedules that the caller can see.",
+        "description": "List a space's schedules with their time, target, status and last run. `search` matches the name or the saved message. Read a schedule before you change it.",
         "summary": "List schedules"
       },
       "post": {
@@ -9951,7 +10531,7 @@
             }
           }
         },
-        "description": "Create one schedule.",
+        "description": "Save a message that Ren sends on a time, even while the team is away: a cron in a time zone (optionally `until` a last time), one time (`at`) or a delay (`in`), to a new chat each run, back to this chat (`this-chat`) or to another chat. Read the ren-schedules skill first. Write the message so a fresh chat can act on it alone, ending with who gets the result and where. Default to weekdays in waking hours in the team's own time zone; never guess a zone. Runs are at least 5 minutes apart and a space has at most 50 active schedules. Each run sends the message as the person you act for, who becomes its owner.",
         "summary": "Create schedule",
         "requestBody": {
           "content": {
@@ -10030,7 +10610,7 @@
             }
           }
         },
-        "description": "Return one schedule by ID.",
+        "description": "Return one schedule with its saved message, time, target, agent, owner, status and why it paused. Read it before you change it, and edit its saved message rather than rewrite it from memory.",
         "summary": "Get schedule"
       }
     },
@@ -10118,7 +10698,7 @@
             }
           }
         },
-        "description": "Change one schedule.",
+        "description": "Change a schedule's name, message, time, target or agent. Read it first with schedule_get and change only what the person asked. A new message makes the person you act for its owner.",
         "summary": "Update schedule",
         "requestBody": {
           "content": {
@@ -10204,7 +10784,7 @@
             }
           }
         },
-        "description": "Archive one schedule and return it. Archiving an archived schedule returns it unchanged.",
+        "description": "Delete a schedule for good. Prefer schedule_pause, so the team can resume it; archive only when a person asks to delete it, or when a finite watch has ended.",
         "summary": "Archive schedule"
       }
     },
@@ -10282,7 +10862,7 @@
             }
           }
         },
-        "description": "Run the pause action on one schedule.",
+        "description": "Pause a schedule until someone resumes it. Prefer it to archiving.",
         "summary": "pause schedule",
         "requestBody": {
           "content": {
@@ -10370,7 +10950,7 @@
             }
           }
         },
-        "description": "Run the resume action on one schedule.",
+        "description": "Resume a paused schedule. When it paused itself (its last 5 runs failed, its owner left the space or its agent was removed), fix the cause first and say what you fixed.",
         "summary": "resume schedule",
         "requestBody": {
           "content": {
@@ -10458,7 +11038,7 @@
             }
           }
         },
-        "description": "Run the run action on one schedule.",
+        "description": "Run a schedule once now, outside its time: to test it, or when a person asks. It uses usage like any run.",
         "summary": "run schedule",
         "requestBody": {
           "content": {
@@ -10552,7 +11132,7 @@
             }
           }
         },
-        "description": "Return one page of the schedule-runs that the caller can see.",
+        "description": "List a schedule's recent runs, newest first, with their status, reason and the chat each started. Read them before you explain a late, failed or skipped run.",
         "summary": "List schedule-runs"
       }
     },
@@ -10633,7 +11213,7 @@
             }
           }
         },
-        "description": "Return one page of the webhooks that the caller can see.",
+        "description": "List a space's webhooks with their URL, mode (listening, shown as Debug, or live), agent and last request.",
         "summary": "List webhooks"
       },
       "post": {
@@ -10799,7 +11379,7 @@
             }
           }
         },
-        "description": "Return one webhook by ID.",
+        "description": "Return one webhook with its URL, mode, message, parser, agent, owner and, for a preset, its app's setup steps.",
         "summary": "Get webhook"
       }
     },
@@ -10887,7 +11467,7 @@
             }
           }
         },
-        "description": "Change one webhook.",
+        "description": "Change a webhook's message, parser, agent or mode. Set `mode: \"live\"` only after webhook_test passes on real recorded requests; live needs its owner and agent in the space, and a signing secret when its signature needs one. A change to the message, parser or agent makes the person you act for its owner.",
         "summary": "Update webhook",
         "requestBody": {
           "content": {
@@ -10973,7 +11553,7 @@
             }
           }
         },
-        "description": "Archive one webhook and return it. Archiving an archived webhook returns it unchanged.",
+        "description": "Delete a webhook: its URL stops answering. Only on a clear ask; to pause one, set its mode back to listening.",
         "summary": "Archive webhook"
       }
     },
@@ -11051,7 +11631,7 @@
             }
           }
         },
-        "description": "Run the rotateUrl action on one webhook.",
+        "description": "Give a webhook a new URL when the old one leaked. The service must be updated with the new URL, or its requests stop arriving.",
         "summary": "rotateUrl webhook",
         "requestBody": {
           "content": {
@@ -11666,7 +12246,7 @@
             }
           }
         },
-        "description": "Return one page of the artifacts that the caller can see.",
+        "description": "List the artifacts of your spaces or one space, with their links and status. Read, update and stop one with the Ren artifact tools.",
         "summary": "List artifacts"
       }
     },
@@ -12014,7 +12594,7 @@
             }
           }
         },
-        "description": "Return one page of the credentials that the caller can see.",
+        "description": "List the secrets and app accounts you can use, by name, env name, owner and websites, never their values. Use it to check that a secret exists; people add and change secrets in Ren's settings.",
         "summary": "List credentials"
       },
       "post": {
@@ -12180,7 +12760,7 @@
             }
           }
         },
-        "description": "Return one credential by ID.",
+        "description": "Return one secret or app account by ID, without its value.",
         "summary": "Get credential"
       }
     },
@@ -15911,7 +16491,7 @@
             }
           }
         },
-        "description": "Return one page of the channel-installs that the caller can see.",
+        "description": "List the organization's Slack and GitHub installs.",
         "summary": "List channel-installs"
       }
     },
@@ -16181,7 +16761,7 @@
             }
           }
         },
-        "description": "Return one page of the channel-mappings that the caller can see.",
+        "description": "List which Slack channels and GitHub repositories are linked to which space, with the person Ren runs unknown senders as.",
         "summary": "List channel-mappings"
       },
       "post": {
@@ -16268,7 +16848,7 @@
             }
           }
         },
-        "description": "Create one channel-mapping.",
+        "description": "Link a Slack channel or a GitHub repository to a space, after a person's yes. Each place links to one space. A Slack channel must have Ren invited (/invite @Ren) before it can be found or heard.",
         "summary": "Create channel-mapping",
         "requestBody": {
           "content": {
@@ -16356,7 +16936,7 @@
             }
           }
         },
-        "description": "Run the remove action on one channel-mapping.",
+        "description": "Unlink a Slack channel or a GitHub repository from its space, after a person's yes.",
         "summary": "remove channel-mapping",
         "requestBody": {
           "content": {
@@ -18934,6 +19514,10 @@
         },
         "additionalProperties": false
       },
+      "Auth.InvitationID": {
+        "type": "string",
+        "pattern": "^inv_"
+      },
       "Auth.Me": {
         "type": "object",
         "properties": {
@@ -18994,6 +19578,10 @@
         "type": "string",
         "pattern": "^org_"
       },
+      "Auth.Role": {
+        "type": "string",
+        "enum": ["owner", "admin", "member"]
+      },
       "Auth.SignInProvider": {
         "type": "string",
         "enum": ["google", "github", "slack"]
@@ -19038,6 +19626,20 @@
                 "type": "null"
               }
             ]
+          },
+          "timeZone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The person’s IANA time zone, such as Europe/Berlin. Ren uses it for their schedules and the times it tells them. Null until it is set."
           }
         },
         "required": ["id", "name", "email", "emailVerified"],
@@ -24431,6 +25033,24 @@
         "additionalProperties": false,
         "description": "What the server says about itself, in its initialize answer or its server card."
       },
+      "Me.UpdateInput": {
+        "type": "object",
+        "properties": {
+          "timeZone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Schedule.TimeZone"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An IANA time zone, such as Europe/Berlin or America/New_York. Null forgets it."
+          }
+        },
+        "required": ["timeZone"],
+        "additionalProperties": false
+      },
       "Memory.EditInput": {
         "type": "object",
         "properties": {
@@ -25355,6 +25975,126 @@
         "required": ["step", "completedAt", "reward", "earnedMicroUsd", "earnedByCallerMicroUsd"],
         "additionalProperties": false
       },
+      "OrganizationInvitation.CancelInput": {
+        "not": {
+          "type": "null"
+        }
+      },
+      "OrganizationInvitation.CreateInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 320
+          },
+          "role": {
+            "$ref": "#/components/schemas/OrganizationInvitation.Role"
+          },
+          "spaceIds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Space.ID"
+            },
+            "description": "Shared spaces that you are in. The person joins them when they accept. Everyone who joins also joins the organization’s first space."
+          }
+        },
+        "required": ["email"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Auth.InvitationID"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Auth.Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrganizationInvitation.Status"
+          },
+          "invitedBy": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/Auth.UserID"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "name"],
+            "additionalProperties": false
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "$ref": "#/components/schemas/Space.ID"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            },
+            "description": "The shared spaces that the person joins when they accept, in addition to the organization’s first space. Empty when the invitation is not pending."
+          },
+          "expiresAt": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "email", "role", "status", "invitedBy", "spaces", "expiresAt", "createdAt"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationInvitation.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["items", "page", "pageSize", "total"],
+        "additionalProperties": false
+      },
+      "OrganizationInvitation.Role": {
+        "type": "string",
+        "enum": ["member", "admin"],
+        "description": "The role the person gets when they join. Without it, `member`."
+      },
+      "OrganizationInvitation.Status": {
+        "type": "string",
+        "enum": ["pending", "accepted", "rejected", "canceled", "expired"],
+        "description": "Where the invitation stands: `pending` (sent, not answered yet), `accepted` (the person joined), `rejected` (the person said no), `canceled` (an admin or owner stopped it) or `expired` (not answered in time)."
+      },
       "OrganizationInviteLink.CreateInput": {
         "type": "object",
         "properties": {
@@ -25554,6 +26294,59 @@
         "type": "string",
         "minLength": 1,
         "maxLength": 128
+      },
+      "OrganizationMember.Info": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Auth.MemberID"
+          },
+          "userId": {
+            "$ref": "#/components/schemas/Auth.UserID"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Auth.Role"
+          },
+          "joinedAt": {
+            "type": "string"
+          }
+        },
+        "required": ["id", "userId", "name", "email", "role", "joinedAt"],
+        "additionalProperties": false
+      },
+      "OrganizationMember.Page": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrganizationMember.Info"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["items", "page", "pageSize", "total"],
+        "additionalProperties": false
       },
       "OrganizationSettings.Info": {
         "type": "object",
@@ -26160,6 +26953,35 @@
         "type": "string",
         "minLength": 1,
         "pattern": "^https:\\/\\/[^/\\s]+(?:\\/[^/\\s]+){2,}$"
+      },
+      "RelayOrigin.Info": {
+        "type": "object",
+        "properties": {
+          "fromSessionId": {
+            "type": "string"
+          },
+          "fromTitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "type": "string",
+            "description": "The name of the agent that sent it from that chat."
+          },
+          "person": {
+            "type": "string",
+            "description": "The person the agent acted for, as their name and email."
+          }
+        },
+        "required": ["fromSessionId", "fromTitle", "agent", "person"],
+        "additionalProperties": false,
+        "description": "The chat that an agent sent a message from, on behalf of the person it acts for."
       },
       "RenInference.Availability": {
         "type": "string",
@@ -27768,6 +28590,10 @@
         "required": ["id", "spaceId"],
         "additionalProperties": false
       },
+      "Session.Delivery": {
+        "type": "string",
+        "enum": ["steer", "queue"]
+      },
       "Session.DriveFile": {
         "type": "object",
         "properties": {
@@ -27975,6 +28801,32 @@
         },
         "required": ["items", "page", "pageSize", "total"],
         "additionalProperties": false
+      },
+      "Session.PromptInput": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The message. Write it so that it stands alone: that chat has not read this one."
+          },
+          "delivery": {
+            "$ref": "#/components/schemas/Session.Delivery"
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      },
+      "Session.Prompted": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "$ref": "#/components/schemas/SessionMessage.ID"
+          }
+        },
+        "required": ["messageId"],
+        "additionalProperties": false,
+        "description": "The message that the chat got."
       },
       "Session.ReadyAccess": {
         "type": "object",
@@ -29416,6 +30268,9 @@
           "webhook": {
             "$ref": "#/components/schemas/WebhookOrigin.Info"
           },
+          "relay": {
+            "$ref": "#/components/schemas/RelayOrigin.Info"
+          },
           "task": {
             "$ref": "#/components/schemas/TaskAssignment.Info"
           }
@@ -29536,6 +30391,88 @@
           }
         },
         "required": ["id"],
+        "additionalProperties": false
+      },
+      "SessionPermissions.Decision": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string"
+          },
+          "effect": {
+            "type": "string",
+            "enum": ["allow", "ask", "deny"],
+            "description": "What Ren does with the request in this chat. `ask` waits until a person in the chat approves it."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionPermissions.Rule"
+            },
+            "description": "The rules that match the request. With none, Ren allows it."
+          }
+        },
+        "required": ["action", "resource", "effect", "rules"],
+        "additionalProperties": false,
+        "description": "What Ren decides for one request of the chat’s agent."
+      },
+      "SessionPermissions.Info": {
+        "type": "object",
+        "properties": {
+          "agent": {
+            "type": "string",
+            "description": "The agent that the chat runs. The rules of the level `agent` are its own."
+          },
+          "interactive": {
+            "type": "boolean",
+            "description": "Whether a person can approve a request in the chat. Nobody can in a chat that a schedule, a webhook or a channel started, so `ask` works like `deny` there."
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionPermissions.Rule"
+            },
+            "description": "Every rule that applies in the chat, from Ren’s level to the agent’s."
+          },
+          "note": {
+            "type": "string",
+            "description": "How Ren combines the rules in this chat."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/SessionPermissions.Decision"
+          }
+        },
+        "required": ["agent", "interactive", "rules", "note"],
+        "additionalProperties": false,
+        "description": "The permission rules that apply in a chat, each with the level that sets it."
+      },
+      "SessionPermissions.Level": {
+        "type": "string",
+        "enum": ["ren", "organization", "space", "agent"],
+        "description": "Where a rule is set: Ren’s own settings, the organization’s, the chat’s space’s or the chat’s agent’s."
+      },
+      "SessionPermissions.Rule": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "resource": {
+            "type": "string",
+            "minLength": 1
+          },
+          "effect": {
+            "$ref": "#/components/schemas/Permission.RuleEffect"
+          },
+          "level": {
+            "$ref": "#/components/schemas/SessionPermissions.Level"
+          }
+        },
+        "required": ["action", "resource", "effect", "level"],
         "additionalProperties": false
       },
       "SessionUsage.Info": {
@@ -34304,6 +35241,12 @@
       "name": "join-link"
     },
     {
+      "name": "organization-member"
+    },
+    {
+      "name": "organization-invitation"
+    },
+    {
       "name": "organization-invite-link"
     },
     {
@@ -34383,6 +35326,9 @@
     },
     {
       "name": "link"
+    },
+    {
+      "name": "session-permissions"
     },
     {
       "name": "label"

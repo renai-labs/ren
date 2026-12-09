@@ -11,6 +11,7 @@ export const user = pgTable("user", {
   updatedAt: timestamp("updated_at")
     .$onUpdate(() => new Date())
     .notNull(),
+  timeZone: text("time_zone"),
 })
 
 export const session = pgTable(

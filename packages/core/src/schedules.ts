@@ -87,31 +87,17 @@ const problemOf = (stored: ReturnType<typeof storedOf>, at: Date) => {
   return null
 }
 
-const statusOf = (row: Row): Schedule.Status => {
-  if (row.paused_reason) return "paused"
-  return row.next_run_at ? "active" : "ended"
-}
-
-const whenOf = (row: Row): Schedule.When =>
-  row.run_at
-    ? { at: DateTime.fromDateUnsafe(row.run_at) }
-    : {
-        cron: row.cron ?? "",
-        timeZone: row.time_zone ?? "UTC",
-        ...(row.until_at && { until: DateTime.fromDateUnsafe(row.until_at) }),
-      }
-
 const toInfo = (row: Row, lastRun: Schedule.LastRun | undefined): Schedule.Info => ({
   id: row.id,
   spaceId: row.space_id,
   slug: row.slug,
   name: row.name,
   agentId: row.agent_id,
-  when: whenOf(row),
+  when: ScheduleTime.whenOf(row),
   target: row.target_session_id ? { sessionId: row.target_session_id } : "new-chat",
   message: row.message,
   ownerId: row.owner_id,
-  status: statusOf(row),
+  status: ScheduleTime.statusOf(row),
   pausedReason: row.paused_reason,
   nextRunAt: row.next_run_at && DateTime.fromDateUnsafe(row.next_run_at),
   lastRun: lastRun ?? null,

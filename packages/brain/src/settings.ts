@@ -6,7 +6,7 @@ import { Models } from "@ren/schema/models"
 import { Permission } from "@ren/schema/permission"
 import { Reference } from "@ren/schema/reference"
 import { Session } from "@ren/schema/session"
-import type { SessionSettings } from "@ren/schema/session/settings"
+import { SessionSettings } from "@ren/schema/session/settings"
 import { Settings } from "@ren/schema/settings"
 import { Array, Option, Predicate, Result, Schema, Struct } from "effect"
 
@@ -30,6 +30,7 @@ export const Resolved = Schema.Struct({
   primary: Agent,
   subagents: Schema.Array(Agent),
   references: Reference.List,
+  skills: Schema.optionalKey(SessionSettings.Skills),
   drives: Schema.optionalKey(Drive.Availability),
   hasHand: Schema.optionalKey(Schema.Boolean),
 }).annotate({ identifier: "BrainSettings.Resolved" })
@@ -166,6 +167,7 @@ export const resolve = (
         own.flatMap((settings) => settings.references.map((reference) => [reference.alias, reference] as const)),
       ).values(),
     ).toSorted((left, right) => left.alias.localeCompare(right.alias)),
+    ...(layers.ren.skills && { skills: layers.ren.skills }),
     ...(chat.drives && { drives: chat.drives }),
     ...(chat.hasHand === false && { hasHand: false }),
   })
@@ -173,17 +175,21 @@ export const resolve = (
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
+export const matching = <R extends Permission.Rule>(rules: ReadonlyArray<R>, request: Request) =>
+  rules.filter(
+    (rule) =>
+      matches(request.action, rule.action) && request.resources.some((resource) => matches(resource, rule.resource)),
+  )
+
 export const evaluate = (
-  agent: Agent,
+  agent: Pick<Agent, "permissions">,
   request: Request,
   options: { readonly interactive: boolean; readonly denied: Permission.RuleList },
 ): Decision => {
-  const effect = [...agent.permissions, ...options.denied]
-    .filter(
-      (rule) =>
-        matches(request.action, rule.action) && request.resources.some((resource) => matches(resource, rule.resource)),
-    )
-    .reduce<Decision["effect"]>((worst, rule) => (rank[rule.effect] > rank[worst] ? rule.effect : worst), "allow")
+  const effect = matching([...agent.permissions, ...options.denied], request).reduce<Decision["effect"]>(
+    (worst, rule) => (rank[rule.effect] > rank[worst] ? rule.effect : worst),
+    "allow",
+  )
   if (effect === "ask" && !options.interactive)
     return {
       effect: "deny",

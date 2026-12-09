@@ -7,10 +7,12 @@ import { Session } from "@ren/schema/session"
 import { SessionCapabilities } from "@ren/schema/session/capabilities"
 import type { PullRequest as PullRequestSchema } from "@ren/schema/pull-request"
 import type { SessionLinks } from "@ren/schema/session/links"
+import type { SessionPermissions } from "@ren/schema/session/permissions"
 import type { SessionUsage } from "@ren/schema/session/usage"
+import type { RelayOrigin } from "@ren/schema/relay-origin"
 import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
-import { Settings } from "@ren/schema/settings"
+import { Settings as SettingsSchema } from "@ren/schema/settings"
 import { Space } from "@ren/schema/space"
 import type { Usage } from "@ren/schema/usage"
 import {
@@ -39,6 +41,7 @@ import { Brains } from "./brains.js"
 import { Models } from "./models.js"
 import { Primitive } from "./primitive.js"
 import { PullRequest } from "./pull-request.js"
+import { Settings } from "./settings.js"
 import { SessionRunner } from "./session/runner.js"
 import { SessionPolicy } from "./session/policy.js"
 import { SpaceQueries } from "./space/queries.js"
@@ -60,10 +63,23 @@ export class PageTooLarge extends Schema.TaggedError<PageTooLarge>()("Session.Pa
 
 type Create = Primitive.Interface<typeof Session.definition>["create"]
 
-export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create"> & {
+export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "create" | "prompt"> & {
   readonly create: (
     ...args: Parameters<Create>
   ) => Effect.Effect<Effect.Success<ReturnType<Create>>, Effect.Error<ReturnType<Create>> | Models.Unavailable>
+  readonly prompt: (
+    actor: Actor.Info,
+    id: Session.ID,
+    input: Session.PromptInput,
+  ) => Effect.Effect<
+    Session.Prompted,
+    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid
+  >
+  readonly permissions: (
+    actor: Actor.Info,
+    id: Session.ID,
+    query: { readonly action?: string | undefined; readonly resource?: string | undefined },
+  ) => Effect.Effect<SessionPermissions.Info, Primitive.NotFound | Primitive.Invalid>
   readonly access: (
     actor: Actor.Info,
     id: Session.ID,
@@ -187,6 +203,9 @@ const cutDataUrls = (message: SessionMessage.Info): SessionMessage.Info => {
 
 const actions = SessionPolicy.actions
 
+const personOf = (user: { readonly name: string; readonly email: string }) =>
+  user.name.trim() ? `${user.name.trim()} (${user.email})` : user.email
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -200,6 +219,7 @@ export const layer = Layer.effect(
     const codecs = yield* TranscriptCodec.Registry
     const pulls = yield* PullRequest.Service
     const billing = yield* Billing.Service
+    const settings = yield* Settings.Service
     const historyAdmitted = yield* Semaphore.make(historyReads + historyWaiting)
     const historyReading = yield* Semaphore.make(historyReads)
     const historyMemory = yield* Semaphore.make(historyMemoryBytes)
@@ -310,6 +330,30 @@ export const layer = Layer.effect(
           }),
         )
         .pipe(Effect.timeoutOrElse({ duration: historyReadsWithin, orElse: () => Effect.fail(busy) }))
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- The sending chat's title stays in its own space: a chat in another space, such as a personal one, is named by its ID only.
+    const relayOf = Effect.fnUntraced(function* (actor: Actor.AgentInfo, targetSpaceId: string) {
+      const found = (yield* database.db
+        .select({
+          title: OpenCodeStore.state.title,
+          agent: Database.Schema.agent.name,
+          name: Database.Schema.user.name,
+          email: Database.Schema.user.email,
+        })
+        .from(Database.Schema.user)
+        .innerJoin(Database.Schema.agent, eq(Database.Schema.agent.id, actor.agent.agentId))
+        .leftJoin(OpenCodeStore.chat, eq(OpenCodeStore.chat.session_id, actor.agent.sessionId))
+        .where(eq(Database.Schema.user.id, actor.userId))
+        .pipe(Effect.orDie)).at(0)
+      if (!found)
+        return yield* Effect.die(new Error(`The caller of chat ${actor.agent.sessionId} has no user or agent`))
+      return {
+        fromSessionId: actor.agent.sessionId,
+        fromTitle: actor.agent.spaceId === targetSpaceId ? found.title : null,
+        agent: found.agent,
+        person: personOf(found),
+      } satisfies RelayOrigin.Info
     })
 
     const rootOf = Effect.fnUntraced(function* (actor: Actor.Info, id: Session.ID) {
@@ -544,7 +588,7 @@ export const layer = Layer.effect(
           .orderBy(asc(agent.name))
           .limit(1)
           .pipe(Effect.orDie)).at(0)
-        const decode = (stored: unknown) => Schema.decodeUnknownEffect(Settings.Info)(stored).pipe(Effect.orDie)
+        const decode = (stored: unknown) => Schema.decodeUnknownEffect(SettingsSchema.Info)(stored).pipe(Effect.orDie)
         const layer = (ownerId: string | undefined) => {
           const row = rows.find((each) => each.ownerId === ownerId)
           return row
@@ -689,14 +733,90 @@ export const layer = Layer.effect(
         )).at(0)
         return yield* brain.access(
           id,
-          {
-            userId: actor.userId,
-            memberId: yield* memberOf(actor),
-            ...(user && { name: user.name.trim() ? `${user.name.trim()} (${user.email})` : user.email }),
-          },
+          { userId: actor.userId, memberId: yield* memberOf(actor), ...(user && { name: personOf(user) }) },
           options,
         )
       }),
+      prompt: Effect.fn("Session.prompt")(function* (actor: Actor.Info, id: Session.ID, input: Session.PromptInput) {
+        if (actor.agent?.sessionId === id)
+          return yield* new Primitive.Invalid({
+            message: "This is the chat you are in. Send the message to another chat.",
+            field: "id",
+          })
+        const row = yield* read(actor, id)
+        if (!access.isAllowed({ actor, action: actions.prompt, resource: SessionPolicy.resource(row.membershipId) }))
+          return yield* new Primitive.Forbidden({ message: "You cannot send messages in this chat." })
+        if (row.session.archived_at)
+          return yield* new Primitive.Conflict({ message: "The chat is archived. Send the message to a chat in use." })
+        const relay = actor.agent && (yield* relayOf({ ...actor, agent: actor.agent }, row.session.space_id))
+        const messageId = SessionMessage.ID.create()
+        yield* sessions
+          .send({
+            sessionId: id,
+            messageId: Session.MessageID.make(messageId),
+            prompt: { text: input.text },
+            delivery: input.delivery,
+            sender: { userId: actor.userId, memberId: yield* memberOf(actor) },
+            ...(relay && { relay }),
+          })
+          .pipe(
+            Effect.catchTags({
+              "SessionRunner.NotFound": () => Effect.fail(notFound),
+              BrainUnavailable: Effect.die,
+              BrainRejectedError: (error) => Effect.fail(new Primitive.Conflict({ message: error.message })),
+            }),
+          )
+        return { messageId }
+      }),
+      permissions: Effect.fn("Session.permissions")(function* (
+        actor: Actor.Info,
+        id: Session.ID,
+        query: { readonly action?: string | undefined; readonly resource?: string | undefined },
+      ) {
+        if (Boolean(query.action) !== Boolean(query.resource))
+          return yield* new Primitive.Invalid({
+            message: "Pass both action and resource to check one request, or neither.",
+            field: query.action ? "resource" : "action",
+          })
+        const row = yield* read(actor, id, actions.permissions)
+        const pulled = yield* settings.pull(row.session.brain_id).pipe(Effect.orDie)
+        const named = pulled.chats.find((chat) => chat.id === id)?.agent
+        const primaries = pulled.layers.agents.filter((agent) => !agent.isSubagent)
+        const agent = primaries.find((each) => each.name === named) ?? primaries.at(0)
+        if (!agent) return yield* new Primitive.NotFound({ message: "The chat has no agent." })
+        const rules: ReadonlyArray<SessionPermissions.Rule> = [
+          ...(["ren", "organization", "space"] as const).flatMap((level) =>
+            (pulled.layers[level].settings?.permissions ?? []).map((rule) => ({ ...rule, level })),
+          ),
+          ...agent.settings.permissions.map((rule) => ({ ...rule, level: "agent" as const })),
+        ]
+        const interactive = (yield* Schema.decodeUnknownEffect(Session.StartInput)(
+          row.session.start_input ?? { sessionId: id, harness: row.session.harness },
+        ).pipe(Effect.orDie)).interactive
+        const asked = query.action && query.resource ? { action: query.action, resource: query.resource } : undefined
+        return {
+          agent: agent.name,
+          interactive,
+          rules,
+          note: [
+            "The strictest rule that matches a request wins: deny over ask over allow. A request that no rule matches is allowed. Each level only adds ask and deny rules, so no level loosens another.",
+            interactive
+              ? "Ask waits until a person in this chat approves; their “Always allow” skips the same ask for the rest of the chat."
+              : "Nobody can approve a request in this chat, so ask works like deny here.",
+          ].join(" "),
+          ...(asked && {
+            decision: {
+              ...asked,
+              effect: BrainSettings.evaluate(
+                { permissions: rules },
+                { action: asked.action, resources: [asked.resource] },
+                { interactive, denied: [] },
+              ).effect,
+              rules: BrainSettings.matching(rules, { action: asked.action, resources: [asked.resource] }),
+            },
+          }),
+        }
+      }),
     })
   }),
-)
+).pipe(Layer.provide(Settings.layer))

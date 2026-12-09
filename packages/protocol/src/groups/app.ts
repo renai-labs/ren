@@ -8,9 +8,21 @@ import { Authentication } from "../middleware/authentication.js"
 import { Primitive } from "../primitive.js"
 
 export const AppGroup = Primitive.group(App.definition, "sdk", [
-  Primitive.list(App.definition),
-  Primitive.get(App.definition),
-  Primitive.create(App.definition),
+  Primitive.list(App.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "List the apps your spaces can use, with their accounts. An app's `webhooks` are ready-made webhook presets for its service.",
+    }),
+  ),
+  Primitive.get(App.definition).annotateMerge(
+    OpenApi.annotations({ description: "Return one app with its MCP servers, skills and webhook presets." }),
+  ),
+  Primitive.create(App.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Create an app from an MCP server and skills, for a service that Ren's registry lacks, when a person asks. A sign-in that needs a secret is theirs to finish on the app's page.",
+    }),
+  ),
   Primitive.update(App.definition),
   Primitive.archive(App.definition),
   Primitive.action(App.definition, "transferOwnership"),

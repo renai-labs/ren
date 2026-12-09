@@ -1,9 +1,15 @@
+import { OpenApi } from "effect/http-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Mcp } from "../mcp.js"
 import { Primitive } from "../primitive.js"
 
 export const ArtifactGroup = Primitive.group(Artifact.definition, "sdk", [
-  Primitive.list(Artifact.definition),
+  Primitive.list(Artifact.definition).annotateMerge(
+    OpenApi.annotations({
+      description:
+        "List the artifacts of your spaces or one space, with their links and status. Read, update and stop one with the Ren artifact tools.",
+    }),
+  ),
   Primitive.get(Artifact.definition).annotate(
     Mcp.Hidden,
     "An agent reads an artifact with the Ren artifact_read tool, which publishes it too.",

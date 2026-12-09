@@ -264,6 +264,54 @@ export const OrganizationSettingsUpdate = (
     (client, request) => client["organization-settings"]["update"]({ ...request.params, ...request.payload }),
   )
 
+export const OrganizationMemberList = (input: Command.Command.Config.Infer<typeof Commands.OrganizationMemberList>) =>
+  Operation.run(
+    ClientApi.groups["organization-member"].endpoints["organization-member.list"],
+    {
+      query: { page: input["page"], pageSize: input["pageSize"] },
+      labels: { page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["organization-member"]["list"]({ ...request.query }),
+  )
+
+export const OrganizationInvitationList = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationList>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.list"],
+    {
+      query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+      labels: { status: "--status", page: "--page", pageSize: "--page-size" },
+    },
+    (client, request) => client["organization-invitation"]["list"]({ ...request.query }),
+  )
+
+export const OrganizationInvitationCreate = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationCreate>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.create"],
+    {
+      payload: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+      input: input["input"],
+      labels: { email: "--email", role: "--role", spaceIds: "--space-ids" },
+      lookups: {
+        spaceIds: (client, value) =>
+          client["space"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["organization-invitation"]["create"]({ ...request.payload }),
+  )
+
+export const OrganizationInvitationCancel = (
+  input: Command.Command.Config.Infer<typeof Commands.OrganizationInvitationCancel>,
+) =>
+  Operation.run(
+    ClientApi.groups["organization-invitation"].endpoints["organization-invitation.cancel"],
+    { params: { id: input["id"] }, input: input["input"], labels: { id: "<invitation>" } },
+    (client, request) => client["organization-invitation"]["cancel"]({ ...request.params, ...request.payload }),
+  )
+
 export const AgentList = (input: Command.Command.Config.Infer<typeof Commands.AgentList>) =>
   Operation.run(
     ClientApi.groups["agent"].endpoints["agent.list"],
@@ -681,6 +729,21 @@ export const SessionArchive = (input: Command.Command.Config.Infer<typeof Comman
       },
     },
     (client, request) => client["session"]["archive"]({ ...request.params }),
+  )
+
+export const SessionPrompt = (input: Command.Command.Config.Infer<typeof Commands.SessionPrompt>) =>
+  Operation.run(
+    ClientApi.groups["session"].endpoints["session.prompt"],
+    {
+      params: { id: input["id"] },
+      payload: { text: input["text"], delivery: input["delivery"] },
+      input: input["input"],
+      labels: { id: "<session>", text: "--text", delivery: "--delivery" },
+      lookups: {
+        id: (client, value) => client["session"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["session"]["prompt"]({ ...request.params, ...request.payload }),
   )
 
 export const TaskList = (input: Command.Command.Config.Infer<typeof Commands.TaskList>) =>
@@ -1922,6 +1985,21 @@ export const SessionPullRequests = (input: Command.Command.Config.Infer<typeof C
       },
     },
     (client, request) => client["link"]["session"]["pullRequests"]({ ...request.params }),
+  )
+
+export const SessionPermissions = (input: Command.Command.Config.Infer<typeof Commands.SessionPermissions>) =>
+  Operation.run(
+    ClientApi.groups["session-permissions"].endpoints["session.permissions"],
+    {
+      params: { id: input["id"] },
+      query: { action: input["action"], resource: input["resource"] },
+      labels: { id: "<session>", action: "--action", resource: "--resource" },
+      lookups: {
+        id: (client, value) => client["session"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) =>
+      client["session-permissions"]["session"]["permissions"]({ ...request.params, ...request.query }),
   )
 
 export const TaskPullRequests = (input: Command.Command.Config.Infer<typeof Commands.TaskPullRequests>) =>

@@ -16,7 +16,6 @@ import { Switch } from "@ren/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { RelativeTime } from "@ren/util/relative-time"
-import { localTimeZone } from "@ren/ui/time"
 import { Equal } from "effect"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
@@ -36,6 +35,8 @@ import {
 } from "../../lib/use-automations.js"
 import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
+import { RouterContext } from "../../lib/router-context.js"
+import { TimeZone } from "../../lib/time-zone.js"
 import { useNow } from "../../lib/use-now.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { Webhooks } from "../../lib/webhooks.js"
@@ -287,8 +288,8 @@ function TriggerSection(props: {
   onChange: (patch: Partial<Draft>) => void
 }) {
   const actions = useAutomationActions()
+  const context = RouterContext.useRouterContext()
   const draft = props.draft
-  const zone = localTimeZone()
   const cadence = Automations.cadenceOfDraft(draft)
   const kind = draft.trigger?.kind
   const preset = Automations.presetOfDraft(draft)
@@ -321,7 +322,12 @@ function TriggerSection(props: {
       only={saved ? "schedule" : undefined}
       presets={presets}
       onSchedule={(frequency) =>
-        props.onChange({ trigger: { kind: "schedule", cadence: Automations.startCadence(frequency, zone, cadence) } })
+        props.onChange({
+          trigger: {
+            kind: "schedule",
+            cadence: Automations.startCadence(frequency, TimeZone.preferred(context), cadence),
+          },
+        })
       }
       onWebhook={() => props.onChange({ trigger: { kind: "webhook", preset: null } })}
       onPreset={(chosen) =>
@@ -510,8 +516,9 @@ function Editor(props: {
 }) {
   const navigate = useNavigate()
   const actions = useAutomationActions()
+  const context = RouterContext.useRouterContext()
   const [initial, setInitial] = useState(() =>
-    Automations.draftOf(props.automation, props.initialSpace, localTimeZone(), props.initialTrigger),
+    Automations.draftOf(props.automation, props.initialSpace, TimeZone.preferred(context), props.initialTrigger),
   )
   const [draft, setDraft] = useState(initial)
   const automation = props.automation

@@ -37,13 +37,16 @@ import { Label } from "@ren/core/label"
 import { FileSystem } from "@ren/core/file-system"
 import { Memory } from "@ren/core/memory"
 import { OrganizationSettings } from "@ren/core/organization-settings"
+import { People } from "@ren/core/people"
 import { ScheduleTrigger } from "@ren/core/schedule-trigger"
 import { Schedules } from "@ren/core/schedules"
 import { Webhooks } from "@ren/core/webhooks"
 import { Session } from "@ren/core/session"
 import { SessionRunner } from "@ren/core/session/runner"
 import { SessionSync } from "@ren/core/session-sync"
+import { OrganizationInvitation } from "@ren/core/organization-invitation"
 import { OrganizationInviteLink } from "@ren/core/organization-invite-link"
+import { OrganizationMember } from "@ren/core/organization-member"
 import { Space } from "@ren/core/space"
 import { SpaceJoinRequest } from "@ren/core/space/join-request"
 import { SpaceInviteLink } from "@ren/core/space/invite-link"
@@ -114,6 +117,8 @@ import { HostPullHandler } from "./handlers/ren-host/pull.js"
 import { HostTokenHandler } from "./handlers/ren-host/token.js"
 import { SessionHandler } from "./handlers/api/session.js"
 import { OrganizationInviteLinkHandler, OrganizationJoinLinkHandler } from "./handlers/api/organization-invite-link.js"
+import { OrganizationInvitationHandler } from "./handlers/api/organization-invitation.js"
+import { OrganizationMemberHandler } from "./handlers/api/organization-member.js"
 import { SpaceHandler } from "./handlers/api/space.js"
 import { SpaceJoinRequestHandler } from "./handlers/api/space-join-request.js"
 import { SpaceMemberHandler } from "./handlers/api/space-member.js"
@@ -121,6 +126,7 @@ import { JoinLinkHandler, SpaceInviteLinkHandler } from "./handlers/api/space-in
 import { SpaceSettingsHandler } from "./handlers/api/space-settings.js"
 import { TaskHandler } from "./handlers/api/task.js"
 import { LinkHandler } from "./handlers/api/link.js"
+import { SessionPermissionsHandler } from "./handlers/api/session-permissions.js"
 import { TaskActivityHandler } from "./handlers/api/task-activity.js"
 import { TaskCommentHandler } from "./handlers/api/task-comment.js"
 import { SyncHandler } from "./handlers/sync.js"
@@ -203,6 +209,8 @@ export const layer = Layer.mergeAll(
         SpaceJoinRequestHandler,
         SpaceInviteLinkHandler,
         JoinLinkHandler,
+        OrganizationMemberHandler,
+        OrganizationInvitationHandler,
         OrganizationInviteLinkHandler,
         OrganizationJoinLinkHandler,
         MachineTemplateHandler,
@@ -227,6 +235,7 @@ export const layer = Layer.mergeAll(
         TaskHandler,
         TaskActivityHandler,
         LinkHandler,
+        SessionPermissionsHandler,
         TaskCommentHandler,
         LabelHandler,
         ViewHandler,
@@ -258,11 +267,14 @@ export const layer = Layer.mergeAll(
       Layer.provide([ActiveOrganizationLayer, AuthenticationLayer, Compression]),
       Layer.provide([
         Health.layer,
+        People.layer,
         Invitation.layer,
         Space.layer,
         SpaceMember.layer,
         SpaceJoinRequest.layer,
         SpaceInviteLink.layer,
+        OrganizationMember.layer,
+        OrganizationInvitation.layer,
         OrganizationInviteLink.layer,
         MachineTemplates.layer,
         Memory.layer,

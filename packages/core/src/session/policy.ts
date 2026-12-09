@@ -13,6 +13,8 @@ export const actions = {
   get: Primitive.action(Session.definition, "get"),
   create: Primitive.action(Session.definition, "create"),
   archive: Primitive.action(Session.definition, "archive"),
+  prompt: Primitive.action(Session.definition, "prompt"),
+  permissions: `${Session.definition.name}.permissions`,
   retry: `${Session.definition.name}.retry`,
   access: `${Session.definition.name}.access`,
   send: `${Session.definition.name}.send`,

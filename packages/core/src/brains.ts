@@ -30,12 +30,27 @@ import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm"
-import { Cause, Clock, Context, DateTime, Effect, Layer, Option, Redacted, Ref, Schedule, Schema, Struct } from "effect"
+import {
+  Cause,
+  Clock,
+  Config,
+  Context,
+  DateTime,
+  Effect,
+  Layer,
+  Option,
+  Redacted,
+  Ref,
+  Schedule,
+  Schema,
+  Struct,
+} from "effect"
 import { HttpClientError } from "effect/http"
 import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { AppResolve } from "./app/resolve.js"
 import { BrainClient } from "./brain-client.js"
+import { BrainContext } from "./brain-context.js"
 import { CredentialEnv } from "./credential-env.js"
 import { BrainHost } from "./brain-host.js"
 import { ChannelInstallQueries } from "./channel-install/queries.js"
@@ -194,6 +209,9 @@ export const layer = Layer.effect(
     const drives = yield* Drives.Service
     const brainHost = yield* BrainHost.Service
     const engine = yield* WorkflowEngine.WorkflowEngine
+    const appUrl = Option.getOrNull(
+      Option.map(yield* Config.option(Config.String("APP_URL")).pipe(Effect.orDie), (url) => url.replace(/\/$/u, "")),
+    )
     const prepared = new Map<Brain.ID, number>()
     const rejectedListeners = yield* Ref.make<ReadonlyArray<(sessionId: Session.ID) => Effect.Effect<void>>>([])
 
@@ -635,6 +653,7 @@ export const layer = Layer.effect(
           channels,
           layers: pulled.layers,
           memory: yield* Memory.roots(database.db, host).pipe(Effect.orDie),
+          context: yield* BrainContext.read(database.db, host, appUrl).pipe(Effect.orDie),
           computeRevision: applied.revision,
           chats: pulled.chats.map((chat) => {
             const capability = capabilities.get(chat.id)

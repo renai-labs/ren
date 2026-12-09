@@ -12,6 +12,7 @@ import { SearchDialog } from "./search-dialog.js"
 import { SettingsSidebar } from "./settings-sidebar.js"
 import { SpaceSidebar } from "./space-sidebar.js"
 import { TabBar } from "./tab-strip.js"
+import { TimeZone } from "../lib/time-zone.js"
 import { useMe } from "../lib/use-me.js"
 import { useCurrentChat } from "../lib/chat.js"
 import { Routing } from "../lib/routing.js"
@@ -62,6 +63,7 @@ export function AppShell() {
   const setPreference = Preference.useSetPreference()
   useSearchShortcut(() => setSearching((current) => !current))
   useNewTaskShortcut(() => setCreatingTask(true))
+  TimeZone.useSaveDetected()
   const path = Routing.useRenderedPath()
   const tabs = Preference.usePreference(AppearancePreferences.layout) === "tabs"
   return (

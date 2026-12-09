@@ -33,6 +33,12 @@ const decode = (settings: unknown) => Schema.decodeUnknownEffect(Settings.Info)(
 const withSettings = <A extends { readonly hash: string }>(layer: A, settings: unknown) =>
   Effect.map(decode(settings), (decoded) => ({ ...layer, settings: decoded }))
 
+const renSkills = (settings: unknown) =>
+  Schema.decodeUnknownEffect(SessionSettings.RenRow)(settings).pipe(
+    Effect.orDie,
+    Effect.map((row) => (row.skills ? { skills: row.skills } : {})),
+  )
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -121,9 +127,13 @@ export const layer = Layer.effect(
               const row = rows.find((each) => each.ownerId === ownerId)
               return row ? withSettings({ hash: row.hash }, row.settings) : Effect.succeed({ hash: null })
             }
+            const renRow = rows.find((each) => each.ownerId === Database.Schema.renOwner)
             return {
               layers: {
-                ren: yield* layer(Database.Schema.renOwner),
+                ren: {
+                  ...(yield* layer(Database.Schema.renOwner)),
+                  ...(renRow && (yield* renSkills(renRow.settings))),
+                },
                 organization: yield* layer(brain.organizationId),
                 space: yield* layer(brain.spaceId),
                 agents: yield* Effect.forEach(

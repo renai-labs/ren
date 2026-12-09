@@ -742,6 +742,33 @@ describe("settings in the cell", () => {
     }),
   )
 
+  it.live(
+    "a skill of Ren's own is listed in a chat, loads by the skill tool, and a pull that edits it reaches the chat",
+    () =>
+      Effect.gen(function* () {
+        const body = `schedules-${crypto.randomUUID()}`
+        const skill = (instructions: string) => ({
+          type: "content" as const,
+          description: "Use it when the team asks about schedules.",
+          requiredCredentials: [],
+          instructions,
+          files: {},
+        })
+        const opened = yield* open(TestSettings.layers({ renSkills: { "ren-schedules": skill(`First ${body}`) } }))
+        yield* opened.pull(TestSettings.layers({ renSkills: { "ren-schedules": skill(`First ${body}`) } }))
+        expect(yield* opened.harness.chat.skills(opened.sessionId)).toContainEqual(
+          expect.objectContaining({ id: "ren-schedules", description: "Use it when the team asks about schedules." }),
+        )
+        const first = stub.script({ tool: { name: "skill", input: { id: "ren-schedules" } } })
+        yield* opened.turn(first)
+        expect(JSON.stringify(first.calls.at(-1)?.body.messages)).toContain(`First ${body}`)
+        yield* opened.pull(TestSettings.layers({ renSkills: { "ren-schedules": skill(`Second ${body}`) } }))
+        const second = stub.script({ tool: { name: "skill", input: { id: "ren-schedules" } } })
+        yield* opened.turn(second)
+        expect(JSON.stringify(second.calls.at(-1)?.body.messages)).toContain(`Second ${body}`)
+      }),
+  )
+
   it.live("an app skill that a deny rule covers is refused by the skill tool and left out of a mention", () =>
     Effect.gen(function* () {
       const layers = TestSettings.layers({

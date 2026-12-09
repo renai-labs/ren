@@ -9,6 +9,8 @@ import { Skill } from "@opencode/schema/skill"
 import type { HandCopies } from "@ren/brain/hand/copies"
 import type { SkillSource } from "@ren/brain/skill/source"
 import type { AppCatalog } from "@ren/schema/app-catalog"
+import type { SessionSettings } from "@ren/schema/session/settings"
+import type { Skill as RenSkill } from "@ren/schema/skill"
 import { Effect, Equal, Hash, Option, Ref, Schema, Struct } from "effect"
 import type { GitSources } from "../../git-sources.js"
 import type { OpenCodeCopies } from "./copies.js"
@@ -34,6 +36,7 @@ export const make = Effect.fnUntraced(function* (input: {
   readonly hasWorkspace: boolean
   readonly sources: GitSources.Interface["skills"]
   readonly apps: Option.Option<AppCatalog.Info>
+  readonly ren: SessionSettings.Skills | undefined
   readonly onPrompt: Effect.Effect<void>
 }) {
   if (!input.isSession)
@@ -48,39 +51,50 @@ export const make = Effect.fnUntraced(function* (input: {
   const entriesOf = (apps: Option.Option<AppCatalog.Info>) =>
     Option.match(apps, { onNone: () => [], onSome: (info) => info.catalog.skills })
   const hasWorkspace = input.hasWorkspace
-  const prepare = Effect.fnUntraced(function* (apps: Option.Option<AppCatalog.Info>) {
+  // oxlint-disable-next-line ren/no-comments -- A content skill is named by its content: an edit gives a new directory.
+  const contentRegistration = (slug: string, declaration: RenSkill.Content): Registration => {
+    const identity = Math.abs(Hash.string(JSON.stringify(declaration))).toString(36)
+    const directory = `${root}/${slug}/${identity}`
+    const hasFiles = Object.keys(declaration.files).length > 0
+    return {
+      identity,
+      directory,
+      files: hasFiles
+        ? Option.some({
+            type: "inline" as const,
+            files: [["SKILL.md", declaration.instructions] as const, ...Object.entries(declaration.files)].map(
+              (file) => ({ path: file.at(0) ?? "", bytes: encoder.encode(file.at(1) ?? "") }),
+            ),
+          })
+        : Option.none(),
+      info: {
+        id: Skill.ID.make(slug),
+        name: Skill.Name.make(slug),
+        description: declaration.description,
+        path: AbsolutePath.make(`${directory}/skill.md`),
+        content: `${declaration.instructions}${hasFiles && !hasWorkspace ? noEnvironment : ""}`,
+      },
+    }
+  }
+  const prepare = Effect.fnUntraced(function* (
+    apps: Option.Option<AppCatalog.Info>,
+    ren: SessionSettings.Skills | undefined,
+  ) {
     const previous = yield* Ref.get(current)
+    const own = Object.entries(ren ?? {})
+      .toSorted(([left], [right]) => left.localeCompare(right))
+      .map(([slug, declaration]) => contentRegistration(slug, declaration))
+    const taken = new Set(own.map((registration) => String(registration.info.id)))
+    const shadowed = entriesOf(apps).filter((entry) => taken.has(entry.slug))
+    if (shadowed.length > 0)
+      yield* Effect.logWarning(
+        `Ren's own skill wins over the app skill of the same name: ${shadowed.map((entry) => `${entry.appSlug}/${entry.slug}`).join(", ")}`,
+      )
     const prepared = yield* Effect.forEach(
-      entriesOf(apps),
+      entriesOf(apps).filter((entry) => !taken.has(entry.slug)),
       Effect.fnUntraced(function* (entry) {
         const declaration = entry.declaration
-        if (declaration.type === "content") {
-          // oxlint-disable-next-line ren/no-comments -- An app has one definition, so a content skill is named by its content: an edit gives a new directory.
-          const identity = Math.abs(Hash.string(JSON.stringify(declaration))).toString(36)
-          const directory = `${root}/${entry.slug}/${identity}`
-          const hasFiles = Object.keys(declaration.files).length > 0
-          return [
-            {
-              identity,
-              directory,
-              files: hasFiles
-                ? Option.some({
-                    type: "inline" as const,
-                    files: [["SKILL.md", declaration.instructions] as const, ...Object.entries(declaration.files)].map(
-                      (file) => ({ path: file.at(0) ?? "", bytes: encoder.encode(file.at(1) ?? "") }),
-                    ),
-                  })
-                : Option.none(),
-              info: {
-                id: Skill.ID.make(entry.slug),
-                name: Skill.Name.make(entry.slug),
-                description: declaration.description,
-                path: AbsolutePath.make(`${directory}/skill.md`),
-                content: `${declaration.instructions}${hasFiles && !hasWorkspace ? noEnvironment : ""}`,
-              },
-            },
-          ] satisfies ReadonlyArray<Registration>
-        }
+        if (declaration.type === "content") return [contentRegistration(entry.slug, declaration)]
         const fallback = previous.filter(
           (registration) =>
             registration.info.id === entry.slug && Equal.equals(registration.source, declaration.upstream),
@@ -117,9 +131,9 @@ export const make = Effect.fnUntraced(function* (input: {
       }),
       { concurrency: 8 },
     )
-    return prepared.flat()
+    return [...own, ...prepared.flat()]
   })
-  yield* Ref.set(current, yield* prepare(input.apps))
+  yield* Ref.set(current, yield* prepare(input.apps, input.ren))
   const loaded = new Map<string, Registration>()
   const load = (id: string) => {
     const registration = Ref.getUnsafe(current).find((each) => each.info.id === id)

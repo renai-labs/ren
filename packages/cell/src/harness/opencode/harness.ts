@@ -16,7 +16,7 @@ import { BrainRejectedError, SessionNotStartedError } from "@ren/host-api/errors
 import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
 import type { StartBody } from "@ren/host-api/brain-api"
-import type { PullChat, PullMemory } from "@ren/host-api/ren-host-api"
+import type { PullChat, PullContext, PullMemory } from "@ren/host-api/ren-host-api"
 import { Model, type SendInput } from "@ren/schema/session"
 import {
   Clock,
@@ -40,6 +40,7 @@ import { BrainStorage } from "../../brain-storage.js"
 import { AppStore } from "../../app-store.js"
 import { ChannelStore } from "../../channel-store.js"
 import { MemoryStore } from "../../memory-store.js"
+import { ContextStore } from "../../context-store.js"
 import { Cell } from "../../cell.js"
 import { ChatSettings } from "../../chat-settings.js"
 import { GitSources } from "../../git-sources.js"
@@ -463,6 +464,7 @@ const send = Effect.fn("OpenCodeHarness.send")(function* (
         ...(input.channel && { channel: input.channel }),
         ...(input.schedule && { schedule: input.schedule }),
         ...(input.webhook && { webhook: input.webhook }),
+        ...(input.relay && { relay: input.relay }),
         ...(input.task && { task: input.task }),
       },
     })
@@ -495,6 +497,7 @@ const layerWith = (opener: Opener) =>
       const apps = yield* Effect.serviceOption(AppStore.Service)
       const channels = yield* Effect.serviceOption(ChannelStore.Service)
       const memory = yield* Effect.serviceOption(MemoryStore.Service)
+      const context = yield* Effect.serviceOption(ContextStore.Service)
       const address = yield* Effect.serviceOption(RenAddress.Service)
       const hostToken = yield* Effect.serviceOption(HostToken.Service)
       const found = yield* Effect.serviceOption(GitSources.Service)
@@ -538,6 +541,7 @@ const layerWith = (opener: Opener) =>
                 settings,
                 Option.some({ catalog, refreshKey }),
                 Option.isSome(memory) ? yield* memory.value.current : Option.none(),
+                Option.isSome(context) ? yield* context.value.current : Option.none(),
               )
             }),
           ),
@@ -594,6 +598,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     readonly refreshKey: Harness.Refresh
   }> = Option.none(),
   memory: Option.Option<PullMemory> = Option.none(),
+  context: Option.Option<PullContext> = Option.none(),
 ) {
   const client = server.client
   const state: {
@@ -683,23 +688,25 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
     const chatsUpdated = yield* resolveChats(update, models)
-    const brainWide = [update.models, update.apps, update.channels, update.memory].some(Boolean)
+    const brainWide = [update.models, update.apps, update.channels, update.memory, update.context].some(Boolean)
     if (!chatsUpdated && !brainWide) return
     const modelListChanged = encodeModels(models) !== encodeModels(state.models)
     state.models = models
     yield* server.configure({
       models,
       ...(update.memory && { memory: update.memory }),
+      ...(update.context && { context: update.context }),
       ...(update.apps && { apps: update.apps }),
       ...(update.channels && { channels: update.channels }),
       ...(Option.isSome(server.chats) && { chats: yield* Ref.get(server.chats.value.latest) }),
     })
     if (modelListChanged) yield* PubSub.publish(modelsChanged, undefined)
   })
-  // oxlint-disable-next-line ren/no-comments -- A pull while the harness was closed saved new layers and memory; an opening resolves each chat from them, not from what the chat had before.
+  // oxlint-disable-next-line ren/no-comments -- A pull while the harness was closed saved new layers, memory and context; an opening resolves each chat from them, not from what the chat had before.
   yield* configure({
     models: endpoints,
     ...(Option.isSome(memory) && { memory }),
+    ...(Option.isSome(context) && { context }),
   })
   const appliedModels = { value: encodeModels(endpoints) }
   const refreshModels = Option.match(models, {

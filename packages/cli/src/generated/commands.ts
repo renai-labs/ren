@@ -125,6 +125,41 @@ export const OrganizationSettingsUpdate = {
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
+export const OrganizationMemberList = {
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
+export const OrganizationInvitationList = {
+  status: Flag.Literals("status", ["pending", "accepted", "rejected", "canceled", "expired"]).pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "Where the invitation stands: `pending` (sent, not answered yet), `accepted` (the person joined), `rejected` (the person said no), `canceled` (an admin or owner stopped it) or `expired` (not answered in time).",
+    ),
+  ),
+  page: Flag.Finite("page").pipe(Flag.optional),
+  pageSize: Flag.Finite("page-size").pipe(Flag.optional),
+}
+
+export const OrganizationInvitationCreate = {
+  email: Flag.String("email").pipe(Flag.optional),
+  role: Flag.Literals("role", ["member", "admin"]).pipe(
+    Flag.optional,
+    Flag.withDescription("The role the person gets when they join."),
+  ),
+  spaceIds: Flag.String("space-ids").pipe(
+    Flag.atLeast(0),
+    Flag.withMetavar("list"),
+    Flag.withDescription("Shared spaces that you are in. Separate values with commas."),
+  ),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
+export const OrganizationInvitationCancel = {
+  id: Argument.String("invitation").pipe(Argument.withDescription("Invitation ID")),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
 export const AgentList = {
   spaceId: Flag.String("space").pipe(Flag.optional, Flag.withDescription("Space slug or ID")),
   isSubagent: Flag.Boolean("is-subagent").pipe(Flag.optional),
@@ -331,6 +366,18 @@ export const SessionList = {
 export const SessionGet = { idOrSlug: Argument.String("session").pipe(Argument.withDescription("Session ID")) }
 
 export const SessionArchive = { id: Argument.String("session").pipe(Argument.withDescription("Session ID")) }
+
+export const SessionPrompt = {
+  id: Argument.String("session").pipe(Argument.withDescription("Session ID")),
+  text: Flag.String("text").pipe(Flag.optional, Flag.withDescription("The message.")),
+  delivery: Flag.Literals("delivery", ["steer", "queue"]).pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "`queue`, the default, waits for the chat’s current turn to end; `steer` makes the chat read it in its current turn.",
+    ),
+  ),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
 
 export const TaskList = {
   spaceId: Flag.String("space").pipe(Flag.optional, Flag.withDescription("Space slug or ID")),
@@ -890,6 +937,20 @@ export const SessionUsage = { id: Argument.String("session").pipe(Argument.withD
 
 export const SessionPullRequests = { id: Argument.String("session").pipe(Argument.withDescription("Session ID")) }
 
+export const SessionPermissions = {
+  id: Argument.String("session").pipe(Argument.withDescription("Session ID")),
+  action: Flag.String("action").pipe(
+    Flag.optional,
+    Flag.withDescription(
+      "With `resource`, the action of one request to decide, as a tool names it, such as `bash`, `edit` or `webfetch`.",
+    ),
+  ),
+  resource: Flag.String("resource").pipe(
+    Flag.optional,
+    Flag.withDescription("With `action`, what the request acts on: a command, a file path or a URL."),
+  ),
+}
+
 export const TaskPullRequests = { id: Argument.String("task").pipe(Argument.withDescription("Task slug or ID")) }
 
 export const AppSkillsGet = { idOrSlug: Argument.String("app").pipe(Argument.withDescription("App slug or ID")) }
@@ -1291,6 +1352,70 @@ export const commands = [
       ),
     ]),
   ),
+  Command.make("organization").pipe(
+    Command.withDescription("Manage the organization"),
+    Command.withSubcommands([
+      Command.make("member").pipe(
+        Command.withDescription("List the organization’s members"),
+        Command.withAlias("members"),
+        Command.withSubcommands([
+          Command.make("list", OrganizationMemberList).pipe(
+            Command.withDescription("List the organization’s members"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationMemberList(input)),
+            ),
+          ),
+        ]),
+      ),
+      Command.make("invitation").pipe(
+        Command.withDescription("Manage email invitations to the organization"),
+        Command.withAlias("invitations"),
+        Command.withSubcommands([
+          Command.make("list", OrganizationInvitationList).pipe(
+            Command.withDescription("List the organization’s email invitations"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationList(input)),
+            ),
+          ),
+          Command.make("create", OrganizationInvitationCreate).pipe(
+            Command.withDescription("Invite a person to the organization by email"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationCreate(input)),
+            ),
+          ),
+          Command.make("cancel", OrganizationInvitationCancel).pipe(
+            Command.withDescription("Cancel a pending invitation"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInvitationCancel(input)),
+            ),
+          ),
+        ]),
+      ),
+      Command.make("invite-link").pipe(
+        Command.withDescription("Manage organization invite links"),
+        Command.withSubcommands([
+          Command.make("create", OrganizationInviteLinkCreate).pipe(
+            Command.withDescription("Make a link that brings people into the organization"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkCreate(input)),
+            ),
+          ),
+          Command.make("list", OrganizationInviteLinkList).pipe(
+            Command.withDescription("List the invite links that still work"),
+            Command.withHandler(() =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkList()),
+            ),
+          ),
+          Command.make("revoke", OrganizationInviteLinkRevoke).pipe(
+            Command.withDescription("Stop an organization invite link"),
+            Command.withHandler((input) =>
+              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkRevoke(input)),
+            ),
+          ),
+        ]),
+      ),
+    ]),
+  ),
   Command.make("agent").pipe(
     Command.withDescription("Manage agents"),
     Command.withAlias("agents"),
@@ -1468,6 +1593,12 @@ export const commands = [
           Effect.flatMap(Effect.promise(operations), (module) => module.SessionArchive(input)),
         ),
       ),
+      Command.make("prompt", SessionPrompt).pipe(
+        Command.withDescription("Send a message into a chat"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.SessionPrompt(input)),
+        ),
+      ),
       Command.make("profiles", SessionProfiles).pipe(
         Command.withDescription("List the profiles a chat reaches"),
         Command.withHandler((input) =>
@@ -1490,6 +1621,12 @@ export const commands = [
         Command.withDescription("List a chat’s pull requests and their state"),
         Command.withHandler((input) =>
           Effect.flatMap(Effect.promise(operations), (module) => module.SessionPullRequests(input)),
+        ),
+      ),
+      Command.make("permissions", SessionPermissions).pipe(
+        Command.withDescription("Show the permission rules of a chat, or decide one request"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.SessionPermissions(input)),
         ),
       ),
     ]),
@@ -2215,34 +2352,6 @@ export const commands = [
         ]),
       ),
       ...subcommands,
-    ]),
-  ),
-  Command.make("organization").pipe(
-    Command.withDescription("Manage the organization"),
-    Command.withSubcommands([
-      Command.make("invite-link").pipe(
-        Command.withDescription("Manage organization invite links"),
-        Command.withSubcommands([
-          Command.make("create", OrganizationInviteLinkCreate).pipe(
-            Command.withDescription("Make a link that brings people into the organization"),
-            Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkCreate(input)),
-            ),
-          ),
-          Command.make("list", OrganizationInviteLinkList).pipe(
-            Command.withDescription("List the invite links that still work"),
-            Command.withHandler(() =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkList()),
-            ),
-          ),
-          Command.make("revoke", OrganizationInviteLinkRevoke).pipe(
-            Command.withDescription("Stop an organization invite link"),
-            Command.withHandler((input) =>
-              Effect.flatMap(Effect.promise(operations), (module) => module.OrganizationInviteLinkRevoke(input)),
-            ),
-          ),
-        ]),
-      ),
     ]),
   ),
   Command.make("repository").pipe(

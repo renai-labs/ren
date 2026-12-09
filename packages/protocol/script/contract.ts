@@ -109,6 +109,10 @@ const exceptions = new Map([
     "Totals over usage events and task events for a range, grouped on request: a computed read, which no primitive operation is.",
   ],
   [
+    "session-permissions",
+    "Reads the permission rules that apply in a chat, from the settings of Ren, the organization, the space and the chat’s agent, and decides one request with them: a computed read, which no primitive operation is.",
+  ],
+  [
     "link",
     "Lists a chat’s tasks, pull requests, issues and threads, and a task’s pull requests, with their state read live from GitHub, which can be unavailable: computed reads, which no primitive operation is.",
   ],

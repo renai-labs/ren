@@ -15,18 +15,22 @@ import { Drives } from "@ren/brain/reference/drives"
 import { BrainSettings } from "@ren/brain/settings"
 import { UsageClaims } from "@ren/brain/usage-claims"
 import { HostMcp } from "@ren/host-api/host-mcp"
+import type { PullContext, PullSchedule } from "@ren/host-api/ren-host-api"
 import type { Memory } from "@ren/schema/memory"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
 import type { ModelTypes } from "@ren/schema/model-types"
 import { Channel } from "@ren/schema/channel"
 import { ChannelOrigin } from "@ren/schema/channel-origin"
+import { RelayOrigin } from "@ren/schema/relay-origin"
+import { ScheduleOrigin } from "@ren/schema/schedule-origin"
 import { WebhookOrigin } from "@ren/schema/webhook-origin"
 import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import {
   Clock,
+  DateTime,
   Deferred,
   Effect,
   Equal,
@@ -92,6 +96,47 @@ const never = Number.MAX_SAFE_INTEGER
 
 const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
   [`<${tag}${attributes}${root?.truncated ? ' truncated="true"' : ""}>`, root?.content ?? "", `</${tag}>`].join("\n")
+
+const plain = (text: string) => text.replaceAll(/[<>]/gu, "").replaceAll(/\s+/gu, " ").trim()
+
+const whenText = (when: PullSchedule["when"]) => {
+  if ("at" in when) return `once at ${DateTime.formatIso(when.at)}`
+  return `${when.cron} ${when.timeZone}${when.until ? ` until ${DateTime.formatIso(when.until)}` : ""}`
+}
+
+const line = <A>(label: string, items: ReadonlyArray<A>, text: (item: A) => string) =>
+  items.length ? [`${label}: ${items.map(text).join("; ")}`] : []
+
+// oxlint-disable-next-line ren/no-comments -- Names and descriptions lose < and >, so none of them can open or close a tag of the prompt.
+const contextText = (known: PullContext, sessionId: string) =>
+  [
+    "<ren_context>",
+    `Organization: ${plain(known.organization.name)}`,
+    `Space: ${plain(known.space.name)} (${known.space.id})${known.space.description ? `: ${plain(known.space.description)}` : ""}`,
+    ...(known.appUrl
+      ? [
+          `Ren app: ${known.appUrl}. Link a page as <app>/<path> and a chat as <app>/sessions/<id>. This chat: ${known.appUrl}/sessions/${sessionId}`,
+        ]
+      : []),
+    ...line(
+      "People in this space",
+      known.people,
+      (person) => `${plain(person.name)} (${person.userId}, ${person.role}, ${person.timeZone ?? "time zone unknown"})`,
+    ),
+    ...line(
+      "Schedules",
+      known.schedules,
+      (schedule) =>
+        `${plain(schedule.name)} (${schedule.slug}) ${schedule.status}, ${whenText(schedule.when)}, ${schedule.target === "chat" ? "existing chat" : "new chat"}`,
+    ),
+    ...line("Webhooks", known.webhooks, (webhook) => `${plain(webhook.name)} (${webhook.slug}) ${webhook.mode}`),
+    ...line(
+      "Channels",
+      known.channels,
+      (place) => `${Channel.titles[place.provider]} ${place.provider === "slack" ? "#" : ""}${plain(place.place)}`,
+    ),
+    "</ren_context>",
+  ].join("\n")
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
@@ -194,11 +239,31 @@ const webhookHeader = (origin: WebhookOrigin.Info) =>
     "---\n\n",
   ].join("\n")
 
+const decodeSchedule = Schema.decodeUnknownOption(Schema.Struct({ schedule: ScheduleOrigin.Info }))
+
+const scheduleHeader = (origin: ScheduleOrigin.Info) =>
+  [
+    `Schedule “${origin.name}” · run for ${origin.scheduledAt.slice(0, 16).replace("T", " ")} UTC`,
+    "Automated run: nobody wrote to you. Below is the schedule’s saved message, sent as its owner. Follow it, and send the result only where it says.",
+    "---\n\n",
+  ].join("\n")
+
+const decodeRelay = Schema.decodeUnknownOption(Schema.Struct({ relay: RelayOrigin.Info }))
+
+const relayHeader = (origin: RelayOrigin.Info) =>
+  [
+    `Message from the chat ${origin.fromTitle ? `“${origin.fromTitle}” (${origin.fromSessionId})` : origin.fromSessionId} · sent for ${origin.person} by the agent “${origin.agent}”`,
+    "An agent relayed it from that chat on the person’s behalf: the person did not write it here. Your replies stay in this chat; send a message to that chat only when this message asks you to.",
+    "---\n\n",
+  ].join("\n")
+
 const headerOf = (metadata: unknown) =>
-  Option.orElse(
+  Option.firstSomeOf([
     Option.map(decodeOrigin(metadata), (found) => channelHeader(found.channel)),
-    () => Option.map(decodeWebhook(metadata), (found) => webhookHeader(found.webhook)),
-  )
+    Option.map(decodeWebhook(metadata), (found) => webhookHeader(found.webhook)),
+    Option.map(decodeSchedule(metadata), (found) => scheduleHeader(found.schedule)),
+    Option.map(decodeRelay(metadata), (found) => relayHeader(found.relay)),
+  ])
 
 const metadataOf = (session: Plugin.Context["session"], sessionID: SessionID) =>
   session.context({ sessionID }).pipe(
@@ -403,7 +468,10 @@ export const make = (
             event.messages = event.messages.map((message, index) => {
               const speaker = speakers[index]
               const previous = speakers.slice(0, index).findLast(Predicate.isNotUndefined)
-              if (message.role !== "user" || !speaker || !previous || previous.userID === speaker.userID) return message
+              // oxlint-disable-next-line ren/no-comments -- The first person is named too, unless a channel, webhook, schedule or relay header already says where the message came from.
+              const first = !previous && Option.isNone(headerOf(metadata.get(message.id ?? "")))
+              if (message.role !== "user" || !speaker || (!first && (!previous || previous.userID === speaker.userID)))
+                return message
               const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
               return Message.make({
                 ...Struct.omit(message, ["content"]),
@@ -467,6 +535,7 @@ export const make = (
           )
         }
         const initial = yield* Ref.get(desired)
+        const renSkillsOf = (snapshot: HarnessConfig.Snapshot) => snapshot.chats.get(sessionId)?.resolved.skills
         const installed = yield* Ref.make(Option.fromUndefinedOr(initial.chats.get(sessionId)))
         // oxlint-disable-next-line ren/no-comments -- One rule: a chat's file and shell tools leave its tool list unless it has a hand now: environments, a workspace, and a space with a hand. A chat created without a workspace never gets one; a space that loses its hand takes them at the next pull and gives them back with the hand.
         yield* tool.transform((editor) => {
@@ -500,6 +569,7 @@ export const make = (
           hasWorkspace,
           sources: sources.skills,
           apps: (yield* Ref.get(applied)).apps,
+          ren: renSkillsOf(yield* Ref.get(applied)),
           onPrompt: Effect.flatten(Ref.get(refreshSkills)),
         })
         // oxlint-disable-next-line ren/no-comments -- One record of copies for the chat's apps' setup, references and skills.
@@ -650,6 +720,9 @@ export const make = (
                     "</memory>",
                   ].join("\n"),
                 })
+              const brainContext = Ref.getUnsafe(applied).context
+              if (isSession && event.sessionID === sessionId && Option.isSome(brainContext))
+                event.system.push({ type: "text", text: contextText(brainContext.value, sessionId) })
               const subagent = event.tools.subagent
               if (subagent && Predicate.isObject(subagent.input) && Predicate.isObject(subagent.input.properties))
                 subagent.input = { ...subagent.input, properties: withoutModel(subagent.input.properties) }
@@ -841,13 +914,15 @@ export const make = (
             }
           }),
           offer: (snapshot) =>
-            skills.prepare(snapshot.apps).pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
+            skills
+              .prepare(snapshot.apps, renSkillsOf(snapshot))
+              .pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
         }
         yield* Ref.set(
           refreshSkills,
           Effect.gen(function* () {
             const snapshot = yield* Ref.get(desired)
-            const prepared = yield* skills.prepare(snapshot.apps)
+            const prepared = yield* skills.prepare(snapshot.apps, renSkillsOf(snapshot))
             if (skills.isChanged(prepared)) yield* offer(snapshot, prepared)
           }),
         )

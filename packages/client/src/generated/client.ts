@@ -1,6 +1,8 @@
 import type {
   HealthGetOutput,
   MeGetOutput,
+  MeUpdateInput,
+  MeUpdateOutput,
   MeRequestDeletionOutput,
   InvitationPreviewInput,
   InvitationPreviewOutput,
@@ -40,6 +42,14 @@ import type {
   JoinLinkPreviewOutput,
   JoinLinkAcceptInput,
   JoinLinkAcceptOutput,
+  OrganizationMemberListInput,
+  OrganizationMemberListOutput,
+  OrganizationInvitationListInput,
+  OrganizationInvitationListOutput,
+  OrganizationInvitationCreateInput,
+  OrganizationInvitationCreateOutput,
+  OrganizationInvitationCancelInput,
+  OrganizationInvitationCancelOutput,
   OrganizationInviteLinkCreateInput,
   OrganizationInviteLinkCreateOutput,
   OrganizationInviteLinkListOutput,
@@ -165,6 +175,8 @@ import type {
   SessionCreateOutput,
   SessionArchiveInput,
   SessionArchiveOutput,
+  SessionPromptInput,
+  SessionPromptOutput,
   ChatAccessInput,
   ChatAccessOutput,
   ChatMessagesInput,
@@ -216,6 +228,8 @@ import type {
   LinkSessionPullRequestsOutput,
   LinkTaskPullRequestsInput,
   LinkTaskPullRequestsOutput,
+  SessionPermissionsSessionPermissionsInput,
+  SessionPermissionsSessionPermissionsOutput,
   LabelListInput,
   LabelListOutput,
   LabelCreateInput,
@@ -494,6 +508,18 @@ export function make(options: ClientOptions) {
           { method: "GET", path: `/me`, successStatus: 200, declaredStatuses: [401], empty: false },
           requestOptions,
         ),
+      update: (input: MeUpdateInput, requestOptions?: RequestOptions) =>
+        request<MeUpdateOutput>(
+          {
+            method: "PATCH",
+            path: `/me`,
+            body: { timeZone: input["timeZone"] },
+            successStatus: 200,
+            declaredStatuses: [401],
+            empty: false,
+          },
+          requestOptions,
+        ),
       requestDeletion: (requestOptions?: RequestOptions) =>
         request<MeRequestDeletionOutput>(
           { method: "POST", path: `/me/deletion`, successStatus: 204, declaredStatuses: [401, 409], empty: true },
@@ -746,6 +772,58 @@ export function make(options: ClientOptions) {
             path: `/join-links/${encodeURIComponent(input.token)}/accept`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "organization-member": {
+      list: (input: OrganizationMemberListInput, requestOptions?: RequestOptions) =>
+        request<OrganizationMemberListOutput>(
+          {
+            method: "GET",
+            path: `/organization-members`,
+            query: { page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
+    },
+    "organization-invitation": {
+      list: (input: OrganizationInvitationListInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationListOutput>(
+          {
+            method: "GET",
+            path: `/organization-invitations`,
+            query: { status: input["status"], page: input["page"], pageSize: input["pageSize"] },
+            successStatus: 200,
+            declaredStatuses: [401, 403],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      create: (input: OrganizationInvitationCreateInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationCreateOutput>(
+          {
+            method: "POST",
+            path: `/organization-invitations`,
+            body: { email: input["email"], role: input["role"], spaceIds: input["spaceIds"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      cancel: (input: OrganizationInvitationCancelInput, requestOptions?: RequestOptions) =>
+        request<OrganizationInvitationCancelOutput>(
+          {
+            method: "POST",
+            path: `/organization-invitations/${encodeURIComponent(input.id)}/cancel`,
+            body: {},
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409],
             empty: false,
           },
           requestOptions,
@@ -1651,6 +1729,18 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
+      prompt: (input: SessionPromptInput, requestOptions?: RequestOptions) =>
+        request<SessionPromptOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/prompt`,
+            body: { text: input["text"], delivery: input["delivery"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
     },
     chat: {
       access: (input: ChatAccessInput, requestOptions?: RequestOptions) =>
@@ -2019,6 +2109,22 @@ export function make(options: ClientOptions) {
               path: `/tasks/${encodeURIComponent(input.id)}/pull-requests`,
               successStatus: 200,
               declaredStatuses: [401, 403, 404],
+              empty: false,
+            },
+            requestOptions,
+          ),
+      },
+    },
+    "session-permissions": {
+      session: {
+        permissions: (input: SessionPermissionsSessionPermissionsInput, requestOptions?: RequestOptions) =>
+          request<SessionPermissionsSessionPermissionsOutput>(
+            {
+              method: "GET",
+              path: `/sessions/${encodeURIComponent(input.id)}/permissions`,
+              query: { action: input["action"], resource: input["resource"] },
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 404],
               empty: false,
             },
             requestOptions,

@@ -90,6 +90,10 @@ export const User = Schema.Struct({
   email: Schema.String,
   emailVerified: Schema.Boolean,
   image: Schema.optional(Schema.NullOr(Schema.String)),
+  timeZone: Schema.optional(Schema.NullOr(Schema.String)).annotate({
+    description:
+      "The person’s IANA time zone, such as Europe/Berlin. Ren uses it for their schedules and the times it tells them. Null until it is set.",
+  }),
 }).annotate({ identifier: "Auth.User" })
 
 export interface Organization extends Schema.Schema.Type<typeof Organization> {}

@@ -362,7 +362,7 @@ export const make = (input: Input) => {
       input.sendEmail(AuthEmail.invitation(data.email, url))
     },
   })
-  return betterAuth({
+  const auth = betterAuth({
     appName: "Ren",
     secret: input.secret,
     baseURL: input.baseURL,
@@ -425,6 +425,9 @@ export const make = (input: Input) => {
     },
     account: {
       accountLinking: { enabled: true, trustedProviders: ["google"] },
+    },
+    user: {
+      additionalFields: { timeZone: { type: "string", required: false, input: false } },
     },
     databaseHooks: {
       user: {
@@ -495,6 +498,12 @@ export const make = (input: Input) => {
       disableOriginCheck: false,
       ipAddress: { trustedProxies: [...input.trustedProxies] },
       database: { generateId },
+    },
+  })
+  return Object.assign(auth, {
+    invitations: {
+      create: organizationPlugin.endpoints.createInvitation,
+      cancel: organizationPlugin.endpoints.cancelInvitation,
     },
   })
 }

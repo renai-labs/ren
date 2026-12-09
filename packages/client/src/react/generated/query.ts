@@ -1,6 +1,7 @@
 import { queryOptions, mutationOptions } from "@tanstack/react-query"
 import type {
   Ren,
+  MeUpdateInput,
   InvitationPreviewInput,
   SpaceListInput,
   SpaceGetInput,
@@ -20,6 +21,10 @@ import type {
   SpaceInviteLinkResetInput,
   JoinLinkPreviewInput,
   JoinLinkAcceptInput,
+  OrganizationMemberListInput,
+  OrganizationInvitationListInput,
+  OrganizationInvitationCreateInput,
+  OrganizationInvitationCancelInput,
   OrganizationInviteLinkCreateInput,
   OrganizationInviteLinkRevokeInput,
   OrganizationJoinLinkPreviewInput,
@@ -81,6 +86,7 @@ import type {
   SessionGetInput,
   SessionCreateInput,
   SessionArchiveInput,
+  SessionPromptInput,
   ChatAccessInput,
   ChatMessagesInput,
   ChatRetryInput,
@@ -106,6 +112,7 @@ import type {
   LinkSessionUsageInput,
   LinkSessionPullRequestsInput,
   LinkTaskPullRequestsInput,
+  SessionPermissionsSessionPermissionsInput,
   LabelListInput,
   LabelCreateInput,
   LabelUpdateInput,
@@ -210,6 +217,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
           queryOptions({
             queryKey: ["me", "get"] as const,
             queryFn: (context) => client["me"]["get"]({ signal: context.signal }),
+          }),
+      },
+      update: {
+        mutationKey: () => ["me", "update"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["me", "update"] as const,
+            mutationFn: (input: MeUpdateInput) => client["me"]["update"](input),
           }),
       },
       requestDeletion: {
@@ -393,6 +408,50 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["join-link", "accept"] as const,
             mutationFn: (input: JoinLinkAcceptInput) => client["join-link"]["accept"](input),
+          }),
+      },
+    },
+    "organization-member": {
+      list: {
+        queryKey: (input?: OrganizationMemberListInput) =>
+          input === undefined
+            ? (["organization-member", "list"] as const)
+            : (["organization-member", "list", input] as const),
+        queryOptions: (input: OrganizationMemberListInput) =>
+          queryOptions({
+            queryKey: ["organization-member", "list", input] as const,
+            queryFn: (context) => client["organization-member"]["list"](input, { signal: context.signal }),
+          }),
+      },
+    },
+    "organization-invitation": {
+      list: {
+        queryKey: (input?: OrganizationInvitationListInput) =>
+          input === undefined
+            ? (["organization-invitation", "list"] as const)
+            : (["organization-invitation", "list", input] as const),
+        queryOptions: (input: OrganizationInvitationListInput) =>
+          queryOptions({
+            queryKey: ["organization-invitation", "list", input] as const,
+            queryFn: (context) => client["organization-invitation"]["list"](input, { signal: context.signal }),
+          }),
+      },
+      create: {
+        mutationKey: () => ["organization-invitation", "create"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["organization-invitation", "create"] as const,
+            mutationFn: (input: OrganizationInvitationCreateInput) =>
+              client["organization-invitation"]["create"](input),
+          }),
+      },
+      cancel: {
+        mutationKey: () => ["organization-invitation", "cancel"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["organization-invitation", "cancel"] as const,
+            mutationFn: (input: OrganizationInvitationCancelInput) =>
+              client["organization-invitation"]["cancel"](input),
           }),
       },
     },
@@ -1006,6 +1065,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
             mutationFn: (input: SessionArchiveInput) => client["session"]["archive"](input),
           }),
       },
+      prompt: {
+        mutationKey: () => ["session", "prompt"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["session", "prompt"] as const,
+            mutationFn: (input: SessionPromptInput) => client["session"]["prompt"](input),
+          }),
+      },
     },
     chat: {
       access: {
@@ -1247,6 +1314,22 @@ export function make(client: ReturnType<typeof Ren.make>) {
             queryOptions({
               queryKey: ["link", "task", "pullRequests", input] as const,
               queryFn: (context) => client["link"]["task"]["pullRequests"](input, { signal: context.signal }),
+            }),
+        },
+      },
+    },
+    "session-permissions": {
+      session: {
+        permissions: {
+          queryKey: (input?: SessionPermissionsSessionPermissionsInput) =>
+            input === undefined
+              ? (["session-permissions", "session", "permissions"] as const)
+              : (["session-permissions", "session", "permissions", input] as const),
+          queryOptions: (input: SessionPermissionsSessionPermissionsInput) =>
+            queryOptions({
+              queryKey: ["session-permissions", "session", "permissions", input] as const,
+              queryFn: (context) =>
+                client["session-permissions"]["session"]["permissions"](input, { signal: context.signal }),
             }),
         },
       },
