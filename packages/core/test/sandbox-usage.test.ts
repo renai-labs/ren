@@ -4,13 +4,15 @@ import { BrainProvider } from "../src/brain-provider.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { asc } from "drizzle-orm"
-import { ConfigProvider, Effect, Fiber, Latch, Layer, Option } from "effect"
+import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Option } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
 import { SandboxUsage } from "../src/sandbox-usage.js"
 import { E2BSandbox } from "../src/machine-provider/e2b.js"
 import { Usage } from "../src/usage.js"
 import { testEffect } from "./lib/effect.js"
+
+const day = DateTime.formatIsoDateUtc(DateTime.subtractDuration(DateTime.nowUnsafe(), Duration.days(1)))
 
 const tags = {
   owner: "ren-test-a",
@@ -21,7 +23,7 @@ const tags = {
 }
 
 const execution = (vcpu_count: number, memory_mb: number, execution_time: number) => ({
-  started_at: "2026-10-29T06:30:00Z",
+  started_at: `${day}T06:30:00Z`,
   vcpu_count,
   memory_mb,
   execution_time,
@@ -38,26 +40,26 @@ const run = (id: string, type: "paused" | "killed", timestamp: string, eventData
 })
 
 const events = [
-  run("e-killed", "killed", "2026-10-29T07:20:00.123456789Z", {
+  run("e-killed", "killed", `${day}T07:20:00.123456789Z`, {
     sandbox_metadata: tags,
     execution: execution(2, 2048, 1_333_545),
     kill_reason: "request",
   }),
-  run("e-other-ren", "paused", "2026-10-29T07:10:00Z", {
+  run("e-other-ren", "paused", `${day}T07:10:00Z`, {
     sandbox_metadata: { ...tags, owner: "ren-v2-dev" },
     execution: tenMinutes,
   }),
-  run("e-other", "paused", "2026-10-29T07:09:00Z", { execution: tenMinutes }),
-  run("e-smoke", "killed", "2026-10-29T07:08:00Z", {
+  run("e-other", "paused", `${day}T07:09:00Z`, { execution: tenMinutes }),
+  run("e-smoke", "killed", `${day}T07:08:00Z`, {
     sandbox_metadata: { owner: tags.owner, smoke: "true" },
     execution: tenMinutes,
     kill_reason: "request",
   }),
-  run("e-untagged", "paused", "2026-10-29T07:05:00Z", {
+  run("e-untagged", "paused", `${day}T07:05:00Z`, {
     sandbox_metadata: { owner: tags.owner, brain: tags.brain, generation: "6" },
     execution: tenMinutes,
   }),
-  run("e-paused", "paused", "2026-10-29T07:03:06Z", {
+  run("e-paused", "paused", `${day}T07:03:06Z`, {
     sandbox_metadata: tags,
     execution: execution(8, 8192, 1_818_000),
     pause_mode: "full",
@@ -133,7 +135,7 @@ it.live("records each run of this Ren's brains that E2B measured, one time, at t
       {
         ...shared,
         id: "e-paused",
-        time: new Date("2026-10-29T07:03:06Z"),
+        time: new Date(`${day}T07:03:06Z`),
         cost_micro_usd: 269_064,
         data: {
           sandbox_id: "ica9vjpuqmbimf0pqcae4",
@@ -145,7 +147,7 @@ it.live("records each run of this Ren's brains that E2B measured, one time, at t
       {
         ...shared,
         id: "e-killed",
-        time: new Date("2026-10-29T07:20:00.123Z"),
+        time: new Date(`${day}T07:20:00.123Z`),
         cost_micro_usd: 49_341,
         data: {
           sandbox_id: "ica9vjpuqmbimf0pqcae4",
@@ -165,19 +167,37 @@ it.live(
       const usage = yield* SandboxUsage.Service
       yield* usage.sweep
       listed.push(
-        run("e-late", "paused", "2026-10-29T07:12:00Z", { sandbox_metadata: tags, execution: tenMinutes }),
-        run("e-too-late", "paused", "2026-10-29T07:05:00Z", { sandbox_metadata: tags, execution: tenMinutes }),
+        run("e-late", "paused", `${day}T07:12:00Z`, { sandbox_metadata: tags, execution: tenMinutes }),
+        run("e-too-late", "paused", `${day}T07:05:00Z`, { sandbox_metadata: tags, execution: tenMinutes }),
       )
       yield* usage.sweep
       expect((yield* stored).map((row) => row.id)).toEqual(["e-paused", "e-late", "e-killed"])
     }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(events.length)))),
 )
 
+it.live("a run that ended before the kept usage days is not recorded, also when no run is stored", () =>
+  Effect.gen(function* () {
+    const usage = yield* SandboxUsage.Service
+    listed.splice(
+      0,
+      listed.length,
+      run(
+        "e-archived",
+        "paused",
+        DateTime.formatIso(DateTime.subtractDuration(Usage.keptFrom(DateTime.nowUnsafe()), Duration.hours(1))),
+        { sandbox_metadata: tags, execution: tenMinutes },
+      ),
+    )
+    yield* usage.sweep
+    expect(yield* stored).toEqual([])
+  }).pipe(Effect.ensuring(Effect.sync(() => listed.splice(0, listed.length, ...events)))),
+)
+
 it.live("records a remote hand's runs as the hand's workload, with no brain", () =>
   Effect.gen(function* () {
     const usage = yield* SandboxUsage.Service
     listed.push(
-      run("e-hand", "paused", "2026-10-29T07:15:00Z", {
+      run("e-hand", "paused", `${day}T07:15:00Z`, {
         sandbox_metadata: { ...tags, brain: "env_01M5VZPQGNDCJ83K6SSKJMWH91", generation: "2", kind: "hand" },
         execution: tenMinutes,
       }),

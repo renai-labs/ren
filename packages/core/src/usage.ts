@@ -2,9 +2,13 @@ export * as Usage from "./usage.js"
 
 import { Database } from "@ren/db/database"
 import { Usage } from "@ren/schema/usage"
-import { Context, DateTime, Effect, Layer, Schema, Struct } from "effect"
+import { Context, DateTime, Duration, Effect, Layer, Schema, Struct } from "effect"
 
 export type { Event } from "@ren/schema/usage"
+
+export const keep = Duration.days(180)
+
+export const keptFrom = (now: DateTime.Utc) => DateTime.startOf(DateTime.subtractDuration(now, keep), "day")
 
 export class Unavailable extends Schema.TaggedError<Unavailable>()("Usage.Unavailable", {}) {}
 
