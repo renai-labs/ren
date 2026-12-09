@@ -3,7 +3,12 @@ import vm from "vm"
 import { describe, expect, test } from "bun:test"
 
 const context: Record<string, unknown> = {}
-vm.runInNewContext(await Bun.file(path.join(import.meta.dir, "../../../infra/aws/app-function.js")).text(), context)
+const routes = await Bun.file(path.join(import.meta.dir, "../../app/src/route-tree.gen.ts")).text()
+const appRoutes = [
+  ...new Set([...routes.matchAll(/^\s+fullPath: "([^"]+)"$/gmu)].flatMap((match) => match[1] ?? [])),
+].filter((route) => !route.endsWith("/$"))
+const source = await Bun.file(path.join(import.meta.dir, "../../../infra/aws/app-function.js")).text()
+vm.runInNewContext(source.replace("var appRoutes = []", `var appRoutes = ${JSON.stringify(appRoutes)}`), context)
 const handler = context["handler"]
 if (typeof handler !== "function") throw new Error("infra/aws/app-function.js defines no handler")
 
@@ -22,6 +27,7 @@ const request = (
   handler({
     request: {
       uri,
+      method: "GET",
       querystring: Object.fromEntries(
         Object.entries(options.query ?? {}).map((entry) => [
           entry[0],
@@ -70,8 +76,15 @@ describe("a page", () => {
     ["/templates/pr-review", { signedIn: true }, "/templates/index.html"],
     ["/templates/No_Such/", {}, "/templates/index.html"],
     ["/add-template/code-review", {}, "/app/index.html"],
-    ["/docsearch", {}, "/app/index.html"],
   ])("%s %o is served from %s", (uri, options, file) => expect(request(uri, options)).toMatchObject({ uri: file }))
+})
+
+test("keeps deep links to the app's generated routes working", () => {
+  expect(appRoutes).toContain("/spaces/$spaceId/tasks/$taskId/")
+  for (const route of appRoutes.filter((route) => route !== "/")) {
+    const uri = route.replaceAll(/\$[^/]+/gu, "sample-id")
+    expect(request(uri, { accept: "text/html" }), uri).toMatchObject({ uri: "/app/index.html" })
+  }
 })
 
 describe("a page for an agent", () => {
@@ -82,6 +95,11 @@ describe("a page for an agent", () => {
     ["/vs/grok-bot/", { accept: markdown }, "/vs/grok-bot/index.md"],
     ["/docs/quickstart", { accept: markdown }, "/docs/quickstart/index.md"],
     ["/vs/grok-bot/", { accept: "text/html,application/xhtml+xml,text/markdown;q=0.5" }, "/vs/grok-bot/index.html"],
+    ["/vs/grok-bot/", { accept: "text/markdown;q=0, */*;q=0.8" }, "/vs/grok-bot/index.html"],
+    ["/vs/grok-bot/", { accept: "text/markdown, text/html;q=0.9" }, "/vs/grok-bot/index.md"],
+    ["/vs/grok-bot/", { accept: "text/html;q=0.2, TEXT/MARKDOWN;q=1" }, "/vs/grok-bot/index.md"],
+    ["/templates/", { accept: markdown }, "/templates/index.md"],
+    ["/templates/pr-review/", { accept: markdown }, "/templates/index.md"],
     ["/vs/grok-bot/", { accept: "*/*" }, "/vs/grok-bot/index.html"],
   ])("%s %o is served from %s", (uri, options, file) => expect(request(uri, options)).toMatchObject({ uri: file }))
 })
@@ -114,8 +132,17 @@ test.each([
   expect(response.headers.vary?.value).toBe(vary)
 })
 
-test("a browser still gets the app for a path outside the site", () =>
-  expect(request("/no-such-page", { accept: "text/html,*/*;q=0.8" })).toMatchObject({ uri: "/app/index.html" }))
+test.each(["/no-such-page", "/settings/no-such-page"])("a browser gets an HTML 404 for %s", (uri) => {
+  const response = request(uri, { signedIn: true, accept: "text/html,*/*;q=0.8" })
+  expect(response).toMatchObject({
+    statusCode: 404,
+    headers: { "content-type": { value: "text/html; charset=utf-8" } },
+  })
+  expect(response.body.data).toContain("Page not found")
+})
+
+test("a request that rejects both site formats gets a 406", () =>
+  expect(request("/vs/grok-bot/", { accept: "text/html;q=0, text/markdown;q=0" })).toMatchObject({ statusCode: 406 }))
 
 test("/.well-known/api-catalog is served from the site, not the app", () =>
   expect(request("/.well-known/api-catalog", { signedIn: true })).toMatchObject({ uri: "/.well-known/api-catalog" }))

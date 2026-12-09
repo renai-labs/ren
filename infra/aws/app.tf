@@ -41,8 +41,8 @@ resource "aws_cloudfront_origin_access_control" "app" {
 # extension is a file and goes to the bucket; the app's files sit under /app/. The app's pages are at the root, so any other path under /app is an old
 # link: it redirects to the same page without /app and sets the signed-in hint, because whoever opens it
 # wants the app. A site section gets that directory's index and /home the landing page. / gets the app
-# when the app has set the hint cookie and the landing page when it has not. Every other path is a page
-# of the app.
+# when the app has set the hint cookie and the landing page when it has not. The app's generated
+# route tree supplies the other app paths; unknown paths get a 404.
 # A request that prefers text/markdown gets a site page's index.md, which the site's build writes next to
 # each index.html, so agents can read a page without its HTML. The viewer-response function adds
 # Vary: Accept to HTML and Markdown responses so that caches keep the two apart. A file the bucket does not
@@ -51,7 +51,18 @@ resource "aws_cloudfront_function" "app" {
   name    = "${var.name}-app"
   runtime = "cloudfront-js-2.0"
   publish = true
-  code    = file("${path.module}/app-function.js")
+  code = replace(
+    file("${path.module}/app-function.js"),
+    "var appRoutes = []",
+    "var appRoutes = ${jsonencode(local.app_routes)}",
+  )
+}
+
+locals {
+  app_routes = distinct([
+    for match in regexall("(?m)^\\s+fullPath: \"([^\"]+)\"$", file("${path.module}/../../packages/app/src/route-tree.gen.ts")) : match[0]
+    if !endswith(match[0], "/$")
+  ])
 }
 
 resource "aws_cloudfront_function" "app_response" {

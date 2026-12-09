@@ -72,7 +72,7 @@ const versioned = (spec: Record<string, unknown>) => {
           name: ApiVersion.header,
           in: "header",
           required: false,
-          description: `The API version the request is written for. Ren serves version ${ApiVersion.current} and answers any other value with 400 and the code \`unsupported_api_version\`. Every response carries this header with the version that served it.`,
+          description: `The API version the request is written for. Ren serves version ${ApiVersion.current} and answers any other value with 400 and the code \`unsupported_api_version\`. REST operation responses carry this header with the version that served them.`,
           schema: { type: "string", enum: [ApiVersion.current] },
         },
       },
@@ -185,7 +185,7 @@ export const Api = HttpApi.make("server")
     OpenApi.annotations({
       title: "Ren API",
       version: ApiVersion.current,
-      description: `Ren HTTP API, version ${ApiVersion.current}. Changes within a version only add operations, fields and values. Before Ren removes or changes an operation, its responses carry a \`Deprecation\` header and a \`Sunset\` header with the date it stops working, at least 90 days ahead. Rate limit: each address gets the number of requests in the \`RateLimit-Policy\` response header per 300 seconds; past it, Ren answers 429 with \`Retry-After\`. Docs: https://useren.ai/docs/developers/api/`,
+      description: `Ren HTTP API, version ${ApiVersion.current}. Ren keeps existing operations compatible within a version. The changelog announces deprecations; \`Deprecation\` and \`Sunset\` headers signal deprecation and any scheduled retirement date. Rate limit: each address gets the number of requests in the \`RateLimit-Policy\` response header per 300 seconds; past it, Ren answers 429 with \`Retry-After\`. Docs: https://useren.ai/docs/developers/api/`,
       transform: versioned,
     }),
   )
