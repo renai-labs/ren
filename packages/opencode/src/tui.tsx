@@ -325,6 +325,7 @@ export default Plugin.define({
                 panel={panel}
                 syntax={syntax}
                 background={() => RenCommands.background(surface)}
+                openFiles={(call) => RenCommands.openToolFiles(surface, { sessionID: panel.sessionID, call })}
                 show={(shellID) => {
                   setShown(shellID)
                   context.ui.panel.open(RenCommands.panels.shells)

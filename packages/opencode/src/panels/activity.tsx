@@ -27,9 +27,54 @@ const label = (entry: Entry) => {
 
 const ready = <A,>(loaded: RenPanels.Loaded<A> | undefined) => (loaded?.type === "ready" ? loaded.value : undefined)
 
+const failure = (loaded: RenPanels.Loaded<unknown>) => (loaded.type === "failed" ? loaded.message : "")
+
+const imageRows = 12
+
+const sizeLabel = (bytes: number) => {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MiB`
+}
+
 const note = (entry: Entry) => {
   if (entry.type === "queued") return entry.queued.delivery === "queue" ? " · after the turn" : " · at the next step"
   return entry.type === "work" && entry.work.blocking ? " · the turn waits for it" : ""
+}
+
+function ToolFiles(props: {
+  readonly theme: Plugin.Context["theme"]
+  readonly files: ReadonlyArray<RenRpc.ToolFile>
+  readonly images: ReadonlyMap<number, RenPanels.Loaded<RenRpc.ToolFileData>> | undefined
+}) {
+  const theme = props.theme
+  return (
+    <Show when={props.files.length > 0}>
+      <text fg={theme.text.muted} attributes={TextAttributes.BOLD}>
+        Files
+      </text>
+      <For each={props.files}>
+        {(file) => (
+          <>
+            <text fg={theme.text.base}>
+              {file.name}
+              <span style={{ fg: theme.text.muted }}>{` · ${file.mime} · ${sizeLabel(file.size)}`}</span>
+            </text>
+            <Show when={props.images?.get(file.index)}>
+              {(loaded) => (
+                <Show
+                  when={ready(loaded())?.uri}
+                  fallback={<text fg={theme.text.feedback.error.base}>{failure(loaded())}</text>}
+                >
+                  {(uri) => <image source={uri()} fit="fit" width="100%" height={imageRows} />}
+                </Show>
+              )}
+            </Show>
+          </>
+        )}
+      </For>
+    </Show>
+  )
 }
 
 export function Activity(props: {
@@ -39,6 +84,7 @@ export function Activity(props: {
   readonly syntax: SyntaxStyle
   readonly background: () => Promise<void>
   readonly show: (shellID: string) => void
+  readonly openFiles: (call: RenRpc.ToolCall) => Promise<void>
 }) {
   const theme = props.context.theme
   const [running, { refetch: refetchRunning }] = createResource(
@@ -56,6 +102,17 @@ export function Activity(props: {
   const refetch = () => Promise.all([refetchRunning(), refetchCalls(), refetchQueued()])
   const [index, setIndex] = createSignal(0)
   const [openCall, setOpenCall] = createSignal<RenRpc.ToolCall>()
+  const [images] = createResource(openCall, (call) =>
+    Promise.all(
+      call.files
+        .filter((file) => file.mime.startsWith("image/"))
+        .map((file) =>
+          RenPanels.toolFile(props.reader, { sessionID: props.panel.sessionID, id: call.id, index: file.index }).then(
+            (loaded) => [file.index, loaded] as const,
+          ),
+        ),
+    ).then((loaded) => new Map(loaded)),
+  )
   const works = () => ready(running())?.items ?? []
   const entries = (): ReadonlyArray<Entry> => [
     ...(ready(queued())?.items ?? []).map((each) => ({ type: "queued" as const, queued: each })),
@@ -103,6 +160,14 @@ export function Activity(props: {
         },
       },
       { title: "Back", bind: "h", run: () => setOpenCall(undefined) },
+      {
+        title: "Open the files on this machine",
+        bind: "o",
+        run: () => {
+          const call = openCall()
+          if (call && call.files.length > 0) void props.openFiles(call)
+        },
+      },
       { title: "Refresh", bind: "r", run: () => void refetch() },
       { title: "Full screen", bind: "f", run: props.panel.toggleFullscreen },
     ],
@@ -149,7 +214,9 @@ export function Activity(props: {
               {marks[tool().status]} {tool().name} {tool().title}
             </text>
             <text fg={theme.text.muted} wrapMode="none" flexShrink={0}>
-              h back · f full screen
+              {tool().files.length > 0
+                ? "h back · o open the files on this machine · f full screen"
+                : "h back · f full screen"}
             </text>
             <scrollbox flexGrow={1} marginTop={1}>
               <Show when={tool().diff}>
@@ -182,6 +249,7 @@ export function Activity(props: {
               <text fg={tool().status === "error" ? theme.text.feedback.error.base : theme.text.base}>
                 {tool().output || "(none)"}
               </text>
+              <ToolFiles theme={theme} files={tool().files} images={images()} />
             </scrollbox>
           </>
         )}

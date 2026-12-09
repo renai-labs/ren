@@ -68,10 +68,24 @@ const changedFiles = (metadata: Readonly<Record<string, unknown>>) =>
 const outputOf = (state: SessionMessage.ToolState) => {
   if (state.status === "error") return state.error.message
   if (state.status !== "completed") return ""
-  return state.content
-    .map((content) => (content.type === "text" ? content.text : `[file ${content.name ?? content.uri}]`))
-    .join("\n")
+  return state.content.flatMap((content) => (content.type === "text" ? [content.text] : [])).join("\n")
 }
+
+const filesOf = (state: SessionMessage.ToolState) => {
+  if (state.status !== "completed" && state.status !== "error") return []
+  return (state.content ?? []).flatMap((content) => (content.type === "file" ? [content] : []))
+}
+
+// oxlint-disable-next-line ren/no-comments -- The bytes a data: URI holds, without decoding it: base64 is 4 characters for 3 bytes, less its padding.
+const sizeOf = (uri: string) => {
+  if (!uri.startsWith("data:")) return 0
+  const comma = uri.indexOf(",")
+  const data = uri.slice(comma + 1)
+  if (!uri.slice(0, comma).endsWith(";base64")) return data.length
+  return Math.floor((data.length * 3) / 4) - (data.length - data.replace(/=+$/u, "").length)
+}
+
+const toolFileLimit = 16 * 1024 * 1024
 
 const toolCallOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
   const state = part.state
@@ -92,6 +106,12 @@ const toolCallOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
     input: cut(JSON.stringify(input, null, 2), detailLimit).text,
     output: cut(outputOf(state), detailLimit).text,
     diff: cut(patches.length > 0 ? patches.join("\n") : text(metadata["diff"]), patchLimit).text,
+    files: filesOf(state).map((file, index) => ({
+      index,
+      name: file.name ?? "file",
+      mime: file.mime,
+      size: sizeOf(file.uri),
+    })),
   }
 }
 
@@ -315,6 +335,23 @@ export const make = Effect.gen(function* () {
               .map(toolCallOf),
           })),
         ),
+      ),
+    // oxlint-disable-next-line ren/no-comments -- One file of a tool call, read from the brain when the panel shows it: Ren's saved transcript drops a message larger than its sync limit, so an image is usually only on the brain.
+    toolFile: (input: { readonly sessionID: string; readonly id: string; readonly index: number }) =>
+      reach(input.sessionID, undefined, (chat, sessionID) =>
+        Effect.gen(function* () {
+          const page = yield* chat.session.messages({ sessionID, limit: 20 })
+          const file = page.items
+            .flatMap((message) => (message.type === "assistant" ? message.content : []))
+            .flatMap((part) => (part.type === "tool" && part.id === input.id ? filesOf(part.state) : []))
+            .at(input.index)
+          if (!file) return yield* new Refused({ message: "Ren no longer has this file among the latest tool calls." })
+          if (!file.uri.startsWith("data:"))
+            return yield* new Refused({ message: "Ren’s brain keeps this file where the panel cannot read it." })
+          if (sizeOf(file.uri) > toolFileLimit)
+            return yield* new Refused({ message: "This file is larger than 16 MiB, too large to show here." })
+          return { name: file.name ?? "file", mime: file.mime, uri: file.uri }
+        }),
       ),
     // oxlint-disable-next-line ren/no-comments -- The messages queued on Ren for the session, from any person or client: OpenCode's own queue shows only this OpenCode's prompts.
     queued: (input: { readonly sessionID: string }) =>

@@ -80,6 +80,14 @@ export const Queued = Schema.Struct({
   from: Schema.String,
 }).annotate({ identifier: "RenRpc.Queued" })
 
+export interface ToolFile extends Schema.Schema.Type<typeof ToolFile> {}
+export const ToolFile = Schema.Struct({
+  index: Schema.Number,
+  name: Schema.String,
+  mime: Schema.String,
+  size: Schema.Number,
+}).annotate({ identifier: "RenRpc.ToolFile" })
+
 export interface ToolCall extends Schema.Schema.Type<typeof ToolCall> {}
 export const ToolCall = Schema.Struct({
   id: Schema.String,
@@ -89,7 +97,13 @@ export const ToolCall = Schema.Struct({
   input: Schema.String,
   output: Schema.String,
   diff: Schema.String,
+  files: Schema.Array(ToolFile),
 }).annotate({ identifier: "RenRpc.ToolCall" })
+
+export interface ToolFileData extends Schema.Schema.Type<typeof ToolFileData> {}
+export const ToolFileData = Schema.Struct({ name: Schema.String, mime: Schema.String, uri: Schema.String }).annotate({
+  identifier: "RenRpc.ToolFileData",
+})
 
 export interface AppList extends Schema.Schema.Type<typeof AppList> {}
 export const AppList = Schema.Struct({
@@ -441,6 +455,11 @@ export const Definition = Rpc.define({
     toolCalls: {
       input: SessionInput,
       output: Schema.toStandardSchemaV1(Schema.Struct({ calls: Schema.Array(ToolCall) })),
+      errors: handErrors,
+    },
+    toolFile: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ ...Local, id: Schema.String, index: Schema.Number })),
+      output: Schema.toStandardSchemaV1(ToolFileData),
       errors: handErrors,
     },
     background: {

@@ -84,6 +84,14 @@ export const toolCalls = (surface: Reader, input: { readonly sessionID: string }
   return load(ren.client.toolCalls(input, ren.at))
 }
 
+export const toolFile = (
+  surface: Reader,
+  input: { readonly sessionID: string; readonly id: string; readonly index: number },
+) => {
+  const ren = rpc(surface)
+  return load(ren.client.toolFile(input, ren.at))
+}
+
 export const queued = (surface: Reader, input: { readonly sessionID: string }) => {
   const ren = rpc(surface)
   return load(ren.client.queued(input, ren.at))

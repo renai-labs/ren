@@ -312,6 +312,7 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
     activity: (input, context) => hand.activity(input).pipe(Effect.mapError(refuse(context))),
     background: (input, context) => hand.background(input).pipe(Effect.mapError(refuse(context))),
     toolCalls: (input, context) => hand.toolCalls(input).pipe(Effect.mapError(refuse(context))),
+    toolFile: (input, context) => hand.toolFile(input).pipe(Effect.mapError(refuse(context))),
     queued: (input, context) => hand.queued(input).pipe(Effect.mapError(refuse(context))),
     sendQueued: (input, context) => hand.sendQueued(input).pipe(Effect.mapError(refuse(context))),
     cancelQueued: (input, context) => hand.cancelQueued(input).pipe(Effect.mapError(refuse(context))),

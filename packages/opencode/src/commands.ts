@@ -1,5 +1,7 @@
 export * as RenCommands from "./commands.js"
 
+import { tmpdir } from "node:os"
+import { basename, join } from "node:path"
 import type { Plugin } from "@opencode/plugin/tui"
 import { Form } from "@ren/schema/form"
 import { Option, Schema, Struct } from "effect"
@@ -817,6 +819,38 @@ export const activity = (surface: PanelSurface) => {
       return false
     })
 }
+
+const bytesOf = (uri: string) => {
+  const comma = uri.indexOf(",")
+  const data = uri.slice(comma + 1)
+  return uri.slice(0, comma).endsWith(";base64")
+    ? Buffer.from(data, "base64")
+    : new TextEncoder().encode(decodeURIComponent(data))
+}
+
+// oxlint-disable-next-line ren/no-comments -- A tool call's files are on the brain, not on this machine: each is saved in the temp folder and opened with its default program, so a PDF opens in its viewer.
+export const openToolFiles = (
+  surface: Pick<Surface, "client" | "location" | "ui"> & { readonly open: (path: string) => boolean },
+  input: { readonly sessionID: string; readonly call: RenRpc.ToolCall },
+) =>
+  Promise.all(
+    input.call.files.map(async (file) => {
+      const found = await surface.client
+        .rpc(RenRpc.Definition)
+        .toolFile({ sessionID: input.sessionID, id: input.call.id, index: file.index }, at(surface))
+      const path = join(
+        tmpdir(),
+        "ren-opencode",
+        input.sessionID,
+        `${input.call.id}-${file.index}-${basename(file.name)}`,
+      )
+      await Bun.write(path, bytesOf(found.uri))
+      if (!surface.open(path))
+        surface.ui.toast.show({ title: "Ren", message: `Saved ${path}. Nothing here opens it.`, variant: "info" })
+    }),
+  )
+    .then(() => undefined)
+    .catch(fail(surface))
 
 export const background = (surface: PanelSurface) => {
   const sessionID = current(surface)

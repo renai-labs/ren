@@ -362,6 +362,63 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
     }),
   ))
 
+test("a tool call's files are listed without their bytes, one is read from the brain on demand, and `o` saves each on this machine and opens it", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")
+      const pdf = Buffer.from("%PDF-1.4\n%a test\n")
+      const read = (id: string, file: SessionMessage.ToolFileContent): SessionMessage.Tool => ({
+        type: "tool",
+        executed: true,
+        time: Messages.tool(2).time,
+        id,
+        name: "read",
+        state: {
+          status: "completed",
+          input: { path: file.name ?? "" },
+          content: [{ type: "text", text: "Read successfully" }, file],
+        },
+      })
+      const uri = `data:image/png;base64,${png.toString("base64")}`
+      const image = read("call_image", { type: "file", uri, mime: "image/png", name: "shot.png" })
+      const report = read("call_pdf", {
+        type: "file",
+        uri: `data:application/pdf;base64,${pdf.toString("base64")}`,
+        mime: "application/pdf",
+        name: "docs/report.pdf",
+      })
+      opened.ren.state.saved.set(opened.sessionID, [Messages.user(0, "go"), Messages.assistant(1, [image, report])])
+      const sessionID = opened.sessionID
+      const listed = ready(yield* Effect.promise(() => RenPanels.toolCalls(opened.surface, { sessionID })))
+      expect(listed.calls.map((tool) => [tool.id, tool.output, tool.files])).toEqual([
+        [
+          "call_pdf",
+          "Read successfully",
+          [{ index: 0, name: "docs/report.pdf", mime: "application/pdf", size: pdf.length }],
+        ],
+        ["call_image", "Read successfully", [{ index: 0, name: "shot.png", mime: "image/png", size: png.length }]],
+      ])
+      expect(
+        ready(
+          yield* Effect.promise(() => RenPanels.toolFile(opened.surface, { sessionID, id: "call_image", index: 0 })),
+        ),
+      ).toEqual({ name: "shot.png", mime: "image/png", uri })
+      const shown: Array<string> = []
+      const call = listed.calls.find((tool) => tool.id === "call_pdf")
+      if (!call) throw new Error("no PDF call")
+      yield* Effect.promise(() =>
+        RenCommands.openToolFiles(
+          { ...opened.surface, open: (path) => Boolean(shown.push(path)) },
+          { sessionID, call },
+        ),
+      )
+      expect(shown.map((path) => path.endsWith("report.pdf"))).toEqual([true])
+      expect(Buffer.from(yield* Effect.promise(() => Bun.file(shown[0] ?? "").bytes()))).toEqual(pdf)
+      expect(opened.toasts).toEqual([])
+    }),
+  ))
+
 test("the activity panel shows the messages queued on Ren by anyone, sends one now and cancels another", () =>
   run(
     Effect.gen(function* () {
