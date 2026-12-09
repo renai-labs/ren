@@ -1,7 +1,7 @@
 ---
 title: Self-hosting
 icon: Server
-description: Run Ren on your own Linux machine or Mac with Docker, on your own Anthropic, OpenAI or OpenRouter keys.
+description: Run Ren on your own Linux machine, Mac or Google Cloud VM with Docker and your own Anthropic, OpenAI or OpenRouter keys, then keep it backed up and up to date.
 ---
 
 A self-hosted Ren runs on one machine of yours with Docker, for one team, on model keys you bring. It is a preview.
@@ -14,7 +14,9 @@ A self-hosted Ren runs on one machine of yours with Docker, for one team, on mod
 
 On AWS, use a `t3.xlarge` or larger with Ubuntu 24.04 and a 30 GB disk, and allow inbound TCP 22, 80 and 443. On Google Cloud, follow [Google Cloud](#google-cloud).
 
-Use a machine that runs nothing else. Ren's server starts a Docker container for each agent through the machine's Docker, so anyone who controls the server controls the machine.
+Use a machine that runs nothing else. [Security](#security) says why.
+
+Ren starts one container for each brain, the agent loop that serves a chat. A brain's container keeps running and holds its memory while its chat is idle, so add memory when many chats run at once.
 
 ## Install
 
@@ -41,7 +43,11 @@ Then it writes `.env` with new secrets, pulls Ren's images, starts Ren and creat
 Ren runs at https://ren.example.com. Sign in as ada@example.com.
 ```
 
-To check Docker, memory, disk and ports without changing anything, run `./install.sh --check` in `~/ren`.
+Open that address and sign in.
+
+Before it changes anything, the installer checks Docker, memory, disk and ports, and stops if Docker has less than 4 GiB of memory or 10 GiB of free disk. To run only these checks, run `./install.sh --check` in `~/ren`.
+
+If the installer added Docker, your user isn't in the `docker` group yet, so the installer runs Docker with `sudo`. Do the same for the commands on this page, or [add your user to the group](https://docs.docker.com/engine/install/linux-postinstall/).
 
 ### Install without questions
 
@@ -71,6 +77,8 @@ cd ren/self-host
 ./install.sh --build
 ```
 
+Ren's files are then in `ren/self-host` instead of `~/ren`.
+
 ## Google Cloud
 
 Choose **A new Google Cloud VM** in the installer, on a computer with the gcloud CLI. It also asks for a project, a zone and a VM name. Then it reserves an address, opens ports 80 and 443, makes an `e2-standard-4` VM with Ubuntu 24.04, and installs Ren on it over SSH. Your key and password go to the VM over SSH only, so Google Cloud does not store them.
@@ -87,15 +95,35 @@ Without questions, also set `REN_GCP_PROJECT`, and optionally `REN_GCP_ZONE` (de
 
 To update Ren, run the installer again and choose Google Cloud with the same VM name. On the VM, Ren's files are in `/opt/ren`. Run `docker compose` commands there with `sudo`.
 
+## Check that Ren runs
+
+Run `docker compose` commands in `~/ren`, or in `self-host` for an install from source:
+
+```sh
+cd ~/ren
+docker compose ps
+curl http://localhost:8080/health
+```
+
+`docker compose ps` lists every service as running, and `/health` answers with `"status":"ok"` and Ren's version. With a domain, use `https://<domain>/health`.
+
 ## Invite your team
 
-Invite people in **Settings → Members**, as on [Members](/docs/members/). Until you [set up email](#email), Ren writes each invitation to its log instead of sending it. Copy the link from there:
+Invite people in **Settings → Members**, as on [Members](/docs/members/). Until you [set up email](#email), Ren writes each email to its log instead of sending it: invitations, and the code a new account needs to confirm its email address. Copy the link or the code from there:
 
 ```sh
 docker compose logs server | grep -A8 "Email to"
 ```
 
-Run `docker compose` commands in `~/ren`, or in `self-host` for an install from source.
+## Security
+
+| Risk                                                                                                                                                                                                         | What to do                                                             |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| Ren's server starts brains through the machine's Docker, which [gives it root on the machine](https://docs.docker.com/engine/security/protect-access/). Anyone who controls the server controls the machine. | Run Ren on a machine that runs nothing else.                           |
+| Sign-up is open. Anyone who can open Ren's address can create an account and an organization, and every organization uses your model keys.                                                                   | Let only your people reach the address, with a VPN or a firewall rule. |
+| Without a domain, Ren serves plain HTTP on port 8080 of every network interface. Ports that Docker publishes [bypass `ufw`](https://docs.docker.com/engine/network/packet-filtering-firewalls/).             | Block ports 8080 and 8443 in your cloud's firewall, or set a domain.   |
+
+The self-hosted server and app send no usage data to Ren.
 
 ## Models
 
@@ -107,7 +135,7 @@ Run `docker compose` commands in `~/ren`, or in `self-host` for an install from 
 | OpenAI     | `OPENAI_API_KEY`     |
 | OpenRouter | `OPENROUTER_API_KEY` |
 
-A model whose key is empty stays in the model picker and fails when someone uses it.
+A model whose key is empty stays in the model picker and fails when someone uses it. To add a provider, set its key in `.env` and run `./install.sh` in `~/ren`.
 
 With only an OpenRouter key, every model can go through OpenRouter. When you give the installer an OpenRouter key, it sets `LITELLM_CONFIG=./litellm.openrouter.yaml` in `.env`, so Ren uses `litellm.openrouter.yaml`: the same models, each sent through OpenRouter. To add a model to that list, edit that file instead.
 
@@ -146,7 +174,7 @@ docker compose restart litellm server
 
 **Settings → Providers** shows one provider, LiteLLM, with these models. You change models and keys in `litellm.yaml` and `.env`, not in the app.
 
-Ren's own default model is `claude-sonnet-5-5`. To change it, edit `model.modelId` in `ren-settings.json` and run `./install.sh` in `~/ren`. An admin can still pick another **Default model** for the [organization](/docs/organization/#default-model).
+Ren's own default model is `claude-sonnet-5-5`. With only an OpenAI key, change it to an OpenAI model such as `gpt-6-sol`: edit `model.modelId` in `ren-settings.json` and run `./install.sh` in `~/ren`. An admin can still pick another **Default model** for the [organization](/docs/organization/#default-model).
 
 ## Add a domain later
 
@@ -174,18 +202,41 @@ To let people sign in with Google, create an OAuth client with the redirect URI 
 
 ## Update
 
-Run the installer again. It installs the newest release and keeps your `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`.
+[Back up](#back-up) first: the server updates the database when it starts, and there is no command that undoes it. Then run the installer again. It installs the newest release and keeps your `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`.
 
-To stay on one release, set `REN_VERSION` in `.env` to its tag, such as `v1.2.3`.
+It replaces `docker-compose.yml` and `egress.yaml`, so make your own changes to them again. Because it keeps your `litellm.yaml`, add a new release's models to it yourself.
 
-Keep a copy of `.env`. It holds every secret, and without `ENVELOPE_KEYS` Ren cannot open the secrets and app accounts it stored.
+The installer writes the release's tag to `REN_VERSION` in `.env`, and `./install.sh` in `~/ren` stays on that release. To install one release, name its tag:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/renai-labs/ren/main/self-host/install.sh | REN_REF=v1.2.3 sh
+```
+
+## Back up
+
+| Data                    | Where it is                                                               |
+| ----------------------- | ------------------------------------------------------------------------- |
+| Secrets and your setup  | `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json` |
+| The database            | The Docker volume `ren-self-host_postgres`                                |
+| [Drive](/docs/drive/)   | The Docker volume `ren-self-host_rustfs`                                  |
+| A brain's working files | Its container, with no volume, so a backup does not include them          |
+
+Copy the four files somewhere other than the machine. `.env` holds every secret, and without its `ENVELOPE_KEYS` Ren cannot open the secrets and app accounts it stored, so a backup of the database is useless without the `.env` of the same install.
+
+Then dump the database and archive Drive:
+
+```sh
+docker compose exec -T postgres pg_dump -U ren -d ren --format=custom > ren-database.dump
+docker run --rm -v ren-self-host_rustfs:/data:ro -v "$PWD":/backup alpine:3.22 \
+  tar czf /backup/ren-drive.tar.gz -C /data .
+```
 
 ## What runs
 
 | Service    | What it does                                                                                               |
 | ---------- | ---------------------------------------------------------------------------------------------------------- |
 | `web`      | Serves the app and sends API calls to the server, on one address. It gets the certificate for your domain. |
-| `server`   | Ren's API. It starts one container per brain, the agent loop that serves a chat.                           |
+| `server`   | Ren's API. It starts one container per brain.                                                              |
 | `egress`   | The only way out of a brain's container. It adds your real model key to model calls.                       |
 | `litellm`  | The models of `litellm.yaml`, with your keys.                                                              |
 | `postgres` | Ren's database.                                                                                            |
@@ -202,13 +253,23 @@ A brain's container can reach the internet, Ren, LiteLLM and storage only throug
 | Managed [apps](/docs/apps/)                                         | None yet.                              |
 | [Slack](/docs/channels/slack/) and [GitHub](/docs/channels/github/) | None yet.                              |
 
-A brain's container keeps running and holds its memory while its chat is idle.
-
 ## When it fails
 
 | Problem                                            | Check                                                                                |
 | -------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | A chat gets no answer                              | `docker compose logs server`, then the brain's own log: `docker logs ren-brn_<id>-1` |
 | An agent's request fails                           | `docker compose logs egress`. Each request is one line, with what the egress did.    |
-| The model picker is empty                          | A key in `.env`, then `docker compose restart litellm server`                        |
+| The model picker is empty                          | A key in `.env`, then `./install.sh` in `~/ren`                                      |
 | Docker says the network `172.31.200.0/24` overlaps | Change it in `docker-compose.yml` and in the deny list in `egress.yaml`.             |
+
+## Uninstall
+
+This deletes the database, Drive and every brain, so [back up](#back-up) first to keep them:
+
+```sh
+cd ~/ren
+docker rm --force $(docker ps --all --quiet --filter label=ren.owner=ren-self-host)
+docker compose down --volumes
+```
+
+The first command removes the brains' containers, which Docker Compose doesn't track. The second removes the services, their networks and their volumes. Then delete `~/ren`.

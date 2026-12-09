@@ -2,6 +2,8 @@
 
 Run Ren on one machine with Docker. You bring the model keys. This is a preview: one machine, for one team. The server controls Docker on that machine.
 
+The full guide is [Self-hosting](https://useren.ai/docs/developers/self-hosting/) in Ren's docs.
+
 ## Requirements
 
 - A Linux machine or a Mac with 4 CPUs, 8 GB of memory and 30 GB of free disk. On Linux, the installer adds Docker. On a Mac, install Docker Desktop first.
@@ -27,9 +29,9 @@ Then it asks for a domain (empty: `http://localhost:8080`, or an SSH tunnel on G
 
 To run it without questions, set `REN_TARGET` (`local` or `gcp`), `REN_DOMAIN`, `REN_MODEL_KEY`, `REN_OWNER_EMAIL` and `REN_OWNER_PASSWORD`, and for `gcp` also `REN_GCP_PROJECT`, `REN_GCP_ZONE` and `REN_GCP_NAME`.
 
-To update Ren, run the installer again. It keeps `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`. In `~/ren`, `./install.sh` applies a change to `.env`, and `./install.sh --check` checks Docker, disk and ports and changes nothing.
+In `~/ren`, `./install.sh` applies a change to `.env`, and `./install.sh --check` checks Docker, memory, disk and ports and changes nothing. Check that Ren runs with `docker compose ps` and `curl http://localhost:8080/health`.
 
-People you invite get their sign-up email in Ren's log, unless you set up email below:
+People you invite get their invitation, and new accounts their confirmation code, in Ren's log, unless you set up email below:
 
 ```bash
 docker compose logs server | grep -A8 "Email to"
@@ -69,9 +71,10 @@ browser ──HTTP :8080──▶ web (Caddy) ──/app/──▶ the app's fil
 ## Security
 
 1. The server holds the Docker socket. Anyone who controls the server controls the machine. Run Ren on a machine that runs nothing else.
-2. A brain container joins only `ren-sandbox`, which has no route out. Agents reach the internet, Ren, LiteLLM and RustFS through the egress. They cannot reach Postgres, your local network or cloud metadata (`egress.yaml`).
-3. Model keys stay in LiteLLM. A brain holds only a placeholder, which the egress replaces.
-4. `.env` holds every secret. Keep a copy: without `ENVELOPE_KEYS`, Ren cannot open the credentials it stored.
+2. Sign-up is open: anyone who can reach Ren's address can make an account that uses your model keys. Without a domain, Ren serves plain HTTP on port 8080 of every interface, and Docker's ports bypass `ufw`. Let only your people reach it, with a VPN or your cloud's firewall.
+3. A brain container joins only `ren-sandbox`, which has no route out. Agents reach the internet, Ren, LiteLLM and RustFS through the egress. They cannot reach Postgres, your local network or cloud metadata (`egress.yaml`).
+4. Model keys stay in LiteLLM. A brain holds only a placeholder, which the egress replaces.
+5. `.env` holds every secret. Keep a copy: without `ENVELOPE_KEYS`, Ren cannot open the secrets and app accounts it stored.
 
 ## Models
 
@@ -94,6 +97,27 @@ REN_HTTPS_PORT=443
 
 Emails go to the server's log until you set `POSTMARK_SERVER_TOKEN` and `EMAIL_FROM` in `.env`.
 
+## Update and back up
+
+Back up first: the server updates the database when it starts, and nothing undoes it. Copy `.env`, `litellm.yaml`, `litellm.openrouter.yaml` and `ren-settings.json`, then:
+
+```bash
+docker compose exec -T postgres pg_dump -U ren -d ren --format=custom > ren-database.dump
+docker run --rm -v ren-self-host_rustfs:/data:ro -v "$PWD":/backup alpine:3.22 \
+  tar czf /backup/ren-drive.tar.gz -C /data .
+```
+
+Then run the installer again. It keeps the four files above and replaces `docker-compose.yml` and `egress.yaml`. It writes the release's tag to `REN_VERSION` in `.env`; to install one release, pipe it to `REN_REF=v1.2.3 sh`.
+
+## Uninstall
+
+This deletes the database, the drives and every brain:
+
+```bash
+docker rm --force $(docker ps --all --quiet --filter label=ren.owner=ren-self-host)
+docker compose down --volumes
+```
+
 ## Not in a self-hosted Ren
 
 | Part                                        | Why                                                              |
@@ -111,5 +135,5 @@ Emails go to the server's log until you set `POSTMARK_SERVER_TOKEN` and `EMAIL_F
 | ------------------------------------- | -------------------------------------------------------------------------- |
 | A chat gets no answer                 | `docker compose logs server`, then the brain: `docker logs ren-brn_<id>-1` |
 | A request from an agent fails         | `docker compose logs egress`: each request is one line, with its action    |
-| No models in the picker               | A key in `.env`, then `docker compose restart litellm server`              |
+| No models in the picker               | A key in `.env`, then `./install.sh` in `~/ren`                            |
 | The network `172.31.200.0/24` clashes | Change it in `docker-compose.yml` and the deny list in `egress.yaml`       |
