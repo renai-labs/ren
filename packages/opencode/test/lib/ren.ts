@@ -92,7 +92,16 @@ export interface Switch {
 }
 
 const choices: SessionModel.Choices = {
-  models: [{ id: "stub-model", providerID: "stub", name: "Stub", variants: [{ id: "high" }] }],
+  models: [
+    {
+      id: "stub-model",
+      providerID: "stub",
+      name: "Stub",
+      variants: [{ id: "high" }],
+      price: { input: 3, output: 15, cacheRead: 0.3 },
+    },
+    { id: "own-model", providerID: "own", name: "Own", variants: [] },
+  ],
 }
 
 export const otherChoices: SessionModel.Choices = {

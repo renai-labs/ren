@@ -71,7 +71,7 @@ const texts = (messages: ReadonlyArray<{ readonly type: string }>) =>
       : [],
   )
 
-test("signed in, the plugin lists Ren's models as ren/<endpoint>/<model> with no local compaction", () =>
+test("signed in, the plugin lists Ren's models as ren/<endpoint>/<model> with no local compaction, and a model Ren pays for costs Ren's price", () =>
   run(
     Effect.gen(function* () {
       const opened = yield* setup()
@@ -82,8 +82,22 @@ test("signed in, the plugin lists Ren's models as ren/<endpoint>/<model> with no
           name: each.name,
           limit: each.limit,
           variants: each.variants.map((variant) => String(variant.id)),
+          cost: each.cost.map((cost) => ({
+            input: Number(cost.input),
+            output: Number(cost.output),
+            cache: { read: Number(cost.cache.read), write: Number(cost.cache.write) },
+          })),
         })),
-      ).toEqual([{ id: "stub/stub-model", name: "Stub", limit: { context: 0, output: 0 }, variants: ["high"] }])
+      ).toEqual([
+        {
+          id: "stub/stub-model",
+          name: "Stub",
+          limit: { context: 0, output: 0 },
+          variants: ["high"],
+          cost: [{ input: 3, output: 15, cache: { read: 0.3, write: 0 } }],
+        },
+        { id: "own/own-model", name: "Own", limit: { context: 0, output: 0 }, variants: [], cost: [] },
+      ])
     }),
   ))
 
