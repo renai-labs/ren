@@ -122,4 +122,14 @@ test.describe("in a browser on UTC", () => {
     await page.getByRole("button", { name: "Advanced" }).click()
     await expect(page.getByRole("button", { name: "Timezone: Asia/Kolkata" })).toBeVisible()
   })
+
+  test("a new schedule does not fall back to the browser's timezone when the organization's settings fail to load", async ({
+    page,
+  }) => {
+    await createOrganization(page.request, { name: "Grace Hopper" })
+    await page.route(/\/organization-settings\//u, (route) => route.fulfill({ status: 503 }))
+    await page.goto("/automations/new?trigger=schedule")
+    await expect(page.getByRole("heading", { name: "This page didn’t load" })).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByRole("button", { name: "Advanced" })).toBeHidden()
+  })
 })
