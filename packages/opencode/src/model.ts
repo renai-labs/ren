@@ -36,6 +36,9 @@ interface State {
   readonly turn: Turn.State
 }
 
+const subagent =
+  "This is a Ren subagent: Ren runs it, so it takes no messages here. Write in its parent session, which can continue it."
+
 const copied =
   "This session is a local copy of a Ren session, and Ren has no fork. Pick a local model to continue it here, or go back to the Ren session."
 
@@ -107,6 +110,7 @@ const turn = (input: {
       const bound = yield* bindings.get(sessionID)
       const created = Option.flatMapNullishOr(bound, (info) => info.sessionId)
       if (Option.isSome(created) && created.value !== sessionID) return yield* new TurnError({ message: copied })
+      if (Option.isSome(bound) && bound.value.rootId) return yield* new TurnError({ message: subagent })
       const separator = input.modelId.indexOf("/")
       const model: SessionModel.Ref = {
         providerID: input.modelId.slice(0, separator),

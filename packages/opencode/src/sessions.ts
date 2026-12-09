@@ -8,6 +8,7 @@ import type { Space } from "@ren/schema/space"
 import { Context, DateTime, Effect, Layer, Option, Schedule, Schema } from "effect"
 import type { RenAuth } from "./auth.js"
 import { Binding } from "./binding.js"
+import { Link } from "./link.js"
 import { Mirror } from "./mirror.js"
 import { RenProvider } from "./provider.js"
 import { RenApi } from "./ren.js"
@@ -41,6 +42,7 @@ export class Service extends Context.Service<
       sessionId: string,
       options: { readonly existing: boolean; readonly imported: boolean; readonly queued: boolean },
     ) => Effect.Effect<Opened, Failure>
+    readonly child: (sessionId: string) => Effect.Effect<RenRpc.Imported, Failure>
   }
 >()("@ren/opencode/Sessions") {}
 
@@ -55,6 +57,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
       const ren = yield* RenApi.Service
       const bindings = yield* Binding.Service
       const mirror = yield* Mirror.Service
+      const links = yield* Link.Service
       const provider = yield* RenProvider.Service
       const unavailable = (message: string) => () => new OpenError({ message })
 
@@ -159,7 +162,60 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
         return { sessionID, outcome: "import", import: data } satisfies Opened
       })
 
+      // oxlint-disable-next-line ren/no-comments -- Ren's API keeps no subagent sessions, so a subagent is read from its root session's brain, which runs while the subagent does.
+      const child = Effect.fn("Sessions.child")(function* (raw: string) {
+        const found = yield* Effect.flatMap(Schema.decodeUnknownEffect(Session.ID)(raw), mirror.child).pipe(
+          Effect.orElseSucceed(() => Option.none<Mirror.Child>()),
+        )
+        if (Option.isNone(found)) return yield* new OpenError({ message: `${raw} is not a Ren subagent in use here.` })
+        const ids = found.value
+        const root = yield* bindings.get(ids.rootId).pipe(Effect.mapError(unavailable("Could not read the parent.")))
+        if (Option.isNone(root)) return yield* new OpenError({ message: "The subagent's Ren session is not here." })
+        const providerID = yield* provider.id
+        if (Option.isNone(providerID)) return yield* new OpenError({ message: RenProvider.taken })
+        const failed = unavailable("Could not read the Ren subagent from its brain.")
+        const chat = yield* Effect.flatMap(links.open(ids.rootId), (link) => link.client).pipe(Effect.mapError(failed))
+        const info = yield* chat.session.get({ sessionID: ids.sessionId }).pipe(Effect.mapError(failed))
+        const read = (
+          cursor: string | undefined,
+          newest: ReadonlyArray<SessionMessage.Info>,
+        ): Effect.Effect<ReadonlyArray<SessionMessage.Info>, OpenError> =>
+          chat.session.messages({ sessionID: ids.sessionId, limit: 100, ...(cursor && { cursor }) }).pipe(
+            Effect.mapError(failed),
+            Effect.flatMap((page) =>
+              page.cursor.next
+                ? read(page.cursor.next, [...newest, ...page.items])
+                : Effect.succeed([...newest, ...page.items].toReversed()),
+            ),
+          )
+        const messages = yield* read(undefined, [])
+        const model = History.current(messages) ?? info.model
+        if (!model) return yield* new OpenError({ message: "The Ren subagent has no model yet." })
+        const sessionID = Binding.LocalID.make(ids.sessionId)
+        if (Option.isSome(yield* ctx.session.get({ sessionID }).pipe(Effect.option)))
+          yield* ctx.session.remove({ sessionID }).pipe(Effect.mapError(unavailable("Could not replace the subagent.")))
+        return {
+          info: {
+            id: ids.sessionId,
+            parentID: Binding.LocalID.make(ids.parentId),
+            projectID: ctx.location.project.id,
+            model: History.model(model, providerID.value),
+            ...(info.title && { title: info.title }),
+            cost: 0,
+            tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+            time: {
+              created: DateTime.toEpochMillis(info.time.created),
+              updated: DateTime.toEpochMillis(info.time.updated),
+            },
+            metadata: { ren: { spaceId: root.value.spaceId, sessionId: ids.sessionId, rootId: ids.rootId } },
+            location: { directory: ctx.location.directory },
+          },
+          messages: messages.filter(History.isSettled).map((message) => History.toOpenCode(message, providerID.value)),
+        } satisfies RenRpc.Imported
+      }, Effect.scoped)
+
       return Service.of({
+        child,
         list: Effect.fn("Sessions.list")(function* (filter) {
           const client = yield* ren.client
           const spaceId = yield* bindings.space

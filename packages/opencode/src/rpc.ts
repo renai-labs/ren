@@ -76,6 +76,7 @@ export interface Imported extends Schema.Schema.Type<typeof Imported> {}
 export const Imported = Schema.Struct({
   info: Schema.Struct({
     id: Schema.String,
+    parentID: Schema.optionalKey(Schema.String),
     projectID: Schema.String,
     model: Schema.Struct({ providerID: Schema.String, id: Schema.String, variant: Schema.optionalKey(Schema.String) }),
     title: Schema.optionalKey(Schema.String),
@@ -318,6 +319,11 @@ export const Definition = Rpc.define({
       ),
       errors,
     },
+    child: {
+      input: SessionInput,
+      output: Schema.toStandardSchemaV1(Schema.Struct({ import: Imported })),
+      errors,
+    },
     sessionStatus: { input: SessionInput, output: Schema.toStandardSchemaV1(SessionStatus), errors },
     retry: {
       input: SessionInput,
@@ -389,5 +395,6 @@ export const Definition = Rpc.define({
     formAsked: { schema: Schema.toStandardSchemaV1(LocalForm) },
     requestClosed: { schema: Schema.toStandardSchemaV1(Closed) },
     statusChanged: { schema: Schema.toStandardSchemaV1(SessionStatus) },
+    childFinished: { schema: Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String })) },
   },
 })

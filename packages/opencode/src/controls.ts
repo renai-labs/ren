@@ -27,7 +27,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
   const own = (sessionID: string) =>
     Schema.decodeUnknownEffect(Session.ID)(sessionID).pipe(
       Effect.flatMap((id) =>
-        Effect.map(bindings.get(id), (bound) => Option.filter(bound, (info) => info.sessionId === id)),
+        Effect.map(bindings.get(id), (bound) => Option.filter(bound, (info) => info.sessionId === id && !info.rootId)),
       ),
       Effect.orElseSucceed(() => Option.none<Binding.Info>()),
     )

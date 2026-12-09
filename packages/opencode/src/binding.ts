@@ -9,7 +9,13 @@ import type { RenAuth } from "./auth.js"
 import { RenApi } from "./ren.js"
 
 export interface Info extends Schema.Schema.Type<typeof Info> {}
-export const Info = Schema.Struct({ spaceId: Space.ID, sessionId: Schema.optionalKey(Session.ID) })
+export const Info = Schema.Struct({
+  spaceId: Space.ID,
+  sessionId: Schema.optionalKey(Session.ID),
+  rootId: Schema.optionalKey(Session.ID).annotate({
+    description: "A subagent's: the Ren session whose chat carries its events.",
+  }),
+})
 
 export const LocalID = Schema.String.pipe(Schema.brand("SessionID"))
 

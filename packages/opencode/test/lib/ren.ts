@@ -99,6 +99,10 @@ export interface Switch {
 }
 
 const choices: SessionModel.Choices = {
+  models: [{ id: "stub-model", providerID: "stub", name: "Stub", variants: [{ id: "high" }] }],
+}
+
+export const pricedChoices: SessionModel.Choices = {
   models: [
     {
       id: "stub-model",

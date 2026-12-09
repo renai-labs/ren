@@ -1,7 +1,7 @@
 export * as Mirror from "./mirror.js"
 
 import type { Plugin } from "@opencode/plugin/effect"
-import type { Session } from "@ren/schema/session"
+import { Session } from "@ren/schema/session"
 import type { SessionEvent } from "@ren/schema/session/event"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { Space } from "@ren/schema/space"
@@ -23,10 +23,17 @@ export interface Replay {
   readonly frames: Stream.Stream<SessionEvent.Frame>
 }
 
+export interface Child {
+  readonly sessionId: Session.ID
+  readonly parentId: Session.ID
+  readonly rootId: Session.ID
+}
+
 interface Watcher {
   readonly link: Link.Link
   readonly hub: PubSub.PubSub<SessionEvent.Frame>
   readonly pending: Map<string, number>
+  readonly children: Map<Session.ID, Session.ID>
   log: Array<SessionEvent.Frame>
   base: number
   next: number
@@ -46,8 +53,12 @@ export class Service extends Context.Service<
     readonly speaker: (spaceId: Space.ID, message: SessionMessage.User) => Effect.Effect<Speaker>
     readonly name: (spaceId: Space.ID, userId: string) => Effect.Effect<string>
     readonly me: Effect.Effect<Option.Option<string>>
+    readonly child: (sessionId: Session.ID) => Effect.Effect<Option.Option<Child>>
+    readonly finished: Effect.Effect<Stream.Stream<Child>, never, Scope.Scope>
   }
 >()("@ren/opencode/Mirror") {}
+
+const ends = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
 
 export interface Speaker {
   readonly userId: string | undefined
@@ -80,6 +91,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
       const scope = yield* Effect.scope
       const lock = yield* Semaphore.make(1)
       const watchers = new Map<Session.ID, { readonly watcher: Watcher; readonly fiber: Fiber.Fiber<void> }>()
+      const done = yield* PubSub.unbounded<Child>()
       const people = new Map<Space.ID, ReadonlyMap<string, string>>()
       const asked = new Set<string>()
       const signedIn: { id?: string } = {}
@@ -167,6 +179,18 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
           )
           yield* titles.frame(sessionId, frame)
           yield* requests.frame(sessionId, frame)
+          // oxlint-disable-next-line ren/no-comments -- A subagent's events come on its root session's chat; its parent is the root or an earlier subagent.
+          if (
+            frame.type === "session.created" &&
+            frame.data.parentID &&
+            (frame.data.parentID === sessionId || watcher.children.has(frame.data.parentID))
+          )
+            watcher.children.set(frame.data.sessionID, frame.data.parentID)
+          if (ends.has(frame.type) && "sessionID" in frame.data) {
+            const child = Session.ID.make(frame.data.sessionID)
+            const parentId = watcher.children.get(child)
+            if (parentId) yield* PubSub.publish(done, { sessionId: child, parentId, rootId: sessionId })
+          }
           if (Option.isNone(delivered)) return
           const kept = yield* admit(watcher, sessionId, delivered.value).pipe(
             Effect.catchCause((cause) =>
@@ -182,7 +206,17 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
         const hub = yield* PubSub.unbounded<SessionEvent.Frame>()
         yield* Scope.addFinalizer(owned, PubSub.shutdown(hub))
         const frames = yield* link.frames.pipe(Scope.provide(owned))
-        const watcher: Watcher = { link, hub, pending: new Map(), log: [], base: 0, next: 0, replays: 0, used }
+        const watcher: Watcher = {
+          link,
+          hub,
+          pending: new Map(),
+          children: new Map(),
+          log: [],
+          base: 0,
+          next: 0,
+          replays: 0,
+          used,
+        }
         const fiber = yield* frames.pipe(
           Stream.takeUntil(
             (frame) => frame.type === "stream.ended" && frame.data.reason === "idle" && watcher.replays === 0,
@@ -204,6 +238,19 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
         speaker: (spaceId, message) => speaker(Option.some(spaceId), message),
         name: nameOf,
         me: Effect.option(me),
+        child: (sessionId) =>
+          Effect.sync(() =>
+            Option.firstSomeOf(
+              [...watchers.entries()].map(([rootId, entry]) =>
+                Option.map(Option.fromNullishOr(entry.watcher.children.get(sessionId)), (parentId) => ({
+                  sessionId,
+                  parentId,
+                  rootId,
+                })),
+              ),
+            ),
+          ),
+        finished: Effect.map(PubSub.subscribe(done), Stream.fromSubscription),
         watch: Effect.fn("Mirror.watch")(function* (sessionId) {
           yield* lock.withPermit(
             Effect.gen(function* () {

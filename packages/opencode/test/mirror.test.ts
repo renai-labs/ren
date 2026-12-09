@@ -2,9 +2,11 @@ import { expect, test } from "bun:test"
 import { fileURLToPath } from "node:url"
 import { Model, Provider } from "@opencode/plugin/effect"
 import { OpenCodeHost } from "@ren/cell/testing"
+import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
 import { DateTime, Effect, Queue, type Scope, Stream } from "effect"
 import { Binding } from "../src/binding.js"
+import { RenRpc } from "../src/rpc.js"
 import { RenServer } from "./lib/ren.js"
 
 const plugin = fileURLToPath(new URL("..", import.meta.url))
@@ -323,5 +325,78 @@ test("the plugin watches at most four Ren sessions at once and lets go of the on
       const fifth = yield* opened.open()
       yield* fifth.prompt("hello")
       expect(yield* Queue.take(opened.ren.closed)).toBe(first.sessionID)
+    }),
+  ))
+
+test("a subagent of a Ren session is announced when it finishes, links from its row, and imports as a local child session that takes no prompts", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const session = yield* opened.open()
+      const root = session.sessionID
+      const child = Session.ID.create()
+      const finished = yield* Queue.unbounded<unknown>()
+      yield* opened.host.client.event.subscribe({ types: ["rpc.ren.childFinished"] }).pipe(
+        Stream.runForEach((event) =>
+          event.type === "rpc.ren.childFinished" ? Queue.offer(finished, event.data) : Effect.void,
+        ),
+        Effect.forkScoped,
+      )
+      const asked = SessionMessage.ID.create()
+      opened.ren.state.remoteModels.set(child, { providerID: "stub", id: "stub-model" })
+      opened.ren.state.saved.set(child, [
+        { id: asked, type: "user", text: "Say hi", time: { created: DateTime.nowUnsafe() } },
+      ])
+      opened.ren.state.answer = (prompt) => {
+        deliver(opened.ren, prompt.sessionID, prompt.id)
+        const step = { sessionID: prompt.sessionID, assistantMessageID: SessionMessage.ID.create() }
+        const input = { agent: "general", description: "Say hi", prompt: "Say hi" }
+        opened.ren.send(RenServer.frame("session.tool.input.started", { ...step, id: "call_1", name: "subagent" }))
+        opened.ren.send(RenServer.frame("session.tool.called", { ...step, id: "call_1", input, executed: false }))
+        opened.ren.send(RenServer.frame("session.created", { sessionID: child, parentID: prompt.sessionID }))
+        opened.ren.send(
+          RenServer.frame("session.tool.progress", { ...step, id: "call_1", metadata: { sessionID: child } }),
+        )
+        opened.ren.send(RenServer.frame("session.execution.started", { sessionID: child }))
+        answer(opened.ren, child, "hi")
+        succeed(opened.ren, child)
+        opened.ren.send(
+          RenServer.frame("session.tool.success", {
+            ...step,
+            id: "call_1",
+            content: [{ type: "text", text: "hi" }],
+            executed: false,
+          }),
+        )
+        answer(opened.ren, prompt.sessionID, "it said hi")
+        succeed(opened.ren, prompt.sessionID)
+      }
+      yield* session.prompt("ask a subagent")
+      expect(yield* Queue.take(finished)).toEqual({ sessionID: child })
+      const row = (yield* session.messages).flatMap((message) =>
+        message.type === "assistant" ? message.content.filter((part) => part.type === "tool") : [],
+      )
+      expect(row.map((part) => part.state.input)).toEqual([
+        { agent: "general", description: "Say hi", prompt: "Say hi", sessionID: child },
+      ])
+      const rpc = opened.host.client.rpc(RenRpc.Definition)
+      const found = (yield* rpc.child({ sessionID: child }, { location: opened.host.location })).import
+      expect(found.info).toMatchObject({
+        id: child,
+        parentID: root,
+        metadata: { ren: { spaceId: opened.ren.state.spaceId, sessionId: child, rootId: root } },
+      })
+      yield* Effect.promise(() =>
+        opened.host.promise.experimental.session.import({ ...found, location: opened.host.location }),
+      )
+      const local = yield* opened.host.client.session.get({ sessionID: Binding.LocalID.make(child) }).pipe(Effect.orDie)
+      expect(local.parentID).toBe(Binding.LocalID.make(root))
+      yield* opened.host.client.session.prompt({ sessionID: local.id, text: "hello?" }).pipe(Effect.orDie)
+      yield* opened.host.client.experimental.session.wait({ sessionID: local.id }).pipe(Effect.orDie)
+      const errors = (yield* opened.host.client.session.context({ sessionID: local.id }).pipe(Effect.orDie)).flatMap(
+        (message) => (message.type === "assistant" && message.error ? [message.error.message] : []),
+      )
+      expect(errors.join()).toContain("Ren subagent")
+      expect(opened.ren.state.prompts.map((prompt) => prompt.text)).toEqual(["ask a subagent"])
     }),
   ))

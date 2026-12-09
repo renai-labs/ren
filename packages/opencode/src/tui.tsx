@@ -344,6 +344,9 @@ export default Plugin.define({
       context.client.rpc(RenRpc.Definition).events.on("statusChanged", (event) => {
         if (!event.data.busy && infos().has(event.data.sessionID)) reloadInfo(event.data.sessionID)
       }),
+      context.client
+        .rpc(RenRpc.Definition)
+        .events.on("childFinished", (event) => void RenCommands.child(surface, event.data.sessionID)),
       context.client.rpc(RenRpc.Definition).events.on("signedIn", reloadInfos),
       context.client.rpc(RenRpc.Definition).events.on("signedOut", reloadInfos),
       context.data.on("server.connected", reloadInfos),

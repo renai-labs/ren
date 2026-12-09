@@ -4,6 +4,7 @@ import { Model, Provider } from "@opencode/plugin/effect"
 import { OpenCodeHost, Shared } from "@ren/cell/testing"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
+import type { SessionModel } from "@ren/schema/session/model"
 import { Effect, Fiber, Queue, Schema, Stream } from "effect"
 import { RenServer } from "./lib/ren.js"
 
@@ -12,8 +13,9 @@ const model = { providerID: Provider.ID.make("ren"), id: Model.ID.make("stub/stu
 
 process.env["REN_TOKEN"] = "user-token"
 
-const setup = Effect.fnUntraced(function* () {
+const setup = Effect.fnUntraced(function* (choices?: SessionModel.Choices) {
   const ren = yield* RenServer.make()
+  if (choices) ren.state.models.set(ren.state.spaceId, choices)
   const host = yield* OpenCodeHost.make({
     plugins: [{ package: plugin, options: { url: ren.url, space: ren.state.spaceId } }],
   })
@@ -74,7 +76,7 @@ const texts = (messages: ReadonlyArray<{ readonly type: string }>) =>
 test("signed in, the plugin lists Ren's models as ren/<endpoint>/<model> with no local compaction, and a model Ren pays for costs Ren's price", () =>
   run(
     Effect.gen(function* () {
-      const opened = yield* setup()
+      const opened = yield* setup(RenServer.pricedChoices)
       const models = yield* RenServer.models(opened.host, "ren")
       expect(
         models.map((each) => ({

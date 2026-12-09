@@ -280,6 +280,11 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
           queued: input.queued ?? false,
         })
         .pipe(Effect.mapError(answer(context))),
+    child: (input, context) =>
+      sessions.child(input.sessionID).pipe(
+        Effect.map((data) => ({ import: data })),
+        Effect.mapError(answer(context)),
+      ),
     sessionStatus: (input) => status.get(input.sessionID),
     retry: (input, context) =>
       status.retry(input.sessionID).pipe(
@@ -307,6 +312,14 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
         ? registration.events.emit("formAsked", change.form)
         : registration.events.emit("requestClosed", change.closed)
       ).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not announce a Ren request", cause))),
+    ),
+    Effect.forkIn(scope),
+  )
+  yield* (yield* mirror.finished).pipe(
+    Stream.runForEach((child) =>
+      registration.events
+        .emit("childFinished", { sessionID: child.sessionId })
+        .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not announce a finished Ren subagent", cause))),
     ),
     Effect.forkIn(scope),
   )
