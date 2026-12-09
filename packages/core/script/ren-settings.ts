@@ -1,6 +1,7 @@
 import { readdir } from "node:fs/promises"
 import { Database } from "@ren/db/database"
 import { Postgres } from "@ren/db/postgres"
+import { OrganizationSettings } from "@ren/schema/organization-settings"
 import { Settings } from "@ren/schema/settings"
 import { Effect, Layer, Schema } from "effect"
 import { RenSettings } from "../src/settings/ren.js"
@@ -26,7 +27,7 @@ const program = Effect.gen(function* () {
   const database = yield* Database.Service
   const files = yield* Effect.promise(() => readdir(`${directory}agents`))
   const defaults = {
-    settings: yield* decode(Settings.Info, settingsFile),
+    settings: yield* decode(OrganizationSettings.SettingsInput, settingsFile),
     agents: yield* Effect.forEach(
       files.filter((file) => file.endsWith(".json")),
       (file) =>
