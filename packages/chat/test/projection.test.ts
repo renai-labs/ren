@@ -1474,6 +1474,42 @@ describe("timeline detail levels", () => {
       "assistant-part:context:context:msg_a3:tool_grep3",
     ])
   })
+
+  test.each([
+    ["grouped", true],
+    ["grouped", false],
+    ["hidden", true],
+    ["hidden", false],
+  ] as const)(
+    "%s commentary keeps an answer whose run ended before background work resumed (busy: %p)",
+    (placement, busy) => {
+      const result = Projection.project({
+        messages: [
+          user("msg_user"),
+          assistant("msg_a1", [
+            { type: "reasoning", text: "Planning." },
+            { type: "text", text: "Answer." },
+          ]),
+          { id: SessionMessage.ID.make("msg_done"), type: "idle", outcome: "succeeded", time: { created: at(4) } },
+          notice("msg_background", 5),
+          assistant(
+            "msg_a2",
+            [{ type: "text", text: "Checking." }, tool("tool_read", "read", busy ? "running" : "completed")],
+            busy ? { time: { created: at(6) } } : {},
+          ),
+          ...(busy ? [] : [assistant("msg_a3", [{ type: "text", text: "Second answer." }])]),
+        ],
+        busy,
+        detail: { ...levels.compact, commentary: { placement } },
+      })
+
+      const parts = keys(result.rows).filter((key) => key.startsWith("assistant-part:part:"))
+      expect(parts).toEqual([
+        "assistant-part:part:part:msg_a1:msg_a1:text:0",
+        ...(busy ? [] : ["assistant-part:part:part:msg_a3:msg_a3:text:0"]),
+      ])
+    },
+  )
 })
 
 describe("reasoningHeading", () => {

@@ -292,11 +292,29 @@ const isWorking = (lastStep: Entry | undefined, session: { readonly active: bool
   !lastStep.message.error &&
   !lastStep.message.retry
 
-const turnCommentary = (turn: Turn, view: Omit<View, "commentary">, session: { readonly active: boolean }) => {
+// oxlint-disable-next-line ren/no-comments -- A run ends at an idle message, so an answer that ended its run stays the answer when background work starts a new run in the same turn.
+export const commentary = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlySet<SessionMessage.Content> => {
+  const runs: Array<Array<SessionMessage.Content>> = [[]]
+  for (const message of messages) {
+    if (message.type === "assistant") runs.at(-1)?.push(...message.content)
+    else if (message.type === "user" || message.type === "shell" || message.type === "idle") runs.push([])
+  }
+  return new Set(
+    runs.flatMap((contents) => {
+      const lastTool = contents.findLastIndex((content) => content.type === "tool")
+      return contents.filter((content, index) => content.type === "text" && index < lastTool)
+    }),
+  )
+}
+
+const turnCommentary = (
+  turn: Turn,
+  view: Omit<View, "commentary">,
+  session: { readonly active: boolean; readonly commentary: ReadonlySet<SessionMessage.Content> },
+) => {
   if (!view.detail || view.detail.commentary.placement === "separate") return []
   const contents = turn.entries.flatMap((entry) => (entry.type === "assistant" ? entry.message.content : []))
-  const lastTool = contents.findLastIndex((content) => content.type === "tool")
-  const commentary = contents.filter((content, index) => content.type === "text" && index < lastTool)
+  const commentary = contents.filter((content) => session.commentary.has(content))
   const texts = contents.filter(
     (content) => content.type === "text" && renderable(content, { ...view, commentary: new Set() }),
   )
@@ -590,10 +608,13 @@ export const project = (input: Input): Projection => {
     expanded: { shell: input.shellToolDefaultOpen ?? false, edit: input.editToolDefaultOpen ?? false },
     detail,
   }
+  const runCommentary = commentary(input.messages)
   const view: View = {
     ...base,
     commentary: new Set(
-      turns.flatMap((turn) => turnCommentary(turn, base, { active: turn.id === activeMessageID && input.busy })),
+      turns.flatMap((turn) =>
+        turnCommentary(turn, base, { active: turn.id === activeMessageID && input.busy, commentary: runCommentary }),
+      ),
     ),
   }
   const visibleTurns = detail
