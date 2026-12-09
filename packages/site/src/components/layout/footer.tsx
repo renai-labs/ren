@@ -1,4 +1,11 @@
-import { CHANGELOG_URL, DEVELOPER_DOCS_URL, DISCORD_URL, DOCS_URL, GITHUB_URL } from "../../lib/links.js"
+import {
+  CHANGELOG_URL,
+  DEVELOPER_DOCS_URL,
+  DISCORD_URL,
+  DOCS_URL,
+  GITHUB_ORG_URL,
+  GITHUB_URL,
+} from "../../lib/links.js"
 import { GithubIcon } from "../ui/github-icon.js"
 import { SiteLink, type SiteLinkItem } from "./site-link.js"
 
@@ -20,6 +27,10 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
       { label: "Docs", href: DOCS_URL },
       { label: "Templates", href: "/templates/" },
       { label: "Developer docs", href: DEVELOPER_DOCS_URL },
+      { label: "API", href: "/docs/developers/api/" },
+      { label: "MCP server", href: "/docs/developers/mcp/" },
+      { label: "CLI", href: "/docs/developers/cli/" },
+      { label: "GitHub", href: GITHUB_ORG_URL, external: true },
       { label: "Changelog", href: CHANGELOG_URL, external: true },
       { label: "Community", href: DISCORD_URL, external: true },
     ],
@@ -29,6 +40,7 @@ const columns = (useCases: SiteLinkItem[]): { heading?: string; links: SiteLinkI
     links: [
       { label: "About", href: "/why/" },
       { label: "Blog", href: "/blog/" },
+      { label: "Contact", href: "/contact/" },
     ],
   },
   {

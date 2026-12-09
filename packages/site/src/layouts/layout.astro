@@ -70,7 +70,12 @@ const ogImage = `${site}${Astro.props.ogImagePath ?? "/og-image.png"}`
         description: Astro.props.description,
         knowsAbout: ["Agent factory", "AI agents"],
         sameAs: [GITHUB_ORG_URL, GITHUB_URL],
-        contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: SUPPORT_EMAIL },
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "customer support",
+          email: SUPPORT_EMAIL,
+          url: `${site}/contact/`,
+        },
       })}
     />
   </head>
