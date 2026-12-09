@@ -1,50 +1,67 @@
 ---
 title: Models
 icon: Server
-description: Choose the model for each chat, set the default model, run agents on your own Claude or ChatGPT subscription, and create keys to call Ren's models from other tools.
+description: Use Ren's models on Ren credits, add providers with an API key, turn models on or off, and create inference keys to call your models from your own harness.
 ---
 
-Ren runs your agents on models from Anthropic, OpenAI, Google and other providers. By default, model calls use Ren credits. You can also run them on your organization's own Claude or ChatGPT subscription.
+A provider is a source of models for your agents. **Ren** is built in and uses Ren credits. Add others, such as Anthropic or OpenAI, with your own API key.
 
 <Screenshot
   shot="model-providers/providers"
-  alt="Settings Providers with the Anthropic and OpenAI tabs, Inference keys and Connect Claude"
+  alt="Settings Providers: the cards of Ren, Anthropic and OpenAI show On with their models, and the other providers show Connect"
   caption="Settings → Providers."
 />
 
 ## Pick a model
 
-In a [chat](/docs/chats/#model), select the model name in the composer, or press `⌘` + `'`. Next to it, pick the effort for models that think longer on hard work.
+In a [chat](/docs/chats/#model), select the model name in the composer, or press `⌘` + `'`. When nobody picks one, Ren uses the first that is set: the chat's model, the [agent's](/docs/agents/), the [space's](/docs/spaces/#settings) **Default model**, the [organization's](/docs/organization/#default-model), then Ren's own default.
 
-When nobody picks one, Ren uses the first that is set: the chat's model, the [agent's](/docs/agents/), the [space's](/docs/spaces/#settings) **Default model**, the [organization's](/docs/organization/#default-model), then Ren's own default.
+## Use Ren's models
 
-## Run on your own subscription
+Paid models use your organization's [Ren credits](/docs/billing/). Models with a **Free** badge use none, up to 100 requests a day, reset at 00:00 UTC. Open **Ren** in **Settings → Providers** to see each model's price.
 
-If your organization already pays for Claude or ChatGPT, agents can run on that subscription instead of Ren credits.
+## Add a provider with an API key
 
 <Steps>
 
-1. An admin opens **Settings → Providers** and picks **Anthropic** or **OpenAI**.
-2. Select **Connect Claude** or **Connect ChatGPT**, and sign in to the subscription in the tab that opens.
+1. An admin selects **Connect** on the provider's card in **Settings → Providers**.
+2. Paste the API key, and any other fields the provider asks for.
+3. Select **Save key**.
 
 </Steps>
 
-The subscription shows with its usage limits and when they reset. Calls to that provider's models then use it. When the sign-in expires, it shows **Expired**: sign in again to keep using it.
+The provider bills your organization per token, with no Ren credits, so its models work when your organization has none left. A wrong key fails at the first call in a chat.
 
-## Call Ren's models from other tools
+<Screenshot
+  shot="model-providers/api-key"
+  frame="detail"
+  alt="The Anthropic page: the switch at the top shows On, the API key section shows the key's last 4 characters with Replace key and Remove key, and each model has its own On switch"
+  caption="A provider with an API key."
+/>
 
-An inference key lets Claude Code, Codex or your own scripts call the models Ren offers, billed to your organization.
+To change the key, open the provider and select **Replace key** or **Remove key**.
+
+## Turn models on or off
+
+Only models that are on show in chats. An admin sets this on each provider's page:
+
+- **A provider**: the switch at the top. When it is off, none of its models show, and each model keeps its own setting.
+- **One model**: the switch at the end of its row.
+
+New models start on.
+
+## Call Ren's models from your own harness
+
+Any member can create an inference key to call your organization's models from their own harness, such as Claude Code or Codex.
 
 <Steps>
 
-1. Open **Settings → Providers → Inference keys** and select **Create inference key**.
-2. Name it, such as `Work laptop`, and pick when it expires.
+1. Open **Settings → Providers → Inference keys** and select **Create key**.
+2. Name it, and pick when it expires.
 3. Copy the key and the base URL into the tool. Ren shows the key only once.
 
 </Steps>
 
-Each key shows its calls, tokens and cost. **Revoke** stops it at once. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
+Open a key's row to see its usage, or select **Revoke** in `⋯` to end it. For setup in each tool, see [Inference setup](/docs/developers/inference-setup/).
 
-## Pricing
-
-Model and tool prices come from your [plan](/docs/billing/). See what you spent on [Usage](/docs/usage/), and the plans on the [pricing page](/pricing/).
+On a self-hosted Ren, the models come from its own config. See [Self-hosting](/docs/developers/self-hosting/).
