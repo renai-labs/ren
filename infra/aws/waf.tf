@@ -94,12 +94,41 @@ resource "aws_wafv2_web_acl" "load_balancer" {
     }
   }
 
+  # Answers an address over the rate limit with 429 and a JSON body, so a client can back off.
+  custom_response_body {
+    key          = "rate-limited"
+    content_type = "APPLICATION_JSON"
+    content = jsonencode({
+      type       = "about:blank"
+      title      = "Too Many Requests"
+      status     = 429
+      detail     = "This address sent more than ${var.rate_limit} requests in 5 minutes."
+      code       = "too_many_requests"
+      resolution = "Wait for the number of seconds in the Retry-After header, then send fewer requests."
+    })
+  }
+
   rule {
     name     = "rate-limit"
     priority = 1
 
     action {
-      block {}
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "rate-limited"
+
+          response_header {
+            name  = "Retry-After"
+            value = "60"
+          }
+
+          response_header {
+            name  = "RateLimit-Policy"
+            value = "\"ip\";q=${var.rate_limit};w=300"
+          }
+        }
+      }
     }
 
     statement {
