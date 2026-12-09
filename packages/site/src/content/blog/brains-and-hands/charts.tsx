@@ -66,6 +66,7 @@ const fade = ({ seen, delay }: { seen: boolean; delay: number }) => ({
 
 interface Row {
   pair: string
+  name?: string
   total: number
   part?: number
   note?: string
@@ -138,7 +139,7 @@ function Bars(props: {
                 className="fill-l-fg text-[13px]"
                 style={fade({ seen, delay })}
               >
-                {label(item.row.pair)}
+                {item.row.name ?? label(item.row.pair)}
               </text>
               <rect
                 x={left}
@@ -188,7 +189,7 @@ const FIRST_TOKEN: Record<"plain" | "mcp", Row[]> = {
     { pair: "e2b+ec2", total: 929, part: 287 },
     { pair: "do+e2b", total: 1031, part: 154 },
     { pair: "do+ec2", total: 1052, part: 138 },
-    { pair: "ec2+mac", total: 790, part: 280, note: "estimate" },
+    { pair: "ec2+mac", total: 803, part: 251 },
     { pair: "e2b+mac", total: 829, part: 278 },
     { pair: "mac+ec2", total: 852, part: 76 },
     { pair: "mac+e2b", total: 945, part: 161 },
@@ -203,7 +204,7 @@ const FIRST_TOKEN: Record<"plain" | "mcp", Row[]> = {
     { pair: "do+ec2", total: 1365, part: 518 },
     { pair: "e2b+ec2", total: 1469, part: 863 },
     { pair: "do+e2b", total: 1993, part: 1253 },
-    { pair: "ec2+mac", total: 2567, part: 1995 },
+    { pair: "ec2+mac", total: 2223, part: 1656 },
     { pair: "e2b+mac", total: 2811, part: 2161 },
     { pair: "mac+ec2", total: 2897, part: 2099 },
     { pair: "mac+e2b", total: 2968, part: 2117 },
@@ -218,7 +219,7 @@ function Toggle<T extends string>(props: {
   onChange: (value: T) => void
 }) {
   return (
-    <fieldset className="inline-flex rounded-lg bg-l-soft p-0.5">
+    <fieldset className="inline-flex flex-wrap rounded-lg bg-l-soft p-0.5">
       <legend className="sr-only">{props.legend}</legend>
       {props.options.map(([value, text]) => (
         <button
@@ -611,76 +612,74 @@ export function SessionsChart() {
         <Toggle
           legend="View"
           options={[
-            ["count", "Sessions within 2 s"],
-            ["curve", "Slowdown by sessions"],
+            ["count", "Sessions per machine"],
+            ["curve", "Extra wait by sessions"],
           ]}
           value={view}
           onChange={setView}
         />
         {view === "curve" ? (
           <div aria-hidden="true" className="flex gap-4 l-small text-l-muted">
+            {(
+              [
+                ["colocated", undefined],
+                ["near hand", DASH.dashed],
+                ["far hand", DASH.dotted],
+              ] as const
+            ).map(([name, dash]) => (
+              <span key={name} className="flex items-center gap-2">
+                <svg width="18" height="4">
+                  <line x1="0" x2="18" y1="2" y2="2" className="stroke-l-fg" strokeWidth="2" strokeDasharray={dash} />
+                </svg>
+                {name}
+              </span>
+            ))}
+          </div>
+        ) : (
+          <div aria-hidden="true" className="flex gap-4 l-small text-l-muted">
             <span className="flex items-center gap-2">
-              <svg width="18" height="4">
-                <line x1="0" x2="18" y1="2" y2="2" className="stroke-l-fg" strokeWidth="2" />
-              </svg>
-              colocated
+              <span className="h-2.5 w-3.5 rounded-[2px] bg-l-fg" />
+              responsive
             </span>
             <span className="flex items-center gap-2">
-              <svg width="18" height="4">
-                <line x1="0" x2="18" y1="2" y2="2" className="stroke-l-fg" strokeWidth="2" strokeDasharray="5 4" />
-              </svg>
-              remote hand
+              <span className="h-2.5 w-3.5 rounded-[2px] bg-l-fg opacity-40" />
+              no failures
             </span>
           </div>
-        ) : null}
+        )}
       </div>
       <div className="mt-6">
         {view === "count" ? (
           <Bars
             rows={[
-              { pair: "e2b+own", total: 20 },
-              { pair: "ec2+own", total: 20 },
-              { pair: "mac+own", total: 50, text: "50+" },
-              { pair: "e2b+e2b", total: 5 },
-              { pair: "ec2+e2b", total: 1 },
-              { pair: "e2b+ec2", total: 1 },
-              { pair: "do+e2b", total: 1, note: "one session per object" },
-              { pair: "do+ec2", total: 1, note: "one session per object" },
-              { pair: "mac+ec2", total: 5 },
-              { pair: "ec2+mac", total: 5 },
-              { pair: "e2b+mac", total: 1 },
-              { pair: "mac+e2b", total: 1 },
-              { pair: "do+mac", total: 1, note: "one session per object" },
+              { pair: "do+brain", name: "Durable Object brain", total: 1, note: "one session per object" },
+              { pair: "ec2+brain", name: "EC2 brain", total: 16, part: 4, text: "4 and 16" },
+              { pair: "e2b+brain", name: "E2B brain", total: 16, part: 4, text: "4 and 16" },
+              { pair: "ec2+hand", name: "EC2 hand", total: 64, text: "64+, 3% CPU" },
+              { pair: "e2b+hand", name: "E2B hand", total: 64, text: "64+, 7% CPU" },
             ]}
-            max={50}
-            step={10}
+            groups={{ names: ["Brains", "Hands"], of: (pair) => (handOf(pair) === "hand" ? 1 : 0) }}
+            max={64}
+            step={16}
             unit={(value) => `${value}`}
           />
         ) : (
           <Lines
-            xs={["1", "5", "10", "20", "50"]}
+            xs={["1", "4", "16", "64"]}
             xTitle="Sessions at once"
-            yTitle="p95 first token (log scale)"
+            yTitle="p95 extra wait before the first token (log scale)"
             yMin={200}
-            yMax={60000}
-            yTicks={[250, 500, 1000, 2000, 5000, 10000, 50000]}
+            yMax={100_000}
+            yTicks={[500, 1000, 2000, 5000, 10_000, 30_000, 100_000]}
             unit={ms}
-            threshold={2000}
+            threshold={1500}
             series={[
-              {
-                name: "EC2 brain, E2B hand: 55 s",
-                pair: "ec2+e2b",
-                values: [646, 2003, 3372, 5487, 55086],
-                line: "dashed",
-              },
-              {
-                name: "E2B brain, E2B hand: 45 s",
-                pair: "e2b+e2b",
-                values: [813, 1919, 2981, 7055, 44816],
-                line: "dashed",
-              },
-              { name: "EC2, colocated: 2.3 s", pair: "ec2+own", values: [308, 759, 1041, 1304, 2296] },
-              { name: "E2B, colocated: 2.0 s", pair: "e2b+own", values: [485, 805, 875, 1069, 2028] },
+              { name: "EC2, colocated", pair: "ec2+own", values: [400, 1300, 3800] },
+              { name: "EC2, near hand", pair: "ec2+ec2", values: [500, 1200, 4200], line: "dashed" },
+              { name: "EC2, far hand", pair: "ec2+ec2", values: [500, 1200, 4700], line: "dotted" },
+              { name: "E2B, colocated", pair: "e2b+own", values: [500, 1400, 4400, 27_000] },
+              { name: "E2B, near hand", pair: "e2b+e2b", values: [500, 1900, 4300, 76_000], line: "dashed" },
+              { name: "E2B, far hand", pair: "e2b+ec2", values: [800, 1700, 5500, 82_000], line: "dotted" },
             ]}
           />
         )}
@@ -692,16 +691,17 @@ export function SessionsChart() {
 export function StartChart() {
   const { frame, width, seen } = useFrame()
   const rows = [
-    { label: "Mac, already running", value: 0.009, color: COLOR.mac, text: "9 ms tool call" },
-    { label: "EC2 hand, already running", value: 0.1, color: COLOR.ec2, text: "11–160 ms tool call" },
-    { label: "Durable Object, warm turn", value: 0.5, color: COLOR.do, text: "≈ 0.5 s full turn" },
-    { label: "Paused E2B sandbox", value: 0.9, color: COLOR.e2b, text: "0.9 s to ready (p95 1.3 s)" },
-    { label: "New E2B sandbox", value: 7.9, color: COLOR.e2b, text: "7.9 s to ready (p95 23.9 s)" },
+    { label: "EC2 hand, running", value: 0.002, color: COLOR.ec2, text: "2 ms tool call" },
+    { label: "Mac, running", value: 0.009, color: COLOR.mac, text: "9 ms tool call" },
+    { label: "Paused E2B sandbox", value: 0.39, color: COLOR.e2b, text: "0.39 s (p95 0.64 s)" },
+    { label: "Durable Object, cold", value: 0.74, color: COLOR.do, text: "0.74 s" },
+    { label: "New E2B sandbox", value: 2.8, color: COLOR.e2b, text: "2.8 s (p95 3.1 s)" },
   ]
-  const left = width >= 560 ? 200 : 160
-  const right = 190
+  const wide = width >= 560
+  const left = wide ? 200 : 160
+  const right = wide ? 190 : 120
   const height = rows.length * 34 + 30
-  const x = (value: number) => left + (value / 10) * (width - left - right)
+  const x = (value: number) => left + (value / 4) * (width - left - right)
   return (
     <div className={THEME}>
       <div ref={frame} className="relative">
@@ -712,7 +712,7 @@ export function StartChart() {
           aria-hidden="true"
           className="block max-w-full font-l-sans"
         >
-          {[0, 2, 4, 6, 8, 10].map((tick) => (
+          {(wide ? [0, 1, 2, 3, 4] : [0, 2, 4]).map((tick) => (
             <g key={tick} style={fade({ seen, delay: 0 })}>
               <line x1={x(tick)} x2={x(tick)} y1={0} y2={height - 24} className="stroke-l-line" strokeDasharray="3 3" />
               <text x={x(tick)} y={height - 6} textAnchor="middle" className="fill-l-muted text-xs tabular-nums">
@@ -757,11 +757,19 @@ export function StartChart() {
 
 const MONTH_HOURS = 720
 const EC2_MONTH = MONTH_HOURS * 0.0494
-const E2B_MINUTE = 0.0828 / 60
+const E2B_HOUR = 0.0828
 const DO_MINUTE = ((60 * 128) / 1024) * 0.0000125
-const E2B_TAIL_MINUTES = 10
 const SESSIONS = 1000
-const BUSY_MINUTES = { five: 5, ten: 10, thirty: 30, hour: 60 }
+const BUSY_MINUTES = {
+  five: 5,
+  ten: 10,
+  thirty: 30,
+  hour: 60,
+  threeHours: 180,
+  fiveHours: 300,
+  tenHours: 600,
+  day: 1440,
+}
 const COST_PAIRS = [
   "ec2+own",
   "ec2+mac",
@@ -778,22 +786,40 @@ const COST_PAIRS = [
 ]
 const alwaysOn = (pair: string) => brainOf(pair) === "ec2" || handOf(pair) === "ec2"
 
+const E2B_AWAKE_HOURS: Record<number, { brain: number; hand: number }> = {
+  5: { brain: 78.5, hand: 78.5 },
+  10: { brain: 148.4, hand: 148.4 },
+  30: { brain: 361.3, hand: 359.4 },
+  60: { brain: 567.1, hand: 539.6 },
+  180: { brain: 1181, hand: 709.2 },
+  300: { brain: 1754.7, hand: 719.2 },
+  600: { brain: 3111.1, hand: 720 },
+  1440: { brain: 6780.5, hand: 720 },
+}
+
+const EC2_BRAINS: Record<number, number> = { 600: 2, 1440: 3 }
+
 function monthly(pair: string, busyMinutes: number) {
-  const sandbox = SESSIONS * (busyMinutes + E2B_TAIL_MINUTES) * E2B_MINUTE
-  const brain: Record<string, number> = { ec2: EC2_MONTH, e2b: sandbox, do: SESSIONS * busyMinutes * DO_MINUTE, mac: 0 }
-  const hand: Record<string, number> = { ec2: EC2_MONTH, e2b: sandbox, mac: 0, own: 0 }
-  return (brain[brainOf(pair)] ?? 0) + (hand[handOf(pair)] ?? 0)
+  const awake = E2B_AWAKE_HOURS[busyMinutes] ?? { brain: 0, hand: 0 }
+  const brain: Record<string, number> = {
+    ec2: EC2_MONTH * (EC2_BRAINS[busyMinutes] ?? 1),
+    e2b: awake.brain * E2B_HOUR,
+    do: SESSIONS * busyMinutes * DO_MINUTE,
+    mac: 0,
+  }
+  const hand: Record<string, number> = { ec2: EC2_MONTH, e2b: awake.hand * E2B_HOUR, mac: 0, own: 0 }
+  return Math.round(((brain[brainOf(pair)] ?? 0) + (hand[handOf(pair)] ?? 0)) * 100) / 100
 }
 
 export function CostChart() {
   const { frame, width, seen } = useFrame()
   const [busy, setBusy] = useState<keyof typeof BUSY_MINUTES>("five")
-  const height = 380
+  const height = 520
   const left = 60
   const right = 12
   const top = 36
   const bottom = 56
-  const max = 200
+  const max = 700
   const gap = 1
   const byCost = (pairs: string[]) =>
     pairs.toSorted((first, second) => monthly(first, BUSY_MINUTES[busy]) - monthly(second, BUSY_MINUTES[busy]))
@@ -820,7 +846,7 @@ export function CostChart() {
   })
   return (
     <div className={THEME}>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className="l-small text-l-muted">Busy time per session</span>
         <Toggle
           legend="Busy time per session"
@@ -829,6 +855,10 @@ export function CostChart() {
             ["ten", "10 min"],
             ["thirty", "30 min"],
             ["hour", "1 h"],
+            ["threeHours", "3 h"],
+            ["fiveHours", "5 h"],
+            ["tenHours", "10 h"],
+            ["day", "24 h"],
           ]}
           value={busy}
           onChange={setBusy}
@@ -842,21 +872,29 @@ export function CostChart() {
           aria-hidden="true"
           className="block max-w-full overflow-visible font-l-sans"
         >
-          {[0, 50, 100, 150, 200].map((tick) => (
-            <g key={tick} style={fade({ seen, delay: 0 })}>
-              <line
-                x1={left}
-                x2={width - right}
-                y1={y(tick)}
-                y2={y(tick)}
-                className="stroke-l-line"
-                strokeDasharray="3 3"
-              />
-              <text x={left - 8} y={y(tick)} dy="0.32em" textAnchor="end" className="fill-l-muted text-xs tabular-nums">
-                {`$${tick}`}
-              </text>
-            </g>
-          ))}
+          {[0, 1, 2, 3, 4, 5, 6, 7]
+            .map((step) => (max / 7) * step)
+            .map((tick) => (
+              <g key={tick} style={fade({ seen, delay: 0 })}>
+                <line
+                  x1={left}
+                  x2={width - right}
+                  y1={y(tick)}
+                  y2={y(tick)}
+                  className="stroke-l-line"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={left - 8}
+                  y={y(tick)}
+                  dy="0.32em"
+                  textAnchor="end"
+                  className="fill-l-muted text-xs tabular-nums"
+                >
+                  {`$${tick}`}
+                </text>
+              </g>
+            ))}
           {placed.map((zone, index) => (
             <g key={zone.name}>
               {index === 0 ? null : (

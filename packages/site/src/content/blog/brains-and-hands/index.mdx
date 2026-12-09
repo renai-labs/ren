@@ -20,15 +20,9 @@ import {
   ToolCallChart,
 } from "./charts.js"
 
-{/* TODO 1 before publishing: Rerun EC2 → Mac with a plain prompt (W1, Haiku 5.5, 100 sessions). The first run failed because the Cloudflare quick tunnel to the laptop did not start. Then replace the placeholder in FirstTokenChart (790 ms with 280 ms harness, shown as "790 ms (estimate)") and remove its line from Limitations. */}
-
-{/* TODO 2 before publishing: Find why a remote hand cuts sessions per brain (Figure 4). Question to answer: is it our test setup (our hand.ts or driver.ts) or opencode? Facts so far: brain CPU stays at 13–29%; in every batch the median and the slowest first token are almost equal (a shared wait, about 250–300 ms per session); colocated pairs do not show it. opencode reads AGENTS.md on the hand before the first model call (session/cwd-instructions.ts), but that runs in parallel and is too small to explain it. Rerun W3 locally (brain and a Docker hand on the laptop, 1, 10 and 20 sessions), record opencode's traces, and find the step every session waits on. If it is in opencode, report it upstream; if it is in our driver, fix it and rerun W3. */}
-
-{/* TODO 3 before publishing: Rerun the start times (Figure 5) from a runner in us-east-1, not the laptop in Bangalore: today the sandbox and Durable Object bars include round trips from Bangalore (about 270 ms each), and the Durable Object never shut down during the idle waits (objectStartedAt is the same before and after in stage-w6-L7-prod.log), so the bar is a warm turn, not a cold wake. Run e2b-start.ts on a small us-east-1 instance; force a cold Durable Object (/bh/abort) before the turn; time every bar the same way, from start or wake requested to first token. Then replace the bars, the caption note and the "warm turn" label. */}
-
 Every agent has two parts. The **brain** is where the harness is hosted and runs the agent loop. The **hands** are the execution environment where the agent uses its tools: shell, files, git and more.
 
-The idea of [brains and hands](https://www.anthropic.com/research/managed-agents) is that each part can be hosted separately. Once the brain and hands are decoupled, you run into the typical problems faced by distributed systems: how it scales, what survives a crash, what it costs, what one session can reach in another, and how long each call takes.
+The idea of [brains and hands](https://www.anthropic.com/research/managed-agents) is that each part can be hosted separately. Splitting them buys flexibility and costs you a distributed system — latency on every tool call, plus questions of scale, recovery, cost and isolation.
 
 Everyone is experimenting. Cursor got to 99%+ reliability by [moving their loop to Temporal](https://cursor.com/blog/cloud-agent-lessons). Cloudflare got idle cost to zero with [a Durable Object per agent](https://blog.cloudflare.com/project-think/). Vercel made any harness survive a crash mid-turn with [a durable log](https://vercel.com/blog/making-every-harness-durable).
 
@@ -58,15 +52,15 @@ Claude Haiku 5.5 ran the first-token and fault tests. All other tests used an in
 
 ## What we measured and why
 
-| Group                | Metric             | What it is                                                    |
-| -------------------- | ------------------ | ------------------------------------------------------------- |
-| Latency              | First token        | From sending the prompt to the first token back               |
-|                      | Harness overhead   | First token minus model time: what the brain’s placement adds |
-|                      | Tool round trip    | One `true` call from the brain to the hand and back           |
-|                      | Session replay     | One real 40-step session, end to end                          |
-|                      | Start time         | New or resumed sandbox, Durable Object wake                   |
-| Cost and scalability | Sessions per brain | Sessions one brain holds under 2 s p95 first token            |
-|                      | Cost               | Modelled $ to run 1,000 sessions in a month                   |
+| Group                | Metric               | What it is                                                         |
+| -------------------- | -------------------- | ------------------------------------------------------------------ |
+| Latency              | First token          | From sending the prompt to the first token back                    |
+|                      | Harness overhead     | First token minus model time: what the brain’s placement adds      |
+|                      | Tool round trip      | One `true` call from the brain to the hand and back                |
+|                      | Session replay       | One real 40-step session, end to end                               |
+|                      | Start time           | New or resumed sandbox, Durable Object wake                        |
+| Cost and scalability | Sessions per machine | Sessions one brain or hand holds at once while it stays responsive |
+|                      | Cost                 | Modelled $ to run 1,000 sessions in a month                        |
 
 ## Results
 
@@ -111,34 +105,43 @@ How long does one real task take, end to end?
 
 > Every step pays two trips, one to the model and one to the hand: the fastest task (1.9 s, EC2 colocated) was close to both.
 
-### Sessions per brain
+### Sessions per machine
 
-How many sessions can one brain carry at once while still answering within 2 s?
+How many sessions can one machine carry at once?
 
-We started 1, 5, 10, 20 or 50 sessions at the same time. All of them shared one brain and one hand.
+We loaded one 1 vCPU, 2 GB machine at a time, with every session fixing a failing test on Haiku 5.5 and all prompts starting together.
 
 <figure className="my-10 lg:my-12">
   <SessionsChart client:visible />
   <figcaption className="mt-3 text-sm text-l-muted">
-    Figure 4. Largest batch whose p95 first token stayed under 2 s, on one brain and one hand, 3 batches per size.
+    Figure 4. Sessions per machine, from us-east-1. Responsive: opencode adds under 1.5 s (p95) before the first token.
+    EC2 brains ran out of memory at 64 sessions, so their lines stop at 16. The hands served 64 sessions at 3–7% CPU;
+    their limit is higher.
   </figcaption>
 </figure>
 
-> A remote hand cuts how many sessions one brain holds, from 20 to 1–5 under 2 s p95.
+> The brain is the limit: about 4 sessions at once stay responsive, regardless of the hand’s distance.
+
+### Why a brain fills up
+
+- **One prompt at a time.** opencode spends about 230 ms of CPU preparing each prompt, one at a time per brain. With 16 prompts at once, the last waits about 3.7 s.
+- **Memory that stays.** opencode keeps about 16 MB per session for an hour. A 2 GB brain ran out at 64 sessions at once, or after about 210 in a row.
+
+Distance to the hand doesn’t change either limit; it adds latency: 7.4 s per task with the hand in the same region, 23.2 s with it 216 ms away.
 
 ### Start time
 
-How long does a session wait before it can run again after sitting idle?
+How long does a session wait before it can run?
 
 <figure className="my-10 lg:my-12">
   <StartChart client:visible />
   <figcaption className="mt-3 text-sm text-l-muted">
-    Figure 5. Median time until a session can run. All kept their state. Sandbox times include network latency; the
-    Durable Object time has it removed.
+    Figure 5. Median time until a session can run its first tool (a Durable Object: until it takes the prompt), from
+    us-east-1.
   </figcaption>
 </figure>
 
-> Always-on is instant; pausing costs under a second; starting a fresh sandbox, about 8 s.
+> Always-on is instant, a paused sandbox resumes in 0.4 s, and a new sandbox is ready in about 3 s.
 
 ### Cost
 
@@ -147,8 +150,8 @@ What does it cost to run 1,000 sessions in a month?
 <figure className="my-10 lg:my-12">
   <CostChart client:visible />
   <figcaption className="mt-3 text-sm text-l-muted">
-    Figure 6. Modelled compute cost of 1,000 sessions in a month at list prices, without tokens. An always-on machine
-    runs all month; an E2B sandbox bills each session’s busy time plus 10 minutes before it pauses.
+    Figure 6. Modelled cost of 1,000 sessions a month, without tokens. EC2 bills all month, with enough brains that none
+    runs more than 16 busy sessions; E2B and Durable Objects bill while a session is busy.
   </figcaption>
 </figure>
 
@@ -162,42 +165,67 @@ What does it cost to run 1,000 sessions in a month?
 
 ## What should you pick?
 
-At real session lengths, compute is cheap: 1,000 five-minute sessions cost $21–56 a month on every cloud pair (Figure 6). Pick on latency, isolation and recovery instead.
+At real session lengths, compute is cheap: 1,000 five-minute sessions cost $7–42 a month on any cloud pair (Figure 6). Pick on speed, isolation and recovery.
 
-### Fastest: tools in the brain’s own machine
+### Startup
 
-Brain and hand: one EC2 container or one E2B sandbox.
+**Pair:** brain and hand on one EC2 container or one E2B sandbox.
 
-For your own trusted agents. A tool call takes 9–12 ms and a 40-step task 1.9–5.5 s. One machine holds 20 sessions under 2 s p95 first token, and one EC2 container costs $36 a month however busy it is.
+**Best for:** a team’s own trusted agents.
 
-The cost is safety. The agent can read the brain’s secrets, sessions on one machine can read each other’s files, and when the machine dies, the session goes with it.
+- Lowest latency: 9–12 ms per tool call, 1.9–5.5 s per 40-step task.
+- Capacity: one machine of 1 vCPU stays responsive at about 4 sessions at once and runs 16 without failures.
+- Cost: one EC2 container is $36 a month, busy or idle.
 
-### Isolated: a separate hand for each session
+**Trade-offs:**
 
-Brain: an E2B sandbox. Hands: one E2B sandbox per session. Log: outside the brain.
+- No isolation between sessions: sessions on one machine can read each other’s files.
+- No recovery: a machine failure loses the session.
+- Higher latency under load: with 1,000 one-hour sessions a month, more than 4 are busy at once for about 10 hours.
 
-For untrusted code, customer data and many users. A session reaches neither another session nor the brain’s secrets. Brain and hand from one provider keep a tool call at 43 ms and a 40-step task at 8.4 s; across providers a call took 90–246 ms. A new brain replays the log and continues after a new message, in 7.7–16.6 s. A dead hand needs a workspace snapshot: without one, all of its work was lost in 10 of 22 runs.
+### Small and Mid-size Business
 
-The cost is density and money. A brain held only 1–5 sessions under 2 s p95, and two sandboxes per session cost $41 for 1,000 five-minute sessions instead of $21. Ren runs this pair, or the colocated sandbox above.
+**Pair:** a Durable Object brain per session, an E2B hand paused when idle.
 
-### Mostly idle: a brain that sleeps
+**Best for:** automations that wait on CI, reviews or schedules.
 
-Brain: a Durable Object per session. Hand: an E2B sandbox, paused when idle.
+- Cost: the Durable Object bills only while busy.
+- Start time: a paused sandbox resumes in 0.4 s with its files and processes; a cold object answers in about 1.2 s.
+- Recovery: after a machine failure, the session continued after one new message, in 12 s.
 
-For sessions that wait on CI, reviews or schedules most of the time. The Durable Object bills only while busy, a paused sandbox resumes in 0.9 s with its files and processes, and the object’s storage survived the loss of its machine: the session continued after one new message, in 12 s.
+**Trade-offs:**
 
-The cost is speed and size. A tool call took 246 ms and a 40-step task 16.3 s, one object failed with 5 sessions in it, and a session should stay under about 1,000 tool calls (see the appendix).
+- Highest cloud latency: 246 ms per tool call, 16.3 s per 40-step task.
+- One session per object: an object with 5 sessions failed.
+- Session limit: about 1,000 tool calls (see the appendix).
+
+### Enterprise
+
+**Pair:** an E2B brain, one E2B hand per session, the log outside the brain.
+
+**Best for:** untrusted code, customer data and many users. Ren runs this pair, or the startup’s colocated sandbox.
+
+- Isolation between sessions: a session can’t read another session’s files or processes.
+- Low latency with one provider: 43 ms per tool call, 8.4 s per 40-step task.
+- Recovery from a brain failure: a new brain replays the log and continues after a new message, in 7.7–16.6 s.
+
+**Trade-offs:**
+
+- Higher latency with a distant hand: our task took 7.4 s with the hand in the same region and 23.2 s with a hand 216 ms away.
+- Higher cost: a hand per session raises 1,000 five-minute sessions from $7 to $13.
+- Hand failure: without a workspace snapshot, all work was lost in 10 of 22 runs.
 
 ## Future work
 
-Ren runs each brain in an E2B sandbox. Its hand is the same sandbox (colocated) or a separate E2B sandbox, and a space can switch between the two: the brain applies the change at its next start or wake. One hand sandbox holds up to 8 sessions by default, and Ren starts another when every hand is full.
+Ren runs each brain in an E2B sandbox, with its hand in the same sandbox or a separate one; a space can switch between the two. One hand sandbox holds up to 8 sessions, and Ren starts another when all are full.
 
-What we will do next:
+The roadmap:
 
 - **Add profiles of brain and hand pairs.** Each one trades off cost, latency and scale in a different way.
 - **More brains and hands as they get clean support,** starting with the laptop and the phone.
-- **Balance sessions across both brains and hands.** Today only hands have a session limit; by default, one brain serves all of its space’s sessions.
-- **Move to opencode’s Rust implementation.** Its much smaller footprint fits a Durable Object, which gets 128 MB.
+- **Balance sessions across both brains and hands.** Today only hands have a session limit, though brains fill up first (about 4 sessions against a hand’s 64).
+- **Shorten opencode’s session retention.** A brain keeps about 16 MB per session for an hour after its last use.
+- **Move to opencode’s Rust implementation.** opencode is already moving its [machine worker](https://github.com/anomalyco/opencode/pull/65249) to Rust. The agent loop ported to Rust will fit better in a Durable Object’s 128 MB.
 
 Code and raw data are on [GitHub](https://github.com/renai-labs/evals/tree/main/brains-and-hands).
 
@@ -234,10 +262,7 @@ Our EC2 container was 12% faster than an Intel Fargate task and 2.3× slower tha
 
 ## Limitations
 
-- All EC2 containers ran on one c5.2xlarge and shared its kernel.
-- The test runner was a laptop in Bangalore, about 270 ms from us-east-1.
-- The model service ran in us-east-1, so brains elsewhere paid extra on every model call: 4–35 ms for Durable Objects, 71 ms for E2B and 247 ms for the laptop (Figures 3 and 4).
-- A Durable Object takes only a location hint: ours ran in five different cities.
+- Figures 1–3 come from the first run: all EC2 containers shared one c5.2xlarge, and the test runner was a laptop in Bangalore, about 270 ms from us-east-1.
+- The model service ran in us-east-1, so brains elsewhere paid extra latency for model calls: 4–35 ms for Durable Objects, 71 ms for E2B and 247 ms for the laptop (Figures 1 and 3).
+- A Durable Object takes only a location hint in the API: ours ran in five different cities.
 - Costs are modelled from list prices ([AWS Fargate](https://aws.amazon.com/fargate/pricing/), [E2B](https://e2b.dev/pricing), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/)).
-- Figure 1’s EC2 brain with a Mac hand (plain prompt) is an estimate until it is rerun.
-- One harness: opencode 2.4.4. Ren keeps the harness behind an adapter, so it can be swapped for one that suits your infrastructure better; opencode is the only one today.
