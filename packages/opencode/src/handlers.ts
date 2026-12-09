@@ -312,6 +312,8 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
     activity: (input, context) => hand.activity(input).pipe(Effect.mapError(refuse(context))),
     background: (input, context) => hand.background(input).pipe(Effect.mapError(refuse(context))),
     tools: (input, context) => hand.tools(input).pipe(Effect.mapError(refuse(context))),
+    inbox: (input, context) => hand.inbox(input).pipe(Effect.mapError(refuse(context))),
+    inboxAction: (input, context) => hand.inboxAction(input).pipe(Effect.mapError(refuse(context))),
     stopSubagent: (input, context) => hand.stopSubagent(input).pipe(Effect.mapError(refuse(context))),
   })
   yield* Deferred.succeed(emitter, (space) => registration.events.emit("spaceSelected", space))

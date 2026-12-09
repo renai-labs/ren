@@ -92,6 +92,7 @@ export interface Upload {
 const Command = Schema.Struct({ command: Schema.String })
 const Staged = Schema.Struct({ messageID: SessionMessage.ID })
 const Ran = Schema.Struct({ name: Schema.String, text: Schema.String })
+const Delivered = Schema.Struct({ delivery: SessionInbox.Delivery })
 const SignIn = Schema.Struct({ profileId: Schema.String, item: Schema.Struct({ mcp: Schema.String }) })
 
 export interface Revert {
@@ -194,6 +195,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     canUpdate: true,
     github: Array.of<GitHost.Repository>(),
     profiles: Array.of<AppProfile.Info>(),
+    inbox: Array.of<SessionInbox.User>(),
     signIns: Array.of<{ readonly profileId: string; readonly mcp: string }>(),
     ran: Array.of<{ readonly sessionID: string; readonly name: string; readonly text: string }>(),
     refusing: false,
@@ -421,6 +423,16 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
   }
   const routes: Record<string, ((sessionID: string, request: Request) => Promise<Response>) | undefined> = {
     session,
+    inbox: async (_sessionID, request) => {
+      const id = new URL(request.url).pathname.split("/")[5]
+      if (!id) return Response.json(Schema.encodeSync(Schema.Array(SessionInbox.Info))(state.inbox))
+      if (request.method === "DELETE") state.inbox = state.inbox.filter((item) => item.id !== id)
+      else {
+        const delivery = Schema.decodeUnknownSync(Delivered)(await request.json()).delivery
+        state.inbox = state.inbox.map((item) => (item.id === id ? { ...item, delivery } : item))
+      }
+      return new Response(null, { status: 204 })
+    },
     command: async (sessionID, request) => {
       if (request.method === "GET") return Response.json(state.commands)
       const ran = Schema.decodeUnknownSync(Ran)(await request.json())

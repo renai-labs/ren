@@ -3,12 +3,13 @@ export * as Hand from "./hand.js"
 import type { ChatAccess } from "@ren/chat/chat-access"
 import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
-import type { SessionMessage } from "@ren/schema/session/message"
+import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
 import { Effect, Option, Predicate, Schema, Struct } from "effect"
 import { RenAuth } from "./auth.js"
 import { Binding } from "./binding.js"
 import { Link } from "./link.js"
+import { Mirror } from "./mirror.js"
 import type { RenRpc } from "./rpc.js"
 
 export const patchLimit = 64 * 1024
@@ -124,6 +125,7 @@ const waiting = (chat: ChatAccess.Client, sessionID: Session.ID) =>
 export const make = Effect.gen(function* () {
   const links = yield* Link.Service
   const bindings = yield* Binding.Service
+  const mirror = yield* Mirror.Service
 
   const reach = <A, E extends { readonly _tag: string; readonly message: string }>(
     sessionID: string,
@@ -309,6 +311,42 @@ export const make = Effect.gen(function* () {
               .slice(0, toolsLimit)
               .map(toolOf),
           })),
+        ),
+      ),
+    // oxlint-disable-next-line ren/no-comments -- What waits on Ren for the session, from any person or client: OpenCode's own queue shows only this OpenCode's prompts.
+    inbox: (input: { readonly sessionID: string }) =>
+      reach(input.sessionID, undefined, (chat, sessionID) =>
+        Effect.gen(function* () {
+          const waiting = yield* chat.session.inbox.list({ sessionID })
+          const bound = yield* bindings.get(sessionID).pipe(Effect.orElseSucceed(() => Option.none<Binding.Info>()))
+          const me = yield* mirror.me
+          return {
+            items: yield* Effect.forEach(
+              waiting.flatMap((item) => (item.type === "user" ? [item] : [])),
+              (item) =>
+                Effect.gen(function* () {
+                  const userId = item.payload.sender?.userId
+                  const from =
+                    !userId || Option.contains(me, userId)
+                      ? "You"
+                      : Option.isSome(bound)
+                        ? yield* mirror.name(bound.value.spaceId, userId)
+                        : "Member"
+                  return { id: item.id, text: item.payload.text, delivery: item.delivery, from }
+                }),
+            ),
+          }
+        }),
+      ),
+    inboxAction: (input: { readonly sessionID: string; readonly id: string; readonly action: "send" | "cancel" }) =>
+      reach(input.sessionID, undefined, (chat, sessionID) =>
+        Schema.decodeUnknownEffect(SessionMessage.ID)(input.id).pipe(
+          Effect.flatMap((inboxID) =>
+            input.action === "cancel"
+              ? chat.session.inbox.cancel({ sessionID, inboxID })
+              : chat.session.inbox.update({ sessionID, inboxID, delivery: "steer" }),
+          ),
+          Effect.as({}),
         ),
       ),
     background: (input: { readonly sessionID: string }) =>

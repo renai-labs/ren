@@ -84,6 +84,19 @@ export const tools = (surface: Reader, input: { readonly sessionID: string }) =>
   return load(ren.client.tools(input, ren.at))
 }
 
+export const inbox = (surface: Reader, input: { readonly sessionID: string }) => {
+  const ren = rpc(surface)
+  return load(ren.client.inbox(input, ren.at))
+}
+
+export const inboxAction = (
+  surface: Reader,
+  input: { readonly sessionID: string; readonly id: string; readonly action: "send" | "cancel" },
+) => {
+  const ren = rpc(surface)
+  return load(ren.client.inboxAction(input, ren.at))
+}
+
 export const stopSubagent = (surface: Reader, input: { readonly sessionID: string; readonly childID: string }) => {
   const ren = rpc(surface)
   return load(ren.client.stopSubagent(input, ren.at))

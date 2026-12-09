@@ -72,6 +72,14 @@ export const Filter = Schema.Struct({
   pageSize: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RenRpc.Filter" })
 
+export interface Waiting extends Schema.Schema.Type<typeof Waiting> {}
+export const Waiting = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  delivery: Schema.Literals(["steer", "queue"]),
+  from: Schema.String,
+}).annotate({ identifier: "RenRpc.Waiting" })
+
 export interface ToolCall extends Schema.Schema.Type<typeof ToolCall> {}
 export const ToolCall = Schema.Struct({
   id: Schema.String,
@@ -419,6 +427,18 @@ export const Definition = Rpc.define({
     activity: {
       input: Schema.toStandardSchemaV1(Schema.Struct(Local)),
       output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Work) })),
+      errors: handErrors,
+    },
+    inbox: {
+      input: SessionInput,
+      output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Waiting) })),
+      errors: handErrors,
+    },
+    inboxAction: {
+      input: Schema.toStandardSchemaV1(
+        Schema.Struct({ sessionID: Schema.String, id: Schema.String, action: Schema.Literals(["send", "cancel"]) }),
+      ),
+      output: Schema.toStandardSchemaV1(Schema.Struct({})),
       errors: handErrors,
     },
     tools: {

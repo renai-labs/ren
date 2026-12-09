@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import type { ToastOptions } from "@opencode/plugin/tui/context"
 import { OpenCodeHost } from "@ren/cell/testing"
 import { Session } from "@ren/schema/session"
-import type { SessionMessage } from "@ren/schema/session/message"
+import { SessionMessage } from "@ren/schema/session/message"
 import { DateTime, Effect, Queue, type Scope, Struct } from "effect"
 import { Binding } from "../src/binding.js"
 import { RenCommands } from "../src/commands.js"
@@ -354,6 +354,38 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
         ["shell", "bun test", "error", "exit 1", ""],
         ["edit", "src/a.ts", "completed", "Edited", "@@ -1 +1 @@\n-1\n+2\n"],
         ["read", "notes.txt", "completed", "the notes", ""],
+      ])
+    }),
+  ))
+
+test("the activity panel shows what waits on Ren from anyone, sends one now and cancels another", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const waiting = (text: string, userId: string) => ({
+        id: SessionMessage.ID.create(),
+        sessionID: Session.ID.make(opened.sessionID),
+        time: { created: DateTime.nowUnsafe() },
+        type: "user" as const,
+        payload: { text, sender: { userId } },
+        delivery: "queue" as const,
+      })
+      const mine = waiting("my next step", opened.ren.state.me.id)
+      const bea = waiting("and then this", opened.ren.state.bea.id)
+      opened.ren.state.inbox = [mine, bea]
+      const listed = ready(
+        yield* Effect.promise(() => RenPanels.inbox(opened.surface, { sessionID: opened.sessionID })),
+      )
+      expect(listed.items.map((item) => [item.from, item.text, item.delivery])).toEqual([
+        ["You", "my next step", "queue"],
+        ["Bea", "and then this", "queue"],
+      ])
+      const act = (id: string, action: "send" | "cancel") =>
+        Effect.promise(() => RenPanels.inboxAction(opened.surface, { sessionID: opened.sessionID, id, action }))
+      yield* act(mine.id, "send")
+      yield* act(bea.id, "cancel")
+      expect(opened.ren.state.inbox.map((item) => [item.payload.text, item.delivery])).toEqual([
+        ["my next step", "steer"],
       ])
     }),
   ))

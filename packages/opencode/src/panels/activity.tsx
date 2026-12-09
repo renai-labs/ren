@@ -6,6 +6,7 @@ import { RenPanels } from "../panels.js"
 import type { RenRpc } from "../rpc.js"
 
 type Entry =
+  | { readonly type: "waiting"; readonly waiting: RenRpc.Waiting }
   | { readonly type: "work"; readonly work: RenRpc.Work }
   | { readonly type: "tool"; readonly tool: RenRpc.ToolCall }
 
@@ -33,7 +34,11 @@ export function Activity(props: {
     () => props.panel.sessionID,
     (sessionID) => RenPanels.tools(props.reader, { sessionID }),
   )
-  const refetch = () => Promise.all([refetchWork(), refetchTools()])
+  const [inbox, { refetch: refetchInbox }] = createResource(
+    () => props.panel.sessionID,
+    (sessionID) => RenPanels.inbox(props.reader, { sessionID }),
+  )
+  const refetch = () => Promise.all([refetchWork(), refetchTools(), refetchInbox()])
   const [index, setIndex] = createSignal(0)
   const [open, setOpen] = createSignal<RenRpc.ToolCall>()
   const works = () => {
@@ -44,7 +49,12 @@ export function Activity(props: {
     const value = called()
     return value?.type === "ready" ? value.value.tools : []
   }
+  const waiting = () => {
+    const value = inbox()
+    return value?.type === "ready" ? value.value.items : []
+  }
   const entries = (): ReadonlyArray<Entry> => [
+    ...waiting().map((each) => ({ type: "waiting" as const, waiting: each })),
     ...works().map((work) => ({ type: "work" as const, work })),
     ...tools().map((tool) => ({ type: "tool" as const, tool })),
   ]
@@ -52,7 +62,18 @@ export function Activity(props: {
   const move = (by: number) => {
     setIndex((at) => Math.max(0, Math.min(entries().length - 1, at + by)))
   }
+  const answer = async (entry: Entry | undefined, action: "send" | "cancel") => {
+    if (entry?.type !== "waiting") return
+    const done = await RenPanels.inboxAction(props.reader, {
+      sessionID: props.panel.sessionID,
+      id: entry.waiting.id,
+      action,
+    })
+    if (done.type === "failed") props.context.ui.toast.show({ title: "Ren", message: done.message, variant: "error" })
+    void refetch()
+  }
   const stop = async (entry: Entry | undefined) => {
+    if (entry?.type === "waiting") return answer(entry, "cancel")
     if (entry?.type !== "work" || !entry.work.id) return
     const sessionID = props.panel.sessionID
     const work = entry.work
@@ -68,7 +89,8 @@ export function Activity(props: {
     commands: [
       { title: "Next", bind: "j", run: () => move(1) },
       { title: "Previous", bind: "k", run: () => move(-1) },
-      { title: "Stop", bind: "x", run: () => void stop(selected()) },
+      { title: "Stop or cancel", bind: "x", run: () => void stop(selected()) },
+      { title: "Send now", bind: "s", run: () => void answer(selected(), "send") },
       { title: "Background", bind: "b", run: () => void props.background().then(() => refetch()) },
       {
         title: "Open",
@@ -91,12 +113,12 @@ export function Activity(props: {
         fallback={
           <>
             <text fg={theme.text.base} attributes={TextAttributes.BOLD} wrapMode="none" flexShrink={0}>
-              Ren activity · what runs, and the latest tool calls
+              Ren activity · what waits, what runs, and the latest tool calls
             </text>
             <text fg={theme.text.muted} wrapMode="none" flexShrink={0}>
-              j/k move · enter open · x stop · b background · r refresh · f full screen
+              j/k move · enter open · s send now · x stop or cancel · b background · r refresh · f full screen
             </text>
-            <Show when={RenPanels.problem(listed()) ?? RenPanels.problem(called())}>
+            <Show when={RenPanels.problem(listed()) ?? RenPanels.problem(called()) ?? RenPanels.problem(inbox())}>
               {(message) => <text fg={theme.text.feedback.error.base}>{message()}</text>}
             </Show>
             <scrollbox flexGrow={1}>
@@ -111,11 +133,18 @@ export function Activity(props: {
                     wrapMode="none"
                   >
                     {at() === index() ? "▸ " : "  "}
-                    {entry.type === "work"
-                      ? `${entry.work.type === "shell" ? "$ " : "@ "}${entry.work.label || (entry.work.type === "shell" ? "Command" : "Subagent")}`
-                      : `${marks[entry.tool.status]} ${entry.tool.name}${entry.tool.title ? ` ${entry.tool.title}` : ""}`}
+                    {entry.type === "waiting"
+                      ? `⧗ ${entry.waiting.from}: ${entry.waiting.text.replaceAll(/\s+/gu, " ")}`
+                      : entry.type === "work"
+                        ? `${entry.work.type === "shell" ? "$ " : "@ "}${entry.work.label || (entry.work.type === "shell" ? "Command" : "Subagent")}`
+                        : `${marks[entry.tool.status]} ${entry.tool.name}${entry.tool.title ? ` ${entry.tool.title}` : ""}`}
                     <span style={{ fg: theme.text.muted }}>
                       {entry.type === "work" && entry.work.blocking ? " · the turn waits for it" : ""}
+                      {entry.type === "waiting"
+                        ? entry.waiting.delivery === "queue"
+                          ? " · after the turn"
+                          : " · at the next step"
+                        : ""}
                     </span>
                   </text>
                 )}
