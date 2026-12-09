@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { SessionMessage } from "@ren/schema/session/message"
 import { DateTime } from "effect"
+import { Projection } from "../src/projection.js"
+import { TimelineDetail } from "../src/timeline-detail.js"
 import { TranscriptBlocks } from "../src/transcript-blocks.js"
 
 const tool: SessionMessage.Tool = {
@@ -24,6 +26,7 @@ const answer = (key: string, text: string, streaming = false): TranscriptBlocks.
   turn: "msg_user",
   text,
   streaming,
+  runEnded: false,
 })
 
 const kinds = (blocks: ReadonlyArray<TranscriptBlocks.Block>) =>
@@ -57,6 +60,50 @@ describe("transcript blocks", () => {
       "answer",
     ])
   })
+
+  test.each([true, false])(
+    "an answer whose run ended stays an answer when background work resumes the turn (busy: %p)",
+    (busy) => {
+      const at = (millis: number) => DateTime.makeUnsafe(millis)
+      const id = (value: string) => SessionMessage.ID.make(value)
+      const assistant = (key: string, content: ReadonlyArray<SessionMessage.Content>, completed = true) =>
+        ({
+          id: id(key),
+          type: "assistant",
+          agent: "build",
+          model: { id: "model", providerID: "provider" },
+          content,
+          time: { created: at(2), ...(completed && { completed: at(3) }) },
+        }) satisfies SessionMessage.Assistant
+      const messages: ReadonlyArray<SessionMessage.Info> = [
+        { id: id("msg_user"), type: "user", text: "prompt", time: { created: at(1) } },
+        assistant("msg_a1", [
+          { type: "reasoning", text: "Planning." },
+          { type: "text", text: "Answer." },
+        ]),
+        { id: id("msg_done"), type: "idle", outcome: "succeeded", time: { created: at(4) } },
+        {
+          id: id("msg_background"),
+          type: "synthetic",
+          text: "done",
+          description: "Background work completed",
+          time: { created: at(5) },
+        },
+        assistant("msg_a2", [tool], !busy),
+        ...(busy ? [] : [assistant("msg_a3", [{ type: "text", text: "Second answer." }])]),
+      ]
+      const rows = Projection.project({ messages, busy, detail: TimelineDetail.compact }).rows
+      const blocks = TranscriptBlocks.groupTurns(
+        TranscriptBlocks.blocksOf(rows, new Map(messages.map((message) => [message.id, message]))),
+        { live: () => busy, fold: true, narration: true },
+      )
+
+      expect(blocks.flatMap((block) => (block.kind === "answer" ? [block.text] : []))).toEqual([
+        "Answer.",
+        ...(busy ? [] : ["Second answer."]),
+      ])
+    },
+  )
 
   test("without narration, a live turn keeps every text as an answer", () => {
     const blocks = [steps("a"), answer("b", "Reading the config"), steps("c"), answer("d", "Done.")]

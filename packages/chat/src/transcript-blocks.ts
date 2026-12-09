@@ -38,6 +38,7 @@ export type Block =
       readonly turn: string
       readonly text: string
       readonly streaming: boolean
+      readonly runEnded: boolean
     }
   | { readonly kind: "reply"; readonly key: string; readonly tool: SessionMessage.Tool }
   | { readonly kind: "file"; readonly key: string; readonly file: SessionMessage.DriveFile }
@@ -89,7 +90,11 @@ function stepsOf(row: TimelineRow.Row, byId: ReadonlyMap<string, SessionMessage.
   return steps.length > 0 ? [{ kind: "group", key: TimelineRow.key(row), type: group.type, steps }] : []
 }
 
-function partBlock(row: TimelineRow.Row, byId: ReadonlyMap<string, SessionMessage.Info>): Block | undefined {
+function partBlock(
+  row: TimelineRow.Row,
+  byId: ReadonlyMap<string, SessionMessage.Info>,
+  answers: ReadonlySet<SessionMessage.Content>,
+): Block | undefined {
   if (row._tag !== "AssistantPart" || row.group.type !== "part") return undefined
   const message = byId.get(row.group.ref.messageID)
   const content = Projection.resolveContent(message, row.group.ref.partID)
@@ -100,6 +105,7 @@ function partBlock(row: TimelineRow.Row, byId: ReadonlyMap<string, SessionMessag
       turn: row.userMessageID,
       text: content.text,
       streaming: streaming(message),
+      runEnded: answers.has(content),
     }
   return content?.type === "tool" ? toolBlock(content, TimelineRow.key(row)) : undefined
 }
@@ -121,6 +127,7 @@ function pushSteps(blocks: Block[], key: string, turn: string, steps: Step[]) {
 }
 
 export function blocksOf(rows: ReadonlyArray<TimelineRow.Row>, byId: ReadonlyMap<string, SessionMessage.Info>) {
+  const answers = Projection.answers([...byId.values()])
   return rows.reduce<Block[]>((blocks, row) => {
     if (row._tag === "TurnGap") return blocks
     if (row._tag === "UserMessage") {
@@ -128,7 +135,7 @@ export function blocksOf(rows: ReadonlyArray<TimelineRow.Row>, byId: ReadonlyMap
       if (message?.type === "user") blocks.push({ kind: "user", key: TimelineRow.key(row), message })
       return blocks
     }
-    const part = partBlock(row, byId)
+    const part = partBlock(row, byId, answers)
     const steps = part ? undefined : stepsOf(row, byId)
     if (part) blocks.push(part)
     else if (steps) pushSteps(blocks, TimelineRow.key(row), row.userMessageID, steps)
@@ -143,7 +150,7 @@ const narrationLength = 160
 const narrating = (block: Extract<Block, { kind: "answer" }>, options: { live: (turn: string) => boolean }) =>
   options.live(block.turn) && block.streaming && !block.text.includes("\n") && block.text.length <= narrationLength
 
-// oxlint-disable-next-line ren/no-comments -- With narration, a text that a tool call follows folds into its turn's steps even while the turn runs; only the text after the last tool call stays an answer, so a run shows one answer, not every update it wrote.
+// oxlint-disable-next-line ren/no-comments -- With narration, a text that a tool call follows folds into its turn's steps even while the turn runs; only the text after the last tool call, or the last text of a run that ended, stays an answer, so a run shows one answer, not every update it wrote.
 export function groupTurns(
   blocks: ReadonlyArray<Block>,
   options: { live: (turn: string) => boolean; fold: boolean; narration?: boolean },
@@ -157,13 +164,12 @@ export function groupTurns(
         : [],
     ),
   )
+  const answerStays = (block: Extract<Block, { kind: "answer" }>, index: number) =>
+    block.runEnded ||
+    (options.narration !== true && options.live(block.turn)) ||
+    ((lastSteps.get(block.turn) ?? -1) < index && !(options.narration === true && narrating(block, options)))
   return blocks.reduce<Block[]>((grouped, block, index) => {
-    if (
-      (block.kind !== "steps" && block.kind !== "answer") ||
-      (block.kind === "answer" &&
-        ((options.narration !== true && options.live(block.turn)) ||
-          ((lastSteps.get(block.turn) ?? -1) < index && !(options.narration === true && narrating(block, options)))))
-    ) {
+    if (block.kind !== "steps" && (block.kind !== "answer" || answerStays(block, index))) {
       grouped.push(block)
       return grouped
     }

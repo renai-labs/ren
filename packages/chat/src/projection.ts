@@ -292,8 +292,7 @@ const isWorking = (lastStep: Entry | undefined, session: { readonly active: bool
   !lastStep.message.error &&
   !lastStep.message.retry
 
-// oxlint-disable-next-line ren/no-comments -- A run ends at an idle message, and its last text stays the answer, also before a tool call, when background work starts a new run in the same turn.
-export const commentary = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlySet<SessionMessage.Content> => {
+const runsOf = (messages: ReadonlyArray<SessionMessage.Info>) => {
   const runs: Array<{ readonly contents: Array<SessionMessage.Content>; ended: boolean }> = [
     { contents: [], ended: false },
   ]
@@ -304,16 +303,27 @@ export const commentary = (messages: ReadonlyArray<SessionMessage.Info>): Readon
     if (message.type === "user" || message.type === "shell" || message.type === "idle")
       runs.push({ contents: [], ended: false })
   }
+  return runs
+}
+
+// oxlint-disable-next-line ren/no-comments -- A run ends at an idle message, and its last text stays the answer, also before a tool call, when background work starts a new run in the same turn.
+export const answers = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlySet<SessionMessage.Content> =>
+  new Set(
+    runsOf(messages).flatMap((run) => {
+      const last = run.contents.reduce<SessionMessage.Content | undefined>(
+        (found, content) => (content.type === "text" && content.text.trim() ? content : found),
+        undefined,
+      )
+      return run.ended && last ? [last] : []
+    }),
+  )
+
+export const commentary = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlySet<SessionMessage.Content> => {
+  const ended = answers(messages)
   return new Set(
-    runs.flatMap((run) => {
+    runsOf(messages).flatMap((run) => {
       const lastTool = run.contents.findLastIndex((content) => content.type === "tool")
-      const lastText = run.contents.reduce(
-        (last, content, index) => (content.type === "text" && content.text.trim() ? index : last),
-        -1,
-      )
-      return run.contents.filter(
-        (content, index) => content.type === "text" && index < lastTool && !(run.ended && index === lastText),
-      )
+      return run.contents.filter((content, index) => content.type === "text" && index < lastTool && !ended.has(content))
     }),
   )
 }
