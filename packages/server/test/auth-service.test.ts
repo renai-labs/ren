@@ -430,18 +430,13 @@ describe("Auth", () => {
   )
 
   testEffect(layer({ SKIP_EMAIL_VERIFICATION: "true", ORGANIZATION_LIMIT: "1" })).live(
-    "limits the organizations a user owns to ORGANIZATION_LIMIT or their own limit, and joining one takes no place",
+    "limits the organizations a user owns to ORGANIZATION_LIMIT, and joining one takes no place",
     () =>
       Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
         const create = (slug: string, session: string) =>
           post("/organization/create", { name: slug, slug }, session).pipe(Effect.map((response) => response.status))
         const owner = sessionCookie(yield* register("ida@gmail.com", "Ida Rhodes"))
         expect(yield* create("ida-side", owner)).toBe(403)
-
-        yield* sql`update "user" set organization_limit = 2 where email = 'ida@gmail.com'`
-        expect(yield* create("ida-side", owner)).toBe(200)
-        expect(yield* create("ida-third", owner)).toBe(403)
 
         const invited = yield* post("/organization/invite-member", { email: "joan@gmail.com", role: "member" }, owner)
         const joiner = sessionCookie(yield* register("joan@gmail.com", "Joan Clarke"))

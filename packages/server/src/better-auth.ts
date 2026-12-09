@@ -339,16 +339,11 @@ export const make = (input: Input) => {
     roles: OrganizationAccess.roles,
     invitationExpiresIn: 60 * 60 * 24 * 7,
     requireEmailVerificationOnInvitation: false,
-    organizationLimit: async (user) => {
-      const [found, owned] = await Promise.all([
-        input.database.query.user.findFirst({ columns: { organizationLimit: true }, where: { id: user.id } }),
-        input.database.$count(
-          Database.Schema.member,
-          and(eq(Database.Schema.member.userId, user.id), eq(Database.Schema.member.role, "owner")),
-        ),
-      ])
-      return owned >= (found?.organizationLimit ?? input.organizationLimit)
-    },
+    organizationLimit: async (user) =>
+      (await input.database.$count(
+        Database.Schema.member,
+        and(eq(Database.Schema.member.userId, user.id), eq(Database.Schema.member.role, "owner")),
+      )) >= input.organizationLimit,
     organizationHooks: {
       afterCreateOrganization: async (data) => {
         await input.provisioning.applyDefaultModel(data.organization.id)
@@ -408,11 +403,6 @@ export const make = (input: Input) => {
         const url = new URL("reset-password", appURL)
         url.searchParams.set("token", data.token)
         input.sendEmail(AuthEmail.resetPassword(data.user.email, url))
-      },
-    },
-    user: {
-      additionalFields: {
-        organizationLimit: { type: "number", required: false, input: false, returned: false },
       },
     },
     session: { expiresIn: 60 * 60 * 24 * 90 },
