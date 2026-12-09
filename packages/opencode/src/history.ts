@@ -72,13 +72,16 @@ const reshape = (encoded: typeof SessionMessage.Info.Encoded, providerID: string
   }
 }
 
-export const behind = (ren: ReadonlyArray<SessionMessage.Info>, local: ReadonlyArray<Local>) => {
+export const behind = (ren: ReadonlyArray<SessionMessage.Info>, local: ReadonlyArray<Local>, compactionId?: string) => {
   const settled = ren.filter(isSettled)
-  const ids = new Set(local.map((message) => message.id))
-  const anchor = settled.findLastIndex((message) => ids.has(message.id))
+  const compacted = local.findIndex((message) => message.type === "compaction")
+  const ids = (message: Local, index: number) =>
+    index === compacted && compactionId ? [message.id, compactionId] : [message.id]
+  const known = new Set(local.flatMap(ids))
+  const anchor = settled.findLastIndex((message) => known.has(message.id))
   if (anchor < 0) return settled.length > 0
   const after = settled.slice(anchor + 1)
-  const position = local.findIndex((message) => message.id === settled[anchor]?.id)
+  const position = local.findIndex((message, index) => ids(message, index).some((id) => id === settled[anchor]?.id))
   const mine = local.slice(position + 1)
   const has = (messages: ReadonlyArray<{ readonly type: string }>, type: string) =>
     messages.some((message) => message.type === type)

@@ -334,6 +334,55 @@ test("a local copy that fell behind catches up by importing it again, and a prom
     }),
   ))
 
+test("catch-up leaves a local copy alone while its /compact runs and until Ren saves the compaction, and after that the copy and Ren share it", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const session = started(opened.ren, {})
+      const ren = conversation(opened.ren)
+      opened.ren.state.saved.set(session.id, ren)
+      yield* Effect.promise(() => RenCommands.open(opened.surface, session.id))
+      const sessionID = Binding.LocalID.make(session.id)
+      opened.ren.state.compact = (compacting, inputID) =>
+        opened.ren.send(
+          RenServer.frame("session.compaction.started", {
+            sessionID: compacting,
+            reason: "manual",
+            recent: "",
+            inputID,
+          }),
+        )
+      yield* opened.host.client.session.compact({ sessionID }).pipe(Effect.orDie)
+      const id = yield* Queue.take(opened.ren.compacted)
+      const compaction: SessionMessage.CompactionCompleted = {
+        id,
+        type: "compaction",
+        status: "completed",
+        reason: "manual",
+        summary: "the summary",
+        recent: "",
+        time: { created: DateTime.nowUnsafe() },
+      }
+      const current = { sessionID: session.id, outcome: "current" } as const
+      expect(yield* opened.rpc.openSession({ sessionId: session.id, existing: true }, opened.at)).toEqual(current)
+      opened.ren.send(
+        RenServer.frame("session.compaction.ended", {
+          sessionID: session.id,
+          reason: "manual",
+          text: "the summary",
+          recent: "",
+        }),
+      )
+      yield* opened.host.client.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
+      const kept = (yield* opened.messages(session.id)).map((message) => message.id)
+      expect(yield* opened.rpc.openSession({ sessionId: session.id, existing: true }, opened.at)).toEqual(current)
+      expect((yield* opened.messages(session.id)).map((message) => message.id)).toEqual(kept)
+      opened.ren.state.saved.set(session.id, [...ren, compaction])
+      expect(yield* opened.rpc.openSession({ sessionId: session.id, existing: true }, opened.at)).toEqual(current)
+      expect((yield* opened.messages(session.id)).map((message) => message.id)).toEqual(kept)
+    }),
+  ))
+
 test("catch-up leaves a local copy alone while a local turn runs, and while it has messages Ren does not have", () =>
   run(
     Effect.gen(function* () {

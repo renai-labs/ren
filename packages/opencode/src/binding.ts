@@ -2,6 +2,7 @@ export * as Binding from "./binding.js"
 
 import { Model, type Plugin, Provider } from "@opencode/plugin/effect"
 import { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
 import { SessionModel } from "@ren/schema/session/model"
 import { Space } from "@ren/schema/space"
 import { Context, Effect, Layer, Option, Schema } from "effect"
@@ -14,6 +15,10 @@ export const Info = Schema.Struct({
   sessionId: Schema.optionalKey(Session.ID),
   rootId: Schema.optionalKey(Session.ID).annotate({
     description: "A subagent’s: the Ren session whose chat carries its events.",
+  }),
+  compactionId: Schema.optionalKey(SessionMessage.ID).annotate({
+    description:
+      "The brain’s compaction message that the local session’s newest compaction (from `/compact`) stands for.",
   }),
 })
 

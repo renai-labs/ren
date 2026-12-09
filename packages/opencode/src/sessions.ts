@@ -140,6 +140,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
 
       const catchUp = Effect.fnUntraced(function* (
         sessionId: Session.ID,
+        compactionId: SessionMessage.ID | undefined,
         time: { readonly busy?: DateTime.Utc | undefined; readonly idle?: DateTime.Utc | undefined },
         options: { readonly queued: boolean },
       ) {
@@ -150,7 +151,15 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
         const window = yield* page(sessionId, recent, undefined).pipe(
           Effect.mapError(unavailable("Could not read the Ren session’s messages.")),
         )
-        if (!History.behind(window.items.toReversed(), yield* read)) return "current" as const
+        const local = yield* read
+        if (local.some((message) => message.type === "compaction" && message.status === "running"))
+          return "current" as const
+        const saved = (messages: ReadonlyArray<SessionMessage.Info>) =>
+          !compactionId || messages.some((message) => message.id === compactionId && History.isSettled(message))
+        const newest = window.items.toReversed()
+        const ren = saved(newest) ? newest : yield* transcript(sessionId, 100, undefined, [])
+        if (!saved(ren)) return "current" as const
+        if (!History.behind(ren, local, compactionId)) return "current" as const
         if (time.busy && (!time.idle || DateTime.isGreaterThan(time.busy, time.idle))) return "busy" as const
         const messages = yield* transcript(sessionId, 100, undefined, [])
         if (options.queued || History.unsent(messages, yield* read).length > 0) return "unsent" as const
@@ -274,7 +283,9 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
             if (options.existing) return { sessionID, outcome: "local" } satisfies Opened
             return yield* new OpenError({ message: "A local session that is not this Ren session has its ID." })
           }
-          const outcome = options.imported ? "current" : yield* catchUp(sessionId, local.value.time, options)
+          const outcome = options.imported
+            ? "current"
+            : yield* catchUp(sessionId, bound.value.ren.compactionId, local.value.time, options)
           if (typeof outcome !== "string") return outcome
           yield* mirror.watch(sessionId)
           return { sessionID, outcome } satisfies Opened

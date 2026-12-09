@@ -155,7 +155,7 @@ test("/compact on a Ren session compacts it on the brain, keeps the brain's summ
       yield* opened.prompt(opened.session.id, "first")
       yield* opened.host.client.session.compact({ sessionID: opened.session.id }).pipe(Effect.orDie)
       yield* opened.wait(opened.session.id)
-      yield* Queue.take(opened.ren.compacted)
+      const id = yield* Queue.take(opened.ren.compacted)
       expect(
         (yield* opened.messages(opened.session.id)).flatMap((message) =>
           message.type === "compaction"
@@ -163,6 +163,8 @@ test("/compact on a Ren session compacts it on the brain, keeps the brain's summ
             : [],
         ),
       ).toEqual([{ status: "completed", summary: "the summary" }])
+      const local = yield* opened.host.client.session.get({ sessionID: opened.session.id }).pipe(Effect.orDie)
+      expect(local.metadata).toMatchObject({ ren: { compactionId: id } })
       yield* opened.prompt(opened.session.id, "after")
       expect(opened.ren.state.prompts.map((prompt) => prompt.text)).toEqual(["first", "after"])
       expect(yield* opened.errors(opened.session.id)).toEqual([])

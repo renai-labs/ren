@@ -36,6 +36,23 @@ test("a local copy is behind when Ren has a user or synthetic message after the 
   expect(History.behind([asked, answer], copy)).toBe(false)
 })
 
+test("a copy whose history starts at its own compaction of the Ren session is not behind, because its binding names Ren's compaction", () => {
+  const compaction: SessionMessage.CompactionCompleted = {
+    id: SessionMessage.ID.create(),
+    type: "compaction",
+    status: "completed",
+    reason: "manual",
+    summary: "the summary",
+    recent: "",
+    time: Messages.idle(2).time,
+  }
+  const ren = [Messages.user(0, "hello"), Messages.assistant(1, [Messages.text("hi")]), compaction, Messages.idle(3)]
+  const compacted = [own("compaction"), own("idle")]
+  expect(History.behind(ren, compacted, compaction.id)).toBe(false)
+  expect(History.behind([...ren, Messages.user(4, "more")], compacted, compaction.id)).toBe(true)
+  expect(History.behind(ren, compacted)).toBe(true)
+})
+
 test("a turn still running on Ren does not make a copy behind, because the import would drop it", () => {
   const asked = Messages.user(0, "hello")
   const running = Messages.assistant(1, [Messages.text("hi")], { time: { created: Messages.user(1, "").time.created } })

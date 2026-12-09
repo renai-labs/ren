@@ -3,6 +3,7 @@ export * as Controls from "./controls.js"
 import type { Plugin } from "@opencode/plugin/effect"
 import { Session } from "@ren/schema/session"
 import { SessionMessage } from "@ren/schema/session/message"
+import type { Space } from "@ren/schema/space"
 import { Effect, Option, Schema, Semaphore, Stream, Struct, SubscriptionRef } from "effect"
 import { Binding } from "./binding.js"
 import { Link } from "./link.js"
@@ -91,7 +92,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
       yield* chat.session.revert.stage({ sessionID: sessionId, messageID: SessionMessage.ID.make(staged) })
     }).pipe(Effect.scoped)
 
-  const compact = (sessionId: Session.ID) =>
+  const compact = (spaceId: Space.ID, sessionId: Session.ID) =>
     Effect.gen(function* () {
       const opened = yield* connected(sessionId)
       const chat = opened.chat
@@ -99,6 +100,9 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
       if (!(yield* chat.session.get({ sessionID: sessionId })).capabilities.compact)
         return yield* new ControlError({ message: "This Ren session cannot be compacted." })
       const item = yield* chat.session.compact({ sessionID: sessionId, id: SessionMessage.ID.create() })
+      yield* bindings
+        .set(sessionId, { spaceId, sessionId, compactionId: item.id })
+        .pipe(Effect.catch((error) => Effect.logWarning("Could not save the Ren compaction of a session", error)))
       const read = chat.session.message({ sessionID: sessionId, messageID: item.id }).pipe(
         Effect.map((message): ReadonlyArray<Outcome> => {
           if (message.type !== "compaction" || message.status === "running") return []
@@ -139,7 +143,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
     Effect.gen(function* () {
       const bound = yield* own(event.sessionID)
       if (Option.isNone(bound) || !bound.value.sessionId) return
-      const summary = yield* compact(bound.value.sessionId)
+      const summary = yield* compact(bound.value.spaceId, bound.value.sessionId)
       event.result = { summary }
     }).pipe(
       Effect.catch((error) =>
