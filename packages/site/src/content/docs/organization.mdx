@@ -1,7 +1,7 @@
 ---
 title: Organization
 icon: Building
-description: See what your organization holds, change its name, logo, default model and instructions, and switch between organizations.
+description: See what your organization holds, change its name, logo, timezone, default model and instructions, and switch between organizations.
 ---
 
 An organization is your company in Ren. It holds your [members](/docs/members/) and [spaces](/docs/spaces/), and the settings that every space shares. Admins change them in **Settings**.
@@ -16,7 +16,7 @@ An organization is your company in Ren. It holds your [members](/docs/members/) 
 
 | Setting                                        | Where                                 |
 | ---------------------------------------------- | ------------------------------------- |
-| Name, logo and **Default model**               | **Settings → General**                |
+| Name, logo, **Timezone** and **Default model** | **Settings → General**                |
 | [Instructions](/docs/instructions/)            | **Settings → General → Instructions** |
 | [Members](/docs/members/) and roles            | **Settings → Members**                |
 | [Permissions](/docs/permissions/)              | **Settings → Permissions**            |
@@ -29,6 +29,10 @@ An organization is your company in Ren. It holds your [members](/docs/members/) 
 | [Plan and invoices](/docs/billing/)            | **Settings → Billing & plans**        |
 
 A space can set its own default model, instructions and permissions on top of the organization's.
+
+## Timezone
+
+Agents, shells and new schedules use the organization's **Timezone**. Without it, they use UTC. Each message tells the agent its time in that zone, and commands run with it as `TZ`. Spaces and agents cannot set their own.
 
 ## Default model
 

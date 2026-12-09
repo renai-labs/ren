@@ -26,6 +26,7 @@ import { RouterContext } from "../../lib/router-context.js"
 import { PersonAvatar } from "../../components/person-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
 import { TimeZone } from "../../lib/time-zone.js"
+import { localTimeZone } from "../../lib/schedules.js"
 import { TimeZonePicker } from "../../components/time-zone-picker.js"
 import { AppearancePreferences } from "../../lib/appearance-preferences.js"
 import { TimelineDetailSetting } from "./timeline-detail-setting.js"
@@ -243,7 +244,7 @@ export function PreferencesPage() {
           {[
             <Row key="time-zone" title="Timezone" description="New schedules start in this timezone.">
               <TimeZonePicker
-                automatic
+                unset={{ label: "Automatic", zone: localTimeZone() }}
                 value={timeZone}
                 variant="ghost"
                 className="gap-2 text-muted-foreground"

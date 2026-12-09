@@ -1,11 +1,14 @@
 import { ModelChoice } from "@ren/chat"
 import type { SettingsInfo } from "@ren/client"
+import { Struct } from "effect"
 import { Session } from "@ren/schema/session"
+import { Settings } from "@ren/schema/settings"
 import { useMutation, useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { toast } from "@ren/ui/sonner"
 import { InstructionsField } from "../../components/instructions-field.js"
 import { EditableText } from "../../components/editable-text.js"
 import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
+import { TimeZonePicker } from "../../components/time-zone-picker.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
 import { ResourceAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
@@ -24,11 +27,14 @@ export function GeneralSettingsPage() {
   const settings = useSuspenseQuery(api["organization-settings"].get.queryOptions({ idOrSlug: me.organization.id }))
   const update = useMutation(api["organization-settings"].update.mutationOptions())
   const current = settings.data.settings
-  const saveSettings = (patch: Partial<SettingsInfo>) =>
+  const save = (next: SettingsInfo) =>
     update.mutateAsync(
-      { id: me.organization.id, settings: { ...current, ...patch } },
+      { id: me.organization.id, settings: next },
       { onError: (error) => toast.error("Couldn’t save the settings", { description: errorMessage(error) }) },
     )
+  const saveSettings = (patch: Partial<SettingsInfo>) => save({ ...current, ...patch })
+  const chooseTimezone = (timezone: string) =>
+    void save(timezone ? { ...current, timezone } : Struct.omit(current, ["timezone"]))
   const organization = me.organization
   const canUpdate = settings.data.canUpdate
   const rename = async (name: string) => {
@@ -75,6 +81,16 @@ export function GeneralSettingsPage() {
           </Row>,
           <Row key="name" title="Name">
             <EditableText value={organization.name} label="name" required readOnly={!canUpdate} onCommit={rename} />
+          </Row>,
+          <Row key="timezone" title="Timezone" description="Agents, shells and new schedules use it.">
+            <TimeZonePicker
+              unset={{ label: "Default", zone: Settings.defaultTimezone }}
+              value={current.timezone ?? ""}
+              variant="ghost"
+              className="gap-2 text-muted-foreground"
+              disabled={!canUpdate}
+              onChange={chooseTimezone}
+            />
           </Row>,
           <Row key="model" title="Default model" description="New chats start with it unless a space sets its own.">
             <ModelPicker
