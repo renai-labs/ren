@@ -37,7 +37,7 @@ const open = (
     ReferenceChat.open(
       { url, environmentId, directoryOf: (sessionId) => join(workspace, sessionId) },
       github,
-      references,
+      { references },
       drives,
       options,
     ),

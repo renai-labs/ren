@@ -16,7 +16,6 @@ import { Switch } from "@ren/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { RelativeTime } from "@ren/util/relative-time"
-import { localTimeZone } from "@ren/ui/time"
 import { Equal } from "effect"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
@@ -34,6 +33,7 @@ import {
   type Run,
   type Saved,
 } from "../../lib/use-automations.js"
+import { TimeZone } from "../../lib/time-zone.js"
 import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useNow } from "../../lib/use-now.js"
@@ -284,11 +284,12 @@ const webhookLabelOf = (
 function TriggerSection(props: {
   draft: Draft
   automation: Automation | undefined
+  zone: string
   onChange: (patch: Partial<Draft>) => void
 }) {
   const actions = useAutomationActions()
   const draft = props.draft
-  const zone = localTimeZone()
+  const zone = props.zone
   const cadence = Automations.cadenceOfDraft(draft)
   const kind = draft.trigger?.kind
   const preset = Automations.presetOfDraft(draft)
@@ -344,13 +345,14 @@ function TriggerSection(props: {
 function Settings(props: {
   draft: Draft
   automation: Automation | undefined
+  zone: string
   onChange: (patch: Partial<Draft>) => void
 }) {
   const draft = props.draft
   const preset = Automations.presetOfDraft(draft)
   return (
     <div className="flex flex-col gap-10">
-      <TriggerSection draft={draft} automation={props.automation} onChange={props.onChange} />
+      <TriggerSection draft={draft} automation={props.automation} zone={props.zone} onChange={props.onChange} />
       <Section
         title="Agent instructions"
         description={preset ? "The app sets the instructions of its webhooks." : undefined}
@@ -502,6 +504,7 @@ function SpaceRow(props: {
 function Editor(props: {
   automation: Automation | undefined
   initialSpace: string
+  zone: string
   initialTrigger?: "schedule" | "webhook" | undefined
   scope: Scope
   tab: EditorTab
@@ -511,7 +514,7 @@ function Editor(props: {
   const navigate = useNavigate()
   const actions = useAutomationActions()
   const [initial, setInitial] = useState(() =>
-    Automations.draftOf(props.automation, props.initialSpace, localTimeZone(), props.initialTrigger),
+    Automations.draftOf(props.automation, props.initialSpace, props.zone, props.initialTrigger),
   )
   const [draft, setDraft] = useState(initial)
   const automation = props.automation
@@ -593,7 +596,7 @@ function Editor(props: {
         {props.tab === "runs" ? (
           <RunHistory automation={automation} onOpenRun={props.onOpenRun} />
         ) : (
-          <Settings draft={draft} automation={automation} onChange={change} />
+          <Settings draft={draft} automation={automation} zone={props.zone} onChange={change} />
         )}
       </div>
       {blocker.status === "blocked" ? (
@@ -627,12 +630,20 @@ export function AutomationEditor(props: {
   defaultTrigger?: "schedule" | "webhook" | undefined
 }) {
   const spaces = useSpaces()
+  const zone = TimeZone.useForNewSchedules()
   const scope = { scoped: props.scoped, spaceId: props.spaceId }
+  if (!zone)
+    return (
+      <div className="flex flex-1 items-center justify-center text-muted-foreground">
+        <Spinner aria-label="Loading the organization’s timezone" />
+      </div>
+    )
   if (props.slug === Automations.newSlug || !props.spaceId)
     return (
       <Editor
         automation={undefined}
         initialSpace={props.spaceId ?? props.defaultSpace ?? spaces.joined.at(0)?.id ?? ""}
+        zone={zone}
         initialTrigger={props.defaultTrigger}
         scope={scope}
         tab={props.tab}
@@ -640,13 +651,14 @@ export function AutomationEditor(props: {
         onOpenRun={props.onOpenRun}
       />
     )
-  return <SavedEditor {...props} spaceId={props.spaceId} scope={scope} />
+  return <SavedEditor {...props} spaceId={props.spaceId} scope={scope} zone={zone} />
 }
 
 function SavedEditor(props: {
   spaceId: string
   slug: string
   scope: Scope
+  zone: string
   tab: EditorTab
   onTab: (tab: EditorTab) => void
   onOpenRun: (sessionId: string) => void
@@ -669,6 +681,7 @@ function SavedEditor(props: {
       key={found.automation.key}
       automation={found.automation}
       initialSpace={found.automation.spaceId}
+      zone={props.zone}
       scope={props.scope}
       tab={props.tab}
       onTab={props.onTab}

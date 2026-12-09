@@ -93,3 +93,33 @@ test("a member creates a webhook automation that is off, sees its first request 
   await expect(run.getByText("Greet this person.")).toBeVisible({ timeout: brainStart })
   await expect(run.getByText("stub reply")).toBeVisible({ timeout: brainStart })
 })
+
+test.describe("in a browser on UTC", () => {
+  test.use({ timezoneId: "UTC" })
+
+  test("a new schedule starts in the organization's timezone, also when its settings arrive after the editor opens", async ({
+    page,
+  }) => {
+    await createOrganization(page.request, { name: "Grace Hopper" })
+    const me = Schema.decodeUnknownSync(Schema.Struct({ organization: Schema.Struct({ id: Schema.String }) }))(
+      await (await page.request.get(`${serverURL}/me`)).json(),
+    )
+    const saved = await page.request.patch(`${serverURL}/organization-settings/${me.organization.id}`, {
+      data: { settings: { timezone: "Asia/Kolkata" } },
+    })
+    expect(saved.ok()).toBe(true)
+    const held = Promise.withResolvers<void>()
+    await page.route(/\/organization-settings\//u, async (route) => {
+      await held.promise
+      await route.continue()
+    })
+    await page.goto("/automations/new?trigger=schedule")
+    try {
+      await expect(page.getByRole("status", { name: "Loading the organization’s timezone" })).toBeVisible()
+    } finally {
+      held.resolve()
+    }
+    await page.getByRole("button", { name: "Advanced" }).click()
+    await expect(page.getByRole("button", { name: "Timezone: Asia/Kolkata" })).toBeVisible()
+  })
+})

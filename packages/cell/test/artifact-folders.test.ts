@@ -28,7 +28,7 @@ it.live(
         ReferenceChat.open(
           { url, environmentId, directoryOf: (sessionId) => join(workspace, sessionId) },
           github,
-          [],
+          {},
           undefined,
           {
             ren: {
