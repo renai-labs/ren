@@ -292,17 +292,28 @@ const isWorking = (lastStep: Entry | undefined, session: { readonly active: bool
   !lastStep.message.error &&
   !lastStep.message.retry
 
-// oxlint-disable-next-line ren/no-comments -- A run ends at an idle message, so an answer that ended its run stays the answer when background work starts a new run in the same turn.
+// oxlint-disable-next-line ren/no-comments -- A run ends at an idle message, and its last text stays the answer, also before a tool call, when background work starts a new run in the same turn.
 export const commentary = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlySet<SessionMessage.Content> => {
-  const runs: Array<Array<SessionMessage.Content>> = [[]]
+  const runs: Array<{ readonly contents: Array<SessionMessage.Content>; ended: boolean }> = [
+    { contents: [], ended: false },
+  ]
   for (const message of messages) {
-    if (message.type === "assistant") runs.at(-1)?.push(...message.content)
-    else if (message.type === "user" || message.type === "shell" || message.type === "idle") runs.push([])
+    const run = runs.at(-1)
+    if (message.type === "assistant") run?.contents.push(...message.content)
+    if (message.type === "idle" && run) run.ended = true
+    if (message.type === "user" || message.type === "shell" || message.type === "idle")
+      runs.push({ contents: [], ended: false })
   }
   return new Set(
-    runs.flatMap((contents) => {
-      const lastTool = contents.findLastIndex((content) => content.type === "tool")
-      return contents.filter((content, index) => content.type === "text" && index < lastTool)
+    runs.flatMap((run) => {
+      const lastTool = run.contents.findLastIndex((content) => content.type === "tool")
+      const lastText = run.contents.reduce(
+        (last, content, index) => (content.type === "text" && content.text.trim() ? index : last),
+        -1,
+      )
+      return run.contents.filter(
+        (content, index) => content.type === "text" && index < lastTool && !(run.ended && index === lastText),
+      )
     }),
   )
 }
