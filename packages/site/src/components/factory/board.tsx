@@ -10,8 +10,8 @@ import {
   type RefObject,
 } from "react"
 import { cn } from "../../lib/utils.js"
-import { deriveBoard, type BoardModel } from "../../lib/factory/board.js"
-import { STAGES, STAGE_TITLES, type FactoryEventType, type Resolution, type Stage } from "../../lib/factory/types.js"
+import { deriveBoard, STAGES, STAGE_TITLES, type BoardModel, type FactoryEventType } from "../../lib/factory/board.js"
+import type { Resolution, Stage } from "@ren/ui/factory-model"
 import type { CardActions } from "./card.js"
 import {
   BoardIdsContext,

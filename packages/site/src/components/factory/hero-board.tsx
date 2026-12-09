@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react"
-import { HOUR } from "../../lib/factory/time.js"
+import { HOUR } from "@ren/ui/factory-model"
 import { FactoryBoard } from "./board.js"
 
 const COMPACT_QUERY = "(max-width: 767px)"

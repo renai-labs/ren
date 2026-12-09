@@ -1,8 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ulid } from "../../lib/factory/rng.js"
-import { simulate } from "../../lib/factory/simulate.js"
-import { HOUR, MINUTE } from "../../lib/factory/time.js"
-import { RESOLUTIONS, type Resolution, type VisitorAction } from "../../lib/factory/types.js"
+import { HOUR, MINUTE, RESOLUTIONS, simulate, ulid, type Resolution, type VisitorAction } from "@ren/ui/factory-model"
 
 const STORAGE_KEY = "ren-factory:actions:v1"
 const STACK_KEY = "ren-factory:stacks:v1"

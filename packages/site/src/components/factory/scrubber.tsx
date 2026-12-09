@@ -2,7 +2,7 @@ import { Menu } from "@base-ui/react/menu"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { cn } from "../../lib/utils.js"
 import { formatAgo, formatClock, formatDayLabel } from "../../lib/factory/format.js"
-import { DAY, HOUR, startOfDay } from "../../lib/factory/time.js"
+import { DAY, HOUR, startOfDay } from "@ren/ui/factory-model"
 import { MenuCheck, Pause, Play, SmallChevronDown, StepBack, StepForward } from "./icons.js"
 import { SNAP, SPEEDS, type Speed, type TimelineController } from "./use-timeline.js"
 

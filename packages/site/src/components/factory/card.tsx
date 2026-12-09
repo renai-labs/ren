@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from "react"
 import { cn } from "../../lib/utils.js"
 import type { CardModel } from "../../lib/factory/board.js"
 import { formatAge, formatClock24, formatElapsed, formatTokens, formatUsd } from "../../lib/factory/format.js"
-import type { LabelName, Resolution } from "../../lib/factory/types.js"
+import type { LabelName, Resolution } from "@ren/ui/factory-model"
 import {
   ArrowRight,
   ArrowUp,
@@ -26,7 +26,7 @@ import { Lattice } from "./lattice.js"
 
 const STATUS_COLOR = "var(--f-build)"
 
-const LABEL_COLOR: Record<LabelName, string> = {
+const LABEL_COLOR: Record<string, string> = {
   api: "var(--f-green)",
   billing: "var(--f-teal)",
   bug: "var(--f-amber)",
@@ -39,7 +39,7 @@ const LABEL_COLOR: Record<LabelName, string> = {
   infra: "var(--f-teal)",
   ops: "var(--f-amber)",
   memory: "var(--f-plan)",
-}
+} satisfies Record<LabelName, string>
 
 export type CardActions = {
   interactive: boolean
@@ -230,7 +230,7 @@ function Chip({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   )
 }
 
-function LabelPill({ label }: { label: LabelName }) {
+function LabelPill({ label }: { label: string }) {
   return (
     <div className="flex h-[20px] shrink-0 items-center gap-[6px] rounded-full px-2 f-ring">
       <div className="size-2 shrink-0 rounded-full" style={{ background: LABEL_COLOR[label] }} />

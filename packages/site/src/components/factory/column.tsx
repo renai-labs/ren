@@ -10,10 +10,9 @@ import {
   type Ref,
 } from "react"
 import { cn } from "../../lib/utils.js"
-import type { CardModel, ColumnModel } from "../../lib/factory/board.js"
+import { STAGE_TITLES, type CardModel, type ColumnModel } from "../../lib/factory/board.js"
 import { formatAge, formatDayLabel, formatTokens, formatUsd } from "../../lib/factory/format.js"
-import { startOfDay } from "../../lib/factory/time.js"
-import { STAGE_TITLES } from "../../lib/factory/types.js"
+import { startOfDay } from "@ren/ui/factory-model"
 import { COLUMN_WIDTH, ColumnWidthContext, FactoryCard, type CardActions } from "./card.js"
 import { ChevronDown, Hand, HeaderCircle } from "./icons.js"
 import { Lattice } from "./lattice.js"

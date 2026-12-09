@@ -1,4 +1,4 @@
-import { DAY, HOUR, MINUTE } from "./time.js"
+import { DAY, HOUR, MINUTE } from "@ren/ui/factory-model"
 
 export function formatElapsed(ms: number): string {
   const minutes = Math.max(0, Math.floor(ms / MINUTE))
