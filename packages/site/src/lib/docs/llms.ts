@@ -40,6 +40,7 @@ export const index = () =>
       "",
       `- [Home](${absolute("/index.md")}): what Ren is and what teams build with it`,
       `- [Pricing](${absolute("/pricing/index.md")}): the Free and Team plans`,
+      `- [Templates](${absolute("/templates.md")}): find templates and their install details in the live catalog API`,
       `- [Contact](${absolute("/contact/index.md")}): support email, demos, community and bug reports`,
       "",
       ...navGroups().flatMap((group) => [

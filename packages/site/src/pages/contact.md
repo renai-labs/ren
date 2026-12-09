@@ -29,7 +29,7 @@ The [Privacy Policy](/privacy/) says what data Ren keeps and why, and [Delete yo
 
 ## Developers and AI agents
 
-The [developer docs](/docs/developers/) cover the [Ren API](/docs/developers/api/), the [Ren MCP server](/docs/developers/mcp/) and the [Ren CLI](/docs/developers/cli/). Agents can start from [llms.txt](/llms.txt), and read any page on this site as Markdown by sending `Accept: text/markdown`.
+The [developer docs](/docs/developers/) cover the [Ren API](/docs/developers/api/), the [Ren MCP server](/docs/developers/mcp/) and the [Ren CLI](/docs/developers/cli/). Agents can start from [llms.txt](/llms.txt) and read public site pages as Markdown by sending `Accept: text/markdown`.
 
 ## Elsewhere
 

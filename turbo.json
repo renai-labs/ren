@@ -109,6 +109,7 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/script/test.ts",
         "$TURBO_ROOT$/packages/test-harness/src/**",
+        "$TURBO_ROOT$/packages/app/src/route-tree.gen.ts",
         "$TURBO_ROOT$/infra/aws/app-function.js",
         "$TURBO_ROOT$/infra/aws/app-response-function.js"
       ],

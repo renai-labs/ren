@@ -178,15 +178,15 @@ An error that comes before an operation runs has no `_tag`. It is an [RFC 9457](
 
 ## Versions
 
-The API is at version 1. Every response names the version that served it in the `Ren-Api-Version` header:
+The API is at version 1. Responses from REST operations include the `Ren-Api-Version` header. A response from the rate limiter can arrive before the request reaches an operation.
 
 ```text title="Response"
 Ren-Api-Version: 1
 ```
 
-Within a version, Ren only adds operations, fields and values, so a client written for version 1 keeps working when new ones ship. To pin your client, send the same header with your request. Ren answers a version it doesn't serve with a `400` problem document with the code `unsupported_api_version`, before the operation runs.
+Within a version, Ren keeps existing operations compatible. To pin your client, send the same header with your request. Ren answers a version it doesn't serve with a `400` problem document with the code `unsupported_api_version`, before the operation runs.
 
-Before Ren removes or changes an operation, its responses carry a `Deprecation` header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) and a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) with the date it stops working, at least 90 days ahead. The [changelog](https://github.com/renai-labs/ren/releases) lists each change.
+The [changelog](https://github.com/renai-labs/ren/releases) announces deprecations. A `Deprecation` header ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) marks a deprecated operation; a `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)) gives the date it is scheduled to stop working.
 
 ## Rate limits
 
