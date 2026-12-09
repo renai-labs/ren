@@ -29,6 +29,9 @@ packages/e2e/chaos/infra/e2b/executor.js
 playwright-report/
 test-results/
 
+# OpenAPI documents written by `bun run generate`
+packages/protocol/*openapi.json
+
 # Astro
 .astro/
 

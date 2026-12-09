@@ -30,15 +30,4 @@ const rendered = await Promise.all(
   }),
 )
 
-if (process.argv.includes("--check")) {
-  const stale = await Promise.all(
-    rendered.map(async (document) => (await Bun.file(document.target).text()) !== document.code),
-  )
-  if (stale.some(Boolean)) {
-    console.error("Generated OpenAPI document is stale. Run `bun run generate` from packages/protocol.")
-    process.exit(1)
-  }
-  process.exit(0)
-}
-
 await Promise.all(rendered.map((document) => Bun.write(document.target, document.code)))
