@@ -42,7 +42,7 @@ export const GET: APIRoute = () =>
         "",
         "| Feature | Ren | Grok Bot |",
         "| --- | --- | --- |",
-        group.rows.map((row) => `| ${row.label} | ${row.ren ? "Yes" : "No"} | ${row.grok ? "Yes" : "No"} |`).join("\n"),
+        group.rows.map((row) => `| ${row.label} | ${row.ren ? "Yes" : "No"} | ${row.them ? "Yes" : "No"} |`).join("\n"),
         "",
       ]),
       heading(USAGE),

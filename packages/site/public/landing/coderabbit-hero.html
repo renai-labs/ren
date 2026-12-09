@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script src="embed.js"></script>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeRabbit page · Hero product shot</title>
+<meta name="description" content="Ren reviews a pull request on GitHub, fixes what it finds when asked, and reviews it again.">
+<style>
+/* Ren page around the stage */
+:root { --page: #090909; --stage: #111111; --stage-line: #212121; --stage-muted: #858585; --chrome: #1f1f1f; color-scheme: dark; }
+:root[data-theme="light"] { --page: #fafafa; --stage: #f2f2f2; --stage-line: #e8e8e8; --stage-muted: #6f6f6f; --chrome: #efefef; color-scheme: light; }
+/* GitHub's layout in the Ren app's palette and type */
+:root {
+  --font: "SF Pro Variable", -apple-system, system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace; --rad: 12px; --track: -0.005em;
+  --c: #101010; --c-muted: #151515; --c-inset: #0c0c0c; --b: rgb(255 255 255 / .08); --b-muted: rgb(255 255 255 / .08); --fg: #f1f1f1; --mut: #a3a3a3;
+  --acc: #8ab4f8; --acc-bg: rgb(138 180 248 / .12); --open: #53c878; --ok: #53c878; --warn: #e0a33a; --bad: #ff7b72; --btn: #1f1f1f; --btn-b: rgb(255 255 255 / .08);
+  --add: rgb(83 200 120 / .1); --add-num: rgb(83 200 120 / .2); --del: rgb(255 123 114 / .09); --del-num: rgb(255 123 114 / .18); --add-word: rgb(83 200 120 / .3);
+  --sx-k: #ff8f7e; --sx-f: #c8a8ff; --sx-s: #9ed0ff; --sx-c: #8ab4f8; --sx-v: #e0a33a; --tab-line: #f1f1f1; --counter: #1f1f1f;
+  --open-fg: #000; --title: #cfcfcf;
+}
+:root[data-theme="light"] {
+  --c: #ffffff; --c-muted: #f9f9f9; --c-inset: #f2f2f2; --b: rgb(0 0 0 / .08); --b-muted: rgb(0 0 0 / .08); --fg: #1b1b1b; --mut: #5d5d5d;
+  --acc: #1967d2; --acc-bg: rgb(25 103 210 / .08); --open: #197735; --ok: #197735; --warn: #8a5700; --bad: #c5221f; --btn: #f2f2f2; --btn-b: rgb(0 0 0 / .08);
+  --add: rgb(47 138 82 / .09); --add-num: rgb(47 138 82 / .18); --del: rgb(197 34 31 / .07); --del-num: rgb(197 34 31 / .14); --add-word: rgb(47 138 82 / .22);
+  --sx-k: #c5221f; --sx-f: #6b3fd4; --sx-s: #0b5394; --sx-c: #1967d2; --sx-v: #8a5700; --tab-line: #1b1b1b; --counter: #ececec;
+  --open-fg: #fff; --title: #2e2e2e;
+}
+/* stage 1200 x 700, scaled to fit */
+.fit { width: min(1200px, 100%); }
+.stage { width: 1200px; height: 700px; transform-origin: 0 0; overflow: hidden; }
+.frame { position: relative; width: 100%; height: 100%; overflow: hidden; }
+/* the GitHub page is laid out at 1440 x 840 and scaled to 1200 x 700 */
+.gh { position: absolute; left: 0; top: 0; width: 1440px; height: 840px; transform: scale(0.8333334); transform-origin: 0 0; background: var(--c); color: var(--fg); font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; display: flex; flex-direction: column; overflow: hidden; }
+.mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; }
+.oi { width: 16px; height: 16px; fill: currentColor; flex-shrink: 0; vertical-align: text-bottom; }
+.mut { color: var(--mut); }
+.a { color: var(--acc); }
+
+/* global header and repo nav */
+.gh-top { background: var(--c-inset); border-bottom: 1px solid var(--b); flex-shrink: 0; }
+.gh-head { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+.ibtn { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--b); display: grid; place-items: center; color: var(--mut); }
+.mark { width: 32px; height: 32px; color: var(--fg); }
+.crumb { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.crumb .org { width: 20px; height: 20px; border-radius: 6px; overflow: hidden; }
+.crumb b { font-weight: 600; }
+.search { margin-left: auto; width: 320px; height: 32px; border-radius: 6px; border: 1px solid var(--b); display: flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--mut); font-size: 14px; }
+.search kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--b); border-radius: 4px; padding: 0 4px; }
+.me { width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: #f0f0f0; box-shadow: 0 0 0 1px var(--b); }
+.gh-nav { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.gh-nav span { position: relative; display: inline-flex; align-items: center; gap: 8px; padding: 6px 8px; font-size: 14px; color: var(--fg); }
+.gh-nav span .oi { color: var(--mut); }
+.gh-nav .on { font-weight: 600; }
+.gh-nav .on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -9px; height: 2px; border-radius: 6px; background: var(--tab-line); }
+.cnt { min-width: 20px; padding: 0 6px; border-radius: 2em; background: var(--counter); font-size: 12px; font-weight: 500; line-height: 18px; text-align: center; }
+
+/* PR header */
+.pr { padding: 20px 32px 0; flex-shrink: 0; }
+.pr__title { display: flex; align-items: flex-start; gap: 16px; }
+.pr h1 { font-size: 32px; line-height: 40px; font-weight: 400; color: var(--title); }
+.pr h1 span { color: var(--mut); font-weight: 300; }
+.pr__btns { margin-left: auto; display: flex; gap: 8px; }
+.btn { height: 32px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--btn-b); background: var(--btn); color: var(--fg); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.pr__state { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.state { height: 32px; padding: 0 12px; border-radius: 2em; background: var(--open); color: #fff; display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.ref { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 6px; border-radius: 6px; background: var(--acc-bg); color: var(--acc); }
+.pr__tabs { display: flex; align-items: flex-end; margin-top: 16px; border-bottom: 1px solid var(--b); }
+.ptab { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px; font-size: 14px; color: var(--mut); border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; }
+.ptab .oi { color: var(--mut); }
+.ptab.on { color: var(--fg); border-color: var(--b); background: var(--c); }
+.diffstat { margin-left: auto; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding-bottom: 10px; }
+.diffstat .plus { color: var(--ok); }
+.diffstat .minus { color: var(--bad); }
+.diffstat i { width: 8px; height: 8px; border-radius: 1px; background: var(--ok); display: inline-block; }
+.diffstat i.n { background: var(--counter); }
+
+/* body */
+.main { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 320px; gap: 24px; padding: 16px 32px 0; }
+.view { position: relative; overflow: hidden; min-height: 0; }
+.reel { will-change: transform; }
+.scene { position: relative; display: flex; flex-direction: column; gap: 16px; padding-top: 2px; overflow: hidden; }
+.scene::before { content: ""; position: absolute; left: 72px; top: 0; bottom: 0; width: 2px; background: var(--b-muted); }
+
+/* comments */
+.c { position: relative; display: grid; grid-template-columns: 40px 1fr; gap: 16px; }
+.av { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; font-weight: 600; box-shadow: 0 0 0 1px var(--b-muted); overflow: hidden; }
+.av img { width: 100%; height: 100%; display: block; }
+.av--bot { border-radius: 8px; background: #000; }
+.av--ana { background: #f0f0f0; }
+.av svg, .sav svg, .me svg, .org svg { width: 100%; height: 100%; display: block; }
+.sav { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
+.sav img { width: 100%; height: 100%; display: block; }
+.sav--bot { border-radius: 5px; background: #000; }
+.sav--ana { background: #f0f0f0; }
+.box { position: relative; z-index: 1; border: 1px solid var(--b); border-radius: 6px; background: var(--c); min-width: 0; }
+.box__head { display: flex; align-items: center; gap: 4px; padding: 8px 16px; border-bottom: 1px solid var(--b); font-size: 14px; color: var(--mut); background: var(--c-muted); border-radius: 6px 6px 0 0; }
+.box__head b { color: var(--fg); font-weight: 600; }
+.box__head .r { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.lbl { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--b); border-radius: 2em; font-size: 12px; font-weight: 500; color: var(--mut); line-height: 18px; }
+.box__body { padding: 16px; font-size: 14px; }
+.box__body p + p, .box__body p + details, .box__body hr + p { margin-top: 12px; }
+.box__body h2 { font-size: 24px; line-height: 1.25; font-weight: 600; margin-bottom: 12px; }
+.box__body hr { border: 0; border-top: 1px solid var(--b); margin: 16px 0; }
+code { font: 85%/1 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 2px 5px; border-radius: 6px; background: rgb(101 108 118 / .2); }
+.sum { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.sum .tri { width: 0; height: 0; border-left: 6px solid var(--fg); border-top: 4px solid transparent; border-bottom: 4px solid transparent; }
+.sum--small { font-size: 12px; color: var(--mut); font-weight: 600; }
+.sum--small .tri { border-left-color: var(--mut); border-left-width: 5px; }
+.minor { color: var(--warn); }
+.reacts { display: flex; gap: 8px; padding: 0 16px 16px; }
+.react { height: 26px; padding: 0 8px; border-radius: 100px; border: 1px solid var(--acc); background: var(--acc-bg); color: var(--acc); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 4px; }
+.react--plain { border-color: var(--b); background: transparent; color: var(--mut); }
+.addreact { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--b); display: inline-grid; place-items: center; color: var(--mut); }
+
+/* timeline events */
+.ev { position: relative; display: flex; align-items: center; gap: 8px; margin-left: 56px; min-height: 32px; color: var(--mut); font-size: 14px; }
+.ev b { color: var(--fg); font-weight: 600; }
+.ev .r { margin-left: auto; color: var(--fg); font-weight: 500; font-size: 14px; }
+.badge { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--c-muted); color: var(--mut); position: relative; z-index: 1; flex-shrink: 0; box-shadow: 0 0 0 2px var(--c); margin-right: 4px; }
+.commit { display: flex; align-items: center; gap: 8px; margin-left: 56px; font-size: 14px; position: relative; z-index: 1; }
+.commit .dot { width: 32px; display: grid; place-items: center; color: var(--mut); margin-right: 4px; }
+.commit .dot .oi { background: var(--c); }
+.commit .ok { color: var(--ok); }
+.commit .sha { margin-left: auto; font-size: 12px; color: var(--mut); }
+.verified { font-size: 12px; padding: 0 7px; border: 1px solid var(--ok); color: var(--ok); border-radius: 2em; line-height: 18px; }
+
+/* inline review thread */
+.rt { position: relative; z-index: 1; margin-left: 56px; border: 1px solid var(--b); border-radius: 6px; background: var(--c); overflow: hidden; }
+.rt__file { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--b); font-size: 12px; }
+.rt__file .mono { color: var(--fg); font-size: 12px; }
+.rt__on { padding: 8px 16px; border-bottom: 1px solid var(--b); font-size: 12px; color: var(--mut); background: var(--c-muted); }
+.rt__on .plus { color: var(--ok); }
+.lines { font: 12px/20px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.lines div { display: grid; grid-template-columns: 100px 1fr; }
+.lines .n { text-align: right; padding-right: 10px; color: var(--fg); background: var(--add-num); }
+.lines .t { padding-left: 10px; white-space: pre; background: var(--add); }
+.k { color: var(--sx-k); } .f { color: var(--sx-f); } .s { color: var(--sx-s); } .v { color: var(--sx-c); } .o { color: var(--sx-v); }
+.rt__c { padding: 16px; border-top: 1px solid var(--b); display: grid; grid-template-columns: 24px 1fr; gap: 12px; }
+.rt__c .sav { width: 24px; height: 24px; border-radius: 6px; }
+.rt__who { display: flex; align-items: center; gap: 6px; color: var(--mut); font-size: 14px; }
+.rt__who b { color: var(--fg); font-weight: 600; }
+.rt__who .r { margin-left: auto; display: flex; gap: 8px; align-items: center; }
+.rt__body { margin-top: 8px; font-size: 14px; }
+.rt__body p + p { margin-top: 12px; }
+.sev { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.sev i { width: 10px; height: 10px; border-radius: 50%; background: #e3b341; display: inline-block; }
+.rt__reply { display: flex; align-items: center; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--b); background: var(--c-muted); }
+.rt__reply .in { flex: 1; height: 32px; border-radius: 6px; border: 1px solid var(--b); background: var(--c); color: var(--mut); display: flex; align-items: center; padding: 0 12px; font-size: 14px; }
+
+/* resolved + merge box */
+.resolved { position: relative; z-index: 1; margin-left: 56px; display: flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid var(--b); border-radius: 6px; background: var(--c-muted); font-size: 12px; color: var(--mut); }
+.resolved .mono { color: var(--fg); }
+.resolved .r { margin-left: auto; }
+.outdated { font-size: 12px; padding: 0 7px; border-radius: 2em; border: 1px solid var(--warn); color: var(--warn); line-height: 18px; }
+.merge { position: relative; z-index: 1; margin-left: 56px; border: 1px solid var(--b); border-radius: 6px; background: var(--c); overflow: hidden; }
+.merge__row { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; padding: 14px 16px; border-bottom: 1px solid var(--b); }
+.merge__row b { display: block; font-weight: 600; }
+.merge__row small { font-size: 12px; color: var(--mut); }
+.ring { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; }
+.ring--warn { background: #9e6a03; }
+.ring--ok { background: var(--open); }
+.merge__foot { display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: var(--c-muted); }
+.merge__foot .btn { color: var(--mut); }
+.merge__foot small { font-size: 12px; color: var(--mut); }
+
+/* sidebar */
+.side { font-size: 12px; color: var(--mut); }
+.side section { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--b-muted); }
+.side h3 { font-size: 12px; font-weight: 600; color: var(--mut); margin-bottom: 8px; display: flex; align-items: center; justify-content: space-between; }
+.side .row { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 14px; font-weight: 600; margin-top: 6px; }
+.side .row .oi { margin-left: auto; color: var(--mut); }
+.side .label { display: inline-flex; padding: 0 7px; margin: 0 4px 4px 0; border-radius: 2em; font-size: 12px; font-weight: 500; line-height: 20px; border: 1px solid; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--b); border-radius: 6px; overflow: hidden; }
+.seg span { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; color: var(--fg); font-size: 14px; border-right: 1px solid var(--b); }
+.seg span:last-child { border-right: 0; }
+.seg span.on { background: var(--btn); }
+
+.scene > * { will-change: transform, opacity; }
+.rise { animation: rise 300ms cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+
+/* Ren app details: SF Pro, pill buttons, rounder cards */
+@font-face { font-family: "SF Pro Variable"; font-style: normal; font-weight: 1 1000; font-display: swap; src: url("assets/fonts/sf-pro.woff2") format("woff2"); }
+.gh { font-family: var(--font); letter-spacing: var(--track, 0); }
+.mono, .lines, code, .ref, .search kbd { font-family: var(--mono); }
+.box, .rt, .merge, .resolved, .sug, .rt__reply .in, .seg { border-radius: var(--rad); }
+.box__head { border-radius: var(--rad) var(--rad) 0 0; }
+.btn, .state, .ibtn, .search { border-radius: 999px; }
+.ibtn { border-color: var(--b); }
+.state { background: var(--open); color: var(--open-fg); font-weight: 500; }
+.ring--ok { background: var(--ok); color: var(--open-fg); }
+.ring--warn { background: var(--warn); color: #000; }
+.box::before, .box--sub::before { display: none; }
+.pr h1 { font-weight: 400; letter-spacing: -0.03em; }
+.pr h1 span { font-weight: 300; }
+.react { border-color: var(--b); background: var(--acc-bg); color: var(--fg); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="board"><button id="theme" type="button">Switch to light</button></div>
+
+<div class="fit" id="fit">
+<div class="stage" id="stage" role="img" aria-label="Animated preview of a GitHub pull request. renagent reviews it and leaves a comment on the line with the bug. The author asks renagent to fix it, renagent pushes a commit, reviews again and finds no further issues. The pull request waits for a human approval.">
+  <div class="frame" aria-hidden="true">
+  <div class="gh" id="gh">
+    <div class="gh-top">
+      <div class="gh-head">
+        <span class="ibtn"><i data-oi="three-bars"></i></span>
+        <i data-oi="mark-github" class="mark"></i>
+        <span class="crumb"><span class="org" data-org></span>saffronhq<span class="mut">/</span><b>dispatch</b></span>
+        <span class="search"><i data-oi="search"></i>Type <kbd>/</kbd> to search</span>
+        <span class="ibtn"><i data-oi="copilot"></i></span>
+        <span class="ibtn"><i data-oi="plus"></i></span>
+        <span class="ibtn"><i data-oi="issue-opened"></i></span>
+        <span class="ibtn"><i data-oi="git-pull-request"></i></span>
+        <span class="ibtn"><i data-oi="inbox"></i></span>
+        <span class="me" data-identicon="you-are-here"></span>
+      </div>
+      <div class="gh-nav">
+        <span><i data-oi="code"></i>Code</span>
+        <span><i data-oi="issue-opened"></i>Issues <span class="cnt">31</span></span>
+        <span class="on"><i data-oi="git-pull-request"></i>Pull requests <span class="cnt">14</span></span>
+        <span><i data-oi="play"></i>Actions</span>
+        <span><i data-oi="shield"></i>Security</span>
+        <span><i data-oi="graph"></i>Insights</span>
+      </div>
+    </div>
+
+    <div class="pr">
+      <div class="pr__title">
+        <h1>Save and reuse filters on the dispatch board <span>#1287</span></h1>
+        <div class="pr__btns"><span class="btn">Edit</span><span class="btn"><i data-oi="code"></i>Code <i data-oi="triangle-down"></i></span></div>
+      </div>
+      <div class="pr__state">
+        <span class="state"><i data-oi="git-pull-request"></i>Open</span>
+        <span class="ref">main</span><i data-oi="arrow-left" class="mut"></i><span class="ref">tavi-w:saved-views</span><i data-oi="copy" class="mut"></i>
+      </div>
+      <div class="pr__tabs">
+        <span class="ptab on"><i data-oi="comment-discussion"></i>Conversation <span class="cnt" data-convo>3</span></span>
+        <span class="ptab"><i data-oi="git-commit"></i>Commits <span class="cnt" data-commits>1</span></span>
+        <span class="ptab"><i data-oi="checklist"></i>Checks <span class="cnt">5</span></span>
+        <span class="ptab"><i data-oi="file-diff"></i>Files changed <span class="cnt">6</span></span>
+        <span class="diffstat"><span class="plus" data-plus>+64</span><span class="minus" data-minus>−8</span><i></i><i></i><i></i><i></i><i class="n"></i></span>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="view" id="view">
+        <div class="reel" id="reel">
+
+          <!-- 1 · review summary -->
+          <section class="scene">
+            <div class="c">
+              <span class="av av--ana" data-identicon="tavi-w"></span>
+              <div class="box">
+                <div class="box__head"><b>tavi-w</b>&nbsp;commented 6 minutes ago<span class="r"><span class="lbl">Member</span><i data-oi="kebab-horizontal"></i></span></div>
+                <div class="box__body"><p>Dispatchers can save the filters they have on the board 🚚 and jump back to them from <b>Saved views</b>.</p></div>
+                <div class="reacts"><span class="react">👀 1</span><span class="react react--plain">🎉 2</span><span class="addreact"><i data-oi="smiley"></i></span></div>
+              </div>
+            </div>
+            <div class="ev"><span class="badge"><i data-oi="eye"></i></span><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span><b>renagent</b><span class="lbl">bot</span>reviewed 2 minutes ago<span class="r">View reviewed changes</span></div>
+            <div class="c">
+              <span class="av av--bot"><img src="assets/ren-logo.svg" alt=""></span>
+              <div class="box">
+                <div class="box__head"><b>renagent</b>&nbsp;<span class="lbl">bot</span>&nbsp;left a comment<span class="r"><i data-oi="kebab-horizontal"></i></span></div>
+                <div class="box__body">
+                  <h2>Found 1 issue</h2>
+                  <p class="sum"><span class="tri"></span><span class="minor">Minor</span><i data-oi="triangle-right" class="mut" style="width:12px"></i>1</p>
+                  <hr>
+                  <p>Mention <span class="a">@renagent</span> to fix it, or reply on the line with questions.</p>
+                  <p class="sum sum--small" style="margin-top:12px"><span class="tri"></span><i data-oi="info"></i>Not checked: the migration against a real database</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2 · inline comment -->
+          <section class="scene">
+            <div class="rt">
+              <div class="rt__file"><i data-oi="triangle-down" class="mut"></i><span class="mono">apps/board/src/saved-views.ts</span></div>
+              <div class="rt__on">Comment on lines <span class="plus">+47</span> to <span class="plus">+48</span></div>
+              <div class="lines">
+                <div><span class="n">47</span><span class="t">  <span class="k">if</span> (views.length <span class="k">&gt;=</span> <span class="v">MAX_SAVED_VIEWS</span>) <span class="k">throw new</span> <span class="f">TooManyViews</span>()</span></div>
+                <div><span class="n">48</span><span class="t">  <span class="k">await</span> db.savedViews.<span class="f">insert</span>({ name, filters })</span></div>
+              </div>
+              <div class="rt__c">
+                <span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span>
+                <div>
+                  <p class="rt__who"><b>renagent</b><span class="lbl">bot</span>2 minutes ago<span class="r"><i data-oi="kebab-horizontal"></i></span></p>
+                  <div class="rt__body">
+                    <p class="sev"><i></i>Minor · Correctness</p>
+                    <p><b>Reject an empty view name.</b></p>
+                    <p>A view saved with an empty <code>name</code> is stored, and <b>Saved views</b> then shows a blank row nobody can open or delete.</p>
+                    <p>Fix: return early when <code>name.trim()</code> is empty, and keep <b>Save</b> disabled until a name is typed.</p>
+                  </div>
+                </div>
+              </div>
+              <div class="rt__reply"><span class="sav sav--ana" data-identicon="tavi-w"></span><span class="in">Reply...</span></div>
+            </div>
+          </section>
+
+          <!-- 3 · fix on request -->
+          <section class="scene">
+            <div class="c">
+              <span class="av av--ana" data-identicon="tavi-w"></span>
+              <div class="box">
+                <div class="box__head"><b>tavi-w</b>&nbsp;commented 1 minute ago<span class="r"><span class="lbl">Member</span><i data-oi="kebab-horizontal"></i></span></div>
+                <div class="box__body"><p><span class="a">@renagent</span> fix this, then check it again.</p></div>
+              </div>
+            </div>
+            <div class="ev"><span class="badge"><i data-oi="git-commit"></i></span><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span><b>renagent</b><span class="lbl">bot</span>added 1 commit 1 minute ago</div>
+            <div class="commit"><span class="dot"><i data-oi="git-commit"></i></span><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span><span>Reject empty view names</span><i data-oi="check" class="ok"></i><span class="sha"><span class="verified">Verified</span>&nbsp;&nbsp;<span class="mono">7b3e9a1</span></span></div>
+            <div class="c">
+              <span class="av av--bot"><img src="assets/ren-logo.svg" alt=""></span>
+              <div class="box">
+                <div class="box__head"><b>renagent</b>&nbsp;<span class="lbl">bot</span>&nbsp;commented 1 minute ago<span class="r"><i data-oi="kebab-horizontal"></i></span></div>
+                <div class="box__body"><p>Fixed in <span class="a mono">7b3e9a1</span>. Empty names are now rejected, and <b>Save</b> stays disabled until a name is typed. I added a test for both.</p></div>
+                <div class="reacts"><span class="react">🚀 1</span><span class="addreact"><i data-oi="smiley"></i></span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4 · checked again -->
+          <section class="scene">
+            <div class="ev"><span class="badge"><i data-oi="eye"></i></span><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span><b>renagent</b><span class="lbl">bot</span>reviewed just now<span class="r">View reviewed changes</span></div>
+            <div class="c">
+              <span class="av av--bot"><img src="assets/ren-logo.svg" alt=""></span>
+              <div class="box">
+                <div class="box__head"><b>renagent</b>&nbsp;<span class="lbl">bot</span>&nbsp;left a comment<span class="r"><i data-oi="kebab-horizontal"></i></span></div>
+                <div class="box__body"><p>No further issues. The empty-name check is in <span class="a mono">7b3e9a1</span>, and the new test covers it. ✅</p></div>
+              </div>
+            </div>
+            <div class="ev"><span class="badge"><i data-oi="check"></i></span><span class="sav sav--ana" data-identicon="tavi-w"></span><b>tavi-w</b>resolved a conversation just now</div>
+            <div class="resolved"><i data-oi="file"></i><span class="mono">apps/board/src/saved-views.ts</span><span class="outdated">Outdated</span><span class="r">Show resolved</span></div>
+            <div class="merge">
+              <div class="merge__row"><span class="ring ring--warn"><i data-oi="alert"></i></span><span><b>Review required</b><small>At least 1 approving review is required by reviewers with write access.</small></span><span class="a" style="font-size:12px">Add your review</span></div>
+              <div class="merge__row"><span class="ring ring--ok"><i data-oi="check"></i></span><span><b>All checks have passed</b><small>5 successful checks</small></span><i data-oi="triangle-down" class="mut"></i></div>
+              <div class="merge__foot"><span class="btn">Merge pull request</span><small>Merging is blocked until someone with write access approves.</small></div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+
+      <aside class="side">
+        <section><h3>Reviewers <i data-oi="gear"></i></h3><p class="row"><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span>renagent[bot]<i data-oi="comment"></i></p></section>
+        <section><h3>Assignees <i data-oi="gear"></i></h3><p class="row"><span class="sav sav--ana" data-identicon="tavi-w"></span>tavi-w</p></section>
+        <section><h3>Labels <i data-oi="gear"></i></h3><span class="label" style="color:#3fb950;border-color:#3fb95066;background:#3fb9501a">size:S</span><span class="label" style="color:#ff9f43;border-color:#ff9f4366;background:#ff9f431a">area:board</span><span class="label" style="color:#39c5cf;border-color:#39c5cf66;background:#39c5cf1a">dispatch 🚚</span></section>
+        <section><h3>Notifications <span style="font-weight:400">Customize</span></h3><div class="seg"><span><i data-oi="bell-slash"></i>None</span><span class="on"><i data-oi="bell"></i>All</span><span><i data-oi="sync"></i>Status</span></div></section>
+        <section style="border:0"><h3>2 participants</h3><p class="row" style="gap:4px"><span class="sav sav--ana" data-identicon="tavi-w"></span><span class="sav sav--bot"><img src="assets/ren-logo.svg" alt=""></span></p></section>
+      </aside>
+    </div>
+  </div>
+  </div>
+</div>
+</div>
+
+<script>
+
+/* GitHub-style identicons: a 5 x 5 mirrored grid from a hash of the login */
+function identicon(seed) {
+  let h = 2166136261;
+  for (const ch of seed) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const hue = h % 360, cells = [];
+  for (let y = 0; y < 5; y++) for (let x = 0; x < 3; x++) {
+    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+    if (h & 1) { cells.push([x, y]); if (x < 2) cells.push([4 - x, y]); }
+  }
+  return `<svg viewBox="-0.5 -0.5 6 6" aria-hidden="true"><rect x="-0.5" y="-0.5" width="6" height="6" fill="#f0f0f0"/>${cells.map(([x, y]) => `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="hsl(${hue} 58% 52%)"/>`).join("")}</svg>`;
+}
+document.querySelectorAll("[data-identicon]").forEach(el => (el.innerHTML = identicon(el.dataset.identicon)));
+/* saffronhq: a saffron crocus */
+document.querySelectorAll("[data-org]").forEach(el => (el.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><rect width="20" height="20" fill="#4a1a0c"/>${[0, 60, 120, 180, 240, 300].map(r => `<ellipse cx="10" cy="5.6" rx="2.6" ry="4.4" fill="#f59e0b" transform="rotate(${r} 10 10)"/>`).join("")}<circle cx="10" cy="10" r="2.4" fill="#dc2626"/></svg>`));
+
+/* octicons (MIT, @primer/octicons) */
+const ICONS = {"alert":["M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"],"arrow-left":["M7.78 12.53a.75.75 0 0 1-1.06 0L2.47 8.28a.75.75 0 0 1 0-1.06l4.25-4.25a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L4.81 7h7.44a.75.75 0 0 1 0 1.5H4.81l2.97 2.97a.75.75 0 0 1 0 1.06Z"],"bell":["M8 16a2 2 0 0 0 1.985-1.75c.017-.137-.097-.25-.235-.25h-3.5c-.138 0-.252.113-.235.25A2 2 0 0 0 8 16ZM3 5a5 5 0 0 1 10 0v2.947c0 .05.015.098.042.139l1.703 2.555A1.519 1.519 0 0 1 13.482 13H2.518a1.516 1.516 0 0 1-1.263-2.36l1.703-2.554A.255.255 0 0 0 3 7.947Zm5-3.5A3.5 3.5 0 0 0 4.5 5v2.947c0 .346-.102.683-.294.97l-1.703 2.556a.017.017 0 0 0-.003.01l.001.006c0 .002.002.004.004.006l.006.004.007.001h10.964l.007-.001.006-.004.004-.006.001-.007a.017.017 0 0 0-.003-.01l-1.703-2.554a1.745 1.745 0 0 1-.294-.97V5A3.5 3.5 0 0 0 8 1.5Z"],"bell-slash":["m4.182 4.31.016.011 10.104 7.316.013.01 1.375.996a.75.75 0 1 1-.88 1.214L13.626 13H2.518a1.516 1.516 0 0 1-1.263-2.36l1.703-2.554A.255.255 0 0 0 3 7.947V5.305L.31 3.357a.75.75 0 1 1 .88-1.214Zm7.373 7.19L4.5 6.391v1.556c0 .346-.102.683-.294.97l-1.703 2.556a.017.017 0 0 0-.003.01c0 .005.002.009.005.012l.006.004.007.001ZM8 1.5c-.997 0-1.895.416-2.534 1.086A.75.75 0 1 1 4.38 1.55 5 5 0 0 1 13 5v2.373a.75.75 0 0 1-1.5 0V5A3.5 3.5 0 0 0 8 1.5ZM8 16a2 2 0 0 1-1.985-1.75c-.017-.137.097-.25.235-.25h3.5c.138 0 .252.113.235.25A2 2 0 0 1 8 16Z"],"check":["M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"],"check-circle":["M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm1.5 0a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm10.28-1.72-4.5 4.5a.75.75 0 0 1-1.06 0l-2-2a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018l1.47 1.47 3.97-3.97a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z"],"check-circle-fill":["M8 16A8 8 0 1 1 8 0a8 8 0 0 1 0 16Zm3.78-9.72a.751.751 0 0 0-.018-1.042.751.751 0 0 0-1.042-.018L6.75 9.19 5.28 7.72a.751.751 0 0 0-1.042.018.751.751 0 0 0-.018 1.042l2 2a.75.75 0 0 0 1.06 0Z"],"checklist":["M2.5 1.75v11.5c0 .138.112.25.25.25h3.17a.75.75 0 0 1 0 1.5H2.75A1.75 1.75 0 0 1 1 13.25V1.75C1 .784 1.784 0 2.75 0h8.5C12.216 0 13 .784 13 1.75v7.736a.75.75 0 0 1-1.5 0V1.75a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25Zm13.274 9.537v-.001l-4.557 4.45a.75.75 0 0 1-1.055-.008l-1.943-1.95a.75.75 0 0 1 1.062-1.058l1.419 1.425 4.026-3.932a.75.75 0 1 1 1.048 1.074ZM4.75 4h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM4 7.75A.75.75 0 0 1 4.75 7h2a.75.75 0 0 1 0 1.5h-2A.75.75 0 0 1 4 7.75Z"],"chevron-down":["M12.78 5.22a.749.749 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.06 0L3.22 6.28a.749.749 0 1 1 1.06-1.06L8 8.939l3.72-3.719a.749.749 0 0 1 1.06 0Z"],"code":["m11.28 3.22 4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734L13.94 8l-3.72-3.72a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215Zm-6.56 0a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042L2.06 8l3.72 3.72a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L.47 8.53a.75.75 0 0 1 0-1.06Z"],"code-review":["M1.75 1h12.5c.966 0 1.75.784 1.75 1.75v8.5A1.75 1.75 0 0 1 14.25 13H8.061l-2.574 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25v-8.5C0 1.784.784 1 1.75 1ZM1.5 2.75v8.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-8.5a.25.25 0 0 0-.25-.25H1.75a.25.25 0 0 0-.25.25Zm5.28 1.72a.75.75 0 0 1 0 1.06L5.31 7l1.47 1.47a.751.751 0 0 1-.018 1.042.751.751 0 0 1-1.042.018l-2-2a.75.75 0 0 1 0-1.06l2-2a.75.75 0 0 1 1.06 0Zm2.44 0a.75.75 0 0 1 1.06 0l2 2a.75.75 0 0 1 0 1.06l-2 2a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L10.69 7 9.22 5.53a.75.75 0 0 1 0-1.06Z"],"comment":["M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"],"comment-discussion":["M1.75 1h8.5c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 10.25 10H7.061l-2.574 2.573A1.458 1.458 0 0 1 2 11.543V10h-.25A1.75 1.75 0 0 1 0 8.25v-5.5C0 1.784.784 1 1.75 1ZM1.5 2.75v5.5c0 .138.112.25.25.25h1a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h3.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25h-8.5a.25.25 0 0 0-.25.25Zm13 2a.25.25 0 0 0-.25-.25h-.5a.75.75 0 0 1 0-1.5h.5c.966 0 1.75.784 1.75 1.75v5.5A1.75 1.75 0 0 1 14.25 12H14v1.543a1.458 1.458 0 0 1-2.487 1.03L9.22 12.28a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215l2.22 2.22v-2.19a.75.75 0 0 1 .75-.75h1a.25.25 0 0 0 .25-.25Z"],"copilot":["M7.998 15.035c-4.562 0-7.873-2.914-7.998-3.749V9.338c.085-.628.677-1.686 1.588-2.065.013-.07.024-.143.036-.218.029-.183.06-.384.126-.612-.201-.508-.254-1.084-.254-1.656 0-.87.128-1.769.693-2.484.579-.733 1.494-1.124 2.724-1.261 1.206-.134 2.262.034 2.944.765.05.053.096.108.139.165.044-.057.094-.112.143-.165.682-.731 1.738-.899 2.944-.765 1.23.137 2.145.528 2.724 1.261.566.715.693 1.614.693 2.484 0 .572-.053 1.148-.254 1.656.066.228.098.429.126.612.012.076.024.148.037.218.924.385 1.522 1.471 1.591 2.095v1.872c0 .766-3.351 3.795-8.002 3.795Zm0-1.485c2.28 0 4.584-1.11 5.002-1.433V7.862l-.023-.116c-.49.21-1.075.291-1.727.291-1.146 0-2.059-.327-2.71-.991A3.222 3.222 0 0 1 8 6.303a3.24 3.24 0 0 1-.544.743c-.65.664-1.563.991-2.71.991-.652 0-1.236-.081-1.727-.291l-.023.116v4.255c.419.323 2.722 1.433 5.002 1.433ZM6.762 2.83c-.193-.206-.637-.413-1.682-.297-1.019.113-1.479.404-1.713.7-.247.312-.369.789-.369 1.554 0 .793.129 1.171.308 1.371.162.181.519.379 1.442.379.853 0 1.339-.235 1.638-.54.315-.322.527-.827.617-1.553.117-.935-.037-1.395-.241-1.614Zm4.155-.297c-1.044-.116-1.488.091-1.681.297-.204.219-.359.679-.242 1.614.091.726.303 1.231.618 1.553.299.305.784.54 1.638.54.922 0 1.28-.198 1.442-.379.179-.2.308-.578.308-1.371 0-.765-.123-1.242-.37-1.554-.233-.296-.693-.587-1.713-.7Z","M6.25 9.037a.75.75 0 0 1 .75.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 .75-.75Zm4.25.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 1.5 0Z"],"copy":["M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z","M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"],"discussion-closed":["M0 2.75C0 1.783.784 1 1.75 1h8.5c.967 0 1.75.783 1.75 1.75v5.5A1.75 1.75 0 0 1 10.25 10H7.061l-2.574 2.573A1.457 1.457 0 0 1 2 11.543V10h-.25A1.75 1.75 0 0 1 0 8.25Zm1.75-.25a.25.25 0 0 0-.25.25v5.5c0 .138.112.25.25.25h1a.75.75 0 0 1 .75.75v2.189L6.22 8.72a.747.747 0 0 1 .53-.22h3.5a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25Zm12.5 2h-.5a.75.75 0 0 1 0-1.5h.5c.967 0 1.75.783 1.75 1.75v5.5A1.75 1.75 0 0 1 14.25 12H14v1.543a1.457 1.457 0 0 1-2.487 1.03L9.22 12.28a.749.749 0 1 1 1.06-1.06l2.22 2.219V11.25a.75.75 0 0 1 .75-.75h1a.25.25 0 0 0 .25-.25v-5.5a.25.25 0 0 0-.25-.25Zm-5.47.28-3 3a.747.747 0 0 1-1.06 0l-1.5-1.5a.749.749 0 1 1 1.06-1.06l.97.969L7.72 3.72a.749.749 0 1 1 1.06 1.06Z"],"dot-fill":["M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"],"eye":["M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14c-1.981 0-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2ZM1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5c1.473 0 2.825-.742 3.955-1.715 1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5c-1.473 0-2.825.742-3.955 1.715-1.124.967-1.954 2.096-2.366 2.717ZM8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10Z"],"file":["M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16h-9.5A1.75 1.75 0 0 1 2 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 0 0 .25-.25V6h-2.75A1.75 1.75 0 0 1 9 4.25V1.5Zm6.75.062V4.25c0 .138.112.25.25.25h2.688l-.011-.013-2.914-2.914-.013-.011Z"],"file-diff":["M1 1.75C1 .784 1.784 0 2.75 0h7.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0 1 13.25 16H2.75A1.75 1.75 0 0 1 1 14.25Zm1.75-.25a.25.25 0 0 0-.25.25v12.5c0 .138.112.25.25.25h10.5a.25.25 0 0 0 .25-.25V4.664a.25.25 0 0 0-.073-.177l-2.914-2.914a.25.25 0 0 0-.177-.073ZM8 3.25a.75.75 0 0 1 .75.75v1.5h1.5a.75.75 0 0 1 0 1.5h-1.5v1.5a.75.75 0 0 1-1.5 0V7h-1.5a.75.75 0 0 1 0-1.5h1.5V4A.75.75 0 0 1 8 3.25Zm-3 8a.75.75 0 0 1 .75-.75h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1-.75-.75Z"],"gear":["M8 0a8.2 8.2 0 0 1 .701.031C9.444.095 9.99.645 10.16 1.29l.288 1.107c.018.066.079.158.212.224.231.114.454.243.668.386.123.082.233.09.299.071l1.103-.303c.644-.176 1.392.021 1.82.63.27.385.506.792.704 1.218.315.675.111 1.422-.364 1.891l-.814.806c-.049.048-.098.147-.088.294.016.257.016.515 0 .772-.01.147.038.246.088.294l.814.806c.475.469.679 1.216.364 1.891a7.977 7.977 0 0 1-.704 1.217c-.428.61-1.176.807-1.82.63l-1.102-.302c-.067-.019-.177-.011-.3.071a5.909 5.909 0 0 1-.668.386c-.133.066-.194.158-.211.224l-.29 1.106c-.168.646-.715 1.196-1.458 1.26a8.006 8.006 0 0 1-1.402 0c-.743-.064-1.289-.614-1.458-1.26l-.289-1.106c-.018-.066-.079-.158-.212-.224a5.738 5.738 0 0 1-.668-.386c-.123-.082-.233-.09-.299-.071l-1.103.303c-.644.176-1.392-.021-1.82-.63a8.12 8.12 0 0 1-.704-1.218c-.315-.675-.111-1.422.363-1.891l.815-.806c.05-.048.098-.147.088-.294a6.214 6.214 0 0 1 0-.772c.01-.147-.038-.246-.088-.294l-.815-.806C.635 6.045.431 5.298.746 4.623a7.92 7.92 0 0 1 .704-1.217c.428-.61 1.176-.807 1.82-.63l1.102.302c.067.019.177.011.3-.071.214-.143.437-.272.668-.386.133-.066.194-.158.211-.224l.29-1.106C6.009.645 6.556.095 7.299.03 7.53.01 7.764 0 8 0Zm-.571 1.525c-.036.003-.108.036-.137.146l-.289 1.105c-.147.561-.549.967-.998 1.189-.173.086-.34.183-.5.29-.417.278-.97.423-1.529.27l-1.103-.303c-.109-.03-.175.016-.195.045-.22.312-.412.644-.573.99-.014.031-.021.11.059.19l.815.806c.411.406.562.957.53 1.456a4.709 4.709 0 0 0 0 .582c.032.499-.119 1.05-.53 1.456l-.815.806c-.081.08-.073.159-.059.19.162.346.353.677.573.989.02.03.085.076.195.046l1.102-.303c.56-.153 1.113-.008 1.53.27.161.107.328.204.501.29.447.222.85.629.997 1.189l.289 1.105c.029.109.101.143.137.146a6.6 6.6 0 0 0 1.142 0c.036-.003.108-.036.137-.146l.289-1.105c.147-.561.549-.967.998-1.189.173-.086.34-.183.5-.29.417-.278.97-.423 1.529-.27l1.103.303c.109.029.175-.016.195-.045.22-.313.411-.644.573-.99.014-.031.021-.11-.059-.19l-.815-.806c-.411-.406-.562-.957-.53-1.456a4.709 4.709 0 0 0 0-.582c-.032-.499.119-1.05.53-1.456l.815-.806c.081-.08.073-.159.059-.19a6.464 6.464 0 0 0-.573-.989c-.02-.03-.085-.076-.195-.046l-1.102.303c-.56.153-1.113.008-1.53-.27a4.44 4.44 0 0 0-.501-.29c-.447-.222-.85-.629-.997-1.189l-.289-1.105c-.029-.11-.101-.143-.137-.146a6.6 6.6 0 0 0-1.142 0ZM11 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM9.5 8a1.5 1.5 0 1 0-3.001.001A1.5 1.5 0 0 0 9.5 8Z"],"git-branch":["M9.5 3.25a2.25 2.25 0 1 1 3 2.122V6A2.5 2.5 0 0 1 10 8.5H6a1 1 0 0 0-1 1v1.128a2.251 2.251 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.5 0v1.836A2.493 2.493 0 0 1 6 7h4a1 1 0 0 0 1-1v-.628A2.25 2.25 0 0 1 9.5 3.25Zm-6 0a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Zm8.25-.75a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM4.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Z"],"git-commit":["M11.93 8.5a4.002 4.002 0 0 1-7.86 0H.75a.75.75 0 0 1 0-1.5h3.32a4.002 4.002 0 0 1 7.86 0h3.32a.75.75 0 0 1 0 1.5Zm-1.43-.75a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0Z"],"git-merge":["M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z"],"git-pull-request":["M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"],"graph":["M1.5 1.75V13.5h13.75a.75.75 0 0 1 0 1.5H.75a.75.75 0 0 1-.75-.75V1.75a.75.75 0 0 1 1.5 0Zm14.28 2.53-5.25 5.25a.75.75 0 0 1-1.06 0L7 7.06 4.28 9.78a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042l3.25-3.25a.75.75 0 0 1 1.06 0L10 7.94l4.72-4.72a.751.751 0 0 1 1.042.018.751.751 0 0 1 .018 1.042Z"],"inbox":["M2.8 2.06A1.75 1.75 0 0 1 4.41 1h7.18c.7 0 1.333.417 1.61 1.06l2.74 6.395c.04.093.06.194.06.295v4.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25v-4.5c0-.101.02-.202.06-.295Zm1.61.44a.25.25 0 0 0-.23.152L1.887 8H4.75a.75.75 0 0 1 .6.3L6.625 10h2.75l1.275-1.7a.75.75 0 0 1 .6-.3h2.863L11.82 2.652a.25.25 0 0 0-.23-.152Zm10.09 7h-2.875l-1.275 1.7a.75.75 0 0 1-.6.3h-3.5a.75.75 0 0 1-.6-.3L4.375 9.5H1.5v3.75c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25Z"],"info":["M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"],"issue-opened":["M8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z","M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Z"],"kebab-horizontal":["M8 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3ZM1.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm13 0a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z"],"mark-github":["M6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.781.281-1.625.75-2.188-.203-.515-.172-1.609.063-2.062.625-.078 1.468.25 1.968.703.594-.187 1.219-.281 1.985-.281.765 0 1.39.094 1.953.265.484-.437 1.344-.765 1.969-.687.218.422.25 1.515.046 2.047.5.593.766 1.39.766 2.203 0 1.922-1.453 3.375-3.547 3.64.531.344.89 1.094.89 1.954v1.625c0 .468.391.734.86.547C13.781 14.359 16 11.53 16 8.03 16 3.61 12.406 0 7.984 0 3.563 0 0 3.61 0 8.031a7.88 7.88 0 0 0 5.172 7.422c.422.156.828-.125.828-.547v-1.25c-.219.094-.5.156-.75.156-1.031 0-1.64-.562-2.078-1.609-.172-.422-.36-.672-.719-.719-.187-.015-.25-.093-.25-.187 0-.188.313-.328.625-.328.453 0 .844.281 1.25.86.313.452.64.655 1.031.655s.641-.14 1-.5c.266-.265.47-.5.657-.656"],"people":["M2 5.5a3.5 3.5 0 1 1 5.898 2.549 5.508 5.508 0 0 1 3.034 4.084.75.75 0 1 1-1.482.235 4 4 0 0 0-7.9 0 .75.75 0 0 1-1.482-.236A5.507 5.507 0 0 1 3.102 8.05 3.493 3.493 0 0 1 2 5.5ZM11 4a3.001 3.001 0 0 1 2.22 5.018 5.01 5.01 0 0 1 2.56 3.012.749.749 0 0 1-.885.954.752.752 0 0 1-.549-.514 3.507 3.507 0 0 0-2.522-2.372.75.75 0 0 1-.574-.73v-.352a.75.75 0 0 1 .416-.672A1.5 1.5 0 0 0 11 5.5.75.75 0 0 1 11 4Zm-5.5-.5a2 2 0 1 0-.001 3.999A2 2 0 0 0 5.5 3.5Z"],"play":["M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"],"plus":["M7.75 2a.75.75 0 0 1 .75.75V7h4.25a.75.75 0 0 1 0 1.5H8.5v4.25a.75.75 0 0 1-1.5 0V8.5H2.75a.75.75 0 0 1 0-1.5H7V2.75A.75.75 0 0 1 7.75 2Z"],"repo":["M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.714 1.7.75.75 0 1 1-1.072 1.05A2.495 2.495 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.708A2.486 2.486 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.087a.249.249 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"],"search":["M10.68 11.74a6 6 0 0 1-7.922-8.982 6 6 0 0 1 8.982 7.922l3.04 3.04a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215ZM11.5 7a4.499 4.499 0 1 0-8.997 0A4.499 4.499 0 0 0 11.5 7Z"],"shield":["M7.467.133a1.748 1.748 0 0 1 1.066 0l5.25 1.68A1.75 1.75 0 0 1 15 3.48V7c0 1.566-.32 3.182-1.303 4.682-.983 1.498-2.585 2.813-5.032 3.855a1.697 1.697 0 0 1-1.33 0c-2.447-1.042-4.049-2.357-5.032-3.855C1.32 10.182 1 8.566 1 7V3.48a1.75 1.75 0 0 1 1.217-1.667Zm.61 1.429a.25.25 0 0 0-.153 0l-5.25 1.68a.25.25 0 0 0-.174.238V7c0 1.358.275 2.666 1.057 3.86.784 1.194 2.121 2.34 4.366 3.297a.196.196 0 0 0 .154 0c2.245-.956 3.582-2.104 4.366-3.298C13.225 9.666 13.5 8.36 13.5 7V3.48a.251.251 0 0 0-.174-.237l-5.25-1.68ZM8.75 4.75v3a.75.75 0 0 1-1.5 0v-3a.75.75 0 0 1 1.5 0ZM9 10.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z"],"smiley":["M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm3.82 1.636a.75.75 0 0 1 1.038.175l.007.009c.103.118.22.222.35.31.264.178.683.37 1.285.37.602 0 1.02-.192 1.285-.371.13-.088.247-.192.35-.31l.007-.008a.75.75 0 0 1 1.222.87l-.022-.015c.02.013.021.015.021.015v.001l-.001.002-.002.003-.005.007-.014.019a2.066 2.066 0 0 1-.184.213c-.16.166-.338.316-.53.445-.63.418-1.37.638-2.127.629-.946 0-1.652-.308-2.126-.63a3.331 3.331 0 0 1-.715-.657l-.014-.02-.005-.006-.002-.003v-.002h-.001l.613-.432-.614.43a.75.75 0 0 1 .183-1.044ZM12 7a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM5 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm5.25 2.25.592.416a97.71 97.71 0 0 0-.592-.416Z"],"square-fill":["M5.75 4h4.5c.966 0 1.75.784 1.75 1.75v4.5A1.75 1.75 0 0 1 10.25 12h-4.5A1.75 1.75 0 0 1 4 10.25v-4.5C4 4.784 4.784 4 5.75 4Z"],"star-fill":["M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"],"sync":["M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z"],"tag":["M1 7.775V2.75C1 1.784 1.784 1 2.75 1h5.025c.464 0 .91.184 1.238.513l6.25 6.25a1.75 1.75 0 0 1 0 2.474l-5.026 5.026a1.75 1.75 0 0 1-2.474 0l-6.25-6.25A1.752 1.752 0 0 1 1 7.775Zm1.5 0c0 .066.026.13.073.177l6.25 6.25a.25.25 0 0 0 .354 0l5.025-5.025a.25.25 0 0 0 0-.354l-6.25-6.25a.25.25 0 0 0-.177-.073H2.75a.25.25 0 0 0-.25.25ZM6 5a1 1 0 1 1 0 2 1 1 0 0 1 0-2Z"],"terminal":["M0 2.75C0 1.784.784 1 1.75 1h12.5c.966 0 1.75.784 1.75 1.75v10.5A1.75 1.75 0 0 1 14.25 15H1.75A1.75 1.75 0 0 1 0 13.25Zm1.75-.25a.25.25 0 0 0-.25.25v10.5c0 .138.112.25.25.25h12.5a.25.25 0 0 0 .25-.25V2.75a.25.25 0 0 0-.25-.25ZM7.25 8a.749.749 0 0 1-.22.53l-2.25 2.25a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734L5.44 8 3.72 6.28a.749.749 0 0 1 .326-1.275.749.749 0 0 1 .734.215l2.25 2.25c.141.14.22.331.22.53Zm1.5 1.5h3a.75.75 0 0 1 0 1.5h-3a.75.75 0 0 1 0-1.5Z"],"three-bars":["M1 2.75A.75.75 0 0 1 1.75 2h12.5a.75.75 0 0 1 0 1.5H1.75A.75.75 0 0 1 1 2.75Zm0 5A.75.75 0 0 1 1.75 7h12.5a.75.75 0 0 1 0 1.5H1.75A.75.75 0 0 1 1 7.75ZM1.75 12h12.5a.75.75 0 0 1 0 1.5H1.75a.75.75 0 0 1 0-1.5Z"],"triangle-down":["m4.427 7.427 3.396 3.396a.25.25 0 0 0 .354 0l3.396-3.396A.25.25 0 0 0 11.396 7H4.604a.25.25 0 0 0-.177.427Z"],"triangle-right":["m6.427 4.427 3.396 3.396a.25.25 0 0 1 0 .354l-3.396 3.396A.25.25 0 0 1 6 11.396V4.604a.25.25 0 0 1 .427-.177Z"],"x":["M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"],"x-circle":["M2.344 2.343h-.001a8 8 0 0 1 11.314 11.314A8.002 8.002 0 0 1 .234 10.089a8 8 0 0 1 2.11-7.746Zm1.06 10.253a6.5 6.5 0 1 0 9.108-9.275 6.5 6.5 0 0 0-9.108 9.275ZM6.03 4.97 8 6.94l1.97-1.97a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l1.97 1.97a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-1.97 1.97a.749.749 0 0 1-1.275-.326.749.749 0 0 1 .215-.734L6.94 8 4.97 6.03a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018Z"]};
+document.querySelectorAll("[data-oi]").forEach(el => {
+  const p = ICONS[el.dataset.oi] || [];
+  el.outerHTML = `<svg class="oi ${el.className}" style="${el.getAttribute("style") || ""}" viewBox="0 0 16 16" aria-hidden="true">${p.map(d => `<path d="${d}"/>`).join("")}</svg>`;
+});
+
+/* reel: hold 12 s, spring up one scene, loop through a clone of the first */
+const HOLD = 3000, OMEGA = 22;           // hold per scene; spring stiffness
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const view = document.getElementById("view"), reel = document.getElementById("reel");
+const N = reel.children.length;
+reel.appendChild(reel.children[0].cloneNode(true));
+const STATE = [{ convo: 3, commits: 1, plus: 64, minus: 8 }, { convo: 3, commits: 1, plus: 64, minus: 8 }, { convo: 5, commits: 2, plus: 81, minus: 9 }, { convo: 6, commits: 2, plus: 81, minus: 9 }];
+const setState = i => { const s = STATE[i]; for (const k of ["convo", "commits"]) document.querySelector(`[data-${k}]`).textContent = s[k]; document.querySelector("[data-plus]").textContent = `+${s.plus}`; document.querySelector("[data-minus]").textContent = `−${s.minus}`; };
+let H = 0, idx = 0, y = 0, anim = 0, timer = 0, hovered = false, stopped = false;
+function size() { rewind(); H = view.clientHeight; [...reel.children].forEach(s => (s.style.height = H + "px")); y = -idx * H; reel.style.transform = `translateY(${y}px)`; }
+function slide(to, done) {
+  cancelAnimationFrame(anim);
+  if (reduce) { y = to; reel.style.transform = `translateY(${y}px)`; return done && done(); }
+  const from = y, t0 = performance.now();
+  const step = now => {
+    const t = (now - t0) / 1000, k = 1 - (1 + OMEGA * t) * Math.exp(-OMEGA * t);
+    y = from + (to - from) * k;
+    reel.style.transform = `translateY(${y.toFixed(2)}px)`;
+    if (Math.abs(to - y) > 0.25) anim = requestAnimationFrame(step); else { y = to; reel.style.transform = `translateY(${y}px)`; done && done(); }
+  };
+  anim = requestAnimationFrame(step);
+}
+function enter(scene) {
+  if (reduce || !scene) return;
+  [...scene.children].forEach((el, i) => { el.classList.remove("rise"); void el.offsetWidth; el.style.animationDelay = `${80 + i * 60}ms`; el.classList.add("rise"); });
+}
+/* the next scene is scheduled only once a slide lands, and the clone of the first scene always snaps back to it,
+   so a slide stalled in a window that stops painting pauses the reel instead of running it past its last scene */
+function rewind() { if (idx >= N) { idx = 0; y = 0; reel.style.transform = "translateY(0)"; } }
+function advance() {
+  rewind();
+  idx += 1;
+  enter(reel.children[idx]);
+  setState(idx % N);
+  slide(-idx * H, () => { rewind(); schedule(); });
+}
+function schedule() { clearTimeout(timer); if (!hovered && !stopped && !reduce) timer = setTimeout(advance, HOLD); }
+const stage = document.getElementById("stage");
+stage.addEventListener("pointerenter", () => { hovered = true; clearTimeout(timer); });
+stage.addEventListener("pointerleave", () => { hovered = false; schedule(); });
+/* the page that embeds this pauses and resumes it with { paused: boolean } */
+addEventListener("message", e => { if (e.origin === location.origin && e.data && typeof e.data.paused === "boolean") { stopped = e.data.paused; schedule(); } });
+document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : schedule()));
+
+/* fit and theme */
+const root = document.documentElement;
+const fitEl = document.getElementById("fit");
+const fit = () => { const s = root.classList.contains("embed") ? 1 : Math.min(1, fitEl.clientWidth / 1200); stage.style.transform = `scale(${s})`; fitEl.style.height = 700 * s + "px"; };
+addEventListener("resize", () => { fit(); size(); });
+const tb = document.getElementById("theme");
+tb.addEventListener("click", () => { const l = root.dataset.theme !== "light"; if (l) root.dataset.theme = "light"; else delete root.dataset.theme; tb.textContent = l ? "Switch to dark" : "Switch to light"; });
+if (new URLSearchParams(location.search).get("theme") === "light") tb.click();
+fit(); size(); setState(0); enter(reel.children[0]); schedule();
+</script>
+</body>
+</html>

@@ -2,13 +2,19 @@
 import { ArrowRightIcon } from "../ui/icons.js"
 import Embed from "../landing/embed.astro"
 import SectionHead from "../landing/section-head.astro"
-import { MIGRATE, MIGRATE_PROMPT_TEXT, MIGRATE_STEPS } from "./grok-bot-data.js"
+import type { VsPage } from "./vs-page.js"
+
+interface Props {
+  page: VsPage
+}
+
+const page = Astro.props.page
 ---
 
 <section id="migrate" class="l-wrap scroll-mt-(--header-height) py-16 lg:py-24">
   <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,800px)] lg:gap-16">
     <div class="flex flex-col items-start gap-8 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
-      <SectionHead first={MIGRATE.first} second={MIGRATE.second} />
+      <SectionHead first={page.migrate.first} second={page.migrate.second} />
       <a href="/docs/ren-mcp/" class="l-link">
         Read the migration guide
         <ArrowRightIcon />
@@ -16,14 +22,14 @@ import { MIGRATE, MIGRATE_PROMPT_TEXT, MIGRATE_STEPS } from "./grok-bot-data.js"
     </div>
   <ol class="flex flex-col gap-12 lg:gap-16">
     {
-      MIGRATE_STEPS.map((step, index) => (
+      page.migrate.steps.map((step, index) => (
         <li class="flex flex-col gap-5 lg:flex-row lg:items-start lg:gap-8">
           <div class="max-lg:order-last lg:flex-1">
             <p class="font-l-mono text-[13px]/5 text-l-muted tabular-nums">{`0${index + 1}`}</p>
             <h3 class="mt-3 max-w-[460px] l-title-sm text-balance text-l-fg">{step.title}</h3>
             <p class="mt-2 max-w-[460px] l-body text-pretty text-l-muted">{step.detail}</p>
             {index === 0 ? (
-              <button type="button" data-migrate-copy={MIGRATE_PROMPT_TEXT} class="group mt-5 l-btn l-btn-solid">
+              <button type="button" data-migrate-copy={page.migrate.prompt} class="group mt-5 l-btn l-btn-solid">
                 <span data-migrate-label>Copy prompt</span>
                 <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" class="size-4" aria-hidden="true">
                   <path
@@ -41,7 +47,7 @@ import { MIGRATE, MIGRATE_PROMPT_TEXT, MIGRATE_STEPS } from "./grok-bot-data.js"
             ) : null}
           </div>
           <Embed
-            src="migrate-steps.html"
+            src={page.migrate.visuals}
             query={`embed=.media&has=M${index + 1}&bd=uc${index + 1}`}
             width={400}
             height={250}
