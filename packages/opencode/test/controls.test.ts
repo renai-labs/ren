@@ -259,3 +259,39 @@ test("a fork of a Ren session is disconnected from Ren, and its prompt is refuse
       expect(opened.ren.state.prompts.map((prompt) => prompt.text)).toEqual(["first"])
     }),
   ))
+
+test("undo on a Ren session stages the revert on the brain at the same message, redo clears it, and the next prompt commits it before it is sent", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const id = opened.session.id
+      yield* opened.prompt(id, "first")
+      yield* opened.prompt(id, "second")
+      const second = (yield* opened.messages(id)).findLast((message) => message.type === "user")
+      if (!second) return expect.unreachable("no user message")
+      const sessionID = Binding.LocalID.make(id)
+      yield* opened.host.client.session.revert.stage({ sessionID, messageID: second.id }).pipe(Effect.orDie)
+      expect(yield* Queue.take(opened.ren.reverted)).toEqual({
+        sessionID: id,
+        action: "stage",
+        messageID: SessionMessage.ID.make(second.id),
+      })
+      yield* opened.host.client.session.revert.clear({ sessionID }).pipe(Effect.orDie)
+      expect(yield* Queue.take(opened.ren.reverted)).toEqual({ sessionID: id, action: "clear" })
+      yield* opened.host.client.session.revert.stage({ sessionID, messageID: second.id }).pipe(Effect.orDie)
+      expect(yield* Queue.take(opened.ren.reverted)).toEqual({
+        sessionID: id,
+        action: "stage",
+        messageID: SessionMessage.ID.make(second.id),
+      })
+      const order: Array<string> = []
+      const answer = opened.ren.state.answer
+      opened.ren.state.answer = (prompt) => {
+        order.push(`prompt ${prompt.text} staged=${opened.ren.state.staged.has(id)}`)
+        answer(prompt)
+      }
+      yield* opened.prompt(id, "third")
+      expect(yield* Queue.take(opened.ren.reverted)).toEqual({ sessionID: id, action: "commit" })
+      expect(order).toEqual(["prompt third staged=false"])
+    }),
+  ))

@@ -85,6 +85,13 @@ export interface Upload {
   readonly bytes: Uint8Array
 }
 const Command = Schema.Struct({ command: Schema.String })
+const Staged = Schema.Struct({ messageID: SessionMessage.ID })
+
+export interface Revert {
+  readonly sessionID: string
+  readonly action: "stage" | "clear" | "commit"
+  readonly messageID?: SessionMessage.ID
+}
 
 export interface Switch {
   readonly sessionID: string
@@ -141,6 +148,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
   const refused = yield* Queue.unbounded<string>()
   const archived = yield* Queue.unbounded<string>()
   const compacted = yield* Queue.unbounded<SessionMessage.ID>()
+  const reverted = yield* Queue.unbounded<Revert>()
   const answered = yield* Queue.unbounded<Answer>()
   const uploaded = yield* Queue.unbounded<Upload>()
   const accessed = yield* Queue.unbounded<string>()
@@ -169,6 +177,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     busy: new Set<string>(),
     titles: new Map<string, string>(),
     renames: Array.of<{ readonly sessionID: string; readonly title: string }>(),
+    staged: new Map<string, SessionMessage.ID>(),
     refusing: false,
     answer: (_prompt: Prompt): void => undefined,
     remoteModels: new Map<string, SessionModel.Ref>(),
@@ -291,6 +300,9 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
         id: Session.ID.make(sessionID),
         ...(title && { title }),
         ...(model && { model: { providerID: model.providerID, id: model.id, variant: model.variant ?? "default" } }),
+        ...(state.staged.has(sessionID) && {
+          revert: { messageID: state.staged.get(sessionID) ?? SessionMessage.ID.create() },
+        }),
         cost: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: DateTime.nowUnsafe(), updated: DateTime.nowUnsafe() },
@@ -391,6 +403,24 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
   }
   const routes: Record<string, ((sessionID: string, request: Request) => Promise<Response>) | undefined> = {
     session,
+    revert: async (sessionID, request) => {
+      if (request.method === "DELETE") {
+        state.staged.delete(sessionID)
+        Queue.offerUnsafe(reverted, { sessionID, action: "clear" })
+        return new Response(null, { status: 204 })
+      }
+      if (new URL(request.url).pathname.endsWith("/commit")) {
+        if (!state.staged.has(sessionID)) return notFound("No staged revert")
+        state.staged.delete(sessionID)
+        Queue.offerUnsafe(reverted, { sessionID, action: "commit" })
+        return new Response(null, { status: 204 })
+      }
+      const messageID = Schema.decodeUnknownSync(Staged)(await request.json()).messageID
+      state.staged.set(sessionID, messageID)
+      Queue.offerUnsafe(reverted, { sessionID, action: "stage", messageID })
+      send(frame("session.revert.staged", { sessionID, revert: { messageID } }))
+      return Response.json(Schema.encodeSync(SessionInfo.Revert)({ messageID }))
+    },
     children: (sessionID) =>
       Promise.resolve(
         Response.json(
@@ -809,6 +839,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     refused,
     archived,
     compacted,
+    reverted,
     answered,
     uploaded,
     accessed,

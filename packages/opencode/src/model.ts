@@ -178,8 +178,10 @@ const turn = (input: {
         const next = Turn.finish(state.turn, "caught-up")
         return [{ ...state, phase: "ended", turn: next.state }, next.parts] as const
       })
-      const switchModel = Effect.gen(function* () {
+      const beforeSend = Effect.gen(function* () {
         const info = yield* chat.session.get({ sessionID }).pipe(Effect.mapError(failed))
+        // oxlint-disable-next-line ren/no-comments -- A local undo is staged on the brain too; the local prompt has already dropped the undone messages, so the brain drops them before the prompt arrives, as the web app does.
+        if (info.revert) yield* chat.session.revert.commit({ sessionID }).pipe(Effect.mapError(failed))
         if (
           info.model &&
           SessionModel.key(info.model) === SessionModel.key(model) &&
@@ -212,7 +214,7 @@ const turn = (input: {
           sessionID,
           missing.filter((candidate) => !candidate.remote),
         ).pipe(Effect.mapError((error) => new TurnError({ message: error.message })))
-        if (Option.isSome(created) && sending.length > 0) yield* switchModel
+        if (Option.isSome(created) && sending.length > 0) yield* beforeSend
         yield* Effect.forEach(
           sending,
           (prompt) =>

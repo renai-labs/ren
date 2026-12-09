@@ -66,20 +66,36 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
     )
   })
 
+  const connected = Effect.fnUntraced(function* (sessionId: Session.ID) {
+    const link = yield* links.open(sessionId)
+    const frames = yield* link.frames
+    yield* link.wake
+    const chat = yield* link.client
+    yield* SubscriptionRef.changes(link.status).pipe(
+      Stream.filter((status) => status === "connected"),
+      Stream.runHead,
+      Effect.timeoutOrElse({
+        duration: "1 minute",
+        orElse: () => Effect.fail(new ControlError({ message: "Ren’s brain did not answer within a minute." })),
+      }),
+    )
+    return { chat, frames }
+  })
+
+  const revert = (sessionId: Session.ID, messageID: string | undefined) =>
+    Effect.gen(function* () {
+      const chat = (yield* connected(sessionId)).chat
+      if (!(yield* chat.session.get({ sessionID: sessionId })).capabilities.revert)
+        return yield* new ControlError({ message: "This Ren session cannot undo." })
+      if (messageID === undefined) return yield* chat.session.revert.clear({ sessionID: sessionId })
+      yield* chat.session.revert.stage({ sessionID: sessionId, messageID: SessionMessage.ID.make(messageID) })
+    }).pipe(Effect.scoped)
+
   const compact = (sessionId: Session.ID) =>
     Effect.gen(function* () {
-      const link = yield* links.open(sessionId)
-      const frames = yield* link.frames
-      yield* link.wake
-      const chat = yield* link.client
-      yield* SubscriptionRef.changes(link.status).pipe(
-        Stream.filter((status) => status === "connected"),
-        Stream.runHead,
-        Effect.timeoutOrElse({
-          duration: "1 minute",
-          orElse: () => Effect.fail(new ControlError({ message: "Ren’s brain did not answer within a minute." })),
-        }),
-      )
+      const opened = yield* connected(sessionId)
+      const chat = opened.chat
+      const frames = opened.frames
       if (!(yield* chat.session.get({ sessionID: sessionId })).capabilities.compact)
         return yield* new ControlError({ message: "This Ren session cannot be compacted." })
       const item = yield* chat.session.compact({ sessionID: sessionId, id: SessionMessage.ID.create() })
@@ -143,7 +159,15 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
   )
   yield* ctx.event
     .subscribe({
-      types: ["session.model.selected", "session.archived", "session.unarchived", "session.deleted", "session.forked"],
+      types: [
+        "session.model.selected",
+        "session.archived",
+        "session.unarchived",
+        "session.deleted",
+        "session.forked",
+        "session.revert.staged",
+        "session.revert.cleared",
+      ],
     })
     .pipe(
       Stream.runForEach((event) =>
@@ -170,6 +194,18 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
           }
           const bound = yield* own(sessionID)
           if (Option.isNone(bound)) return
+          if (event.type === "session.revert.staged" || event.type === "session.revert.cleared")
+            return yield* revert(
+              Session.ID.make(sessionID),
+              event.type === "session.revert.staged" ? event.data.revert.messageID : undefined,
+            ).pipe(
+              Effect.catch((error) =>
+                notice(
+                  sessionID,
+                  `Ren could not ${event.type === "session.revert.staged" ? "undo" : "redo"} this session: ${error.message}`,
+                ),
+              ),
+            )
           if (event.type === "session.archived") {
             const client = yield* ren.client
             return yield* client.session.archive({ id: Session.ID.make(sessionID) })
