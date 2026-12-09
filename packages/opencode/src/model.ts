@@ -248,7 +248,8 @@ const turn = (input: {
       ): Effect.fn.Return<readonly [State, ReadonlyArray<Turn.Part>], TurnError> {
         if (frame.type === "server.connected")
           return yield* state.phase === "connecting" ? connect(state) : resync(state)
-        if (frame.type === "server.heartbeat" || frame.type === "stream.ended") return [state, []]
+        if (frame.type === "server.heartbeat" || frame.type === "stream.ended" || frame.type === "models.changed")
+          return [state, []]
         const delivered =
           frame.type === "session.inbox.delivered" && frame.data.sessionID === sessionID
             ? Option.some(frame.data.inboxID)

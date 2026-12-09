@@ -1,6 +1,6 @@
 export * as Support from "./support.js"
 
-export const opencode = ">=2.2.6 <2.4.0"
+export const opencode = ">=2.2.6 <2.5.0"
 
 export const refusal = (app: { readonly version: string }) =>
   /^\d+\.\d+\.\d+$/.test(app.version) && !Bun.semver.satisfies(app.version, opencode)

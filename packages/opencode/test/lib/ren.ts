@@ -228,6 +228,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
       kind: "shared",
       ownerUserId: null,
       description: null,
+      icon: null,
       brainScope: "space",
       brain: { provider: null, environmentTemplateId: null },
       hand: Space.defaultHand,

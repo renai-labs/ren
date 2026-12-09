@@ -377,7 +377,7 @@ OpenCode resolves a local directory through its `package.json` `exports`, as it 
 
 ## Supported OpenCode
 
-`Support.opencode` (`src/support.ts`) is the range of OpenCode releases the plugin supports: `>=2.2.6 <2.4.0`. 2.2.6 is the first release whose `effect` is 4.1.0, the version the bundled Ren packages are built with, and the release every fact in the spec was run on; the source also typechecks against `@opencode/plugin` 2.3.2. At load, the server part and the TUI part read the host's version (`ctx.app.version`, `context.app.version`). Outside the range the server part logs one warning, the TUI part shows one toast, and neither registers anything. A version that is not a release `X.Y.Z` (a dev, beta or local build, or an embedded host's `unknown`) is not checked. Widen the range in that one place after you test a new OpenCode release; the build writes it as the `@opencode/plugin` peer range.
+`Support.opencode` (`src/support.ts`) is the range of OpenCode releases the plugin supports: `>=2.2.6 <2.5.0`. 2.2.6 is the first release whose `effect` is 4.1.0, the version the bundled Ren packages are built with, and the release every fact in the spec was run on; the source also typechecks against `@opencode/plugin` 2.3.2. At load, the server part and the TUI part read the host's version (`ctx.app.version`, `context.app.version`). Outside the range the server part logs one warning, the TUI part shows one toast, and neither registers anything. A version that is not a release `X.Y.Z` (a dev, beta or local build, or an embedded host's `unknown`) is not checked. Widen the range in that one place after you test a new OpenCode release; the build writes it as the `@opencode/plugin` peer range.
 
 ## Build and release
 
