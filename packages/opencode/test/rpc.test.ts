@@ -115,3 +115,33 @@ test("a new session is a local session bound to the selected space with a Ren mo
       })
     }),
   ))
+
+test("the plugin lists the selected space's repositories and the GitHub ones to add, and adds one to the space", () =>
+  run(
+    Effect.gen(function* () {
+      const ren = yield* RenServer.make()
+      ren.state.github = [
+        { kind: "github", url: "https://github.com/acme/web", name: "acme/web", description: "The website" },
+        { kind: "github", url: "https://github.com/acme/api", name: "acme/api" },
+      ]
+      const opened = yield* open(ren)
+      const empty = yield* opened.rpc.repositories({}, opened.at)
+      expect(empty).toEqual({
+        references: [],
+        canUpdate: true,
+        connected: true,
+        candidates: [
+          { name: "acme/web", url: "https://github.com/acme/web", description: "The website" },
+          { name: "acme/api", url: "https://github.com/acme/api", description: "acme/api" },
+        ],
+      })
+      expect(yield* opened.rpc.addRepository({ url: "https://github.com/acme/web" }, opened.at)).toEqual({
+        alias: "web",
+      })
+      const after = yield* opened.rpc.repositories({}, opened.at)
+      expect(after.references.map((reference) => reference.repository)).toEqual(["https://github.com/acme/web"])
+      expect(after.candidates.map((candidate) => candidate.name)).toEqual(["acme/api"])
+      const again = yield* Effect.flip(opened.rpc.addRepository({ url: "https://github.com/acme/web" }, opened.at))
+      expect(again.message).toContain("already in this space")
+    }),
+  ))

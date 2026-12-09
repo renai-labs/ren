@@ -72,6 +72,74 @@ export const space = (surface: Surface) => {
     .catch(fail(surface))
 }
 
+const adding = "add"
+
+export interface RepositorySurface extends InfoSurface {
+  readonly ui: InfoSurface["ui"] & {
+    readonly dialog: Pick<Context["ui"]["dialog"], "select" | "alert" | "prompt">
+  }
+}
+
+export const repositories = (surface: RepositorySurface) => {
+  const rpc = surface.client.rpc(RenRpc.Definition)
+  return rpc
+    .repositories({}, at(surface))
+    .then(async (listed) => {
+      const chosen = await surface.ui.dialog.select({
+        title: "Repositories of the Ren space",
+        placeholder: listed.references.length > 0 ? "Search repositories" : "This space has no repositories yet",
+        options: [
+          ...listed.references.map((reference) => ({
+            title: reference.alias,
+            value: reference.repository,
+            description: reference.repository,
+          })),
+          ...(listed.canUpdate ? [{ title: "Add a repository…", value: adding }] : []),
+        ],
+        search: (query, options) =>
+          options.filter((option) =>
+            `${option.title} ${option.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
+          ),
+      })
+      if (!chosen) return
+      if (chosen !== adding) {
+        if (!surface.open(chosen)) void surface.ui.dialog.alert({ title: "Repository", message: chosen })
+        return
+      }
+      const pasting = "paste"
+      const picked = await surface.ui.dialog.select({
+        title: "Add a repository to the Ren space",
+        placeholder: listed.connected ? "Search your GitHub repositories" : "Connect GitHub in the web app first",
+        options: [
+          ...listed.candidates.map((candidate) => ({
+            title: candidate.name,
+            value: candidate.url,
+            description: candidate.description,
+          })),
+          { title: "Paste a GitHub address…", value: pasting },
+        ],
+        search: (query, options) =>
+          options.filter((option) =>
+            `${option.title} ${option.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
+          ),
+      })
+      const url =
+        picked === pasting
+          ? await surface.ui.dialog.prompt({
+              title: "Add a repository to the Ren space",
+              placeholder: "https://github.com/owner/repo",
+            })
+          : picked
+      if (!url?.trim()) return
+      const added = await rpc.addRepository({ url: url.trim() }, at(surface))
+      surface.ui.toast.show({
+        message: `Added ${added.alias}. New Ren sessions of the space get a copy.`,
+        variant: "success",
+      })
+    })
+    .catch(fail(surface))
+}
+
 const chosen = (surface: Surface) => {
   const model = surface.ui.model.current()
   return (

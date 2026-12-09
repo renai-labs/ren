@@ -20,7 +20,10 @@ import { Factory } from "@ren/schema/factory"
 import { Form } from "@ren/schema/form"
 import { Permission } from "@ren/schema/permission"
 import { Pagination } from "@ren/schema/pagination"
+import { GitHost } from "@ren/schema/git-host"
+import { Settings } from "@ren/schema/settings"
 import { Space } from "@ren/schema/space"
+import { SpaceSettings } from "@ren/schema/space-settings"
 import { SpaceMember } from "@ren/schema/space-member"
 import type { OpenCodeHost } from "@ren/cell/testing"
 import { DateTime, Effect, Option, Queue, Schema, Stream, Struct } from "effect"
@@ -184,6 +187,9 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
     renames: Array.of<{ readonly sessionID: string; readonly title: string }>(),
     staged: new Map<string, SessionMessage.ID>(),
     commands: Array.of<SessionCatalog.Command>(),
+    settings: Schema.decodeUnknownSync(Settings.Info)({}),
+    canUpdate: true,
+    github: Array.of<GitHost.Repository>(),
     ran: Array.of<{ readonly sessionID: string; readonly name: string; readonly text: string }>(),
     refusing: false,
     answer: (_prompt: Prompt): void => undefined,
@@ -727,6 +733,24 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
       await options.created?.(input.id)
       return Response.json(info(input.id, input.spaceId))
     }
+    if (url.pathname.startsWith("/space-settings/")) {
+      if (request.method === "PATCH")
+        state.settings = Schema.decodeUnknownSync(SpaceSettings.UpdateInput)(await request.json()).settings
+      return Response.json(
+        Schema.encodeSync(SpaceSettings.Info)({
+          id: state.spaceId,
+          settings: state.settings,
+          canUpdate: state.canUpdate,
+          updatedAt: null,
+        }),
+      )
+    }
+    if (url.pathname === "/repositories")
+      return Response.json(
+        Schema.encodeSync(Schema.Array(GitHost.Listing))([
+          { kind: "github", installed: state.github.length > 0, repositories: state.github },
+        ]),
+      )
     if (url.pathname === "/spaces")
       return Response.json({
         items: state.spaces.map(space),

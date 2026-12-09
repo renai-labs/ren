@@ -72,6 +72,16 @@ export const Filter = Schema.Struct({
   pageSize: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RenRpc.Filter" })
 
+export interface RepositoryList extends Schema.Schema.Type<typeof RepositoryList> {}
+export const RepositoryList = Schema.Struct({
+  references: Schema.Array(
+    Schema.Struct({ alias: Schema.String, repository: Schema.String, description: Schema.String }),
+  ),
+  canUpdate: Schema.Boolean,
+  connected: Schema.Boolean,
+  candidates: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String, description: Schema.String })),
+}).annotate({ identifier: "RenRpc.RepositoryList" })
+
 export interface Imported extends Schema.Schema.Type<typeof Imported> {}
 export const Imported = Schema.Struct({
   info: Schema.Struct({
@@ -317,6 +327,12 @@ export const Definition = Rpc.define({
       output: Schema.toStandardSchemaV1(
         Schema.Struct({ sessionID: Schema.String, outcome: Outcome, import: Schema.optionalKey(Imported) }),
       ),
+      errors,
+    },
+    repositories: { input: none, output: Schema.toStandardSchemaV1(RepositoryList), errors },
+    addRepository: {
+      input: Schema.toStandardSchemaV1(Schema.Struct({ url: Schema.String })),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ alias: Schema.String })),
       errors,
     },
     child: {

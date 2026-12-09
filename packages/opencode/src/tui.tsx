@@ -105,6 +105,15 @@ export default Plugin.define({
           run: () => RenCommands.sessions(surface),
         },
         {
+          id: "ren.repos",
+          title: "Ren repositories",
+          description: "The selected Ren space’s repositories, and add one",
+          group: "Ren",
+          palette: true,
+          slash: { name: "ren:repos" },
+          run: () => RenCommands.repositories(surface),
+        },
+        {
           id: "ren.retry",
           title: "Retry the Ren session",
           description: "Start a failed or stopped Ren session again, or send its failed last message again",
