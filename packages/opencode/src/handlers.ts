@@ -311,6 +311,7 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
     sessionInfo: (input, context) => details(input.sessionID).pipe(Effect.mapError(answer(context))),
     activity: (input, context) => hand.activity(input).pipe(Effect.mapError(refuse(context))),
     background: (input, context) => hand.background(input).pipe(Effect.mapError(refuse(context))),
+    tools: (input, context) => hand.tools(input).pipe(Effect.mapError(refuse(context))),
     stopSubagent: (input, context) => hand.stopSubagent(input).pipe(Effect.mapError(refuse(context))),
   })
   yield* Deferred.succeed(emitter, (space) => registration.events.emit("spaceSelected", space))

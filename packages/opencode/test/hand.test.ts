@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url"
 import type { ToastOptions } from "@opencode/plugin/tui/context"
 import { OpenCodeHost } from "@ren/cell/testing"
 import { Session } from "@ren/schema/session"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { DateTime, Effect, Queue, type Scope, Struct } from "effect"
 import { Binding } from "../src/binding.js"
 import { RenCommands } from "../src/commands.js"
@@ -313,5 +314,46 @@ test("activity on a hand without the shell lists only subagents, a session that 
         { title: "Ren", message: "This is not a Ren session.", variant: "error" },
       ])
       expect(opened.opened).toEqual(["ren.shells"])
+    }),
+  ))
+
+test("the activity panel's tools are the session's latest tool calls, newest first, with an edit's diff and a failure's error", () =>
+  run(
+    Effect.gen(function* () {
+      const opened = yield* setup()
+      const edit: SessionMessage.Tool = {
+        ...Messages.tool(2),
+        id: "call_2",
+        name: "edit",
+        state: {
+          status: "completed",
+          input: { patchText: "*** Begin Patch" },
+          content: [{ type: "text", text: "Edited" }],
+          metadata: { files: [{ relativePath: "src/a.ts", patch: "@@ -1 +1 @@\n-1\n+2\n" }] },
+        },
+      }
+      const failed: SessionMessage.Tool = {
+        ...Messages.tool(3),
+        id: "call_3",
+        name: "shell",
+        state: {
+          status: "error",
+          input: { command: "bun test" },
+          error: { type: "tool.execution", message: "exit 1" },
+        },
+      }
+      opened.ren.state.saved.set(opened.sessionID, [
+        Messages.user(0, "go"),
+        Messages.assistant(1, [Messages.tool(1), edit]),
+        Messages.assistant(3, [failed]),
+      ])
+      const listed = ready(
+        yield* Effect.promise(() => RenPanels.tools(opened.surface, { sessionID: opened.sessionID })),
+      )
+      expect(listed.tools.map((tool) => [tool.name, tool.title, tool.status, tool.output, tool.diff])).toEqual([
+        ["shell", "bun test", "error", "exit 1", ""],
+        ["edit", "src/a.ts", "completed", "Edited", "@@ -1 +1 @@\n-1\n+2\n"],
+        ["read", "notes.txt", "completed", "the notes", ""],
+      ])
     }),
   ))

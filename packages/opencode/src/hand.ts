@@ -3,6 +3,7 @@ export * as Hand from "./hand.js"
 import type { ChatAccess } from "@ren/chat/chat-access"
 import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
 import { Effect, Option, Predicate, Schema, Struct } from "effect"
 import { RenAuth } from "./auth.js"
@@ -46,6 +47,52 @@ const refusals = {
 }
 
 const text = (value: unknown) => (Predicate.isString(value) ? value : "")
+
+const toolsLimit = 30
+
+const detailLimit = 16 * 1024
+
+const record = (value: unknown): Readonly<Record<string, unknown>> => (Predicate.isObject(value) ? value : {})
+
+const titleOf = (input: Readonly<Record<string, unknown>>) =>
+  ["filePath", "path", "command", "pattern", "description", "url", "query"]
+    .map((key) => text(input[key]))
+    .find(Boolean) ?? ""
+
+// oxlint-disable-next-line ren/no-comments -- An edit's diff is in its metadata, as OpenCode's own edit row reads it: each changed file's patch, else one diff.
+const diffOf = (metadata: Readonly<Record<string, unknown>>) => {
+  const files = Array.isArray(metadata["files"]) ? metadata["files"] : []
+  const patches = files.map((file) => text(record(file)["patch"])).filter(Boolean)
+  return patches.length > 0 ? patches.join("\n") : text(metadata["diff"])
+}
+
+const toolOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
+  const state = part.state
+  const input = state.status === "streaming" ? {} : state.input
+  const metadata = record("metadata" in state ? state.metadata : undefined)
+  const output =
+    state.status === "error"
+      ? state.error.message
+      : "content" in state
+        ? (state.content ?? [])
+            .map((content) => (content.type === "text" ? content.text : `[file ${content.name ?? content.uri}]`))
+            .join("\n")
+        : ""
+  return {
+    id: part.id,
+    name: part.name,
+    title:
+      titleOf(input) ||
+      (Array.isArray(metadata["files"]) ? metadata["files"] : [])
+        .map((file) => text(record(file)["relativePath"]))
+        .filter(Boolean)
+        .join(", "),
+    status: state.status,
+    input: cut(JSON.stringify(input, null, 2), detailLimit).text,
+    output: cut(output, detailLimit).text,
+    diff: cut(diffOf(metadata), patchLimit).text,
+  }
+}
 
 const waiting = (chat: ChatAccess.Client, sessionID: Session.ID) =>
   chat.session.messages({ sessionID, limit: 20 }).pipe(
@@ -248,6 +295,21 @@ export const make = Effect.gen(function* () {
           const known = new Set(blocking.map((work) => work.id))
           return { items: [...blocking, ...live.filter((item) => !known.has(item.id))] }
         }),
+      ),
+    tools: (input: { readonly sessionID: string }) =>
+      reach(input.sessionID, undefined, (chat, sessionID) =>
+        chat.session.messages({ sessionID, limit: 20 }).pipe(
+          Effect.map((page) => ({
+            tools: page.items
+              .flatMap((message) =>
+                message.type === "assistant"
+                  ? message.content.filter((part): part is SessionMessage.Tool => part.type === "tool").toReversed()
+                  : [],
+              )
+              .slice(0, toolsLimit)
+              .map(toolOf),
+          })),
+        ),
       ),
     background: (input: { readonly sessionID: string }) =>
       reach(input.sessionID, undefined, (chat, sessionID) =>

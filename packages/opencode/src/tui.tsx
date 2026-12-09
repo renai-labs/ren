@@ -323,6 +323,7 @@ export default Plugin.define({
                 context={context}
                 reader={surface}
                 panel={panel}
+                syntax={syntax}
                 background={() => RenCommands.background(surface)}
                 show={(shellID) => {
                   setShown(shellID)

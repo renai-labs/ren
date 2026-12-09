@@ -79,6 +79,11 @@ export const activity = (surface: Reader, input: { readonly sessionID: string })
   return load(ren.client.activity(input, ren.at))
 }
 
+export const tools = (surface: Reader, input: { readonly sessionID: string }) => {
+  const ren = rpc(surface)
+  return load(ren.client.tools(input, ren.at))
+}
+
 export const stopSubagent = (surface: Reader, input: { readonly sessionID: string; readonly childID: string }) => {
   const ren = rpc(surface)
   return load(ren.client.stopSubagent(input, ren.at))

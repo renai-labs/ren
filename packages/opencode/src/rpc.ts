@@ -72,6 +72,17 @@ export const Filter = Schema.Struct({
   pageSize: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RenRpc.Filter" })
 
+export interface ToolCall extends Schema.Schema.Type<typeof ToolCall> {}
+export const ToolCall = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  title: Schema.String,
+  status: Schema.Literals(["streaming", "running", "completed", "error"]),
+  input: Schema.String,
+  output: Schema.String,
+  diff: Schema.String,
+}).annotate({ identifier: "RenRpc.ToolCall" })
+
 export interface AppList extends Schema.Schema.Type<typeof AppList> {}
 export const AppList = Schema.Struct({
   apps: Schema.Array(
@@ -408,6 +419,11 @@ export const Definition = Rpc.define({
     activity: {
       input: Schema.toStandardSchemaV1(Schema.Struct(Local)),
       output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Work) })),
+      errors: handErrors,
+    },
+    tools: {
+      input: SessionInput,
+      output: Schema.toStandardSchemaV1(Schema.Struct({ tools: Schema.Array(ToolCall) })),
       errors: handErrors,
     },
     background: {
