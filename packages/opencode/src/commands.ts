@@ -340,13 +340,15 @@ export const open = (surface: OpenSurface, sessionId: string) =>
     .catch(fail(surface))
 
 // oxlint-disable-next-line ren/no-comments -- A Ren subagent becomes a local child session once it finishes: an import runs nothing, so OpenCode reports nothing to the parent.
-export const child = (surface: Pick<OpenSurface, "client" | "location">, sessionID: string) =>
+export const child = (surface: Pick<OpenSurface, "client" | "location" | "reload">, sessionID: string) =>
   surface.client
     .rpc(RenRpc.Definition)
     .child({ sessionID }, at(surface))
     .then((found) => {
       const location = surface.location()
-      return surface.client.experimental.session.import({ ...found.import, ...(location && { location }) })
+      return surface.reload(sessionID, () =>
+        surface.client.experimental.session.import({ ...found.import, ...(location && { location }) }),
+      )
     })
     .then(
       () => undefined,
