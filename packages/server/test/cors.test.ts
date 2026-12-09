@@ -58,6 +58,20 @@ test("allows the headers that PostHog adds to requests to the server", async () 
   expect(response.headers.get("access-control-allow-headers")?.split(",")).toEqual(expect.arrayContaining(headers))
 })
 
+test("allows trusted browser clients to send and read the API version", async () => {
+  const preflight = await app.handler(
+    new Request("http://localhost/me", {
+      method: "OPTIONS",
+      headers: { origin, "access-control-request-method": "GET", "access-control-request-headers": "ren-api-version" },
+    }),
+  )
+  const response = await app.handler(new Request("http://localhost/health", { headers: { origin } }))
+  expect(preflight.headers.get("access-control-allow-headers")?.toLowerCase().split(",")).toContain("ren-api-version")
+  expect(response.headers.get("access-control-expose-headers")?.toLowerCase().split(",")).toEqual(
+    expect.arrayContaining(["ren-api-version", "ratelimit-policy"]),
+  )
+})
+
 test("gzips an API body for a browser that accepts it, and sends it plain to a client that does not", async () => {
   const plain = await app.handler(new Request("http://localhost/openapi.json"))
   const compressed = await app.handler(
@@ -68,8 +82,12 @@ test("gzips an API body for a browser that accepts it, and sends it plain to a c
   expect({
     plain: plain.headers.get("content-encoding"),
     compressed: compressed.headers.get("content-encoding"),
-    vary: compressed.headers.get("vary"),
-  }).toEqual({ plain: null, compressed: "gzip", vary: "Origin, Accept-Encoding" })
+    vary: compressed.headers.get("vary")?.split(/\s*,\s*/u),
+  }).toEqual({
+    plain: null,
+    compressed: "gzip",
+    vary: expect.arrayContaining(["Origin", "Accept-Encoding", "Ren-Api-Version"]),
+  })
   expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe(text)
   expect(bytes.length).toBeLessThan(text.length / 4)
 })

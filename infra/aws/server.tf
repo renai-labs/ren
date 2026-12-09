@@ -160,6 +160,7 @@ resource "aws_ecs_task_definition" "server" {
         BUNDLE_BUCKET   = aws_s3_bucket.artifacts.id
         BUNDLE_REGION   = var.region
         TRUSTED_PROXIES = data.aws_vpc.this.cidr_block
+        RATE_LIMIT      = tostring(var.rate_limit)
         }, var.artifact_cloudflare == null ? {} : {
         ARTIFACT_PROVIDER             = "cloudflare"
         CLOUDFLARE_ACCOUNT_ID         = var.artifact_cloudflare.account_id

@@ -2,15 +2,19 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Ren API",
-    "version": "0.0.0",
-    "description": "Ren HTTP API."
+    "version": "1",
+    "description": "Ren HTTP API, version 1. Ren keeps existing operations compatible within a version. The changelog announces deprecations; `Deprecation` and `Sunset` headers signal deprecation and any scheduled retirement date. Rate limit: each address gets the number of requests in the `RateLimit-Policy` response header per 300 seconds; past it, Ren answers 429 with `Retry-After`. Docs: https://useren.ai/docs/developers/api/"
   },
   "paths": {
     "/health": {
       "get": {
         "tags": ["health"],
         "operationId": "health.get",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [],
         "responses": {
           "200": {
@@ -32,10 +36,17 @@
       "get": {
         "tags": ["me"],
         "operationId": "me.get",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -71,10 +82,17 @@
       "post": {
         "tags": ["me"],
         "operationId": "me.requestDeletion",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -123,6 +141,9 @@
               "maxLength": 128
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [],
@@ -181,11 +202,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -229,10 +256,17 @@
       "post": {
         "tags": ["space"],
         "operationId": "space.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -337,11 +371,17 @@
               "description": "The space’s ID or slug."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -405,11 +445,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -501,11 +547,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -579,11 +631,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -701,11 +759,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -749,10 +813,17 @@
       "post": {
         "tags": ["space-member"],
         "operationId": "space-member.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -856,11 +927,17 @@
               "$ref": "#/components/schemas/SpaceMember.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -965,11 +1042,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1013,10 +1096,17 @@
       "post": {
         "tags": ["space-join-request"],
         "operationId": "space-join-request.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1120,11 +1210,17 @@
               "$ref": "#/components/schemas/Space.JoinRequestID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1208,11 +1304,17 @@
               "$ref": "#/components/schemas/Space.JoinRequestID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1296,11 +1398,17 @@
               "$ref": "#/components/schemas/Space.JoinRequestID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1384,11 +1492,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1452,11 +1566,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1520,11 +1640,17 @@
               "$ref": "#/components/schemas/SpaceInviteLink.Token_1"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1568,11 +1694,17 @@
               "$ref": "#/components/schemas/SpaceInviteLink.Token_1"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1628,10 +1760,17 @@
       "post": {
         "tags": ["organization-invite-link"],
         "operationId": "organization-invite-link.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1695,10 +1834,17 @@
       "get": {
         "tags": ["organization-invite-link"],
         "operationId": "organization-invite-link.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1752,11 +1898,17 @@
               "$ref": "#/components/schemas/OrganizationInviteLink.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1813,6 +1965,9 @@
               "$ref": "#/components/schemas/OrganizationInviteLink.Token_1"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [],
@@ -1844,11 +1999,17 @@
               "$ref": "#/components/schemas/OrganizationInviteLink.Token_1"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1912,11 +2073,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -1960,10 +2127,17 @@
       "post": {
         "tags": ["environment-template"],
         "operationId": "environment-template.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2068,11 +2242,17 @@
               "description": "The environment-template’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2136,11 +2316,17 @@
               "$ref": "#/components/schemas/EnvironmentTemplate.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2232,11 +2418,17 @@
               "$ref": "#/components/schemas/EnvironmentTemplate.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2310,11 +2502,17 @@
               "$ref": "#/components/schemas/EnvironmentTemplate.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2398,11 +2596,17 @@
               "$ref": "#/components/schemas/EnvironmentTemplate.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2478,10 +2682,17 @@
       "get": {
         "tags": ["environmentProvider"],
         "operationId": "environmentProvider.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2527,10 +2738,17 @@
       "get": {
         "tags": ["environmentProvider"],
         "operationId": "environmentProvider.brains",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2585,11 +2803,17 @@
               "description": "The space-settings’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2653,11 +2877,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2752,11 +2982,17 @@
               "description": "The organization-settings’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2820,11 +3056,17 @@
               "$ref": "#/components/schemas/Auth.OrganizationID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -2927,11 +3169,17 @@
               "description": "Only the files whose path starts with it, such as `people/`."
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3006,11 +3254,17 @@
               "$ref": "#/components/schemas/Memory.Path"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3064,10 +3318,17 @@
       "put": {
         "tags": ["memory"],
         "operationId": "memory.write",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3144,10 +3405,17 @@
       "patch": {
         "tags": ["memory"],
         "operationId": "memory.edit",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3237,11 +3505,17 @@
               "$ref": "#/components/schemas/Memory.Path"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3290,10 +3564,17 @@
       "post": {
         "tags": ["drive"],
         "operationId": "drive.startUpload",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3403,11 +3684,17 @@
               "$ref": "#/components/schemas/Drive.Disposition"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3473,10 +3760,17 @@
       "post": {
         "tags": ["icon"],
         "operationId": "icon.upload",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3577,11 +3871,17 @@
               "description": "The `cursor` of the previous page, to list the next one."
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3680,11 +3980,17 @@
               "description": "A file’s path inside its source, such as `reports/q3.pdf`."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3778,11 +4084,17 @@
               "description": "A file’s path inside its source, such as `reports/q3.pdf`."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3898,11 +4210,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -3946,10 +4264,17 @@
       "post": {
         "tags": ["agent"],
         "operationId": "agent.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4054,11 +4379,17 @@
               "description": "The agent’s ID or slug."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4122,11 +4453,17 @@
               "$ref": "#/components/schemas/Agent.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4218,11 +4555,17 @@
               "$ref": "#/components/schemas/Agent.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4296,11 +4639,17 @@
               "$ref": "#/components/schemas/Agent.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4416,11 +4765,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4464,10 +4819,17 @@
       "post": {
         "tags": ["app"],
         "operationId": "app.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4572,11 +4934,17 @@
               "description": "The app’s ID or slug."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4640,11 +5008,17 @@
               "$ref": "#/components/schemas/App.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4736,11 +5110,17 @@
               "$ref": "#/components/schemas/App.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4814,11 +5194,17 @@
               "$ref": "#/components/schemas/App.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4902,11 +5288,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -4996,11 +5388,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5044,10 +5442,17 @@
       "post": {
         "tags": ["app-profile"],
         "operationId": "app-profile.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5152,11 +5557,17 @@
               "description": "The app-profile’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5220,11 +5631,17 @@
               "$ref": "#/components/schemas/AppProfile.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5316,11 +5733,17 @@
               "$ref": "#/components/schemas/AppProfile.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5384,11 +5807,17 @@
               "$ref": "#/components/schemas/AppProfile.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5472,11 +5901,17 @@
               "$ref": "#/components/schemas/AppProfile.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5560,11 +5995,17 @@
               "$ref": "#/components/schemas/AppProfile.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5648,11 +6089,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5716,11 +6163,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5784,11 +6237,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5895,11 +6354,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -5954,11 +6419,17 @@
               "description": "The app-registry’s ID or slug."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6022,11 +6493,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6082,10 +6559,17 @@
       "post": {
         "tags": ["mcp-inspect"],
         "operationId": "mcp.inspect",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6175,11 +6659,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6223,10 +6713,17 @@
       "post": {
         "tags": ["agent-membership"],
         "operationId": "agent-membership.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6330,11 +6827,17 @@
               "$ref": "#/components/schemas/AgentMembership.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6546,11 +7049,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6594,10 +7103,17 @@
       "post": {
         "tags": ["session"],
         "operationId": "session.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6702,11 +7218,17 @@
               "description": "The session’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6770,11 +7292,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6858,11 +7386,17 @@
               "description": "`true` when the client could not reach the brain at the last URL; Ren checks the sandbox first."
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -6942,11 +7476,17 @@
               "type": "string"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7040,11 +7580,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7124,11 +7670,17 @@
               "$ref": "#/components/schemas/Space.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7198,11 +7750,17 @@
               "description": "The space the session starts in."
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7400,11 +7958,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7448,10 +8012,17 @@
       "post": {
         "tags": ["task"],
         "operationId": "task.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7556,11 +8127,17 @@
               "description": "The task’s ID or slug."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7624,11 +8201,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7720,11 +8303,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7798,11 +8387,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7896,11 +8491,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -7984,11 +8585,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8072,11 +8679,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8162,10 +8775,17 @@
       "post": {
         "tags": ["task-comment"],
         "operationId": "task-comment.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8269,11 +8889,17 @@
               "$ref": "#/components/schemas/TaskComment.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8365,11 +8991,17 @@
               "$ref": "#/components/schemas/TaskComment.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8435,7 +9067,11 @@
       "get": {
         "tags": ["template-catalog"],
         "operationId": "template-catalog.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [],
         "responses": {
           "200": {
@@ -8478,6 +9114,9 @@
               "$ref": "#/components/schemas/Primitive.Slug_1"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [],
@@ -8521,10 +9160,17 @@
       "post": {
         "tags": ["template-install"],
         "operationId": "template-install.preview",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8610,10 +9256,17 @@
       "post": {
         "tags": ["template-install"],
         "operationId": "template-install.apply",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8725,11 +9378,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8783,11 +9442,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8851,11 +9516,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8919,11 +9590,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -8990,11 +9667,17 @@
               "$ref": "#/components/schemas/Task.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9084,11 +9767,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9132,10 +9821,17 @@
       "post": {
         "tags": ["label"],
         "operationId": "label.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9239,11 +9935,17 @@
               "$ref": "#/components/schemas/Label.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9335,11 +10037,17 @@
               "$ref": "#/components/schemas/Label.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9449,11 +10157,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9497,10 +10211,17 @@
       "post": {
         "tags": ["view"],
         "operationId": "view.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9604,11 +10325,17 @@
               "$ref": "#/components/schemas/View.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9700,11 +10427,17 @@
               "$ref": "#/components/schemas/View.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9822,11 +10555,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9870,10 +10609,17 @@
       "post": {
         "tags": ["schedule"],
         "operationId": "schedule.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -9978,11 +10724,17 @@
               "description": "The schedule’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10046,11 +10798,17 @@
               "$ref": "#/components/schemas/Schedule.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10142,11 +10900,17 @@
               "$ref": "#/components/schemas/Schedule.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10220,11 +10984,17 @@
               "$ref": "#/components/schemas/Schedule.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10308,11 +11078,17 @@
               "$ref": "#/components/schemas/Schedule.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10396,11 +11172,17 @@
               "$ref": "#/components/schemas/Schedule.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10510,11 +11292,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10591,11 +11379,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10639,10 +11433,17 @@
       "post": {
         "tags": ["webhook"],
         "operationId": "webhook.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10747,11 +11548,17 @@
               "description": "The webhook’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10815,11 +11622,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10911,11 +11724,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -10989,11 +11808,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11077,11 +11902,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11165,11 +11996,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11253,11 +12090,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11341,11 +12184,17 @@
               "$ref": "#/components/schemas/Webhook.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11455,11 +12304,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11513,11 +12368,17 @@
               "$ref": "#/components/schemas/WebhookRequest.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11624,11 +12485,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11683,11 +12550,17 @@
               "description": "The artifact’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11751,11 +12624,17 @@
               "$ref": "#/components/schemas/Artifact.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11847,11 +12726,17 @@
               "$ref": "#/components/schemas/Artifact.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -11972,11 +12857,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12020,10 +12911,17 @@
       "post": {
         "tags": ["credential"],
         "operationId": "credential.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12128,11 +13026,17 @@
               "description": "The credential’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12196,11 +13100,17 @@
               "$ref": "#/components/schemas/Credential.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12294,11 +13204,17 @@
               "$ref": "#/components/schemas/Credential.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12392,11 +13308,17 @@
               "$ref": "#/components/schemas/Credential.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12480,11 +13402,17 @@
               "$ref": "#/components/schemas/Credential.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12568,11 +13496,17 @@
               "$ref": "#/components/schemas/Credential.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12648,10 +13582,17 @@
       "post": {
         "tags": ["credential-connect"],
         "operationId": "credential.connect",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12753,11 +13694,17 @@
               "description": "The oauth-session’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12831,11 +13778,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12879,10 +13832,17 @@
       "post": {
         "tags": ["oauth-app"],
         "operationId": "oauth-app.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -12987,11 +13947,17 @@
               "description": "The oauth-app’s ID."
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13055,11 +14021,17 @@
               "$ref": "#/components/schemas/OAuthApp.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13151,11 +14123,17 @@
               "$ref": "#/components/schemas/OAuthApp.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13221,10 +14199,17 @@
       "post": {
         "tags": ["ren-inference"],
         "operationId": "ren-inference.signIn.start",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13328,11 +14313,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13421,10 +14412,17 @@
       "get": {
         "tags": ["ren-inference"],
         "operationId": "ren-inference.connection.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13521,11 +14519,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13627,11 +14631,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13710,10 +14720,17 @@
       "get": {
         "tags": ["ren-inference"],
         "operationId": "ren-inference.key.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13797,10 +14814,17 @@
       "post": {
         "tags": ["ren-inference"],
         "operationId": "ren-inference.key.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -13904,11 +14928,17 @@
               "$ref": "#/components/schemas/RenInference.Period"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14005,11 +15035,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14096,11 +15132,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14186,10 +15228,17 @@
       "post": {
         "tags": ["ren-inference"],
         "operationId": "ren-inference.harness-plan",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14285,10 +15334,17 @@
       "get": {
         "tags": ["provider"],
         "operationId": "provider.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14383,11 +15439,17 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14485,11 +15547,17 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14585,11 +15653,17 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14677,11 +15751,17 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14774,11 +15854,17 @@
               "minLength": 1
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14875,11 +15961,17 @@
               "$ref": "#/components/schemas/Session.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -14935,10 +16027,17 @@
       "get": {
         "tags": ["billing"],
         "operationId": "billing.get",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15024,10 +16123,17 @@
       "get": {
         "tags": ["billing"],
         "operationId": "billing.plan.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15134,11 +16240,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15232,11 +16344,17 @@
               "type": "string"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15322,10 +16440,17 @@
       "post": {
         "tags": ["billing"],
         "operationId": "billing.subscribe",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15421,10 +16546,17 @@
       "post": {
         "tags": ["billing"],
         "operationId": "billing.change-plan",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15513,10 +16645,17 @@
       "post": {
         "tags": ["billing"],
         "operationId": "billing.cancel",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15595,10 +16734,17 @@
       "post": {
         "tags": ["billing"],
         "operationId": "billing.portal",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15684,10 +16830,17 @@
       "get": {
         "tags": ["onboarding"],
         "operationId": "onboarding.get",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15733,10 +16886,17 @@
       "post": {
         "tags": ["onboarding"],
         "operationId": "onboarding.complete",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15792,10 +16952,17 @@
       "post": {
         "tags": ["onboarding"],
         "operationId": "onboarding.dismiss",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15869,11 +17036,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -15927,11 +17100,17 @@
               "$ref": "#/components/schemas/ChannelInstall.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16025,11 +17204,17 @@
               "$ref": "#/components/schemas/ChannelInstall.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16139,11 +17324,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16187,10 +17378,17 @@
       "post": {
         "tags": ["channel-mapping"],
         "operationId": "channel-mapping.create",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16294,11 +17492,17 @@
               "$ref": "#/components/schemas/ChannelMapping.ID"
             },
             "required": true
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16374,10 +17578,17 @@
       "get": {
         "tags": ["channel-connect"],
         "operationId": "channel-provider.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16423,10 +17634,17 @@
       "post": {
         "tags": ["channel-connect"],
         "operationId": "channel-install.start",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16512,10 +17730,17 @@
       "post": {
         "tags": ["channel-connect"],
         "operationId": "channel-install.request-connect",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16617,11 +17842,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16687,10 +17918,17 @@
       "get": {
         "tags": ["repository"],
         "operationId": "repository.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16749,7 +17987,11 @@
       "get": {
         "tags": ["sign-in"],
         "operationId": "sign-in-provider.list",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [],
         "responses": {
           "200": {
@@ -16771,10 +18013,17 @@
       "post": {
         "tags": ["infra"],
         "operationId": "infra.pull",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16840,10 +18089,17 @@
       "post": {
         "tags": ["infra"],
         "operationId": "infra.plan",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -16899,10 +18155,17 @@
       "post": {
         "tags": ["infra"],
         "operationId": "infra.apply",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -17140,11 +18403,17 @@
               "pattern": "^[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)(?:[Ee][+-]?\\d+)?$"
             },
             "required": false
+          },
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
           }
         ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -17200,10 +18469,17 @@
       "post": {
         "tags": ["feedback"],
         "operationId": "feedback.report",
-        "parameters": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Ren-Api-Version"
+          }
+        ],
         "security": [
           {
             "bearer": []
+          },
+          {
+            "oauth2": ["ren"]
           },
           {
             "cookie": []
@@ -34321,6 +35597,36 @@
         "type": "apiKey",
         "name": "better-auth.session_token",
         "in": "cookie"
+      },
+      "oauth2": {
+        "type": "oauth2",
+        "description": "OAuth 2.1 with PKCE. Discover the authorization server from /.well-known/oauth-protected-resource, and request the token for the resource /mcp.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/auth/oauth2/authorize",
+            "tokenUrl": "/auth/oauth2/token",
+            "refreshUrl": "/auth/oauth2/token",
+            "scopes": {
+              "ren": "Call the Ren API as the person who signed in, in the organization they picked, with the access their role gives.",
+              "offline_access": "Get a refresh token, which lasts 30 days.",
+              "openid": "Get an ID token for the person who signed in.",
+              "profile": "Read the person's name and picture.",
+              "email": "Read the person's email address."
+            }
+          }
+        }
+      }
+    },
+    "parameters": {
+      "Ren-Api-Version": {
+        "name": "Ren-Api-Version",
+        "in": "header",
+        "required": false,
+        "description": "The API version the request is written for. Ren serves version 1 and answers any other value with 400 and the code `unsupported_api_version`. REST operation responses carry this header with the version that served them.",
+        "schema": {
+          "type": "string",
+          "enum": ["1"]
+        }
       }
     }
   },
