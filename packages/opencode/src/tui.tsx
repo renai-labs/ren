@@ -365,7 +365,7 @@ export default Plugin.define({
       }),
       context.client
         .rpc(RenRpc.Definition)
-        .events.on("childFinished", (event) => void RenCommands.child(surface, event.data.sessionID)),
+        .events.on("subagentFinished", (event) => void RenCommands.importSubagent(surface, event.data.sessionID)),
       context.client.rpc(RenRpc.Definition).events.on("signedIn", reloadInfos),
       context.client.rpc(RenRpc.Definition).events.on("signedOut", reloadInfos),
       context.data.on("server.connected", reloadInfos),

@@ -72,12 +72,20 @@ export const space = (surface: Surface) => {
     .catch(fail(surface))
 }
 
-const states: Record<RenRpc.AppList["apps"][number]["status"], string> = {
+const appStates: Record<RenRpc.AppList["apps"][number]["status"], string> = {
   ok: "Connected",
   missing: "Not connected",
   reconnect: "Sign in again",
   unavailable: "Unavailable",
 }
+
+const matches = <O extends { readonly title: string; readonly description?: string | undefined }>(
+  query: string,
+  options: ReadonlyArray<O>,
+) =>
+  options.filter((option) =>
+    `${option.title} ${option.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
+  )
 
 const browse = (surface: InfoSurface, title: string, url: string) => {
   if (!surface.open(url)) void surface.ui.dialog.alert({ title, message: `Open this address in your browser:\n${url}` })
@@ -85,7 +93,7 @@ const browse = (surface: InfoSurface, title: string, url: string) => {
 
 export const apps = (surface: InfoSurface) => {
   const rpc = surface.client.rpc(RenRpc.Definition)
-  const web = "web"
+  const manage = "manage"
   return rpc
     .apps({}, at(surface))
     .then(async (listed) => {
@@ -93,40 +101,32 @@ export const apps = (surface: InfoSurface) => {
         title: "Apps of the Ren space",
         placeholder: listed.apps.length > 0 ? "Search apps" : "This space has no apps yet",
         options: [
-          ...listed.apps.map((each) => ({
-            title: each.name,
-            value: each.profileId,
-            description: states[each.status],
-          })),
-          { title: "Add or manage apps in the web app…", value: web },
+          ...listed.apps.map((app) => ({ title: app.name, value: app.profileId, description: appStates[app.status] })),
+          { title: "Add or manage apps in the web app…", value: manage },
         ],
-        search: (query, options) =>
-          options.filter((option) => option.title.toLowerCase().includes(query.trim().toLowerCase())),
+        search: matches,
       })
       if (!chosen) return
-      const found = listed.apps.find((each) => each.profileId === chosen)
-      if (!found) return browse(surface, "Ren apps", listed.web)
-      const mcp = found.signIn.at(0)
-      if (found.status === "ok") {
-        surface.ui.toast.show({ message: `${found.name} is connected.`, variant: "info" })
+      const app = listed.apps.find((each) => each.profileId === chosen)
+      if (!app) return browse(surface, "Ren apps", listed.web)
+      if (app.status === "ok") {
+        surface.ui.toast.show({ message: `${app.name} is connected.`, variant: "info" })
         return
       }
-      if (!mcp) return browse(surface, found.name, listed.web)
-      const started = await rpc.connectApp({ profileId: found.profileId, mcp }, at(surface))
+      if (!app.nextSignIn) return browse(surface, app.name, listed.web)
+      const started = await rpc.connectApp({ profileId: app.profileId, mcp: app.nextSignIn }, at(surface))
       if (!started.url) {
-        surface.ui.toast.show({ message: `${found.name} is connected.`, variant: "success" })
+        surface.ui.toast.show({ message: `${app.name} is connected.`, variant: "success" })
         return
       }
-      browse(surface, `Sign in to ${found.name}`, started.url)
+      browse(surface, `Sign in to ${app.name}`, started.url)
       surface.ui.toast.show({
-        message: `Finish signing in to ${found.name} in the browser. The next turn of the space’s sessions can use it.`,
+        message: `Finish signing in to ${app.name} in the browser. The next turn of the space’s sessions can use it.`,
         variant: "info",
       })
     })
     .catch(fail(surface))
 }
-
-const adding = "add"
 
 export interface RepositorySurface extends InfoSurface {
   readonly ui: InfoSurface["ui"] & {
@@ -136,6 +136,8 @@ export interface RepositorySurface extends InfoSurface {
 
 export const repositories = (surface: RepositorySurface) => {
   const rpc = surface.client.rpc(RenRpc.Definition)
+  const adding = "add"
+  const pasting = "paste"
   return rpc
     .repositories({}, at(surface))
     .then(async (listed) => {
@@ -150,20 +152,13 @@ export const repositories = (surface: RepositorySurface) => {
           })),
           ...(listed.canUpdate ? [{ title: "Add a repository…", value: adding }] : []),
         ],
-        search: (query, options) =>
-          options.filter((option) =>
-            `${option.title} ${option.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
-          ),
+        search: matches,
       })
       if (!chosen) return
-      if (chosen !== adding) {
-        if (!surface.open(chosen)) void surface.ui.dialog.alert({ title: "Repository", message: chosen })
-        return
-      }
-      const pasting = "paste"
+      if (chosen !== adding) return browse(surface, "Repository", chosen)
       const picked = await surface.ui.dialog.select({
         title: "Add a repository to the Ren space",
-        placeholder: listed.connected ? "Search your GitHub repositories" : "Connect GitHub in the web app first",
+        placeholder: listed.githubConnected ? "Search your GitHub repositories" : "Connect GitHub in the web app first",
         options: [
           ...listed.candidates.map((candidate) => ({
             title: candidate.name,
@@ -172,10 +167,7 @@ export const repositories = (surface: RepositorySurface) => {
           })),
           { title: "Paste a GitHub address…", value: pasting },
         ],
-        search: (query, options) =>
-          options.filter((option) =>
-            `${option.title} ${option.description ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()),
-          ),
+        search: matches,
       })
       const url =
         picked === pasting
@@ -461,21 +453,22 @@ export const open = (surface: OpenSurface, sessionId: string) =>
     })
     .catch(fail(surface))
 
-// oxlint-disable-next-line ren/no-comments -- A Ren subagent becomes a local child session once it finishes: an import runs nothing, so OpenCode reports nothing to the parent.
-export const child = (surface: Pick<OpenSurface, "client" | "location" | "reload">, sessionID: string) =>
-  surface.client
+// oxlint-disable-next-line ren/no-comments -- A Ren subagent becomes a local child session once it finishes: an import runs nothing, so OpenCode reports nothing to the parent. A subagent that runs again replaces its copy.
+export const importSubagent = async (
+  surface: Pick<OpenSurface, "client" | "location" | "reload">,
+  sessionID: string,
+) => {
+  const transcript = await surface.client
     .rpc(RenRpc.Definition)
-    .child({ sessionID }, at(surface))
-    .then((found) => {
-      const location = surface.location()
-      return surface.reload(sessionID, () =>
-        surface.client.experimental.session.import({ ...found.import, ...(location && { location }) }),
-      )
-    })
-    .then(
-      () => undefined,
-      () => undefined,
-    )
+    .subagentTranscript({ sessionID }, at(surface))
+    .catch(() => undefined)
+  if (!transcript) return
+  const location = surface.location()
+  await surface.client.session.remove({ sessionID }).catch(() => undefined)
+  await surface.reload(sessionID, () =>
+    surface.client.experimental.session.import({ ...transcript.import, ...(location && { location }) }),
+  )
+}
 
 export const catchUp = (surface: OpenSurface, sessionId: string) =>
   refresh(surface, sessionId, { existing: true }).then(

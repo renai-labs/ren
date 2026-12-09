@@ -352,9 +352,9 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
         Messages.assistant(3, [failed]),
       ])
       const listed = ready(
-        yield* Effect.promise(() => RenPanels.tools(opened.surface, { sessionID: opened.sessionID })),
+        yield* Effect.promise(() => RenPanels.toolCalls(opened.surface, { sessionID: opened.sessionID })),
       )
-      expect(listed.tools.map((tool) => [tool.name, tool.title, tool.status, tool.output, tool.diff])).toEqual([
+      expect(listed.calls.map((tool) => [tool.name, tool.title, tool.status, tool.output, tool.diff])).toEqual([
         ["shell", "bun test", "error", "exit 1", ""],
         ["edit", "src/a.ts", "completed", "Edited", "@@ -1 +1 @@\n-1\n+2\n"],
         ["read", "notes.txt", "completed", "the notes", ""],
@@ -362,11 +362,11 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
     }),
   ))
 
-test("the activity panel shows what waits on Ren from anyone, sends one now and cancels another", () =>
+test("the activity panel shows the messages queued on Ren by anyone, sends one now and cancels another", () =>
   run(
     Effect.gen(function* () {
       const opened = yield* setup()
-      const waiting = (text: string, userId: string) => ({
+      const queuedBy = (userId: string, text: string) => ({
         id: SessionMessage.ID.create(),
         sessionID: Session.ID.make(opened.sessionID),
         time: { created: DateTime.nowUnsafe() },
@@ -374,20 +374,19 @@ test("the activity panel shows what waits on Ren from anyone, sends one now and 
         payload: { text, sender: { userId } },
         delivery: "queue" as const,
       })
-      const mine = waiting("my next step", opened.ren.state.me.id)
-      const bea = waiting("and then this", opened.ren.state.bea.id)
+      const mine = queuedBy(opened.ren.state.me.id, "my next step")
+      const bea = queuedBy(opened.ren.state.bea.id, "and then this")
       opened.ren.state.inbox = [mine, bea]
       const listed = ready(
-        yield* Effect.promise(() => RenPanels.inbox(opened.surface, { sessionID: opened.sessionID })),
+        yield* Effect.promise(() => RenPanels.queued(opened.surface, { sessionID: opened.sessionID })),
       )
       expect(listed.items.map((item) => [item.from, item.text, item.delivery])).toEqual([
         ["You", "my next step", "queue"],
         ["Bea", "and then this", "queue"],
       ])
-      const act = (id: string, action: "send" | "cancel") =>
-        Effect.promise(() => RenPanels.inboxAction(opened.surface, { sessionID: opened.sessionID, id, action }))
-      yield* act(mine.id, "send")
-      yield* act(bea.id, "cancel")
+      const at = { sessionID: opened.sessionID }
+      yield* Effect.promise(() => RenPanels.sendQueued(opened.surface, { ...at, id: mine.id }))
+      yield* Effect.promise(() => RenPanels.cancelQueued(opened.surface, { ...at, id: bea.id }))
       expect(opened.ren.state.inbox.map((item) => [item.payload.text, item.delivery])).toEqual([
         ["my next step", "steer"],
       ])

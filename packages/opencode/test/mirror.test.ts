@@ -336,9 +336,9 @@ test("a subagent of a Ren session is announced when it finishes, links from its 
       const root = session.sessionID
       const child = Session.ID.create()
       const finished = yield* Queue.unbounded<unknown>()
-      yield* opened.host.client.event.subscribe({ types: ["rpc.ren.childFinished"] }).pipe(
+      yield* opened.host.client.event.subscribe({ types: ["rpc.ren.subagentFinished"] }).pipe(
         Stream.runForEach((event) =>
-          event.type === "rpc.ren.childFinished" ? Queue.offer(finished, event.data) : Effect.void,
+          event.type === "rpc.ren.subagentFinished" ? Queue.offer(finished, event.data) : Effect.void,
         ),
         Effect.forkScoped,
       )
@@ -380,7 +380,7 @@ test("a subagent of a Ren session is announced when it finishes, links from its 
         { agent: "general", description: "Say hi", prompt: "Say hi", sessionID: child },
       ])
       const rpc = opened.host.client.rpc(RenRpc.Definition)
-      const found = (yield* rpc.child({ sessionID: child }, { location: opened.host.location })).import
+      const found = (yield* rpc.subagentTranscript({ sessionID: child }, { location: opened.host.location })).import
       expect(found.info).toMatchObject({
         id: child,
         parentID: root,

@@ -131,7 +131,7 @@ test("the plugin lists the selected space's repositories and the GitHub ones to 
       expect(empty).toEqual({
         references: [],
         canUpdate: true,
-        connected: true,
+        githubConnected: true,
         candidates: [
           { name: "acme/web", url: "https://github.com/acme/web", description: "The website" },
           { name: "acme/api", url: "https://github.com/acme/api", description: "acme/api" },
@@ -204,10 +204,10 @@ test("the plugin lists the space's apps by their worst required item, and starts
       ]
       const opened = yield* open(ren)
       const listed = yield* opened.rpc.apps({}, opened.at)
-      expect(listed.apps.map((each) => [each.name, each.status, each.signIn])).toEqual([
-        ["Linear", "missing", ["linear"]],
-        ["Stripe", "missing", []],
-        ["Notion", "ok", []],
+      expect(listed.apps.map((each) => [each.name, each.status, each.nextSignIn])).toEqual([
+        ["Linear", "missing", "linear"],
+        ["Stripe", "missing", undefined],
+        ["Notion", "ok", undefined],
       ])
       expect(listed.web).toBe(`${new URL(ren.url).origin}/spaces/${ren.state.spaceId}/apps`)
       expect(yield* opened.rpc.connectApp({ profileId: "apf_linear", mcp: "linear" }, opened.at)).toEqual({

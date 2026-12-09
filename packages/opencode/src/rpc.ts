@@ -72,13 +72,13 @@ export const Filter = Schema.Struct({
   pageSize: Schema.optionalKey(Schema.Int),
 }).annotate({ identifier: "RenRpc.Filter" })
 
-export interface Waiting extends Schema.Schema.Type<typeof Waiting> {}
-export const Waiting = Schema.Struct({
+export interface Queued extends Schema.Schema.Type<typeof Queued> {}
+export const Queued = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
   delivery: Schema.Literals(["steer", "queue"]),
   from: Schema.String,
-}).annotate({ identifier: "RenRpc.Waiting" })
+}).annotate({ identifier: "RenRpc.Queued" })
 
 export interface ToolCall extends Schema.Schema.Type<typeof ToolCall> {}
 export const ToolCall = Schema.Struct({
@@ -99,7 +99,7 @@ export const AppList = Schema.Struct({
       appId: Schema.String,
       name: Schema.String,
       status: Schema.Literals(["ok", "missing", "reconnect", "unavailable"]),
-      signIn: Schema.Array(Schema.String),
+      nextSignIn: Schema.optionalKey(Schema.String).annotate({ description: "The MCP to sign in to next." }),
     }),
   ),
   web: Schema.String,
@@ -111,7 +111,7 @@ export const RepositoryList = Schema.Struct({
     Schema.Struct({ alias: Schema.String, repository: Schema.String, description: Schema.String }),
   ),
   canUpdate: Schema.Boolean,
-  connected: Schema.Boolean,
+  githubConnected: Schema.Boolean,
   candidates: Schema.Array(Schema.Struct({ name: Schema.String, url: Schema.String, description: Schema.String })),
 }).annotate({ identifier: "RenRpc.RepositoryList" })
 
@@ -166,6 +166,8 @@ export type Retried = Schema.Schema.Type<typeof Retried>
 export const Retried = Schema.Literals(["restarted", "restarted_resent", "resumed", "sent_again", "running", "nothing"])
 
 const SessionInput = Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String }))
+
+const QueuedInput = Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String, id: Schema.String }))
 
 const handErrors = { ...errors, not_ren: Schema.toStandardSchemaV1(Schema.Struct({})) }
 
@@ -374,7 +376,7 @@ export const Definition = Rpc.define({
       output: Schema.toStandardSchemaV1(Schema.Struct({ alias: Schema.String })),
       errors,
     },
-    child: {
+    subagentTranscript: {
       input: SessionInput,
       output: Schema.toStandardSchemaV1(Schema.Struct({ import: Imported })),
       errors,
@@ -429,21 +431,16 @@ export const Definition = Rpc.define({
       output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Work) })),
       errors: handErrors,
     },
-    inbox: {
+    queued: {
       input: SessionInput,
-      output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Waiting) })),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ items: Schema.Array(Queued) })),
       errors: handErrors,
     },
-    inboxAction: {
-      input: Schema.toStandardSchemaV1(
-        Schema.Struct({ sessionID: Schema.String, id: Schema.String, action: Schema.Literals(["send", "cancel"]) }),
-      ),
-      output: Schema.toStandardSchemaV1(Schema.Struct({})),
-      errors: handErrors,
-    },
-    tools: {
+    sendQueued: { input: QueuedInput, output: none, errors: handErrors },
+    cancelQueued: { input: QueuedInput, output: none, errors: handErrors },
+    toolCalls: {
       input: SessionInput,
-      output: Schema.toStandardSchemaV1(Schema.Struct({ tools: Schema.Array(ToolCall) })),
+      output: Schema.toStandardSchemaV1(Schema.Struct({ calls: Schema.Array(ToolCall) })),
       errors: handErrors,
     },
     background: {
@@ -467,6 +464,6 @@ export const Definition = Rpc.define({
     formAsked: { schema: Schema.toStandardSchemaV1(LocalForm) },
     requestClosed: { schema: Schema.toStandardSchemaV1(Closed) },
     statusChanged: { schema: Schema.toStandardSchemaV1(SessionStatus) },
-    childFinished: { schema: Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String })) },
+    subagentFinished: { schema: Schema.toStandardSchemaV1(Schema.Struct({ sessionID: Schema.String })) },
   },
 })

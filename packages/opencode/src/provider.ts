@@ -33,7 +33,7 @@ export class Service extends Context.Service<
   }
 >()("@ren/opencode/RenProvider") {}
 
-const costOf = Schema.decodeSync(Model.Cost)
+const decodeCost = Schema.decodeSync(Model.Cost)
 
 const toModel = (id: Provider.ID) => (choice: SessionModel.Choice) => ({
   ...Model.Info.default(id, Model.ID.make(`${choice.providerID}/${choice.id}`)),
@@ -42,7 +42,7 @@ const toModel = (id: Provider.ID) => (choice: SessionModel.Choice) => ({
   // oxlint-disable-next-line ren/no-comments -- Ren lists a price only for a model Ren pays for, so only Ren credits are counted; a model on the organization's own key or seat costs nothing here.
   cost: choice.price
     ? [
-        costOf({
+        decodeCost({
           input: choice.price.input,
           output: choice.price.output,
           cache: { read: choice.price.cacheRead ?? 0, write: choice.price.cacheWrite ?? 0 },

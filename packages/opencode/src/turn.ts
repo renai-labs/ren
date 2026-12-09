@@ -8,10 +8,12 @@ import { Predicate } from "effect"
 
 export type Part = LanguageModelV3StreamPart
 
+type Fields = typeof SessionMessage.Json.Type
+
 interface Tool {
   readonly name: string
   readonly stage: "input" | "held" | "called" | "settled"
-  readonly input?: unknown
+  readonly input?: Fields
 }
 
 export interface State {
@@ -44,13 +46,15 @@ const fragment = (
 
 const withTool = (state: State, id: string, tool: Tool) => ({ ...state, tools: new Map(state.tools).set(id, tool) })
 
-const childOf = (value: unknown) =>
-  Predicate.isObject(value) && "sessionID" in value && Predicate.isString(value.sessionID) ? value.sessionID : undefined
+const childSessionID = (fields: Fields | undefined) => {
+  const value = fields?.["sessionID"]
+  return Predicate.isString(value) ? value : undefined
+}
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode links a subagent row to the session in its input's sessionID, and keeps no metadata of a tool the provider ran, so the call waits until the brain names its child.
-const held = (name: string, input: unknown) => name === "subagent" && !childOf(input)
+const waitsForChild = (name: string, input: Fields) => name === "subagent" && !childSessionID(input)
 
-const call = (id: string, name: string, input: unknown): Part => ({
+const toolCall = (id: string, name: string, input: Fields): Part => ({
   type: "tool-call",
   toolCallId: id,
   toolName: name,
@@ -58,12 +62,10 @@ const call = (id: string, name: string, input: unknown): Part => ({
   providerExecuted: true,
 })
 
-const release = (id: string, tool: Tool, metadata: unknown): ReadonlyArray<Part> => {
+const heldCall = (id: string, tool: Tool, metadata: Fields | undefined): ReadonlyArray<Part> => {
   if (tool.stage !== "held") return []
-  const child = childOf(metadata)
-  return [
-    call(id, tool.name, child && typeof tool.input === "object" ? { ...tool.input, sessionID: child } : tool.input),
-  ]
+  const child = childSessionID(metadata)
+  return [toolCall(id, tool.name, { ...tool.input, ...(child && { sessionID: child }) })]
 }
 
 const count = (state: State, tokens: SessionMessage.TokenUsage | undefined): Next => ({
@@ -153,22 +155,22 @@ const handlers: Handlers = {
   "session.tool.called": (state, event) => {
     const tool = state.tools.get(event.data.id)
     if (tool?.stage !== "input") return { state, parts: [] }
-    if (held(tool.name, event.data.input))
+    if (waitsForChild(tool.name, event.data.input))
       return {
         state: withTool(state, event.data.id, { name: tool.name, stage: "held", input: event.data.input }),
         parts: [],
       }
     return {
       state: withTool(state, event.data.id, { name: tool.name, stage: "called" }),
-      parts: [call(event.data.id, tool.name, event.data.input)],
+      parts: [toolCall(event.data.id, tool.name, event.data.input)],
     }
   },
   "session.tool.progress": (state, event) => {
     const tool = state.tools.get(event.data.id)
-    if (tool?.stage !== "held" || !childOf(event.data.metadata)) return { state, parts: [] }
+    if (tool?.stage !== "held" || !childSessionID(event.data.metadata)) return { state, parts: [] }
     return {
       state: withTool(state, event.data.id, { name: tool.name, stage: "called" }),
-      parts: release(event.data.id, tool, event.data.metadata),
+      parts: heldCall(event.data.id, tool, event.data.metadata),
     }
   },
   "session.tool.success": (state, event) => {
@@ -177,7 +179,7 @@ const handlers: Handlers = {
     return {
       state: withTool(state, event.data.id, { name: tool.name, stage: "settled" }),
       parts: [
-        ...release(event.data.id, tool, event.data.metadata),
+        ...heldCall(event.data.id, tool, event.data.metadata),
         {
           type: "tool-result",
           toolCallId: event.data.id,
@@ -199,7 +201,9 @@ const handlers: Handlers = {
     return {
       state: withTool(state, event.data.id, { name: tool.name, stage: "settled" }),
       parts: [
-        ...(tool.stage === "input" ? [call(event.data.id, tool.name, {})] : release(event.data.id, tool, undefined)),
+        ...(tool.stage === "input"
+          ? [toolCall(event.data.id, tool.name, {})]
+          : heldCall(event.data.id, tool, undefined)),
         {
           type: "tool-result",
           toolCallId: event.data.id,

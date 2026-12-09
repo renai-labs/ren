@@ -289,8 +289,8 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
       connections.connect(input.profileId, input.mcp).pipe(Effect.mapError(answer(context))),
     repositories: (_input, context) => repos.list.pipe(Effect.mapError(answer(context))),
     addRepository: (input, context) => repos.add(input.url).pipe(Effect.mapError(answer(context))),
-    child: (input, context) =>
-      sessions.child(input.sessionID).pipe(
+    subagentTranscript: (input, context) =>
+      sessions.subagentTranscript(input.sessionID).pipe(
         Effect.map((data) => ({ import: data })),
         Effect.mapError(answer(context)),
       ),
@@ -311,9 +311,10 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
     sessionInfo: (input, context) => details(input.sessionID).pipe(Effect.mapError(answer(context))),
     activity: (input, context) => hand.activity(input).pipe(Effect.mapError(refuse(context))),
     background: (input, context) => hand.background(input).pipe(Effect.mapError(refuse(context))),
-    tools: (input, context) => hand.tools(input).pipe(Effect.mapError(refuse(context))),
-    inbox: (input, context) => hand.inbox(input).pipe(Effect.mapError(refuse(context))),
-    inboxAction: (input, context) => hand.inboxAction(input).pipe(Effect.mapError(refuse(context))),
+    toolCalls: (input, context) => hand.toolCalls(input).pipe(Effect.mapError(refuse(context))),
+    queued: (input, context) => hand.queued(input).pipe(Effect.mapError(refuse(context))),
+    sendQueued: (input, context) => hand.sendQueued(input).pipe(Effect.mapError(refuse(context))),
+    cancelQueued: (input, context) => hand.cancelQueued(input).pipe(Effect.mapError(refuse(context))),
     stopSubagent: (input, context) => hand.stopSubagent(input).pipe(Effect.mapError(refuse(context))),
   })
   yield* Deferred.succeed(emitter, (space) => registration.events.emit("spaceSelected", space))
@@ -327,10 +328,11 @@ export const register = Effect.fn("RenHandlers.register")(function* (ctx: Plugin
     ),
     Effect.forkIn(scope),
   )
-  yield* (yield* mirror.finished).pipe(
-    Stream.runForEach((child) =>
+  const finished = yield* mirror.finished
+  yield* finished.pipe(
+    Stream.runForEach((subagent) =>
       registration.events
-        .emit("childFinished", { sessionID: child.sessionId })
+        .emit("subagentFinished", { sessionID: subagent.sessionId })
         .pipe(Effect.catchCause((cause) => Effect.logWarning("Could not announce a finished Ren subagent", cause))),
     ),
     Effect.forkIn(scope),

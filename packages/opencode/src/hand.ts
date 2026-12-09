@@ -5,6 +5,7 @@ import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
+import type { Space } from "@ren/schema/space"
 import { Effect, Option, Predicate, Schema, Struct } from "effect"
 import { RenAuth } from "./auth.js"
 import { Binding } from "./binding.js"
@@ -49,23 +50,20 @@ const refusals = {
 
 const text = (value: unknown) => (Predicate.isString(value) ? value : "")
 
-const toolsLimit = 30
+const toolCallLimit = 30
 
 const detailLimit = 16 * 1024
 
-const record = (value: unknown): Readonly<Record<string, unknown>> => (Predicate.isObject(value) ? value : {})
-
-const titleOf = (input: Readonly<Record<string, unknown>>) =>
+const mainArgument = (input: Readonly<Record<string, unknown>>) =>
   ["filePath", "path", "command", "pattern", "description", "url", "query"]
     .map((key) => text(input[key]))
     .find(Boolean) ?? ""
 
-// oxlint-disable-next-line ren/no-comments -- An edit's diff is in its metadata, as OpenCode's own edit row reads it: each changed file's patch, else one diff.
-const diffOf = (metadata: Readonly<Record<string, unknown>>) => {
-  const files = Array.isArray(metadata["files"]) ? metadata["files"] : []
-  const patches = files.map((file) => text(record(file)["patch"])).filter(Boolean)
-  return patches.length > 0 ? patches.join("\n") : text(metadata["diff"])
-}
+// oxlint-disable-next-line ren/no-comments -- An edit's changed files are in its metadata, as OpenCode's own edit row reads them.
+const changedFiles = (metadata: Readonly<Record<string, unknown>>) =>
+  (Array.isArray(metadata["files"]) ? metadata["files"] : []).flatMap((file) =>
+    Predicate.isObject(file) ? [{ path: text(file["relativePath"]), patch: text(file["patch"]) }] : [],
+  )
 
 const outputOf = (state: SessionMessage.ToolState) => {
   if (state.status === "error") return state.error.message
@@ -75,24 +73,25 @@ const outputOf = (state: SessionMessage.ToolState) => {
     .join("\n")
 }
 
-const toolOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
+const toolCallOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
   const state = part.state
   const input = state.status === "streaming" ? {} : state.input
-  const metadata = record("metadata" in state ? state.metadata : undefined)
-  const output = outputOf(state)
+  const metadata = ("metadata" in state && state.metadata) || {}
+  const files = changedFiles(metadata)
+  const patches = files.map((file) => file.patch).filter(Boolean)
   return {
     id: part.id,
     name: part.name,
     title:
-      titleOf(input) ||
-      (Array.isArray(metadata["files"]) ? metadata["files"] : [])
-        .map((file) => text(record(file)["relativePath"]))
+      mainArgument(input) ||
+      files
+        .map((file) => file.path)
         .filter(Boolean)
         .join(", "),
     status: state.status,
     input: cut(JSON.stringify(input, null, 2), detailLimit).text,
-    output: cut(output, detailLimit).text,
-    diff: cut(diffOf(metadata), patchLimit).text,
+    output: cut(outputOf(state), detailLimit).text,
+    diff: cut(patches.length > 0 ? patches.join("\n") : text(metadata["diff"]), patchLimit).text,
   }
 }
 
@@ -135,6 +134,7 @@ export const make = Effect.gen(function* () {
       chat: ChatAccess.Client,
       sessionId: Session.ID,
       capabilities: SessionCapabilities.Info,
+      spaceId: Space.ID,
     ) => Effect.Effect<A, E>,
   ) =>
     Effect.gen(function* () {
@@ -148,6 +148,8 @@ export const make = Effect.gen(function* () {
       if (Option.isNone(bound)) return yield* new NotRen({ message: "This is not a Ren session." })
       if (!bound.value.sessionId)
         return yield* new Refused({ message: "This Ren session starts on Ren with its first prompt." })
+      if (bound.value.rootId)
+        return yield* new Refused({ message: "This is a Ren subagent. Open this panel in its parent session." })
       const link = yield* links.open(id)
       const chat = yield* link.client.pipe(
         Effect.timeoutOrElse({
@@ -166,7 +168,7 @@ export const make = Effect.gen(function* () {
         .get({ sessionID: id })
         .pipe(Effect.mapError((error) => new Refused({ message: reason(error, "Ren’s brain did not answer.") })))
       if (capability && !info.capabilities[capability]) return yield* new Refused({ message: refusals[capability] })
-      return yield* body(chat, id, info.capabilities).pipe(
+      return yield* body(chat, id, info.capabilities, bound.value.spaceId).pipe(
         Effect.mapError((error) => new Refused({ message: reason(error, "Ren’s brain did not answer.") })),
       )
     }).pipe(Effect.scoped)
@@ -299,51 +301,52 @@ export const make = Effect.gen(function* () {
           return { items: [...blocking, ...live.filter((item) => !known.has(item.id))] }
         }),
       ),
-    tools: (input: { readonly sessionID: string }) =>
+    toolCalls: (input: { readonly sessionID: string }) =>
       reach(input.sessionID, undefined, (chat, sessionID) =>
         chat.session.messages({ sessionID, limit: 20 }).pipe(
           Effect.map((page) => ({
-            tools: page.items
+            calls: page.items
               .flatMap((message) =>
                 message.type === "assistant"
                   ? message.content.filter((part): part is SessionMessage.Tool => part.type === "tool").toReversed()
                   : [],
               )
-              .slice(0, toolsLimit)
-              .map(toolOf),
+              .slice(0, toolCallLimit)
+              .map(toolCallOf),
           })),
         ),
       ),
-    // oxlint-disable-next-line ren/no-comments -- What waits on Ren for the session, from any person or client: OpenCode's own queue shows only this OpenCode's prompts.
-    inbox: (input: { readonly sessionID: string }) =>
-      reach(input.sessionID, undefined, (chat, sessionID) =>
+    // oxlint-disable-next-line ren/no-comments -- The messages queued on Ren for the session, from any person or client: OpenCode's own queue shows only this OpenCode's prompts.
+    queued: (input: { readonly sessionID: string }) =>
+      reach(input.sessionID, undefined, (chat, sessionID, _capabilities, spaceId) =>
         Effect.gen(function* () {
-          const waiting = yield* chat.session.inbox.list({ sessionID })
-          const bound = yield* bindings.get(sessionID).pipe(Effect.orElseSucceed(() => Option.none<Binding.Info>()))
           const me = yield* mirror.me
+          const senderName = (userId: string | undefined) =>
+            !userId || Option.contains(me, userId) ? Effect.succeed("You") : mirror.name(spaceId, userId)
+          const items = (yield* chat.session.inbox.list({ sessionID })).filter((item) => item.type === "user")
           return {
-            items: yield* Effect.forEach(
-              waiting.flatMap((item) => (item.type === "user" ? [item] : [])),
-              (item) =>
-                Effect.gen(function* () {
-                  const userId = item.payload.sender?.userId
-                  if (!userId || Option.contains(me, userId))
-                    return { id: item.id, text: item.payload.text, delivery: item.delivery, from: "You" }
-                  const from = Option.isSome(bound) ? yield* mirror.name(bound.value.spaceId, userId) : "Member"
-                  return { id: item.id, text: item.payload.text, delivery: item.delivery, from }
-                }),
+            items: yield* Effect.forEach(items, (item) =>
+              Effect.map(senderName(item.payload.sender?.userId), (from) => ({
+                id: item.id,
+                text: item.payload.text,
+                delivery: item.delivery,
+                from,
+              })),
             ),
           }
         }),
       ),
-    inboxAction: (input: { readonly sessionID: string; readonly id: string; readonly action: "send" | "cancel" }) =>
+    sendQueued: (input: { readonly sessionID: string; readonly id: string }) =>
       reach(input.sessionID, undefined, (chat, sessionID) =>
         Schema.decodeUnknownEffect(SessionMessage.ID)(input.id).pipe(
-          Effect.flatMap((inboxID) =>
-            input.action === "cancel"
-              ? chat.session.inbox.cancel({ sessionID, inboxID })
-              : chat.session.inbox.update({ sessionID, inboxID, delivery: "steer" }),
-          ),
+          Effect.flatMap((inboxID) => chat.session.inbox.update({ sessionID, inboxID, delivery: "steer" })),
+          Effect.as({}),
+        ),
+      ),
+    cancelQueued: (input: { readonly sessionID: string; readonly id: string }) =>
+      reach(input.sessionID, undefined, (chat, sessionID) =>
+        Schema.decodeUnknownEffect(SessionMessage.ID)(input.id).pipe(
+          Effect.flatMap((inboxID) => chat.session.inbox.cancel({ sessionID, inboxID })),
           Effect.as({}),
         ),
       ),

@@ -79,22 +79,24 @@ export const activity = (surface: Reader, input: { readonly sessionID: string })
   return load(ren.client.activity(input, ren.at))
 }
 
-export const tools = (surface: Reader, input: { readonly sessionID: string }) => {
+export const toolCalls = (surface: Reader, input: { readonly sessionID: string }) => {
   const ren = rpc(surface)
-  return load(ren.client.tools(input, ren.at))
+  return load(ren.client.toolCalls(input, ren.at))
 }
 
-export const inbox = (surface: Reader, input: { readonly sessionID: string }) => {
+export const queued = (surface: Reader, input: { readonly sessionID: string }) => {
   const ren = rpc(surface)
-  return load(ren.client.inbox(input, ren.at))
+  return load(ren.client.queued(input, ren.at))
 }
 
-export const inboxAction = (
-  surface: Reader,
-  input: { readonly sessionID: string; readonly id: string; readonly action: "send" | "cancel" },
-) => {
+export const sendQueued = (surface: Reader, input: { readonly sessionID: string; readonly id: string }) => {
   const ren = rpc(surface)
-  return load(ren.client.inboxAction(input, ren.at))
+  return load(ren.client.sendQueued(input, ren.at))
+}
+
+export const cancelQueued = (surface: Reader, input: { readonly sessionID: string; readonly id: string }) => {
+  const ren = rpc(surface)
+  return load(ren.client.cancelQueued(input, ren.at))
 }
 
 export const stopSubagent = (surface: Reader, input: { readonly sessionID: string; readonly childID: string }) => {

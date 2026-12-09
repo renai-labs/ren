@@ -82,13 +82,13 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
     return { chat, frames }
   })
 
-  const revert = (sessionId: Session.ID, messageID: string | undefined) =>
+  const revertOnRen = (sessionId: Session.ID, staged: string | undefined) =>
     Effect.gen(function* () {
       const chat = (yield* connected(sessionId)).chat
       if (!(yield* chat.session.get({ sessionID: sessionId })).capabilities.revert)
         return yield* new ControlError({ message: "This Ren session cannot undo." })
-      if (!messageID) return yield* chat.session.revert.clear({ sessionID: sessionId })
-      yield* chat.session.revert.stage({ sessionID: sessionId, messageID: SessionMessage.ID.make(messageID) })
+      if (!staged) return yield* chat.session.revert.clear({ sessionID: sessionId })
+      yield* chat.session.revert.stage({ sessionID: sessionId, messageID: SessionMessage.ID.make(staged) })
     }).pipe(Effect.scoped)
 
   const compact = (sessionId: Session.ID) =>
@@ -202,7 +202,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
         const sessionID = event.data.sessionID
         if (Option.isNone(yield* own(sessionID))) return
         const staged = event.type === "session.revert.staged" ? event.data.revert.messageID : undefined
-        yield* revert(Session.ID.make(sessionID), staged).pipe(
+        yield* revertOnRen(Session.ID.make(sessionID), staged).pipe(
           Effect.catch((error) =>
             notice(sessionID, `Ren could not ${staged ? "undo" : "redo"} this session: ${error.message}`),
           ),

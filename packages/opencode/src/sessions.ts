@@ -42,7 +42,7 @@ export class Service extends Context.Service<
       sessionId: string,
       options: { readonly existing: boolean; readonly imported: boolean; readonly queued: boolean },
     ) => Effect.Effect<Opened, Failure>
-    readonly child: (sessionId: string) => Effect.Effect<RenRpc.Imported, Failure>
+    readonly subagentTranscript: (sessionId: string) => Effect.Effect<RenRpc.Imported, Failure>
   }
 >()("@ren/opencode/Sessions") {}
 
@@ -163,41 +163,42 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
       })
 
       // oxlint-disable-next-line ren/no-comments -- Ren's API keeps no subagent sessions, so a subagent is read from its root session's brain, which runs while the subagent does.
-      const child = Effect.fn("Sessions.child")(function* (raw: string) {
-        const found = yield* Effect.flatMap(Schema.decodeUnknownEffect(Session.ID)(raw), mirror.child).pipe(
-          Effect.orElseSucceed(() => Option.none<Mirror.Child>()),
+      const subagentTranscript = Effect.fn("Sessions.subagentTranscript")(function* (sessionID: string) {
+        const found = yield* Effect.flatMap(Schema.decodeUnknownEffect(Session.ID)(sessionID), mirror.subagent).pipe(
+          Effect.orElseSucceed(() => Option.none<Mirror.Subagent>()),
         )
-        if (Option.isNone(found)) return yield* new OpenError({ message: `${raw} is not a Ren subagent in use here.` })
-        const ids = found.value
-        const root = yield* bindings.get(ids.rootId).pipe(Effect.mapError(unavailable("Could not read the parent.")))
+        if (Option.isNone(found))
+          return yield* new OpenError({ message: `${sessionID} is not a Ren subagent in use here.` })
+        const subagent = found.value
+        const root = yield* bindings
+          .get(subagent.rootId)
+          .pipe(Effect.mapError(unavailable("Could not read the parent.")))
         if (Option.isNone(root)) return yield* new OpenError({ message: "The subagent’s Ren session is not here." })
         const providerID = yield* provider.id
         if (Option.isNone(providerID)) return yield* new OpenError({ message: RenProvider.taken })
         const failed = unavailable("Could not read the Ren subagent from its brain.")
-        const chat = yield* Effect.flatMap(links.open(ids.rootId), (link) => link.client).pipe(Effect.mapError(failed))
-        const info = yield* chat.session.get({ sessionID: ids.sessionId }).pipe(Effect.mapError(failed))
-        const read = (
+        const link = yield* links.open(subagent.rootId)
+        const chat = yield* link.client.pipe(Effect.mapError(failed))
+        const info = yield* chat.session.get({ sessionID: subagent.sessionId }).pipe(Effect.mapError(failed))
+        const allMessages = (
           cursor: string | undefined,
-          newest: ReadonlyArray<SessionMessage.Info>,
+          newer: ReadonlyArray<SessionMessage.Info>,
         ): Effect.Effect<ReadonlyArray<SessionMessage.Info>, OpenError> =>
-          chat.session.messages({ sessionID: ids.sessionId, limit: 100, ...(cursor && { cursor }) }).pipe(
+          chat.session.messages({ sessionID: subagent.sessionId, limit: 100, ...(cursor && { cursor }) }).pipe(
             Effect.mapError(failed),
             Effect.flatMap((page) =>
               page.cursor.next
-                ? read(page.cursor.next, [...newest, ...page.items])
-                : Effect.succeed([...newest, ...page.items].toReversed()),
+                ? allMessages(page.cursor.next, [...newer, ...page.items])
+                : Effect.succeed([...newer, ...page.items].toReversed()),
             ),
           )
-        const messages = yield* read(undefined, [])
+        const messages = yield* allMessages(undefined, [])
         const model = History.current(messages) ?? info.model
         if (!model) return yield* new OpenError({ message: "The Ren subagent has no model yet." })
-        const sessionID = Binding.LocalID.make(ids.sessionId)
-        if (Option.isSome(yield* ctx.session.get({ sessionID }).pipe(Effect.option)))
-          yield* ctx.session.remove({ sessionID }).pipe(Effect.mapError(unavailable("Could not replace the subagent.")))
         return {
           info: {
-            id: ids.sessionId,
-            parentID: Binding.LocalID.make(ids.parentId),
+            id: subagent.sessionId,
+            parentID: Binding.LocalID.make(subagent.parentId),
             projectID: ctx.location.project.id,
             model: History.model(model, providerID.value),
             ...(info.title && { title: info.title }),
@@ -207,7 +208,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
               created: DateTime.toEpochMillis(info.time.created),
               updated: DateTime.toEpochMillis(info.time.updated),
             },
-            metadata: { ren: { spaceId: root.value.spaceId, sessionId: ids.sessionId, rootId: ids.rootId } },
+            metadata: { ren: { spaceId: root.value.spaceId, sessionId: subagent.sessionId, rootId: subagent.rootId } },
             location: { directory: ctx.location.directory },
           },
           messages: messages.filter(History.isSettled).map((message) => History.toOpenCode(message, providerID.value)),
@@ -215,7 +216,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
       }, Effect.scoped)
 
       return Service.of({
-        child,
+        subagentTranscript,
         list: Effect.fn("Sessions.list")(function* (filter) {
           const client = yield* ren.client
           const spaceId = yield* bindings.space

@@ -13,7 +13,7 @@ class ConnectError extends Schema.TaggedError<ConnectError>()("Connections.Conne
 
 const Options = Schema.Struct({ appUrl: Schema.optional(Schema.String) })
 
-const rank: Record<AppProfile.ItemStatus, number> = { reconnect: 0, missing: 1, unavailable: 2, ok: 3 }
+const severity: Record<AppProfile.ItemStatus, number> = { reconnect: 0, missing: 1, unavailable: 2, ok: 3 }
 
 // oxlint-disable-next-line ren/no-comments -- The apps a new chat of the selected space reaches, as the web app's apps of a space; a sign-in finishes in the browser, everything else in the web app.
 export const make = (options: Readonly<Record<string, unknown>>) =>
@@ -29,36 +29,39 @@ export const make = (options: Readonly<Record<string, unknown>>) =>
     )
     const failed = (message: string) => () => new ConnectError({ message })
 
-    const profiles = Effect.gen(function* () {
+    const reached = Effect.gen(function* () {
       const client = yield* ren.client
       const spaceId = yield* bindings.space
       const reach = yield* client["app-profile-reach"].space
         .profiles({ id: spaceId })
         .pipe(Effect.mapError(failed("Could not read the Ren space’s apps.")))
-      return { client, spaceId, reach }
+      return { spaceId, profiles: reach.profiles }
     })
 
     const list = Effect.gen(function* () {
-      const read = yield* profiles
+      const space = yield* reached
       return {
-        apps: read.reach.profiles.map((profile) => {
-          const needed = profile.items.filter((item) => !item.optional)
+        apps: space.profiles.map((profile) => {
+          const required = profile.items.filter((item) => !item.optional)
+          const nextSignIn = required
+            .flatMap((item) =>
+              item.status !== "ok" && (item.kind === "oauth" || item.kind === "provider") && "mcp" in item.item
+                ? [item.item.mcp]
+                : [],
+            )
+            .at(0)
           return {
             profileId: profile.id,
             appId: profile.appId,
             name: profile.name,
-            status: needed.reduce<AppProfile.ItemStatus>(
-              (found, item) => (rank[item.status] < rank[found] ? item.status : found),
+            status: required.reduce<AppProfile.ItemStatus>(
+              (worst, item) => (severity[item.status] < severity[worst] ? item.status : worst),
               "ok",
             ),
-            signIn: needed.flatMap((item) =>
-              item.status !== "ok" && (item.kind === "oauth" || item.kind === "provider") && "mcp" in item.item
-                ? [item.item.mcp]
-                : [],
-            ),
+            ...(nextSignIn && { nextSignIn }),
           }
         }),
-        web: `${app}/spaces/${read.spaceId}/apps`,
+        web: `${app}/spaces/${space.spaceId}/apps`,
       } satisfies RenRpc.AppList
     })
 

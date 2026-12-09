@@ -23,7 +23,7 @@ export interface Replay {
   readonly frames: Stream.Stream<SessionEvent.Frame>
 }
 
-export interface Child {
+export interface Subagent {
   readonly sessionId: Session.ID
   readonly parentId: Session.ID
   readonly rootId: Session.ID
@@ -33,7 +33,7 @@ interface Watcher {
   readonly link: Link.Link
   readonly hub: PubSub.PubSub<SessionEvent.Frame>
   readonly pending: Map<string, number>
-  readonly children: Map<Session.ID, Session.ID>
+  readonly parents: Map<Session.ID, Session.ID>
   log: Array<SessionEvent.Frame>
   base: number
   next: number
@@ -53,8 +53,8 @@ export class Service extends Context.Service<
     readonly speaker: (spaceId: Space.ID, message: SessionMessage.User) => Effect.Effect<Speaker>
     readonly name: (spaceId: Space.ID, userId: string) => Effect.Effect<string>
     readonly me: Effect.Effect<Option.Option<string>>
-    readonly child: (sessionId: Session.ID) => Effect.Effect<Option.Option<Child>>
-    readonly finished: Effect.Effect<Stream.Stream<Child>, never, Scope.Scope>
+    readonly subagent: (sessionId: Session.ID) => Effect.Effect<Option.Option<Subagent>>
+    readonly finished: Effect.Effect<Stream.Stream<Subagent>, never, Scope.Scope>
     readonly connected: Effect.Effect<Stream.Stream<Session.ID>, never, Scope.Scope>
   }
 >()("@ren/opencode/Mirror") {}
@@ -92,8 +92,8 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
       const scope = yield* Effect.scope
       const lock = yield* Semaphore.make(1)
       const watchers = new Map<Session.ID, { readonly watcher: Watcher; readonly fiber: Fiber.Fiber<void> }>()
-      const done = yield* PubSub.unbounded<Child>()
-      const opened = yield* PubSub.unbounded<Session.ID>()
+      const finishedHub = yield* PubSub.unbounded<Subagent>()
+      const connectedHub = yield* PubSub.unbounded<Session.ID>()
       const people = new Map<Space.ID, ReadonlyMap<string, string>>()
       const asked = new Set<string>()
       const signedIn: { id?: string } = {}
@@ -164,21 +164,20 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
       })
 
       // oxlint-disable-next-line ren/no-comments -- A subagent's events come on its root session's chat; its parent is the root or an earlier subagent.
-      const family = Effect.fnUntraced(function* (sessionId: Session.ID, watcher: Watcher, frame: SessionEvent.Frame) {
-        if (frame.type === "server.connected") {
-          yield* PubSub.publish(opened, sessionId)
-          return
-        }
+      const trackSubagents = Effect.fnUntraced(function* (
+        sessionId: Session.ID,
+        watcher: Watcher,
+        frame: SessionEvent.Frame,
+      ) {
         if (frame.type === "session.created" && frame.data.parentID) {
-          if (frame.data.parentID === sessionId || watcher.children.has(frame.data.parentID))
-            watcher.children.set(frame.data.sessionID, frame.data.parentID)
+          if (frame.data.parentID === sessionId || watcher.parents.has(frame.data.parentID))
+            watcher.parents.set(frame.data.sessionID, frame.data.parentID)
           return
         }
         if (!ends.has(frame.type) || !("sessionID" in frame.data)) return
         const child = Session.ID.make(frame.data.sessionID)
-        const parentId = watcher.children.get(child)
-        if (parentId) yield* PubSub.publish(done, { sessionId: child, parentId, rootId: sessionId })
-        return
+        const parentId = watcher.parents.get(child)
+        if (parentId) yield* PubSub.publish(finishedHub, { sessionId: child, parentId, rootId: sessionId })
       })
 
       const handle = (sessionId: Session.ID, watcher: Watcher) => (frame: SessionEvent.Frame) =>
@@ -199,7 +198,8 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
           )
           yield* titles.frame(sessionId, frame)
           yield* requests.frame(sessionId, frame)
-          yield* family(sessionId, watcher, frame)
+          if (frame.type === "server.connected") yield* PubSub.publish(connectedHub, sessionId)
+          yield* trackSubagents(sessionId, watcher, frame)
           if (Option.isNone(delivered)) return
           const kept = yield* admit(watcher, sessionId, delivered.value).pipe(
             Effect.catchCause((cause) =>
@@ -219,7 +219,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
           link,
           hub,
           pending: new Map(),
-          children: new Map(),
+          parents: new Map(),
           log: [],
           base: 0,
           next: 0,
@@ -247,11 +247,11 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
         speaker: (spaceId, message) => speaker(Option.some(spaceId), message),
         name: nameOf,
         me: Effect.option(me),
-        child: (sessionId) =>
+        subagent: (sessionId) =>
           Effect.sync(() =>
             Option.firstSomeOf(
               [...watchers.entries()].map(([rootId, entry]) =>
-                Option.map(Option.fromNullishOr(entry.watcher.children.get(sessionId)), (parentId) => ({
+                Option.map(Option.fromNullishOr(entry.watcher.parents.get(sessionId)), (parentId) => ({
                   sessionId,
                   parentId,
                   rootId,
@@ -259,8 +259,8 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
               ),
             ),
           ),
-        finished: Effect.map(PubSub.subscribe(done), Stream.fromSubscription),
-        connected: Effect.map(PubSub.subscribe(opened), Stream.fromSubscription),
+        finished: Effect.map(PubSub.subscribe(finishedHub), Stream.fromSubscription),
+        connected: Effect.map(PubSub.subscribe(connectedHub), Stream.fromSubscription),
         watch: Effect.fn("Mirror.watch")(function* (sessionId) {
           yield* lock.withPermit(
             Effect.gen(function* () {
