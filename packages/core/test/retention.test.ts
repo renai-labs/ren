@@ -5,7 +5,7 @@ import { Testing } from "@ren/db/testing"
 import { Schedule } from "@ren/schema/schedule"
 import { ScheduleRun } from "@ren/schema/schedule-run"
 import { Session } from "@ren/schema/session"
-import { eq, inArray } from "drizzle-orm"
+import { asc, eq, inArray } from "drizzle-orm"
 import { Deferred, Duration, Effect, Layer, Schema } from "effect"
 import { SqlClient } from "effect/sql"
 import { WorkflowEngine } from "effect/workflow"
@@ -201,7 +201,7 @@ describe("Retention", () => {
   )
 
   it.live(
-    "a usage event from a day that ended more than 180 days ago is archived to the drive bucket, then deleted; an event from 179 days ago stays",
+    "a usage event that happened and arrived before the kept days is archived to the drive bucket, then deleted; an event from 179 days ago, or one from 181 days ago that arrived now, stays",
     () =>
       Effect.gen(function* () {
         const database = yield* Database.Service
@@ -220,14 +220,16 @@ describe("Retention", () => {
           cost_micro_usd: 5000,
           data: { requested_model: "anthropic/claude-sonnet-4-5", served_model: "anthropic/claude-sonnet-4-5" },
         })
-        const old = event(daysAgo(181))
+        const old = { ...event(daysAgo(181)), received_at: daysAgo(181) }
         const recent = event(daysAgo(179))
-        yield* database.db.insert(Database.Schema.usage_event).values([old, recent])
+        const late = event(daysAgo(181))
+        yield* database.db.insert(Database.Schema.usage_event).values([old, recent, late])
         yield* retention.run
         const left = yield* database.db
           .select({ id: Database.Schema.usage_event.id })
           .from(Database.Schema.usage_event)
           .where(eq(Database.Schema.usage_event.organization, owner.organizationId))
+          .orderBy(asc(Database.Schema.usage_event.id))
         const prefix = `${owner.organizationId}/usage/`
         const listed = yield* Effect.promise(() =>
           storage.s3.send(new ListObjectsV2Command({ Bucket: storage.bucket, Prefix: prefix })),
@@ -248,7 +250,7 @@ describe("Retention", () => {
           left.map((row) => row.id),
           keys.map((key) => key.slice(prefix.length, prefix.length + 10)),
           archived.flat(),
-        ]).toEqual([[recent.id], [old.time.toISOString().slice(0, 10)], [old.id]])
+        ]).toEqual([[recent.id, late.id].toSorted(), [old.time.toISOString().slice(0, 10)], [old.id]])
       }),
   )
 

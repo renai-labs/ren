@@ -50,10 +50,12 @@ export const layer = Layer.effect(
         .orderBy(desc(events.time))
         .limit(1)
         .pipe(Effect.orDie)
-      const since = Option.map(Option.fromNullishOr(newest.at(0)), (row) =>
-        DateTime.subtractDuration(DateTime.fromDateUnsafe(row.time), overlap),
-      )
-      const spans = yield* provider.metered(since)
+      const kept = Usage.keptFrom(yield* DateTime.now)
+      const since = Option.match(Option.fromNullishOr(newest.at(0)), {
+        onNone: () => kept,
+        onSome: (row) => DateTime.max(DateTime.subtractDuration(DateTime.fromDateUnsafe(row.time), overlap), kept),
+      })
+      const spans = yield* provider.metered(Option.some(since))
       yield* Effect.forEach(
         Array.chunksOf(spans, 500),
         (batch) =>

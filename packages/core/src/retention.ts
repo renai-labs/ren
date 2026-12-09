@@ -10,6 +10,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Drives } from "./drives.js"
 import { DurableRunner } from "./durable-runner.js"
 import { ObjectStorage } from "./object-storage.js"
+import { Usage } from "./usage.js"
 
 export interface Interface {
   readonly run: Effect.Effect<void>
@@ -20,8 +21,6 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Re
 export const keep = Duration.days(30)
 
 export const keepRuns = Duration.days(7)
-
-export const keepUsage = Duration.days(180)
 
 const usageBatch = 10_000
 
@@ -34,7 +33,7 @@ const chats = Database.Schema.agent_session
 
 const usage = Database.Schema.usage_event
 
-// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal; a schedule run goes 30 days after its time; the rows of a durable run go 7 days after it ended; a usage event goes to the drive bucket, then out of the table, once its UTC day ended more than 180 days ago.
+// oxlint-disable-next-line ren/no-comments -- A chat goes 30 days after its last activity, with its subagent chats and transcript; a removed message row goes 30 days after its removal; a schedule run goes 30 days after its time; the rows of a durable run go 7 days after it ended.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -83,20 +82,15 @@ export const layer = Layer.effect(
         .where(lt(Database.Schema.webhook_request.received_at, cutoff))
         .pipe(Effect.orDie)
       yield* drives.sweep(cutoff)
+      const kept = DateTime.toDateUtc(Usage.keptFrom(DateTime.makeUnsafe(now)))
       const days = yield* database.db
         .selectDistinct({
           organization: usage.organization,
           day: sql<Date>`date_trunc('day', ${usage.time})`.mapWith(usage.time),
         })
         .from(usage)
-        .where(
-          lt(
-            usage.time,
-            DateTime.toDateUtc(DateTime.startOf(DateTime.makeUnsafe(now - Duration.toMillis(keepUsage)), "day")),
-          ),
-        )
+        .where(and(lt(usage.time, kept), lt(usage.received_at, kept)))
         .pipe(Effect.orDie)
-      // oxlint-disable-next-line ren/no-comments -- A file is named by its first and last position, so a run that stopped between the upload and the delete writes the same file again.
       yield* Effect.forEach(
         days,
         (each) =>
@@ -112,6 +106,7 @@ export const layer = Layer.effect(
                     usage.time,
                     DateTime.toDateUtc(DateTime.addDuration(DateTime.fromDateUnsafe(each.day), Duration.days(1))),
                   ),
+                  lt(usage.received_at, kept),
                 ),
               )
               .orderBy(asc(usage.position))
