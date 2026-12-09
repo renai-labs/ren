@@ -19,7 +19,7 @@ import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth"
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api"
 import { bearer, emailOTP, jwt, organization } from "better-auth/plugins"
 import { genericOAuth } from "better-auth/plugins/generic-oauth"
-import { and, eq } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 import { Option, Schema } from "effect"
 import { AuthEmail } from "./auth-email.js"
 import { DefaultOrganization } from "./default-organization.js"
@@ -135,6 +135,19 @@ const SlugConflict = Schema.Struct({
     constraint: Schema.Literals(["organization_slug_key", "organization_slug_uidx"]),
   }),
 })
+
+const NewMember = Schema.Struct({ userId: Schema.String, organizationId: Schema.String, role: Schema.String })
+
+const owns = (role: string) => role.split(",").includes("owner")
+
+const ownedOrganizations = (database: Pick<AuthDatabase.Interface["db"], "$count">, userId: string) =>
+  database.$count(
+    Database.Schema.member,
+    and(
+      eq(Database.Schema.member.userId, userId),
+      sql`'owner' = any(string_to_array(${Database.Schema.member.role}, ','))`,
+    ),
+  )
 
 const generateId = (options: { model: string }) => {
   const generate = ids.get(options.model)
@@ -339,11 +352,7 @@ export const make = (input: Input) => {
     roles: OrganizationAccess.roles,
     invitationExpiresIn: 60 * 60 * 24 * 7,
     requireEmailVerificationOnInvitation: false,
-    organizationLimit: async (user) =>
-      (await input.database.$count(
-        Database.Schema.member,
-        and(eq(Database.Schema.member.userId, user.id), eq(Database.Schema.member.role, "owner")),
-      )) >= input.organizationLimit,
+    organizationLimit: async (user) => (await ownedOrganizations(input.database, user.id)) >= input.organizationLimit,
     organizationHooks: {
       afterCreateOrganization: async (data) => {
         await input.provisioning.applyDefaultModel(data.organization.id)
@@ -385,10 +394,43 @@ export const make = (input: Input) => {
     trustedOrigins: [...input.trustedOrigins, ...mobileOrigins],
     database: (options) => {
       const adapter = drizzleAdapter(input.database, { provider: "pg", schema: Database.Schema })(options)
+      const createOwner = async <T extends Record<string, unknown>, R = T>(
+        args: Parameters<typeof adapter.create<T, R>>[0],
+        member: typeof NewMember.Type,
+      ) => {
+        const created = await input.database.transaction(async (tx) => {
+          await tx
+            .select({ id: Database.Schema.user.id })
+            .from(Database.Schema.user)
+            .where(eq(Database.Schema.user.id, member.userId))
+            .for("update")
+          const founding =
+            (await tx.$count(
+              Database.Schema.member,
+              eq(Database.Schema.member.organizationId, member.organizationId),
+            )) === 0
+          if (founding && (await ownedOrganizations(tx, member.userId)) >= input.organizationLimit) {
+            await tx
+              .delete(Database.Schema.organization)
+              .where(eq(Database.Schema.organization.id, member.organizationId))
+            return null
+          }
+          return drizzleAdapter(tx, { provider: "pg", schema: Database.Schema })(options).create<T, R>(args)
+        })
+        if (!created)
+          throw APIError.from(
+            "FORBIDDEN",
+            organizationPlugin.$ERROR_CODES.YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS,
+          )
+        return created
+      }
       return {
         ...adapter,
         create: <T extends Record<string, unknown>, R = T>(args: Parameters<typeof adapter.create<T, R>>[0]) =>
-          adapter.create<T, R>(args).catch((error: unknown) => {
+          (args.model === "member" && Schema.is(NewMember)(args.data) && owns(args.data.role)
+            ? createOwner<T, R>(args, args.data)
+            : adapter.create<T, R>(args)
+          ).catch((error: unknown) => {
             if (args.model === "organization" && Schema.is(SlugConflict)(error)) {
               throw APIError.from("BAD_REQUEST", organizationPlugin.$ERROR_CODES.ORGANIZATION_SLUG_ALREADY_TAKEN)
             }

@@ -438,10 +438,67 @@ describe("Auth", () => {
         const owner = sessionCookie(yield* register("ida@gmail.com", "Ida Rhodes"))
         expect(yield* create("ida-side", owner)).toBe(403)
 
+        const membership = (yield* get("/organization/get-full-organization", owner)).members[0]
+        const promoted = yield* post(
+          "/organization/update-member-role",
+          { memberId: membership.id, role: ["owner", "admin"] },
+          owner,
+        )
+        expect(promoted.status).toBe(200)
+        expect(yield* create("ida-side", owner)).toBe(403)
+
         const invited = yield* post("/organization/invite-member", { email: "joan@gmail.com", role: "member" }, owner)
         const joiner = sessionCookie(yield* register("joan@gmail.com", "Joan Clarke"))
         yield* post("/organization/accept-invitation", { invitationId: (yield* json(invited)).id }, joiner)
         expect(yield* create("joan-own", joiner)).toBe(200)
+      }),
+  )
+
+  testEffect(layer({ SKIP_EMAIL_VERIFICATION: "true", ORGANIZATION_LIMIT: "1" })).live(
+    "creates one organization when two creates race at the limit",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const owner = sessionCookie(yield* register("ida@gmail.com", "Ida Rhodes"))
+        const invited = yield* post("/organization/invite-member", { email: "joan@gmail.com", role: "member" }, owner)
+        const joiner = sessionCookie(yield* register("joan@gmail.com", "Joan Clarke"))
+        yield* post("/organization/accept-invitation", { invitationId: (yield* json(invited)).id }, joiner)
+
+        const locked = yield* Deferred.make<void>()
+        const release = yield* Deferred.make<void>()
+        const holder = yield* sql
+          .withTransaction(
+            Effect.gen(function* () {
+              yield* sql`lock table member in share row exclusive mode`
+              yield* Deferred.succeed(locked, undefined)
+              yield* Deferred.await(release)
+            }),
+          )
+          .pipe(Effect.forkChild)
+        yield* Deferred.await(locked)
+
+        const creates = yield* Effect.all(
+          [
+            post("/organization/create", { name: "Joan One", slug: "joan-one" }, joiner),
+            post("/organization/create", { name: "Joan Two", slug: "joan-two" }, joiner),
+          ],
+          { concurrency: "unbounded" },
+        ).pipe(Effect.forkChild)
+        yield* sql<{ waiting: number }>`
+          select count(*)::int as waiting from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+          Effect.map((rows) => rows[0]?.waiting ?? 0),
+          Effect.repeat({ until: (waiting) => waiting >= 2, schedule: Schedule.spaced("10 millis"), times: 500 }),
+        )
+        yield* Deferred.succeed(release, undefined)
+        yield* Fiber.join(holder)
+
+        expect(
+          (yield* Fiber.join(creates)).map((response) => response.status).toSorted((left, right) => left - right),
+        ).toEqual([200, 403])
+        const rows = yield* sql<{ n: number }>`
+          select count(*)::int as n from organization where slug in ('joan-one', 'joan-two')`
+        expect(rows).toEqual([{ n: 1 }])
       }),
   )
 
