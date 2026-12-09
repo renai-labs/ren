@@ -1,5 +1,5 @@
 import { useRef, useState } from "react"
-import { Activity, PatchFiles, TimelineDetail, TimelineText, ToolDisplay, ToolState } from "@ren/chat"
+import { Activity, PatchFiles, Projection, TimelineDetail, TimelineText, ToolDisplay, ToolState } from "@ren/chat"
 import { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { IconBrain, IconChevronRight, IconMessage, IconTimeline } from "@tabler/icons-react"
@@ -66,41 +66,42 @@ const thinkingOf = (message: SessionMessage.Assistant, content: SessionMessage.R
   }
 }
 
-const itemsOf = (message: SessionMessage.Info, detail: TimelineDetail.Detail): ReadonlyArray<Item> => {
+// oxlint-disable-next-line ren/no-comments -- What Ren wrote before a tool call of the same run is an update and stays in the turn; the answer, which the chat shows, leaves.
+const itemsOf = (
+  message: SessionMessage.Info,
+  view: { readonly detail: TimelineDetail.Detail; readonly commentary: ReadonlySet<SessionMessage.Content> },
+): ReadonlyArray<Item> => {
   if (message.type === "shell")
-    return detail.shell.placement === "hidden" ? [] : [{ kind: "shell", key: message.id, message }]
+    return view.detail.shell.placement === "hidden" ? [] : [{ kind: "shell", key: message.id, message }]
   if (message.type !== "assistant") return []
   return message.content.flatMap((content, index): ReadonlyArray<Item> => {
     const key = `${message.id}:${index}`
     const category = TimelineDetail.category(content)
-    if (category && detail[category].placement === "hidden") return []
+    if (category && view.detail[category].placement === "hidden") return []
     if (content.type === "reasoning") return [thinkingOf(message, content, key)]
-    if (content.type === "text") return content.text.trim() ? [{ kind: "update", key, text: content.text.trim() }] : []
+    if (content.type === "text")
+      return content.text.trim() && view.commentary.has(content)
+        ? [{ kind: "update", key, text: content.text.trim() }]
+        : []
     return Activity.listed(content) ? [{ kind: "tool", key, tool: content }] : []
   })
 }
 
-// oxlint-disable-next-line ren/no-comments -- What Ren wrote before a tool call is an update and stays in the turn; text after the last tool call is the answer, which the chat shows, so it leaves.
-const withUpdates = (items: ReadonlyArray<Item>) => {
-  const lastWork = items.findLastIndex((item) => item.kind === "tool" || item.kind === "shell")
-  return items.filter((item, index) => item.kind !== "update" || index < lastWork)
-}
-
-const turnsOf = (messages: ReadonlyArray<SessionMessage.Info>, detail: TimelineDetail.Detail): ReadonlyArray<Turn> =>
-  messages
-    .reduce<Array<{ id: string; prompt: string; at: number; items: Array<Item> }>>((turns, message) => {
-      if (message.type === "user") {
-        turns.push({ id: message.id, prompt: message.text, at: millis(message.time.created), items: [] })
-        return turns
-      }
-      const items = itemsOf(message, detail)
-      if (items.length === 0) return turns
-      const last = turns.at(-1)
-      if (last) last.items.push(...items)
-      else turns.push({ id: message.id, prompt: "", at: millis(message.time.created), items: [...items] })
+const turnsOf = (messages: ReadonlyArray<SessionMessage.Info>, detail: TimelineDetail.Detail): ReadonlyArray<Turn> => {
+  const view = { detail, commentary: Projection.commentary(messages) }
+  return messages.reduce<Array<{ id: string; prompt: string; at: number; items: Array<Item> }>>((turns, message) => {
+    if (message.type === "user") {
+      turns.push({ id: message.id, prompt: message.text, at: millis(message.time.created), items: [] })
       return turns
-    }, [])
-    .map((turn) => Object.assign(turn, { items: withUpdates(turn.items) }))
+    }
+    const items = itemsOf(message, view)
+    if (items.length === 0) return turns
+    const last = turns.at(-1)
+    if (last) last.items.push(...items)
+    else turns.push({ id: message.id, prompt: "", at: millis(message.time.created), items: [...items] })
+    return turns
+  }, [])
+}
 
 const titleOf = (item: Step) => (item.kind === "shell" ? `Ran ${item.message.command}` : Activity.of(item.tool).text)
 
