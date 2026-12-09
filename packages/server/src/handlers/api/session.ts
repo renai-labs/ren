@@ -19,6 +19,15 @@ export const SessionHandler = HttpApiBuilder.group(Api, "session", (handlers) =>
         ),
       )
       .handle("session.archive", Primitive.archive(sessions.archive))
-      .handle("session.import", Primitive.update(sessions.import))
+      .handle("session.import", (request) =>
+        Effect.flatMap(Primitive.currentActor, (actor) =>
+          sessions.import(actor, request.params.id, request.payload),
+        ).pipe(
+          Effect.catchTags({
+            ...Primitive.failures,
+            "Models.Unavailable": () => Primitive.unavailable({ message: "Ren can’t reach models right now." }),
+          }),
+        ),
+      )
   }),
 )

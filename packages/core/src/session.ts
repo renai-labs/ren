@@ -71,7 +71,10 @@ export type Interface = Omit<Primitive.Interface<typeof Session.definition>, "cr
     actor: Actor.Info,
     id: Session.ID,
     input: Session.ImportInput,
-  ) => Effect.Effect<Session.Info, Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid>
+  ) => Effect.Effect<
+    Session.Info,
+    Primitive.NotFound | Primitive.Forbidden | Primitive.Conflict | Primitive.Invalid | Models.Unavailable
+  >
   readonly access: (
     actor: Actor.Info,
     id: Session.ID,

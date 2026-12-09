@@ -322,7 +322,9 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
     Effect.gen(function* () {
       const opened = yield* setup()
       const edit: SessionMessage.Tool = {
-        ...Messages.tool(2),
+        type: "tool",
+        executed: true,
+        time: Messages.tool(2).time,
         id: "call_2",
         name: "edit",
         state: {
@@ -333,7 +335,9 @@ test("the activity panel's tools are the session's latest tool calls, newest fir
         },
       }
       const failed: SessionMessage.Tool = {
-        ...Messages.tool(3),
+        type: "tool",
+        executed: true,
+        time: Messages.tool(3).time,
         id: "call_3",
         name: "shell",
         state: {

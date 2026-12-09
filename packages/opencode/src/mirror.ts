@@ -163,6 +163,24 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
         return true
       })
 
+      // oxlint-disable-next-line ren/no-comments -- A subagent's events come on its root session's chat; its parent is the root or an earlier subagent.
+      const family = Effect.fnUntraced(function* (sessionId: Session.ID, watcher: Watcher, frame: SessionEvent.Frame) {
+        if (frame.type === "server.connected") {
+          yield* PubSub.publish(opened, sessionId)
+          return
+        }
+        if (frame.type === "session.created" && frame.data.parentID) {
+          if (frame.data.parentID === sessionId || watcher.children.has(frame.data.parentID))
+            watcher.children.set(frame.data.sessionID, frame.data.parentID)
+          return
+        }
+        if (!ends.has(frame.type) || !("sessionID" in frame.data)) return
+        const child = Session.ID.make(frame.data.sessionID)
+        const parentId = watcher.children.get(child)
+        if (parentId) yield* PubSub.publish(done, { sessionId: child, parentId, rootId: sessionId })
+        return
+      })
+
       const handle = (sessionId: Session.ID, watcher: Watcher) => (frame: SessionEvent.Frame) =>
         Effect.gen(function* () {
           const delivered =
@@ -181,19 +199,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session">) =>
           )
           yield* titles.frame(sessionId, frame)
           yield* requests.frame(sessionId, frame)
-          if (frame.type === "server.connected") yield* PubSub.publish(opened, sessionId)
-          // oxlint-disable-next-line ren/no-comments -- A subagent's events come on its root session's chat; its parent is the root or an earlier subagent.
-          if (
-            frame.type === "session.created" &&
-            frame.data.parentID &&
-            (frame.data.parentID === sessionId || watcher.children.has(frame.data.parentID))
-          )
-            watcher.children.set(frame.data.sessionID, frame.data.parentID)
-          if (ends.has(frame.type) && "sessionID" in frame.data) {
-            const child = Session.ID.make(frame.data.sessionID)
-            const parentId = watcher.children.get(child)
-            if (parentId) yield* PubSub.publish(done, { sessionId: child, parentId, rootId: sessionId })
-          }
+          yield* family(sessionId, watcher, frame)
           if (Option.isNone(delivered)) return
           const kept = yield* admit(watcher, sessionId, delivered.value).pipe(
             Effect.catchCause((cause) =>

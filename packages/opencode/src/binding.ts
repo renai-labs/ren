@@ -13,7 +13,7 @@ export const Info = Schema.Struct({
   spaceId: Space.ID,
   sessionId: Schema.optionalKey(Session.ID),
   rootId: Schema.optionalKey(Session.ID).annotate({
-    description: "A subagent's: the Ren session whose chat carries its events.",
+    description: "A subagent’s: the Ren session whose chat carries its events.",
   }),
 })
 

@@ -170,7 +170,7 @@ export const layer = (ctx: Pick<Plugin.Context, "session" | "location">) =>
         if (Option.isNone(found)) return yield* new OpenError({ message: `${raw} is not a Ren subagent in use here.` })
         const ids = found.value
         const root = yield* bindings.get(ids.rootId).pipe(Effect.mapError(unavailable("Could not read the parent.")))
-        if (Option.isNone(root)) return yield* new OpenError({ message: "The subagent's Ren session is not here." })
+        if (Option.isNone(root)) return yield* new OpenError({ message: "The subagent’s Ren session is not here." })
         const providerID = yield* provider.id
         if (Option.isNone(providerID)) return yield* new OpenError({ message: RenProvider.taken })
         const failed = unavailable("Could not read the Ren subagent from its brain.")

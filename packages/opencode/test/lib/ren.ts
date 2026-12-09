@@ -429,7 +429,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
       if (request.method === "DELETE") state.inbox = state.inbox.filter((item) => item.id !== id)
       else {
         const delivery = Schema.decodeUnknownSync(Delivered)(await request.json()).delivery
-        state.inbox = state.inbox.map((item) => (item.id === id ? { ...item, delivery } : item))
+        state.inbox = state.inbox.map((item) => (item.id === id ? Struct.assign(item, { delivery }) : item))
       }
       return new Response(null, { status: 204 })
     },
@@ -742,14 +742,7 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
       return new Response(null, { status: 204 })
     },
   }
-  const rest = async (url: URL, request: Request) => {
-    const parts = url.pathname.split("/")
-    if (url.pathname === "/sessions") {
-      const input = Schema.decodeUnknownSync(Created)(await request.json())
-      state.created.push(input)
-      await options.created?.(input.id)
-      return Response.json(info(input.id, input.spaceId))
-    }
+  const spaceRoute = async (url: URL, request: Request): Promise<Response | undefined> => {
     if (url.pathname === `/spaces/${state.spaceId}/profiles`)
       return Response.json(Schema.encodeSync(AppProfile.Reach)({ profiles: state.profiles }))
     if (url.pathname === "/credentials/connect") {
@@ -780,6 +773,18 @@ export const make = Effect.fnUntraced(function* (options: Options = {}) {
           { kind: "github", installed: state.github.length > 0, repositories: state.github },
         ]),
       )
+    return undefined
+  }
+  const rest = async (url: URL, request: Request) => {
+    const parts = url.pathname.split("/")
+    if (url.pathname === "/sessions") {
+      const input = Schema.decodeUnknownSync(Created)(await request.json())
+      state.created.push(input)
+      await options.created?.(input.id)
+      return Response.json(info(input.id, input.spaceId))
+    }
+    const settled = await spaceRoute(url, request)
+    if (settled) return settled
     if (url.pathname === "/spaces")
       return Response.json({
         items: state.spaces.map(space),

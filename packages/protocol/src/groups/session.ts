@@ -8,7 +8,7 @@ export const SessionGroup = Primitive.group(Session.definition, "sdk", [
   Primitive.get(Session.definition),
   Primitive.create(Session.definition),
   Primitive.archive(Session.definition),
-  Primitive.action(Session.definition, "import", { invalid: true })
+  Primitive.action(Session.definition, "import", { invalid: true, unavailable: true })
     .annotateMerge(
       OpenApi.annotations({
         summary: "Import session",

@@ -6918,6 +6918,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "UnavailableError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnavailableErrorEncoded"
+                }
+              }
+            }
           }
         },
         "description": "Create a session in a space from a transcript that a harness exported, such as a person’s own OpenCode session, with the same ID, history and title. Its brain restores the history when it starts, and the next message goes on from it. Importing the same ID again into the same space, as the same person, starts its brain again and changes nothing else. A body is at most 32 MiB.",

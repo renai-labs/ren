@@ -13,7 +13,7 @@ class ConnectError extends Schema.TaggedError<ConnectError>()("Connections.Conne
 
 const Options = Schema.Struct({ appUrl: Schema.optional(Schema.String) })
 
-const worst: ReadonlyArray<AppProfile.ItemStatus> = ["reconnect", "missing", "unavailable", "ok"]
+const rank: Record<AppProfile.ItemStatus, number> = { reconnect: 0, missing: 1, unavailable: 2, ok: 3 }
 
 // oxlint-disable-next-line ren/no-comments -- The apps a new chat of the selected space reaches, as the web app's apps of a space; a sign-in finishes in the browser, everything else in the web app.
 export const make = (options: Readonly<Record<string, unknown>>) =>
@@ -47,7 +47,10 @@ export const make = (options: Readonly<Record<string, unknown>>) =>
             profileId: profile.id,
             appId: profile.appId,
             name: profile.name,
-            status: worst.find((status) => needed.some((item) => item.status === status)) ?? "ok",
+            status: needed.reduce<AppProfile.ItemStatus>(
+              (found, item) => (rank[item.status] < rank[found] ? item.status : found),
+              "ok",
+            ),
             signIn: needed.flatMap((item) =>
               item.status !== "ok" && (item.kind === "oauth" || item.kind === "provider") && "mcp" in item.item
                 ? [item.item.mcp]

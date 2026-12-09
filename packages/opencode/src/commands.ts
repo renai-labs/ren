@@ -119,7 +119,7 @@ export const apps = (surface: InfoSurface) => {
       }
       browse(surface, `Sign in to ${found.name}`, started.url)
       surface.ui.toast.show({
-        message: `Finish signing in to ${found.name} in the browser. The next turn of the space's sessions can use it.`,
+        message: `Finish signing in to ${found.name} in the browser. The next turn of the space’s sessions can use it.`,
         variant: "info",
       })
     })

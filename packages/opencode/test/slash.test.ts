@@ -20,7 +20,7 @@ test("a Ren session's commands that OpenCode does not have become OpenCode comma
       const ren = yield* RenServer.make()
       ren.state.commands = [
         { name: "feedback", description: "Send feedback to Ren" },
-        { name: "init", description: "Ren's init" },
+        { name: "init", description: "Ren’s init" },
       ]
       ren.state.answer = (prompt) => {
         ren.state.delivered.add(prompt.id)

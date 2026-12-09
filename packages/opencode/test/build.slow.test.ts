@@ -34,6 +34,8 @@ test("the build inlines the Ren packages, only the chat modules the plugin uses,
   expect(inlined.filter((file) => file.startsWith("packages/chat/"))).toEqual([
     "packages/chat/src/chat-access.ts",
     "packages/chat/src/connection.ts",
+    "packages/chat/src/repositories.ts",
+    "packages/chat/src/mentions.ts",
   ])
   expect(inlined.filter((file) => /node_modules\/(effect|@opencode|@opentui|solid-js|react)\//.test(file))).toEqual([])
   expect(await Bun.file(join(directory, "package.json")).text()).not.toMatch(/workspace:|catalog:/)

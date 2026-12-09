@@ -67,18 +67,19 @@ const diffOf = (metadata: Readonly<Record<string, unknown>>) => {
   return patches.length > 0 ? patches.join("\n") : text(metadata["diff"])
 }
 
+const outputOf = (state: SessionMessage.ToolState) => {
+  if (state.status === "error") return state.error.message
+  if (state.status !== "completed") return ""
+  return state.content
+    .map((content) => (content.type === "text" ? content.text : `[file ${content.name ?? content.uri}]`))
+    .join("\n")
+}
+
 const toolOf = (part: SessionMessage.Tool): RenRpc.ToolCall => {
   const state = part.state
   const input = state.status === "streaming" ? {} : state.input
   const metadata = record("metadata" in state ? state.metadata : undefined)
-  const output =
-    state.status === "error"
-      ? state.error.message
-      : "content" in state
-        ? (state.content ?? [])
-            .map((content) => (content.type === "text" ? content.text : `[file ${content.name ?? content.uri}]`))
-            .join("\n")
-        : ""
+  const output = outputOf(state)
   return {
     id: part.id,
     name: part.name,
@@ -326,12 +327,9 @@ export const make = Effect.gen(function* () {
               (item) =>
                 Effect.gen(function* () {
                   const userId = item.payload.sender?.userId
-                  const from =
-                    !userId || Option.contains(me, userId)
-                      ? "You"
-                      : Option.isSome(bound)
-                        ? yield* mirror.name(bound.value.spaceId, userId)
-                        : "Member"
+                  if (!userId || Option.contains(me, userId))
+                    return { id: item.id, text: item.payload.text, delivery: item.delivery, from: "You" }
+                  const from = Option.isSome(bound) ? yield* mirror.name(bound.value.spaceId, userId) : "Member"
                   return { id: item.id, text: item.payload.text, delivery: item.delivery, from }
                 }),
             ),

@@ -17,6 +17,19 @@ const marks: Record<RenRpc.ToolCall["status"], string> = {
   error: "✗",
 }
 
+const label = (entry: Entry) => {
+  if (entry.type === "waiting") return `⧗ ${entry.waiting.from}: ${entry.waiting.text.replaceAll(/\s+/gu, " ")}`
+  if (entry.type === "tool")
+    return `${marks[entry.tool.status]} ${entry.tool.name}${entry.tool.title ? ` ${entry.tool.title}` : ""}`
+  const fallback = entry.work.type === "shell" ? "Command" : "Subagent"
+  return `${entry.work.type === "shell" ? "$ " : "@ "}${entry.work.label || fallback}`
+}
+
+const note = (entry: Entry) => {
+  if (entry.type === "waiting") return entry.waiting.delivery === "queue" ? " · after the turn" : " · at the next step"
+  return entry.type === "work" && entry.work.blocking ? " · the turn waits for it" : ""
+}
+
 export function Activity(props: {
   readonly context: Plugin.Context
   readonly reader: Parameters<typeof RenPanels.activity>[0]
@@ -133,19 +146,8 @@ export function Activity(props: {
                     wrapMode="none"
                   >
                     {at() === index() ? "▸ " : "  "}
-                    {entry.type === "waiting"
-                      ? `⧗ ${entry.waiting.from}: ${entry.waiting.text.replaceAll(/\s+/gu, " ")}`
-                      : entry.type === "work"
-                        ? `${entry.work.type === "shell" ? "$ " : "@ "}${entry.work.label || (entry.work.type === "shell" ? "Command" : "Subagent")}`
-                        : `${marks[entry.tool.status]} ${entry.tool.name}${entry.tool.title ? ` ${entry.tool.title}` : ""}`}
-                    <span style={{ fg: theme.text.muted }}>
-                      {entry.type === "work" && entry.work.blocking ? " · the turn waits for it" : ""}
-                      {entry.type === "waiting"
-                        ? entry.waiting.delivery === "queue"
-                          ? " · after the turn"
-                          : " · at the next step"
-                        : ""}
-                    </span>
+                    {label(entry)}
+                    <span style={{ fg: theme.text.muted }}>{note(entry)}</span>
                   </text>
                 )}
               </For>

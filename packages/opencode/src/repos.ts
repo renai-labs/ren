@@ -1,6 +1,6 @@
 export * as Repos from "./repos.js"
 
-import { Repositories } from "@ren/chat"
+import { Repositories } from "@ren/chat/repositories"
 import { Effect, Schema } from "effect"
 import { Binding } from "./binding.js"
 import { RenApi } from "./ren.js"

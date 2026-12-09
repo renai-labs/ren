@@ -36,6 +36,13 @@ interface State {
   readonly turn: Turn.State
 }
 
+const unread = new Set(["server.heartbeat", "stream.ended", "models.changed"])
+
+const isUnread = (
+  frame: SessionEvent.Frame,
+): frame is Extract<SessionEvent.Frame, { readonly type: "server.heartbeat" | "stream.ended" | "models.changed" }> =>
+  unread.has(frame.type)
+
 const subagent =
   "This is a Ren subagent: Ren runs it, so it takes no messages here. Write in its parent session, which can continue it."
 
@@ -254,8 +261,7 @@ const turn = (input: {
       ): Effect.fn.Return<readonly [State, ReadonlyArray<Turn.Part>], TurnError> {
         if (frame.type === "server.connected")
           return yield* state.phase === "connecting" ? connect(state) : resync(state)
-        if (frame.type === "server.heartbeat" || frame.type === "stream.ended" || frame.type === "models.changed")
-          return [state, []]
+        if (isUnread(frame)) return [state, []]
         const delivered =
           frame.type === "session.inbox.delivered" && frame.data.sessionID === sessionID
             ? Option.some(frame.data.inboxID)

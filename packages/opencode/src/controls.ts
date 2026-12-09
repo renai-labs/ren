@@ -159,15 +159,7 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
   )
   yield* ctx.event
     .subscribe({
-      types: [
-        "session.model.selected",
-        "session.archived",
-        "session.unarchived",
-        "session.deleted",
-        "session.forked",
-        "session.revert.staged",
-        "session.revert.cleared",
-      ],
+      types: ["session.model.selected", "session.archived", "session.unarchived", "session.deleted", "session.forked"],
     })
     .pipe(
       Stream.runForEach((event) =>
@@ -194,18 +186,6 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
           }
           const bound = yield* own(sessionID)
           if (Option.isNone(bound)) return
-          if (event.type === "session.revert.staged" || event.type === "session.revert.cleared")
-            return yield* revert(
-              Session.ID.make(sessionID),
-              event.type === "session.revert.staged" ? event.data.revert.messageID : undefined,
-            ).pipe(
-              Effect.catch((error) =>
-                notice(
-                  sessionID,
-                  `Ren could not ${event.type === "session.revert.staged" ? "undo" : "redo"} this session: ${error.message}`,
-                ),
-              ),
-            )
           if (event.type === "session.archived") {
             const client = yield* ren.client
             return yield* client.session.archive({ id: Session.ID.make(sessionID) })
@@ -216,4 +196,19 @@ export const register = Effect.fn("Controls.register")(function* (ctx: Plugin.Co
       ),
       Effect.forkScoped,
     )
+  yield* ctx.event.subscribe({ types: ["session.revert.staged", "session.revert.cleared"] }).pipe(
+    Stream.runForEach((event) =>
+      Effect.gen(function* () {
+        const sessionID = event.data.sessionID
+        if (Option.isNone(yield* own(sessionID))) return
+        const staged = event.type === "session.revert.staged" ? event.data.revert.messageID : undefined
+        yield* revert(Session.ID.make(sessionID), staged).pipe(
+          Effect.catch((error) =>
+            notice(sessionID, `Ren could not ${staged ? "undo" : "redo"} this session: ${error.message}`),
+          ),
+        )
+      }).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not undo or redo on Ren", cause))),
+    ),
+    Effect.forkScoped,
+  )
 })
