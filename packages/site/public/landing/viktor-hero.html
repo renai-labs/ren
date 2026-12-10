@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<script src="embed.js"></script>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Viktor page · Hero product shot</title>
+<style>
+:root{--ease-out:cubic-bezier(0.23,1,0.32,1)}
+@font-face{font-family:"SF Pro Variable";font-style:normal;font-weight:1 1000;font-display:swap;src:url("assets/fonts/sf-pro.woff2") format("woff2")}
+:root{--font:"SF Pro Variable",-apple-system,system-ui,sans-serif;--mono:"Geist Mono",ui-monospace,monospace}
+[data-theme]{--canvas:#fafafa;--win:#ffffff;--side:#f9f9f9;--line:rgb(0 0 0 / .08);--line2:rgb(0 0 0 / .06);--ink:#1b1b1b;--ink2:#5d5d5d;--ink3:#8a8a8a;--sel:rgb(0 0 0 / .06);--skel:rgb(0 0 0 / .05);
+  --card:#ffffff;--card2:#f6f6f6;--chip:rgb(0 0 0 / .05);--chip-on:rgb(25 103 210 / .08);--chip-on-line:#1967d2;--mention:#1967d2;--mention-bg:rgb(25 103 210 / .08);--link:#1967d2;
+  --ok:#197735;--bad:#c5221f;--warn:#8a5700;--acc:#1967d2;--acc2:#cfcfcf;--del-bg:rgb(197 34 31 / .07);--del:#c5221f;--add-bg:rgb(47 138 82 / .09);--add:#197735;
+  --ren-bg:#000;--ren-fg:#fff;--perm:#ffffff;color-scheme:light}
+[data-theme="dark"]{--canvas:#090909;--win:#101010;--side:#0c0c0c;--line:rgb(255 255 255 / .08);--line2:rgb(255 255 255 / .06);--ink:#f1f1f1;--ink2:#a3a3a3;--ink3:#777777;--sel:rgb(255 255 255 / .08);--skel:rgb(255 255 255 / .06);
+  --card:#151515;--card2:#1b1b1b;--chip:rgb(255 255 255 / .06);--chip-on:rgb(138 180 248 / .12);--chip-on-line:#8ab4f8;--mention:#8ab4f8;--mention-bg:rgb(138 180 248 / .12);--link:#8ab4f8;
+  --ok:#53c878;--bad:#ff7b72;--warn:#e0a33a;--acc:#8ab4f8;--acc2:#3d3d3d;--del-bg:rgb(255 123 114 / .09);--del:#ff7b72;--add-bg:rgb(83 200 120 / .1);--add:#53c878;
+  --ren-bg:#000;--ren-fg:#fff;--perm:#151515;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{background:var(--canvas)}
+body{font:400 15px/22px var(--font);letter-spacing:-.005em;-webkit-font-smoothing:antialiased;min-height:100vh;display:grid;place-items:center;padding:48px 24px}
+svg{display:block;flex:none}
+
+/* Frame and window */
+.shot{position:relative;width:1200px;height:700px}
+.win{position:relative;width:100%;height:100%;overflow:hidden;background:var(--win);color:var(--ink)}
+.view{position:absolute;inset:0;display:grid;grid-template-columns:272px 1fr;grid-template-rows:56px 1fr;opacity:0;visibility:hidden;transition:opacity 260ms ease,visibility 0s 260ms}
+.view.on{opacity:1;visibility:visible;transition:opacity 260ms ease}
+.vh-l{background:var(--side);display:flex;align-items:center;gap:8px;padding:0 20px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font:600 17px/24px var(--font);letter-spacing:-.01em}
+.vh-l .chev{color:var(--ink3)}
+.vh-l .plus{margin-left:auto;color:var(--ink3)}
+.vh-r{display:flex;align-items:center;gap:8px;padding:0 20px;border-bottom:1px solid var(--line);font:600 17px/24px var(--font);letter-spacing:-.01em;min-width:0}
+.vh-r .chev{color:var(--ink3)}
+.ppl{margin-left:auto;display:flex;align-items:center;height:30px;padding:0 10px 0 4px;border-radius:8px;box-shadow:inset 0 0 0 1px var(--line);font:500 13px/16px var(--font);color:var(--ink2)}
+.ppl img{width:22px;height:22px;border-radius:6px;object-fit:cover;box-shadow:0 0 0 2px var(--win);margin-left:-5px}
+.ppl img:first-child{margin-left:0}
+.ppl span{margin-left:8px}
+.vside{background:var(--side);border-right:1px solid var(--line);padding:14px 10px;overflow:hidden;min-width:0}
+.vmain{position:relative;overflow:hidden;min-width:0}
+
+/* Slack sidebar */
+.sec{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;color:var(--ink2);font-size:15px}
+.chn{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:6px;color:var(--ink2);font-size:15px;transition:background 200ms ease,color 200ms ease}
+.chn[data-ch]{cursor:pointer}
+.chn .h{width:12px;text-align:center;color:var(--ink3);font-weight:500}
+.chn.on{background:var(--sel);color:var(--ink);font-weight:600}
+.chn img,.chn .rmk{width:18px;height:18px;border-radius:4px}
+.sk{display:flex;align-items:center;gap:10px;height:28px;padding:0 10px}
+.sk i{display:block;height:14px;border-radius:4px;background:var(--skel)}
+.sk i:first-child{width:16px}
+
+/* Slack messages */
+.list{position:absolute;inset:0;padding:16px 22px;display:flex;flex-direction:column;gap:14px}
+.m{display:flex;gap:12px}
+.m .av{width:38px;height:38px;border-radius:8px;object-fit:cover;flex:none}
+.rmk{display:grid;place-items:center;background:var(--ren-bg);color:var(--ren-fg);flex:none}
+.m .rmk{width:38px;height:38px;border-radius:8px;box-shadow:0 0 0 1px var(--line)}
+.mb{min-width:0;flex:1}
+.mh{display:flex;align-items:baseline;gap:8px;line-height:20px}
+.mh b{font-weight:600;font-size:15px}
+.mh .app{font:600 10px/14px var(--font);padding:0 4px;border-radius:3px;background:var(--chip);color:var(--ink2);align-self:center}
+.mh time{font-size:12px;color:var(--ink3)}
+.tx{color:var(--ink);font-size:15px;line-height:22px}
+.tx + .tx{margin-top:6px}
+.at{color:var(--mention);background:var(--mention-bg);border-radius:3px;padding:0 2px}
+.chk{margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.chk div{display:flex;align-items:center;gap:8px}
+.chk svg{color:var(--ok)}
+.lnk{color:var(--link);margin-top:6px;display:inline-flex;align-items:center;gap:6px}
+.rx{margin-top:8px;display:flex;gap:6px;height:24px}
+.rx span{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 8px;border-radius:12px;background:var(--chip);font-size:12px;line-height:16px;color:var(--ink2);box-shadow:inset 0 0 0 1px transparent;transition:transform 200ms var(--ease-out)}
+.rx span.mine{background:var(--chip-on);box-shadow:inset 0 0 0 1px var(--chip-on-line);color:var(--ink)}
+.rx span.pop{transform:scale(1.12)}
+.rx span.add{width:30px;justify-content:center;padding:0;color:var(--ink3)}
+.btns{margin-top:10px;display:flex;gap:8px}
+.btn{height:32px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;font-weight:500;font-size:14px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
+
+.cd{margin-top:10px;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px 16px;width:max-content;max-width:100%}
+.cd h4{font:600 14px/20px var(--font);margin-bottom:8px}
+.kpis{display:grid;grid-template-columns:repeat(2,120px);gap:8px}
+.kpi{border-radius:8px;background:var(--card2);padding:8px 10px;font-size:11px;line-height:14px;color:var(--ink2)}
+.kpi b{display:block;font-size:17px;line-height:22px;color:var(--ink);font-weight:650}
+.kpi .up{color:var(--ok)}.kpi .dn{color:var(--ok)}
+.chart line,.chart text{transition:opacity 300ms}
+.chart text{font:10px var(--font);fill:var(--ink3)}
+.chart .grid{stroke:var(--line2)}
+.chart .lw{stroke:var(--acc2);stroke-width:2;fill:none;stroke-dasharray:4 4}
+.chart .tw{stroke:var(--acc);stroke-width:2.5;fill:none;stroke-linecap:round;stroke-dasharray:420;stroke-dashoffset:420;transition:stroke-dashoffset 1400ms var(--ease-out)}
+.chart.on .tw{stroke-dashoffset:0}
+.chart .dot{fill:var(--acc);opacity:0;transition:opacity 300ms ease 1200ms}
+.chart.on .dot{opacity:1}
+.legend{display:flex;gap:14px;font-size:11px;color:var(--ink3);margin-top:2px;padding-left:28px}
+.legend i{display:inline-block;width:12px;height:2px;border-radius:1px;vertical-align:middle;margin-right:5px;background:var(--acc)}
+.legend i.l{background:var(--acc2)}
+.rows{display:flex;flex-direction:column}
+.rows .r{display:flex;align-items:center;gap:10px;height:34px;padding:0 2px;border-top:1px solid var(--line2);font-size:13px;opacity:0;transform:translateY(4px);transition:opacity 260ms ease,transform 300ms var(--ease-out)}
+.rows .r:first-child{border-top:0}
+.rows .r.on{opacity:1;transform:none}
+.rows .r .ic{width:22px;height:22px;border-radius:6px;background:var(--card2);display:grid;place-items:center;color:var(--ink2)}
+.rows .r .st{margin-left:auto;width:18px;height:18px;border-radius:9px;background:var(--ok);display:grid;place-items:center;color:#fff}
+.rows .r .st.bad{background:var(--bad);font:700 11px/18px var(--font);text-align:center}
+.rows .r small{color:var(--ink3);font-size:12px}
+.flow{display:flex;align-items:center;gap:0}
+.flow .rows{width:250px;padding:6px 12px;border-radius:10px;background:var(--card)}
+.flow .doc{width:118px;height:132px;border-radius:10px;background:var(--card);box-shadow:0 0 0 1px var(--line);padding:12px;display:flex;flex-direction:column;gap:7px}
+.flow .doc b{font:600 13px/16px var(--font)}
+.flow .doc i{display:block;height:5px;border-radius:3px;background:var(--line)}
+.flow .doc i.s{width:60%}
+.flow svg path{stroke:var(--line);fill:none;stroke-width:1.5}
+.cd.tint{background:var(--card2)}
+.diff{font:12.5px/30px var(--mono);border:1px solid var(--line);border-radius:8px;overflow:hidden;width:520px}
+.diff div{display:flex;padding:0 10px;white-space:pre}
+.diff .n{width:22px;color:var(--ink3)}
+.diff .d{background:var(--del-bg);color:var(--del)}
+.diff .a{background:var(--add-bg);color:var(--add)}
+.dh{display:flex;align-items:center;justify-content:space-between;font:12.5px/18px var(--mono);color:var(--ink2);margin-bottom:6px;width:520px}
+.dh span{background:var(--chip);border-radius:4px;padding:0 6px;font-size:11.5px}
+.bars{display:flex;flex-direction:column;gap:8px;width:440px}
+.bar{display:grid;grid-template-columns:170px 1fr 64px;align-items:center;gap:10px;font-size:12.5px;line-height:16px}
+.bar .t{height:10px;border-radius:5px;background:var(--card2);overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:5px;background:var(--acc2);width:0;transition:width 900ms var(--ease-out)}
+.bar.hot .t i{background:var(--bad)}
+.bar.top .t i{background:var(--acc)}
+.bar em{font-style:normal;color:var(--ink2);text-align:right}
+.big{display:flex;align-items:center;gap:20px}
+.big .n{font:650 52px/52px var(--font);letter-spacing:-.02em}
+.big .n small{display:block;font:400 12px/16px var(--font);color:var(--ink2);letter-spacing:0;margin-top:4px}
+.big svg path{stroke:var(--line);fill:none;stroke-width:1.2}
+.big svg circle{fill:var(--acc)}
+.task{display:flex;align-items:center;gap:12px;width:440px}
+.task .bd{border-left:4px solid var(--acc);padding-left:12px;flex:1}
+.task b{display:block;font-weight:600}
+.task .pill{display:inline-block;margin-top:4px;font-size:12px;line-height:18px;padding:0 8px;border-radius:9px;background:rgba(224,160,40,.16);color:var(--warn)}
+
+.in{opacity:0;transform:translateY(6px)}
+.in.on{opacity:1;transform:none;transition:opacity 300ms var(--ease-out),transform 360ms var(--ease-out)}
+
+/* Ren app view */
+.app{font-family:"SF Pro Variable",-apple-system,system-ui,sans-serif;letter-spacing:-.005em}
+.app .vside{background:var(--win)}
+.ach{display:flex;align-items:center;gap:10px;height:40px;padding:0 10px;border-radius:9px;color:var(--ink2);font-size:15px;white-space:nowrap;overflow:hidden}
+.ach.on{background:var(--sel);color:var(--ink);font-weight:500}
+.tile{display:grid;place-items:center;border-radius:50%;color:#fff;flex:none}
+.alist{position:absolute;inset:0;padding:16px 24px;display:flex;flex-direction:column;gap:14px;font-size:15px;line-height:22px}
+.goal{display:flex;gap:10px;align-items:flex-start;padding:10px 14px;border-radius:10px;background:var(--card2);font-size:13.5px;line-height:19px}
+.goal img{width:22px;height:22px;border-radius:11px;object-fit:cover}
+.goal span{color:var(--ink2);display:block;font-size:12.5px}
+.am{display:flex;gap:12px}
+.am img,.am .tile{width:30px;height:30px}
+.am img{border-radius:15px;object-fit:cover;flex:none}
+.am .mh b{font-weight:600;font-size:15px}
+.am .mh .tag{font-size:11px;line-height:16px;padding:0 6px;border-radius:5px;background:var(--chip);color:var(--ink2);align-self:center}
+.files{display:flex;gap:10px;margin-top:8px}
+.file{display:flex;align-items:center;gap:10px;width:300px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;font-size:13px;line-height:18px}
+.file .ic{width:30px;height:30px;border-radius:8px;background:var(--card2);display:grid;place-items:center;color:var(--ink2)}
+.file b{font-weight:600;display:block}
+.file span{color:var(--ink3)}
+.status{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--ink2);height:22px;padding-left:42px}
+.lattice{position:relative;width:14px;height:14px;color:var(--ink2);flex:none}
+.lattice i{position:absolute;width:4px;height:4px;border-radius:.7px;background:currentColor;opacity:.25;animation:comet 1.7s cubic-bezier(0.22,1,0.36,1) infinite both}
+@keyframes comet{0%{opacity:.9;transform:scale(1.12);animation-timing-function:linear}45%,100%{opacity:.25;transform:scale(1)}}
+.perm{margin-left:42px;display:flex;flex-direction:column;gap:12px;padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--perm);font-size:14px;line-height:20px;max-width:560px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+.perm .top{display:flex;gap:12px}
+.perm .pi{width:32px;height:32px;border-radius:8px;background:var(--chip);color:#c27c0e;display:grid;place-items:center;flex:none}
+.perm b{font-weight:600;display:block}
+.perm span{color:var(--ink2)}
+.perm .acts{margin-left:44px;display:flex;gap:8px}
+.perm .acts i{font-style:normal;height:32px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;font-weight:500;box-shadow:inset 0 0 0 1px var(--line)}
+.perm .acts i.p{background:var(--ink);color:var(--win);box-shadow:none}
+.perm .acts i.g{box-shadow:none;color:var(--ink2)}
+
+/* Email view */
+.mail{font-family:var(--font);font-size:14px;line-height:21px}
+.ib{display:flex;gap:10px;padding:10px;border-radius:10px;margin-bottom:2px}
+.ib.on{background:var(--sel)}
+.ib img,.ib .rmk{width:30px;height:30px;border-radius:15px;object-fit:cover}
+.ib .b{min-width:0;flex:1;font-size:13px;line-height:18px;color:var(--ink2)}
+.ib .b b{display:flex;justify-content:space-between;color:var(--ink);font-weight:600;font-size:14px}
+.ib .b b time{font-weight:400;font-size:11.5px;color:var(--ink3)}
+.ib .b span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chip{font:500 11px/20px var(--font);padding:0 7px;border-radius:5px;background:var(--chip);color:var(--ink2);letter-spacing:0}
+.mlist{position:absolute;inset:0;padding:18px 24px;display:flex;flex-direction:column}
+.em{padding:4px 0 18px}
+.em + .em{border-top:1px solid var(--line);padding-top:18px}
+.eh{display:flex;align-items:center;gap:10px}
+.eh img,.eh .rmk{width:32px;height:32px;border-radius:16px;object-fit:cover}
+.eh b{font-weight:600}
+.eh .addr{color:var(--ink3);font-size:12.5px}
+.eh time{margin-left:auto;color:var(--ink3);font-size:12.5px}
+.to{margin:6px 0 10px 42px;color:var(--ink3);font-size:12.5px;display:flex;align-items:center;gap:6px}
+.to .pillto{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px 0 3px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2)}
+.to .pillto .rmk{width:18px;height:18px;border-radius:9px}
+.eb{margin-left:42px;display:flex;flex-direction:column;gap:8px}
+.eb .lnk{margin:0}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){.in.on,.rows .r,.chart .tw,.chart .dot,.bar .t i,.lattice i,.view{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="shot">
+  <div class="win" id="win"></div>
+</div>
+<script>
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const AV = n => `assets/avatars/qf-${n}.jpg`;
+const P = {
+  ines: ['Ines Okafor-Lind', AV('ines')], tobias: ['Tobias Marchetti', AV('tobias')], hana: ['Hana Sato-Whitfield', AV('hana')],
+  rafael: ['Rafael Quintero', AV('rafael')], kwame: ['Kwame Boateng', AV('kwame')], freya: ['Freya Lindqvist', AV('freya')],
+};
+// Filled Heroicons (20/solid), as the Ren app draws them.
+const HI = {
+  check: '<path fill-rule="evenodd" clip-rule="evenodd" d="M16.704 4.153a.75.75 0 0 1 .143 1.052l-8 10.5a.75.75 0 0 1-1.127.075l-4.5-4.5a.75.75 0 0 1 1.06-1.06l3.894 3.893 7.48-9.817a.75.75 0 0 1 1.05-.143Z"/>',
+  ok: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z"/>',
+  chevd: '<path fill-rule="evenodd" clip-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z"/>',
+  chev: '<path fill-rule="evenodd" clip-rule="evenodd" d="M8.22 5.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L11.94 10 8.22 6.28a.75.75 0 0 1 0-1.06Z"/>',
+  plus: '<path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z"/>',
+  doc: '<path fill-rule="evenodd" clip-rule="evenodd" d="M4.5 2A1.5 1.5 0 0 0 3 3.5v13A1.5 1.5 0 0 0 4.5 18h11a1.5 1.5 0 0 0 1.5-1.5V7.621a1.5 1.5 0 0 0-.44-1.06l-4.12-4.122A1.5 1.5 0 0 0 11.378 2H4.5Zm2.25 8.5a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Zm0 3a.75.75 0 0 0 0 1.5h6.5a.75.75 0 0 0 0-1.5h-6.5Z"/>',
+  link: '<path d="M12.232 4.232a2.5 2.5 0 0 1 3.536 3.536l-1.225 1.224a.75.75 0 0 0 1.061 1.06l1.224-1.224a4 4 0 0 0-5.656-5.656l-3 3a4 4 0 0 0 .225 5.865.75.75 0 0 0 .977-1.138 2.5 2.5 0 0 1-.142-3.667l3-3Z"/><path d="M11.603 7.963a.75.75 0 0 0-.977 1.138 2.5 2.5 0 0 1 .142 3.667l-3 3a2.5 2.5 0 0 1-3.536-3.536l1.225-1.224a.75.75 0 0 0-1.061-1.06l-1.224 1.224a4 4 0 1 0 5.656 5.656l3-3a4 4 0 0 0-.225-5.865Z"/>',
+  search: '<path fill-rule="evenodd" clip-rule="evenodd" d="M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.452 4.391l3.328 3.329a.75.75 0 1 1-1.06 1.06l-3.329-3.328A7 7 0 0 1 2 9Z"/>',
+  pen: '<path d="m5.433 13.917 1.262-3.155A4 4 0 0 1 7.58 9.42l6.92-6.918a2.121 2.121 0 0 1 3 3l-6.92 6.918c-.383.383-.84.685-1.343.886l-3.154 1.262a.5.5 0 0 1-.65-.65Z"/><path d="M3.5 5.75c0-.69.56-1.25 1.25-1.25H10A.75.75 0 0 0 10 3H4.75A2.75 2.75 0 0 0 2 5.75v9.5A2.75 2.75 0 0 0 4.75 18h9.5A2.75 2.75 0 0 0 17 15.25V10a.75.75 0 0 0-1.5 0v5.25c0 .69-.56 1.25-1.25 1.25h-9.5c-.69 0-1.25-.56-1.25-1.25v-9.5Z"/>',
+  rocket: '<path fill-rule="evenodd" clip-rule="evenodd" d="M4.606 12.97a.75.75 0 0 1-.134 1.051 2.494 2.494 0 0 0-.93 2.437 2.494 2.494 0 0 0 2.437-.93.75.75 0 1 1 1.186.918 3.995 3.995 0 0 1-4.482 1.332.75.75 0 0 1-.461-.461 3.994 3.994 0 0 1 1.332-4.482.75.75 0 0 1 1.052.134Z"/><path fill-rule="evenodd" clip-rule="evenodd" d="M5.752 12A13.07 13.07 0 0 0 8 14.248v4.002c0 .414.336.75.75.75a5 5 0 0 0 4.797-6.414 12.984 12.984 0 0 0 5.45-10.848.75.75 0 0 0-.735-.735 12.984 12.984 0 0 0-10.849 5.45A5 5 0 0 0 1 11.25c.001.414.337.75.751.75h4.002ZM13 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/>',
+  cash: '<path fill-rule="evenodd" clip-rule="evenodd" d="M1 4a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4Zm12 4a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM4 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm13-1a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM1.75 14.5a.75.75 0 0 0 0 1.5c4.417 0 8.693.603 12.749 1.73 1.111.309 2.251-.512 2.251-1.696v-.784a.75.75 0 0 0-1.5 0v.784a.272.272 0 0 1-.35.25A49.043 49.043 0 0 0 1.75 14.5Z"/>',
+  user: '<path d="M10 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.465 14.493a1.23 1.23 0 0 0 .41 1.412A9.957 9.957 0 0 0 10 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 0 0-13.074.003Z"/>',
+  heart: '<path d="m9.653 16.915-.005-.003-.019-.01a20.759 20.759 0 0 1-1.162-.682 22.045 22.045 0 0 1-2.582-1.9C4.045 12.733 2 10.352 2 7.5a4.5 4.5 0 0 1 8-2.828A4.5 4.5 0 0 1 18 7.5c0 2.852-2.044 5.233-3.885 6.82a22.049 22.049 0 0 1-3.744 2.582l-.019.01-.005.003h-.002a.739.739 0 0 1-.69.001l-.002-.001Z"/>',
+  shield: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10.339 2.237a.531.531 0 0 0-.678 0 11.947 11.947 0 0 1-7.078 2.75.5.5 0 0 0-.479.425A12.11 12.11 0 0 0 2 7c0 5.163 3.26 9.564 7.834 11.257a.48.48 0 0 0 .332 0C14.74 16.564 18 12.163 18 7c0-.538-.035-1.069-.104-1.589a.5.5 0 0 0-.48-.425 11.947 11.947 0 0 1-7.077-2.75ZM10 6a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 6Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z"/>',
+  mail: '<path d="M3 4a2 2 0 0 0-2 2v1.161l8.441 4.221a1.25 1.25 0 0 0 1.118 0L19 7.162V6a2 2 0 0 0-2-2H3Z"/><path d="m19 8.839-7.77 3.885a2.75 2.75 0 0 1-2.46 0L1 8.839V14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.839Z"/>',
+  calendar: '<path fill-rule="evenodd" clip-rule="evenodd" d="M5.75 2a.75.75 0 0 1 .75.75V4h7V2.75a.75.75 0 0 1 1.5 0V4h.25A2.75 2.75 0 0 1 18 6.75v8.5A2.75 2.75 0 0 1 15.25 18H4.75A2.75 2.75 0 0 1 2 15.25v-8.5A2.75 2.75 0 0 1 4.75 4H5V2.75A.75.75 0 0 1 5.75 2Zm-1 5.5c-.69 0-1.25.56-1.25 1.25v6.5c0 .69.56 1.25 1.25 1.25h10.5c.69 0 1.25-.56 1.25-1.25v-6.5c0-.69-.56-1.25-1.25-1.25H4.75Z"/>',
+  key: '<path fill-rule="evenodd" clip-rule="evenodd" d="M8 7a5 5 0 1 1 3.61 4.804l-1.903 1.903A1 1 0 0 1 9 14H8v1a1 1 0 0 1-1 1H6v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-2a1 1 0 0 1 .293-.707L8.196 8.39A5.002 5.002 0 0 1 8 7Zm5-3a.75.75 0 0 0 0 1.5A1.5 1.5 0 0 1 14.5 7 .75.75 0 0 0 16 7a3 3 0 0 0-3-3Z"/>',
+  laptop: '<path fill-rule="evenodd" clip-rule="evenodd" d="M2 4.25A2.25 2.25 0 0 1 4.25 2h11.5A2.25 2.25 0 0 1 18 4.25v8.5A2.25 2.25 0 0 1 15.75 15h-3.105a3.501 3.501 0 0 0 1.1 1.677A.75.75 0 0 1 13.26 18H6.74a.75.75 0 0 1-.484-1.323A3.501 3.501 0 0 0 7.355 15H4.25A2.25 2.25 0 0 1 2 12.75v-8.5Zm1.5 0a.75.75 0 0 1 .75-.75h11.5a.75.75 0 0 1 .75.75v7.5a.75.75 0 0 1-.75.75H4.25a.75.75 0 0 1-.75-.75v-7.5Z"/>',
+  chat: '<path fill-rule="evenodd" clip-rule="evenodd" d="M10 2c-2.236 0-4.43.18-6.57.524C1.993 2.755 1 4.014 1 5.426v5.148c0 1.413.993 2.67 2.43 2.902.848.137 1.705.248 2.57.331v3.443a.75.75 0 0 0 1.28.53l3.58-3.579a.78.78 0 0 1 .527-.224 41.202 41.202 0 0 0 5.183-.5c1.437-.232 2.43-1.49 2.43-2.903V5.426c0-1.413-.993-2.67-2.43-2.902A41.289 41.289 0 0 0 10 2Z"/>',
+};
+const ic = (k, s = 16) => `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">${HI[k]}</svg>`;
+const REN = s => `<span class="rmk">${`<svg width="${Math.round(s * .58)}" height="${Math.round(s * .58)}" viewBox="27 25 94 108" fill="currentColor" aria-hidden="true"><rect x="81" y="27" width="28.4" height="82.7" rx="10"/><path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z"/><path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z"/></svg>`}</span>`;
+const SLACK = '<svg width="16" height="16" viewBox="0 0 122.8 122.8" aria-hidden="true"><path d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V77.6z" fill="#e01e5a"/><path d="M45.2 25.8c-7.1 0-12.9-5.8-12.9-12.9S38.1 0 45.2 0s12.9 5.8 12.9 12.9v12.9H45.2zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.1 0 52.3 0 45.2s5.8-12.9 12.9-12.9h32.3z" fill="#36c5f0"/><path d="M97 45.2c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97V45.2zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C64.7 5.8 70.5 0 77.6 0s12.9 5.8 12.9 12.9v32.3z" fill="#2eb67d"/><path d="M77.6 97c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97h12.9zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H77.6z" fill="#ecb22e"/></svg>';
+const tile = (color, k, s = 22) => `<span class="tile" style="width:${s}px;height:${s}px;background:${color}">${ic(k, Math.round(s * .6))}</span>`;
+const C = { azure: '#0065cc', violet: '#8250df', green: '#197735', amber: '#8a5700', coral: '#bd2634' };
+const at = n => `<span class="at">@${n}</span>`;
+const rows = items => `<div class="rows">${items.map(r => `<div class="r"><span class="ic">${ic(r[0], 13)}</span><span>${r[1]}${r[2] ? ` <small>${r[2]}</small>` : ''}</span>${r[3] ? `<span class="st bad">${r[3]}</span>` : `<span class="st">${ic('check', 12)}</span>`}</div>`).join('')}</div>`;
+const checks = items => `<div class="chk">${items.map(t => `<div>${ic('ok', 16)}<span>${t}</span></div>`).join('')}</div>`;
+
+// Growth chart: trial signups a day, this week against last week. The week sums to 1,284 against 1,087: up 18%.
+const THIS = [168, 174, 181, 196, 205, 178, 182], LAST = [150, 149, 158, 160, 171, 150, 149];
+const chartPath = v => v.map((n, i) => `${i ? 'L' : 'M'}${36 + i * 40},${118 - n * .42}`).join(' ');
+const CHART = `<div style="display:flex;gap:16px;align-items:center"><div><svg class="chart" width="300" height="140" viewBox="0 0 300 140">
+  ${[0, 100, 200].map(y => `<line class="grid" x1="30" x2="296" y1="${118 - y * .42}" y2="${118 - y * .42}"/><text x="2" y="${121 - y * .42}">${y}</text>`).join('')}
+  <path class="lw" d="${chartPath(LAST)}"/><path class="tw" d="${chartPath(THIS)}"/>
+  ${THIS.map((n, i) => `<circle class="dot" cx="${36 + i * 40}" cy="${118 - n * .42}" r="2.6"/>`).join('')}
+  ${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d, i) => `<text x="${26 + i * 40}" y="136">${d}</text>`).join('')}</svg>
+  <div class="legend"><span><i></i>Trial signups, this week</span><span><i class="l"></i>Last week</span></div></div>
+  <div class="kpis"><div class="kpi">Trial signups<b>1,284</b><span class="up">▲ 18%</span></div><div class="kpi">Paid conversion<b>4.2%</b>flat</div>
+  <div class="kpi">MRR<b>$212K</b><span class="up">▲ 2%</span></div><div class="kpi">Churn<b>1.9%</b><span class="dn">▼ 0.2 pts</span></div></div></div>`;
+
+// One scene for each channel, about 9.3 seconds each, as Viktor's demo paces them.
+const SCENES = [
+  { ch: 'growth', who: 'ines', t: ['9:02 AM', '9:06 AM'], ask: `${at('Ren')} did anything move more than 10% week over week?`,
+    reply: ['Trial signups are up 18%, the only metric that moved more than 10%. Paid conversion held at 4.2%. Want this every Monday at 9?'],
+    link: 'Weekly metrics · published page', card: `<div class="cd">${CHART}</div>`, rx: [['📈', 4], ['🙌', 2]] },
+  { ch: 'onboarding', who: 'freya', t: ['9:41 AM', '9:44 AM'], ask: `${at('Ren')} Odette starts Monday as our second designer. Can you get her set up?`,
+    reply: ['Odette is ready for Monday.'],
+    card: `<div class="cd" style="width:430px"><h4>Onboarding · Odette Brandt</h4>${rows([['key', 'Google Workspace account created'], ['user', 'Added to Figma, Linear and GitHub'], ['calendar', '4 intro calls booked', 'with the design team'], ['laptop', 'Laptop request sent to IT'], ['chat', 'Welcome post scheduled', 'Monday 9:00 AM']])}</div>`, rx: [['🎉', 6], ['💜', 3]] },
+  { ch: 'finance', who: 'hana', t: ['10:18 AM', '10:31 AM'], ask: `${at('Ren')} start the November close. Match Stripe payouts to the bank feed and flag anything off before I sign.`,
+    reply: ['November close is ready for you. 418 payouts matched. 3 didn’t: two refunds were booked twice, and one wire is still in transit.'],
+    card: `<div class="cd tint"><div class="flow">${rows([['cash', 'Stripe payouts pulled', '418'], ['doc', 'Bank feed matched'], ['search', 'Mismatches found', '', '3'], ['check', 'Fixed 2, 1 waiting on the bank'], ['doc', 'Close report drafted']])}
+      <svg width="56" height="150" viewBox="0 0 56 150"><path d="M0 20 C28 20 28 75 56 75 M0 50 C28 50 28 75 56 75 M0 80 L56 75 M0 105 C28 105 28 75 56 75 M0 135 C28 135 28 75 56 75"/></svg>
+      <div class="doc"><b>November close</b><i></i><i class="s"></i><i></i><i></i><i class="s"></i><i></i></div></div></div>`,
+    after: `<div class="cd"><div class="task"><div class="bd"><b>Sign off the November close</b><span class="pill">Needs review</span></div><span class="btn">Open task</span></div></div>`, rx: [['🙏', 2], ['🧾', 1]] },
+  { ch: 'deploys', who: 'tobias', t: ['11:07 AM', '11:12 AM'], ask: `${at('Ren')} checkout started throwing 500s after this morning’s deploy.`,
+    reply: ['Root cause: EU customers without a tax ID hit a null in PR #2184.'],
+    extra: checks(['Fix is up as PR #2191, tests passing', 'Linear issue QF-412 filed with the trace', 'Status page updated']),
+    card: `<div style="margin-top:12px"><div class="dh">billing/tax.ts<span>PR #2191</span></div><div class="diff"><div class="d"><span class="n">1</span>- const rate = rates[customer.taxId.country];</div><div class="a"><span class="n">2</span>+ const country = customer.taxId?.country ?? customer.country;</div><div class="a"><span class="n">3</span>+ const rate = rates[country];</div></div></div>`,
+    after: `<div class="btns"><span class="btn">Review PR #2191</span></div>`, rx: [['🙌', 5], ['🔥', 2]] },
+  { ch: 'marketing', who: 'ines', t: ['1:15 PM', '1:19 PM'], ask: `${at('Ren')} our Google Ads cost per signup doubled yesterday. What happened?`,
+    reply: ['One campaign, Freelancers – Broad, took 44% of yesterday’s spend at $96 a signup, 3.1× your usual $31. Pausing it and moving its $1,100 daily budget to your top two campaigns needs your OK.'],
+    card: `<div class="cd"><h4>Yesterday’s Google Ads spend</h4><div class="bars">${[['Freelancers – Broad', 44, '$96', 'hot'], ['Brand – Exact', 21, '$18', 'top'], ['Retargeting – 30 days', 19, '$24', 'top'], ['Invoicing – Competitors', 16, '$34', '']].map(b => `<div class="bar ${b[3]}"><span>${b[0]}</span><span class="t"><i data-w="${b[1] * 2}"></i></span><em>${b[1]}% · ${b[2]}</em></div>`).join('')}</div></div>`,
+    after: `<div class="cd"><div class="task"><div class="bd"><b>Pause Freelancers – Broad and move its budget</b><span class="pill">Needs review</span></div><span class="btn">Open task</span></div></div>`, rx: [['😬', 3], ['👍', 2]] },
+  { ch: 'product', who: 'kwame', t: ['2:30 PM', '2:34 PM'], ask: `${at('Ren')} what are customers asking for most this month?`,
+    reply: ['Recurring invoices in other currencies, by a wide margin. I read 1,340 Intercom chats and support tickets.'],
+    extra: checks(['Grouped them into 12 themes in Notion', 'Filed the top 5 as Linear issues', 'Drafted a one-page brief for multi-currency invoices']),
+    card: `<div class="cd"><h4>Top requests in November</h4><div class="bars">${[['Multi-currency recurring', 212], ['Client portal sign-in', 131], ['Bulk PDF export', 97], ['QuickBooks sync', 76], ['Late-fee reminders', 58]].map((b, i) => `<div class="bar ${i ? '' : 'top'}"><span>${b[0]}</span><span class="t"><i data-w="${Math.round(b[1] / 2.12)}"></i></span><em>${b[1]}</em></div>`).join('')}</div></div>`, rx: [['💡', 3], ['📌', 1]] },
+  { ch: 'support', who: 'rafael', t: ['4:05 PM', '4:09 PM'], ask: `${at('Ren')} tickets are piling up about PDF exports timing out. Help?`,
+    reply: ['Triaged the queue. 27 tickets are the same PDF export timeout.'],
+    extra: checks(['Merged them into one Zendesk ticket', 'Drafted replies to all 27, waiting for your review', 'Filed the bug as QF-415 with steps to reproduce', 'Posted a heads-up in #deploys']),
+    card: `<div class="cd"><div class="big"><div class="n">27<small>tickets merged into 1</small></div><svg width="220" height="90" viewBox="0 0 220 90">${Array.from({ length: 9 }, (_, i) => `<path d="M0 ${5 + i * 10} C110 ${5 + i * 10} 120 45 210 45"/>`).join('')}<circle cx="210" cy="45" r="5"/></svg></div></div>`, rx: [['🙏', 4], ['🫡', 2]] },
+];
+
+document.getElementById('win').innerHTML = `
+  <section class="view on" data-view="0">
+    <div class="vh-l">Quillfeather<span class="chev">${ic('chevd', 16)}</span></div>
+    <div class="vh-r"><span style="color:var(--ink3)">#</span><span data-k="chname">growth</span><span class="chev">${ic('chevd', 16)}</span><span class="ppl">${['ines', 'tobias', 'hana', 'kwame'].map(n => `<img src="${P[n][1]}" alt="">`).join('')}<span>14</span></span></div>
+    <aside class="vside">
+      <div class="sec">${ic('chevd', 14)}Channels</div>
+      ${SCENES.map((s, i) => `<div class="chn" data-ch="${i}"><span class="h">#</span>${s.ch}</div>`).join('')}
+      <div class="sec" style="margin-top:10px">${ic('chevd', 14)}Apps</div>
+      <div class="chn">${REN(18)}Ren</div>
+      ${[70, 82, 58, 90, 66].map(w => `<div class="sk"><i></i><i style="width:${w}px"></i></div>`).join('')}
+    </aside>
+    <div class="vmain"><div class="list" data-k="list"></div></div>
+  </section>
+  <section class="view app" data-view="1">
+    <div class="vh-l">Chats<span class="plus">${ic('plus', 18)}</span></div>
+    <div class="vh-r">${tile(C.green, 'rocket', 24)}<span>Sales</span><span class="chev" style="color:var(--ink3)">${ic('chev', 16)}</span><span style="font-weight:500">Q1 pipeline</span></div>
+    <aside class="vside">
+      <div class="ach on">${tile(C.green, 'rocket')}Q1 pipeline</div>
+      <div class="ach">${tile(C.green, 'rocket')}Win back churned agencies</div>
+      <div class="ach">${tile(C.amber, 'cash')}November close</div>
+      <div class="ach">${tile(C.coral, 'heart')}Launch week posts</div>
+      <div class="ach">${tile(C.violet, 'user')}Hire a support lead</div>
+    </aside>
+    <div class="vmain"><div class="alist" data-k="alist"></div></div>
+  </section>
+  <section class="view mail" data-view="2">
+    <div class="vh-l">Inbox<span class="chev">${ic('chevd', 16)}</span></div>
+    <div class="vh-r">Weekly numbers <span class="chip">Inbox</span></div>
+    <aside class="vside">
+      <div class="ib on">${REN(30)}<div class="b"><b>Ren<time>9:06 AM</time></b><span style="color:var(--ink)">Re: Weekly numbers</span><span>Trial signups are up 18%, the only…</span></div></div>
+      <div class="ib"><img src="${P.tobias[1]}" alt=""><div class="b"><b>Tobias Marchetti<time>8:51 AM</time></b><span>Checkout errors</span></div></div>
+      <div class="ib"><img src="${P.freya[1]}" alt=""><div class="b"><b>Freya Lindqvist<time>Mon</time></b><span>Odette starts Monday</span></div></div>
+      <div class="ib"><img src="${P.hana[1]}" alt=""><div class="b"><b>Hana Sato-Whitfield<time>Mon</time></b><span>November close</span></div></div>
+    </aside>
+    <div class="vmain"><div class="mlist" data-k="mlist"></div></div>
+  </section>`;
+
+const q = k => document.querySelector(`[data-k="${k}"]`);
+const h = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+const show = el => { el.classList.add('in'); if (reduce) el.classList.add('on'); else requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on'))); return el; };
+
+// Time only runs while the shot is visible and not paused; switching tabs cancels the running story.
+let paused = false, visible = false, gen = 0, tab = 0, slackAt = 0;
+const ABORT = Symbol('abort');
+const wait = async (ms, g) => {
+  let left = ms;
+  while (left > 0) {
+    if (g !== gen) throw ABORT;
+    const t0 = performance.now();
+    await new Promise(r => setTimeout(r, Math.min(left, 80)));
+    if (!paused && visible) left -= performance.now() - t0;
+  }
+  if (g !== gen) throw ABORT;
+};
+
+const userMsg = s => h(`<div class="m"><img class="av" src="${P[s.who][1]}" alt=""><div class="mb"><div class="mh"><b>${P[s.who][0]}</b><time>${s.t[0]}</time></div><div class="tx">${s.ask}</div><div class="rx hide" data-k="prog"></div></div></div>`);
+const renMsg = s => h(`<div class="m">${REN(38)}<div class="mb"><div class="mh"><b>Ren</b><span class="app">APP</span><time>${s.t[1]}</time></div>
+  ${s.reply.map(t => `<div class="tx">${t}</div>`).join('')}${s.extra || ''}${s.link ? `<div class="lnk">${ic('link', 14)}${s.link}</div>` : ''}
+  <div data-k="card"></div><div data-k="after"></div><div class="rx hide" data-k="rx"></div></div></div>`);
+const reveal = async (el, g) => {
+  const chart = el.querySelector('.chart'); if (chart) requestAnimationFrame(() => chart.classList.add('on'));
+  for (const i of el.querySelectorAll('.bar .t i')) requestAnimationFrame(() => { i.style.width = i.dataset.w + '%'; });
+  for (const r of el.querySelectorAll('.rows .r')) { r.classList.add('on'); if (g !== undefined) await wait(140, g); }
+};
+
+function setChannel(i) {
+  for (const c of document.querySelectorAll('[data-ch]')) c.classList.toggle('on', +c.dataset.ch === i);
+  q('chname').textContent = SCENES[i].ch;
+}
+
+async function scene(i, g) {
+  const s = SCENES[i], list = q('list');
+  setChannel(i); list.replaceChildren();
+  await wait(500, g);
+  const u = show(userMsg(s)); list.appendChild(u);
+  // Ren marks a message it picked up with 👀, and swaps it for ✅ when it's done.
+  await wait(600, g);
+  const prog = u.querySelector('[data-k="prog"]'); prog.innerHTML = '<span class="mine">👀 1</span>'; prog.classList.remove('hide');
+  await wait(1500, g);
+  const r = show(renMsg(s)); list.appendChild(r);
+  await wait(500, g);
+  const card = r.querySelector('[data-k="card"]'); card.innerHTML = s.card || ''; show(card); await reveal(card, g);
+  if (s.after) { await wait(300, g); const a = r.querySelector('[data-k="after"]'); a.innerHTML = s.after; show(a); }
+  await wait(300, g);
+  prog.innerHTML = '<span class="mine pop">✅ 1</span>'; setTimeout(() => prog.firstChild && prog.firstChild.classList.remove('pop'), 220);
+  await wait(400, g);
+  const rx = r.querySelector('[data-k="rx"]'); rx.classList.remove('hide');
+  for (let n = 1; n <= 3; n++) {
+    rx.innerHTML = s.rx.map((e, j) => `<span>${e[0]} ${Math.max(1, Math.round(e[1] * Math.min(1, n / (j + 2))))}</span>`).join('') + '<span class="add">+</span>';
+    await wait(450, g);
+  }
+  await wait(4300, g);
+}
+
+function sceneFinal(i) {
+  const s = SCENES[i], list = q('list');
+  setChannel(i); list.replaceChildren();
+  const u = show(userMsg(s)); list.appendChild(u);
+  const prog = u.querySelector('[data-k="prog"]'); prog.innerHTML = '<span class="mine">✅ 1</span>'; prog.classList.remove('hide');
+  const r = show(renMsg(s)); list.appendChild(r);
+  r.querySelector('[data-k="card"]').innerHTML = s.card || '';
+  r.querySelector('[data-k="after"]').innerHTML = s.after || '';
+  const rx = r.querySelector('[data-k="rx"]'); rx.innerHTML = s.rx.map(e => `<span>${e[0]} ${e[1]}</span>`).join('') + '<span class="add">+</span>'; rx.classList.remove('hide');
+  reveal(r);
+}
+
+const APP = [
+  { goal: true },
+  { work: 'Researching agencies' },
+  { agent: ['Scout', C.azure, 'search', '8:00 AM'], text: 'Morning update: I researched 52 design agencies that look like our best customers, and grouped them by buying signal.', files: [['Account research', '52 agencies, 3 segments']] },
+  { work: 'Writing intro emails' },
+  { agent: ['Quill', C.coral, 'pen', '8:02 AM'], text: 'I wrote 26 intro emails from Scout’s research. Two agencies already belong to Rafael, so I left them out and noted the owner.', files: [['Intro drafts', '26 emails, not sent']] },
+  { person: 'rafael', time: '8:05 AM', text: 'Owners check out. Ines, these are good to go.' },
+  { perm: true },
+];
+const appEl = step => {
+  if (step.goal) return h(`<div class="goal"><img src="${P.ines[1]}" alt=""><div><span>Goal · Ines Okafor-Lind</span>Book 40 qualified agency demos by January 31. Ask before sending any outreach.</div></div>`);
+  if (step.work) return h(`<div class="status"><span class="lattice">${Array.from({ length: 9 }, (_, n) => `<i style="left:${(n % 3) * 5}px;top:${Math.floor(n / 3) * 5}px;animation-delay:${(Math.floor(n / 3) + n % 3) * .12}s"></i>`).join('')}</span>${step.work}</div>`);
+  if (step.agent) return h(`<div class="am">${tile(step.agent[1], step.agent[2], 30)}<div class="mb"><div class="mh"><b>${step.agent[0]}</b><span class="tag">Agent</span><time>${step.agent[3]}</time></div><div class="tx" style="font-size:15px">${step.text}</div>
+    <div class="files">${step.files.map(f => `<div class="file"><span class="ic">${ic('doc', 15)}</span><span><b>${f[0]}</b><span>${f[1]}</span></span></div>`).join('')}</div></div></div>`);
+  if (step.person) return h(`<div class="am"><img src="${P[step.person][1]}" alt=""><div class="mb"><div class="mh"><b>${P[step.person][0]}</b><time>${step.time}</time></div><div class="tx" style="font-size:15px">${step.text}</div></div></div>`);
+  return h(`<section class="perm"><div class="top"><span class="pi">${ic('shield', 16)}</span><div><b>Allow Quill to send 26 emails from Gmail?</b><span>Q1 intro · 26 agencies · from ines@quillfeather.com</span></div></div><div class="acts"><i class="p">Allow once</i><i>Always allow</i><i class="g">Deny</i></div></section>`);
+};
+async function playApp(g) {
+  const list = q('alist'); list.replaceChildren();
+  for (const step of APP) {
+    const el = show(appEl(step)); list.appendChild(el);
+    if (step.work) { await wait(1300, g); el.remove(); continue; }
+    await wait(step.goal ? 500 : 900, g);
+  }
+}
+function appFinal() { const list = q('alist'); list.replaceChildren(...APP.filter(s => !s.work).map(s => show(appEl(s)))); }
+
+const MAIL = [
+  `<div class="em"><div class="eh"><img src="${P.ines[1]}" alt=""><b>Ines Okafor-Lind</b><span class="addr">&lt;ines@quillfeather.com&gt;</span><time>9:02 AM</time></div>
+    <div class="to">to <span class="pillto">${REN(18)}growth@quillfeather.useren.ai</span></div>
+    <div class="eb"><span>Hi Ren,</span><span>Did anything move more than 10% week over week?</span><span>Ines</span></div></div>`,
+  `<div class="em"><div class="eh">${REN(32)}<b>Ren</b><span class="addr">&lt;growth@quillfeather.useren.ai&gt;</span><time>9:06 AM</time></div>
+    <div class="to">to Ines Okafor-Lind</div>
+    <div class="eb"><span>Hi Ines,</span><span>Trial signups are up 18%, the only metric that moved more than 10%. Paid conversion held at 4.2%, and churn dipped to 1.9%. Want this every Monday at 9?</span>
+    <span class="lnk">${ic('link', 14)}Weekly metrics · published page</span><span>Ren</span></div></div>`,
+];
+async function playMail(g) {
+  const list = q('mlist'); list.replaceChildren();
+  await wait(300, g); list.appendChild(show(h(MAIL[0])));
+  await wait(900, g);
+  const st = show(h(`<div class="status" style="padding-left:0;margin-top:6px">${appEl({ work: 'x' }).querySelector('.lattice').outerHTML}Ren is replying</div>`)); list.appendChild(st);
+  await wait(1400, g); st.remove(); list.appendChild(show(h(MAIL[1])));
+}
+function mailFinal() { q('mlist').replaceChildren(...MAIL.map(m => show(h(m)))); }
+
+async function run() {
+  const g = ++gen;
+  try {
+    if (tab === 0) for (;;) { await scene(slackAt, g); slackAt = (slackAt + 1) % SCENES.length; }
+    if (tab === 1) await playApp(g);
+    if (tab === 2) await playMail(g);
+  } catch (e) { if (e !== ABORT) throw e; }
+}
+
+function select(i) {
+  tab = i;
+  for (const v of document.querySelectorAll('[data-view]')) v.classList.toggle('on', +v.dataset.view === i);
+  if (reduce) { gen++; return; }
+  run();
+}
+for (const c of document.querySelectorAll('[data-ch]')) c.addEventListener('click', () => { slackAt = +c.dataset.ch; if (reduce) sceneFinal(slackAt); else select(0); });
+
+/* the page that embeds this pauses it with { paused: boolean }, and switches the view with { view: 0 | 1 | 2 } from its own tabs */
+addEventListener('message', e => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (typeof e.data.paused === 'boolean') paused = e.data.paused;
+  if (typeof e.data.view === 'number' && e.data.view !== tab) select(e.data.view);
+});
+
+if (reduce) { sceneFinal(0); appFinal(); mailFinal(); }
+else {
+  new IntersectionObserver(entries => { visible = entries.some(e => e.isIntersecting); }, { threshold: 0.25 }).observe(document.querySelector('.shot'));
+  document.fonts.ready.then(() => { sceneFinal(0); q('list').replaceChildren(); run(); });
+}
+</script>
+</body>
+</html>
