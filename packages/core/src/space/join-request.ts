@@ -81,22 +81,7 @@ export const layer = Layer.effect(
       spaceId: Space.ID,
       requesterId?: Auth.UserID,
     ) {
-      const row = (yield* transaction
-        .select({
-          kind: Database.Schema.space.kind,
-          ownerUserId: Database.Schema.space.owner_user_id,
-          membershipId: SpaceQueries.membership.id,
-        })
-        .from(Database.Schema.space)
-        .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-        .where(
-          and(
-            eq(Database.Schema.space.id, spaceId),
-            eq(Database.Schema.space.organization_id, actor.organizationId),
-            sql`${Database.Schema.space.archived_at} is null`,
-          ),
-        )
-        .for("share", { of: Database.Schema.space })).at(0)
+      const row = yield* SpaceQueries.liveFor(transaction, actor, spaceId, "share")
       if (!row) return
       const resource = SpacePolicy.resource({
         membershipId: row.membershipId,
