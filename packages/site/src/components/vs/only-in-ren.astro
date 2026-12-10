@@ -1,16 +1,22 @@
 ---
 import Embed from "../landing/embed.astro"
 import SectionHead from "../landing/section-head.astro"
-import { ONLY_IN_REN, STACK } from "./grok-bot-data.js"
+import type { VsPage } from "./vs-page.js"
+
+interface Props {
+  page: VsPage
+}
+
+const page = Astro.props.page
 ---
 
 <section class="l-wrap py-16 lg:py-24">
-  <SectionHead first={STACK.first} second={STACK.second}>
-    <p class="l-lead text-pretty text-l-muted">{STACK.lead}</p>
+  <SectionHead first={page.stack.first} second={page.stack.second}>
+    <p class="l-lead text-pretty text-l-muted">{page.stack.lead}</p>
   </SectionHead>
   <div class="mt-10 grid grid-cols-6 gap-px overflow-hidden rounded-lg border border-l-line bg-l-line lg:mt-14">
     {
-      ONLY_IN_REN.map((item) => (
+      page.onlyInRen.map((item) => (
         <article class="col-span-6 flex flex-col bg-l-bg md:col-span-2">
           <Embed
             src="stack-tiles.html"

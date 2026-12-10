@@ -1,15 +1,21 @@
 ---
 import { TickIcon } from "../ui/icons.js"
 import SectionHead from "../landing/section-head.astro"
-import { COMPARE, COMPARE_GROUPS } from "./grok-bot-data.js"
+import type { VsPage } from "./vs-page.js"
+
+interface Props {
+  page: VsPage
+}
+
+const page = Astro.props.page
 
 const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10"
 ---
 
 <section class="l-wrap py-16 lg:py-24">
-  <SectionHead first={COMPARE.first} second={COMPARE.second} />
+  <SectionHead first={page.compare.first} second={page.compare.second} />
   <table data-vs-compare class="mt-10 w-full table-fixed border-separate border-spacing-0 text-left text-[1.125rem]/7 tracking-[-0.011em]">
-    <caption class="sr-only">What Ren and Grok Bot each include</caption>
+    <caption class="sr-only">What Ren and {page.name} each include</caption>
     <colgroup>
       <col />
       <col class="w-[26%] lg:w-[260px]" />
@@ -21,19 +27,19 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10"
         <th scope="col" class:list={["rounded-t-[13px] bg-l-surface p-2 lg:px-6 lg:py-5", STICKY]}>
           <span class="flex items-center gap-3 font-medium text-l-fg">
             <img src="/ren_logo_dark.svg" alt="" width="24" height="24" class="size-6 shrink-0" />
-            Ren
+            <span class="max-sm:sr-only">Ren</span>
           </span>
         </th>
         <th scope="col" class:list={["bg-l-bg p-2 lg:px-6 lg:py-5", STICKY]}>
           <span class="flex items-center gap-3 font-medium text-l-fg">
-            <img src="/logos/grok-bot.svg" alt="" width="24" height="24" class="size-6 shrink-0 l-logo" />
-            Grok Bot
+            <img src={page.logo} alt="" width="24" height="24" class:list={["size-6 shrink-0", page.logoTone === "mono" && "l-logo"]} />
+            <span class="max-sm:sr-only">{page.name}</span>
           </span>
         </th>
       </tr>
     </thead>
     {
-      COMPARE_GROUPS.map((group, groupIndex) => (
+      page.compareGroups.map((group, groupIndex) => (
         <tbody>
           <tr>
             <th
@@ -48,7 +54,7 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10"
           {group.rows.map((row, rowIndex) => (
             <tr
               class={
-                groupIndex === COMPARE_GROUPS.length - 1 && rowIndex === group.rows.length - 1
+                groupIndex === page.compareGroups.length - 1 && rowIndex === group.rows.length - 1
                   ? "[&>*]:rounded-b-[13px]"
                   : "[&>*]:border-b [&>*]:border-l-line"
               }
@@ -56,7 +62,7 @@ const STICKY = "sticky top-[calc(var(--header-height)-1px)] z-10"
               <th scope="row" class="py-4 pr-4 font-normal text-pretty text-l-fg">
                 {row.label}
               </th>
-              {[row.ren, row.grok].map((included, index) => (
+              {[row.ren, row.them].map((included, index) => (
                 <td class:list={["px-2 py-4 lg:px-6 [&_svg]:size-5", index === 0 ? "bg-l-surface" : null]}>
                   {included ? (
                     <>
