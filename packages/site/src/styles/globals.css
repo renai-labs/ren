@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "@ren/ui/styles/fonts";
-@import "../components/factory/factory.css";
+@import "@ren/ui/styles/factory";
 @import "./landing.css";
 
 @font-face {
