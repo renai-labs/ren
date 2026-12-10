@@ -17,7 +17,6 @@ import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@ren/ui/dialog"
 import { Field, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Spinner } from "@ren/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { RowMenu } from "./row-menu.js"
@@ -31,6 +30,7 @@ import { errorMessage } from "../lib/errors.js"
 import { anyHost, canCopy, hostsLabel, ownerLabel } from "../lib/apps.js"
 import { cn } from "cn"
 import { RouterContext } from "../lib/router-context.js"
+import { OptionSelect } from "./option-select.js"
 
 type Credential = CredentialInfo
 
@@ -115,20 +115,7 @@ function OwnerDialog(props: { kind: "move" | "copy"; credential: Credential; onC
         </DialogHeader>
         <Field>
           <FieldLabel>Who can use it</FieldLabel>
-          <Select items={owners} value={owner} onValueChange={(value) => setOwner(String(value))}>
-            <SelectTrigger aria-label="Who can use it" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {owners.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <OptionSelect label="Who can use it" options={owners} value={owner} onChange={setOwner} />
         </Field>
         <DialogFooter>
           <Button variant="ghost" onClick={props.onClose}>

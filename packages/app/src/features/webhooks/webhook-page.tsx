@@ -36,6 +36,7 @@ import { WebhookFormProvider } from "./webhook-form.js"
 import { useWebhookActions } from "./use-webhook-actions.js"
 import { AgentSelect } from "../../components/agent-select.js"
 import { Equal } from "effect"
+import { OptionSelect } from "../../components/option-select.js"
 
 const route = getRouteApi("/_authed/_shell/spaces/$spaceId/automations/webhooks/$webhookId/")
 
@@ -245,25 +246,14 @@ function RunsAs(props: { webhook: WebhookInfo }) {
   const isMine = webhook.ownerId === me.id
   const options = [{ value: "owner", label: owner }, ...(isMine ? [] : [{ value: "me", label: "Use me instead" }])]
   const picker = (
-    <Select
-      items={options}
+    <OptionSelect
+      label="Runs as"
+      options={options}
       value={form.state.draft.runAsMe ? "me" : "owner"}
-      onValueChange={(value) => form.actions.set({ runAsMe: value === "me" })}
+      onChange={(value) => form.actions.set({ runAsMe: value === "me" })}
+      className="w-56"
       disabled={isMine}
-    >
-      <SelectTrigger aria-label="Runs as" className="w-56">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    />
   )
   return (
     <Row

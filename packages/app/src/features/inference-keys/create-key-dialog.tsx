@@ -7,12 +7,11 @@ import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@ren/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Spinner } from "@ren/ui/spinner"
-import { Schema } from "effect"
 import { Copyable } from "../../components/copyable.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
+import { OptionSelect } from "../../components/option-select.js"
 
 const expiries: ReadonlyArray<{ value: RenInference.Expiry; label: string }> = [
   { value: "never", label: "Never" },
@@ -20,8 +19,6 @@ const expiries: ReadonlyArray<{ value: RenInference.Expiry; label: string }> = [
   { value: "30d", label: "In 30 days" },
   { value: "1y", label: "In 1 year" },
 ]
-
-const isExpiry = Schema.is(RenInference.Expiry)
 
 function CopyStep(props: { created: RenInferenceCreatedKey; onDone: () => void }) {
   return (
@@ -44,26 +41,7 @@ function ExpirySelect(props: { value: RenInference.Expiry; onChange: (value: Ren
   return (
     <Field>
       <FieldLabel>Expires</FieldLabel>
-      <Select
-        items={expiries}
-        value={props.value}
-        onValueChange={(value) => {
-          if (isExpiry(value)) props.onChange(value)
-        }}
-      >
-        <SelectTrigger aria-label="Expires" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {expiries.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <OptionSelect label="Expires" options={expiries} value={props.value} onChange={props.onChange} />
       <FieldDescription>After it expires, calls with the key fail. You can revoke it at any time.</FieldDescription>
     </Field>
   )

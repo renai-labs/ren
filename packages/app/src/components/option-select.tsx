@@ -1,10 +1,14 @@
+import type { ComponentProps } from "react"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 
-export function PeriodSelect<Value extends string>(props: {
-  value: Value
+export function OptionSelect<Value extends string>(props: {
+  label: string
   options: ReadonlyArray<{ readonly value: Value; readonly label: string }>
+  value: Value
   onChange: (value: Value) => void
-  label?: string | undefined
+  className?: string | undefined
+  size?: ComponentProps<typeof SelectTrigger>["size"]
+  disabled?: boolean | undefined
 }) {
   return (
     <Select
@@ -14,8 +18,9 @@ export function PeriodSelect<Value extends string>(props: {
         const option = props.options.find((each) => each.value === value)
         if (option) props.onChange(option.value)
       }}
+      disabled={props.disabled ?? false}
     >
-      <SelectTrigger aria-label={props.label ?? "Period"} className="w-36">
+      <SelectTrigger aria-label={props.label} size={props.size ?? "default"} className={props.className ?? "w-full"}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

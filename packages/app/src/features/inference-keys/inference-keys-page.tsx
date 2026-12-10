@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { cn } from "cn"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page, PageTabsList, PageTabsTrigger, TableCard, TableEmpty } from "../../components/page.js"
-import { PeriodSelect } from "../../components/period-select.js"
+import { OptionSelect } from "../../components/option-select.js"
 import { RowMenu, type RowMenuItem } from "../../components/row-menu.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
@@ -391,8 +391,9 @@ export function InferenceKeysPage() {
             value={search.q ?? ""}
             onChange={(value) => update({ q: value || undefined })}
           />
-          <PeriodSelect
+          <OptionSelect
             label="Usage period"
+            className="w-36"
             value={period}
             options={periods}
             onChange={(value) => update({ period: value })}

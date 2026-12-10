@@ -14,10 +14,8 @@ import {
   DialogTrigger,
 } from "@ren/ui/dialog"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@ren/ui/field"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Spinner } from "@ren/ui/spinner"
 import { formatShortDate } from "@ren/ui/time"
-import { Schema } from "effect"
 import { SpacesField } from "../../components/spaces-field.js"
 import { Copyable } from "../../components/copyable.js"
 import { errorMessage } from "../../lib/errors.js"
@@ -25,14 +23,13 @@ import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { Platform } from "../../platform/platform.js"
+import { OptionSelect } from "../../components/option-select.js"
 
 const expiries: ReadonlyArray<{ value: OrganizationInviteLink.Expiry; label: string }> = [
   { value: "1d", label: "In 1 day" },
   { value: "7d", label: "In 7 days" },
   { value: "30d", label: "In 30 days" },
 ]
-
-const isExpiry = Schema.is(OrganizationInviteLink.Expiry)
 
 function CreateStep(props: { onCreated: (link: OrganizationInviteLinkInfo) => void; onCancel: () => void }) {
   const { api } = RouterContext.useRouterContext()
@@ -63,26 +60,7 @@ function CreateStep(props: { onCreated: (link: OrganizationInviteLinkInfo) => vo
         <SpacesField spaces={spaces} picked={picked} onPick={setPicked} locked={locked} />
         <Field>
           <FieldLabel>Expires</FieldLabel>
-          <Select
-            items={expiries}
-            value={expiresIn}
-            onValueChange={(value) => {
-              if (isExpiry(value)) setExpiresIn(value)
-            }}
-          >
-            <SelectTrigger aria-label="Expires" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {expiries.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+          <OptionSelect label="Expires" options={expiries} value={expiresIn} onChange={setExpiresIn} />
           <FieldDescription>After it expires, the link stops working. You can revoke it at any time.</FieldDescription>
         </Field>
         {create.error ? <FieldError>{errorMessage(create.error)}</FieldError> : null}

@@ -6,7 +6,6 @@ import { IconKey, IconTrash } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Sheet, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@ren/ui/sheet"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
@@ -19,6 +18,7 @@ import { errorMessage } from "../lib/errors.js"
 import { useMe } from "../lib/use-me.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { RouterContext } from "../lib/router-context.js"
+import { OptionSelect } from "./option-select.js"
 
 type Key = CredentialInfo
 
@@ -141,20 +141,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
         {owner === "" ? null : (
           <Field>
             <FieldLabel>Who can use it</FieldLabel>
-            <Select items={owners} value={owner} onValueChange={(next) => setOwner(String(next))}>
-              <SelectTrigger aria-label="Who can use it" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {owners.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
+            <OptionSelect label="Who can use it" options={owners} value={owner} onChange={setOwner} />
           </Field>
         )}
         <Field orientation="horizontal">
