@@ -138,6 +138,7 @@ function DefaultRow(props: { found: ProviderDefault; children: ReactNode }) {
   return (
     <Row
       title={row.title}
+      render={<section aria-label={row.title} />}
       badge={status ? <StatusBadge tone={status.tone}>{status.label}</StatusBadge> : null}
       description={describe(found)}
       media={

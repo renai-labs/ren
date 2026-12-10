@@ -92,10 +92,9 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByText("Anthropic subscription connected")).toBeVisible()
 
   await card.getByRole("link", { name: "Anthropic" }).click()
-  const modelsUse = page.getByRole("group", { name: "Models use" })
-  await expect(modelsUse.getByRole("radio", { name: /Subscriptions/u })).toBeChecked()
-  await expect(modelsUse.getByText("1 connected")).toBeVisible()
-  await expect(modelsUse.getByRole("radio", { name: /API key/u })).toBeDisabled()
+  await expect(page.getByRole("switch", { name: "Allow the subscriptions" })).toBeChecked()
+  await expect(page.getByText("1 connected · The plan pays")).toBeVisible()
+  await expect(page.getByRole("switch", { name: "Allow the API key" })).not.toBeChecked()
   await expect(page.getByRole("heading", { name: "Models your subscriptions serve (2)" })).toBeVisible()
   await expect(
     page.getByRole("table", { name: "Models" }).getByRole("row", { name: /Claude Opus 5.5/u }),
@@ -113,14 +112,12 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toBeVisible()
 })
 
-test("an admin picks the organization's image model from a connected provider; it shows Not available while that provider is off", async ({
+test("an admin chooses the model and connection for making images; a provider turned off keeps the choice and says why", async ({
   page,
 }) => {
   await createOrganization(page.request, { name: "Mary Jackson" })
-  await page.goto("/settings/general")
-  await expect(page.getByRole("heading", { name: "Image, transcription and decisions" })).toHaveCount(0)
-
   await page.goto("/settings/providers")
+  await expect(page.getByRole("heading", { name: "Defaults" })).toHaveCount(0)
   const card = page.getByRole("list", { name: "Providers" }).getByRole("listitem", { name: "Groq" })
   await card.getByRole("button", { name: "Connect Groq" }).click()
   const connect = page.getByRole("dialog", { name: "Connect Groq" })
@@ -128,21 +125,24 @@ test("an admin picks the organization's image model from a connected provider; i
   await connect.getByRole("button", { name: "Save" }).click()
   await expect(page.getByText("Groq key saved")).toBeVisible()
 
-  await page.goto("/settings/general")
-  await page.getByRole("button", { name: "Choose model, Automatic" }).click()
+  const make = page.getByRole("region", { name: "Make images" })
+  await make.getByRole("button", { name: "Choose model" }).click()
   await page
-    .getByRole("dialog", { name: "Choose model" })
+    .getByRole("dialog", { name: "Choose a model to make images" })
     .getByRole("button", { name: /^Flux 5/u })
     .click()
-  await expect(page.getByRole("button", { name: "Choose model, Flux 5" })).toBeVisible()
+  await expect(make.getByText("Your Groq account pays")).toBeVisible()
   await page.reload()
-  await expect(page.getByRole("button", { name: "Choose model, Flux 5" })).toBeVisible()
+  await expect(make.getByRole("button", { name: "Groq Flux 5" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Edit images" })).toHaveCount(0)
 
   await page.goto("/settings/providers/groq")
   await page.getByRole("switch", { name: "Groq on" }).click()
   await expect(page.getByRole("switch", { name: "Groq on" })).not.toBeChecked()
-  await page.goto("/settings/general")
-  await expect(page.getByRole("button", { name: "Choose model, flux-5, not available" })).toBeVisible()
-  await page.getByRole("button", { name: "Use automatic: image model" }).click()
-  await expect(page.getByRole("heading", { name: "Image, transcription and decisions" })).toHaveCount(0)
+  await page.goto("/settings/providers")
+  await expect(page.getByText("1 default can’t run now")).toBeVisible()
+  await expect(make.getByText("Not allowed")).toBeVisible()
+  await expect(make.getByText(/Groq is off\. Ren won’t use another model or connection\./u)).toBeVisible()
+  await make.getByRole("button", { name: "Clear the model for make images" }).click()
+  await expect(page.getByRole("heading", { name: "Defaults" })).toHaveCount(0)
 })

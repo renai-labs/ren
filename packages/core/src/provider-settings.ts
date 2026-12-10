@@ -338,7 +338,7 @@ export const layer = Layer.effect(
       const owned = yield* ownedOf(providerId)
       const settings = yield* settingsOf(actor.organizationId)
       const state = settings.stateOf(owned.provider)
-      const method = settings.all[providerId]?.key ? switchable(owned.provider) : state.method
+      const method = state.allowed.includes("key") ? "key" : state.method
       return {
         canManage: canManage(actor),
         models: (yield* lists.models(actor.organizationId, owned, method))

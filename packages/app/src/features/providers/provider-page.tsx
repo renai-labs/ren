@@ -238,8 +238,11 @@ function ModelFilters(props: {
   )
 }
 
+const subscriptionsOnly = (provider: ProviderInfo) =>
+  provider.methods.includes("subscription") && !provider.allowed.includes("key")
+
 function Models(props: { providerId: string; name: string; provider: ProviderInfo | undefined }) {
-  const subscription = props.provider?.method === "subscription"
+  const subscription = props.provider ? subscriptionsOnly(props.provider) : false
   const { api } = RouterContext.useRouterContext()
   const list = useQuery(api.provider.models.list.queryOptions({ id: props.providerId }))
   const update = useMutation(api.provider.models.update.mutationOptions())
