@@ -52,5 +52,3 @@ export const step = (
 export const byPath = (left: Step, right: Step) => left.change.path.localeCompare(right.change.path)
 
 export const changed = (fields: Record<string, boolean>) => Object.keys(fields).filter((field) => fields[field])
-
-export const empty: Planned = { steps: [], removals: [], problems: [] }

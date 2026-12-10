@@ -65,8 +65,6 @@ export const make = (client: OpenCodeClient, directory: string) => {
   }
 }
 
-export type Driver = ReturnType<typeof make>
-
 export const remote = (url: string, headers: Readonly<Record<string, string>>, directory: string) =>
   OpenCode.make({ baseUrl: url }).pipe(
     Effect.provide(FetchHttpClient.layer),

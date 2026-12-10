@@ -106,4 +106,4 @@ function FileDiffView({
   )
 }
 
-export { FileDiffView, type FileDiffStyle, type Source as FileDiffSource }
+export { FileDiffView, type FileDiffStyle }

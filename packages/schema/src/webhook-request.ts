@@ -12,8 +12,6 @@ export type ID = Webhook.RequestID
 export const Outcome = Webhook.RequestOutcome
 export type Outcome = Webhook.RequestOutcome
 
-export const retentionDays = 30
-
 export interface Info extends Schema.Schema.Type<typeof Info> {}
 export const Info = Schema.Struct({
   id: ID,

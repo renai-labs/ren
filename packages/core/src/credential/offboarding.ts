@@ -150,17 +150,6 @@ export const spaceBrains = Effect.fnUntraced(function* (
   return rows.map((row) => ({ kind: "brain" as const, id: row.id }))
 })
 
-export const forWorkload = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
-  workload: { readonly kind: "brain" | "hand"; readonly id: string },
-) {
-  const removed = yield* remove(
-    transaction,
-    and(eq(table.owner, "workload"), eq(table.workload_kind, workload.kind), eq(table.workload_id, workload.id)),
-  )
-  return { ...removed, workloads: [workload] }
-})
-
 // oxlint-disable-next-line ren/no-comments -- After the delete: clear each egress copy, and clean up deleted provider credentials at the provider.
 export const invalidate = Effect.fnUntraced(function* (removed: Removed) {
   const control = yield* EgressControl.Service

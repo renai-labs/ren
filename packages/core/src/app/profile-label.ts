@@ -11,5 +11,3 @@ export const labelOf = (item: Credential.Item, slug: string) =>
   "mcp" in item
     ? `${Credential.connectedPrefix}${upper(item.mcp)}${Credential.profileSeparator}${upper(slug)}`
     : `${item.env}${Credential.profileSeparator}${upper(slug)}`
-
-export const suffixOf = (slug: string) => `${Credential.profileSeparator}${upper(slug)}`

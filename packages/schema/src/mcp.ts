@@ -4,9 +4,6 @@ import { Effect, Schema } from "effect"
 import { Credential } from "./credential.js"
 import { Primitive } from "./primitive.js"
 
-export const priceMetadata = "ai.useren/price"
-export const costHeaders = { usd: "ren-cost-usd", callId: "ren-call-id" } as const
-
 export interface ToolPrice extends Schema.Schema.Type<typeof ToolPrice> {}
 export const ToolPrice = Schema.Struct({
   usd: Schema.Number.check(Schema.isFinite(), Schema.isGreaterThanOrEqualTo(0)).annotate({
