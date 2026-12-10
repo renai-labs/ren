@@ -46,20 +46,37 @@ const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, mod
 const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
   snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
 
+const work: Readonly<Record<ModelTypes.Type, string>> = {
+  image_generation: "making images",
+  image_edit: "editing images",
+  video_generation: "making videos",
+  video_edit: "editing videos",
+  audio_speech: "speech",
+  audio_transcription: "transcription",
+  decisions: "decisions",
+  realtime: "realtime audio",
+}
+
+const unavailable = (found: Models.Info | undefined, type: ModelTypes.Type) => {
+  if (!found) return "its provider or model is off, its connection is not allowed, or its key or subscription is gone"
+  if (!ModelTypes.serves(found, type)) return `the model can’t do ${work[type]}`
+  return found.unconfirmed ? "Ren can’t confirm that its connection pays for it" : undefined
+}
+
 export const requireAvailable = (
   endpoints: ReadonlyArray<Models.Endpoint>,
   type: ModelTypes.Type,
   ref: ModelTypes.ModelRef | undefined,
-) =>
-  !ref ||
-  Models.lookup({ endpoints })({ providerID: ref.providerId, id: ref.modelId })?.model.type ===
-    ModelTypes.modelType[type]
-    ? Effect.void
-    : Effect.fail(
-        new Tool.Error({
-          message: `The default ${ModelTypes.modelType[type]} model (${ref.providerId}/${ref.modelId}) is not available now: its provider or model is off, or its key or subscription is gone. An admin can choose another in the organization’s or the space’s settings.`,
-        }),
-      )
+) => {
+  if (!ref) return Effect.void
+  const reason = unavailable(Models.lookup({ endpoints })({ providerID: ref.providerId, id: ref.modelId })?.model, type)
+  if (!reason) return Effect.void
+  return Effect.fail(
+    new Tool.Error({
+      message: `The organization’s model for ${work[type]} (${ref.providerId}/${ref.modelId}) can’t run now: ${reason}. Ren doesn’t use another model or connection. An admin can choose another in Settings › Providers.`,
+    }),
+  )
+}
 
 const select = Effect.fn("OpenCodeModelTools.select")(function* (
   input: Pick<Input, "current" | "sessionId" | "keyFor">,
@@ -76,6 +93,7 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
     )
   const selected = agent?.defaultModels?.[type]
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
+  if (!override) yield* requireAvailable(current.models, type, selected)
   const models = current.models.flatMap((endpoint) =>
     endpoint.models
       .filter((model) => model.type === ModelTypes.modelType[type])

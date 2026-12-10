@@ -43,22 +43,23 @@ export const listed = (
   ...(model.featured && { featured: true }),
 })
 
+export const choice = (
+  endpoint: Pick<Models.CatalogEndpoint, "id" | "name" | "method">,
+  model: Models.Info,
+): Choice => ({
+  id: model.id,
+  providerID: endpoint.id,
+  name: model.name ?? model.id,
+  variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
+  ...listed(endpoint, model),
+})
+
 export const choices = (
   endpoints: ReadonlyArray<Pick<Models.CatalogEndpoint, "id" | "name" | "method" | "models">>,
   type: Models.Type,
 ): ReadonlyArray<Choice> =>
   endpoints.flatMap((endpoint) =>
-    endpoint.models
-      .filter((model) => model.type === type)
-      .map((model): Choice => {
-        const row = {
-          id: model.id,
-          providerID: endpoint.id,
-          name: model.name ?? model.id,
-          variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
-        }
-        return Object.assign(row, listed(endpoint, model))
-      }),
+    endpoint.models.filter((model) => model.type === type).map((model) => choice(endpoint, model)),
   )
 
 export interface Choices extends Schema.Schema.Type<typeof Choices> {}

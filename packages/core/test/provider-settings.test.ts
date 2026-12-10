@@ -8,6 +8,7 @@ import { BrainPush } from "../src/brain-push.js"
 import { Billing } from "../src/billing.js"
 import { ModelLists } from "../src/model-lists.js"
 import { InferenceBackend } from "../src/inference-backend.js"
+import type { Provider } from "@ren/schema/provider"
 import { ProviderSettings } from "../src/provider-settings.js"
 import { RenInference } from "../src/ren-inference.js"
 import { testEffect } from "./lib/effect.js"
@@ -244,6 +245,154 @@ describe("ProviderSettings (Providers P7, P17, P29)", () => {
         ),
       )
       expect(Exit.isFailure(built)).toBe(true)
+    }),
+  )
+})
+
+const openai = TestInferenceBackend.provider("openai", {
+  name: "OpenAI",
+  payer: "customer",
+  auth: [
+    { _tag: "key", fields: [{ name: "apiKey", label: "API key", secret: true }] },
+    { _tag: "subscription", signIn: "Sign in", paste: "code" },
+  ],
+  models: "organization",
+})
+
+const image = (id: string, gateway: string, edits?: true) => ({
+  ...TestInferenceBackend.model(id),
+  type: "image" as const,
+  protocol: "openai-images" as const,
+  gateway,
+  ...(edits && { edits }),
+})
+
+const seat = (availability: "ready" | "limited", availableAt: string | null = null) => ({
+  id: `seat-${availability}`,
+  label: "Design team",
+  providerName: "OpenAI",
+  providerId: "openai",
+  iconUrl: "",
+  status: { label: availability, tone: "ok" as const },
+  availability,
+  availableAt,
+  canReconnect: false,
+  canManage: true,
+  limits: [],
+})
+
+const withMedia = Effect.gen(function* () {
+  const found = yield* setup
+  const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren"), openai] })
+  yield* test.setModels("ren", { revision: "1", models: [image("openai/gpt-image-2", "ren/openai/gpt-image-2", true)] })
+  yield* test.setModels(
+    "openai",
+    { revision: "1", models: [image("gpt-image-2", "openai/gpt-image-2", true), image("dall-e-3", "openai/dall-e-3")] },
+    found.organizationId,
+    "key",
+  )
+  yield* test.setModels(
+    "openai",
+    { revision: "1", models: [image("gpt-image-2", "seat/openai/gpt-image-2")] },
+    found.organizationId,
+    "subscription",
+  )
+  yield* test.setSettings(found.organizationId, "openai", {
+    enabled: true,
+    method: "key",
+    allowed: ["key", "subscription"],
+    key: { last4: "4f2a" },
+    off: [],
+  })
+  const context = yield* Layer.build(
+    ProviderSettings.layer.pipe(
+      Layer.provideMerge(ModelLists.layer.pipe(Layer.provide(Billing.layerNone))),
+      Layer.provideMerge(InferenceBackend.layer([Effect.succeed(test.backend)])),
+      Layer.provideMerge(Access.layer),
+      Layer.provide(RenInference.layerNone),
+    ),
+  )
+  return { ...found, test, providers: yield* ProviderSettings.Service.pipe(Effect.provideContext(context)) }
+})
+
+const routeOf = (found: Provider.Default | undefined) => [
+  found?.chosen?.providerId,
+  found?.chosen?.modelId,
+  found?.problem?.status,
+]
+
+describe("ProviderSettings defaults (#733)", () => {
+  it.live("a model served by two connections is listed once for each, with who pays and why it can't edit", () =>
+    Effect.gen(function* () {
+      const found = yield* withMedia
+      const listed = yield* found.providers.choices(found.member, "image_edit")
+      expect(listed.models.map((each) => [each.providerID, each.id, each.payer, each.problem?.status])).toEqual([
+        ["ren", "openai/gpt-image-2", "ren", undefined],
+        ["openai", "gpt-image-2", "customer", undefined],
+        ["openai", "dall-e-3", "customer", "unsupported"],
+        ["openai:subscription", "gpt-image-2", "customer", "unsupported"],
+      ])
+    }),
+  )
+
+  it.live("different models for making and editing images persist; one that can't edit is refused for edits", () =>
+    Effect.gen(function* () {
+      const found = yield* withMedia
+      yield* found.providers.setDefault(found.admin, "image_generation", {
+        providerId: "openai:subscription",
+        modelId: "gpt-image-2",
+      })
+      yield* found.providers.setDefault(found.admin, "image_edit", { providerId: "openai", modelId: "gpt-image-2" })
+      const refused = yield* Effect.flip(
+        found.providers.setDefault(found.admin, "image_edit", { providerId: "openai", modelId: "dall-e-3" }),
+      )
+      expect(refused._tag).toBe("Primitive.Invalid")
+      const forbidden = yield* Effect.flip(found.providers.setDefault(found.member, "image_edit", undefined))
+      expect(forbidden._tag).toBe("Primitive.Forbidden")
+      const defaults = (yield* found.providers.defaults(found.member)).defaults
+      expect(routeOf(defaults.find((each) => each.operation === "image_generation"))).toEqual([
+        "openai:subscription",
+        "gpt-image-2",
+        undefined,
+      ])
+      expect(routeOf(defaults.find((each) => each.operation === "image_edit"))).toEqual([
+        "openai",
+        "gpt-image-2",
+        undefined,
+      ])
+    }),
+  )
+
+  it.live("a default whose connection is no longer allowed keeps its choice and says why", () =>
+    Effect.gen(function* () {
+      const found = yield* withMedia
+      yield* found.providers.setDefault(found.admin, "image_edit", { providerId: "openai", modelId: "gpt-image-2" })
+      yield* found.providers.update(found.admin, "openai", { allowed: ["subscription"] })
+      const edit = (yield* found.providers.defaults(found.admin)).defaults.find(
+        (each) => each.operation === "image_edit",
+      )
+      expect(routeOf(edit)).toEqual(["openai", "gpt-image-2", "off"])
+      expect(edit?.choice).toBeUndefined()
+    }),
+  )
+
+  it.live("a default on subscriptions that are all at their limit is limited until the first one frees", () =>
+    Effect.gen(function* () {
+      const found = yield* withMedia
+      yield* found.providers.setDefault(found.admin, "image_generation", {
+        providerId: "openai:subscription",
+        modelId: "gpt-image-2",
+      })
+      yield* found.test.setSubscriptions([seat("limited", "2026-12-17T14:00:00.000Z")])
+      const limited = (yield* found.providers.defaults(found.admin)).defaults.find(
+        (each) => each.operation === "image_generation",
+      )
+      expect(routeOf(limited)).toEqual(["openai:subscription", "gpt-image-2", "limited"])
+      yield* found.test.setSubscriptions([seat("limited"), seat("ready")])
+      const ready = (yield* found.providers.defaults(found.admin)).defaults.find(
+        (each) => each.operation === "image_generation",
+      )
+      expect(ready?.problem).toBeUndefined()
     }),
   )
 })

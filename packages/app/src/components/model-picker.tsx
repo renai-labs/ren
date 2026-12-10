@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { IconCheck, IconChevronDown, IconChevronRight } from "@tabler/icons-react"
 import { ModelChoice } from "@ren/chat"
 import type { SessionModel as ModelSetting } from "@ren/client"
-import type { ModelTypes } from "@ren/schema/model-types"
+import type { Provider } from "@ren/schema/provider"
 import type { SessionModel } from "@ren/schema/session/model"
 import {
   DropdownMenu,
@@ -23,7 +23,7 @@ import { PaletteDialog, PaletteEmpty, PaletteHeading } from "./palette.js"
 import { ProviderMark } from "./provider-mark.js"
 import { useProviderLogos } from "../lib/use-provider-logo.js"
 
-type Choice = SessionModel.Choice
+type Choice = SessionModel.Choice & Partial<Pick<Provider.Choice, "payer" | "problem">>
 
 export const modelRef = (model: ModelSetting): SessionModel.Ref => ({
   id: model.modelId,
@@ -37,16 +37,6 @@ export const modelSetting = (model: SessionModel.Ref): ModelSetting => ({
   ...(model.variant && { variant: model.variant }),
 })
 
-export const defaultModelRef = (model: ModelTypes.ModelRef): SessionModel.Ref => ({
-  id: model.modelId,
-  providerID: model.providerId,
-})
-
-export const defaultModelSetting = (model: SessionModel.Ref): ModelTypes.ModelRef => ({
-  providerId: model.providerID,
-  modelId: model.id,
-})
-
 const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
 
 const providerOf = (model: Choice) => model.providerName ?? capitalize(model.providerID)
@@ -56,8 +46,17 @@ const providerLabel = (model: Choice) =>
     ? `${providerOf(model)} (${model.method === "subscription" ? "subscription" : "key"})`
     : providerOf(model)
 
-const priceLabel = (model: Choice) => {
+const unsupported = (model: Choice) => model.problem?.status === "unsupported"
+
+export const payerLabel = (model: Choice) => {
+  if (model.payer === "ren") return "Ren credits"
+  if (model.method === "subscription") return `The ${providerOf(model)} plan`
+  return `Your ${providerOf(model)} account`
+}
+
+export const priceLabel = (model: Choice) => {
   if (model.free) return "Free"
+  if (model.method === "subscription") return "In the plan"
   if (model.price?.image !== undefined) return `${formatPrice(model.price.image)} / image`
   if (model.price?.second !== undefined) return `${formatPrice(model.price.second)} / second`
   return model.price && `${formatPrice(model.price.input)} / ${formatPrice(model.price.output)}`
@@ -349,6 +348,7 @@ function ModelRow(props: {
   onPick: () => void
 }) {
   const row = props.row
+  const note = row.model.problem?.reason ?? priceLabel(row.model)
   return (
     // oxlint-disable-next-line react/forbid-elements -- a row of the model list, laid out as OpenCode's
     <button
@@ -356,8 +356,9 @@ function ModelRow(props: {
       data-row={row.key}
       data-active={props.active || undefined}
       aria-current={props.selected || undefined}
+      aria-disabled={unsupported(row.model) || undefined}
       tabIndex={-1}
-      className="flex h-7 w-full shrink-0 scroll-mt-8 items-center gap-1.5 rounded-md pr-0.75 pl-1.5 text-left text-sm outline-none focus-visible:bg-foreground/6 data-active:bg-foreground/6"
+      className="flex h-7 w-full shrink-0 scroll-mt-8 items-center gap-1.5 rounded-md pr-0.75 pl-1.5 text-left text-sm outline-none focus-visible:bg-foreground/6 aria-disabled:cursor-not-allowed data-active:bg-foreground/6"
       onMouseMove={(event) => {
         if (event.movementX !== 0 || event.movementY !== 0)
           props.onHover(row, event.currentTarget, { aiming: event.movementX > Math.abs(event.movementY) })
@@ -368,7 +369,7 @@ function ModelRow(props: {
         {props.selected ? <IconCheck className="size-3 text-muted-foreground" /> : null}
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate">
+        <span className={cn("min-w-0 truncate", { "text-muted-foreground": row.model.problem })}>
           <Highlight text={row.model.name} query={props.query} />
         </span>
         {row.group.section ? (
@@ -377,8 +378,8 @@ function ModelRow(props: {
             <span className="truncate">{providerLabel(row.model)}</span>
           </span>
         ) : null}
-        {priceLabel(row.model) ? (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{priceLabel(row.model)}</span>
+        {note ? (
+          <span className="max-w-60 shrink-0 truncate text-xs text-muted-foreground tabular-nums">{note}</span>
         ) : null}
       </span>
       {props.active && props.effort ? (
@@ -411,6 +412,8 @@ function ModelDialog(props: {
   remember: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  title?: string | undefined
+  loading?: boolean | undefined
 }) {
   const remembered = Preference.usePreference(ChatPreferences.modelRecent)
   const chosen = props.picker.current
@@ -441,6 +444,7 @@ function ModelDialog(props: {
     setFlyout(undefined)
   }
   const choose = (row: Row, variant?: string) => {
+    if (unsupported(row.model)) return
     close()
     props.picker.pick(row.model, variant ?? effortOf(row.model))
     props.onOpenChange(false)
@@ -523,7 +527,7 @@ function ModelDialog(props: {
         }
         props.onOpenChange(open)
       }}
-      title="Choose model"
+      title={props.title ?? "Choose model"}
       search={{
         value: query,
         label: "Search models or providers",
@@ -549,7 +553,9 @@ function ModelDialog(props: {
           leave()
         }}
       >
-        {rows.length === 0 ? <PaletteEmpty>No models found</PaletteEmpty> : null}
+        {rows.length === 0 ? (
+          <PaletteEmpty>{props.loading ? "Loading models…" : "No models found"}</PaletteEmpty>
+        ) : null}
         {groups.map((group) => (
           <div key={group.key} className="flex flex-col gap-1">
             <PaletteHeading>
@@ -565,6 +571,11 @@ function ModelDialog(props: {
                   />
                   {group.title}
                   <span className="text-xs font-normal text-muted-foreground tabular-nums">{group.models.length}</span>
+                  {group.models[0]?.payer ? (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      · {payerLabel(group.models[0])} pays
+                    </span>
+                  ) : null}
                 </span>
               )}
             </PaletteHeading>
@@ -644,5 +655,28 @@ export function ModelPicker(props: {
       <EffortChip picker={picker} disabled={props.disabled} />
       <ModelDialog models={props.models} picker={picker} remember={remember} open={open} onOpenChange={setOpen} />
     </span>
+  )
+}
+
+export function ModelPalette(props: {
+  title: string
+  models: ReadonlyArray<Choice>
+  value: SessionModel.Ref | undefined
+  loading: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (model: SessionModel.Ref) => void
+}) {
+  const picker = usePicker(props.models, props.value, props.onChange, { remember: false })
+  return (
+    <ModelDialog
+      title={props.title}
+      models={props.models}
+      picker={picker}
+      remember={false}
+      loading={props.loading}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    />
   )
 }
