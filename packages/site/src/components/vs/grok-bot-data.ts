@@ -1,47 +1,41 @@
-import type { VsPage } from "./vs-page.js"
+import { CLOSING, ONLY_IN_REN, REN_USAGE, migratePrompt, type TeamVsPage } from "./team-vs.js"
 
-export const PAGE = {
+const PAGE = {
   title: "The open-source Grok Bot alternative",
   description:
     "Everything your Grok Bot does, for your whole team. Ren is open source, runs any model and can use the Claude or ChatGPT subscription you already have.",
 }
 
-export const HERO = {
+const HERO = {
   before: "Your team’s",
   after: "Grok Bot, open source.",
   lead: "Everything your Grok Bot does, for your whole team. Agents pick up tasks from Slack and your board, and come back with a pull request, a report or a reply ready to send.",
 }
 
-export const STACK = {
+const STACK = {
   first: "Everything Grok Bot does,",
   second: "on a stack you control.",
   lead: "Grok Bot runs only on Cursor’s cloud, on a model it picks for you. Ren is open source: choose every layer, host it anywhere, and design your own agent factories by chaining multiple agents together.",
 }
 
-export const COMPARE = { first: "Ren and Grok Bot,", second: "side by side." }
+const COMPARE = { first: "Ren and Grok Bot,", second: "side by side." }
 
-export const USAGE = {
+const USAGE = {
   first: "What $200 a month buys,",
   second: "in Ren and in Grok Bot.",
   lead: "The same $200 buys 7× the usage on a Claude or ChatGPT plan in Ren, and each agent runs the frontier model you pick for it, instead of only Grok’s.",
-  ren: { plan: "Claude Ultra in Ren", price: "$200 a month", usage: 14_000, markup: "0% markup" },
-  grok: {
+  ren: REN_USAGE,
+  them: {
     plan: "Grok Ultra",
     price: "$200 a month, per seat",
     usage: 2000,
-    pool: "from a weekly pool shared with Cursor and the Grok apps",
+    note: "of usage at API prices, from a weekly pool shared with Cursor and the Grok apps.",
   },
 }
 
-export const MIGRATE = { first: "Migrate from Grok Bot", second: "in under 5 minutes." }
+const MIGRATE = { first: "Migrate from Grok Bot", second: "in under 5 minutes." }
 
-export const CLOSING = {
-  first: "Start on the subscription",
-  second: "you already have.",
-  lead: "Your agents run on the Claude or ChatGPT plan you pay for today, with 0% markup. Team plans start at $50 a month.",
-}
-
-export const COMPARE_GROUPS = [
+const COMPARE_GROUPS = [
   {
     name: "Message and collaborate",
     rows: [
@@ -142,32 +136,7 @@ export const COMPARE_GROUPS = [
   },
 ]
 
-export const ONLY_IN_REN = [
-  {
-    title: "Open source",
-    body: "MIT-licensed on GitHub. Choose the inference, the harness and the sandbox, and swap any of them later.",
-    tile: "open",
-  },
-  {
-    title: "Agent factories",
-    body: "Chain your agents so a task moves from one to the next, with limits on handoffs and a person who approves the result.",
-    tile: "factory",
-  },
-  {
-    title: "Self-hosting",
-    body: "Use Ren’s cloud, or run it on your own machine with one command or in your own infrastructure. Your data stays where you run it.",
-    tile: "run",
-  },
-] as const
-
-const MIGRATE_PROMPT = {
-  mcp: "https://api.useren.ai/mcp",
-  skill: "https://useren.ai/skills/migrate-from-grok-bot.md",
-}
-
-export const MIGRATE_PROMPT_TEXT = `Migrate my Bots to Ren. Add the Ren MCP server at ${MIGRATE_PROMPT.mcp}, then follow the migration skill at ${MIGRATE_PROMPT.skill}. Show me the plan before you change anything.`
-
-export const MIGRATE_STEPS = [
+const MIGRATE_STEPS = [
   {
     title: "Copy the prompt and paste it into your main Grok Bot.",
     detail: "It links the Ren MCP server and the migration skill.",
@@ -179,7 +148,7 @@ export const MIGRATE_STEPS = [
   },
 ]
 
-export const GROK_BOT: VsPage = {
+export const GROK_BOT: TeamVsPage = {
   slug: "grok-bot",
   name: "Grok Bot",
   logo: "/logos/grok-bot.svg",
@@ -198,5 +167,14 @@ export const GROK_BOT: VsPage = {
   onlyInRen: ONLY_IN_REN,
   compare: COMPARE,
   compareGroups: COMPARE_GROUPS,
-  migrate: { ...MIGRATE, prompt: MIGRATE_PROMPT_TEXT, steps: MIGRATE_STEPS, visuals: "migrate-steps.html" },
+  migrate: {
+    ...MIGRATE,
+    prompt: migratePrompt("Bots", "grok-bot"),
+    steps: MIGRATE_STEPS,
+    visuals: "migrate-steps.html",
+  },
+  meta: PAGE,
+  usage: USAGE,
+  pasteInto: "your main Grok Bot",
+  closing: CLOSING,
 }

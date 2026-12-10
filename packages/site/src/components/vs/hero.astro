@@ -2,6 +2,7 @@
 import { ChevronRightIcon } from "../ui/icons.js"
 import { signupHref } from "../../lib/links.js"
 import Embed from "../landing/embed.astro"
+import AssetSlot from "./asset-slot.astro"
 import type { VsPage } from "./vs-page.js"
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
 }
 
 const page = Astro.props.page
+const embed = page.hero.embed
 const after = page.hero.after ?? ""
 const firstWord = after.split(" ", 1)[0] ?? ""
 ---
@@ -41,38 +43,119 @@ const firstWord = after.split(" ", 1)[0] ?? ""
     </div>
   </div>
   <div data-hero-embed class="relative mt-12 l-rise [--i:2] lg:mt-16">
-    <Embed
-      src={page.hero.embed.src}
-      query={page.hero.embed.query}
-      width={1200}
-      height={700}
-      focusX={page.hero.embed.focusX}
-      label={page.hero.embed.label}
-      class="aspect-[640/700] rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] md:aspect-[1200/700]"
-    />
     {
-      page.hero.embed.pausable ? (
-        <button
-          type="button"
-          data-hero-pause
-          aria-label="Pause animation"
-          aria-pressed="false"
-          class="group absolute bottom-3 left-3 z-10 grid size-9 place-items-center rounded-full bg-l-bg/80 text-l-fg shadow-[0_0_0_1px_var(--l-line)] backdrop-blur-md transition-colors duration-150 hover:bg-l-bg motion-reduce:hidden md:bottom-4 md:left-4"
-        >
-          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="size-3 group-aria-pressed:hidden">
-            <rect x="2.5" y="2" width="2.5" height="8" rx="0.75" />
-            <rect x="7" y="2" width="2.5" height="8" rx="0.75" />
-          </svg>
-          <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="hidden size-3 translate-x-px group-aria-pressed:block">
-            <path d="M3.5 2.4v7.2a.6.6 0 0 0 .9.5l6-3.6a.6.6 0 0 0 0-1l-6-3.6a.6.6 0 0 0-.9.5Z" />
-          </svg>
-        </button>
-      ) : null
+      embed ? (
+        <>
+          {
+            embed.views ? (
+              <div class="mb-3 flex justify-center">
+                <div
+                  role="tablist"
+                  aria-label="Where you work with Ren"
+                  data-hero-views
+                  class="flex rounded-full bg-l-surface p-1 shadow-[inset_0_0_0_1px_var(--l-line)]"
+                >
+                  {embed.views.map((view, index) => (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={index === 0 ? "true" : "false"}
+                      tabindex={index === 0 ? 0 : -1}
+                      data-hero-view={index}
+                      class="flex h-9 items-center gap-2 rounded-full px-3 text-[14px] text-l-muted transition-[color,background-color,box-shadow] duration-200 hover:text-l-fg aria-selected:bg-l-bg aria-selected:text-l-fg aria-selected:shadow-[0_0_0_1px_var(--l-line),0_1px_2px_rgb(0_0_0/0.08)] md:px-4"
+                    >
+                      {view.icon === "slack" ? (
+                        <svg viewBox="0 0 122.8 122.8" aria-hidden="true" class="size-4">
+                          <path d="M25.8 77.6c0 7.1-5.8 12.9-12.9 12.9S0 84.7 0 77.6s5.8-12.9 12.9-12.9h12.9v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.3c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V77.6z" fill="#e01e5a" />
+                          <path d="M45.2 25.8c-7.1 0-12.9-5.8-12.9-12.9S38.1 0 45.2 0s12.9 5.8 12.9 12.9v12.9H45.2zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.1 0 52.3 0 45.2s5.8-12.9 12.9-12.9h32.3z" fill="#36c5f0" />
+                          <path d="M97 45.2c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H97V45.2zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C64.7 5.8 70.5 0 77.6 0s12.9 5.8 12.9 12.9v32.3z" fill="#2eb67d" />
+                          <path d="M77.6 97c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V97h12.9zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.3c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H77.6z" fill="#ecb22e" />
+                        </svg>
+                      ) : view.icon === "ren" ? (
+                        <span class="grid size-4 place-items-center rounded-[4px] bg-black text-white shadow-[0_0_0_1px_var(--l-line)]">
+                          <svg viewBox="27 25 94 108" fill="currentColor" aria-hidden="true" class="size-2.5">
+                            <rect x="81" y="27" width="28.4" height="82.7" rx="10" />
+                            <path d="M49.7 32.6c1.6-5.3 7.1-8.3 12.4-6.7l8.1 2.4c5.3 1.6 8.3 7.1 6.7 12.4l-17.8 60.1c-1.6 5.3-7.1 8.3-12.4 6.7l-8.1-2.4c-5.3-1.6-8.3-7.1-6.7-12.4z" />
+                            <path d="M27 129c0-2.2 1.8-4 4-4h86c2.2 0 4 1.8 4 4s-1.8 4-4 4H31c-2.2 0-4-1.8-4-4z" />
+                          </svg>
+                        </span>
+                      ) : (
+                        <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" class="size-4">
+                          <path d="M3 4a2 2 0 0 0-2 2v1.161l8.441 4.221a1.25 1.25 0 0 0 1.118 0L19 7.162V6a2 2 0 0 0-2-2H3Z" />
+                          <path d="m19 8.839-7.77 3.885a2.75 2.75 0 0 1-2.46 0L1 8.839V14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.839Z" />
+                        </svg>
+                      )}
+                      {view.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null
+          }
+          <Embed
+            src={embed.src}
+            query={embed.query}
+            width={1200}
+            height={700}
+            focusX={embed.focusX}
+            label={embed.label}
+            class="aspect-[640/700] rounded-[13px] shadow-[0_0_0_1px_var(--l-line)] md:aspect-[1200/700]"
+          />
+          {
+            embed.pausable ? (
+              <button
+                type="button"
+                data-hero-pause
+                aria-label="Pause animation"
+                aria-pressed="false"
+                class="group absolute bottom-3 left-3 z-10 grid size-9 place-items-center rounded-full bg-l-bg/80 text-l-fg shadow-[0_0_0_1px_var(--l-line)] backdrop-blur-md transition-colors duration-150 hover:bg-l-bg motion-reduce:hidden md:bottom-4 md:left-4"
+              >
+                <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="size-3 group-aria-pressed:hidden">
+                  <rect x="2.5" y="2" width="2.5" height="8" rx="0.75" />
+                  <rect x="7" y="2" width="2.5" height="8" rx="0.75" />
+                </svg>
+                <svg viewBox="0 0 12 12" fill="currentColor" aria-hidden="true" class="hidden size-3 translate-x-px group-aria-pressed:block">
+                  <path d="M3.5 2.4v7.2a.6.6 0 0 0 .9.5l6-3.6a.6.6 0 0 0 0-1l-6-3.6a.6.6 0 0 0-.9.5Z" />
+                </svg>
+              </button>
+            ) : null
+          }
+        </>
+      ) : (
+        <AssetSlot name="Hero animation" size="1200 × 700" class="aspect-[640/700] md:aspect-[1200/700]" />
+      )
     }
   </div>
 </section>
 
 <script>
+  for (const list of document.querySelectorAll<HTMLElement>("[data-hero-views]")) {
+    const tabs = [...list.querySelectorAll<HTMLButtonElement>("[data-hero-view]")]
+    const frame = () => list.closest("[data-hero-embed]")?.querySelector("iframe")?.contentWindow
+    let view = 0
+    const select = (next: number) => {
+      view = next
+      for (const tab of tabs) {
+        const selected = Number(tab.dataset.heroView) === view
+        tab.setAttribute("aria-selected", String(selected))
+        tab.tabIndex = selected ? 0 : -1
+      }
+      frame()?.postMessage({ view }, location.origin)
+    }
+    for (const tab of tabs) {
+      tab.addEventListener("click", () => select(Number(tab.dataset.heroView)))
+      tab.addEventListener("keydown", (event) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key]
+        if (!step) return
+        select((view + step + tabs.length) % tabs.length)
+        tabs[view]?.focus()
+      })
+    }
+    addEventListener("message", (event) => {
+      if (event.origin === location.origin && event.data?.embedReady && view) frame()?.postMessage({ view }, location.origin)
+    })
+  }
+
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-hero-pause]"))
     button.addEventListener("click", () => {
       const paused = button.getAttribute("aria-pressed") !== "true"
