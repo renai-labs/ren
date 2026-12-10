@@ -117,8 +117,6 @@ export const emailDomain = (email: string) => {
 
 export const Email = Schema.Trim.check(Schema.isPattern(emailPattern, { message: "Enter a valid email" }))
 
-export const maximumUserNameLength = 100
-
 export const maximumSlugLength = 128
 
 export const organizationSlug = (name: string) =>

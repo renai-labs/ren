@@ -5,12 +5,6 @@ import { DateTime } from "effect"
 import { ChatState } from "./chat-state.js"
 import { Projection } from "./projection.js"
 
-export interface Retry {
-  readonly attempt: number
-  readonly message: string
-  readonly next: number
-}
-
 export interface Notice {
   readonly title: string
   readonly detail?: string

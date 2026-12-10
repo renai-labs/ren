@@ -358,7 +358,3 @@ export const matches = (tool: SessionMessage.Tool) => {
 }
 
 export type RunKind = "read" | "file" | "skill" | "single"
-
-export type Run =
-  | { readonly type: "tools"; readonly kind: RunKind; readonly tools: ReadonlyArray<SessionMessage.Tool> }
-  | { readonly type: "item"; readonly item: GroupItem }
