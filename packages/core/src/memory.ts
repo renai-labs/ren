@@ -5,7 +5,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Drive } from "@ren/schema/drive"
 import { Memory } from "@ren/schema/memory"
 import type { Space } from "@ren/schema/space"
-import { and, eq, isNull, or, sql } from "drizzle-orm"
+import { eq, or, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
 import { Access } from "./access.js"
 import { FileSystemProvider } from "./file-system/provider.js"
@@ -90,17 +90,7 @@ export const layer = Layer.effect(
     ) {
       const resource = spaceId
         ? yield* Effect.gen(function* () {
-            const space = (yield* transaction
-              .select({ membershipId: SpaceQueries.membership.id })
-              .from(Database.Schema.space)
-              .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-              .where(
-                and(
-                  eq(Database.Schema.space.id, spaceId),
-                  eq(Database.Schema.space.organization_id, actor.organizationId),
-                  isNull(Database.Schema.space.archived_at),
-                ),
-              )).at(0)
+            const space = yield* SpaceQueries.liveFor(transaction, actor, spaceId)
             if (!space) return yield* new Primitive.NotFound({ message: "Space not found." })
             return MemoryPolicy.space({
               isMember: Boolean(space.membershipId),

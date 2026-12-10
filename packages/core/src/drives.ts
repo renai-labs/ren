@@ -21,7 +21,7 @@ import { Drive } from "@ren/schema/drive"
 import { FileSystem } from "@ren/schema/file-system"
 import type { Space } from "@ren/schema/space"
 import type { WriteResult } from "@ren/schema/write-result"
-import { and, eq, isNull, lt } from "drizzle-orm"
+import { lt } from "drizzle-orm"
 import { ByteSize, Config, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Schema, Stream } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
@@ -158,18 +158,7 @@ export const layer = Layer.effect(
       const isAgent = Boolean(actor.agent)
       const resource = spaceId
         ? yield* Effect.gen(function* () {
-            const space = (yield* database.db
-              .select({ membershipId: SpaceQueries.membership.id })
-              .from(Database.Schema.space)
-              .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-              .where(
-                and(
-                  eq(Database.Schema.space.id, spaceId),
-                  eq(Database.Schema.space.organization_id, actor.organizationId),
-                  isNull(Database.Schema.space.archived_at),
-                ),
-              )
-              .pipe(Effect.orDie)).at(0)
+            const space = yield* SpaceQueries.liveFor(database.db, actor, spaceId).pipe(Effect.orDie)
             if (!space) return yield* new Primitive.NotFound({ message: "Space not found." })
             return DrivePolicy.space({ isMember: Boolean(space.membershipId), isAgent })
           })

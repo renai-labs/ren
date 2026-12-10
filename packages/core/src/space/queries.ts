@@ -24,7 +24,7 @@ export const membershipOf = (actor: Actor.Info) =>
 
 // oxlint-disable-next-line ren/no-comments -- A live space of the actor's organization, with the actor's membership in it. A lock holds the space's row until the transaction ends.
 export const liveFor = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
+  transaction: Pick<Database.Transaction, "select">,
   actor: Actor.Info,
   spaceId: Space.ID,
   lock?: "share" | "update",
@@ -34,6 +34,7 @@ export const liveFor = Effect.fnUntraced(function* (
       kind: Database.Schema.space.kind,
       ownerUserId: Database.Schema.space.owner_user_id,
       membershipId: membership.id,
+      name: Database.Schema.space.name,
     })
     .from(Database.Schema.space)
     .leftJoin(membership, membershipOf(actor))

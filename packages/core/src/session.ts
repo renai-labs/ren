@@ -243,20 +243,7 @@ export const layer = Layer.effect(
     })
 
     const visibleSpace = Effect.fnUntraced(function* (actor: Actor.Info, spaceId: Space.ID) {
-      const space = yield* database.transaction((transaction) =>
-        transaction
-          .select({ id: Database.Schema.space.id, membershipId: SpaceQueries.membership.id })
-          .from(Database.Schema.space)
-          .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-          .where(
-            and(
-              eq(Database.Schema.space.id, spaceId),
-              eq(Database.Schema.space.organization_id, actor.organizationId),
-              isNull(Database.Schema.space.archived_at),
-            ),
-          ),
-      )
-      const found = space.at(0)
+      const found = yield* database.transaction((transaction) => SpaceQueries.liveFor(transaction, actor, spaceId))
       if (
         !found ||
         !access.isAllowed({ actor, action: actions.create, resource: SessionPolicy.resource(found.membershipId) })

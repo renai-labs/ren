@@ -5,7 +5,7 @@ import type { AppProfile } from "@ren/schema/app-profile"
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, isNull } from "drizzle-orm"
+import { and, eq } from "drizzle-orm"
 import { Context, Effect, Layer, Option } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
@@ -44,18 +44,7 @@ export const layer = Layer.effect(
       spaceId: Space.ID,
       allowed: (found: { readonly kind: Space.Kind; readonly membershipId: Space.MembershipID | null }) => boolean,
     ) {
-      const found = (yield* database.db
-        .select({ kind: Database.Schema.space.kind, membershipId: SpaceQueries.membership.id })
-        .from(Database.Schema.space)
-        .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-        .where(
-          and(
-            eq(Database.Schema.space.id, spaceId),
-            eq(Database.Schema.space.organization_id, actor.organizationId),
-            isNull(Database.Schema.space.archived_at),
-          ),
-        )
-        .pipe(Effect.orDie)).at(0)
+      const found = yield* SpaceQueries.liveFor(database.db, actor, spaceId).pipe(Effect.orDie)
       if (!found || !allowed(found)) return yield* new Primitive.NotFound({ message: "Space not found." })
     })
 
