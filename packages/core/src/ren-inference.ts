@@ -477,12 +477,12 @@ export const layer = Layer.effect(
           sendDecoded({ org: globalOrganization }, "GET", "/v1/providers", Schema.Array(InferenceBackend.Provider)),
         )
       }).pipe(Effect.withSpan("RenInference.providers")),
-      models: Effect.fn("RenInference.models")(function* (provider, organizationId) {
+      models: Effect.fn("RenInference.models")(function* (provider, organizationId, method) {
         return yield* asUnavailable(
           sendDecoded(
             { org: organizationId ?? globalOrganization },
             "GET",
-            `${providerPath(provider)}/models`,
+            `${providerPath(provider)}/models${method ? `?${new URLSearchParams({ method })}` : ""}`,
             InferenceBackend.Listed,
           ),
         )

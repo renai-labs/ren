@@ -2054,12 +2054,12 @@ type ProviderUpdateRequest = Parameters<RawClient["provider"]["provider.update"]
 type ProviderUpdateInput = {
   readonly id: ProviderUpdateRequest["params"]["id"]
   readonly enabled?: ProviderUpdateRequest["payload"]["enabled"]
-  readonly method?: ProviderUpdateRequest["payload"]["method"]
+  readonly allowed?: ProviderUpdateRequest["payload"]["allowed"]
 }
 const EndpointProviderUpdate = (raw: RawClient["provider"]) => (input: ProviderUpdateInput) =>
   raw["provider.update"]({
     params: { id: input["id"] },
-    payload: { enabled: input["enabled"], method: input["method"] },
+    payload: { enabled: input["enabled"], allowed: input["allowed"] },
   }).pipe(Effect.mapError(mapClientError))
 
 type ProviderKeySaveRequest = Parameters<RawClient["provider"]["provider.key.save"]>[0]
@@ -2083,9 +2083,29 @@ const EndpointProviderModelsList = (raw: RawClient["provider"]) => (input: Provi
   raw["provider.models.list"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
 type ProviderChoicesRequest = Parameters<RawClient["provider"]["provider.choices"]>[0]
-type ProviderChoicesInput = { readonly type: ProviderChoicesRequest["query"]["type"] }
+type ProviderChoicesInput = { readonly operation: ProviderChoicesRequest["query"]["operation"] }
 const EndpointProviderChoices = (raw: RawClient["provider"]) => (input: ProviderChoicesInput) =>
-  raw["provider.choices"]({ query: { type: input["type"] } }).pipe(Effect.mapError(mapClientError))
+  raw["provider.choices"]({ query: { operation: input["operation"] } }).pipe(Effect.mapError(mapClientError))
+
+const EndpointProviderDefaultsList = (raw: RawClient["provider"]) => () =>
+  raw["provider.defaults.list"]({}).pipe(Effect.mapError(mapClientError))
+
+type ProviderDefaultsSetRequest = Parameters<RawClient["provider"]["provider.defaults.set"]>[0]
+type ProviderDefaultsSetInput = {
+  readonly operation: ProviderDefaultsSetRequest["params"]["operation"]
+  readonly providerId: ProviderDefaultsSetRequest["payload"]["providerId"]
+  readonly modelId: ProviderDefaultsSetRequest["payload"]["modelId"]
+}
+const EndpointProviderDefaultsSet = (raw: RawClient["provider"]) => (input: ProviderDefaultsSetInput) =>
+  raw["provider.defaults.set"]({
+    params: { operation: input["operation"] },
+    payload: { providerId: input["providerId"], modelId: input["modelId"] },
+  }).pipe(Effect.mapError(mapClientError))
+
+type ProviderDefaultsClearRequest = Parameters<RawClient["provider"]["provider.defaults.clear"]>[0]
+type ProviderDefaultsClearInput = { readonly operation: ProviderDefaultsClearRequest["params"]["operation"] }
+const EndpointProviderDefaultsClear = (raw: RawClient["provider"]) => (input: ProviderDefaultsClearInput) =>
+  raw["provider.defaults.clear"]({ params: { operation: input["operation"] } }).pipe(Effect.mapError(mapClientError))
 
 type ProviderModelsUpdateRequest = Parameters<RawClient["provider"]["provider.models.update"]>[0]
 type ProviderModelsUpdateInput = {
@@ -2103,6 +2123,11 @@ const adaptGroupProvider = (raw: RawClient["provider"]) => ({
   key: { save: EndpointProviderKeySave(raw), remove: EndpointProviderKeyRemove(raw) },
   models: { list: EndpointProviderModelsList(raw), update: EndpointProviderModelsUpdate(raw) },
   choices: EndpointProviderChoices(raw),
+  defaults: {
+    list: EndpointProviderDefaultsList(raw),
+    set: EndpointProviderDefaultsSet(raw),
+    clear: EndpointProviderDefaultsClear(raw),
+  },
 })
 
 type LimitsGetRequest = Parameters<RawClient["limits"]["limits.get"]>[0]

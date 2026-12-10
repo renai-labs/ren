@@ -113,7 +113,7 @@ export const layer = Layer.effect(
               baseUrl: backend.baseUrl,
               ...(Object.keys(backend.headers).length > 0 && { headers: backend.headers }),
               ...(backend.keyHeader && { keyHeader: backend.keyHeader }),
-              models: entry.models,
+              models: entry.payer === "ren" ? entry.models : entry.models.map((model) => Struct.omit(model, ["price"])),
             },
           ],
         }),

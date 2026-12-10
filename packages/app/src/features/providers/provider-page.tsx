@@ -17,9 +17,7 @@ import { Badge } from "@ren/ui/badge"
 import { Button, buttonVariants } from "@ren/ui/button"
 import { Card } from "@ren/ui/card"
 import { Loading } from "@ren/ui/loading"
-import { Alert, AlertDescription } from "@ren/ui/alert"
-import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet } from "@ren/ui/field"
-import { RadioGroup, RadioGroupItem } from "@ren/ui/radio-group"
+import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
 import { toast } from "@ren/ui/sonner"
 import { Switch } from "@ren/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
@@ -29,7 +27,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EditableText } from "../../components/editable-text.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, useShapeId } from "../../components/page.js"
+import { Page, Row, Rows, Section, useShapeId } from "../../components/page.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { SubscriptionLimits } from "../../components/subscription-limits.js"
@@ -439,27 +437,27 @@ function ProviderControls(props: { provider: ProviderInfo }) {
   )
 }
 
-function ModelsUse(props: { provider: ProviderInfo }) {
-  const { api } = RouterContext.useRouterContext()
-  const update = useMutation(api.provider.update.mutationOptions())
-  const provider = props.provider
-  const usable = provider.subscriptions.filter(
-    (seat) => seat.availability === "ready" || seat.availability === "limited",
-  )
-  const full = usable.length > 0 && usable.every((seat) => seat.availability === "limited")
+const usableSeats = (provider: ProviderInfo) =>
+  provider.subscriptions.filter((seat) => seat.availability === "ready" || seat.availability === "limited")
+
+const seatsSummary = (provider: ProviderInfo) => {
+  const usable = usableSeats(provider)
+  if (provider.subscriptions.length === 0) return "None connected"
+  if (usable.length < provider.subscriptions.length) return `${usable.length} of ${provider.subscriptions.length} ready`
+  if (!usable.every((seat) => seat.availability === "limited")) return `${provider.subscriptions.length} connected`
   const freeAgain = usable.reduce<string | undefined>(
     (soonest, seat) => (seat.availableAt && (!soonest || seat.availableAt < soonest) ? seat.availableAt : soonest),
     undefined,
   )
-  const ready: Record<Method, boolean> = { subscription: usable.length > 0, key: provider.key !== null }
-  const seatsSummary = () => {
-    if (provider.subscriptions.length === 0) return "None connected"
-    if (usable.length < provider.subscriptions.length)
-      return `${usable.length} of ${provider.subscriptions.length} ready`
-    if (full)
-      return `${usable.length} connected · at its limit${freeAgain ? ` until ${formatWeekdayTime(freeAgain)}` : ""}`
-    return `${provider.subscriptions.length} connected`
-  }
+  return `${usable.length} connected · at its limit${freeAgain ? ` until ${formatWeekdayTime(freeAgain)}` : ""}`
+}
+
+function AllowedConnections(props: { provider: ProviderInfo }) {
+  const { api } = RouterContext.useRouterContext()
+  const provider = props.provider
+  const update = useMutation({ ...api.provider.update.mutationOptions(), scope: { id: `provider-${provider.id}` } })
+  const allowed = update.isPending ? (update.variables.allowed ?? provider.allowed) : provider.allowed
+  const usable = usableSeats(provider)
   const problem: Partial<Record<string, string>> = {
     needs_sign_in: "needs a new sign-in",
     blocked: `is blocked by ${provider.name}`,
@@ -470,60 +468,62 @@ function ModelsUse(props: { provider: ProviderInfo }) {
   })
   const options = [
     {
+      value: "key" as const,
+      title: provider.key ? `API key …${provider.key.last4}` : "API key",
+      summary: provider.key ? `Your ${provider.name} account pays` : "Not added",
+    },
+    {
       value: "subscription" as const,
       title: "Subscriptions",
-      summary: seatsSummary(),
+      summary: `${seatsSummary(provider)} · The plan pays`,
     },
-    { value: "key" as const, title: "API key", summary: provider.key ? `…${provider.key.last4}` : "Not added" },
-  ]
-  const active = provider.method === "key" ? "key" : "subscription"
+  ].filter((option) => provider.methods.includes(option.value))
+  const label: Record<Method, string> = { key: "the API key", subscription: "the subscriptions" }
+  const only = provider.allowed.at(0)
   return (
-    <FieldSet>
-      <FieldLegend variant="label">Models use</FieldLegend>
-      <RadioGroup
-        value={active}
-        className="grid-cols-1 sm:grid-cols-2"
-        disabled={!provider.canManage || update.isPending}
-        onValueChange={(value) => {
-          const method = value === "key" ? "key" : "subscription"
-          update.mutate(
-            { id: provider.id, method },
-            { onError: (error) => toast.error("Couldn’t change it", { description: errorMessage(error) }) },
-          )
-        }}
-      >
-        {options.map((option) => (
-          <Field
-            key={option.value}
-            orientation="horizontal"
-            className="rounded-lg border p-3"
-            data-disabled={(!ready[option.value] && option.value !== active) || undefined}
-          >
-            <RadioGroupItem
-              value={option.value}
-              id={`models-use-${option.value}`}
-              disabled={!ready[option.value] && option.value !== active}
-            />
-            <FieldContent>
-              <FieldLabel htmlFor={`models-use-${option.value}`}>
-                {option.title}
-                {option.value === active ? <Badge variant="secondary">In use</Badge> : null}
-              </FieldLabel>
-              <FieldDescription>{option.summary}</FieldDescription>
-            </FieldContent>
-          </Field>
-        ))}
-      </RadioGroup>
-      {ready[active] ? null : (
+    <Section
+      title="Allowed connections"
+      description="Chats and defaults can use only allowed connections. Turning one off doesn’t move work elsewhere: defaults that use it stop with a reason."
+    >
+      {provider.upgraded && only ? (
         <Alert>
+          <AlertTitle>
+            Only {label[only]} {only === "key" ? "is" : "are"} allowed
+          </AlertTitle>
           <AlertDescription>
-            {active === "subscription" && unusable.length > 0
-              ? `Agents can’t use ${provider.name} now: ${unusable.join(", ")}.`
-              : `Agents can’t use ${provider.name} yet: ${active === "key" ? "add a key" : "connect a subscription"}, or switch to the other once it is connected.`}
+            Chats used {only === "key" ? "it" : "them"} before this change. Allow the other connection to choose it for
+            chats and defaults.
           </AlertDescription>
         </Alert>
-      )}
-    </FieldSet>
+      ) : null}
+      <Rows>
+        {options.map((option) => (
+          <Row key={option.value} title={option.title} description={option.summary}>
+            <Switch
+              aria-label={`Allow ${label[option.value]}`}
+              checked={allowed.includes(option.value)}
+              disabled={!provider.canManage}
+              onCheckedChange={(next) =>
+                update.mutate(
+                  {
+                    id: provider.id,
+                    allowed: next
+                      ? [...allowed.filter((each) => each !== option.value), option.value]
+                      : allowed.filter((each) => each !== option.value),
+                  },
+                  { onError: (error) => toast.error("Couldn’t change it", { description: errorMessage(error) }) },
+                )
+              }
+            />
+          </Row>
+        ))}
+      </Rows>
+      {allowed.includes("subscription") && unusable.length > 0 && usable.length === 0 ? (
+        <Alert>
+          <AlertDescription>{`Agents can’t use the ${provider.name} subscriptions now: ${unusable.join(", ")}.`}</AlertDescription>
+        </Alert>
+      ) : null}
+    </Section>
   )
 }
 
@@ -538,7 +538,7 @@ function ProviderConnection(props: { provider: ProviderInfo }) {
   const failed = (action: string) => (error: unknown) => toast.error(action, { description: errorMessage(error) })
   return (
     <div className="flex flex-col gap-6">
-      {provider.methods.length > 1 ? <ModelsUse provider={provider} /> : null}
+      {provider.methods.length > 1 ? <AllowedConnections provider={provider} /> : null}
       {provider.methods.includes("key") ? (
         <KeySection
           provider={provider}

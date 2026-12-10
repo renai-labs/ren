@@ -165,6 +165,8 @@ import type {
   ProviderKeyRemoveInput,
   ProviderModelsListInput,
   ProviderChoicesInput,
+  ProviderDefaultsSetInput,
+  ProviderDefaultsClearInput,
   ProviderModelsUpdateInput,
   LimitsGetInput,
   BillingInvoiceListInput,
@@ -1804,6 +1806,32 @@ export function make(client: ReturnType<typeof Ren.make>) {
             queryKey: ["provider", "choices", input] as const,
             queryFn: (context) => client["provider"]["choices"](input, { signal: context.signal }),
           }),
+      },
+      defaults: {
+        list: {
+          queryKey: () => ["provider", "defaults", "list"] as const,
+          queryOptions: () =>
+            queryOptions({
+              queryKey: ["provider", "defaults", "list"] as const,
+              queryFn: (context) => client["provider"]["defaults"]["list"]({ signal: context.signal }),
+            }),
+        },
+        set: {
+          mutationKey: () => ["provider", "defaults", "set"] as const,
+          mutationOptions: () =>
+            mutationOptions({
+              mutationKey: ["provider", "defaults", "set"] as const,
+              mutationFn: (input: ProviderDefaultsSetInput) => client["provider"]["defaults"]["set"](input),
+            }),
+        },
+        clear: {
+          mutationKey: () => ["provider", "defaults", "clear"] as const,
+          mutationOptions: () =>
+            mutationOptions({
+              mutationKey: ["provider", "defaults", "clear"] as const,
+              mutationFn: (input: ProviderDefaultsClearInput) => client["provider"]["defaults"]["clear"](input),
+            }),
+        },
       },
     },
     limits: {

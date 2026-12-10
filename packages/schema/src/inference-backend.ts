@@ -111,7 +111,12 @@ export type Limit = typeof Limit.Type
 export interface Settings extends Schema.Schema.Type<typeof Settings> {}
 export const Settings = Schema.Struct({
   enabled: Schema.Boolean,
-  method: Schema.optionalKey(Models.Method),
+  method: Schema.optionalKey(Models.Method).annotate({
+    description: "The connection the provider’s own endpoint ID names: the one chats used before allowed connections.",
+  }),
+  allowed: Schema.optionalKey(Schema.Array(Models.Method)).annotate({
+    description: "The connections chats and defaults may use. Absent: only `method`.",
+  }),
   key: Schema.optionalKey(Schema.Struct({ last4: Schema.String, savedBy: Schema.optionalKey(RenAuth.MemberID) })),
   off: Schema.Array(Schema.String),
 }).annotate({ identifier: "InferenceBackend.Settings", description: "An organization’s settings of one provider." })

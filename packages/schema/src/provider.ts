@@ -2,8 +2,10 @@ export * as Provider from "./provider.js"
 
 import { Schema } from "effect"
 import { InferenceBackend } from "./inference-backend.js"
+import { ModelTypes } from "./model-types.js"
 import { Models } from "./models.js"
 import { RenInference } from "./ren-inference.js"
+import { SessionModel } from "./session/model.js"
 
 export interface Key extends Schema.Schema.Type<typeof Key> {}
 export const Key = Schema.Struct({
@@ -24,8 +26,15 @@ export const Info = Schema.Struct({
     description: "The organization added or changed the provider. A built-in provider is always added.",
   }),
   enabled: Schema.Boolean,
-  method: Schema.optionalKey(Models.Method).annotate({ description: "Absent on a built-in provider." }),
+  method: Schema.optionalKey(Models.Method).annotate({
+    description:
+      "The connection the provider’s own endpoint ID names: the one chats used before allowed connections. Absent on a built-in provider.",
+  }),
   methods: Schema.Array(Models.Method),
+  allowed: Schema.Array(Models.Method).annotate({ description: "The connections chats and defaults may use." }),
+  upgraded: Schema.Boolean.annotate({
+    description: "No admin chose the allowed connections yet: Ren allows only the one chats used before.",
+  }),
   paste: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: "What to paste back after signing in with a subscription, in the sign-in page’s words.",
   }),
@@ -57,7 +66,7 @@ export const Page = Schema.Struct({
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
-  method: Schema.optional(Models.Method),
+  allowed: Schema.optional(Schema.Array(Models.Method)),
 }).annotate({ identifier: "Provider.UpdateInput" })
 
 export interface KeyInput extends Schema.Schema.Type<typeof KeyInput> {}
@@ -98,8 +107,61 @@ export const ModelList = Schema.Struct({
   description: "A provider’s models and their switches, the latest release first. A new model is always on.",
 })
 
+export const Status = Schema.Literals(["limited", "revoked", "unconfirmed", "unsupported", "gone", "off"]).annotate({
+  identifier: "Provider.Status",
+  description:
+    "Why a model can’t do an operation on its connection: `limited` the subscriptions are at their limit, `revoked` they need a new sign-in, `unconfirmed` the plan may not pay for it, `unsupported` the model can’t do it, `gone` the connection no longer lists the model or it is off, `off` the provider is off or the connection is not allowed.",
+})
+export type Status = typeof Status.Type
+
+export interface Problem extends Schema.Schema.Type<typeof Problem> {}
+export const Problem = Schema.Struct({ status: Status, reason: Schema.NonEmptyString }).annotate({
+  identifier: "Provider.Problem",
+})
+
+export interface Choice extends Schema.Schema.Type<typeof Choice> {}
+export const Choice = Schema.Struct({
+  ...SessionModel.Choice.fields,
+  payer: InferenceBackend.Payer,
+  problem: Schema.optionalKey(Problem).annotate({ description: "Absent when the model can do the operation now." }),
+}).annotate({
+  identifier: "Provider.Choice",
+  description: "A model on one connection, for one operation. A model two connections serve is listed once for each.",
+})
+
 export interface ChoicesQuery extends Schema.Schema.Type<typeof ChoicesQuery> {}
-export const ChoicesQuery = Schema.Struct({ type: Models.Type }).annotate({ identifier: "Provider.ChoicesQuery" })
+export const ChoicesQuery = Schema.Struct({ operation: ModelTypes.Type }).annotate({
+  identifier: "Provider.ChoicesQuery",
+})
+
+export interface Choices extends Schema.Schema.Type<typeof Choices> {}
+export const Choices = Schema.Struct({ models: Schema.Array(Choice) }).annotate({ identifier: "Provider.Choices" })
+
+export interface Default extends Schema.Schema.Type<typeof Default> {}
+export const Default = Schema.Struct({
+  operation: ModelTypes.Type,
+  chosen: Schema.optionalKey(ModelTypes.ModelRef).annotate({
+    description: "The organization’s choice, or Ren’s when the organization has none. Absent: no model is set.",
+  }),
+  byRen: Schema.Boolean.annotate({ description: "The choice is Ren’s, not the organization’s." }),
+  offered: Schema.Int.annotate({ description: "How many models on allowed connections can do the operation now." }),
+  choice: Schema.optionalKey(Choice).annotate({ description: "Absent when the connection no longer lists the model." }),
+  problem: Schema.optionalKey(Problem).annotate({ description: "Why agents can’t use the choice now." }),
+}).annotate({ identifier: "Provider.Default" })
+
+export interface Defaults extends Schema.Schema.Type<typeof Defaults> {}
+export const Defaults = Schema.Struct({
+  canManage: Schema.Boolean,
+  defaults: Schema.Array(Default),
+}).annotate({
+  identifier: "Provider.Defaults",
+  description: "The organization’s model for each operation agents ask for. Ren never runs one on another connection.",
+})
+
+export interface DefaultParams extends Schema.Schema.Type<typeof DefaultParams> {}
+export const DefaultParams = Schema.Struct({ operation: ModelTypes.Type }).annotate({
+  identifier: "Provider.DefaultParams",
+})
 
 export interface ModelListInput extends Schema.Schema.Type<typeof ModelListInput> {}
 export const ModelListInput = Schema.Struct({

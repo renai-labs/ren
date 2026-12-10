@@ -3,6 +3,7 @@ export * as TestInferenceBackend from "./inference-backend.js"
 import { expect, test } from "bun:test"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
+import type { RenInference } from "@ren/schema/ren-inference"
 import { Space } from "@ren/schema/space"
 import { DateTime, Duration, Effect, Redacted, Ref, Struct } from "effect"
 import { InferenceBackend } from "../../src/inference-backend.js"
@@ -32,6 +33,7 @@ export const make = Effect.fnUntraced(function* (options: {
   const settings = yield* Ref.make(new Map<string, InferenceBackend.OrganizationSettings>())
   const keys = yield* Ref.make(new Map<string, string>())
   const limits = yield* Ref.make(new Map<string, ReadonlyArray<InferenceBackend.Limit>>())
+  const subscriptions = yield* Ref.make<ReadonlyArray<RenInference.Connection>>([])
   const listsDown = yield* Ref.make(false)
   const unlessDown = Effect.flatMap(Ref.get(listsDown), (down) =>
     down
@@ -52,19 +54,22 @@ export const make = Effect.fnUntraced(function* (options: {
       })
     })
   const lifetime = options.keyLifetime ?? Duration.hours(6)
-  const listOf = (providerId: string, organizationId?: string) => `${providerId}\u0000${organizationId ?? ""}`
+  const listOf = (providerId: string, organizationId?: string, method?: string) =>
+    `${providerId}\u0000${organizationId ?? ""}\u0000${method ?? ""}`
 
   const backend: InferenceBackend.Backend = {
     id: options.id ?? "test",
     baseUrl: "https://models.test/v1",
     headers: {},
     providers: Effect.succeed(options.providers),
-    models: (providerId, organizationId) =>
+    models: (providerId, organizationId, method) =>
       Effect.gen(function* () {
         yield* unlessDown
         yield* Ref.update(calls, (found) => ({ ...found, models: found.models + 1 }))
         const all = yield* Ref.get(lists)
-        const listed = all.get(listOf(providerId, organizationId)) ??
+        const listed = all.get(listOf(providerId, organizationId, method)) ??
+          all.get(listOf(providerId, organizationId)) ??
+          all.get(listOf(providerId, undefined, method)) ??
           all.get(listOf(providerId)) ?? { revision: "0", models: [] }
         return listed
       }),
@@ -88,12 +93,12 @@ export const make = Effect.fnUntraced(function* (options: {
         unlessDown,
         Effect.map(Ref.get(settings), (all) => all.get(organizationId) ?? {}),
       ),
-    subscriptions: () => Effect.succeed([]),
+    subscriptions: () => Ref.get(subscriptions),
     update: (organizationId, providerId, next) =>
       change(providerId, organizationId, (current) =>
         Struct.assign(current, {
           enabled: next.enabled ?? current.enabled,
-          ...(next.method && { method: next.method }),
+          ...(next.allowed && { allowed: next.allowed }),
         }),
       ),
     switchModels: (organizationId, providerId, models) =>
@@ -145,9 +150,16 @@ export const make = Effect.fnUntraced(function* (options: {
     calls: Ref.get(calls),
     keyOf: (providerId: string, organizationId: Auth.OrganizationID) =>
       Effect.map(Ref.get(keys), (all) => all.get(keyAt(providerId, organizationId))),
-    setModels: (providerId: string, listed: InferenceBackend.Listed, organizationId?: Auth.OrganizationID) =>
-      Ref.update(lists, (all) => new Map(all).set(listOf(providerId, organizationId), listed)),
+    setModels: (
+      providerId: string,
+      listed: InferenceBackend.Listed,
+      organizationId?: Auth.OrganizationID,
+      method?: InferenceBackend.Settings["method"],
+    ) => Ref.update(lists, (all) => new Map(all).set(listOf(providerId, organizationId, method), listed)),
+    setSettings: (organizationId: Auth.OrganizationID, providerId: string, next: InferenceBackend.Settings) =>
+      change(providerId, organizationId, () => next),
     setListsDown: (down: boolean) => Ref.set(listsDown, down),
+    setSubscriptions: (found: ReadonlyArray<RenInference.Connection>) => Ref.set(subscriptions, found),
     setLimits: (providerId: string, found: ReadonlyArray<InferenceBackend.Limit>) =>
       Ref.update(limits, (all) => new Map(all).set(providerId, found)),
   }

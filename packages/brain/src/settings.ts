@@ -115,12 +115,8 @@ export const resolve = (
       ModelTypes.Type.literals.flatMap((type) => {
         const chosen = choices.map((defaults) => defaults?.[type]).find(Predicate.isNotUndefined)
         const renDefault = layers.ren.settings?.defaultModels?.[type]
-        const selected =
-          chosen ??
-          (renDefault &&
-          find({ providerID: renDefault.providerId, id: renDefault.modelId })?.model.type === ModelTypes.modelType[type]
-            ? renDefault
-            : undefined)
+        const renModel = renDefault && find({ providerID: renDefault.providerId, id: renDefault.modelId })?.model
+        const selected = chosen ?? (renModel && ModelTypes.serves(renModel, type) ? renDefault : undefined)
         return selected ? [[type, selected] as const] : []
       }),
     )

@@ -5,28 +5,38 @@ import { Models } from "./models.js"
 
 export const Type = Schema.Literals([
   "image_generation",
+  "image_edit",
+  "video_generation",
+  "video_edit",
+  "audio_speech",
   "audio_transcription",
   "decisions",
-  "audio_speech",
   "realtime",
-  "video_generation",
 ]).annotate({
   identifier: "ModelTypes.Type",
+  description: "An operation an agent asks a model for, such as making or editing an image.",
 })
 export type Type = typeof Type.Type
 
 export const modelType = {
   image_generation: "image",
+  image_edit: "image",
+  video_generation: "video",
+  video_edit: "video",
+  audio_speech: "speech",
   audio_transcription: "transcription",
   decisions: "decision",
-  audio_speech: "speech",
   realtime: "realtime",
-  video_generation: "video",
 } satisfies Record<Type, Models.Type>
+
+export const serves = (model: Pick<Models.Info, "type" | "edits">, type: Type) =>
+  model.type === modelType[type] && (!(type === "image_edit" || type === "video_edit") || model.edits === true)
 
 export interface ModelRef extends Schema.Schema.Type<typeof ModelRef> {}
 export const ModelRef = Schema.Struct({
-  providerId: Schema.NonEmptyString.annotate({ description: "The endpoint ID." }),
+  providerId: Schema.NonEmptyString.annotate({
+    description: "The endpoint ID: the provider’s connection, such as `openai` or `openai:subscription`.",
+  }),
   modelId: Schema.NonEmptyString.annotate({
     description: "The model ID on the endpoint.",
   }),

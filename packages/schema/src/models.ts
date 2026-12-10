@@ -88,6 +88,13 @@ export const Info = Schema.Struct({
     Schema.Array(Modality).annotate({ description: "What the model reads. Absent means text only." }),
   ),
   protocol: ModelProtocol,
+  edits: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "An image or video model that changes a source it is given, not only makes new ones.",
+  }),
+  unconfirmed: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description:
+      "The connection lists the model, but the inference service has not confirmed that the connection pays for it. Ren does not call it.",
+  }),
   gateway: Schema.optionalKey(Schema.NonEmptyString).annotate({
     description: "The name the inference service knows the model by. Absent: the id.",
   }),
