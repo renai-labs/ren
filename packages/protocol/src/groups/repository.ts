@@ -5,19 +5,17 @@ import { UnavailableError } from "../errors.js"
 import { Exposure } from "../exposure.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
+import { Primitive } from "../primitive.js"
 
 export const RepositoryGroup = HttpApiGroup.make("repository")
   .add(
-    HttpApiEndpoint.get("repository.list", "/repositories", {
-      success: Schema.Array(GitHost.Listing),
-      error: UnavailableError,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "repository.list",
-        summary: "List repositories to read",
-        description:
-          "Return, for each git host, whether the organization connected it and the repositories that it can read there. A person picks references from them. For GitHub, they are the repositories of the organization’s GitHub App installation.",
+    Primitive.described(
+      HttpApiEndpoint.get("repository.list", "/repositories", {
+        success: Schema.Array(GitHost.Listing),
+        error: UnavailableError,
       }),
+      "List repositories to read",
+      "Return, for each git host, whether the organization connected it and the repositories that it can read there. A person picks references from them. For GitHub, they are the repositories of the organization’s GitHub App installation.",
     ),
   )
   .middleware(ActiveOrganization)
