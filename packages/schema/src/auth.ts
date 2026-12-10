@@ -119,11 +119,6 @@ export const Email = Schema.Trim.check(Schema.isPattern(emailPattern, { message:
 
 export const maximumUserNameLength = 100
 
-export const UserName = Schema.Trim.check(
-  Schema.isNonEmpty({ message: "Enter your name" }),
-  Schema.isMaxLength(maximumUserNameLength, { message: "Name is too long" }),
-)
-
 export const maximumSlugLength = 128
 
 export const organizationSlug = (name: string) =>

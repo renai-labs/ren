@@ -126,5 +126,3 @@ export const layer = Layer.effect(
   Service,
   Effect.map(github, (host) => Service.of(make([host]))),
 )
-
-export const layerNone = Layer.succeed(Service, Service.of(make([])))

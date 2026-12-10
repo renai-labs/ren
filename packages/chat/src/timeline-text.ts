@@ -1,7 +1,6 @@
 export * as TimelineText from "./timeline-text.js"
 
 import type { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { DateTime } from "effect"
 import { ChatState } from "./chat-state.js"
 import { Projection } from "./projection.js"
@@ -23,11 +22,6 @@ const ansi = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g
 const capitalize = (value: string) => value.slice(0, 1).toUpperCase() + value.slice(1)
 
 const formatters: { compact?: Intl.NumberFormat } = {}
-
-export const retryStatus = (assistants: ReadonlyArray<SessionMessage.Assistant>): Retry | undefined => {
-  const last = assistants.at(-1)?.retry
-  return last && { attempt: last.attempt, message: last.error.message, next: DateTime.toEpochMillis(last.at) }
-}
 
 export const duration = (millis: number) => {
   if (!(millis >= 0)) return
@@ -126,21 +120,4 @@ export const shellEnd = (shell: {
   if (shell.exit) return { text: `Exited with code ${shell.exit}`, failed: true }
   if (shell.state === "error") return { text: "Failed", failed: true }
   return { text: "Exited", failed: false }
-}
-
-export const mentions = (message: SessionMessage.User) =>
-  [...(message.files ?? []), ...(message.agents ?? []), ...(message.skills ?? [])]
-    .flatMap((item) => (item.mention ? [{ start: item.mention.start, end: item.mention.end }] : []))
-    .filter((range) => range.start >= 0 && range.end > range.start && range.end <= message.text.length)
-    .toSorted((a, b) => a.start - b.start)
-    .reduce<Array<{ start: number; end: number }>>((kept, range) => {
-      if ((kept.at(-1)?.end ?? 0) <= range.start) kept.push(range)
-      return kept
-    }, [])
-
-export const modelLabel = (model: SessionModel.Ref, names: ReadonlyMap<string, string>) => {
-  if (!model.id) return
-  const name = names.get(model.id) ?? model.id
-  const variant = model.variant && model.variant !== "default" ? model.variant : undefined
-  return variant ? `${name} ${variant.slice(0, 1).toUpperCase()}${variant.slice(1)}` : name
 }

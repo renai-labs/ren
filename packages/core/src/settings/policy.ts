@@ -41,6 +41,4 @@ export const documents = [
   },
 ] satisfies ReadonlyArray<typeof Policy.Document.Encoded>
 
-export const organization: Access.Resource = { facts: [] }
-
 export const space = (isMember: boolean): Access.Resource => ({ facts: isMember ? [facts.spaceMember] : [] })

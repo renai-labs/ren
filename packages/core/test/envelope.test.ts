@@ -10,7 +10,6 @@ const keys = (...ids: ReadonlyArray<string>) =>
   )
 
 const oldKeys = keys("local:2026-09")
-const newKeys = keys("local:2026-10")
 
 const local = (value: string) =>
   Envelope.layerLocal.pipe(Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ENVELOPE_KEYS: value }))))
@@ -31,20 +30,6 @@ describe("Envelope", () => {
       expect(Redacted.value(yield* envelope.open(sealed, context("crd_a")))).toBe("sk_live_1")
       const moved = yield* Effect.exit(envelope.open(sealed, context("crd_b")))
       expect(Exit.isFailure(moved) && JSON.stringify(moved.cause)).toContain("Envelope.Tampered")
-    }),
-  )
-
-  testEffect(Layer.empty).effect("layerMove opens a row of the old keys and seals with the new keys", () =>
-    Effect.gen(function* () {
-      const old = yield* Envelope.Service.pipe(Effect.provide(local(oldKeys)))
-      const sealed = yield* old.seal(Redacted.make("sk_live_1"), context("crd_a"))
-      const move = yield* Envelope.Service.pipe(Effect.provide(Envelope.layerMove(local(oldKeys), local(newKeys))))
-      expect(Redacted.value(yield* move.open(sealed, context("crd_a")))).toBe("sk_live_1")
-      const rewrapped = yield* move.rewrap(sealed, context("crd_a"))
-      expect(rewrapped.keyId).toBe("local:2026-10")
-      expect(Redacted.value(yield* move.open(rewrapped, context("crd_a")))).toBe("sk_live_1")
-      const fresh = yield* move.seal(Redacted.make("v2"), context("crd_b"))
-      expect(fresh.keyId).toBe("local:2026-10")
     }),
   )
 })

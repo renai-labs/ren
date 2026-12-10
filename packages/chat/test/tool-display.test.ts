@@ -141,19 +141,6 @@ describe("tool display", () => {
     expect(ToolDisplay.error(tool("read", "completed"))).toBeUndefined()
   })
 
-  test("summarizes an error by its first clause without the tool prefix", () => {
-    expect(ToolDisplay.errorSummary("read", "Error: read file not found: src/a.ts")).toBe("File not found")
-    expect(ToolDisplay.errorSummary("shell", "Error: ")).toBe("Failed")
-    expect(ToolDisplay.errorSummary("grep", "timeout")).toBe("Timeout")
-  })
-
-  test("reports a dismissed question", () => {
-    expect(ToolDisplay.dismissed(tool("question", "error", {}, { error: "The user dismissed this question" }))).toBe(
-      true,
-    )
-    expect(ToolDisplay.dismissed(tool("question", "error", {}, { error: "Form expired" }))).toBe(false)
-  })
-
   test("names web search by its provider", () => {
     expect(ToolDisplay.name(tool("websearch", "completed", {}, { metadata: { provider: "exa" } }))).toBe(
       "Exa web search",
@@ -220,45 +207,5 @@ describe("tool display", () => {
     expect(ToolDisplay.matches(tool("grep", "completed", {}, { metadata: { matches: 12 } }))).toBe("12 matches")
     expect(ToolDisplay.matches(tool("grep", "completed", {}, { metadata: { matches: 0 } }))).toBeUndefined()
     expect(ToolDisplay.matches(tool("list", "completed", {}, { metadata: { count: 3 } }))).toBeUndefined()
-  })
-
-  test("lists the files a completed read loaded", () => {
-    const read = tool(
-      "read",
-      "completed",
-      { path: "src/a.ts" },
-      { metadata: { loaded: ["AGENTS.md", 3, "src/AGENTS.md"] } },
-    )
-    expect(ToolDisplay.loaded(read)).toEqual(["AGENTS.md", "src/AGENTS.md"])
-    expect(ToolDisplay.loaded(tool("read", "running", { path: "src/a.ts" }))).toEqual([])
-  })
-
-  test("merges runs of reads, file changes and named skills inside an open group", () => {
-    const reasoning: SessionMessage.Reasoning = { type: "reasoning", text: "Planning" }
-    const items = [
-      tool("read", "completed", { path: "a.ts" }),
-      tool("read", "completed", { path: "b.ts" }),
-      tool("edit", "completed", { path: "a.ts" }),
-      tool("write", "completed", { path: "c.ts" }),
-      tool("skill", "completed", { name: "review" }),
-      tool("skill", "completed", { name: "deploy" }),
-      reasoning,
-      tool("read", "completed", { path: "c.ts" }),
-      tool("grep", "completed", { pattern: "x" }),
-      tool("edit", "error", { path: "d.ts" }),
-    ]
-    expect(
-      ToolDisplay.runs(items).map((run) =>
-        run.type === "tools" ? `${run.kind}:${run.tools.map((item) => item.name).join(",")}` : run.item.type,
-      ),
-    ).toEqual([
-      "read:read,read",
-      "file:edit,write",
-      "skill:skill,skill",
-      "reasoning",
-      "single:read",
-      "single:grep",
-      "single:edit",
-    ])
   })
 })

@@ -212,8 +212,6 @@ export const useShellOutput = (view: ChatAtoms.ShellView) => useAtomValue(useAto
 
 export const useModels = (sessionID: Session.ID) => useAtomValue(useAtoms().models(sessionID))
 
-export const useAgents = (sessionID: Session.ID) => useAtomValue(useAtoms().agents(sessionID))
-
 export const useCommands = (sessionID: Session.ID) => useAtomValue(useAtoms().commands(sessionID))
 
 export const useFiles = (search: ChatAtoms.FileQuery) => useAtomValue(useAtoms().files(search))

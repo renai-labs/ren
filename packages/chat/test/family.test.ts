@@ -120,25 +120,6 @@ describe("sessionFormRequest", () => {
   })
 })
 
-test("a web-search consent form takes the dock from a question, and only a question shows as one", () => {
-  const consent = { ...tree, forms: { ses_root: [search("frm_search", "ses_root"), question("frm_q", "ses_root")] } }
-  expect<string | undefined>(Family.webSearch(consent, "ses_root")?.id).toBe("frm_search")
-  expect(Family.question(consent, "ses_root")).toBeUndefined()
-  const asked = { ...tree, forms: { ses_child: [question("frm_q", "ses_child")] } }
-  expect<string | undefined>(Family.question(asked, "ses_root")?.id).toBe("frm_q")
-  expect(Family.webSearch(asked, "ses_root")).toBeUndefined()
-})
-
-test("walks the ancestors from the root, and stops at a cycle", () => {
-  expect(Family.ancestors(tree, "ses_grand")).toEqual(["ses_root", "ses_child"])
-  expect(Family.ancestors(tree, "ses_root")).toEqual([])
-  const cycle = sessions([
-    { id: "ses_a", parentID: "ses_b" },
-    { id: "ses_b", parentID: "ses_a" },
-  ])
-  expect(Family.ancestors(cycle, "ses_a")).toEqual(["ses_b"])
-})
-
 const subagent = (id: string, status: "running" | "completed", metadata: object, input: object = {}, ran?: number) => ({
   type: "tool",
   id,

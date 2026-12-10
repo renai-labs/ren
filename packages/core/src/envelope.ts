@@ -122,22 +122,3 @@ export const layerLocal = Layer.effect(
     })
   }),
 )
-
-// oxlint-disable-next-line ren/no-comments -- During a move of master keys, rows of both key sets open; every seal and rewrap uses the target (`envelope-rewrap` run).
-export const layerMove = <E1, R1, E2, R2>(from: Layer.Layer<Service, E1, R1>, to: Layer.Layer<Service, E2, R2>) =>
-  Layer.effect(
-    Service,
-    Effect.gen(function* () {
-      const source = yield* Service.pipe(Effect.provide(from))
-      const target = yield* Service.pipe(Effect.provide(to))
-      const open = (sealed: Sealed, context: Envelope.Context) =>
-        target.open(sealed, context).pipe(Effect.catchTag("Envelope.Unavailable", () => source.open(sealed, context)))
-      return Service.of({
-        seal: target.seal,
-        open,
-        rewrap: Effect.fn("Envelope.rewrap")(function* (sealed: Sealed, context: Envelope.Context) {
-          return yield* target.seal(yield* open(sealed, context), context)
-        }),
-      })
-    }),
-  )

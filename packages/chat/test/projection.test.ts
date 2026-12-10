@@ -1279,20 +1279,12 @@ describe("createTimelineProjection", () => {
       user("msg_user_2", 6),
     ]
 
-    const context = Projection.userContext(messages)
     const result = Projection.project({ messages, busy: true, reasoning: "full" })
     const parents = Projection.assistantMessagesByParent(messages)
-    const indexes = Projection.indexes(result.rows)
 
     expect(result.activeMessageID).toBe("msg_user_2")
     expect(parents.get("msg_user_1")?.map((message): string => message.id)).toEqual(["msg_assistant_1"])
     expect(parents.has("msg_user_2")).toBe(false)
-    expect(context.get("msg_user_1")).toEqual({ agent: "build", model: fast })
-    expect(context.get("msg_user_2")).toEqual({ agent: "build", model: fast })
-    expect(indexes.messageRowIndex.get("msg_user_1")).toBe(0)
-    expect(indexes.messageLastRowIndex.get("msg_user_1")).toBe(3)
-    expect(indexes.messageRowIndex.get("msg_user_2")).toBe(4)
-    expect(indexes.lastAssistantGroupKey.get("msg_user_1")).toBe("part:msg_assistant_1:msg_assistant_1:text:0")
   })
 
   test("indexes a leading partial assistant turn under its projected turn ID", () => {
@@ -1514,38 +1506,4 @@ describe("timeline detail levels", () => {
       ])
     },
   )
-})
-
-describe("reasoningHeading", () => {
-  test("returns the most recent thinking summary heading as sections stream in", () => {
-    const sections = [
-      "**Designing Interactive Experience**\nI'm focusing on crafting a fun, tactile, and interactive visual toy.",
-      "**Analyzing Reading Recommendations**\nI'm currently dissecting whether Luke Parker should read the *Throne of Glass* series.",
-      "**Constructing Reader Tools**\nI'm now building out interactive tools.",
-    ]
-
-    expect(Projection.reasoningHeading(sections.slice(0, 1).join("\n\n"))).toBe("Designing Interactive Experience")
-    expect(Projection.reasoningHeading(sections.slice(0, 2).join("\n\n"))).toBe("Analyzing Reading Recommendations")
-    expect(Projection.reasoningHeading(sections.join("\n\n"))).toBe("Constructing Reader Tools")
-  })
-
-  test("keeps the previous heading while the next bold heading is still streaming", () => {
-    const text = [
-      "**Designing Interactive Experience**\nI'm focusing on crafting a fun, tactile, and interactive visual toy.",
-      "**Analyzing Reading",
-    ].join("\n\n")
-
-    expect(Projection.reasoningHeading(text)).toBe("Designing Interactive Experience")
-  })
-
-  test("returns the latest heading across markdown heading styles and ignores inline bold spans", () => {
-    expect(Projection.reasoningHeading("## First step\n\nDetails.\n\n## Second step\n\nMore details.")).toBe(
-      "Second step",
-    )
-    expect(Projection.reasoningHeading("<h2>First step</h2>\n<p>Body</p>\n<h3>Second step</h3>")).toBe("Second step")
-    expect(Projection.reasoningHeading("First step\n===\n\nSecond step\n---")).toBe("Second step")
-    expect(
-      Projection.reasoningHeading("**Designing Interactive Experience**\n\n**Note** that this line ends with **bold**"),
-    ).toBe("Designing Interactive Experience")
-  })
 })

@@ -187,16 +187,6 @@ export const visibleUserMessages = (state: State, sessionID: string) => {
   return boundary ? users.filter((item) => item.id < boundary) : users
 }
 
-export const cost = (state: State, sessionID: string) => {
-  const session = state.info[sessionID]
-  if (!session) return 0
-  if (session.parentID) return session.cost
-  return Object.values(state.info).reduce((total, info) => total + info.cost, 0)
-}
-
-export const running = (state: State) =>
-  Object.entries(state.active).flatMap(([id, activity]) => (activity === "running" ? [id] : []))
-
 export const shells = (state: State, sessionID: string): ReadonlyArray<Shell.Info> =>
   Object.values(state.shells ?? {}).filter((shell) => shell.sessionID === sessionID)
 

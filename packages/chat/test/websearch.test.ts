@@ -190,8 +190,5 @@ describe("web search request state", () => {
   test("direct provider requests need confirmation and do not load a different provider list", () => {
     expect(WebSearch.providerField(consent)).toBeUndefined()
     expect(WebSearch.providerField(provider)?.options).toEqual(options)
-    expect(WebSearch.selected(consent, options, "random")).toBe("random")
-    expect(WebSearch.selected(provider, options, "random")).toBe("exa")
-    expect(WebSearch.selected(provider, options, "parallel")).toBe("parallel")
   })
 })

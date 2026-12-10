@@ -81,22 +81,6 @@ export const form = (state: ChatState.State, sessionID: string): Form.Info | und
 export const isExpired = (state: ChatState.State, form: Form.Info) =>
   ChatState.expiredForms(state, form.sessionID).some((item) => item.id === form.id)
 
-export const webSearch = (state: ChatState.State, sessionID: string) => {
-  const found = form(state, sessionID)
-  return found?.kind === "websearch.provider" ? found : undefined
-}
-
-export const question = (state: ChatState.State, sessionID: string) => {
-  const found = form(state, sessionID)
-  return found?.kind === "question" ? found : undefined
-}
-
-export const ancestors = (state: ChatState.State, sessionID: string): ReadonlyArray<string> => {
-  const walk = (id: string | undefined, seen: ReadonlySet<string>): ReadonlyArray<string> =>
-    id && !seen.has(id) ? [...walk(state.info[id]?.parentID, new Set([...seen, id])), id] : []
-  return walk(state.info[sessionID]?.parentID, new Set([sessionID]))
-}
-
 export const childTitle = (state: ChatState.State, sessionID: string, fallback: string) => {
   const info = state.info[sessionID]
   if (!info?.parentID) return info?.title ?? ""

@@ -1252,8 +1252,7 @@ test("a subagent's session, transcript and title read through the root session",
       if (!childID) return yield* Effect.die(new Error("No subagent session"))
       expect(Family.tree(spawned, brain.id)).toEqual([brain.id, childID])
       yield* chat.open(childID)
-      const done = yield* ChatTest.until(chat.state, (state) => answered(state, childID, "child answer"))
-      expect(Family.ancestors(done, childID)).toEqual([brain.id])
+      yield* ChatTest.until(chat.state, (state) => answered(state, childID, "child answer"))
       yield* ChatTest.until(chat.state, settled(brain.id))
       expect(Family.childTitle(yield* SubscriptionRef.get(chat.state), childID, "Session")).toBe("Look around")
     }),

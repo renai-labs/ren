@@ -276,17 +276,6 @@ export const queued = (items: ReadonlyArray<SessionInbox.Info>): ReadonlyArray<Q
 const sameModel = (left: SessionModel.Ref, right: SessionModel.Ref | undefined) =>
   Boolean(right) && SessionModel.key(left) === SessionModel.key(right ?? left) && left.variant === right?.variant
 
-export const model = (
-  draft: Draft,
-  current: SessionModel.Ref | undefined,
-  models: ReadonlyArray<SessionModel.Choice>,
-): SessionModel.Ref | undefined => {
-  const listed = (ref: SessionModel.Ref | undefined) =>
-    ref && models.some((item) => SessionModel.key(item) === SessionModel.key(ref)) ? ref : undefined
-  const first = models.at(0)
-  return listed(draft.model) ?? listed(current) ?? (first && { id: first.id, providerID: first.providerID })
-}
-
 export const switching = (draft: Draft, current: SessionModel.Ref | undefined) =>
   draft.model && !sameModel(draft.model, current) ? draft.model : undefined
 
@@ -360,9 +349,6 @@ export const hidden: { readonly skills: ReadonlyArray<string>; readonly commands
   skills: ["opencode", "report"],
   commands: ["init", "review"],
 }
-
-export const offeredSkills = (skills: ReadonlyArray<SessionCatalog.Skill>) =>
-  skills.filter((skill) => !hidden.skills.includes(skill.id))
 
 export const offeredCommands = (commands: ReadonlyArray<SessionCatalog.Command>) =>
   commands.filter((command) => !hidden.commands.includes(command.name))

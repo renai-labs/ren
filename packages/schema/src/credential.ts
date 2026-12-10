@@ -36,11 +36,6 @@ const optional = Schema.Boolean.annotate({
     "An optional credential is not asked for at install. A feature that needs it fails until it is connected.",
 }).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
 
-export const Ref = Schema.NonEmptyString.annotate({
-  identifier: "Credential.Ref",
-  description: "The name of a credential that is connected in Ren. A value is never in a file.",
-})
-
 export interface When extends Schema.Schema.Type<typeof When> {}
 export const When = Schema.Struct({
   name: FieldName,
@@ -221,18 +216,6 @@ export const splitHosts = (text: string) => [
       .filter((host) => host.length > 0),
   ),
 ]
-
-const isHost = Schema.is(Host)
-
-export const HostsText = Schema.String.check(
-  Schema.makeFilter((text) => splitHosts(text).length > 0 || "Add at least one host, such as api.stripe.com."),
-  Schema.makeFilter(
-    (text) => splitHosts(text).every(isHost) || "Use host names such as api.stripe.com or *.stripe.com; no IP address.",
-  ),
-).annotate({
-  identifier: "Credential.HostsText",
-  description: "Hosts as a person types them: separated by commas, spaces or new lines.",
-})
 
 export const LooseOwner = Schema.Union([
   Schema.Struct({ kind: Schema.Literal("org") }),
