@@ -1,0 +1,21 @@
+---
+interface Props {
+  name: string
+  size: string
+  class?: string | undefined
+}
+---
+
+<div
+  class:list={[
+    "grid place-items-center rounded-[13px] border border-dashed border-l-line bg-l-surface",
+    Astro.props.class,
+  ]}
+  role="img"
+  aria-label={`${Astro.props.name}, coming soon`}
+>
+  <p class="text-center font-l-mono text-[13px]/5 text-l-muted" aria-hidden="true">
+    {Astro.props.name}
+    <span class="block text-l-dim">{Astro.props.size}</span>
+  </p>
+</div>

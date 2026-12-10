@@ -2,6 +2,7 @@
 import { ArrowRightIcon } from "../ui/icons.js"
 import Embed from "../landing/embed.astro"
 import SectionHead from "../landing/section-head.astro"
+import AssetSlot from "./asset-slot.astro"
 import type { VsPage } from "./vs-page.js"
 
 interface Props {
@@ -15,7 +16,7 @@ const page = Astro.props.page
   <div class="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,800px)] lg:gap-16">
     <div class="flex flex-col items-start gap-8 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
       <SectionHead first={page.migrate.first} second={page.migrate.second} />
-      <a href="/docs/ren-mcp/" class="l-link">
+      <a href={page.migrate.guide ?? "/docs/ren-mcp/"} class="l-link">
         Read the migration guide
         <ArrowRightIcon />
       </a>
@@ -46,14 +47,22 @@ const page = Astro.props.page
               </button>
             ) : null}
           </div>
-          <Embed
-            src={page.migrate.visuals}
-            query={`embed=.media&has=M${index + 1}&bd=uc${index + 1}`}
-            width={400}
-            height={250}
-            label={`${step.title} Preview`}
-            class="aspect-[400/250] w-full max-w-[440px] rounded-lg lg:w-[400px] lg:shrink-0"
-          />
+          {page.migrate.visuals ? (
+            <Embed
+              src={page.migrate.visuals}
+              query={`embed=.media&has=M${index + 1}&bd=uc${index + 1}`}
+              width={400}
+              height={250}
+              label={`${step.title} Preview`}
+              class="aspect-[400/250] w-full max-w-[440px] rounded-lg lg:w-[400px] lg:shrink-0"
+            />
+          ) : (
+            <AssetSlot
+              name={`Step ${index + 1} visual`}
+              size="400 × 250"
+              class="aspect-[400/250] w-full max-w-[440px] rounded-lg lg:w-[400px] lg:shrink-0"
+            />
+          )}
         </li>
       ))
     }
