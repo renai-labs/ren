@@ -48,6 +48,7 @@ import { OpenCodeChat } from "./chat.js"
 import { Credentials } from "./credentials.js"
 import { ModelCredentials } from "./model-credentials.js"
 import { OpenCodeMcp } from "./mcp.js"
+import { OpenCodeRenTools } from "./ren-tools.js"
 import { RenPlugin } from "./plugin.js"
 import { ClaudeAgent } from "./claude-agent.js"
 import { OpenCodeArtifacts } from "./artifacts.js"
@@ -214,6 +215,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   const api = yield* client(fetch)
   const sources = options.sources ?? (yield* GitSources.make())
   const ren = options.ren ?? Option.none()
+  // oxlint-disable-next-line ren/no-comments -- One listing of Ren's tools serves every chat of this brain, so a new chat registers them without connecting to Ren.
+  const renWithTools = yield* Effect.forEach(Option.toArray(ren), (access) =>
+    Effect.map(OpenCodeRenTools.make(access.address), (tools) => ({ ...access, tools })),
+  ).pipe(Effect.map((made) => Option.fromUndefinedOr(made.at(0))))
   const approvals = (sessionId: string) =>
     located(sessionId, Location.Service).pipe(
       Effect.flatMap((location) => api.permission.saved.list({ projectID: location.project.id }).pipe(Effect.orDie)),
@@ -224,6 +229,8 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
         .list({ sessionID: SessionID.make(sessionId), limit: 50, ...(cursor ? { cursor } : { order: "desc" }) })
         .pipe(Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const)),
     ).pipe(Stream.filter((message) => message.type === "user"))
+  // oxlint-disable-next-line ren/no-comments -- A chat that starts with a message has its speaker before OpenCode stores the message, so its location connects the Ren servers with the right headers at boot.
+  const starting = new Map<string, OpenCodeChat.Speaker>()
   const lastSpeaker = (sessionId: string) =>
     userMessages(sessionId).pipe(
       Stream.map((message) => OpenCodeChat.speakerOf(message.metadata)),
@@ -232,6 +239,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       Effect.map(Option.flatten),
       Effect.orElseSucceed(() => Option.none<OpenCodeChat.Speaker>()),
     )
+  const startingSpeaker = (sessionId: string) => Effect.sync(() => Option.fromUndefinedOr(starting.get(sessionId)))
   const lastUserMessage = (sessionId: string) =>
     userMessages(sessionId).pipe(
       Stream.runHead,
@@ -262,9 +270,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       executions.get,
       options.directoryOf,
       sources,
-      Option.map(ren, (access) => ({
+      Option.map(renWithTools, (access) => ({
         ...access,
         lastSpeaker,
+        startingSpeaker,
       })),
       { egress: options.egress ?? false, lastUserMessage },
     ),
@@ -347,6 +356,16 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     directoryOf: options.directoryOf,
     makeDirectory: options.makeDirectory ?? (() => Effect.void),
     activate: (sessionId) => located(sessionId, Effect.void),
+    expecting: (sessionId, speaker, effect) =>
+      Option.match(speaker, {
+        onNone: () => effect,
+        onSome: (found) =>
+          Effect.acquireUseRelease(
+            Effect.sync(() => starting.set(sessionId, found)),
+            () => effect,
+            () => Effect.sync(() => starting.delete(sessionId)),
+          ),
+      }),
     chats,
     configuration: Ref.get(locations).pipe(
       Effect.flatMap((all) => Effect.forEach(all, (location) => location.observation)),
@@ -410,6 +429,11 @@ export interface Instance {
   readonly directoryOf: (sessionId: string) => string
   readonly makeDirectory: (directory: string) => Effect.Effect<void>
   readonly activate: (sessionId: string) => Effect.Effect<void, Harness.NotFound>
+  readonly expecting: <A, E, R>(
+    sessionId: string,
+    speaker: Option.Option<OpenCodeChat.Speaker>,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>
   readonly chats: Option.Option<RenPlugin.Chats>
   readonly configure: (update: Partial<Omit<HarnessConfig.Snapshot, "revision">>) => Effect.Effect<void>
   readonly configuration: Effect.Effect<ReadonlyArray<HarnessConfig.Observation>>

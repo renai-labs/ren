@@ -114,6 +114,10 @@ export const Info = Schema.Struct({
       }),
       compaction: Schema.optionalKey(Schema.Literals(["summary"])),
       cost: Schema.optionalKey(Schema.Boolean).annotate({ description: "False: the client shows no cost." }),
+      promptCacheKey: Schema.optionalKey(Schema.Boolean).annotate({
+        description:
+          "True: each call names its chat in `prompt_cache_key`, so the upstream keeps the chat’s prompt cache.",
+      }),
     }),
   ).annotate({
     description: "Client settings a brain applies to the model, such as those of a ChatGPT seat.",

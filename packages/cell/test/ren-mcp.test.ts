@@ -206,6 +206,51 @@ it.live("after a restart, a prompt with no sender calls Ren as the sender of the
   }),
 )
 
+const connects = (ren: { readonly peer: { readonly methods: ReadonlyArray<string> } }) =>
+  ren.peer.methods.filter((method) => method === "server/discover").length
+
+it.live("a chat that starts with a message admits it while the Ren server connects with the sender's headers", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const opened = yield* open(Option.some(ren.ren))
+    const sessionId = RenSession.ID.create()
+    const script = McpPeer.execute("ren.marker")
+    const release = yield* ren.peer.hold
+    yield* opened.harness
+      .start({
+        sessionId,
+        harness: "opencode",
+        interactive: true,
+        initialMessage: {
+          messageId: RenSession.MessageID.create(),
+          prompt: { text: `${script.marker} read the marker` },
+          sender: { userId: "usr_ada" },
+        },
+      })
+      .pipe(Effect.timeout("20 seconds"))
+    yield* release
+    yield* opened.wait(sessionId)
+    expect(McpPeer.result(script)).toBe("first")
+    expect(connects(ren)).toBe(1)
+    expect(ren.last(sessionId)?.get(HostMcp.userHeader)).toBe("usr_ada")
+  }),
+)
+
+it.live("a brain lists Ren's tools once for all its chats, and each chat calls them with its own headers", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const opened = yield* open(Option.some(ren.ren))
+    const first = yield* opened.chat()
+    expect(yield* opened.call(first, Option.some("usr_ada"))).toBe("first")
+    const second = yield* opened.chat()
+    expect(yield* opened.call(second, Option.some("usr_grace"))).toBe("first")
+    expect(ren.peer.methods.filter((method) => method === "tools/list")).toHaveLength(1)
+    expect(ren.peer.methods.filter((method) => method === "server/discover")).toHaveLength(1)
+    expect(ren.last(second)?.get(HostMcp.userHeader)).toBe("usr_grace")
+    expect(ren.last(first)?.get(HostMcp.userHeader)).toBe("usr_ada")
+  }),
+)
+
 it.live(
   "a managed server is called with the integrations placeholder, its chat and the sender as a person placeholder",
   () =>

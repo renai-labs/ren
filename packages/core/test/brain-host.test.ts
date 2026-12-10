@@ -196,6 +196,58 @@ describe("BrainHost calls to a brain", () => {
     }),
   )
 
+  it.live(
+    "a start carries the chat's settings as a pull gives them, and says a chat Ren holds nothing of is new, so the brain starts it without a round trip",
+    () =>
+      Effect.gen(function* () {
+        const bodies: Array<{ readonly sessionId: string }> = []
+        const answering = yield* serve(async (request) => {
+          const body = await request.json()
+          bodies.push(body)
+          return Response.json({ sessionId: body.sessionId, harness: "opencode" })
+        })
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const placement = {
+          organizationId: subject.owner.organizationId,
+          spaceId: subject.owner.spaceId,
+          brainId: Brain.ofSession(subject.sessionId),
+        }
+        const synced = yield* Seed.session({ ...subject.owner, brainId: placement.brainId })
+        yield* database.db
+          .update(Database.Schema.agent_session)
+          .set({ started_at: null })
+          .where(eq(Database.Schema.agent_session.id, subject.sessionId))
+        yield* database.db
+          .update(Database.Schema.agent_session)
+          .set({ started_at: null, sync_seq: 4 })
+          .where(eq(Database.Schema.agent_session.id, synced))
+        const start = (sessionId: Session.ID) =>
+          Brains.Service.use((brain) =>
+            brain.start({ sessionId, harness: "opencode", interactive: true, hand: Space.defaultHand }, placement),
+          )
+        const pulled = yield* Effect.gen(function* () {
+          yield* start(subject.sessionId)
+          yield* start(synced)
+          yield* Effect.sync(() => bodies.length).pipe(
+            Effect.repeat({ until: (count) => count >= 2, schedule: Schedule.spaced("20 millis") }),
+            Effect.timeout("20 seconds"),
+          )
+          return yield* Brains.Service.use((brain) =>
+            brain.pull({ ...placement, generation: 1 }, { version: "test", keyIds: [], sessions: [] }),
+          )
+        }).pipe(Effect.provide(cell(answering.url.origin)))
+        const settingsOf = (sessionId: Session.ID) => ({
+          layers: pulled.layers,
+          chat: pulled.chats.find((chat) => chat.id === sessionId),
+        })
+        const bodyOf = (sessionId: Session.ID) => bodies.find((body) => body.sessionId === sessionId)
+        expect(bodyOf(subject.sessionId)).toMatchObject({ isNew: true, settings: settingsOf(subject.sessionId) })
+        expect(bodyOf(synced)).toMatchObject({ settings: settingsOf(synced) })
+        expect(bodyOf(synced)).not.toHaveProperty("isNew")
+      }),
+  )
+
   it.effect("a brain that never answers fails a send with BrainUnavailable at the time limit", () =>
     Effect.gen(function* () {
       const reached = Promise.withResolvers<void>()

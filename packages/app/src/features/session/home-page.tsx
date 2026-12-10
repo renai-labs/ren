@@ -4,7 +4,7 @@ import { Logomark } from "../../icons/logomark.js"
 import { ModelPicker } from "../../components/model-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { Composer, ModelChoice } from "@ren/chat"
 import { useMutation } from "@tanstack/react-query"
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router"
@@ -15,6 +15,7 @@ import { toast } from "@ren/ui/sonner"
 import { useMe } from "../../lib/use-me.js"
 import { useModels } from "../../lib/use-models.js"
 import { useSpaces } from "../../lib/use-spaces.js"
+import { usePrepareChat } from "../../lib/use-prepare-chat.js"
 import { errorMessage } from "../../lib/errors.js"
 import { startChat } from "../../lib/chat.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
@@ -52,8 +53,8 @@ export function HomePage(props: {
   const writeDraft = Drafts.useWrite()
   const models = useModels(sessionId, spaceId)
   const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
-  const prepare = useMutation(api.chat.prepare.mutationOptions())
-  const [prepared, setPrepared] = useState<ReadonlySet<string>>(() => new Set())
+  usePrepareChat(spaceId)
+  const chunkLoaded = useRef(new Set<string>())
   const create = useMutation(api.session.create.mutationOptions())
   const createInBackground = useMutation(api.session.create.mutationOptions())
   const mentions = useMentionSuggestions(spaceId, draft)
@@ -69,9 +70,8 @@ export function HomePage(props: {
   }
   const type = (next: Composer.Draft) => {
     setDraft(next)
-    if (spaceId && !Composer.isBlank(next) && !prepared.has(spaceId)) {
-      setPrepared(new Set([...prepared, spaceId]))
-      prepare.mutate({ id: spaceId })
+    if (spaceId && !Composer.isBlank(next) && !chunkLoaded.current.has(spaceId)) {
+      chunkLoaded.current.add(spaceId)
       void router.loadRouteChunk(router.routesById["/_authed/_shell/sessions/$sessionId/"])
     }
   }

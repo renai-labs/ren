@@ -2,7 +2,7 @@ export * as Restore from "./restore.js"
 
 import { BrainRejectedError } from "@ren/host-api/errors"
 import type { Session } from "@ren/schema/session"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Context, Effect, Layer, Ref, Schema } from "effect"
 import { Cell } from "./cell.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Harness } from "./harness/harness.js"
@@ -34,6 +34,11 @@ export const layer = Layer.effect(
       yield* hotReload.pull
       if (!(yield* isKnown(chat))) return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
     })
+    // oxlint-disable-next-line ren/no-comments -- A chat this process restored or found present needs no restore again, so its requests skip the sync lock and OpenCode. A reopened harness holds no chat, so its new instance drops the set.
+    const present = yield* Ref.make<{
+      readonly harness: Harness.Instance | null
+      readonly chats: ReadonlySet<Session.ID>
+    }>({ harness: null, chats: new Set<Session.ID>() })
     const context = yield* Effect.context<Cell.Info | Cell.Activity | Harness.Service>()
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
@@ -43,16 +48,26 @@ export const layer = Layer.effect(
         yield* Effect.scoped(
           Effect.gen(function* () {
             const harness = yield* Cell.acquire
+            const known = yield* Ref.get(present)
+            if (known.harness === harness && known.chats.has(chat)) return
+            if (known.harness !== harness) yield* Ref.set(present, { harness, chats: new Set<Session.ID>() })
+            const remember = (id: Session.ID) =>
+              Ref.update(present, (current) => ({ ...current, chats: new Set([...current.chats, id]) }))
             yield* sync.restore({
               sessionId: chat,
-              exists: harness.transcript.has,
+              exists: (id) =>
+                harness.transcript.has(id).pipe(Effect.tap((found) => (found ? remember(id) : Effect.void))),
               start: (input) =>
                 options.isStarting && input.sessionId === chat
                   ? Effect.void
-                  : settled(input.sessionId).pipe(Effect.andThen(harness.transcript.start(input))),
+                  : settled(input.sessionId).pipe(
+                      Effect.andThen(harness.transcript.start(input)),
+                      Effect.tap(() => remember(input.sessionId)),
+                    ),
               import: (data) =>
                 (data.chat.parentId ? Effect.void : settled(data.chat.id)).pipe(
                   Effect.andThen(harness.transcript.restore(data)),
+                  Effect.tap(() => remember(data.chat.id)),
                 ),
             })
           }),

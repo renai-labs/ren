@@ -652,6 +652,7 @@ it.live("a chat that Ren changed while OpenCode did not hold it gets the change 
         inbox: [],
       },
     })
+    yield* harness.configure({})
     const client = yield* OpenCodeServer.client(harness.fetch)
     const sessionID = SessionID.make(session.id)
     const script = Shared.stub().script()

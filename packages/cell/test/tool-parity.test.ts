@@ -67,6 +67,7 @@ const localHarness = Effect.gen(function* () {
         directoryOf: (sessionId) => join(root, sessionId),
         makeDirectory: (path) => Effect.promise(() => mkdir(path, { recursive: true })),
         activate: () => Effect.void,
+        expecting: (_sessionId, _speaker, effect) => effect,
         chats: Option.none(),
         configure: () => Effect.void,
         configuration: Effect.succeed([]),
@@ -725,6 +726,24 @@ it.live(
       expect(written).toContain("Created file successfully")
       expect(yield* Effect.promise(() => text(scratch))).toBe("scratch\n")
     }),
+)
+
+it.live("B20 a chat is denied another chat's folder and the brain's state even when an allowed folder holds them", () =>
+  Effect.gen(function* () {
+    const opened = yield* RemoteHost.open({
+      workspace: RemoteHost.workspace,
+      allow: ["/tmp/", `${dirname(dirname(RemoteHost.workspace))}/`],
+    })
+    const first = yield* RemoteHost.begin(opened)
+    const second = yield* RemoteHost.begin(opened)
+    yield* first.turn(stub.script(RemoteHost.shell("echo first-chat-only > f.txt")))
+    const read = (path: string) =>
+      second.turn(stub.script({ tool: { name: "read", input: { path } } })).pipe(Effect.map(RemoteHost.lastToolResult))
+    const other = yield* read(join(RemoteHost.folder(first.sessionId), "f.txt"))
+    expect(other).toContain("its own folder")
+    expect(other).not.toContain("first-chat-only")
+    expect(yield* read(join(dirname(RemoteHost.workspace), ".ren", "brain.env"))).toContain("its own folder")
+  }),
 )
 
 test.todo("J51 a session reads another session's file by that session's /workspace/<session> path", () =>

@@ -135,6 +135,33 @@ describe("Ren Host API: host token checks", () => {
     }),
   )
 
+  it.live(
+    "a pull answers in gzip to a brain that accepts it, since its reply holds every chat and the app catalog",
+    () =>
+      Effect.gen(function* () {
+        const owner = yield* Seed.owner()
+        const sessionId = yield* Seed.session(owner)
+        yield* Effect.forEach(Array.from({ length: 8 }), () =>
+          Seed.session({ ...owner, brainId: Brain.ofSession(sessionId) }),
+        )
+        const http = yield* HttpClient.HttpClient
+        const response = yield* http.execute(
+          HttpClientRequest.post("/host/pull").pipe(
+            HttpClientRequest.bearerToken(yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)),
+            HttpClientRequest.setHeader("accept-encoding", "gzip"),
+            HttpClientRequest.bodyText(
+              JSON.stringify({ version: "test", keyIds: [], sessions: [] }),
+              "application/json",
+            ),
+          ),
+        )
+        expect([response.status, response.headers["content-encoding"]]).toEqual([200, "gzip"])
+        expect(yield* response.json).toMatchObject({
+          chats: expect.arrayContaining([expect.objectContaining({ id: sessionId })]),
+        })
+      }),
+  )
+
   it.live("a pull stores the key ids the brain holds", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()

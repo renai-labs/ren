@@ -8,6 +8,8 @@ export const make = Effect.fnUntraced(function* (tools: ReadonlyArray<string> = 
   const headers: Array<Headers> = []
   const paths: Array<string> = []
   const calls: Array<string> = []
+  const methods: Array<string> = []
+  const gate: { held: Promise<void> | undefined } = { held: undefined }
   const start = (label: string) =>
     HttpRouter.toWebHandler(
       Layer.effectDiscard(
@@ -50,7 +52,15 @@ export const make = Effect.fnUntraced(function* (tools: ReadonlyArray<string> = 
           paths.push(new URL(request.url).pathname)
           const url = new URL(request.url)
           url.pathname = "/mcp"
-          return api.handler(new Request(url.href, request))
+          return (gate.held ?? Promise.resolve())
+            .then(() => request.clone().json())
+            .then(
+              (body: unknown) => {
+                if (body && typeof body === "object" && "method" in body) methods.push(String(body.method))
+              },
+              () => undefined,
+            )
+            .then(() => api.handler(new Request(url.href, request)))
         },
       }),
     ),
@@ -61,6 +71,15 @@ export const make = Effect.fnUntraced(function* (tools: ReadonlyArray<string> = 
     headers,
     paths,
     calls,
+    methods,
+    hold: Effect.sync(() => {
+      const opened = Promise.withResolvers<void>()
+      gate.held = opened.promise
+      return Effect.sync(() => {
+        gate.held = undefined
+        opened.resolve()
+      })
+    }),
     restart: Effect.promise(async () => {
       await api.dispose()
       api = start("restarted")

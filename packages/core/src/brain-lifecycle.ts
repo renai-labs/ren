@@ -65,6 +65,8 @@ export interface Interrupted {
   readonly repeated: boolean
 }
 
+const hedgeAfter = Duration.millis(750)
+
 export const timing = {
   stop: Duration.seconds(60),
   pull: Duration.seconds(90),
@@ -416,7 +418,7 @@ export const layer = Layer.effect(
       boot: Effect.fnUntraced(function* (target, within) {
         const api = yield* client.brain(target)
         // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready. The last try's reason is the one reported. An older brain does not report pulledAt.
-        const booted = yield* api.brain["brain.state"]().pipe(
+        const probe = api.brain["brain.state"]().pipe(
           Effect.mapError(() => `The brain did not answer within ${Duration.format(within)}`),
           Effect.flatMap((found) =>
             // ast-grep-ignore: no-nullish-comparison, -- null is "not yet pulled"; an older brain leaves pulledAt out and is not waited for
@@ -428,6 +430,12 @@ export const layer = Layer.effect(
             duration: MachineLifecycle.timing.probeTimeout,
             orElse: () => Effect.fail(`The brain did not answer within ${Duration.format(within)}`),
           }),
+        )
+        // oxlint-disable-next-line ren/no-comments -- A new sandbox's address sometimes holds a request for seconds while the next one answers at once: a probe with no answer yet gets a second, and a third, on new connections, and the first to end counts.
+        const booted = yield* Effect.raceFirst(
+          probe,
+          Effect.raceFirst(Effect.delay(probe, hedgeAfter), Effect.delay(probe, Duration.times(hedgeAfter, 2))),
+        ).pipe(
           Effect.retry({
             schedule: Schedule.spaced(MachineLifecycle.timing.poll).pipe(Schedule.upTo({ duration: within })),
           }),

@@ -44,6 +44,7 @@ func Deny(reason, label string) *http.Response {
 type Applied struct {
 	Upstream    *url.URL
 	masks       []mask
+	gzip        bool
 	login       string
 	host        string
 	refreshable []Refreshable
@@ -103,6 +104,7 @@ func (c *Client) Handle(ctx context.Context, req *http.Request, login string) (*
 	// An upstream answers in plain text when the request asks for no
 	// encoding, so the egress can find an injected value that comes back.
 	if len(applied.masks) > 0 {
+		applied.gzip = acceptsGzip(req.Header.Values("Accept-Encoding"))
 		req.Header.Del("Accept-Encoding")
 	}
 	for _, op := range reply.Inject {

@@ -26,11 +26,16 @@ export const make = (target: string, options: { readonly hostname?: string; read
         const rule = index === -1 ? undefined : rules.splice(index, 1)[0]
         await rule?.before?.()
         if (rule?.fault === "fail") return new Response("The proxy failed the request", { status: 503 })
-        const response = await fetch(`${target}${url.pathname}${url.search}`, {
+        const fetched = await fetch(`${target}${url.pathname}${url.search}`, {
           method: incoming.method,
           headers: incoming.headers,
           ...(incoming.method !== "GET" && { body: await incoming.arrayBuffer() }),
         })
+        // oxlint-disable-next-line ren/no-comments -- fetch decompressed a gzip reply, so the proxy passes it on plain.
+        const headers = new Headers(fetched.headers)
+        headers.delete("content-encoding")
+        headers.delete("content-length")
+        const response = new Response(fetched.body, { status: fetched.status, statusText: fetched.statusText, headers })
         await rule?.after?.(response.clone())
         for (const observe of observers) observe(request, response.status)
         if (rule?.fault !== "lose") return response

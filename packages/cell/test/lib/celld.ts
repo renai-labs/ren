@@ -25,6 +25,11 @@ const docker = async (args: ReadonlyArray<string>) => {
 
 const image: { build: Promise<string> | undefined } = { build: undefined }
 
+// oxlint-disable-next-line ren/no-comments -- Rootless Podman behind the docker command runs a container's user as a sub-uid of ours, which cannot read the test's private folder or leave files the test can remove; keep-id runs it as us.
+const userns = docker(["--version"]).then((result) =>
+  result.stdout.toLowerCase().includes("podman") ? ["--userns=keep-id"] : [],
+)
+
 const build = () =>
   (image.build ??= docker(["build", "--quiet", path.join(cell, "docker")]).then((result) => result.stdout))
 
@@ -62,10 +67,14 @@ export const make = async (vars: Readonly<Record<string, string>>, main = "src/w
     const run = await docker([
       "run",
       "--detach",
+      ...(await userns),
       "--user",
       `${process.getuid?.() ?? 0}:${process.getgid?.() ?? 0}`,
       "--label",
       "ren.test=cell",
+      // oxlint-disable-next-line ren/no-comments -- An SELinux host labels the mounted test folders for this user only; the container reads them unlabelled.
+      "--security-opt",
+      "label=disable",
       "--add-host",
       "host.docker.internal:host-gateway",
       "--publish",

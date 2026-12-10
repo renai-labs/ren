@@ -197,9 +197,12 @@ describe("E2BSandbox with an egress", () => {
       })
       const create = seen.find((request) => request.path === "/sandboxes" && request.method === "POST")
       expect(JSON.parse(create?.body ?? "{}")).toMatchObject({ network })
-      const files = seen.filter((request) => request.path === "/files").map((request) => request.host)
-      expect(files).toEqual(["49983-sbx_1.e2b.test", "49983-sbx_1.e2b.test"])
-      expect(seen.some((request) => request.body.includes("BEGIN CERTIFICATE"))).toBe(true)
+      const files = seen.filter((request) => request.path === "/files")
+      expect(files.map((request) => request.host)).toEqual(["49983-sbx_1.e2b.test"])
+      expect(files[0]?.body).toContain('filename="/home/user/.ren/egress-ca.pem"')
+      expect(files[0]?.body).toContain('filename="/home/user/.ren/brain.env"')
+      expect(files[0]?.body).toContain("BEGIN CERTIFICATE")
+      expect(files[0]?.body).toContain("REN_BRAIN_ID")
 
       seen.length = 0
       yield* provider.connect(created.binding, { proxy: Option.some(proxy), hosts: Option.none() })
