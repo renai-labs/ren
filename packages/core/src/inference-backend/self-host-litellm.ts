@@ -24,6 +24,7 @@ const ModelInfo = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({
       model_name: Schema.NonEmptyString,
+      litellm_params: Schema.optional(Schema.NullOr(Schema.Struct({ model: Schema.optional(Schema.String) }))),
       model_info: Schema.optional(Schema.NullOr(Schema.Struct({ ren: Schema.optional(Schema.NullOr(Ren)) }))),
     }),
   ),
@@ -39,6 +40,8 @@ const modelOf = (entry: (typeof ModelInfo.Type)["data"][number]): Models.Info =>
     ...(ren.context && ren.output && { limit: { context: ren.context, output: ren.output } }),
     ...(ren.efforts && { efforts: ren.efforts }),
     ...(ren.input && { input: ren.input }),
+    // oxlint-disable-next-line ren/no-comments -- LiteLLM passes `prompt_cache_key` on to OpenAI, which keeps a chat's prompt cache by it; another upstream may refuse the field.
+    ...(entry.litellm_params?.model?.startsWith("openai/") && { client: { promptCacheKey: true } }),
   }
 }
 

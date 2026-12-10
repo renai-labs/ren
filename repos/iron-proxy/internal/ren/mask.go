@@ -2,12 +2,17 @@ package ren
 
 import (
 	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 )
+
+// minGzipBytes is the smallest masked body that goes back compressed: a
+// smaller one gains less than gzip adds.
+const minGzipBytes = 1024
 
 // minMaskLength keeps short values, which also occur in ordinary text, out of
 // the masks.
@@ -82,7 +87,42 @@ func (a *Applied) Mask(resp *http.Response) {
 		return
 	}
 	masked := []byte(a.replace(string(prefix)))
+	if a.gzip && len(masked) >= minGzipBytes && resp.StatusCode != http.StatusPartialContent && isText(resp.Header.Get("Content-Type")) {
+		masked = gzipped(masked)
+		resp.Header.Set("Content-Encoding", "gzip")
+		resp.Header.Add("Vary", "Accept-Encoding")
+	}
 	resp.Body = io.NopCloser(bytes.NewReader(masked))
 	resp.ContentLength = int64(len(masked))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(masked)))
+}
+
+// acceptsGzip tells if the workload asked for gzip. The egress asks the
+// upstream for plain text to mask it, then compresses the masked body for a
+// workload that asked, so a large answer crosses the tunnel small.
+func acceptsGzip(values []string) bool {
+	for _, value := range values {
+		for _, part := range strings.Split(value, ",") {
+			coding, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+			if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
+				continue
+			}
+			return strings.ReplaceAll(strings.TrimSpace(params), " ", "") != "q=0"
+		}
+	}
+	return false
+}
+
+func isText(contentType string) bool {
+	kind := strings.ToLower(strings.TrimSpace(strings.SplitN(contentType, ";", 2)[0]))
+	return strings.HasPrefix(kind, "text/") || strings.HasSuffix(kind, "/json") || strings.HasSuffix(kind, "+json") ||
+		strings.HasSuffix(kind, "/xml") || strings.HasSuffix(kind, "+xml") || strings.HasSuffix(kind, "/javascript")
+}
+
+func gzipped(body []byte) []byte {
+	var out bytes.Buffer
+	writer := gzip.NewWriter(&out)
+	_, _ = writer.Write(body)
+	_ = writer.Close()
+	return out.Bytes()
 }

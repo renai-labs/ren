@@ -4,7 +4,7 @@ import { PgClient } from "@effect/sql-pg"
 import { Postgres } from "@ren/db/postgres"
 import { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
-import { Context, Duration, Effect, Exit, Layer, Struct } from "effect"
+import { Cache, Context, Duration, Effect, Exit, Layer, Struct } from "effect"
 import { Billing } from "./billing.js"
 import { InferenceBackend } from "./inference-backend.js"
 
@@ -63,6 +63,9 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Mo
 
 const providersLifetime = Duration.minutes(1)
 
+// oxlint-disable-next-line ren/no-comments -- A chat's create and a brain's pull within 30 s share one list; a settings change invalidates it at once.
+const listLifetime = Duration.seconds(30)
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -96,38 +99,46 @@ export const layer = Layer.effect(
       return listed.filter((model) => model.free || patterns.some((pattern) => pattern.match(model.id)))
     })
 
+    const list = Effect.fn("ModelLists.list")(function* (organizationId: Auth.OrganizationID) {
+      const owned = yield* providers
+      const found = yield* settings(organizationId)
+      return (yield* Effect.forEach(
+        owned,
+        (each) => {
+          const state = stateOf(each.provider, found[each.provider.id])
+          if (!state.usable) return Effect.succeed([])
+          return Effect.map(models(organizationId, each), (listed): ReadonlyArray<Entry> => [
+            {
+              backend: each.backend.id,
+              id: each.provider.id,
+              name: each.provider.name,
+              protocol: each.provider.protocol,
+              ...(state.method && methodsOf(each.provider).length > 1 && { method: state.method }),
+              models: listed
+                .filter((model) => !state.off.includes(inferenceId(model)))
+                .map((model) => (each.provider.payer === "ren" ? model : Struct.omit(model, ["price"]))),
+            },
+          ])
+        },
+        { concurrency: "unbounded" },
+      )).flat()
+    })
+
+    const listed = yield* Cache.makeWith(list, {
+      capacity: 10_000,
+      timeToLive: (exit) => (Exit.isSuccess(exit) ? listLifetime : Duration.zero),
+    })
+
     return Service.of({
       providers,
       settings,
       models,
       notifyBrains: (organizationId) =>
-        pg
-          .notify(Postgres.brainsChannel, `org:${organizationId}`)
-          .pipe(Effect.catch((error) => Effect.logWarning("Brains were not told of a model change", error))),
-      list: Effect.fn("ModelLists.list")(function* (organizationId) {
-        const owned = yield* providers
-        const found = yield* settings(organizationId)
-        return (yield* Effect.forEach(
-          owned,
-          (each) => {
-            const state = stateOf(each.provider, found[each.provider.id])
-            if (!state.usable) return Effect.succeed([])
-            return Effect.map(models(organizationId, each), (listed): ReadonlyArray<Entry> => [
-              {
-                backend: each.backend.id,
-                id: each.provider.id,
-                name: each.provider.name,
-                protocol: each.provider.protocol,
-                ...(state.method && methodsOf(each.provider).length > 1 && { method: state.method }),
-                models: listed
-                  .filter((model) => !state.off.includes(inferenceId(model)))
-                  .map((model) => (each.provider.payer === "ren" ? model : Struct.omit(model, ["price"]))),
-              },
-            ])
-          },
-          { concurrency: "unbounded" },
-        )).flat()
-      }),
+        Cache.invalidate(listed, organizationId).pipe(
+          Effect.andThen(pg.notify(Postgres.brainsChannel, `org:${organizationId}`)),
+          Effect.catch((error) => Effect.logWarning("Brains were not told of a model change", error)),
+        ),
+      list: (organizationId) => Cache.get(listed, organizationId),
     })
   }),
 )

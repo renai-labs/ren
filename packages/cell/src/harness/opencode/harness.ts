@@ -728,8 +728,20 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     configure: (update: HarnessConfig.Update) => mutations.withPermit(configure(update)),
     configuration: server.configuration,
     refreshModels,
+    // oxlint-disable-next-line ren/no-comments -- A chat Ren starts with a message names its sender before its location boots, so the location connects the Ren servers once, with the sender's headers. A restore's start does not.
     start: (input: StartBody) =>
-      mutations.withPermit(Effect.suspend(() => start(client, server, settings, input, { endpoints: state.models }))),
+      server.expecting(
+        input.sessionId,
+        Option.fromUndefinedOr(
+          input.initialMessage && !input.initialMessage.synthetic
+            ? {
+                userID: input.initialMessage.sender.userId,
+                ...(input.initialMessage.sender.memberId && { memberID: input.initialMessage.sender.memberId }),
+              }
+            : undefined,
+        ),
+        mutations.withPermit(Effect.suspend(() => start(client, server, settings, input, { endpoints: state.models }))),
+      ),
     send: (input: SendInput) =>
       attach(server, input).pipe(
         Effect.flatMap((attachments) => mutations.withPermit(send(client, input, attachments))),

@@ -1,6 +1,8 @@
 package ren
 
 import (
+	"bytes"
+	"compress/gzip"
 	"io"
 	"net/http"
 	"strings"
@@ -100,4 +102,52 @@ func TestMaskHidesTheAWSKeysThatComeBack(t *testing.T) {
 	require.NotContains(t, string(body), "real-session-token")
 	require.NotContains(t, string(body), "real-secret-access-key")
 	require.Equal(t, "ren:MASKED", resp.Header.Get("X-Amz-Echo"))
+}
+
+func TestMaskGzipsAMaskedBodyForAWorkloadThatAskedForGzip(t *testing.T) {
+	client, h, _ := newClient(t)
+	h.answer.Store(Reply{Allow: true, Workload: "brain:brn_1:1", Inject: []Op{
+		{Op: "replace", Placeholder: "ren:HOST_TOKEN", Value: "tok_secret_2", In: []string{"header"}},
+	}})
+	ask := func(acceptEncoding string) *Applied {
+		req := newRequest(t, "POST", "https://ren.example/host/pull", nil, "")
+		req.Host = "ren.example"
+		req.Header.Set("Authorization", "Bearer ren:HOST_TOKEN")
+		req.Header.Set("Accept-Encoding", acceptEncoding)
+		denied, applied := client.Handle(t.Context(), req, "ren-a")
+		require.Nil(t, denied)
+		require.Empty(t, req.Header.Get("Accept-Encoding"))
+		return applied
+	}
+	large := `{"chats":"` + strings.Repeat("chat ", 400) + `","echo":"tok_secret_2"}`
+
+	resp := response(large, "application/json")
+	ask("gzip, deflate, br").Mask(resp)
+	require.Equal(t, "gzip", resp.Header.Get("Content-Encoding"))
+	compressed, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, int64(len(compressed)), resp.ContentLength)
+	require.Less(t, len(compressed), len(large))
+	reader, err := gzip.NewReader(bytes.NewReader(compressed))
+	require.NoError(t, err)
+	plain, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NotContains(t, string(plain), "tok_secret_2")
+	require.Contains(t, string(plain), "ren:HOST_TOKEN")
+
+	for _, each := range []struct {
+		acceptEncoding, body, contentType string
+	}{
+		{"br", large, "application/json"},
+		{"gzip;q=0", large, "application/json"},
+		{"gzip", `{"small":true}`, "application/json"},
+		{"gzip", large, "image/png"},
+	} {
+		resp := response(each.body, each.contentType)
+		ask(each.acceptEncoding).Mask(resp)
+		require.Empty(t, resp.Header.Get("Content-Encoding"), each)
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+		require.NotContains(t, string(body), "tok_secret_2")
+	}
 }

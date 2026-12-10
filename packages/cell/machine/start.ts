@@ -4,7 +4,7 @@ import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Bundle } from "@ren/schema/bundle"
 import { Schema } from "effect"
 import { closeSync, openSync } from "node:fs"
-import { mkdir, rename, rm } from "node:fs/promises"
+import { mkdir, readdir, rename, rm } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
 
@@ -70,8 +70,9 @@ const sha256Of = async (path: string) => {
   return hasher.digest("hex")
 }
 
-const download = async (bundle: Bundle.Download, archive: string) => {
-  const response = await fetch(bundle.url)
+// oxlint-disable-next-line ren/no-comments -- A download through the egress meets the egress's certificate, so it trusts the bundle that caBundleOf writes: the system store is not ready yet when the first download starts.
+const download = async (bundle: Bundle.Download, archive: string, ca: string | undefined) => {
+  const response = await fetch(bundle.url, ca ? { tls: { ca: Bun.file(ca) } } : {})
   if (!response.ok) throw new Error(`The bundle ${bundle.kind} ${bundle.version} answered ${response.status}`)
   await mkdir(dirname(archive), { recursive: true })
   await Bun.write(`${archive}.part`, response)
@@ -123,7 +124,6 @@ const install = async (home: string, bundle: Bundle.Download, dependencies: Bund
   const target = join(code, bundle.kind, bundle.tree)
   if (!(await exists(join(target, ".ready")))) {
     const archive = join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`)
-    await download(bundle, archive)
     const base =
       bundle.kind === "dependencies" || !dependencies ? undefined : join(code, "dependencies", dependencies.tree)
     await unpack(archive, target, base)
@@ -137,20 +137,41 @@ const install = async (home: string, bundle: Bundle.Download, dependencies: Bund
     Bun.spawnSync(["kill", "-TERM", String(executor)])
 }
 
-export const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>) =>
+export const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>, ca?: string) =>
   withLock(join(home, ".ren", "code"), async () => {
     const before = await versionsIn(home)
-    const ordered = bundles.toSorted(
-      (left, right) => Number(right.kind === "dependencies") - Number(left.kind === "dependencies"),
+    const code = join(home, ".ren", "code")
+    const dependencies = bundles.find((bundle) => bundle.kind === "dependencies")
+    const missing = (
+      await Promise.all(
+        bundles.map(async (bundle) => ({
+          bundle,
+          isReady: await exists(join(code, bundle.kind, bundle.tree, ".ready")),
+        })),
+      )
     )
-    const dependencies = ordered.find((bundle) => bundle.kind === "dependencies")
-    // oxlint-disable-next-line no-await-in-loop -- the dependencies unpack before the sources that copy them
-    for (const bundle of ordered) await install(home, bundle, dependencies)
-    await removeUnused(join(home, ".ren", "code"), new Set([...before, ...(await versionsIn(home))].filter(Boolean)))
+      .filter((each) => !each.isReady)
+      .map((each) => each.bundle)
+    // oxlint-disable-next-line ren/no-comments -- Every archive downloads at once: the network is the slow part of a cold start.
+    await Promise.all(
+      missing.map((bundle) => download(bundle, join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`), ca)),
+    )
+    // oxlint-disable-next-line ren/no-comments -- The dependencies unpack first, because each source bundle unpacks onto a copy of them; the sources then unpack beside each other.
+    await Promise.all(
+      bundles.filter((bundle) => bundle.kind === "dependencies").map((bundle) => install(home, bundle, undefined)),
+    )
+    await Promise.all(
+      bundles.filter((bundle) => bundle.kind !== "dependencies").map((bundle) => install(home, bundle, dependencies)),
+    )
+    await removeUnused(code, new Set([...before, ...(await versionsIn(home))].filter(Boolean)))
   })
 
-const prepareUntilReady = async (home: string, bundles: ReadonlyArray<Bundle.Download>): Promise<void> => {
-  const isReady = await prepare(home, bundles).then(
+const prepareUntilReady = async (
+  home: string,
+  bundles: ReadonlyArray<Bundle.Download>,
+  ca: string | undefined,
+): Promise<void> => {
+  const isReady = await prepare(home, bundles, ca).then(
     () => true,
     (error: unknown) => {
       process.stderr.write(`The bundles are not ready; the next try is in 5 s: ${String(error)}\n`)
@@ -159,7 +180,7 @@ const prepareUntilReady = async (home: string, bundles: ReadonlyArray<Bundle.Dow
   )
   if (isReady) return
   await Bun.sleep(5000)
-  return prepareUntilReady(home, bundles)
+  return prepareUntilReady(home, bundles, ca)
 }
 
 const caVariables = [
@@ -175,13 +196,29 @@ const attempt = async (description: string, command: Promise<{ readonly exitCode
   if ((await command).exitCode !== 0) process.stderr.write(`${description} failed; the machine goes on without it\n`)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store and Chromium only its NSS store; the full template has both.
-const trustEgress = async (home: string): Promise<Readonly<Record<string, string>>> => {
+// oxlint-disable-next-line ren/no-comments -- The CA bundle that every client trusts: the system store plus the egress CA. It is written before the bundles download, because a download through the egress meets the egress's certificate.
+const caBundleOf = async (home: string) => {
   const ca = join(home, ".ren", "egress-ca.pem")
-  if (!(await exists(ca))) return {}
+  if (!(await exists(ca))) return
   const bundle = join(home, ".ren", "ca-bundle.pem")
-  await Bun.write(bundle, `${await Bun.file("/etc/ssl/certs/ca-certificates.crt").text()}${await Bun.file(ca).text()}`)
-  if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
+  await writeAtomic(
+    bundle,
+    `${await Bun.file("/etc/ssl/certs/ca-certificates.crt").text()}${await Bun.file(ca).text()}`,
+  )
+  return bundle
+}
+
+// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store and Chromium only its NSS store; the full template has both. Both stores are slow to change, so they change beside the downloads, which trust the bundle file itself.
+const isInstalled = async (home: string) => {
+  const installed = Bun.file("/usr/local/share/ca-certificates/ren-egress.crt")
+  const uploaded = Bun.file(join(home, ".ren", "egress-ca.pem"))
+  return (await installed.exists()) && (await uploaded.exists()) && (await installed.text()) === (await uploaded.text())
+}
+const trustEgress = async (home: string, bundle: string | undefined): Promise<void> => {
+  if (!bundle) return
+  const ca = join(home, ".ren", "egress-ca.pem")
+  // oxlint-disable-next-line ren/no-comments -- An image built with this deployment's egress CA trusts it already; the store update is most of this function's time.
+  if (!(await isInstalled(home)) && (await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
     await attempt(
       "Adding the egress CA to the system store",
       Bun.$`sudo cp ${ca} /usr/local/share/ca-certificates/ren-egress.crt && sudo update-ca-certificates`
@@ -205,7 +242,6 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
       Bun.$`certutil -d sql:${nssdb} -A -t C,, -n ren-egress -i ${ca}`.nothrow().quiet(),
     )
   }
-  return Object.fromEntries(caVariables.map((name) => [name, bundle]))
 }
 
 // oxlint-disable-next-line ren/no-comments -- The executor runs in the ren-tools slice when the machine has systemd, so the tools' memory has its own limit (75%) and the brain survives a tool that fills memory. OOMPolicy=continue: an out-of-memory kill stops one process, not the whole scope. setpriv gives the user's groups (docker); systemd-run --uid gives root's.
@@ -284,16 +320,69 @@ const watch = async (brain: Bun.Subprocess, port: string, home: string) => {
   while (brain.exitCode === null) missed = await probe(brain, port, home, missed)
 }
 
-const main = async (env: Readonly<Record<string, string | undefined>>) => {
+// oxlint-disable-next-line ren/no-comments -- Before Ren uploads brain.env, a brain from the code the image holds loads its modules and waits for its variables (src/bun.ts). A template keeps it waiting, so a new machine starts with the brain's code loaded; brain.env then decides if it serves or a new brain starts.
+export interface Waiting {
+  readonly tree: string
+  readonly child: Bun.Subprocess
+  readonly file: string
+}
+export const early = async (home: string): Promise<Waiting | undefined> => {
+  const ren = join(home, ".ren")
+  const trees = await readdir(join(ren, "code", "brain")).catch(() => [])
+  const ready = (
+    await Promise.all(
+      trees.map(async (tree) => ((await exists(join(ren, "code", "brain", tree, ".ready"))) ? [tree] : [])),
+    )
+  ).flat()
+  const tree = ready.length === 1 ? ready.at(0) : undefined
+  if (!tree) return undefined
+  const file = join(ren, "brain.go")
+  await Promise.all([rm(file, { force: true }), rm(`${file}.waiting`, { force: true })])
+  await mkdir(join(home, "workspace"), { recursive: true })
+  const child = spawnLogged(["bun", join(ren, "code", "brain", tree, Entrypoints.brain)], {
+    log: join(ren, "brain.log"),
+    cwd: join(home, "workspace"),
+    env: { ...process.env, REN_HOME: home, REN_WAIT_FILE: file },
+  })
+  const loaded = async (deadline: number): Promise<void> => {
+    if ((await exists(`${file}.waiting`)) || child.exitCode !== null || Date.now() > deadline) return
+    await Bun.sleep(50)
+    return loaded(deadline)
+  }
+  await loaded(Date.now() + 120_000)
+  return child.exitCode === null ? { tree, child, file } : undefined
+}
+// oxlint-disable-next-line ren/no-comments -- Ren writes brain.env as shell assignments; the shell reads it, as start.sh once did.
+export const variablesOf = async (home: string): Promise<Readonly<Record<string, string>>> => {
+  const file = join(home, ".ren", "brain.env")
+  if (!(await exists(file)) || Bun.file(file).size === 0) return Bun.sleep(25).then(() => variablesOf(home))
+  const read = Bun.spawnSync(["sh", "-c", 'set -a; . "$1"; env -0', "sh", file], { env: {} })
+  return Object.fromEntries(
+    read.stdout
+      .toString()
+      .split("\0")
+      .flatMap((entry) => {
+        const at = entry.indexOf("=")
+        const name = entry.slice(0, at)
+        return at > 0 && !["PWD", "OLDPWD", "SHLVL", "_"].includes(name) ? [[name, entry.slice(at + 1)]] : []
+      }),
+  )
+}
+const main = async (env: Readonly<Record<string, string | undefined>>, waiting?: Waiting) => {
   const home = env.HOME ?? "/home/user"
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
-  const trusted = await trustEgress(home)
-  await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES))
+  const ca = await caBundleOf(home)
+  const trusted = ca ? Object.fromEntries(caVariables.map((name) => [name, ca])) : {}
+  // oxlint-disable-next-line ren/no-comments -- The certificate stores, the tools probe and the bundles are independent: the downloads trust the bundle file, so they run side by side. The processes start after all three: starting the brain beside the stores' CPU work made it load slower.
+  const [, tools] = await Promise.all([
+    trustEgress(home, ca),
+    toolsOf(home),
+    prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES), ca),
+  ])
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
   const base = { ...Object.fromEntries(Object.entries(env).filter((entry) => entry[0] !== "REN_BUNDLES")), ...trusted }
   const mode = modeOf(env)
-  const tools = await toolsOf(home)
   const executor = async () => {
     const tree = await readText(join(ren, "executor.version"))
     const own = {
@@ -314,16 +403,29 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     return child
   }
   const port = env.BRAIN_PORT ?? "4800"
+  const adoptable = { waiting }
+  // oxlint-disable-next-line ren/no-comments -- The waiting brain serves only when it runs the code Ren wants and the image's store already trusts the egress, since a process reads its CA at start.
+  const isTrusted = !ca || (await isInstalled(home))
   const brain = async () => {
     const tree = await readText(join(ren, "brain.version"))
+    const variables = { ...base, REN_HOME: home, PORT: port, REN_BRAIN_VERSION: tree }
+    const found = adoptable.waiting
+    adoptable.waiting = undefined
+    if (found?.tree === tree && isTrusted && mode !== "hand") {
+      await writeAtomic(found.file, JSON.stringify(variables))
+      void watch(found.child, port, home)
+      return found.child
+    }
+    found?.child.kill("SIGKILL")
     const child = spawnLogged(["bun", join(ren, "code", "brain", tree, Entrypoints.brain)], {
       log: join(ren, "brain.log"),
       cwd: join(home, "workspace"),
-      env: { ...base, REN_HOME: home, PORT: port, REN_BRAIN_VERSION: tree },
+      env: variables,
     })
     void watch(child, port, home)
     return child
   }
+  if (mode === "hand") adoptable.waiting?.child.kill("SIGKILL")
   await Promise.all([
     ...(mode === "brain-remote" ? [] : [supervise("executor", executor, home)]),
     ...(mode === "hand" ? [] : [supervise("brain", brain, home)]),
@@ -333,7 +435,11 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
 if (import.meta.main) {
   const home = process.env.HOME ?? "/home/user"
   if (process.argv[2] === "prepare") {
-    const isPrepared = await prepare(home, Schema.decodeUnknownSync(Bundle.Downloads)(process.argv[3])).then(
+    const isPrepared = await prepare(
+      home,
+      Schema.decodeUnknownSync(Bundle.Downloads)(process.argv[3]),
+      await caBundleOf(home),
+    ).then(
       () => true,
       (error: unknown) => {
         process.stderr.write(`${String(error)}\n`)
@@ -342,5 +448,8 @@ if (import.meta.main) {
     )
     process.exit(isPrepared ? 0 : 1)
   }
-  await main(process.env)
+  const waiting = process.env.REN_BUNDLES ? undefined : await early(home)
+  // oxlint-disable-next-line ren/no-comments -- The template's start check waits for this file, so its snapshot holds the waiting brain.
+  await Bun.write(join(home, ".ren", "start.ready"), "")
+  await main(process.env.REN_BUNDLES ? process.env : { ...process.env, ...(await variablesOf(home)) }, waiting)
 }

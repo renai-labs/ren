@@ -199,6 +199,23 @@ describe("start.js prepare", () => {
     expect(await versionIn(home, "brain")).toBe(slow.tree)
   })
 
+  test("downloads every missing bundle at once", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const release = Promise.withResolvers<void>()
+    const paths = [dependencies, brain, executor].map((each) => new URL(each.url).pathname)
+    requests.length = 0
+    const waits = paths.map((path) => {
+      const arrived = Promise.withResolvers<void>()
+      held.set(path, { arrived: [arrived, arrived], released: release.promise })
+      return arrived.promise
+    })
+    const prepared = prepare(home, [dependencies, brain, executor])
+    await Promise.all(waits)
+    release.resolve()
+    for (const path of paths) held.delete(path)
+    expect(await prepared).toBe(true)
+  })
+
   test("an archive that does not match its sha256 fails the prepare and changes nothing", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)

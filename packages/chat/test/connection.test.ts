@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import type { SessionEvent } from "@ren/schema/session/event"
-import { type Cause, Deferred, Effect, Queue, type Scope, Stream, SubscriptionRef } from "effect"
+import { type Cause, Deferred, Effect, Option, Queue, type Scope, Stream, SubscriptionRef } from "effect"
 import { TestClock } from "effect/testing"
 import { Connection } from "../src/connection.js"
 
@@ -40,7 +40,7 @@ interface Subscription {
   readonly closed: Deferred.Deferred<void>
 }
 
-const setup = (options: Partial<Pick<Connection.Options, "idleTimeout" | "connectTimeout">> = {}) =>
+const setup = (options: Partial<Pick<Connection.Options, "idleTimeout" | "connectTimeout" | "hedgeAfter">> = {}) =>
   Effect.gen(function* () {
     const subscriptions = yield* Queue.unbounded<Subscription>()
     const statuses = yield* Queue.unbounded<Connection.Status>()
@@ -197,7 +197,7 @@ effect("a stream that does not start with server.connected is replaced", () =>
     yield* fake.until("reconnecting")
     yield* TestClock.adjust("1 second")
     const second = yield* Queue.take(fake.subscriptions)
-    yield* TestClock.adjust("2 seconds")
+    yield* TestClock.adjust("5 seconds")
     yield* Deferred.await(second.closed)
     expect(yield* Queue.size(fake.frames)).toBe(0)
   }),
@@ -220,6 +220,26 @@ effect("frames that arrive together apply in one batch", () =>
     yield* Queue.offerAll(queue, [connected, heartbeat, heartbeat])
     yield* TestClock.adjust("16 millis")
     expect(yield* Queue.take(batches)).toEqual([connected, heartbeat, heartbeat])
+  }),
+)
+
+effect("the first batch after an idle period applies without waiting for the flush interval", () =>
+  Effect.gen(function* () {
+    const batches = yield* Queue.unbounded<ReadonlyArray<SessionEvent.Frame>>()
+    const subscriptions = yield* Queue.unbounded<Queue.Queue<SessionEvent.Frame, Cause.Done>>()
+    yield* Connection.make({
+      subscribe: Effect.gen(function* () {
+        const queue = yield* Queue.unbounded<SessionEvent.Frame, Cause.Done>()
+        yield* Queue.offer(subscriptions, queue)
+        return Stream.fromQueue(queue)
+      }),
+      onFrames: (frames) => Queue.offer(batches, frames).pipe(Effect.asVoid),
+      onStatus: () => Effect.void,
+    })
+    const queue = yield* Queue.take(subscriptions)
+    yield* Queue.offer(queue, connected)
+    yield* TestClock.adjust("1 millis")
+    expect(yield* Queue.poll(batches)).toEqual(Option.some([connected]))
   }),
 )
 
@@ -259,7 +279,7 @@ effect("a stream that ends with closing reconnects at once without a wake", () =
 
 effect("connect timeouts back off the reconnect delay, and a stream that connects resets it (#196)", () =>
   Effect.gen(function* () {
-    const fake = yield* setup({ connectTimeout: "2 seconds" })
+    const fake = yield* setup({ connectTimeout: "2 seconds", hedgeAfter: "1 hour" })
     yield* Queue.take(fake.subscriptions)
     yield* TestClock.adjust("2 seconds")
     yield* TestClock.adjust("1 second")
@@ -276,6 +296,23 @@ effect("connect timeouts back off the reconnect delay, and a stream that connect
     yield* TestClock.adjust("1 second")
     yield* Queue.take(fake.subscriptions)
   }),
+)
+
+effect(
+  "a try that has no answer after hedgeAfter gets a second try beside it; the first to open wins and the other closes",
+  () =>
+    Effect.gen(function* () {
+      const fake = yield* setup({ connectTimeout: "5 seconds", hedgeAfter: "1500 millis" })
+      const hung = yield* Queue.take(fake.subscriptions)
+      yield* TestClock.adjust("1 second")
+      expect(yield* Queue.size(fake.subscriptions)).toBe(0)
+      yield* TestClock.adjust("500 millis")
+      const second = yield* Queue.take(fake.subscriptions)
+      yield* Queue.offer(second.queue, connected)
+      yield* fake.until("connected")
+      expect(yield* Queue.take(fake.frames)).toEqual(connected)
+      yield* Deferred.await(hung.closed)
+    }),
 )
 
 effect("two connect timeouts in a row report the brain unreachable once, so Ren checks its sandbox (#196)", () =>

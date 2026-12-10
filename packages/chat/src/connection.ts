@@ -13,6 +13,7 @@ import {
   Option,
   Pull,
   Ref,
+  Scope,
   Semaphore,
   Stream,
   SubscriptionRef,
@@ -36,6 +37,7 @@ export interface Options {
   // oxlint-disable-next-line ren/no-comments -- The brain's URL took no connection, for example a paused sandbox: the next access asks Ren to check the sandbox, which wakes it (#196).
   readonly onUnreachable?: Effect.Effect<void>
   readonly connectTimeout?: Duration.Input
+  readonly hedgeAfter?: Duration.Input
   readonly idleTimeout?: Duration.Input
   readonly reconnectDelay?: number
   readonly maxReconnectDelay?: number
@@ -52,7 +54,8 @@ export interface Connection {
 }
 
 export const defaults = {
-  connectTimeout: "2 seconds",
+  connectTimeout: "5 seconds",
+  hedgeAfter: "1500 millis",
   idleTimeout: "45 seconds",
   reconnectDelay: 1_000,
   maxReconnectDelay: 15_000,
@@ -88,24 +91,29 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     yield* SubscriptionRef.set(status, next)
   })
 
-  const flush = Effect.gen(function* () {
-    yield* Effect.sleep(settings.flushInterval)
-    yield* Ref.set(flushing, false)
-    const frames = yield* Ref.getAndSet(buffer, [])
-    if (frames.length > 0) yield* applying.withPermits(1)(options.onFrames(frames))
-  })
+  const flush = (): Effect.Effect<void> =>
+    Effect.gen(function* () {
+      const leading = yield* Ref.getAndSet(buffer, [])
+      if (leading.length > 0) yield* applying.withPermits(1)(options.onFrames(leading))
+      yield* Effect.sleep(settings.flushInterval)
+      const trailing = yield* Ref.getAndSet(buffer, [])
+      if (trailing.length > 0) yield* applying.withPermits(1)(options.onFrames(trailing))
+      yield* Ref.set(flushing, false)
+      if ((yield* Ref.get(buffer)).length > 0 && !(yield* Ref.getAndSet(flushing, true)))
+        yield* Effect.forkIn(flush(), scope)
+    })
 
   const publish = Effect.fnUntraced(function* (frames: ReadonlyArray<SessionEvent.Frame>) {
     yield* Ref.update(buffer, (pending) => [...pending, ...frames])
-    if (!(yield* Ref.getAndSet(flushing, true))) yield* Effect.forkIn(flush, scope)
+    if (!(yield* Ref.getAndSet(flushing, true))) yield* Effect.forkIn(flush(), scope)
   })
 
   const lost = (message: string) => () => Effect.fail(new Lost({ message }))
 
-  const connect = (first: boolean) =>
-    Effect.gen(function* () {
-      yield* SubscriptionRef.set(retryAt, 0)
-      yield* setStatus(first ? "connecting" : "reconnecting")
+  // oxlint-disable-next-line ren/no-comments -- One try at the event stream, in its own scope: a try that loses the race below closes its stream at once.
+  const open = Effect.gen(function* () {
+    const own = yield* Scope.make()
+    const opened = yield* Effect.gen(function* () {
       const pull = yield* options.subscribe.pipe(
         Effect.mapError((cause) => new Lost({ message: "Could not open the event stream", cause })),
         Effect.flatMap(Stream.toPull),
@@ -121,6 +129,23 @@ export const make = Effect.fnUntraced(function* (options: Options) {
           orElse: () => Effect.fail(new Lost({ message: "Timed out connecting to the session", timedOut: true })),
         }),
       )
+      return { next, opening }
+    }).pipe(
+      Scope.provide(own),
+      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(own, exit))),
+    )
+    return { ...opened, scope: own }
+  })
+
+  const connect = (first: boolean) =>
+    Effect.gen(function* () {
+      yield* SubscriptionRef.set(retryAt, 0)
+      yield* setStatus(first ? "connecting" : "reconnecting")
+      // oxlint-disable-next-line ren/no-comments -- A request to a new or lossy address can hang for seconds while the next one answers at once: a try that has not ended after hedgeAfter gets a second try beside it, and the first to end counts.
+      const won = yield* Effect.raceFirst(open, Effect.delay(open, settings.hedgeAfter))
+      yield* Effect.addFinalizer(() => Scope.close(won.scope, Exit.void))
+      const next = won.next
+      const opening = won.opening
       if (opening.at(0)?.type !== "server.connected")
         return yield* new Lost({ message: "The event stream did not start with server.connected" })
       yield* Ref.set(attempt, 0)

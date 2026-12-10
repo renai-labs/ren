@@ -210,6 +210,8 @@ export const layer = tools.pipe(
         instructions,
         path: Auth.mcpPath,
         protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
+        // oxlint-disable-next-line ren/no-comments -- The tool list is fixed when the server starts, so no client needs change notifications; without them a client connects with one round trip fewer (no subscriptions/listen).
+        allowSubscriptions: false,
       }),
     ),
   ),

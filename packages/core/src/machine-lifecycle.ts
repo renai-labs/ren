@@ -52,7 +52,7 @@ export const timing = {
   stuck: Duration.minutes(30),
   // oxlint-disable-next-line ren/no-comments -- A background process keeps a machine awake until this long after its last turn's progress.
   background: Duration.hours(2),
-  poll: Duration.seconds(1),
+  poll: Duration.millis(250),
   probeTimeout: Duration.seconds(3),
   sampleMaxAge: Duration.seconds(60),
   fullShare: 0.95,
@@ -387,15 +387,30 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       )
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    const connected = yield* provider
-      .connect(row.binding, { proxy: yield* proxyOf(row, provider), hosts: desired.hosts })
-      .pipe(
-        Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
-        Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
-        Effect.catchTag("MachineProvider.Capacity", (error) =>
-          waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
+    const at = yield* now
+    // oxlint-disable-next-line ren/no-comments -- The connect sets the keep-alive and, when the host list did not change, skips the network update; the code check runs alongside it.
+    const [connected, code] = yield* Effect.all(
+      [
+        Effect.flatMap(proxyOf(row, provider), (proxy) =>
+          provider.connect(
+            row.binding,
+            { proxy, hosts: desired.hosts },
+            {
+              keepAlive: timing.idle,
+              updateHosts: !sameHosts(desired.hosts, Option.fromNullishOr(row.network_hosts)),
+            },
+          ),
+        ).pipe(
+          Effect.map((found) => ({ _tag: "Connected", url: found.url, keptAlive: Boolean(found.keptAlive) }) as const),
+          Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
+          Effect.catchTag("MachineProvider.Capacity", (error) =>
+            waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
+          ),
         ),
-      )
+        definition.changeAtWake(row),
+      ],
+      { concurrency: 2 },
+    )
     if (connected._tag === "Waited") return false
     if (connected._tag === "Gone") {
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
@@ -403,11 +418,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     }
     yield* update(row.id, {
       url: connected.url,
-      keep_alive_until: null,
+      keep_alive_until: connected.keptAlive ? later(at, timing.idle) : null,
       network_hosts: Option.getOrNull(desired.hosts),
     })
-    yield* keepAlive({ ...row, keep_alive_until: null }, timing.idle)
-    const code = yield* definition.changeAtWake(row)
+    if (!connected.keptAlive) yield* keepAlive({ ...row, keep_alive_until: null }, timing.idle)
     const phase = phaseAfterResume(code, {
       hasSteps: steps.value.length > 0,
       canUpdateInPlace: Boolean(definition.updateInPlace),
@@ -614,7 +628,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       )
     }).pipe(
       // oxlint-disable-next-line ren/no-comments -- Every provider failure counts, so an outage ends in failed and its report, not in endless retries. The run tries again until the machine is failed, then ends.
-      Effect.catchIf(Schema.is(MachineProvider.Failed), (error) =>
+      Effect.catchIf(Schema.is(MachineProvider.Failed), (error: MachineProvider.Failed) =>
         read(id).pipe(
           Effect.flatMap((row) => fail(row, error.message, row.phase)),
           Effect.flatMap((isFailed) => (isFailed ? Effect.void : Effect.fail(error))),
@@ -623,6 +637,17 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     )
 
   const ensure = (id: Id) => Effect.flatMap(read(id), definition.ensure)
+
+  // oxlint-disable-next-line ren/no-comments -- A poll every 250 ms must not start the same run again: the run of a row's epoch is already going, so only a new epoch or phase starts it.
+  const ensured = new Map<Id, { readonly epoch: number; readonly phase: Machine.Phase }>()
+  const ensureOnce = (row: R) =>
+    Effect.suspend(() => {
+      const last = ensured.get(row.id)
+      if (last?.epoch === row.run_epoch && last.phase === row.phase) return Effect.void
+      return definition
+        .ensure(row)
+        .pipe(Effect.tap(() => Effect.sync(() => ensured.set(row.id, { epoch: row.run_epoch, phase: row.phase }))))
+    })
 
   const restart = (row: R, retries: number) =>
     update(row.id, {
@@ -638,6 +663,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const at = yield* now
     const target = definition.target(row)
     if (isAwake(row, at) && Option.isSome(target)) {
+      yield* Effect.sync(() => ensured.delete(row.id))
       yield* update(row.id, { last_active_at: at })
       const isAlive = yield* keepAlive(row, timing.idle).pipe(
         Effect.as(true),
@@ -653,8 +679,12 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (row.phase === "stopped") return { _tag: "Stopped" } as const
     if (row.phase === "failed" && !(row.retry_at && row.retry_at.getTime() <= at.getTime()))
       return { _tag: "Failed", reason: row.failure ?? `The ${noun.toLowerCase()} failed` } as const
-    if (row.phase === "failed") yield* restart(row, row.retries + 1)
-    yield* ensure(id)
+    if (row.phase === "failed") {
+      yield* restart(row, row.retries + 1)
+      yield* ensureOnce(yield* read(id))
+    } else {
+      yield* ensureOnce(row)
+    }
     const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
     return { _tag: "Starting", phase: shown[row.phase] ?? row.phase } as const
   })

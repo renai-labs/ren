@@ -14,6 +14,7 @@ import {
   Metric,
   Option,
   Ref,
+  Schedule,
   Schema,
   Scope,
   Stream,
@@ -30,6 +31,7 @@ import { BrainStorage } from "./brain-storage.js"
 import { Cell } from "./cell.js"
 import { Chat } from "./chat.js"
 import { ChatSettings } from "./chat-settings.js"
+import { Preconnect } from "./preconnect.js"
 import { Restore } from "./restore.js"
 import { SandboxHealth } from "./sandbox-health.js"
 import { Entry } from "./entry.js"
@@ -45,6 +47,19 @@ import { Reconcile } from "./reconcile.js"
 import { Scheduler } from "./scheduler.js"
 import { Sync } from "./sync.js"
 import { CodeUpdate } from "./code-update.js"
+
+// oxlint-disable-next-line ren/no-comments -- start.js can begin a brain before its machine has variables: the brain loads its code, says so beside the file, and waits here for the file that holds them. A template keeps such a brain waiting, so a new machine starts with the brain's code loaded.
+const waitFor = async (file: string): Promise<string> =>
+  (await Bun.file(file).exists()) ? Bun.file(file).text() : Bun.sleep(20).then(() => waitFor(file))
+if (process.env.REN_WAIT_FILE) {
+  await Bun.write(`${process.env.REN_WAIT_FILE}.waiting`, String(process.pid))
+  Object.assign(
+    process.env,
+    Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Record(Schema.String, Schema.String)))(
+      await waitFor(process.env.REN_WAIT_FILE),
+    ),
+  )
+}
 
 const vars = Schema.decodeUnknownSync(Env.Vars)(process.env)
 const brainId = vars.REN_BRAIN_ID
@@ -152,6 +167,28 @@ const boot = Effect.gen(function* () {
   const sync = yield* Sync.Service
   const fence = yield* Fence.Service
   const scope = yield* Scope.make()
+  const interval = Duration.millis(vars.PULL_INTERVAL_MS)
+  const activity = yield* Cell.Activity
+  // oxlint-disable-next-line ren/no-comments -- Connections to Ren open at once, and to the model endpoints once the first pull names them, so the first turn of a new machine finds them open.
+  yield* Preconnect.run
+  yield* Ref.get(activity.pulledAt).pipe(
+    Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced("100 millis") }),
+    Effect.timeout("2 minutes"),
+    Effect.andThen(Preconnect.run),
+    Effect.ignore,
+    Effect.withErrorReporting,
+    Effect.forkIn(scope),
+  )
+  // oxlint-disable-next-line ren/no-comments -- The first pull needs no harness, so it starts before the harness opens and settings are ready sooner on a cold start. Until it reaches Ren, the brain tries every 200 ms: Ren makes it ready only after one.
+  yield* scheduler
+    .job(
+      "pull",
+      hotReload.pull.pipe(
+        Effect.andThen(Ref.get(activity.pulledAt)),
+        Effect.map((pulled) => (Option.isSome(pulled) ? interval : Duration.millis(200))),
+      ),
+    )
+    .pipe(Scope.provide(scope))
   const opened = yield* harness.get.pipe(Scope.provide(scope))
   yield* opened.onTurn({
     started: () => scheduler.trigger("pull"),
@@ -159,7 +196,6 @@ const boot = Effect.gen(function* () {
   })
   gate.open = true
   yield* Effect.logInfo(`Brain ${brainId} generation ${vars.REN_BRAIN_GENERATION} is ready on port ${port}`)
-  const interval = Duration.millis(vars.PULL_INTERVAL_MS)
   yield* scheduler
     .job(
       "sync",
@@ -170,17 +206,6 @@ const boot = Effect.gen(function* () {
     .pipe(Scope.provide(scope))
   const health = yield* SandboxHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
   yield* scheduler.job("health", health.pipe(Effect.as(interval))).pipe(Scope.provide(scope))
-  const activity = yield* Cell.Activity
-  // oxlint-disable-next-line ren/no-comments -- Until the first pull reaches Ren, the brain tries every second: Ren makes it ready only after one.
-  yield* scheduler
-    .job(
-      "pull",
-      hotReload.pull.pipe(
-        Effect.andThen(Ref.get(activity.pulledAt)),
-        Effect.map((pulled) => (Option.isSome(pulled) ? interval : Duration.seconds(1))),
-      ),
-    )
-    .pipe(Scope.provide(scope))
   yield* scheduler
     .job(
       "reconcile",

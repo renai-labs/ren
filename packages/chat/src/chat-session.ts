@@ -48,12 +48,15 @@ const respondedLimit = 1_000
 const autoApproveRetries = 2
 const refreshBefore = 60_000
 
-const startingPollMs = 2_000
+const retryPollMs = 2_000
+const startingPollFastMs = 150
+const startingPollFastPolls = 67
+const startingPollSlowMs = 1_000
 const unreachableAfter = "20 seconds"
 const retryCap = "30 seconds"
 const retryLimit = "2 minutes"
 
-export const sendRetry = Schedule.exponential(startingPollMs).pipe(
+export const sendRetry = Schedule.exponential(retryPollMs).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.fromInputUnsafe(retryCap)))),
   Schedule.upTo({ duration: retryLimit }),
 )
@@ -275,7 +278,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       Effect.retry({
         while: (error) => Predicate.isTagged(error, "UnavailableError"),
         times: savedRetries,
-        schedule: Schedule.spaced(startingPollMs),
+        schedule: Schedule.spaced(retryPollMs),
       }),
       Effect.catchIf(
         (error) => Predicate.isTagged(error, "TooLargeError"),
@@ -313,6 +316,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
         return cached.current.value.client
       const unreachable = reach.unreachable
       reach.unreachable = false
+      const polls = { count: 0 }
       const access = yield* options.access({ unreachable }).pipe(
         Effect.mapError((cause) => new AccessFailed({ cause })),
         Effect.flatMap((answer) => {
@@ -330,7 +334,13 @@ export const make = Effect.fnUntraced(function* (options: Options) {
             )
           return SubscriptionRef.set(boot, { _tag: "Starting", phase: answer.phase }).pipe(
             Effect.andThen(showSaved),
-            Effect.andThen(Effect.sleep(startingPollMs)),
+            Effect.andThen(
+              Effect.suspend(() => {
+                const delay = polls.count < startingPollFastPolls ? startingPollFastMs : startingPollSlowMs
+                polls.count += 1
+                return Effect.sleep(delay)
+              }),
+            ),
             Effect.as(Option.none<Session.ReadyAccess>()),
           )
         }),

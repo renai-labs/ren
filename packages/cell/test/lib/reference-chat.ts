@@ -98,8 +98,10 @@ export const open = Effect.fnUntraced(function* (
       generation,
     })
   yield* memory.set(sessionId, yield* accessOf(1))
-  if (options.restore) yield* harness.transcript.restore(options.restore)
-  else
+  if (options.restore) {
+    yield* harness.transcript.restore(options.restore)
+    yield* harness.configure({})
+  } else
     yield* harness.start({
       sessionId,
       harness: "opencode",

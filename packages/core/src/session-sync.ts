@@ -266,6 +266,14 @@ export const layer = Layer.effect(
                 tree.map((chat) => chat.id),
               )).map((row) => [row.id, row]),
             )
+            // oxlint-disable-next-line ren/no-comments -- A top chat's folder is a read of the pool, not of this transaction, so the folders of a tree's top chats are found at once instead of one after another.
+            const directories = new Map(
+              yield* Effect.forEach(
+                tree.filter((chat) => !chat.parentId),
+                (chat) => directoryOf(chat.id).pipe(Effect.map((directory) => [chat.id, directory] as const)),
+                { concurrency: 4 },
+              ),
+            )
             return yield* Effect.forEach(
               tree.toSorted(
                 (left, right) =>
@@ -286,7 +294,7 @@ export const layer = Layer.effect(
                     inbox: queued.filter((row) => row.session_id === chat.id),
                   }
                   // oxlint-disable-next-line ren/no-comments -- A top chat gets its folder on the hand its brain applied, also when it had none before: it then gets a workspace there. A subagent's chat uses its parent's.
-                  const directory = chat.parentId ? Option.none<string>() : yield* directoryOf(chat.id)
+                  const directory = chat.parentId ? Option.none<string>() : (directories.get(chat.id) ?? Option.none())
                   const located = Option.match(directory, {
                     onNone: () => restored,
                     onSome: (found) => ({ ...restored, directory: found }),

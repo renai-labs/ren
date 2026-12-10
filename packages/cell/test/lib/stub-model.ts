@@ -95,6 +95,7 @@ const Message = Schema.Struct({
 
 const ChatRequest = Schema.Struct({
   model: Schema.String,
+  prompt_cache_key: Schema.optional(Schema.String),
   messages: Schema.Array(Message),
   tools: Schema.optional(
     Schema.Array(

@@ -2,10 +2,11 @@ export * as Brain from "./brain.js"
 
 import { BrainApi, hostTokenHeader } from "@ren/host-api/brain-api"
 import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/host-api/errors"
-import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
+import { DateTime, Duration, Effect, Layer, Option, Ref, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Cell } from "./cell.js"
+import { ChatSettings } from "./chat-settings.js"
 import { CodeUpdate } from "./code-update.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
@@ -14,6 +15,7 @@ import { HotReload } from "./hot-reload.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelRefresh } from "./model-refresh.js"
 import { ModelStore } from "./model-store.js"
+import { Preconnect } from "./preconnect.js"
 import { Restore } from "./restore.js"
 import { Sync } from "./sync.js"
 
@@ -30,6 +32,7 @@ type Services =
   | Restore.Service
   | CodeUpdate.Service
   | Fence.Service
+  | ChatSettings.Service
 
 const prefix = "/ren"
 
@@ -61,15 +64,17 @@ const check = Effect.gen(function* () {
   return Option.none()
 })
 
-const configured = Effect.gen(function* () {
-  if (Option.isNone(yield* check)) return
-  const hotReload = yield* HotReload.Service
-  yield* hotReload.pull
-  const harness = yield* Cell.acquire
-  yield* harness.refreshModels
-  const again = yield* check
-  if (Option.isSome(again)) return yield* again.value
-})
+// oxlint-disable-next-line ren/no-comments -- A caller that just pulled passes `pulled`, so a brain whose models are still missing does not pull a second time at once.
+const configured = (options: { readonly pulled?: boolean } = {}) =>
+  Effect.gen(function* () {
+    if (Option.isNone(yield* check)) return
+    const hotReload = yield* HotReload.Service
+    if (!options.pulled) yield* hotReload.pull
+    const harness = yield* Cell.acquire
+    yield* harness.refreshModels
+    const again = yield* check
+    if (Option.isSome(again)) return yield* again.value
+  })
 
 // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown starts no new turn; Ren tells the person why.
 const admitted = Effect.gen(function* () {
@@ -80,6 +85,20 @@ const admitted = Effect.gen(function* () {
 
 // oxlint-disable-next-line ren/no-comments -- Ren gives a shutdown 60 seconds per brain; the brain keeps 5 of them to answer.
 const stopWithin = Duration.seconds(55)
+
+// oxlint-disable-next-line ren/no-comments -- A chat whose settings the brain already has, from a pull in the last minute or from its start, does not wait for another pull: it pulls in the background. A new chat that Ren started without them waits, since its settings come with the pull.
+const pullFor = (chat: string, options: { readonly isCarried?: boolean } = {}) =>
+  Effect.gen(function* () {
+    const hotReload = yield* HotReload.Service
+    const settings = yield* ChatSettings.Service
+    const activity = yield* Cell.Activity
+    const last = yield* Ref.get(activity.pulledAt)
+    const now = yield* DateTime.now
+    const isKnown = (yield* settings.chats).some((each) => each.id === chat)
+    const isFresh = Option.exists(last, (at) => DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at) < 60_000)
+    if (isKnown && (isFresh || options.isCarried)) return yield* hotReload.push
+    yield* hotReload.pull
+  })
 
 const keepHostToken = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -93,25 +112,33 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<Services>()
     const handle = <A, E>(effect: Effect.Effect<A, E, Services | Scope.Scope>) =>
-      keepHostToken.pipe(Effect.andThen(effect), Effect.scoped, Effect.provide(context))
+      keepHostToken.pipe(Effect.andThen(Preconnect.run), Effect.andThen(effect), Effect.scoped, Effect.provide(context))
     return group
       .handle("brain.start", (request) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
-            const hotReload = yield* HotReload.Service
-            yield* hotReload.pull
-            yield* configured
             const restore = yield* Restore.Service
-            yield* restore
-              .ensure(request.payload.sessionId, { isStarting: true })
-              .pipe(
+            const carried = request.payload.settings
+            if (carried)
+              yield* Effect.flatMap(ChatSettings.Service, (settings) => settings.adopt(carried.layers, carried.chat))
+            // oxlint-disable-next-line ren/no-comments -- The restore does not wait for the pull: a starting chat takes its settings from the start, and a restored chat with no settings pulls them itself. A chat Ren holds nothing of has nothing to restore.
+            yield* Effect.zip(
+              pullFor(request.payload.sessionId, { isCarried: Boolean(carried) }).pipe(
+                Effect.andThen(configured({ pulled: true })),
+              ),
+              (request.payload.isNew
+                ? Effect.void
+                : restore.ensure(request.payload.sessionId, { isStarting: true })
+              ).pipe(
                 Effect.catchTag("Restore.Unavailable", (error) =>
                   Effect.fail(
                     new SyncUnavailableError({ message: `Ren could not restore the chat: ${error.message}` }),
                   ),
                 ),
-              )
+              ),
+              { concurrent: true },
+            )
             const harness = yield* Cell.acquire
             return yield* harness.start(request.payload)
           }),
@@ -121,19 +148,20 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
-            const hotReload = yield* HotReload.Service
-            yield* hotReload.pull
-            yield* configured
             const restore = yield* Restore.Service
-            yield* restore
-              .ensure(request.params.id)
-              .pipe(
-                Effect.catchTag("Restore.Unavailable", (error) =>
-                  Effect.fail(
-                    new SyncUnavailableError({ message: `Ren could not restore the chat: ${error.message}` }),
+            yield* Effect.zip(
+              pullFor(request.params.id).pipe(Effect.andThen(configured({ pulled: true }))),
+              restore
+                .ensure(request.params.id)
+                .pipe(
+                  Effect.catchTag("Restore.Unavailable", (error) =>
+                    Effect.fail(
+                      new SyncUnavailableError({ message: `Ren could not restore the chat: ${error.message}` }),
+                    ),
                   ),
                 ),
-              )
+              { concurrent: true },
+            )
             const harness = yield* Cell.acquire
             return yield* harness.send({ ...request.payload, sessionId: request.params.id })
           }),
@@ -142,7 +170,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
       .handle("brain.setModel", (request) =>
         handle(
           Effect.gen(function* () {
-            yield* configured
+            yield* configured()
             const restore = yield* Restore.Service
             yield* restore
               .ensure(request.params.id)
@@ -172,9 +200,12 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             const harness = yield* Harness.Service
             const sync = yield* Sync.Service
             yield* hotReload.pull
-            const opened = yield* harness.getIfOpen
-            if (Option.isSome(opened)) yield* opened.value.refreshModels
-            yield* sync.flush
+            // oxlint-disable-next-line ren/no-comments -- Ren marks the brain ready when this answers. The pull comes first, so a chat Ren deleted is gone before then; the model refresh and the sync run in the background.
+            yield* Effect.gen(function* () {
+              const opened = yield* harness.getIfOpen
+              if (Option.isSome(opened)) yield* opened.value.refreshModels
+              yield* sync.flush
+            }).pipe(Effect.withErrorReporting, Effect.forkDetach)
           }),
         ),
       )

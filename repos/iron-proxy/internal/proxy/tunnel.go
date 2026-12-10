@@ -455,7 +455,9 @@ func serveOneHTTPConn(conn net.Conn, handler http.Handler) error {
 			handler.ServeHTTP(w, r)
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
-		IdleTimeout:       10 * time.Second,
+		// Ren: fork change 15. A workload's next turn reuses its connection
+		// instead of paying a new TLS handshake through the tunnel.
+		IdleTimeout: 2 * time.Minute,
 		ConnState: func(_ net.Conn, state http.ConnState) {
 			if state == http.StateHijacked {
 				hijacked.Store(true)

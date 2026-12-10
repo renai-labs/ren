@@ -11,7 +11,21 @@ import {
 import { Observability } from "@ren/schema/observability"
 import { Session } from "@ren/schema/session"
 import type { SessionEvent } from "@ren/schema/session/event"
-import { Clock, Deferred, Effect, Layer, Option, Predicate, Ref, Result, Schema, type Scope, Stream } from "effect"
+import {
+  Clock,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Layer,
+  Option,
+  Predicate,
+  Ref,
+  Result,
+  Schema,
+  type Scope,
+  Stream,
+} from "effect"
 import { Base64Url } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -19,6 +33,7 @@ import { Cell } from "./cell.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
+import { Preconnect } from "./preconnect.js"
 import { Restore } from "./restore.js"
 
 type Services = Cell.Info | Cell.Activity | Harness.Service | HotReload.Service | Restore.Service
@@ -262,8 +277,10 @@ const access = Layer.effect(
     const run = yield* harnessed
     const restore = yield* Restore.Service
     const fence = yield* Effect.serviceOption(Fence.Service)
+    const context = yield* Effect.context<Cell.Info>()
     return ChatAccess.of(
       Effect.fnUntraced(function* (httpEffect) {
+        yield* Preconnect.run.pipe(Effect.provide(context))
         // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown still answers reads, and refuses each change, so no new work starts on a machine that is about to go.
         const closed = Option.isSome(fence) ? yield* fence.value.closed : Option.none<string>()
         if (Option.isSome(closed) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
@@ -360,7 +377,17 @@ const handlers = Layer.mergeAll(
           run((harness) =>
             Effect.gen(function* () {
               const hotReload = yield* HotReload.Service
-              yield* hotReload.pull
+              const activity = yield* Cell.Activity
+              const last = yield* Ref.get(activity.pulledAt)
+              const now = yield* DateTime.now
+              // oxlint-disable-next-line ren/no-comments -- A prompt does not wait for a pull when the brain pulled within the last minute: the pull runs in the background, and a stale brain still pulls before it answers.
+              if (
+                Option.isSome(last) &&
+                DateTime.toEpochMillis(now) - DateTime.toEpochMillis(last.value) <
+                  Duration.toMillis(Duration.seconds(60))
+              )
+                yield* hotReload.push
+              else yield* hotReload.pull
               yield* harness.chat.prompt(request.params.sessionID, { ...request.payload, sender: yield* sender })
               return { id: request.payload.id }
             }).pipe(

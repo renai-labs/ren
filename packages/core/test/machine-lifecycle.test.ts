@@ -53,6 +53,7 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
     const updated: Array<string> = []
     const destroyed: Array<number> = []
     const made = { count: 0 }
+    const kept = { count: 0 }
     const provider = MachineProvider.make({
       id: MachineProvider.ID.make("memory"),
       title: "Memory",
@@ -84,17 +85,19 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
         made.count += 1
         return Effect.succeed({ binding: { number: made.count }, url: `http://machine-${made.count}.test` })
       },
-      connect: (binding, network) =>
+      connect: (binding, network, options) =>
         switches.connects
           ? Effect.sync(() => {
-              networks.push(network.hosts)
-              return { url: `http://machine-${binding.number}.test` }
+              if (options?.updateHosts ?? true) networks.push(network.hosts)
+              return { url: `http://machine-${binding.number}.test`, keptAlive: Boolean(options?.keepAlive) }
             })
           : Effect.fail(new MachineProvider.Failed({ message: "the provider answered 500" })),
       destroy: (binding) => Effect.sync(() => destroyed.push(binding.number)),
       updateNetwork: (_binding, network) => Effect.sync(() => void networks.push(network.hosts)),
       keepAlive: () =>
-        switches.alive ? Effect.void : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
+        switches.alive
+          ? Effect.sync(() => void (kept.count += 1))
+          : Effect.fail(new MachineProvider.Gone({ message: "the sandbox is gone" })),
       status: () => Effect.succeed("running" as const),
       ...(options.canSample && { lastSample: () => Effect.sync(() => switches.sample) }),
     })
@@ -136,13 +139,14 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
             : Effect.succeed(false),
         ),
       isNeeded: () => Effect.succeed(true),
-      // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per machine at a time; an ensure during it does nothing.
+      // oxlint-disable-next-line ren/no-comments -- Like the durable run: one run per machine at a time; an ensure during it does nothing, and the run's end moves the epoch on.
       ensure: (row) =>
         !holder.run || running.has(row.id)
           ? Effect.void
           : Effect.sync(() => running.add(row.id)).pipe(
               Effect.andThen(holder.run(row.id)),
               Effect.ignore,
+              Effect.andThen(update(row.id, { run_epoch: row.run_epoch + 1 })),
               Effect.ensuring(Effect.sync(() => running.delete(row.id))),
             ),
       startup: () =>
@@ -209,7 +213,7 @@ const kindWith = (options: { readonly canUpdateInPlace: boolean; readonly canSam
       })
       return id
     }
-    return { machines, switches, destroyed, updated, read, update, add, images, networks, variables, steps }
+    return { machines, switches, destroyed, updated, read, update, add, images, networks, variables, steps, kept }
   })
 
 const kind = kindWith({ canUpdateInPlace: true })
@@ -647,6 +651,26 @@ describe("MachineLifecycle updates", () => {
         ])
         expect((yield* memory.read(id)).network_hosts).toEqual(["api.example.com", "github.com"])
       }),
+  )
+
+  it.effect("a wake sends the host list only when it changed, and sets the keep-alive with the connect", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      memory.switches.wanted = { config: {}, image: Option.none(), hosts: Option.some(["api.example.com"]) }
+      const id = memory.add()
+      yield* memory.machines.access(id)
+      const created = memory.networks.length
+      yield* TestClock.adjust(Duration.minutes(11))
+      yield* memory.machines.access(id)
+      expect(memory.networks).toHaveLength(created)
+      expect(memory.kept.count).toBe(0)
+      memory.switches.wanted = { config: {}, image: Option.none(), hosts: Option.some(["github.com"]) }
+      yield* TestClock.adjust(Duration.minutes(11))
+      yield* memory.machines.access(id)
+      expect(memory.networks.at(-1)).toEqual(Option.some(["github.com"]))
+      expect(memory.kept.count).toBe(0)
+    }),
   )
 
   it.effect(

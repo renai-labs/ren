@@ -3,7 +3,7 @@ export * as Bundles from "./bundles.js"
 import { GetObjectCommand, NoSuchKey, S3Client } from "@aws-sdk/client-s3"
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { Bundle } from "@ren/schema/bundle"
-import { Config, Context, Duration, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { Config, Context, Duration, Effect, Exit, Layer, Option, Redacted, Schema } from "effect"
 
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- The bundles the deploy made current; none for a Ren whose machines run Ren's code from their image or folder.
@@ -29,6 +29,8 @@ export const layer = Layer.effect(
       endpoint: Config.option(Config.String("BUNDLE_ENDPOINT")),
       accessKeyId: Config.option(Config.String("BUNDLE_ACCESS_KEY_ID")),
       secretAccessKey: Config.option(Config.Redacted("BUNDLE_SECRET_ACCESS_KEY")),
+      // oxlint-disable-next-line ren/no-comments -- Starts and wakes within this share one manifest read; a deploy's new manifest reaches a machine within it.
+      manifestLifetime: Config.Duration("BUNDLE_MANIFEST_TTL").pipe(Config.withDefault(Duration.seconds(30))),
     })
     if (Option.isNone(config.bucket))
       return Service.of({ current: Effect.succeedNone, downloads: () => Effect.succeed([]), host: Option.none() })
@@ -53,30 +55,33 @@ export const layer = Layer.effect(
         }),
       )
     return Service.of({
-      // oxlint-disable-next-line ren/no-comments -- No manifest yet means no deploy has published bundles. A manifest Ren cannot read is a broken deploy: the machine's start fails and is reported.
-      current: Effect.tryPromise({
-        try: () =>
-          s3
-            .send(new GetObjectCommand({ Bucket: bucket, Key: `${folder}${Bundle.manifestKey}` }))
-            .then((object) => object.Body?.transformToString() ?? ""),
-        catch: (cause) => cause,
-      }).pipe(
-        Effect.map(Option.some),
-        Effect.catchIf(
-          (cause) => cause instanceof NoSuchKey,
-          () => Effect.succeed(Option.none<string>()),
+      // oxlint-disable-next-line ren/no-comments -- No manifest yet means no deploy has published bundles. A manifest Ren cannot read is a broken deploy: the machine's start fails and is reported. A start and a wake within 30 s share one read.
+      current: yield* Effect.cachedWithTTL(
+        Effect.tryPromise({
+          try: () =>
+            s3
+              .send(new GetObjectCommand({ Bucket: bucket, Key: `${folder}${Bundle.manifestKey}` }))
+              .then((object) => object.Body?.transformToString() ?? ""),
+          catch: (cause) => cause,
+        }).pipe(
+          Effect.map(Option.some),
+          Effect.catchIf(
+            (cause) => cause instanceof NoSuchKey,
+            () => Effect.succeed(Option.none<string>()),
+          ),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.succeed(Option.none<ReadonlyArray<Bundle.Info>>()),
+              onSome: (text) =>
+                Effect.map(Schema.decodeUnknownEffect(Schema.fromJsonString(Bundle.Manifest))(text), (manifest) =>
+                  Option.some(manifest.bundles),
+                ),
+            }),
+          ),
+          Effect.orDie,
+          Effect.withSpan("Bundles.current"),
         ),
-        Effect.flatMap(
-          Option.match({
-            onNone: () => Effect.succeed(Option.none<ReadonlyArray<Bundle.Info>>()),
-            onSome: (text) =>
-              Effect.map(Schema.decodeUnknownEffect(Schema.fromJsonString(Bundle.Manifest))(text), (manifest) =>
-                Option.some(manifest.bundles),
-              ),
-          }),
-        ),
-        Effect.orDie,
-        Effect.withSpan("Bundles.current"),
+        (exit) => (Exit.isSuccess(exit) ? config.manifestLifetime : Duration.zero),
       ),
       downloads: Effect.fn("Bundles.downloads")(function* (bundles: ReadonlyArray<Bundle.Info>) {
         return yield* Effect.forEach(bundles, (bundle) =>

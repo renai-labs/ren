@@ -63,6 +63,14 @@ const endpoints = (): ReadonlyArray<Models.Endpoint> => [
         gateway: "ren/stub/stub-model",
         limit: { context: 100_000, output: 4000 },
       },
+      {
+        id: "stub/stub-cached",
+        type: "chat",
+        protocol: "openai-chat",
+        gateway: "ren/stub/stub-cached",
+        limit: { context: 100_000, output: 4000 },
+        client: { promptCacheKey: true },
+      },
     ],
   },
   {
@@ -181,4 +189,22 @@ it.live("a model's client settings reach OpenCode, as a ChatGPT seat model carri
       cost: model?.cost,
     }).toEqual({ supportsEffortUpdates: false, compaction: { type: "summary" }, cost: [] })
   }),
+)
+
+it.live(
+  "a model that keeps its prompt cache by chat gets the chat in `prompt_cache_key`, and another model gets none",
+  () =>
+    Effect.gen(function* () {
+      const keyOf = Effect.fnUntraced(function* (modelId: string) {
+        const chat = yield* chatOn("ren", modelId)
+        const script = stub.script({ reply: "cached" })
+        yield* chat.send(script.marker)
+        const call = yield* Effect.promise(() => script.called())
+        yield* chat.idle
+        return { chat: chat.sessionId, key: call.body.prompt_cache_key }
+      })
+      const cached = yield* keyOf("stub/stub-cached")
+      expect(cached.key).toBe(cached.chat)
+      expect((yield* keyOf("stub/stub-model")).key).toBeUndefined()
+    }),
 )

@@ -119,7 +119,7 @@ describe("Models.layer", () => {
     }),
   )
 
-  it.effect("a change in a provider's models changes the list and mints no key", () =>
+  it.effect("a change in a provider's models changes the list after 30 s and mints no key", () =>
     Effect.gen(function* () {
       const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren")] })
       const organizationId = yield* Seed.organization()
@@ -128,6 +128,7 @@ describe("Models.layer", () => {
         const models = yield* Models.Service
         yield* models.brainAccess(...brain)
         yield* test.setModels("ren", { revision: "2", models: [TestInferenceBackend.model("vendor/new")] })
+        yield* TestClock.adjust(Duration.seconds(31))
         const after = yield* models.brainAccess(...brain)
         expect(after.endpoints.flatMap((endpoint) => endpoint.models.map((each) => each.id))).toEqual(["vendor/new"])
         expect((yield* test.calls).grants).toBe(1)

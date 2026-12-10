@@ -47,7 +47,7 @@ import { ModelProviders } from "./model-providers.js"
 import { OpenCodeModelTools } from "./model-tools.js"
 import { OpenCodeActivity } from "./activity.js"
 import { OpenCodeFeedback } from "./feedback.js"
-import { basename, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeChat } from "./chat.js"
 import type { OpenCodeExecution } from "./execution.js"
@@ -363,11 +363,20 @@ export const make = (
           )
         const folder = context.location.directory
         if (Option.isSome(confinement) && folder.startsWith(`${confinement.value.workspace}/`)) {
-          const allow = [...confinement.value.allow, ...OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)]
+          const workspace = confinement.value.workspace
+          const granted = OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)
+          const allow = [...confinement.value.allow, ...granted]
+          // oxlint-disable-next-line ren/no-comments -- Other chats' folders and the brain's state stay closed even when an allowed folder holds them, such as a brain home under /tmp/.
+          const closed = [`${workspace}/`, `${dirname(workspace)}/.ren/`]
+          const isAllowed = (resource: string) =>
+            granted.some((prefix) => resource.startsWith(prefix)) ||
+            (resource !== workspace &&
+              !closed.some((prefix) => resource.startsWith(prefix)) &&
+              confinement.value.allow.some((prefix) => resource.startsWith(prefix)))
           yield* context.permission.hook("evaluate", (event) =>
             Effect.sync(() => {
               if (event.action !== "external_directory" || event.effect === "deny") return
-              if (event.resources.every((resource) => allow.some((prefix) => resource.startsWith(prefix)))) {
+              if (event.resources.every(isAllowed)) {
                 event.effect = "allow"
                 return
               }
@@ -878,8 +887,27 @@ export const make = (
               appsReloading: yield* mcp.reloading,
             }
           }),
+          // oxlint-disable-next-line ren/no-comments -- Each chat has its own location, and a new chat changes only its own entry: every other location takes the snapshot as is, without reloading its tools, servers and skills. Memory and context are read at each turn.
           offer: (snapshot) =>
-            skills.prepare(snapshot.apps).pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
+            Effect.gen(function* () {
+              const isTaken = yield* applying.withPermit(
+                Effect.gen(function* () {
+                  const current = yield* Ref.get(applied)
+                  if (
+                    snapshot.models !== current.models ||
+                    snapshot.apps !== current.apps ||
+                    snapshot.channels !== current.channels ||
+                    snapshot.chats.get(sessionId) !== current.chats.get(sessionId)
+                  )
+                    return false
+                  if (snapshot.revision === (yield* Ref.get(desired)).revision) yield* Ref.set(applied, snapshot)
+                  return true
+                }),
+              )
+              if (isTaken) return
+              const prepared = yield* skills.prepare(snapshot.apps)
+              yield* offer(snapshot, prepared)
+            }),
         }
         yield* Ref.set(
           refreshSkills,

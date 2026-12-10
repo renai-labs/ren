@@ -78,6 +78,7 @@ export const layer = Layer.effect(
         const named = new Set(sessions.flatMap((session) => (all.has(session.id) ? [session.id] : [])))
         return [named, new Set([...all].filter((id) => !named.has(id)))]
       })
+      const asked = yield* settings.mark
       const reply = yield* host.pull
         .pull({
           payload: {
@@ -129,7 +130,7 @@ export const layer = Layer.effect(
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply(reply.env)
       if (reply.providers) yield* catalog.register(reply.providers)
-      yield* settings.save(reply.layers, reply.chats)
+      yield* settings.save(reply.layers, reply.chats, asked)
       yield* Effect.scoped(
         Effect.gen(function* () {
           const current = yield* harness.getIfOpen
