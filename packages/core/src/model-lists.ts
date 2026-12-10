@@ -4,15 +4,17 @@ import { PgClient } from "@effect/sql-pg"
 import { Postgres } from "@ren/db/postgres"
 import { Auth } from "@ren/schema/auth"
 import type { Models } from "@ren/schema/models"
-import { Context, Duration, Effect, Exit, Layer, Struct } from "effect"
+import { Context, Duration, Effect, Exit, Layer } from "effect"
 import { Billing } from "./billing.js"
 import { InferenceBackend } from "./inference-backend.js"
 
 export interface Entry {
   readonly backend: string
   readonly id: string
+  readonly providerId: string
   readonly name: string
   readonly protocol: Models.Protocol
+  readonly payer: InferenceBackend.Provider["payer"]
   readonly method?: Models.Method
   readonly models: ReadonlyArray<Models.Info>
 }
@@ -26,8 +28,24 @@ export const methodsOf = (provider: InferenceBackend.Provider) =>
 
 export const inferenceId = (model: Models.Info) => model.gateway ?? model.id
 
-export interface State extends Omit<InferenceBackend.Settings, "key"> {
-  readonly usable: boolean
+export const endpointId = (
+  providerId: string,
+  method: Models.Method | undefined,
+  primary: Models.Method | undefined,
+) => (method === primary ? providerId : `${providerId}:${method}`)
+
+export const connectionOf = (endpointId: string) => {
+  const at = endpointId.lastIndexOf(":")
+  const method = at === -1 ? undefined : endpointId.slice(at + 1)
+  return method === "key" || method === "subscription"
+    ? { providerId: endpointId.slice(0, at), method }
+    : { providerId: endpointId }
+}
+
+export interface State extends Omit<InferenceBackend.Settings, "key" | "allowed"> {
+  readonly allowed: ReadonlyArray<Models.Method>
+  readonly upgraded: boolean
+  readonly usable: ReadonlyArray<Models.Method | undefined>
 }
 
 export const stateOf = (
@@ -36,12 +54,24 @@ export const stateOf = (
 ): State => {
   const enabled = settings?.enabled ?? true
   const method = settings?.method ?? methodsOf(provider).at(0)
+  const allowed = settings?.allowed ?? methodsOf(provider).filter((each) => each === method)
+  const connected = (each: Models.Method) => each === "subscription" || Boolean(settings?.key)
   return {
     enabled,
     ...(method && { method }),
+    allowed,
+    upgraded: !settings?.allowed,
     off: settings?.off ?? [],
-    usable: enabled && (builtIn(provider) || Boolean(settings && (method === "subscription" || settings.key))),
+    usable: usableOf(provider, { enabled, connected: settings ? allowed.filter(connected) : [] }),
   }
+}
+
+const usableOf = (
+  provider: InferenceBackend.Provider,
+  state: { readonly enabled: boolean; readonly connected: ReadonlyArray<Models.Method> },
+): ReadonlyArray<Models.Method | undefined> => {
+  if (!state.enabled) return []
+  return builtIn(provider) ? [undefined] : state.connected
 }
 
 export interface Interface {
@@ -55,6 +85,7 @@ export interface Interface {
   readonly models: (
     organizationId: Auth.OrganizationID,
     owned: InferenceBackend.Owned,
+    method?: Models.Method,
   ) => Effect.Effect<ReadonlyArray<Models.Info>, InferenceBackend.Unavailable>
   readonly notifyBrains: (organizationId: Auth.OrganizationID) => Effect.Effect<void>
 }
@@ -84,10 +115,12 @@ export const layer = Layer.effect(
     const models = Effect.fn("ModelLists.models")(function* (
       organizationId: Auth.OrganizationID,
       owned: InferenceBackend.Owned,
+      method?: Models.Method,
     ) {
       const listed = (yield* owned.backend.models(
         owned.provider.id,
         shared(owned.provider) ? undefined : organizationId,
+        method,
       )).models
       if (owned.provider.payer !== "ren") return listed
       const allowed = (yield* billing.entitlements(organizationId)).flags.models
@@ -107,26 +140,24 @@ export const layer = Layer.effect(
       list: Effect.fn("ModelLists.list")(function* (organizationId) {
         const owned = yield* providers
         const found = yield* settings(organizationId)
-        return (yield* Effect.forEach(
-          owned,
-          (each) => {
+        return yield* Effect.forEach(
+          owned.flatMap((each) => {
             const state = stateOf(each.provider, found[each.provider.id])
-            if (!state.usable) return Effect.succeed([])
-            return Effect.map(models(organizationId, each), (listed): ReadonlyArray<Entry> => [
-              {
-                backend: each.backend.id,
-                id: each.provider.id,
-                name: each.provider.name,
-                protocol: each.provider.protocol,
-                ...(state.method && methodsOf(each.provider).length > 1 && { method: state.method }),
-                models: listed
-                  .filter((model) => !state.off.includes(inferenceId(model)))
-                  .map((model) => (each.provider.payer === "ren" ? model : Struct.omit(model, ["price"]))),
-              },
-            ])
-          },
+            return state.usable.map((method) => ({ each, state, method }))
+          }),
+          (connection) =>
+            Effect.map(models(organizationId, connection.each, connection.method), (listed): Entry => ({
+              backend: connection.each.backend.id,
+              id: endpointId(connection.each.provider.id, connection.method, connection.state.method),
+              providerId: connection.each.provider.id,
+              name: connection.each.provider.name,
+              protocol: connection.each.provider.protocol,
+              payer: connection.each.provider.payer,
+              ...(connection.method && methodsOf(connection.each.provider).length > 1 && { method: connection.method }),
+              models: listed.filter((model) => !connection.state.off.includes(inferenceId(model))),
+            })),
           { concurrency: "unbounded" },
-        )).flat()
+        )
       }),
     })
   }),

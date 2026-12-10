@@ -36,7 +36,11 @@ export interface Backend {
   readonly headers: Readonly<Record<string, string>>
   readonly keyHeader?: string
   readonly providers: Effect.Effect<ReadonlyArray<Provider>, Unavailable>
-  readonly models: (provider: string, organizationId?: Auth.OrganizationID) => Effect.Effect<Listed, Unavailable>
+  readonly models: (
+    provider: string,
+    organizationId?: Auth.OrganizationID,
+    method?: Models.Method,
+  ) => Effect.Effect<Listed, Unavailable>
   readonly mintBrainKey: (input: {
     readonly brainId: Brain.ID
     readonly organizationId: Auth.OrganizationID

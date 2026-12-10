@@ -167,6 +167,9 @@ import type {
   ProviderKeySaveInput,
   ProviderKeyRemoveInput,
   ProviderModelsListInput,
+  ProviderChoicesInput,
+  ProviderDefaultsSetInput,
+  ProviderDefaultsClearInput,
   ProviderModelsUpdateInput,
   LimitsGetInput,
   BillingInvoiceListInput,
@@ -1833,6 +1836,41 @@ export function make(client: ReturnType<typeof Ren.make>) {
             mutationOptions({
               mutationKey: ["provider", "models", "update"] as const,
               mutationFn: (input: ProviderModelsUpdateInput) => client["provider"]["models"]["update"](input),
+            }),
+        },
+      },
+      choices: {
+        queryKey: (input?: ProviderChoicesInput) =>
+          input === undefined ? (["provider", "choices"] as const) : (["provider", "choices", input] as const),
+        queryOptions: (input: ProviderChoicesInput) =>
+          queryOptions({
+            queryKey: ["provider", "choices", input] as const,
+            queryFn: (context) => client["provider"]["choices"](input, { signal: context.signal }),
+          }),
+      },
+      defaults: {
+        list: {
+          queryKey: () => ["provider", "defaults", "list"] as const,
+          queryOptions: () =>
+            queryOptions({
+              queryKey: ["provider", "defaults", "list"] as const,
+              queryFn: (context) => client["provider"]["defaults"]["list"]({ signal: context.signal }),
+            }),
+        },
+        set: {
+          mutationKey: () => ["provider", "defaults", "set"] as const,
+          mutationOptions: () =>
+            mutationOptions({
+              mutationKey: ["provider", "defaults", "set"] as const,
+              mutationFn: (input: ProviderDefaultsSetInput) => client["provider"]["defaults"]["set"](input),
+            }),
+        },
+        clear: {
+          mutationKey: () => ["provider", "defaults", "clear"] as const,
+          mutationOptions: () =>
+            mutationOptions({
+              mutationKey: ["provider", "defaults", "clear"] as const,
+              mutationFn: (input: ProviderDefaultsClearInput) => client["provider"]["defaults"]["clear"](input),
             }),
         },
       },

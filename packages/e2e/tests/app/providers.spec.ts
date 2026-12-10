@@ -10,7 +10,7 @@ test("an admin connects a key from the grid (bad, then good) and turns the provi
   await page.getByRole("textbox", { name: "Search providers" }).fill("groq")
   await expect(grid.getByRole("listitem")).toHaveCount(1)
   const card = grid.getByRole("listitem", { name: "Groq" })
-  await expect(card.getByText("1 model")).toBeVisible()
+  await expect(card.getByText("1 chat · 1 image")).toBeVisible()
   await card.getByRole("button", { name: "Connect Groq" }).click()
 
   const connect = page.getByRole("dialog", { name: "Connect Groq" })
@@ -92,10 +92,9 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByText("Anthropic subscription connected")).toBeVisible()
 
   await card.getByRole("link", { name: "Anthropic" }).click()
-  const chatsUse = page.getByRole("group", { name: "Chats use" })
-  await expect(chatsUse.getByRole("radio", { name: /Subscriptions/u })).toBeChecked()
-  await expect(chatsUse.getByText("1 connected")).toBeVisible()
-  await expect(chatsUse.getByRole("radio", { name: /API key/u })).toBeDisabled()
+  await expect(page.getByRole("switch", { name: "Allow the subscriptions" })).toBeChecked()
+  await expect(page.getByText("1 connected · The plan pays")).toBeVisible()
+  await expect(page.getByRole("switch", { name: "Allow the API key" })).not.toBeChecked()
   await expect(page.getByRole("heading", { name: "Models your subscriptions serve (2)" })).toBeVisible()
   await expect(
     page.getByRole("table", { name: "Models" }).getByRole("row", { name: /Claude Opus 5.5/u }),
@@ -111,4 +110,39 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toHaveCount(0)
   await page.getByRole("button", { name: "More models (1)" }).click()
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toBeVisible()
+})
+
+test("an admin chooses the model and connection for making images; a provider turned off keeps the choice and says why", async ({
+  page,
+}) => {
+  await createOrganization(page.request, { name: "Mary Jackson" })
+  await page.goto("/settings/providers")
+  await expect(page.getByRole("heading", { name: "Defaults" })).toHaveCount(0)
+  const card = page.getByRole("list", { name: "Providers" }).getByRole("listitem", { name: "Groq" })
+  await card.getByRole("button", { name: "Connect Groq" }).click()
+  const connect = page.getByRole("dialog", { name: "Connect Groq" })
+  await connect.getByLabel("API key").fill("sk-good-1234")
+  await connect.getByRole("button", { name: "Save" }).click()
+  await expect(page.getByText("Groq key saved")).toBeVisible()
+
+  const make = page.getByRole("region", { name: "Make images" })
+  await make.getByRole("button", { name: "Choose model" }).click()
+  await page
+    .getByRole("dialog", { name: "Choose a model to make images" })
+    .getByRole("button", { name: /^Flux 5/u })
+    .click()
+  await expect(make.getByText("Your Groq account pays")).toBeVisible()
+  await page.reload()
+  await expect(make.getByRole("button", { name: "Groq Flux 5" })).toBeVisible()
+  await expect(page.getByRole("region", { name: "Edit images" })).toHaveCount(0)
+
+  await page.goto("/settings/providers/groq")
+  await page.getByRole("switch", { name: "Groq on" }).click()
+  await expect(page.getByRole("switch", { name: "Groq on" })).not.toBeChecked()
+  await page.goto("/settings/providers")
+  await expect(page.getByText("1 default can’t run now")).toBeVisible()
+  await expect(make.getByText("Not allowed")).toBeVisible()
+  await expect(make.getByText(/Groq is off\. Ren won’t use another model or connection\./u)).toBeVisible()
+  await make.getByRole("button", { name: "Clear the model for make images" }).click()
+  await expect(page.getByRole("heading", { name: "Defaults" })).toHaveCount(0)
 })

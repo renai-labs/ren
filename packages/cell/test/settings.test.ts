@@ -199,17 +199,24 @@ describe("settings in the cell", () => {
         ])
       }),
   )
-  it.live("transcription and decisions use their endpoint URL, headers and credentials instead of the chat key", () =>
+  it.live("transcription and decisions send their endpoint, credentials and gateway model name", () =>
     Effect.gen(function* () {
-      const calls: Array<{ path: string; key: string | null; route: string | null }> = []
+      const calls: Array<{ path: string; key: string | null; route: string | null; model: string | undefined }> = []
       const gateway = yield* Effect.acquireRelease(
         Effect.sync(() =>
           Bun.serve({
             port: 0,
             hostname: "127.0.0.1",
-            fetch: (request) => {
+            fetch: async (request) => {
               const path = new URL(request.url).pathname
-              calls.push({ path, key: request.headers.get("authorization"), route: request.headers.get("x-route") })
+              const sent = /"model":"([^"]+)"|name="model"\r\n\r\n([^\r\n]+)/u.exec(await request.text())
+              const model = sent?.[1] ?? sent?.[2]
+              calls.push({
+                path,
+                key: request.headers.get("authorization"),
+                route: request.headers.get("x-route"),
+                model,
+              })
               if (path.endsWith("/generations")) return Response.json({ created: 1, data: [] })
               if (path.endsWith("/transcriptions")) return Response.json({ text: "Transcript" })
               if (path.endsWith("/decisions")) return Response.json({ answers: [] })
@@ -239,7 +246,14 @@ describe("settings in the cell", () => {
             baseUrl: `${gateway.url.origin}/${type}/v1`,
             apiKey: { key: Redacted.make(`${type}-key`) },
             headers: { "x-route": type },
-            models: [{ id: "chosen", type: ModelTypes.modelType[type], protocol: "openai-chat" as const }],
+            models: [
+              {
+                id: "chosen",
+                type: ModelTypes.modelType[type],
+                protocol: "openai-chat" as const,
+                gateway: `${type}/chosen`,
+              },
+            ],
           })),
         ],
       })
@@ -256,8 +270,14 @@ describe("settings in the cell", () => {
           path: "/audio_transcription/v1/audio/transcriptions",
           key: "Bearer audio_transcription-key",
           route: "audio_transcription",
+          model: "audio_transcription/chosen",
         },
-        { path: "/decisions/v1/decisions", key: "Bearer decisions-key", route: "decisions" },
+        {
+          path: "/decisions/v1/decisions",
+          key: "Bearer decisions-key",
+          route: "decisions",
+          model: "decisions/chosen",
+        },
       ])
     }),
   )
@@ -271,7 +291,7 @@ describe("settings in the cell", () => {
       if (result._tag === "Failure") expect(String(result.failure)).toContain("disabled")
     }),
   )
-  it.live("chat model-type overrides survive chat-model changes and re-resolve when a catalog changes", () =>
+  it.live("chat model-type overrides survive chat-model changes and a catalog without their model", () =>
     Effect.gen(function* () {
       const fallback = { providerId: "ren", modelId: "default" }
       const override = { providerId: "ren", modelId: "chosen" }
@@ -305,7 +325,7 @@ describe("settings in the cell", () => {
       yield* opened.harness.configure({
         models: models(["default"]),
       })
-      expect(yield* current).toEqual({ image_generation: fallback })
+      expect(yield* current).toEqual({ image_generation: override })
       const session = yield* opened.client.session.get({ sessionID: opened.sessionID }).pipe(Effect.orDie)
       expect(session.metadata?.ren).toMatchObject({ defaultModels: { image_generation: override } })
       yield* opened.harness.configure({
@@ -384,6 +404,113 @@ describe("settings in the cell", () => {
         expect(yield* generate).toContain('state="error"')
         expect(calls).toEqual(["Bearer renewed", "Bearer renewed"])
         expect(renewals).toEqual(["image"])
+      }),
+  )
+  it.live(
+    "an image model the organization chose that is gone fails the image tool with the reason, and no other model is called",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                calls.push(new URL(request.url).pathname)
+                return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const layers = TestSettings.layers({
+          organization: { defaultModels: { image_generation: { providerId: "image", modelId: "gone" } } },
+        })
+        const opened = yield* open(layers)
+        yield* opened.pull(layers, {
+          models: [
+            ...opened.access.endpoints,
+            {
+              id: "image",
+              protocol: "openai-chat",
+              baseUrl: `${gateway.url.origin}/v1`,
+              apiKey: { key: Redacted.make("image-key") },
+              models: [{ id: "painter", type: "image", protocol: "openai-images" }],
+            },
+          ],
+        })
+        const script = stub.script({
+          tool: { name: "experimental_image_generate", input: { prompt: "A logo", path: "logo.png" } },
+        })
+        yield* opened.turn(script)
+        expect(
+          (script.calls.at(-1)?.body.messages ?? [])
+            .filter((message) => message.role === "tool")
+            .map((message) => JSON.stringify(message.content))
+            .join("\n"),
+        ).toContain("The organization’s model for making images (image/gone) can’t run now")
+        expect(calls).toEqual([])
+      }),
+  )
+  it.live(
+    "an image call with a source image uses the organization's edit model, and one that can't edit fails without a call",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: (request) => {
+                calls.push(new URL(request.url).pathname)
+                return Response.json({ created: 1, data: [{ b64_json: btoa("image bytes") }] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const layers = TestSettings.layers({
+          organization: {
+            defaultModels: {
+              image_generation: { providerId: "image", modelId: "editor" },
+              image_edit: { providerId: "image", modelId: "painter" },
+            },
+          },
+        })
+        const opened = yield* open(layers)
+        yield* opened.pull(layers, {
+          models: [
+            ...opened.access.endpoints,
+            {
+              id: "image",
+              protocol: "openai-chat",
+              baseUrl: `${gateway.url.origin}/v1`,
+              apiKey: { key: Redacted.make("image-key") },
+              models: [
+                { id: "painter", type: "image", protocol: "openai-images" },
+                { id: "editor", type: "image", protocol: "openai-images", edits: true },
+              ],
+            },
+          ],
+        })
+        const script = stub.script({
+          tool: {
+            name: "experimental_image_generate",
+            input: { prompt: "Make it blue", images: ["logo.png"], path: "blue.png" },
+          },
+        })
+        yield* opened.turn(script)
+        expect(
+          (script.calls.at(-1)?.body.messages ?? [])
+            .filter((message) => message.role === "tool")
+            .map((message) => JSON.stringify(message.content))
+            .join("\n"),
+        ).toContain(
+          "The organization’s model for editing images (image/painter) can’t run now: the model can’t do editing images",
+        )
+        expect(calls).toEqual([])
       }),
   )
   it.live("media models never enter the chat model list or become a chat's model", () =>

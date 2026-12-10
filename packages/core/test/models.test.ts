@@ -53,6 +53,28 @@ describe("Models.layer", () => {
       }),
   )
 
+  it.effect("a brain sees a model's price only when Ren charges for it", () =>
+    Effect.gen(function* () {
+      const priced = { ...TestInferenceBackend.model("vendor/model"), price: { input: 3, output: 15 } }
+      const test = yield* TestInferenceBackend.make({
+        providers: [
+          TestInferenceBackend.provider("ren"),
+          TestInferenceBackend.provider("owned", { payer: "customer" }),
+        ],
+      })
+      yield* test.setModels("ren", { revision: "1", models: [priced] })
+      yield* test.setModels("owned", { revision: "1", models: [priced] })
+      const organizationId = yield* Seed.organization()
+      const catalog = yield* Models.Service.use((models) => models.catalog(organizationId)).pipe(
+        Effect.provide(withBackend(test)),
+      )
+      expect(catalog.endpoints.map((endpoint) => [endpoint.id, endpoint.models[0]?.price])).toEqual([
+        ["ren", { input: 3, output: 15 }],
+        ["owned", undefined],
+      ])
+    }),
+  )
+
   it.effect("a minted key is kept until 20 minutes before it expires, then the inference service is asked again", () =>
     Effect.gen(function* () {
       const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren")] })

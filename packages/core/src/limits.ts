@@ -161,11 +161,12 @@ export const layer = Layer.effect(
         const root = yield* rootOf(actor, id)
         const chatModel = yield* OpenCodeStore.chatModel(database.db, root)
         if (Option.isNone(chatModel)) return noLimits
+        const connection = ModelLists.connectionOf(chatModel.value.providerID)
         const owned = (yield* orFallback(lists.providers, [])).find(
-          (each) => each.provider.id === chatModel.value.providerID,
+          (each) => each.provider.id === connection.providerId,
         )
         if (!owned) return noLimits
-        const model = (yield* orFallback(lists.models(actor.organizationId, owned), [])).find(
+        const model = (yield* orFallback(lists.models(actor.organizationId, owned, connection.method), [])).find(
           (each) => each.id === chatModel.value.id,
         )
         if (!model) return noLimits

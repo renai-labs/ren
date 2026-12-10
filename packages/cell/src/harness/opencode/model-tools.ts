@@ -6,6 +6,7 @@ import type { PermissionDomain } from "@opencode/plugin/effect/permission"
 import type { HandConnections } from "@ren/brain/hand/connections"
 import { Tool } from "@opencode/schema/tool"
 import { ModelTypes } from "@ren/schema/model-types"
+import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { Effect, Layer, Option, Ref, Schema, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -45,6 +46,38 @@ const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, mod
 const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
   snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
 
+const work: Readonly<Record<ModelTypes.Type, string>> = {
+  image_generation: "making images",
+  image_edit: "editing images",
+  video_generation: "making videos",
+  video_edit: "editing videos",
+  audio_speech: "speech",
+  audio_transcription: "transcription",
+  decisions: "decisions",
+  realtime: "realtime audio",
+}
+
+const unavailable = (found: Models.Info | undefined, type: ModelTypes.Type) => {
+  if (!found) return "its provider or model is off, its connection is not allowed, or its key or subscription is gone"
+  if (!ModelTypes.serves(found, type)) return `the model can’t do ${work[type]}`
+  return found.unconfirmed ? "Ren can’t confirm that its connection pays for it" : undefined
+}
+
+export const requireAvailable = (
+  endpoints: ReadonlyArray<Models.Endpoint>,
+  type: ModelTypes.Type,
+  ref: ModelTypes.ModelRef | undefined,
+) => {
+  if (!ref) return Effect.void
+  const reason = unavailable(Models.lookup({ endpoints })({ providerID: ref.providerId, id: ref.modelId })?.model, type)
+  if (!reason) return Effect.void
+  return Effect.fail(
+    new Tool.Error({
+      message: `The organization’s model for ${work[type]} (${ref.providerId}/${ref.modelId}) can’t run now: ${reason}. Ren doesn’t use another model or connection. An admin can choose another in Settings › Providers.`,
+    }),
+  )
+}
+
 const select = Effect.fn("OpenCodeModelTools.select")(function* (
   input: Pick<Input, "current" | "sessionId" | "keyFor">,
   type: ModelTypes.Type,
@@ -60,8 +93,11 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
     )
   const selected = agent?.defaultModels?.[type]
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
+  if (!override) yield* requireAvailable(current.models, type, selected)
   const models = current.models.flatMap((endpoint) =>
-    endpoint.models.filter((model) => model.type === ModelTypes.modelType[type]).map((model) => ({ endpoint, model })),
+    endpoint.models
+      .filter((model) => model.type === ModelTypes.modelType[type])
+      .map((model) => ({ endpoint, model, gateway: model.gateway ?? model.id })),
   )
   const ref = override ?? (selected && `${selected.providerId}/${selected.modelId}`)
   const found = ref
@@ -75,7 +111,7 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
   return {
     agent: agent.name,
     provider: found.endpoint,
-    model: found.model.id,
+    model: found.gateway,
     key: ProviderHttp.key(found.endpoint, input.keyFor),
     ref: `${found.endpoint.id}/${found.model.id}`,
   }

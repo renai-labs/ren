@@ -341,6 +341,13 @@ import type {
   ProviderKeyRemoveOutput,
   ProviderModelsListInput,
   ProviderModelsListOutput,
+  ProviderChoicesInput,
+  ProviderChoicesOutput,
+  ProviderDefaultsListOutput,
+  ProviderDefaultsSetInput,
+  ProviderDefaultsSetOutput,
+  ProviderDefaultsClearInput,
+  ProviderDefaultsClearOutput,
   ProviderModelsUpdateInput,
   ProviderModelsUpdateOutput,
   LimitsGetInput,
@@ -2859,7 +2866,7 @@ export function make(options: ClientOptions) {
           {
             method: "PATCH",
             path: `/providers/${encodeURIComponent(input.id)}`,
-            body: { enabled: input["enabled"], method: input["method"] },
+            body: { enabled: input["enabled"], allowed: input["allowed"] },
             successStatus: 204,
             declaredStatuses: [400, 401, 403, 404, 409, 503],
             empty: true,
@@ -2909,6 +2916,54 @@ export function make(options: ClientOptions) {
               method: "PATCH",
               path: `/providers/${encodeURIComponent(input.id)}/models`,
               body: { models: input["models"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 403, 404, 409, 503],
+              empty: true,
+            },
+            requestOptions,
+          ),
+      },
+      choices: (input: ProviderChoicesInput, requestOptions?: RequestOptions) =>
+        request<ProviderChoicesOutput>(
+          {
+            method: "GET",
+            path: `/model-choices`,
+            query: { operation: input["operation"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409, 503],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      defaults: {
+        list: (requestOptions?: RequestOptions) =>
+          request<ProviderDefaultsListOutput>(
+            {
+              method: "GET",
+              path: `/model-defaults`,
+              successStatus: 200,
+              declaredStatuses: [400, 401, 403, 404, 409, 503],
+              empty: false,
+            },
+            requestOptions,
+          ),
+        set: (input: ProviderDefaultsSetInput, requestOptions?: RequestOptions) =>
+          request<ProviderDefaultsSetOutput>(
+            {
+              method: "PUT",
+              path: `/model-defaults/${encodeURIComponent(input.operation)}`,
+              body: { providerId: input["providerId"], modelId: input["modelId"] },
+              successStatus: 204,
+              declaredStatuses: [400, 401, 403, 404, 409, 503],
+              empty: true,
+            },
+            requestOptions,
+          ),
+        clear: (input: ProviderDefaultsClearInput, requestOptions?: RequestOptions) =>
+          request<ProviderDefaultsClearOutput>(
+            {
+              method: "DELETE",
+              path: `/model-defaults/${encodeURIComponent(input.operation)}`,
               successStatus: 204,
               declaredStatuses: [400, 401, 403, 404, 409, 503],
               empty: true,
