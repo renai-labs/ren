@@ -246,8 +246,8 @@ export function ConnectDialog(props: {
     props.method && offered.includes(props.method) ? props.method : (offered.at(0) ?? "key"),
   )
   const connected = () => {
-    if (props.choose && provider.canManage && !provider.allowed.includes(method))
-      update.mutate({ id: provider.id, allowed: [...provider.allowed, method] })
+    if (props.choose && provider.canManage && provider.allowed.join() !== method)
+      update.mutate({ id: provider.id, allowed: [method] })
     props.onConnected()
   }
   const cancel = () => props.onOpenChange(false)
