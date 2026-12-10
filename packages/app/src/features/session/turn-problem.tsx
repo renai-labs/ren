@@ -19,27 +19,15 @@ const labels: Record<TurnProblems.Action, string> = {
   stop: "Stop",
 }
 
+const pages = { billing: "/settings/billing", providers: "/settings/providers", new: "/" } as const
+
 function ActionButton(props: { action: TurnProblems.Action; primary: boolean; handlers: TurnProblems.Handlers }) {
   const variant = props.primary ? "default" : "ghost"
   const className = props.primary ? undefined : "text-muted-foreground"
-  if (props.action === "billing")
+  if (props.action === "billing" || props.action === "providers" || props.action === "new")
     return (
-      <Link to="/settings/billing" className={buttonVariants({ variant, size: "sm", className })}>
-        {labels.billing}
-        <IconArrowUpRight data-icon="inline-end" />
-      </Link>
-    )
-  if (props.action === "providers")
-    return (
-      <Link to="/settings/providers" className={buttonVariants({ variant, size: "sm", className })}>
-        {labels.providers}
-        <IconArrowUpRight data-icon="inline-end" />
-      </Link>
-    )
-  if (props.action === "new")
-    return (
-      <Link to="/" className={buttonVariants({ variant, size: "sm", className })}>
-        {labels.new}
+      <Link to={pages[props.action]} className={buttonVariants({ variant, size: "sm", className })}>
+        {labels[props.action]}
         <IconArrowUpRight data-icon="inline-end" />
       </Link>
     )

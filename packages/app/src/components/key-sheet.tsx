@@ -14,7 +14,7 @@ import { formatDate } from "@ren/ui/time"
 import { ConfirmDialog } from "./confirm-dialog.js"
 import { ownerInput, ownerOptions } from "./credential-sheet.js"
 import { anyHost, canCopy } from "../lib/apps.js"
-import { errorMessage } from "../lib/errors.js"
+import { errorMessage, toastError } from "../lib/errors.js"
 import { useMe } from "../lib/use-me.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { RouterContext } from "../lib/router-context.js"
@@ -191,7 +191,7 @@ function KeyForm(props: { credential: Key; onClose: () => void }) {
                 toast.success(`${key.label} deleted`)
                 props.onClose()
               },
-              onError: (failure) => toast.error("Couldn’t delete the secret", { description: errorMessage(failure) }),
+              onError: toastError("Couldn’t delete the secret"),
             },
           )
         }

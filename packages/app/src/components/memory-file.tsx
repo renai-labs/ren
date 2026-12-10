@@ -5,11 +5,10 @@ import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@ren/ui/dialog"
 import { Field, FieldError, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
 import { IconFile, IconPlus } from "@tabler/icons-react"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { errorMessage, errorStatus } from "../lib/errors.js"
+import { errorMessage, errorStatus, toastError } from "../lib/errors.js"
 import { formatCount, formText } from "../lib/format.js"
 import { QueryResult } from "../lib/query-result.js"
 import { RouterContext } from "../lib/router-context.js"
@@ -51,7 +50,7 @@ export function MemoryFile(props: { scope: Scope; path: string; actions: Readonl
         onSave={(content) =>
           write.mutateAsync(
             { ...writeScope(props.scope), path: props.path, content },
-            { onError: (error) => toast.error("Couldn’t save the file", { description: errorMessage(error) }) },
+            { onError: toastError("Couldn’t save the file") },
           )
         }
       />

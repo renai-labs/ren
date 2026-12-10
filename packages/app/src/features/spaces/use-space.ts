@@ -2,8 +2,7 @@ import { Seed } from "@ren/client/react"
 import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import type { SettingsInfo, SpaceInfo } from "@ren/client"
-import { toast } from "@ren/ui/sonner"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { pickerPageSize } from "../../lib/pagination.js"
 import { RouterContext } from "../../lib/router-context.js"
 import type { Runtime } from "../../lib/runtime.js"
@@ -32,7 +31,7 @@ export function useSpaceSettings(spaceId: string) {
     save: (patch: Partial<SettingsInfo>) =>
       update.mutateAsync(
         { id: spaceId, settings: { ...current, ...patch } },
-        { onError: (error) => toast.error("Couldn’t save the settings", { description: errorMessage(error) }) },
+        { onError: toastError("Couldn’t save the settings") },
       ),
   }
 }

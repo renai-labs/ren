@@ -21,7 +21,7 @@ import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { PullRequestIcon } from "../../components/pull-request-icon.js"
 import { GitHubMark, LinearMark } from "../../icons/brands.js"
 import { Channels } from "../../lib/channels.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Platform } from "../../platform/platform.js"
 
@@ -141,7 +141,7 @@ export function ChatActions(props: {
   const copyLink = () =>
     void write?.(window.location.href).then(
       () => toast.success("Link copied", { description: window.location.href }),
-      (error: unknown) => toast.error("Could not copy the link", { description: errorMessage(error) }),
+      toastError("Could not copy the link"),
     )
   return (
     <>

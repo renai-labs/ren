@@ -67,7 +67,7 @@ import { ConfirmDialog } from "./confirm-dialog.js"
 import { CreateOrganizationDialog } from "./create-organization-dialog.js"
 import { FilterMenu, sameFilters, spaceOptions, type FilterProperty, type Filters } from "./filter-menu.js"
 import { RowMenu } from "./row-menu.js"
-import { errorMessage } from "../lib/errors.js"
+import { errorMessage, toastError } from "../lib/errors.js"
 import { formText } from "../lib/format.js"
 import { Logomark } from "../icons/logomark.js"
 import { PersonAvatar } from "./person-avatar.js"
@@ -224,7 +224,7 @@ function RenameSpaceDialog(props: { space: SpaceInfo; open: boolean; onOpenChang
               { id: props.space.id, name: formText(new FormData(event.currentTarget), "name").trim() },
               {
                 onSuccess: () => props.onOpenChange(false),
-                onError: (error) => toast.error("Could not rename the space", { description: errorMessage(error) }),
+                onError: toastError("Could not rename the space"),
               },
             )
           }}
@@ -327,8 +327,7 @@ export function SpaceEntry(props: {
                           { id: props.space.id },
                           {
                             onSuccess: () => toast.success(`${props.space.name} archived`),
-                            onError: (error) =>
-                              toast.error("Could not archive the space", { description: errorMessage(error) }),
+                            onError: toastError("Could not archive the space"),
                           },
                         ),
                       confirm: {

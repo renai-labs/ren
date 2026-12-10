@@ -1,7 +1,7 @@
 import type { WebhookInfo } from "@ren/client"
 import { useMutation } from "@tanstack/react-query"
 import { toast } from "@ren/ui/sonner"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 
 export function useWebhookActions() {
@@ -17,7 +17,7 @@ export function useWebhookActions() {
         { id: webhook.id, mode: options.live ? "live" : "listening" },
         {
           onSuccess: () => toast.success(options.live ? `${webhook.name} is live` : `${webhook.name} is in debug mode`),
-          onError: (error) => toast.error("Couldn’t switch the webhook", { description: errorMessage(error) }),
+          onError: toastError("Couldn’t switch the webhook"),
         },
       ),
     rotateUrl: (webhook: WebhookInfo) =>
@@ -25,7 +25,7 @@ export function useWebhookActions() {
         { id: webhook.id },
         {
           onSuccess: () => toast.success("URL replaced. Paste the new one in the other app."),
-          onError: (error) => toast.error("Couldn’t replace the URL", { description: errorMessage(error) }),
+          onError: toastError("Couldn’t replace the URL"),
         },
       ),
     archive: (webhook: WebhookInfo) =>
@@ -33,7 +33,7 @@ export function useWebhookActions() {
         { id: webhook.id },
         {
           onSuccess: () => toast.success(`${webhook.name} archived`),
-          onError: (error) => toast.error("Couldn’t archive the webhook", { description: errorMessage(error) }),
+          onError: toastError("Couldn’t archive the webhook"),
         },
       ),
   }

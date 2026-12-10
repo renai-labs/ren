@@ -7,7 +7,7 @@ import { Button } from "@ren/ui/button"
 import { PersonAvatar } from "../../components/person-avatar.js"
 import { ProgressRing } from "../../components/progress-ring.js"
 import { PriorityMenu, StatusMenu } from "../../components/task-pickers.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { LabelBadge, PriorityIcon, SpaceBadge, StatusIcon, UnassignedIcon } from "../../components/task-meta.js"
 import { type Member } from "../../lib/use-members.js"
 import { formatShortDate } from "@ren/ui/time"
@@ -15,7 +15,6 @@ import { cn } from "cn"
 import { useNow } from "../../lib/use-now.js"
 import type { TaskInfo } from "@ren/client"
 import { useMutation } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { TaskAgentPicker, TaskPersonPicker } from "../../components/assignee-picker.js"
 import type { Assignee } from "../../components/assignee.js"
 import { TaskLink } from "./task-scope.js"
@@ -202,15 +201,9 @@ export function TaskRow(props: {
   const actions = TaskActions.useItems(task)
   const assign = useMutation(api.task.assign.mutationOptions())
   const reassign = (target: Assignee.Assignment) =>
-    assign.mutate(
-      { id: task.id, start: "none", ...target },
-      { onError: (error) => toast.error("Couldn’t reassign the task", { description: errorMessage(error) }) },
-    )
+    assign.mutate({ id: task.id, start: "none", ...target }, { onError: toastError("Couldn’t reassign the task") })
   const change = (patch: { status?: Task["status"]; priority?: Task["priority"] }) =>
-    update.mutate(
-      { id: task.id, ...patch },
-      { onError: (error) => toast.error("Couldn’t save the task", { description: errorMessage(error) }) },
-    )
+    update.mutate({ id: task.id, ...patch }, { onError: toastError("Couldn’t save the task") })
   return (
     <RowContextMenu
       items={actions}

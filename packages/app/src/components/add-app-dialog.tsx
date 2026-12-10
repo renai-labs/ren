@@ -12,7 +12,7 @@ import { useAddManaged } from "./profile-dialog.js"
 import { Loading } from "@ren/ui/loading"
 import { Search } from "@ren/schema/search"
 import type { CatalogApp } from "../lib/apps.js"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { AppRegistryPages } from "@ren/client/react"
 import { RouterContext } from "../lib/router-context.js"
@@ -98,8 +98,7 @@ function AppResults(props: {
     })
       .then(
         () => toast.success(`${app.name} added to ${props.space.name}`, { description: "Uses Ren credits." }),
-        (error: unknown) =>
-          toast.error(`Couldn’t add ${app.name} to ${props.space.name}`, { description: errorMessage(error) }),
+        toastError(`Couldn’t add ${app.name} to ${props.space.name}`),
       )
       .finally(() => setAdding(undefined))
   }

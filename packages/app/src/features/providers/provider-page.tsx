@@ -23,7 +23,7 @@ import { Page, useShapeId } from "../../components/page.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { SubscriptionLimits } from "../../components/subscription-limits.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ConnectDialog, type Method } from "./connect-dialog.js"
 import { ModelTypes } from "./model-types.js"
@@ -223,7 +223,7 @@ function Models(props: { providerId: string; name: string; provider: ProviderInf
   const types = ModelTypes.labels.filter((each) => data.models.some((model) => model.type === each[0]))
   const type = typeChoice && types.some((each) => each[0] === typeChoice) ? typeChoice : (types.at(0)?.[0] ?? "chat")
   const shown = data.models.filter((model) => model.type === type && shownBy[filter](model))
-  const failed = (error: unknown) => toast.error("Couldn’t change the models", { description: errorMessage(error) })
+  const failed = toastError("Couldn’t change the models")
   return (
     <section aria-label={`${props.name} models`} className="flex flex-col gap-3">
       {subscription ? (
@@ -391,7 +391,7 @@ function ProviderControls(props: { provider: ProviderInfo }) {
   const provider = props.provider
   // oxlint-disable-next-line ren/no-comments -- One provider's changes run in click order (a mutation scope), so a quick Off then On ends On.
   const update = useMutation({ ...api.provider.update.mutationOptions(), scope: { id: `provider-${provider.id}` } })
-  const failed = (error: unknown) => toast.error("Couldn’t change the provider", { description: errorMessage(error) })
+  const failed = toastError("Couldn’t change the provider")
   const enabled = update.isPending ? (update.variables.enabled ?? provider.enabled) : provider.enabled
   return (
     <div className="flex flex-wrap items-center gap-3">
@@ -456,10 +456,7 @@ function ChatsUse(props: { provider: ProviderInfo }) {
         disabled={!provider.canManage || update.isPending}
         onValueChange={(value) => {
           const method = value === "key" ? "key" : "subscription"
-          update.mutate(
-            { id: provider.id, method },
-            { onError: (error) => toast.error("Couldn’t change it", { description: errorMessage(error) }) },
-          )
+          update.mutate({ id: provider.id, method }, { onError: toastError("Couldn’t change it") })
         }}
       >
         {options.map((option) => (

@@ -27,7 +27,7 @@ import { RowMenu } from "../../components/row-menu.js"
 import { Choice } from "../../components/settings-shared.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { Search } from "@ren/schema/search"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
@@ -424,8 +424,7 @@ export function EnvironmentsSettingsPage() {
                       archive.mutateAsync(
                         { id: template.id },
                         {
-                          onError: (failure) =>
-                            toast.error("Couldn’t archive the machine", { description: errorMessage(failure) }),
+                          onError: toastError("Couldn’t archive the machine"),
                         },
                       ),
                     confirm: {

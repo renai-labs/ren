@@ -15,7 +15,7 @@ import { cn } from "cn"
 import { EmptyState } from "../../components/empty-state.js"
 import { LoadMore } from "../../components/load-more.js"
 import { Page, TableCard, TableEmpty, TableSample, useShapeId } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { Insights } from "../../lib/insights.js"
 import { Pages } from "../../lib/pages.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -262,13 +262,10 @@ function Invoices() {
     setOpening(id)
     void queryClient
       .query(api.billing.invoice.url.queryOptions({ id }))
-      .then(
-        (link) => {
-          if (link.url) platform.openExternal(link.url)
-          else toast.error("This invoice isn’t available to view")
-        },
-        (error: unknown) => toast.error("Couldn’t open this invoice", { description: errorMessage(error) }),
-      )
+      .then((link) => {
+        if (link.url) platform.openExternal(link.url)
+        else toast.error("This invoice isn’t available to view")
+      }, toastError("Couldn’t open this invoice"))
       .finally(() => setOpening(null))
   }
   return (

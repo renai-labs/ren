@@ -26,7 +26,7 @@ import { SkeletonRows } from "./page.js"
 import { AppDraft } from "../lib/app-draft.js"
 import { AppPreferences } from "../lib/app-preferences.js"
 import { gaps } from "../lib/apps.js"
-import { errorMessage, errorStatus } from "../lib/errors.js"
+import { errorMessage, errorStatus, toastError } from "../lib/errors.js"
 import { McpInspect } from "../lib/mcp-inspect.js"
 import { pickerPageSize } from "../lib/pagination.js"
 import { Preference } from "../lib/preference.js"
@@ -160,9 +160,7 @@ function useCreate(input: {
               value: typed.value,
             },
           })
-          .catch((error: unknown) =>
-            toast.error(`Couldn’t save the key for ${typed.slug}`, { description: errorMessage(error) }),
-          ),
+          .catch(toastError(`Couldn’t save the key for ${typed.slug}`)),
       ),
     )
   const afterCreate = async (created: AppInfo, tab: Window | null, final: AppDraft.Draft) => {

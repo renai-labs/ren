@@ -2,13 +2,12 @@ import { ModelChoice } from "@ren/chat"
 import type { ReactNode } from "react"
 import { Session } from "@ren/schema/session"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { EditableText } from "../../components/editable-text.js"
 import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
 import { SpaceAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
 import { Row, Rows } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSpace, useSpaceSettings } from "./use-space.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -46,7 +45,7 @@ function Details(props: { space: Space; model: ReactNode }) {
       {
         onSuccess: (updated) =>
           queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: space.id }).queryKey, updated),
-        onError: (error) => toast.error("Could not save the space", { description: errorMessage(error) }),
+        onError: toastError("Could not save the space"),
       },
     )
   return (

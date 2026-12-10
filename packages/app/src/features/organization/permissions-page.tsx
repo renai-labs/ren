@@ -1,8 +1,7 @@
 import { useMutation, useSuspenseQuery } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { Page } from "../../components/page.js"
 import { PermissionRules } from "../../components/permission-rules.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 
@@ -21,7 +20,7 @@ export function PermissionsSettingsPage() {
         onSave={(permissions) =>
           update.mutateAsync(
             { id: me.organization.id, settings: { ...settings.data.settings, permissions: [...permissions] } },
-            { onError: (error) => toast.error("Couldn’t save the permissions", { description: errorMessage(error) }) },
+            { onError: toastError("Couldn’t save the permissions") },
           )
         }
       />

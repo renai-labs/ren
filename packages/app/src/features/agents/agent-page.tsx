@@ -26,7 +26,7 @@ import { AgentAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { Agents } from "../../lib/agents.js"
-import { errorMessage, errorStatus } from "../../lib/errors.js"
+import { errorMessage, errorStatus, toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSpaces } from "../../lib/use-spaces.js"
@@ -438,7 +438,7 @@ function ArchiveMenu(props: { agent: AgentInfo; spaceId: string }) {
                   toast.success(`${agent.name} archived`)
                   void navigate({ to: "/spaces/$spaceId/agents", params: { spaceId: props.spaceId }, replace: true })
                 },
-                onError: (error) => toast.error("Couldn’t archive the agent", { description: errorMessage(error) }),
+                onError: toastError("Couldn’t archive the agent"),
               },
             ),
           confirm: Agents.archiveConfirmation(agent),
@@ -543,7 +543,7 @@ function AgentPermissions(props: { agent: AgentInfo; spaceId: string }) {
         onSave={(permissions) =>
           update.mutateAsync(
             { id: agent.id, settings: { ...agent.settings, permissions: [...permissions] } },
-            { onError: (error) => toast.error("Couldn’t save the permissions", { description: errorMessage(error) }) },
+            { onError: toastError("Couldn’t save the permissions") },
           )
         }
       />
