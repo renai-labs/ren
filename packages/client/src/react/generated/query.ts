@@ -1,197 +1,7 @@
 import { queryOptions, mutationOptions } from "@tanstack/react-query"
-import type {
-  Ren,
-  InvitationPreviewInput,
-  SpaceListInput,
-  SpaceGetInput,
-  SpaceCreateInput,
-  SpaceUpdateInput,
-  SpaceArchiveInput,
-  SpaceShutdownInput,
-  SpaceMemberListInput,
-  SpaceMemberCreateInput,
-  SpaceMemberArchiveInput,
-  SpaceJoinRequestListInput,
-  SpaceJoinRequestCreateInput,
-  SpaceJoinRequestApproveInput,
-  SpaceJoinRequestDeclineInput,
-  SpaceJoinRequestCancelInput,
-  SpaceInviteLinkGetInput,
-  SpaceInviteLinkResetInput,
-  JoinLinkPreviewInput,
-  JoinLinkAcceptInput,
-  OrganizationInviteLinkCreateInput,
-  OrganizationInviteLinkRevokeInput,
-  OrganizationJoinLinkPreviewInput,
-  OrganizationJoinLinkAcceptInput,
-  EnvironmentTemplateListInput,
-  EnvironmentTemplateGetInput,
-  EnvironmentTemplateCreateInput,
-  EnvironmentTemplateUpdateInput,
-  EnvironmentTemplateArchiveInput,
-  EnvironmentTemplateRetryBuildInput,
-  EnvironmentTemplateAffectedSpacesInput,
-  SpaceSettingsGetInput,
-  SpaceSettingsUpdateInput,
-  OrganizationSettingsGetInput,
-  OrganizationSettingsUpdateInput,
-  MemoryListInput,
-  MemoryReadInput,
-  MemoryWriteInput,
-  MemoryEditInput,
-  MemoryDeleteInput,
-  DriveStartUploadInput,
-  DriveDownloadInput,
-  IconUploadInput,
-  FilesListInput,
-  FilesReadInput,
-  FilesDeleteInput,
-  AgentListInput,
-  AgentGetInput,
-  AgentCreateInput,
-  AgentUpdateInput,
-  AgentArchiveInput,
-  AgentTransferOwnershipInput,
-  AppListInput,
-  AppGetInput,
-  AppCreateInput,
-  AppUpdateInput,
-  AppArchiveInput,
-  AppTransferOwnershipInput,
-  AppSkillsGetInput,
-  AppProfileListInput,
-  AppProfileGetInput,
-  AppProfileCreateInput,
-  AppProfileUpdateInput,
-  AppProfileAccessInput,
-  AppProfileLinkInput,
-  AppProfilePromoteInput,
-  AppProfileReachAppProfileDeleteInput,
-  AppProfileReachSessionProfilesInput,
-  AppProfileReachSpaceProfilesInput,
-  AppProfileReachAppRequestConnectInput,
-  AppRegistryListInput,
-  AppRegistryGetInput,
-  AppToolsGetInput,
-  McpInspectMcpInspectInput,
-  AgentMembershipListInput,
-  AgentMembershipCreateInput,
-  AgentMembershipArchiveInput,
-  SessionListInput,
-  SessionGetInput,
-  SessionCreateInput,
-  SessionArchiveInput,
-  ChatAccessInput,
-  ChatMessagesInput,
-  ChatRetryInput,
-  ChatPrepareInput,
-  ChatModelsInput,
-  TaskListInput,
-  TaskGetInput,
-  TaskCreateInput,
-  TaskUpdateInput,
-  TaskArchiveInput,
-  TaskAssignInput,
-  TaskStartInput,
-  TaskReviewInput,
-  TaskFinishInput,
-  TaskCommentCreateInput,
-  TaskCommentUpdateInput,
-  TaskCommentArchiveInput,
-  TemplateCatalogGetInput,
-  TemplateInstallPreviewInput,
-  TemplateInstallApplyInput,
-  TaskActivityListInput,
-  LinkSessionLinksInput,
-  LinkSessionUsageInput,
-  LinkSessionPullRequestsInput,
-  LinkTaskPullRequestsInput,
-  LabelListInput,
-  LabelCreateInput,
-  LabelUpdateInput,
-  LabelArchiveInput,
-  ViewListInput,
-  ViewCreateInput,
-  ViewUpdateInput,
-  ViewArchiveInput,
-  ScheduleListInput,
-  ScheduleGetInput,
-  ScheduleCreateInput,
-  ScheduleUpdateInput,
-  ScheduleArchiveInput,
-  SchedulePauseInput,
-  ScheduleResumeInput,
-  ScheduleRunInput,
-  ScheduleRunListInput,
-  WebhookListInput,
-  WebhookGetInput,
-  WebhookCreateInput,
-  WebhookUpdateInput,
-  WebhookArchiveInput,
-  WebhookRotateUrlInput,
-  WebhookSetSigningSecretInput,
-  WebhookRevealSigningSecretInput,
-  WebhookTestInput,
-  WebhookReplayInput,
-  WebhookRequestListInput,
-  WebhookRequestGetInput,
-  ArtifactListInput,
-  ArtifactGetInput,
-  ArtifactUpdateInput,
-  ArtifactArchiveInput,
-  CredentialListInput,
-  CredentialGetInput,
-  CredentialCreateInput,
-  CredentialUpdateInput,
-  CredentialRotateInput,
-  CredentialMoveInput,
-  CredentialCopyInput,
-  CredentialRemoveInput,
-  CredentialConnectCredentialConnectInput,
-  OauthSessionGetInput,
-  OauthAppListInput,
-  OauthAppGetInput,
-  OauthAppCreateInput,
-  OauthAppUpdateInput,
-  OauthAppArchiveInput,
-  RenInferenceSignInStartInput,
-  RenInferenceSignInCompleteInput,
-  RenInferenceConnectionRenameInput,
-  RenInferenceConnectionRemoveInput,
-  RenInferenceKeyUsageInput,
-  RenInferenceKeyCreateInput,
-  RenInferenceKeyRevokeInput,
-  RenInferenceKeySecretInput,
-  RenInferenceHarnessPlanInput,
-  ProviderUpdateInput,
-  ProviderKeySaveInput,
-  ProviderKeyRemoveInput,
-  ProviderModelsListInput,
-  ProviderModelsUpdateInput,
-  LimitsGetInput,
-  BillingInvoiceListInput,
-  BillingInvoiceUrlInput,
-  BillingSubscribeInput,
-  BillingChangePlanInput,
-  OnboardingCompleteInput,
-  OnboardingDismissInput,
-  ChannelInstallListInput,
-  ChannelInstallUpdateInput,
-  ChannelInstallRemoveInput,
-  ChannelMappingListInput,
-  ChannelMappingCreateInput,
-  ChannelMappingRemoveInput,
-  ChannelConnectChannelInstallStartInput,
-  ChannelConnectChannelInstallRequestConnectInput,
-  ChannelConnectChannelPlaceListInput,
-  InfraPullInput,
-  InfraPlanInput,
-  InfraApplyInput,
-  InsightsQueryInput,
-  FeedbackReportInput,
-} from "../../generated/index.js"
+import type * as Types from "../../generated/index.js"
 
-export function make(client: ReturnType<typeof Ren.make>) {
+export function make(client: ReturnType<typeof Types.Ren.make>) {
   return {
     health: {
       get: {
@@ -223,9 +33,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     invitation: {
       preview: {
-        queryKey: (input?: InvitationPreviewInput) =>
+        queryKey: (input?: Types.InvitationPreviewInput) =>
           input === undefined ? (["invitation", "preview"] as const) : (["invitation", "preview", input] as const),
-        queryOptions: (input: InvitationPreviewInput) =>
+        queryOptions: (input: Types.InvitationPreviewInput) =>
           queryOptions({
             queryKey: ["invitation", "preview", input] as const,
             queryFn: (context) => client["invitation"]["preview"](input, { signal: context.signal }),
@@ -234,18 +44,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     space: {
       list: {
-        queryKey: (input?: SpaceListInput) =>
+        queryKey: (input?: Types.SpaceListInput) =>
           input === undefined ? (["space", "list"] as const) : (["space", "list", input] as const),
-        queryOptions: (input: SpaceListInput) =>
+        queryOptions: (input: Types.SpaceListInput) =>
           queryOptions({
             queryKey: ["space", "list", input] as const,
             queryFn: (context) => client["space"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: SpaceGetInput) =>
+        queryKey: (input?: Types.SpaceGetInput) =>
           input === undefined ? (["space", "get"] as const) : (["space", "get", input] as const),
-        queryOptions: (input: SpaceGetInput) =>
+        queryOptions: (input: Types.SpaceGetInput) =>
           queryOptions({
             queryKey: ["space", "get", input] as const,
             queryFn: (context) => client["space"]["get"](input, { signal: context.signal }),
@@ -256,7 +66,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space", "create"] as const,
-            mutationFn: (input: SpaceCreateInput) => client["space"]["create"](input),
+            mutationFn: (input: Types.SpaceCreateInput) => client["space"]["create"](input),
           }),
       },
       update: {
@@ -264,7 +74,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space", "update"] as const,
-            mutationFn: (input: SpaceUpdateInput) => client["space"]["update"](input),
+            mutationFn: (input: Types.SpaceUpdateInput) => client["space"]["update"](input),
           }),
       },
       archive: {
@@ -272,7 +82,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space", "archive"] as const,
-            mutationFn: (input: SpaceArchiveInput) => client["space"]["archive"](input),
+            mutationFn: (input: Types.SpaceArchiveInput) => client["space"]["archive"](input),
           }),
       },
       shutdown: {
@@ -280,15 +90,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space", "shutdown"] as const,
-            mutationFn: (input: SpaceShutdownInput) => client["space"]["shutdown"](input),
+            mutationFn: (input: Types.SpaceShutdownInput) => client["space"]["shutdown"](input),
           }),
       },
     },
     "space-member": {
       list: {
-        queryKey: (input?: SpaceMemberListInput) =>
+        queryKey: (input?: Types.SpaceMemberListInput) =>
           input === undefined ? (["space-member", "list"] as const) : (["space-member", "list", input] as const),
-        queryOptions: (input: SpaceMemberListInput) =>
+        queryOptions: (input: Types.SpaceMemberListInput) =>
           queryOptions({
             queryKey: ["space-member", "list", input] as const,
             queryFn: (context) => client["space-member"]["list"](input, { signal: context.signal }),
@@ -299,7 +109,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-member", "create"] as const,
-            mutationFn: (input: SpaceMemberCreateInput) => client["space-member"]["create"](input),
+            mutationFn: (input: Types.SpaceMemberCreateInput) => client["space-member"]["create"](input),
           }),
       },
       archive: {
@@ -307,17 +117,17 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-member", "archive"] as const,
-            mutationFn: (input: SpaceMemberArchiveInput) => client["space-member"]["archive"](input),
+            mutationFn: (input: Types.SpaceMemberArchiveInput) => client["space-member"]["archive"](input),
           }),
       },
     },
     "space-join-request": {
       list: {
-        queryKey: (input?: SpaceJoinRequestListInput) =>
+        queryKey: (input?: Types.SpaceJoinRequestListInput) =>
           input === undefined
             ? (["space-join-request", "list"] as const)
             : (["space-join-request", "list", input] as const),
-        queryOptions: (input: SpaceJoinRequestListInput) =>
+        queryOptions: (input: Types.SpaceJoinRequestListInput) =>
           queryOptions({
             queryKey: ["space-join-request", "list", input] as const,
             queryFn: (context) => client["space-join-request"]["list"](input, { signal: context.signal }),
@@ -328,7 +138,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-join-request", "create"] as const,
-            mutationFn: (input: SpaceJoinRequestCreateInput) => client["space-join-request"]["create"](input),
+            mutationFn: (input: Types.SpaceJoinRequestCreateInput) => client["space-join-request"]["create"](input),
           }),
       },
       approve: {
@@ -336,7 +146,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-join-request", "approve"] as const,
-            mutationFn: (input: SpaceJoinRequestApproveInput) => client["space-join-request"]["approve"](input),
+            mutationFn: (input: Types.SpaceJoinRequestApproveInput) => client["space-join-request"]["approve"](input),
           }),
       },
       decline: {
@@ -344,7 +154,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-join-request", "decline"] as const,
-            mutationFn: (input: SpaceJoinRequestDeclineInput) => client["space-join-request"]["decline"](input),
+            mutationFn: (input: Types.SpaceJoinRequestDeclineInput) => client["space-join-request"]["decline"](input),
           }),
       },
       cancel: {
@@ -352,17 +162,17 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-join-request", "cancel"] as const,
-            mutationFn: (input: SpaceJoinRequestCancelInput) => client["space-join-request"]["cancel"](input),
+            mutationFn: (input: Types.SpaceJoinRequestCancelInput) => client["space-join-request"]["cancel"](input),
           }),
       },
     },
     "space-invite-link": {
       get: {
-        queryKey: (input?: SpaceInviteLinkGetInput) =>
+        queryKey: (input?: Types.SpaceInviteLinkGetInput) =>
           input === undefined
             ? (["space-invite-link", "get"] as const)
             : (["space-invite-link", "get", input] as const),
-        queryOptions: (input: SpaceInviteLinkGetInput) =>
+        queryOptions: (input: Types.SpaceInviteLinkGetInput) =>
           queryOptions({
             queryKey: ["space-invite-link", "get", input] as const,
             queryFn: (context) => client["space-invite-link"]["get"](input, { signal: context.signal }),
@@ -373,15 +183,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-invite-link", "reset"] as const,
-            mutationFn: (input: SpaceInviteLinkResetInput) => client["space-invite-link"]["reset"](input),
+            mutationFn: (input: Types.SpaceInviteLinkResetInput) => client["space-invite-link"]["reset"](input),
           }),
       },
     },
     "join-link": {
       preview: {
-        queryKey: (input?: JoinLinkPreviewInput) =>
+        queryKey: (input?: Types.JoinLinkPreviewInput) =>
           input === undefined ? (["join-link", "preview"] as const) : (["join-link", "preview", input] as const),
-        queryOptions: (input: JoinLinkPreviewInput) =>
+        queryOptions: (input: Types.JoinLinkPreviewInput) =>
           queryOptions({
             queryKey: ["join-link", "preview", input] as const,
             queryFn: (context) => client["join-link"]["preview"](input, { signal: context.signal }),
@@ -392,7 +202,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["join-link", "accept"] as const,
-            mutationFn: (input: JoinLinkAcceptInput) => client["join-link"]["accept"](input),
+            mutationFn: (input: Types.JoinLinkAcceptInput) => client["join-link"]["accept"](input),
           }),
       },
     },
@@ -402,7 +212,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["organization-invite-link", "create"] as const,
-            mutationFn: (input: OrganizationInviteLinkCreateInput) =>
+            mutationFn: (input: Types.OrganizationInviteLinkCreateInput) =>
               client["organization-invite-link"]["create"](input),
           }),
       },
@@ -419,18 +229,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["organization-invite-link", "revoke"] as const,
-            mutationFn: (input: OrganizationInviteLinkRevokeInput) =>
+            mutationFn: (input: Types.OrganizationInviteLinkRevokeInput) =>
               client["organization-invite-link"]["revoke"](input),
           }),
       },
     },
     "organization-join-link": {
       preview: {
-        queryKey: (input?: OrganizationJoinLinkPreviewInput) =>
+        queryKey: (input?: Types.OrganizationJoinLinkPreviewInput) =>
           input === undefined
             ? (["organization-join-link", "preview"] as const)
             : (["organization-join-link", "preview", input] as const),
-        queryOptions: (input: OrganizationJoinLinkPreviewInput) =>
+        queryOptions: (input: Types.OrganizationJoinLinkPreviewInput) =>
           queryOptions({
             queryKey: ["organization-join-link", "preview", input] as const,
             queryFn: (context) => client["organization-join-link"]["preview"](input, { signal: context.signal }),
@@ -441,28 +251,29 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["organization-join-link", "accept"] as const,
-            mutationFn: (input: OrganizationJoinLinkAcceptInput) => client["organization-join-link"]["accept"](input),
+            mutationFn: (input: Types.OrganizationJoinLinkAcceptInput) =>
+              client["organization-join-link"]["accept"](input),
           }),
       },
     },
     "environment-template": {
       list: {
-        queryKey: (input?: EnvironmentTemplateListInput) =>
+        queryKey: (input?: Types.EnvironmentTemplateListInput) =>
           input === undefined
             ? (["environment-template", "list"] as const)
             : (["environment-template", "list", input] as const),
-        queryOptions: (input: EnvironmentTemplateListInput) =>
+        queryOptions: (input: Types.EnvironmentTemplateListInput) =>
           queryOptions({
             queryKey: ["environment-template", "list", input] as const,
             queryFn: (context) => client["environment-template"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: EnvironmentTemplateGetInput) =>
+        queryKey: (input?: Types.EnvironmentTemplateGetInput) =>
           input === undefined
             ? (["environment-template", "get"] as const)
             : (["environment-template", "get", input] as const),
-        queryOptions: (input: EnvironmentTemplateGetInput) =>
+        queryOptions: (input: Types.EnvironmentTemplateGetInput) =>
           queryOptions({
             queryKey: ["environment-template", "get", input] as const,
             queryFn: (context) => client["environment-template"]["get"](input, { signal: context.signal }),
@@ -473,7 +284,8 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["environment-template", "create"] as const,
-            mutationFn: (input: EnvironmentTemplateCreateInput) => client["environment-template"]["create"](input),
+            mutationFn: (input: Types.EnvironmentTemplateCreateInput) =>
+              client["environment-template"]["create"](input),
           }),
       },
       update: {
@@ -481,7 +293,8 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["environment-template", "update"] as const,
-            mutationFn: (input: EnvironmentTemplateUpdateInput) => client["environment-template"]["update"](input),
+            mutationFn: (input: Types.EnvironmentTemplateUpdateInput) =>
+              client["environment-template"]["update"](input),
           }),
       },
       archive: {
@@ -489,7 +302,8 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["environment-template", "archive"] as const,
-            mutationFn: (input: EnvironmentTemplateArchiveInput) => client["environment-template"]["archive"](input),
+            mutationFn: (input: Types.EnvironmentTemplateArchiveInput) =>
+              client["environment-template"]["archive"](input),
           }),
       },
       retryBuild: {
@@ -497,7 +311,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["environment-template", "retryBuild"] as const,
-            mutationFn: (input: EnvironmentTemplateRetryBuildInput) =>
+            mutationFn: (input: Types.EnvironmentTemplateRetryBuildInput) =>
               client["environment-template"]["retryBuild"](input),
           }),
       },
@@ -506,7 +320,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["environment-template", "affectedSpaces"] as const,
-            mutationFn: (input: EnvironmentTemplateAffectedSpacesInput) =>
+            mutationFn: (input: Types.EnvironmentTemplateAffectedSpacesInput) =>
               client["environment-template"]["affectedSpaces"](input),
           }),
       },
@@ -531,9 +345,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "space-settings": {
       get: {
-        queryKey: (input?: SpaceSettingsGetInput) =>
+        queryKey: (input?: Types.SpaceSettingsGetInput) =>
           input === undefined ? (["space-settings", "get"] as const) : (["space-settings", "get", input] as const),
-        queryOptions: (input: SpaceSettingsGetInput) =>
+        queryOptions: (input: Types.SpaceSettingsGetInput) =>
           queryOptions({
             queryKey: ["space-settings", "get", input] as const,
             queryFn: (context) => client["space-settings"]["get"](input, { signal: context.signal }),
@@ -544,17 +358,17 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["space-settings", "update"] as const,
-            mutationFn: (input: SpaceSettingsUpdateInput) => client["space-settings"]["update"](input),
+            mutationFn: (input: Types.SpaceSettingsUpdateInput) => client["space-settings"]["update"](input),
           }),
       },
     },
     "organization-settings": {
       get: {
-        queryKey: (input?: OrganizationSettingsGetInput) =>
+        queryKey: (input?: Types.OrganizationSettingsGetInput) =>
           input === undefined
             ? (["organization-settings", "get"] as const)
             : (["organization-settings", "get", input] as const),
-        queryOptions: (input: OrganizationSettingsGetInput) =>
+        queryOptions: (input: Types.OrganizationSettingsGetInput) =>
           queryOptions({
             queryKey: ["organization-settings", "get", input] as const,
             queryFn: (context) => client["organization-settings"]["get"](input, { signal: context.signal }),
@@ -565,24 +379,25 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["organization-settings", "update"] as const,
-            mutationFn: (input: OrganizationSettingsUpdateInput) => client["organization-settings"]["update"](input),
+            mutationFn: (input: Types.OrganizationSettingsUpdateInput) =>
+              client["organization-settings"]["update"](input),
           }),
       },
     },
     memory: {
       list: {
-        queryKey: (input?: MemoryListInput) =>
+        queryKey: (input?: Types.MemoryListInput) =>
           input === undefined ? (["memory", "list"] as const) : (["memory", "list", input] as const),
-        queryOptions: (input?: MemoryListInput) =>
+        queryOptions: (input?: Types.MemoryListInput) =>
           queryOptions({
             queryKey: ["memory", "list", input] as const,
             queryFn: (context) => client["memory"]["list"](input, { signal: context.signal }),
           }),
       },
       read: {
-        queryKey: (input?: MemoryReadInput) =>
+        queryKey: (input?: Types.MemoryReadInput) =>
           input === undefined ? (["memory", "read"] as const) : (["memory", "read", input] as const),
-        queryOptions: (input: MemoryReadInput) =>
+        queryOptions: (input: Types.MemoryReadInput) =>
           queryOptions({
             queryKey: ["memory", "read", input] as const,
             queryFn: (context) => client["memory"]["read"](input, { signal: context.signal }),
@@ -593,7 +408,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["memory", "write"] as const,
-            mutationFn: (input: MemoryWriteInput) => client["memory"]["write"](input),
+            mutationFn: (input: Types.MemoryWriteInput) => client["memory"]["write"](input),
           }),
       },
       edit: {
@@ -601,7 +416,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["memory", "edit"] as const,
-            mutationFn: (input: MemoryEditInput) => client["memory"]["edit"](input),
+            mutationFn: (input: Types.MemoryEditInput) => client["memory"]["edit"](input),
           }),
       },
       delete: {
@@ -609,7 +424,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["memory", "delete"] as const,
-            mutationFn: (input: MemoryDeleteInput) => client["memory"]["delete"](input),
+            mutationFn: (input: Types.MemoryDeleteInput) => client["memory"]["delete"](input),
           }),
       },
     },
@@ -619,13 +434,13 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["drive", "startUpload"] as const,
-            mutationFn: (input: DriveStartUploadInput) => client["drive"]["startUpload"](input),
+            mutationFn: (input: Types.DriveStartUploadInput) => client["drive"]["startUpload"](input),
           }),
       },
       download: {
-        queryKey: (input?: DriveDownloadInput) =>
+        queryKey: (input?: Types.DriveDownloadInput) =>
           input === undefined ? (["drive", "download"] as const) : (["drive", "download", input] as const),
-        queryOptions: (input: DriveDownloadInput) =>
+        queryOptions: (input: Types.DriveDownloadInput) =>
           queryOptions({
             queryKey: ["drive", "download", input] as const,
             queryFn: (context) => client["drive"]["download"](input, { signal: context.signal }),
@@ -638,24 +453,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["icon", "upload"] as const,
-            mutationFn: (input: IconUploadInput) => client["icon"]["upload"](input),
+            mutationFn: (input: Types.IconUploadInput) => client["icon"]["upload"](input),
           }),
       },
     },
     files: {
       list: {
-        queryKey: (input?: FilesListInput) =>
+        queryKey: (input?: Types.FilesListInput) =>
           input === undefined ? (["files", "list"] as const) : (["files", "list", input] as const),
-        queryOptions: (input: FilesListInput) =>
+        queryOptions: (input: Types.FilesListInput) =>
           queryOptions({
             queryKey: ["files", "list", input] as const,
             queryFn: (context) => client["files"]["list"](input, { signal: context.signal }),
           }),
       },
       read: {
-        queryKey: (input?: FilesReadInput) =>
+        queryKey: (input?: Types.FilesReadInput) =>
           input === undefined ? (["files", "read"] as const) : (["files", "read", input] as const),
-        queryOptions: (input: FilesReadInput) =>
+        queryOptions: (input: Types.FilesReadInput) =>
           queryOptions({
             queryKey: ["files", "read", input] as const,
             queryFn: (context) => client["files"]["read"](input, { signal: context.signal }),
@@ -666,24 +481,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["files", "delete"] as const,
-            mutationFn: (input: FilesDeleteInput) => client["files"]["delete"](input),
+            mutationFn: (input: Types.FilesDeleteInput) => client["files"]["delete"](input),
           }),
       },
     },
     agent: {
       list: {
-        queryKey: (input?: AgentListInput) =>
+        queryKey: (input?: Types.AgentListInput) =>
           input === undefined ? (["agent", "list"] as const) : (["agent", "list", input] as const),
-        queryOptions: (input: AgentListInput) =>
+        queryOptions: (input: Types.AgentListInput) =>
           queryOptions({
             queryKey: ["agent", "list", input] as const,
             queryFn: (context) => client["agent"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: AgentGetInput) =>
+        queryKey: (input?: Types.AgentGetInput) =>
           input === undefined ? (["agent", "get"] as const) : (["agent", "get", input] as const),
-        queryOptions: (input: AgentGetInput) =>
+        queryOptions: (input: Types.AgentGetInput) =>
           queryOptions({
             queryKey: ["agent", "get", input] as const,
             queryFn: (context) => client["agent"]["get"](input, { signal: context.signal }),
@@ -694,7 +509,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent", "create"] as const,
-            mutationFn: (input: AgentCreateInput) => client["agent"]["create"](input),
+            mutationFn: (input: Types.AgentCreateInput) => client["agent"]["create"](input),
           }),
       },
       update: {
@@ -702,7 +517,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent", "update"] as const,
-            mutationFn: (input: AgentUpdateInput) => client["agent"]["update"](input),
+            mutationFn: (input: Types.AgentUpdateInput) => client["agent"]["update"](input),
           }),
       },
       archive: {
@@ -710,7 +525,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent", "archive"] as const,
-            mutationFn: (input: AgentArchiveInput) => client["agent"]["archive"](input),
+            mutationFn: (input: Types.AgentArchiveInput) => client["agent"]["archive"](input),
           }),
       },
       transferOwnership: {
@@ -718,24 +533,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent", "transferOwnership"] as const,
-            mutationFn: (input: AgentTransferOwnershipInput) => client["agent"]["transferOwnership"](input),
+            mutationFn: (input: Types.AgentTransferOwnershipInput) => client["agent"]["transferOwnership"](input),
           }),
       },
     },
     app: {
       list: {
-        queryKey: (input?: AppListInput) =>
+        queryKey: (input?: Types.AppListInput) =>
           input === undefined ? (["app", "list"] as const) : (["app", "list", input] as const),
-        queryOptions: (input: AppListInput) =>
+        queryOptions: (input: Types.AppListInput) =>
           queryOptions({
             queryKey: ["app", "list", input] as const,
             queryFn: (context) => client["app"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: AppGetInput) =>
+        queryKey: (input?: Types.AppGetInput) =>
           input === undefined ? (["app", "get"] as const) : (["app", "get", input] as const),
-        queryOptions: (input: AppGetInput) =>
+        queryOptions: (input: Types.AppGetInput) =>
           queryOptions({
             queryKey: ["app", "get", input] as const,
             queryFn: (context) => client["app"]["get"](input, { signal: context.signal }),
@@ -746,7 +561,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app", "create"] as const,
-            mutationFn: (input: AppCreateInput) => client["app"]["create"](input),
+            mutationFn: (input: Types.AppCreateInput) => client["app"]["create"](input),
           }),
       },
       update: {
@@ -754,7 +569,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app", "update"] as const,
-            mutationFn: (input: AppUpdateInput) => client["app"]["update"](input),
+            mutationFn: (input: Types.AppUpdateInput) => client["app"]["update"](input),
           }),
       },
       archive: {
@@ -762,7 +577,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app", "archive"] as const,
-            mutationFn: (input: AppArchiveInput) => client["app"]["archive"](input),
+            mutationFn: (input: Types.AppArchiveInput) => client["app"]["archive"](input),
           }),
       },
       transferOwnership: {
@@ -770,15 +585,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app", "transferOwnership"] as const,
-            mutationFn: (input: AppTransferOwnershipInput) => client["app"]["transferOwnership"](input),
+            mutationFn: (input: Types.AppTransferOwnershipInput) => client["app"]["transferOwnership"](input),
           }),
       },
     },
     "app-skills": {
       get: {
-        queryKey: (input?: AppSkillsGetInput) =>
+        queryKey: (input?: Types.AppSkillsGetInput) =>
           input === undefined ? (["app-skills", "get"] as const) : (["app-skills", "get", input] as const),
-        queryOptions: (input: AppSkillsGetInput) =>
+        queryOptions: (input: Types.AppSkillsGetInput) =>
           queryOptions({
             queryKey: ["app-skills", "get", input] as const,
             queryFn: (context) => client["app-skills"]["get"](input, { signal: context.signal }),
@@ -787,18 +602,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "app-profile": {
       list: {
-        queryKey: (input?: AppProfileListInput) =>
+        queryKey: (input?: Types.AppProfileListInput) =>
           input === undefined ? (["app-profile", "list"] as const) : (["app-profile", "list", input] as const),
-        queryOptions: (input: AppProfileListInput) =>
+        queryOptions: (input: Types.AppProfileListInput) =>
           queryOptions({
             queryKey: ["app-profile", "list", input] as const,
             queryFn: (context) => client["app-profile"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: AppProfileGetInput) =>
+        queryKey: (input?: Types.AppProfileGetInput) =>
           input === undefined ? (["app-profile", "get"] as const) : (["app-profile", "get", input] as const),
-        queryOptions: (input: AppProfileGetInput) =>
+        queryOptions: (input: Types.AppProfileGetInput) =>
           queryOptions({
             queryKey: ["app-profile", "get", input] as const,
             queryFn: (context) => client["app-profile"]["get"](input, { signal: context.signal }),
@@ -809,7 +624,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app-profile", "create"] as const,
-            mutationFn: (input: AppProfileCreateInput) => client["app-profile"]["create"](input),
+            mutationFn: (input: Types.AppProfileCreateInput) => client["app-profile"]["create"](input),
           }),
       },
       update: {
@@ -817,7 +632,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app-profile", "update"] as const,
-            mutationFn: (input: AppProfileUpdateInput) => client["app-profile"]["update"](input),
+            mutationFn: (input: Types.AppProfileUpdateInput) => client["app-profile"]["update"](input),
           }),
       },
       access: {
@@ -825,7 +640,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app-profile", "access"] as const,
-            mutationFn: (input: AppProfileAccessInput) => client["app-profile"]["access"](input),
+            mutationFn: (input: Types.AppProfileAccessInput) => client["app-profile"]["access"](input),
           }),
       },
       link: {
@@ -833,7 +648,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app-profile", "link"] as const,
-            mutationFn: (input: AppProfileLinkInput) => client["app-profile"]["link"](input),
+            mutationFn: (input: Types.AppProfileLinkInput) => client["app-profile"]["link"](input),
           }),
       },
       promote: {
@@ -841,7 +656,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["app-profile", "promote"] as const,
-            mutationFn: (input: AppProfilePromoteInput) => client["app-profile"]["promote"](input),
+            mutationFn: (input: Types.AppProfilePromoteInput) => client["app-profile"]["promote"](input),
           }),
       },
     },
@@ -852,18 +667,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["app-profile-reach", "app-profile", "delete"] as const,
-              mutationFn: (input: AppProfileReachAppProfileDeleteInput) =>
+              mutationFn: (input: Types.AppProfileReachAppProfileDeleteInput) =>
                 client["app-profile-reach"]["app-profile"]["delete"](input),
             }),
         },
       },
       session: {
         profiles: {
-          queryKey: (input?: AppProfileReachSessionProfilesInput) =>
+          queryKey: (input?: Types.AppProfileReachSessionProfilesInput) =>
             input === undefined
               ? (["app-profile-reach", "session", "profiles"] as const)
               : (["app-profile-reach", "session", "profiles", input] as const),
-          queryOptions: (input: AppProfileReachSessionProfilesInput) =>
+          queryOptions: (input: Types.AppProfileReachSessionProfilesInput) =>
             queryOptions({
               queryKey: ["app-profile-reach", "session", "profiles", input] as const,
               queryFn: (context) =>
@@ -873,11 +688,11 @@ export function make(client: ReturnType<typeof Ren.make>) {
       },
       space: {
         profiles: {
-          queryKey: (input?: AppProfileReachSpaceProfilesInput) =>
+          queryKey: (input?: Types.AppProfileReachSpaceProfilesInput) =>
             input === undefined
               ? (["app-profile-reach", "space", "profiles"] as const)
               : (["app-profile-reach", "space", "profiles", input] as const),
-          queryOptions: (input: AppProfileReachSpaceProfilesInput) =>
+          queryOptions: (input: Types.AppProfileReachSpaceProfilesInput) =>
             queryOptions({
               queryKey: ["app-profile-reach", "space", "profiles", input] as const,
               queryFn: (context) => client["app-profile-reach"]["space"]["profiles"](input, { signal: context.signal }),
@@ -886,11 +701,11 @@ export function make(client: ReturnType<typeof Ren.make>) {
       },
       app: {
         "request-connect": {
-          queryKey: (input?: AppProfileReachAppRequestConnectInput) =>
+          queryKey: (input?: Types.AppProfileReachAppRequestConnectInput) =>
             input === undefined
               ? (["app-profile-reach", "app", "request-connect"] as const)
               : (["app-profile-reach", "app", "request-connect", input] as const),
-          queryOptions: (input: AppProfileReachAppRequestConnectInput) =>
+          queryOptions: (input: Types.AppProfileReachAppRequestConnectInput) =>
             queryOptions({
               queryKey: ["app-profile-reach", "app", "request-connect", input] as const,
               queryFn: (context) =>
@@ -901,18 +716,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "app-registry": {
       list: {
-        queryKey: (input?: AppRegistryListInput) =>
+        queryKey: (input?: Types.AppRegistryListInput) =>
           input === undefined ? (["app-registry", "list"] as const) : (["app-registry", "list", input] as const),
-        queryOptions: (input: AppRegistryListInput) =>
+        queryOptions: (input: Types.AppRegistryListInput) =>
           queryOptions({
             queryKey: ["app-registry", "list", input] as const,
             queryFn: (context) => client["app-registry"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: AppRegistryGetInput) =>
+        queryKey: (input?: Types.AppRegistryGetInput) =>
           input === undefined ? (["app-registry", "get"] as const) : (["app-registry", "get", input] as const),
-        queryOptions: (input: AppRegistryGetInput) =>
+        queryOptions: (input: Types.AppRegistryGetInput) =>
           queryOptions({
             queryKey: ["app-registry", "get", input] as const,
             queryFn: (context) => client["app-registry"]["get"](input, { signal: context.signal }),
@@ -921,9 +736,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "app-tools": {
       get: {
-        queryKey: (input?: AppToolsGetInput) =>
+        queryKey: (input?: Types.AppToolsGetInput) =>
           input === undefined ? (["app-tools", "get"] as const) : (["app-tools", "get", input] as const),
-        queryOptions: (input: AppToolsGetInput) =>
+        queryOptions: (input: Types.AppToolsGetInput) =>
           queryOptions({
             queryKey: ["app-tools", "get", input] as const,
             queryFn: (context) => client["app-tools"]["get"](input, { signal: context.signal }),
@@ -937,18 +752,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["mcp-inspect", "mcp", "inspect"] as const,
-              mutationFn: (input: McpInspectMcpInspectInput) => client["mcp-inspect"]["mcp"]["inspect"](input),
+              mutationFn: (input: Types.McpInspectMcpInspectInput) => client["mcp-inspect"]["mcp"]["inspect"](input),
             }),
         },
       },
     },
     "agent-membership": {
       list: {
-        queryKey: (input?: AgentMembershipListInput) =>
+        queryKey: (input?: Types.AgentMembershipListInput) =>
           input === undefined
             ? (["agent-membership", "list"] as const)
             : (["agent-membership", "list", input] as const),
-        queryOptions: (input: AgentMembershipListInput) =>
+        queryOptions: (input: Types.AgentMembershipListInput) =>
           queryOptions({
             queryKey: ["agent-membership", "list", input] as const,
             queryFn: (context) => client["agent-membership"]["list"](input, { signal: context.signal }),
@@ -959,7 +774,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent-membership", "create"] as const,
-            mutationFn: (input: AgentMembershipCreateInput) => client["agent-membership"]["create"](input),
+            mutationFn: (input: Types.AgentMembershipCreateInput) => client["agent-membership"]["create"](input),
           }),
       },
       archive: {
@@ -967,24 +782,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["agent-membership", "archive"] as const,
-            mutationFn: (input: AgentMembershipArchiveInput) => client["agent-membership"]["archive"](input),
+            mutationFn: (input: Types.AgentMembershipArchiveInput) => client["agent-membership"]["archive"](input),
           }),
       },
     },
     session: {
       list: {
-        queryKey: (input?: SessionListInput) =>
+        queryKey: (input?: Types.SessionListInput) =>
           input === undefined ? (["session", "list"] as const) : (["session", "list", input] as const),
-        queryOptions: (input: SessionListInput) =>
+        queryOptions: (input: Types.SessionListInput) =>
           queryOptions({
             queryKey: ["session", "list", input] as const,
             queryFn: (context) => client["session"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: SessionGetInput) =>
+        queryKey: (input?: Types.SessionGetInput) =>
           input === undefined ? (["session", "get"] as const) : (["session", "get", input] as const),
-        queryOptions: (input: SessionGetInput) =>
+        queryOptions: (input: Types.SessionGetInput) =>
           queryOptions({
             queryKey: ["session", "get", input] as const,
             queryFn: (context) => client["session"]["get"](input, { signal: context.signal }),
@@ -995,7 +810,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["session", "create"] as const,
-            mutationFn: (input: SessionCreateInput) => client["session"]["create"](input),
+            mutationFn: (input: Types.SessionCreateInput) => client["session"]["create"](input),
           }),
       },
       archive: {
@@ -1003,7 +818,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["session", "archive"] as const,
-            mutationFn: (input: SessionArchiveInput) => client["session"]["archive"](input),
+            mutationFn: (input: Types.SessionArchiveInput) => client["session"]["archive"](input),
           }),
       },
     },
@@ -1013,13 +828,13 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["chat", "access"] as const,
-            mutationFn: (input: ChatAccessInput) => client["chat"]["access"](input),
+            mutationFn: (input: Types.ChatAccessInput) => client["chat"]["access"](input),
           }),
       },
       messages: {
-        queryKey: (input?: ChatMessagesInput) =>
+        queryKey: (input?: Types.ChatMessagesInput) =>
           input === undefined ? (["chat", "messages"] as const) : (["chat", "messages", input] as const),
-        queryOptions: (input: ChatMessagesInput) =>
+        queryOptions: (input: Types.ChatMessagesInput) =>
           queryOptions({
             queryKey: ["chat", "messages", input] as const,
             queryFn: (context) => client["chat"]["messages"](input, { signal: context.signal }),
@@ -1030,7 +845,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["chat", "retry"] as const,
-            mutationFn: (input: ChatRetryInput) => client["chat"]["retry"](input),
+            mutationFn: (input: Types.ChatRetryInput) => client["chat"]["retry"](input),
           }),
       },
       prepare: {
@@ -1038,13 +853,13 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["chat", "prepare"] as const,
-            mutationFn: (input: ChatPrepareInput) => client["chat"]["prepare"](input),
+            mutationFn: (input: Types.ChatPrepareInput) => client["chat"]["prepare"](input),
           }),
       },
       models: {
-        queryKey: (input?: ChatModelsInput) =>
+        queryKey: (input?: Types.ChatModelsInput) =>
           input === undefined ? (["chat", "models"] as const) : (["chat", "models", input] as const),
-        queryOptions: (input: ChatModelsInput) =>
+        queryOptions: (input: Types.ChatModelsInput) =>
           queryOptions({
             queryKey: ["chat", "models", input] as const,
             queryFn: (context) => client["chat"]["models"](input, { signal: context.signal }),
@@ -1053,18 +868,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     task: {
       list: {
-        queryKey: (input?: TaskListInput) =>
+        queryKey: (input?: Types.TaskListInput) =>
           input === undefined ? (["task", "list"] as const) : (["task", "list", input] as const),
-        queryOptions: (input: TaskListInput) =>
+        queryOptions: (input: Types.TaskListInput) =>
           queryOptions({
             queryKey: ["task", "list", input] as const,
             queryFn: (context) => client["task"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: TaskGetInput) =>
+        queryKey: (input?: Types.TaskGetInput) =>
           input === undefined ? (["task", "get"] as const) : (["task", "get", input] as const),
-        queryOptions: (input: TaskGetInput) =>
+        queryOptions: (input: Types.TaskGetInput) =>
           queryOptions({
             queryKey: ["task", "get", input] as const,
             queryFn: (context) => client["task"]["get"](input, { signal: context.signal }),
@@ -1075,7 +890,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "create"] as const,
-            mutationFn: (input: TaskCreateInput) => client["task"]["create"](input),
+            mutationFn: (input: Types.TaskCreateInput) => client["task"]["create"](input),
           }),
       },
       update: {
@@ -1083,7 +898,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "update"] as const,
-            mutationFn: (input: TaskUpdateInput) => client["task"]["update"](input),
+            mutationFn: (input: Types.TaskUpdateInput) => client["task"]["update"](input),
           }),
       },
       archive: {
@@ -1091,7 +906,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "archive"] as const,
-            mutationFn: (input: TaskArchiveInput) => client["task"]["archive"](input),
+            mutationFn: (input: Types.TaskArchiveInput) => client["task"]["archive"](input),
           }),
       },
       assign: {
@@ -1099,7 +914,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "assign"] as const,
-            mutationFn: (input: TaskAssignInput) => client["task"]["assign"](input),
+            mutationFn: (input: Types.TaskAssignInput) => client["task"]["assign"](input),
           }),
       },
       start: {
@@ -1107,7 +922,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "start"] as const,
-            mutationFn: (input: TaskStartInput) => client["task"]["start"](input),
+            mutationFn: (input: Types.TaskStartInput) => client["task"]["start"](input),
           }),
       },
       review: {
@@ -1115,7 +930,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "review"] as const,
-            mutationFn: (input: TaskReviewInput) => client["task"]["review"](input),
+            mutationFn: (input: Types.TaskReviewInput) => client["task"]["review"](input),
           }),
       },
       finish: {
@@ -1123,7 +938,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task", "finish"] as const,
-            mutationFn: (input: TaskFinishInput) => client["task"]["finish"](input),
+            mutationFn: (input: Types.TaskFinishInput) => client["task"]["finish"](input),
           }),
       },
     },
@@ -1133,7 +948,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task-comment", "create"] as const,
-            mutationFn: (input: TaskCommentCreateInput) => client["task-comment"]["create"](input),
+            mutationFn: (input: Types.TaskCommentCreateInput) => client["task-comment"]["create"](input),
           }),
       },
       update: {
@@ -1141,7 +956,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task-comment", "update"] as const,
-            mutationFn: (input: TaskCommentUpdateInput) => client["task-comment"]["update"](input),
+            mutationFn: (input: Types.TaskCommentUpdateInput) => client["task-comment"]["update"](input),
           }),
       },
       archive: {
@@ -1149,7 +964,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["task-comment", "archive"] as const,
-            mutationFn: (input: TaskCommentArchiveInput) => client["task-comment"]["archive"](input),
+            mutationFn: (input: Types.TaskCommentArchiveInput) => client["task-comment"]["archive"](input),
           }),
       },
     },
@@ -1163,9 +978,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
           }),
       },
       get: {
-        queryKey: (input?: TemplateCatalogGetInput) =>
+        queryKey: (input?: Types.TemplateCatalogGetInput) =>
           input === undefined ? (["template-catalog", "get"] as const) : (["template-catalog", "get", input] as const),
-        queryOptions: (input: TemplateCatalogGetInput) =>
+        queryOptions: (input: Types.TemplateCatalogGetInput) =>
           queryOptions({
             queryKey: ["template-catalog", "get", input] as const,
             queryFn: (context) => client["template-catalog"]["get"](input, { signal: context.signal }),
@@ -1178,7 +993,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["template-install", "preview"] as const,
-            mutationFn: (input: TemplateInstallPreviewInput) => client["template-install"]["preview"](input),
+            mutationFn: (input: Types.TemplateInstallPreviewInput) => client["template-install"]["preview"](input),
           }),
       },
       apply: {
@@ -1186,15 +1001,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["template-install", "apply"] as const,
-            mutationFn: (input: TemplateInstallApplyInput) => client["template-install"]["apply"](input),
+            mutationFn: (input: Types.TemplateInstallApplyInput) => client["template-install"]["apply"](input),
           }),
       },
     },
     "task-activity": {
       list: {
-        queryKey: (input?: TaskActivityListInput) =>
+        queryKey: (input?: Types.TaskActivityListInput) =>
           input === undefined ? (["task-activity", "list"] as const) : (["task-activity", "list", input] as const),
-        queryOptions: (input: TaskActivityListInput) =>
+        queryOptions: (input: Types.TaskActivityListInput) =>
           queryOptions({
             queryKey: ["task-activity", "list", input] as const,
             queryFn: (context) => client["task-activity"]["list"](input, { signal: context.signal }),
@@ -1204,33 +1019,33 @@ export function make(client: ReturnType<typeof Ren.make>) {
     link: {
       session: {
         links: {
-          queryKey: (input?: LinkSessionLinksInput) =>
+          queryKey: (input?: Types.LinkSessionLinksInput) =>
             input === undefined
               ? (["link", "session", "links"] as const)
               : (["link", "session", "links", input] as const),
-          queryOptions: (input: LinkSessionLinksInput) =>
+          queryOptions: (input: Types.LinkSessionLinksInput) =>
             queryOptions({
               queryKey: ["link", "session", "links", input] as const,
               queryFn: (context) => client["link"]["session"]["links"](input, { signal: context.signal }),
             }),
         },
         usage: {
-          queryKey: (input?: LinkSessionUsageInput) =>
+          queryKey: (input?: Types.LinkSessionUsageInput) =>
             input === undefined
               ? (["link", "session", "usage"] as const)
               : (["link", "session", "usage", input] as const),
-          queryOptions: (input: LinkSessionUsageInput) =>
+          queryOptions: (input: Types.LinkSessionUsageInput) =>
             queryOptions({
               queryKey: ["link", "session", "usage", input] as const,
               queryFn: (context) => client["link"]["session"]["usage"](input, { signal: context.signal }),
             }),
         },
         pullRequests: {
-          queryKey: (input?: LinkSessionPullRequestsInput) =>
+          queryKey: (input?: Types.LinkSessionPullRequestsInput) =>
             input === undefined
               ? (["link", "session", "pullRequests"] as const)
               : (["link", "session", "pullRequests", input] as const),
-          queryOptions: (input: LinkSessionPullRequestsInput) =>
+          queryOptions: (input: Types.LinkSessionPullRequestsInput) =>
             queryOptions({
               queryKey: ["link", "session", "pullRequests", input] as const,
               queryFn: (context) => client["link"]["session"]["pullRequests"](input, { signal: context.signal }),
@@ -1239,11 +1054,11 @@ export function make(client: ReturnType<typeof Ren.make>) {
       },
       task: {
         pullRequests: {
-          queryKey: (input?: LinkTaskPullRequestsInput) =>
+          queryKey: (input?: Types.LinkTaskPullRequestsInput) =>
             input === undefined
               ? (["link", "task", "pullRequests"] as const)
               : (["link", "task", "pullRequests", input] as const),
-          queryOptions: (input: LinkTaskPullRequestsInput) =>
+          queryOptions: (input: Types.LinkTaskPullRequestsInput) =>
             queryOptions({
               queryKey: ["link", "task", "pullRequests", input] as const,
               queryFn: (context) => client["link"]["task"]["pullRequests"](input, { signal: context.signal }),
@@ -1253,9 +1068,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     label: {
       list: {
-        queryKey: (input?: LabelListInput) =>
+        queryKey: (input?: Types.LabelListInput) =>
           input === undefined ? (["label", "list"] as const) : (["label", "list", input] as const),
-        queryOptions: (input: LabelListInput) =>
+        queryOptions: (input: Types.LabelListInput) =>
           queryOptions({
             queryKey: ["label", "list", input] as const,
             queryFn: (context) => client["label"]["list"](input, { signal: context.signal }),
@@ -1266,7 +1081,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["label", "create"] as const,
-            mutationFn: (input: LabelCreateInput) => client["label"]["create"](input),
+            mutationFn: (input: Types.LabelCreateInput) => client["label"]["create"](input),
           }),
       },
       update: {
@@ -1274,7 +1089,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["label", "update"] as const,
-            mutationFn: (input: LabelUpdateInput) => client["label"]["update"](input),
+            mutationFn: (input: Types.LabelUpdateInput) => client["label"]["update"](input),
           }),
       },
       archive: {
@@ -1282,15 +1097,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["label", "archive"] as const,
-            mutationFn: (input: LabelArchiveInput) => client["label"]["archive"](input),
+            mutationFn: (input: Types.LabelArchiveInput) => client["label"]["archive"](input),
           }),
       },
     },
     view: {
       list: {
-        queryKey: (input?: ViewListInput) =>
+        queryKey: (input?: Types.ViewListInput) =>
           input === undefined ? (["view", "list"] as const) : (["view", "list", input] as const),
-        queryOptions: (input: ViewListInput) =>
+        queryOptions: (input: Types.ViewListInput) =>
           queryOptions({
             queryKey: ["view", "list", input] as const,
             queryFn: (context) => client["view"]["list"](input, { signal: context.signal }),
@@ -1301,7 +1116,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["view", "create"] as const,
-            mutationFn: (input: ViewCreateInput) => client["view"]["create"](input),
+            mutationFn: (input: Types.ViewCreateInput) => client["view"]["create"](input),
           }),
       },
       update: {
@@ -1309,7 +1124,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["view", "update"] as const,
-            mutationFn: (input: ViewUpdateInput) => client["view"]["update"](input),
+            mutationFn: (input: Types.ViewUpdateInput) => client["view"]["update"](input),
           }),
       },
       archive: {
@@ -1317,24 +1132,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["view", "archive"] as const,
-            mutationFn: (input: ViewArchiveInput) => client["view"]["archive"](input),
+            mutationFn: (input: Types.ViewArchiveInput) => client["view"]["archive"](input),
           }),
       },
     },
     schedule: {
       list: {
-        queryKey: (input?: ScheduleListInput) =>
+        queryKey: (input?: Types.ScheduleListInput) =>
           input === undefined ? (["schedule", "list"] as const) : (["schedule", "list", input] as const),
-        queryOptions: (input: ScheduleListInput) =>
+        queryOptions: (input: Types.ScheduleListInput) =>
           queryOptions({
             queryKey: ["schedule", "list", input] as const,
             queryFn: (context) => client["schedule"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: ScheduleGetInput) =>
+        queryKey: (input?: Types.ScheduleGetInput) =>
           input === undefined ? (["schedule", "get"] as const) : (["schedule", "get", input] as const),
-        queryOptions: (input: ScheduleGetInput) =>
+        queryOptions: (input: Types.ScheduleGetInput) =>
           queryOptions({
             queryKey: ["schedule", "get", input] as const,
             queryFn: (context) => client["schedule"]["get"](input, { signal: context.signal }),
@@ -1345,7 +1160,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "create"] as const,
-            mutationFn: (input: ScheduleCreateInput) => client["schedule"]["create"](input),
+            mutationFn: (input: Types.ScheduleCreateInput) => client["schedule"]["create"](input),
           }),
       },
       update: {
@@ -1353,7 +1168,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "update"] as const,
-            mutationFn: (input: ScheduleUpdateInput) => client["schedule"]["update"](input),
+            mutationFn: (input: Types.ScheduleUpdateInput) => client["schedule"]["update"](input),
           }),
       },
       archive: {
@@ -1361,7 +1176,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "archive"] as const,
-            mutationFn: (input: ScheduleArchiveInput) => client["schedule"]["archive"](input),
+            mutationFn: (input: Types.ScheduleArchiveInput) => client["schedule"]["archive"](input),
           }),
       },
       pause: {
@@ -1369,7 +1184,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "pause"] as const,
-            mutationFn: (input: SchedulePauseInput) => client["schedule"]["pause"](input),
+            mutationFn: (input: Types.SchedulePauseInput) => client["schedule"]["pause"](input),
           }),
       },
       resume: {
@@ -1377,7 +1192,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "resume"] as const,
-            mutationFn: (input: ScheduleResumeInput) => client["schedule"]["resume"](input),
+            mutationFn: (input: Types.ScheduleResumeInput) => client["schedule"]["resume"](input),
           }),
       },
       run: {
@@ -1385,15 +1200,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["schedule", "run"] as const,
-            mutationFn: (input: ScheduleRunInput) => client["schedule"]["run"](input),
+            mutationFn: (input: Types.ScheduleRunInput) => client["schedule"]["run"](input),
           }),
       },
     },
     "schedule-run": {
       list: {
-        queryKey: (input?: ScheduleRunListInput) =>
+        queryKey: (input?: Types.ScheduleRunListInput) =>
           input === undefined ? (["schedule-run", "list"] as const) : (["schedule-run", "list", input] as const),
-        queryOptions: (input: ScheduleRunListInput) =>
+        queryOptions: (input: Types.ScheduleRunListInput) =>
           queryOptions({
             queryKey: ["schedule-run", "list", input] as const,
             queryFn: (context) => client["schedule-run"]["list"](input, { signal: context.signal }),
@@ -1402,18 +1217,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     webhook: {
       list: {
-        queryKey: (input?: WebhookListInput) =>
+        queryKey: (input?: Types.WebhookListInput) =>
           input === undefined ? (["webhook", "list"] as const) : (["webhook", "list", input] as const),
-        queryOptions: (input: WebhookListInput) =>
+        queryOptions: (input: Types.WebhookListInput) =>
           queryOptions({
             queryKey: ["webhook", "list", input] as const,
             queryFn: (context) => client["webhook"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: WebhookGetInput) =>
+        queryKey: (input?: Types.WebhookGetInput) =>
           input === undefined ? (["webhook", "get"] as const) : (["webhook", "get", input] as const),
-        queryOptions: (input: WebhookGetInput) =>
+        queryOptions: (input: Types.WebhookGetInput) =>
           queryOptions({
             queryKey: ["webhook", "get", input] as const,
             queryFn: (context) => client["webhook"]["get"](input, { signal: context.signal }),
@@ -1424,7 +1239,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "create"] as const,
-            mutationFn: (input: WebhookCreateInput) => client["webhook"]["create"](input),
+            mutationFn: (input: Types.WebhookCreateInput) => client["webhook"]["create"](input),
           }),
       },
       update: {
@@ -1432,7 +1247,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "update"] as const,
-            mutationFn: (input: WebhookUpdateInput) => client["webhook"]["update"](input),
+            mutationFn: (input: Types.WebhookUpdateInput) => client["webhook"]["update"](input),
           }),
       },
       archive: {
@@ -1440,7 +1255,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "archive"] as const,
-            mutationFn: (input: WebhookArchiveInput) => client["webhook"]["archive"](input),
+            mutationFn: (input: Types.WebhookArchiveInput) => client["webhook"]["archive"](input),
           }),
       },
       rotateUrl: {
@@ -1448,7 +1263,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "rotateUrl"] as const,
-            mutationFn: (input: WebhookRotateUrlInput) => client["webhook"]["rotateUrl"](input),
+            mutationFn: (input: Types.WebhookRotateUrlInput) => client["webhook"]["rotateUrl"](input),
           }),
       },
       setSigningSecret: {
@@ -1456,7 +1271,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "setSigningSecret"] as const,
-            mutationFn: (input: WebhookSetSigningSecretInput) => client["webhook"]["setSigningSecret"](input),
+            mutationFn: (input: Types.WebhookSetSigningSecretInput) => client["webhook"]["setSigningSecret"](input),
           }),
       },
       revealSigningSecret: {
@@ -1464,7 +1279,8 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "revealSigningSecret"] as const,
-            mutationFn: (input: WebhookRevealSigningSecretInput) => client["webhook"]["revealSigningSecret"](input),
+            mutationFn: (input: Types.WebhookRevealSigningSecretInput) =>
+              client["webhook"]["revealSigningSecret"](input),
           }),
       },
       test: {
@@ -1472,7 +1288,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "test"] as const,
-            mutationFn: (input: WebhookTestInput) => client["webhook"]["test"](input),
+            mutationFn: (input: Types.WebhookTestInput) => client["webhook"]["test"](input),
           }),
       },
       replay: {
@@ -1480,15 +1296,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook", "replay"] as const,
-            mutationFn: (input: WebhookReplayInput) => client["webhook"]["replay"](input),
+            mutationFn: (input: Types.WebhookReplayInput) => client["webhook"]["replay"](input),
           }),
       },
     },
     "webhook-request": {
       list: {
-        queryKey: (input?: WebhookRequestListInput) =>
+        queryKey: (input?: Types.WebhookRequestListInput) =>
           input === undefined ? (["webhook-request", "list"] as const) : (["webhook-request", "list", input] as const),
-        queryOptions: (input: WebhookRequestListInput) =>
+        queryOptions: (input: Types.WebhookRequestListInput) =>
           queryOptions({
             queryKey: ["webhook-request", "list", input] as const,
             queryFn: (context) => client["webhook-request"]["list"](input, { signal: context.signal }),
@@ -1499,24 +1315,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["webhook-request", "get"] as const,
-            mutationFn: (input: WebhookRequestGetInput) => client["webhook-request"]["get"](input),
+            mutationFn: (input: Types.WebhookRequestGetInput) => client["webhook-request"]["get"](input),
           }),
       },
     },
     artifact: {
       list: {
-        queryKey: (input?: ArtifactListInput) =>
+        queryKey: (input?: Types.ArtifactListInput) =>
           input === undefined ? (["artifact", "list"] as const) : (["artifact", "list", input] as const),
-        queryOptions: (input: ArtifactListInput) =>
+        queryOptions: (input: Types.ArtifactListInput) =>
           queryOptions({
             queryKey: ["artifact", "list", input] as const,
             queryFn: (context) => client["artifact"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: ArtifactGetInput) =>
+        queryKey: (input?: Types.ArtifactGetInput) =>
           input === undefined ? (["artifact", "get"] as const) : (["artifact", "get", input] as const),
-        queryOptions: (input: ArtifactGetInput) =>
+        queryOptions: (input: Types.ArtifactGetInput) =>
           queryOptions({
             queryKey: ["artifact", "get", input] as const,
             queryFn: (context) => client["artifact"]["get"](input, { signal: context.signal }),
@@ -1527,7 +1343,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["artifact", "update"] as const,
-            mutationFn: (input: ArtifactUpdateInput) => client["artifact"]["update"](input),
+            mutationFn: (input: Types.ArtifactUpdateInput) => client["artifact"]["update"](input),
           }),
       },
       archive: {
@@ -1535,24 +1351,24 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["artifact", "archive"] as const,
-            mutationFn: (input: ArtifactArchiveInput) => client["artifact"]["archive"](input),
+            mutationFn: (input: Types.ArtifactArchiveInput) => client["artifact"]["archive"](input),
           }),
       },
     },
     credential: {
       list: {
-        queryKey: (input?: CredentialListInput) =>
+        queryKey: (input?: Types.CredentialListInput) =>
           input === undefined ? (["credential", "list"] as const) : (["credential", "list", input] as const),
-        queryOptions: (input: CredentialListInput) =>
+        queryOptions: (input: Types.CredentialListInput) =>
           queryOptions({
             queryKey: ["credential", "list", input] as const,
             queryFn: (context) => client["credential"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: CredentialGetInput) =>
+        queryKey: (input?: Types.CredentialGetInput) =>
           input === undefined ? (["credential", "get"] as const) : (["credential", "get", input] as const),
-        queryOptions: (input: CredentialGetInput) =>
+        queryOptions: (input: Types.CredentialGetInput) =>
           queryOptions({
             queryKey: ["credential", "get", input] as const,
             queryFn: (context) => client["credential"]["get"](input, { signal: context.signal }),
@@ -1563,7 +1379,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "create"] as const,
-            mutationFn: (input: CredentialCreateInput) => client["credential"]["create"](input),
+            mutationFn: (input: Types.CredentialCreateInput) => client["credential"]["create"](input),
           }),
       },
       update: {
@@ -1571,7 +1387,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "update"] as const,
-            mutationFn: (input: CredentialUpdateInput) => client["credential"]["update"](input),
+            mutationFn: (input: Types.CredentialUpdateInput) => client["credential"]["update"](input),
           }),
       },
       rotate: {
@@ -1579,7 +1395,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "rotate"] as const,
-            mutationFn: (input: CredentialRotateInput) => client["credential"]["rotate"](input),
+            mutationFn: (input: Types.CredentialRotateInput) => client["credential"]["rotate"](input),
           }),
       },
       move: {
@@ -1587,7 +1403,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "move"] as const,
-            mutationFn: (input: CredentialMoveInput) => client["credential"]["move"](input),
+            mutationFn: (input: Types.CredentialMoveInput) => client["credential"]["move"](input),
           }),
       },
       copy: {
@@ -1595,7 +1411,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "copy"] as const,
-            mutationFn: (input: CredentialCopyInput) => client["credential"]["copy"](input),
+            mutationFn: (input: Types.CredentialCopyInput) => client["credential"]["copy"](input),
           }),
       },
       remove: {
@@ -1603,7 +1419,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["credential", "remove"] as const,
-            mutationFn: (input: CredentialRemoveInput) => client["credential"]["remove"](input),
+            mutationFn: (input: Types.CredentialRemoveInput) => client["credential"]["remove"](input),
           }),
       },
     },
@@ -1614,7 +1430,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["credential-connect", "credential", "connect"] as const,
-              mutationFn: (input: CredentialConnectCredentialConnectInput) =>
+              mutationFn: (input: Types.CredentialConnectCredentialConnectInput) =>
                 client["credential-connect"]["credential"]["connect"](input),
             }),
         },
@@ -1622,9 +1438,9 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "oauth-session": {
       get: {
-        queryKey: (input?: OauthSessionGetInput) =>
+        queryKey: (input?: Types.OauthSessionGetInput) =>
           input === undefined ? (["oauth-session", "get"] as const) : (["oauth-session", "get", input] as const),
-        queryOptions: (input: OauthSessionGetInput) =>
+        queryOptions: (input: Types.OauthSessionGetInput) =>
           queryOptions({
             queryKey: ["oauth-session", "get", input] as const,
             queryFn: (context) => client["oauth-session"]["get"](input, { signal: context.signal }),
@@ -1633,18 +1449,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
     },
     "oauth-app": {
       list: {
-        queryKey: (input?: OauthAppListInput) =>
+        queryKey: (input?: Types.OauthAppListInput) =>
           input === undefined ? (["oauth-app", "list"] as const) : (["oauth-app", "list", input] as const),
-        queryOptions: (input: OauthAppListInput) =>
+        queryOptions: (input: Types.OauthAppListInput) =>
           queryOptions({
             queryKey: ["oauth-app", "list", input] as const,
             queryFn: (context) => client["oauth-app"]["list"](input, { signal: context.signal }),
           }),
       },
       get: {
-        queryKey: (input?: OauthAppGetInput) =>
+        queryKey: (input?: Types.OauthAppGetInput) =>
           input === undefined ? (["oauth-app", "get"] as const) : (["oauth-app", "get", input] as const),
-        queryOptions: (input: OauthAppGetInput) =>
+        queryOptions: (input: Types.OauthAppGetInput) =>
           queryOptions({
             queryKey: ["oauth-app", "get", input] as const,
             queryFn: (context) => client["oauth-app"]["get"](input, { signal: context.signal }),
@@ -1655,7 +1471,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["oauth-app", "create"] as const,
-            mutationFn: (input: OauthAppCreateInput) => client["oauth-app"]["create"](input),
+            mutationFn: (input: Types.OauthAppCreateInput) => client["oauth-app"]["create"](input),
           }),
       },
       update: {
@@ -1663,7 +1479,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["oauth-app", "update"] as const,
-            mutationFn: (input: OauthAppUpdateInput) => client["oauth-app"]["update"](input),
+            mutationFn: (input: Types.OauthAppUpdateInput) => client["oauth-app"]["update"](input),
           }),
       },
       archive: {
@@ -1671,7 +1487,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["oauth-app", "archive"] as const,
-            mutationFn: (input: OauthAppArchiveInput) => client["oauth-app"]["archive"](input),
+            mutationFn: (input: Types.OauthAppArchiveInput) => client["oauth-app"]["archive"](input),
           }),
       },
     },
@@ -1682,7 +1498,8 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "signIn", "start"] as const,
-              mutationFn: (input: RenInferenceSignInStartInput) => client["ren-inference"]["signIn"]["start"](input),
+              mutationFn: (input: Types.RenInferenceSignInStartInput) =>
+                client["ren-inference"]["signIn"]["start"](input),
             }),
         },
         complete: {
@@ -1690,7 +1507,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "signIn", "complete"] as const,
-              mutationFn: (input: RenInferenceSignInCompleteInput) =>
+              mutationFn: (input: Types.RenInferenceSignInCompleteInput) =>
                 client["ren-inference"]["signIn"]["complete"](input),
             }),
         },
@@ -1709,7 +1526,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "connection", "rename"] as const,
-              mutationFn: (input: RenInferenceConnectionRenameInput) =>
+              mutationFn: (input: Types.RenInferenceConnectionRenameInput) =>
                 client["ren-inference"]["connection"]["rename"](input),
             }),
         },
@@ -1718,7 +1535,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "connection", "remove"] as const,
-              mutationFn: (input: RenInferenceConnectionRemoveInput) =>
+              mutationFn: (input: Types.RenInferenceConnectionRemoveInput) =>
                 client["ren-inference"]["connection"]["remove"](input),
             }),
         },
@@ -1733,11 +1550,11 @@ export function make(client: ReturnType<typeof Ren.make>) {
             }),
         },
         usage: {
-          queryKey: (input?: RenInferenceKeyUsageInput) =>
+          queryKey: (input?: Types.RenInferenceKeyUsageInput) =>
             input === undefined
               ? (["ren-inference", "key", "usage"] as const)
               : (["ren-inference", "key", "usage", input] as const),
-          queryOptions: (input: RenInferenceKeyUsageInput) =>
+          queryOptions: (input: Types.RenInferenceKeyUsageInput) =>
             queryOptions({
               queryKey: ["ren-inference", "key", "usage", input] as const,
               queryFn: (context) => client["ren-inference"]["key"]["usage"](input, { signal: context.signal }),
@@ -1748,7 +1565,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "key", "create"] as const,
-              mutationFn: (input: RenInferenceKeyCreateInput) => client["ren-inference"]["key"]["create"](input),
+              mutationFn: (input: Types.RenInferenceKeyCreateInput) => client["ren-inference"]["key"]["create"](input),
             }),
         },
         revoke: {
@@ -1756,15 +1573,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["ren-inference", "key", "revoke"] as const,
-              mutationFn: (input: RenInferenceKeyRevokeInput) => client["ren-inference"]["key"]["revoke"](input),
+              mutationFn: (input: Types.RenInferenceKeyRevokeInput) => client["ren-inference"]["key"]["revoke"](input),
             }),
         },
         secret: {
-          queryKey: (input?: RenInferenceKeySecretInput) =>
+          queryKey: (input?: Types.RenInferenceKeySecretInput) =>
             input === undefined
               ? (["ren-inference", "key", "secret"] as const)
               : (["ren-inference", "key", "secret", input] as const),
-          queryOptions: (input: RenInferenceKeySecretInput) =>
+          queryOptions: (input: Types.RenInferenceKeySecretInput) =>
             queryOptions({
               queryKey: ["ren-inference", "key", "secret", input] as const,
               queryFn: (context) => client["ren-inference"]["key"]["secret"](input, { signal: context.signal }),
@@ -1776,7 +1593,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["ren-inference", "harness-plan"] as const,
-            mutationFn: (input: RenInferenceHarnessPlanInput) => client["ren-inference"]["harness-plan"](input),
+            mutationFn: (input: Types.RenInferenceHarnessPlanInput) => client["ren-inference"]["harness-plan"](input),
           }),
       },
     },
@@ -1794,7 +1611,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["provider", "update"] as const,
-            mutationFn: (input: ProviderUpdateInput) => client["provider"]["update"](input),
+            mutationFn: (input: Types.ProviderUpdateInput) => client["provider"]["update"](input),
           }),
       },
       key: {
@@ -1803,7 +1620,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["provider", "key", "save"] as const,
-              mutationFn: (input: ProviderKeySaveInput) => client["provider"]["key"]["save"](input),
+              mutationFn: (input: Types.ProviderKeySaveInput) => client["provider"]["key"]["save"](input),
             }),
         },
         remove: {
@@ -1811,17 +1628,17 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["provider", "key", "remove"] as const,
-              mutationFn: (input: ProviderKeyRemoveInput) => client["provider"]["key"]["remove"](input),
+              mutationFn: (input: Types.ProviderKeyRemoveInput) => client["provider"]["key"]["remove"](input),
             }),
         },
       },
       models: {
         list: {
-          queryKey: (input?: ProviderModelsListInput) =>
+          queryKey: (input?: Types.ProviderModelsListInput) =>
             input === undefined
               ? (["provider", "models", "list"] as const)
               : (["provider", "models", "list", input] as const),
-          queryOptions: (input: ProviderModelsListInput) =>
+          queryOptions: (input: Types.ProviderModelsListInput) =>
             queryOptions({
               queryKey: ["provider", "models", "list", input] as const,
               queryFn: (context) => client["provider"]["models"]["list"](input, { signal: context.signal }),
@@ -1832,16 +1649,16 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["provider", "models", "update"] as const,
-              mutationFn: (input: ProviderModelsUpdateInput) => client["provider"]["models"]["update"](input),
+              mutationFn: (input: Types.ProviderModelsUpdateInput) => client["provider"]["models"]["update"](input),
             }),
         },
       },
     },
     limits: {
       get: {
-        queryKey: (input?: LimitsGetInput) =>
+        queryKey: (input?: Types.LimitsGetInput) =>
           input === undefined ? (["limits", "get"] as const) : (["limits", "get", input] as const),
-        queryOptions: (input: LimitsGetInput) =>
+        queryOptions: (input: Types.LimitsGetInput) =>
           queryOptions({
             queryKey: ["limits", "get", input] as const,
             queryFn: (context) => client["limits"]["get"](input, { signal: context.signal }),
@@ -1869,22 +1686,22 @@ export function make(client: ReturnType<typeof Ren.make>) {
       },
       invoice: {
         list: {
-          queryKey: (input?: BillingInvoiceListInput) =>
+          queryKey: (input?: Types.BillingInvoiceListInput) =>
             input === undefined
               ? (["billing", "invoice", "list"] as const)
               : (["billing", "invoice", "list", input] as const),
-          queryOptions: (input: BillingInvoiceListInput) =>
+          queryOptions: (input: Types.BillingInvoiceListInput) =>
             queryOptions({
               queryKey: ["billing", "invoice", "list", input] as const,
               queryFn: (context) => client["billing"]["invoice"]["list"](input, { signal: context.signal }),
             }),
         },
         url: {
-          queryKey: (input?: BillingInvoiceUrlInput) =>
+          queryKey: (input?: Types.BillingInvoiceUrlInput) =>
             input === undefined
               ? (["billing", "invoice", "url"] as const)
               : (["billing", "invoice", "url", input] as const),
-          queryOptions: (input: BillingInvoiceUrlInput) =>
+          queryOptions: (input: Types.BillingInvoiceUrlInput) =>
             queryOptions({
               queryKey: ["billing", "invoice", "url", input] as const,
               queryFn: (context) => client["billing"]["invoice"]["url"](input, { signal: context.signal }),
@@ -1896,7 +1713,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["billing", "subscribe"] as const,
-            mutationFn: (input: BillingSubscribeInput) => client["billing"]["subscribe"](input),
+            mutationFn: (input: Types.BillingSubscribeInput) => client["billing"]["subscribe"](input),
           }),
       },
       "change-plan": {
@@ -1904,7 +1721,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["billing", "change-plan"] as const,
-            mutationFn: (input: BillingChangePlanInput) => client["billing"]["change-plan"](input),
+            mutationFn: (input: Types.BillingChangePlanInput) => client["billing"]["change-plan"](input),
           }),
       },
       cancel: {
@@ -1938,7 +1755,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["onboarding", "complete"] as const,
-            mutationFn: (input: OnboardingCompleteInput) => client["onboarding"]["complete"](input),
+            mutationFn: (input: Types.OnboardingCompleteInput) => client["onboarding"]["complete"](input),
           }),
       },
       dismiss: {
@@ -1946,15 +1763,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["onboarding", "dismiss"] as const,
-            mutationFn: (input: OnboardingDismissInput) => client["onboarding"]["dismiss"](input),
+            mutationFn: (input: Types.OnboardingDismissInput) => client["onboarding"]["dismiss"](input),
           }),
       },
     },
     "channel-install": {
       list: {
-        queryKey: (input?: ChannelInstallListInput) =>
+        queryKey: (input?: Types.ChannelInstallListInput) =>
           input === undefined ? (["channel-install", "list"] as const) : (["channel-install", "list", input] as const),
-        queryOptions: (input: ChannelInstallListInput) =>
+        queryOptions: (input: Types.ChannelInstallListInput) =>
           queryOptions({
             queryKey: ["channel-install", "list", input] as const,
             queryFn: (context) => client["channel-install"]["list"](input, { signal: context.signal }),
@@ -1965,7 +1782,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["channel-install", "update"] as const,
-            mutationFn: (input: ChannelInstallUpdateInput) => client["channel-install"]["update"](input),
+            mutationFn: (input: Types.ChannelInstallUpdateInput) => client["channel-install"]["update"](input),
           }),
       },
       remove: {
@@ -1973,15 +1790,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["channel-install", "remove"] as const,
-            mutationFn: (input: ChannelInstallRemoveInput) => client["channel-install"]["remove"](input),
+            mutationFn: (input: Types.ChannelInstallRemoveInput) => client["channel-install"]["remove"](input),
           }),
       },
     },
     "channel-mapping": {
       list: {
-        queryKey: (input?: ChannelMappingListInput) =>
+        queryKey: (input?: Types.ChannelMappingListInput) =>
           input === undefined ? (["channel-mapping", "list"] as const) : (["channel-mapping", "list", input] as const),
-        queryOptions: (input: ChannelMappingListInput) =>
+        queryOptions: (input: Types.ChannelMappingListInput) =>
           queryOptions({
             queryKey: ["channel-mapping", "list", input] as const,
             queryFn: (context) => client["channel-mapping"]["list"](input, { signal: context.signal }),
@@ -1992,7 +1809,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["channel-mapping", "create"] as const,
-            mutationFn: (input: ChannelMappingCreateInput) => client["channel-mapping"]["create"](input),
+            mutationFn: (input: Types.ChannelMappingCreateInput) => client["channel-mapping"]["create"](input),
           }),
       },
       remove: {
@@ -2000,7 +1817,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["channel-mapping", "remove"] as const,
-            mutationFn: (input: ChannelMappingRemoveInput) => client["channel-mapping"]["remove"](input),
+            mutationFn: (input: Types.ChannelMappingRemoveInput) => client["channel-mapping"]["remove"](input),
           }),
       },
     },
@@ -2021,7 +1838,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["channel-connect", "channel-install", "start"] as const,
-              mutationFn: (input: ChannelConnectChannelInstallStartInput) =>
+              mutationFn: (input: Types.ChannelConnectChannelInstallStartInput) =>
                 client["channel-connect"]["channel-install"]["start"](input),
             }),
         },
@@ -2030,18 +1847,18 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions: () =>
             mutationOptions({
               mutationKey: ["channel-connect", "channel-install", "request-connect"] as const,
-              mutationFn: (input: ChannelConnectChannelInstallRequestConnectInput) =>
+              mutationFn: (input: Types.ChannelConnectChannelInstallRequestConnectInput) =>
                 client["channel-connect"]["channel-install"]["request-connect"](input),
             }),
         },
       },
       "channel-place": {
         list: {
-          queryKey: (input?: ChannelConnectChannelPlaceListInput) =>
+          queryKey: (input?: Types.ChannelConnectChannelPlaceListInput) =>
             input === undefined
               ? (["channel-connect", "channel-place", "list"] as const)
               : (["channel-connect", "channel-place", "list", input] as const),
-          queryOptions: (input: ChannelConnectChannelPlaceListInput) =>
+          queryOptions: (input: Types.ChannelConnectChannelPlaceListInput) =>
             queryOptions({
               queryKey: ["channel-connect", "channel-place", "list", input] as const,
               queryFn: (context) =>
@@ -2078,7 +1895,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["infra", "pull"] as const,
-            mutationFn: (input?: InfraPullInput) => client["infra"]["pull"](input),
+            mutationFn: (input?: Types.InfraPullInput) => client["infra"]["pull"](input),
           }),
       },
       plan: {
@@ -2086,7 +1903,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["infra", "plan"] as const,
-            mutationFn: (input: InfraPlanInput) => client["infra"]["plan"](input),
+            mutationFn: (input: Types.InfraPlanInput) => client["infra"]["plan"](input),
           }),
       },
       apply: {
@@ -2094,15 +1911,15 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["infra", "apply"] as const,
-            mutationFn: (input: InfraApplyInput) => client["infra"]["apply"](input),
+            mutationFn: (input: Types.InfraApplyInput) => client["infra"]["apply"](input),
           }),
       },
     },
     insights: {
       query: {
-        queryKey: (input?: InsightsQueryInput) =>
+        queryKey: (input?: Types.InsightsQueryInput) =>
           input === undefined ? (["insights", "query"] as const) : (["insights", "query", input] as const),
-        queryOptions: (input: InsightsQueryInput) =>
+        queryOptions: (input: Types.InsightsQueryInput) =>
           queryOptions({
             queryKey: ["insights", "query", input] as const,
             queryFn: (context) => client["insights"]["query"](input, { signal: context.signal }),
@@ -2115,7 +1932,7 @@ export function make(client: ReturnType<typeof Ren.make>) {
         mutationOptions: () =>
           mutationOptions({
             mutationKey: ["feedback", "report"] as const,
-            mutationFn: (input: FeedbackReportInput) => client["feedback"]["report"](input),
+            mutationFn: (input: Types.FeedbackReportInput) => client["feedback"]["report"](input),
           }),
       },
     },

@@ -120,6 +120,9 @@ function promiseSuccessSchema(schema: Schema.Top) {
     : Schema.make<Schema.Top>(schema.events.ast)
 }
 
+const inputShapeName = (prefix: string, source: "params" | "query" | "headers" | "payload") =>
+  `${prefix}${Names.identifierPart(source)}`
+
 function renderEndpointTypes(
   group: Types.Group,
   endpoint: Types.Endpoint,
@@ -133,6 +136,7 @@ function renderEndpointTypes(
     headers: endpoint.headers,
     payload: endpoint.payloads[0],
   }
+  const shapes = new Map<string, string>()
   const input = Operations.promiseInput(endpoint)
     .map((field) => {
       if (field.source === "wildcard") return `readonly ${JSON.stringify(field.name)}: string`
@@ -141,15 +145,16 @@ function renderEndpointTypes(
         throw new Errors.GenerationError({ reason: `Missing input schema: ${prefix}.${field.name}` })
       if (SchemaShape.isBinaryPayload(endpoint) && field.source === "payload")
         return `readonly ${JSON.stringify(field.name)}${field.optional ? "?" : ""}: Blob | Uint8Array`
-      const type =
-        SchemaShape.isOpaquePayload(endpoint) && field.source === "payload"
-          ? typeOf(schema)
-          : `(${typeOf(schema, { decoded: field.source === "query" })})[${JSON.stringify(field.name)}]`
-      return `readonly ${JSON.stringify(field.name)}${field.optional ? "?" : ""}: ${type}`
+      if (SchemaShape.isOpaquePayload(endpoint) && field.source === "payload")
+        return `readonly ${JSON.stringify(field.name)}${field.optional ? "?" : ""}: ${typeOf(schema)}`
+      const shape = inputShapeName(prefix, field.source)
+      shapes.set(shape, typeOf(schema, { decoded: field.source === "query" }))
+      return `readonly ${JSON.stringify(field.name)}${field.optional ? "?" : ""}: ${shape}[${JSON.stringify(field.name)}]`
     })
     .join("; ")
   const success = outputTypeOf(promiseSuccessSchema(endpoint.successes[0]))
   return [
+    ...[...shapes].map(([shape, type]) => `type ${shape} = ${type}`),
     ...(Operations.promiseInputMode(endpoint) === "none" ? [] : [`export type ${prefix}Input = { ${input} }`]),
     `export type ${prefix}Output = ${endpoint.unwrapData ? `(${success})["data"]` : success}`,
   ]
@@ -206,7 +211,11 @@ export function renderPromiseTypes(groups: ReadonlyArray<Types.Group>, options: 
     ...groups.flatMap((group) =>
       group.endpoints.flatMap((endpoint) => {
         const prefix = Names.promiseTypePrefix(group.identifier, endpoint.clientPath)
-        return [`${prefix}Input`, `${prefix}Output`]
+        return [
+          `${prefix}Input`,
+          `${prefix}Output`,
+          ...(["params", "query", "headers", "payload"] as const).map((source) => inputShapeName(prefix, source)),
+        ]
       }),
     ),
   ])

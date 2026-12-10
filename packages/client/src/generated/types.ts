@@ -2258,309 +2258,118 @@ export type MeGetOutput = AuthMe
 
 export type MeRequestDeletionOutput = void
 
-export type InvitationPreviewInput = { readonly id: { readonly id: string }["id"] }
+type InvitationPreviewParams = { readonly id: string }
+
+export type InvitationPreviewInput = { readonly id: InvitationPreviewParams["id"] }
 
 export type InvitationPreviewOutput = InvitationPreview
 
+type SpaceListQuery = {
+  readonly joined?: boolean | undefined
+  readonly kind?: ("shared" | "private") | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type SpaceListInput = {
-  readonly joined?: {
-    readonly joined?: boolean | undefined
-    readonly kind?: ("shared" | "private") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["joined"]
-  readonly kind?: {
-    readonly joined?: boolean | undefined
-    readonly kind?: ("shared" | "private") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["kind"]
-  readonly page: {
-    readonly joined?: boolean | undefined
-    readonly kind?: ("shared" | "private") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly joined?: boolean | undefined
-    readonly kind?: ("shared" | "private") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly joined?: SpaceListQuery["joined"]
+  readonly kind?: SpaceListQuery["kind"]
+  readonly page: SpaceListQuery["page"]
+  readonly pageSize: SpaceListQuery["pageSize"]
 }
 
 export type SpaceListOutput = SpacePage
 
-export type SpaceGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type SpaceGetParams = { readonly idOrSlug: string }
+
+export type SpaceGetInput = { readonly idOrSlug: SpaceGetParams["idOrSlug"] }
 
 export type SpaceGetOutput = SpaceInfo
 
+type SpaceCreatePayload = {
+  readonly name: string
+  readonly slug?: string | undefined
+  readonly description?: string | undefined
+}
+
 export type SpaceCreateInput = {
-  readonly name: {
-    readonly name: string
-    readonly slug?: string | undefined
-    readonly description?: string | undefined
-  }["name"]
-  readonly slug?: {
-    readonly name: string
-    readonly slug?: string | undefined
-    readonly description?: string | undefined
-  }["slug"]
-  readonly description?: {
-    readonly name: string
-    readonly slug?: string | undefined
-    readonly description?: string | undefined
-  }["description"]
+  readonly name: SpaceCreatePayload["name"]
+  readonly slug?: SpaceCreatePayload["slug"]
+  readonly description?: SpaceCreatePayload["description"]
 }
 
 export type SpaceCreateOutput = SpaceInfo
 
-export type SpaceUpdateInput = {
-  readonly id: { readonly id: string }["id"]
+type SpaceUpdateParams = { readonly id: string }
+
+type SpaceUpdatePayload = {
   readonly factory?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
+    readonly maxHandoffs?: number
+    readonly agents: ReadonlyArray<{
+      readonly agentId: string
+      readonly maxRuns?: number
+      readonly finish?: true
+      readonly to?: ReadonlyArray<{
         readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
+        readonly max?: number
+        readonly else?: string
+        readonly start?: "new" | "continue"
       }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["factory"]
-  readonly name?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["name"]
-  readonly description?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["description"]
-  readonly icon?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["icon"]
-  readonly brainScope?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["brainScope"]
-  readonly brain?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["brain"]
-  readonly hand?: {
-    readonly factory?: {
-      readonly maxHandoffs?: number
-      readonly agents: ReadonlyArray<{
-        readonly agentId: string
-        readonly maxRuns?: number
-        readonly finish?: true
-        readonly to?: ReadonlyArray<{
-          readonly agentId: string
-          readonly max?: number
-          readonly else?: string
-          readonly start?: "new" | "continue"
-        }>
-      }>
-    } | null
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly brainScope?: ("session" | "space") | null
-    readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
-    readonly hand?:
-      | (
-          | { readonly placement: "colocated" }
-          | { readonly placement: "remote"; readonly environmentTemplateId: string }
-          | { readonly placement: "none" }
-        )
-      | null
-  }["hand"]
+    }>
+  } | null
+  readonly name?: string | null
+  readonly description?: string | null | null
+  readonly icon?: string | null | null
+  readonly brainScope?: ("session" | "space") | null
+  readonly brain?: { readonly provider: string | null; readonly environmentTemplateId: string | null } | null
+  readonly hand?:
+    | (
+        | { readonly placement: "colocated" }
+        | { readonly placement: "remote"; readonly environmentTemplateId: string }
+        | { readonly placement: "none" }
+      )
+    | null
+}
+
+export type SpaceUpdateInput = {
+  readonly id: SpaceUpdateParams["id"]
+  readonly factory?: SpaceUpdatePayload["factory"]
+  readonly name?: SpaceUpdatePayload["name"]
+  readonly description?: SpaceUpdatePayload["description"]
+  readonly icon?: SpaceUpdatePayload["icon"]
+  readonly brainScope?: SpaceUpdatePayload["brainScope"]
+  readonly brain?: SpaceUpdatePayload["brain"]
+  readonly hand?: SpaceUpdatePayload["hand"]
 }
 
 export type SpaceUpdateOutput = SpaceInfo
 
-export type SpaceArchiveInput = { readonly id: { readonly id: string }["id"] }
+type SpaceArchiveParams = { readonly id: string }
+
+export type SpaceArchiveInput = { readonly id: SpaceArchiveParams["id"] }
 
 export type SpaceArchiveOutput = SpaceInfo
 
-export type SpaceShutdownInput = { readonly id: { readonly id: string }["id"] }
+type SpaceShutdownParams = { readonly id: string }
+
+export type SpaceShutdownInput = { readonly id: SpaceShutdownParams["id"] }
 
 export type SpaceShutdownOutput = SpaceInfo
 
+type SpaceMemberListQuery = {
+  readonly spaceId?: string | undefined
+  readonly userId?: string | undefined
+  readonly status?: ("active" | "pending") | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type SpaceMemberListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly userId?: string | undefined
-    readonly status?: ("active" | "pending") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly userId?: {
-    readonly spaceId?: string | undefined
-    readonly userId?: string | undefined
-    readonly status?: ("active" | "pending") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["userId"]
-  readonly status?: {
-    readonly spaceId?: string | undefined
-    readonly userId?: string | undefined
-    readonly status?: ("active" | "pending") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly userId?: string | undefined
-    readonly status?: ("active" | "pending") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly userId?: string | undefined
-    readonly status?: ("active" | "pending") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: SpaceMemberListQuery["spaceId"]
+  readonly userId?: SpaceMemberListQuery["userId"]
+  readonly status?: SpaceMemberListQuery["status"]
+  readonly page: SpaceMemberListQuery["page"]
+  readonly pageSize: SpaceMemberListQuery["pageSize"]
 }
 
 export type SpaceMemberListOutput = SpaceMemberPage
@@ -2573,301 +2382,199 @@ export type SpaceMemberCreateInput = {
 
 export type SpaceMemberCreateOutput = SpaceMemberInfo
 
-export type SpaceMemberArchiveInput = { readonly id: { readonly id: string | string }["id"] }
+type SpaceMemberArchiveParams = { readonly id: string | string }
+
+export type SpaceMemberArchiveInput = { readonly id: SpaceMemberArchiveParams["id"] }
 
 export type SpaceMemberArchiveOutput = SpaceMemberInfo
 
+type SpaceJoinRequestListQuery = {
+  readonly spaceId?: string | undefined
+  readonly status?: ("pending" | "approved" | "declined" | "cancelled") | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type SpaceJoinRequestListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("pending" | "approved" | "declined" | "cancelled") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly status?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("pending" | "approved" | "declined" | "cancelled") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("pending" | "approved" | "declined" | "cancelled") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("pending" | "approved" | "declined" | "cancelled") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: SpaceJoinRequestListQuery["spaceId"]
+  readonly status?: SpaceJoinRequestListQuery["status"]
+  readonly page: SpaceJoinRequestListQuery["page"]
+  readonly pageSize: SpaceJoinRequestListQuery["pageSize"]
 }
 
 export type SpaceJoinRequestListOutput = SpaceJoinRequestPage
 
+type SpaceJoinRequestCreatePayload = { readonly spaceId: string; readonly note?: string | undefined }
+
 export type SpaceJoinRequestCreateInput = {
-  readonly spaceId: { readonly spaceId: string; readonly note?: string | undefined }["spaceId"]
-  readonly note?: { readonly spaceId: string; readonly note?: string | undefined }["note"]
+  readonly spaceId: SpaceJoinRequestCreatePayload["spaceId"]
+  readonly note?: SpaceJoinRequestCreatePayload["note"]
 }
 
 export type SpaceJoinRequestCreateOutput = SpaceJoinRequestInfo
 
-export type SpaceJoinRequestApproveInput = { readonly id: { readonly id: string }["id"] }
+type SpaceJoinRequestApproveParams = { readonly id: string }
+
+export type SpaceJoinRequestApproveInput = { readonly id: SpaceJoinRequestApproveParams["id"] }
 
 export type SpaceJoinRequestApproveOutput = SpaceJoinRequestInfo
 
-export type SpaceJoinRequestDeclineInput = { readonly id: { readonly id: string }["id"] }
+type SpaceJoinRequestDeclineParams = { readonly id: string }
+
+export type SpaceJoinRequestDeclineInput = { readonly id: SpaceJoinRequestDeclineParams["id"] }
 
 export type SpaceJoinRequestDeclineOutput = SpaceJoinRequestInfo
 
-export type SpaceJoinRequestCancelInput = { readonly id: { readonly id: string }["id"] }
+type SpaceJoinRequestCancelParams = { readonly id: string }
+
+export type SpaceJoinRequestCancelInput = { readonly id: SpaceJoinRequestCancelParams["id"] }
 
 export type SpaceJoinRequestCancelOutput = SpaceJoinRequestInfo
 
-export type SpaceInviteLinkGetInput = { readonly id: { readonly id: string }["id"] }
+type SpaceInviteLinkGetParams = { readonly id: string }
+
+export type SpaceInviteLinkGetInput = { readonly id: SpaceInviteLinkGetParams["id"] }
 
 export type SpaceInviteLinkGetOutput = SpaceInviteLinkInfo
 
-export type SpaceInviteLinkResetInput = { readonly id: { readonly id: string }["id"] }
+type SpaceInviteLinkResetParams = { readonly id: string }
+
+export type SpaceInviteLinkResetInput = { readonly id: SpaceInviteLinkResetParams["id"] }
 
 export type SpaceInviteLinkResetOutput = SpaceInviteLinkInfo
 
-export type JoinLinkPreviewInput = { readonly token: { readonly token: string }["token"] }
+type JoinLinkPreviewParams = { readonly token: string }
+
+export type JoinLinkPreviewInput = { readonly token: JoinLinkPreviewParams["token"] }
 
 export type JoinLinkPreviewOutput = SpaceInviteLinkPreview
 
-export type JoinLinkAcceptInput = { readonly token: { readonly token: string }["token"] }
+type JoinLinkAcceptParams = { readonly token: string }
+
+export type JoinLinkAcceptInput = { readonly token: JoinLinkAcceptParams["token"] }
 
 export type JoinLinkAcceptOutput = SpaceInviteLinkJoined
 
+type OrganizationInviteLinkCreatePayload = {
+  readonly spaceIds: ReadonlyArray<string>
+  readonly expiresIn: "1d" | "7d" | "30d"
+}
+
 export type OrganizationInviteLinkCreateInput = {
-  readonly spaceIds: { readonly spaceIds: ReadonlyArray<string>; readonly expiresIn: "1d" | "7d" | "30d" }["spaceIds"]
-  readonly expiresIn: { readonly spaceIds: ReadonlyArray<string>; readonly expiresIn: "1d" | "7d" | "30d" }["expiresIn"]
+  readonly spaceIds: OrganizationInviteLinkCreatePayload["spaceIds"]
+  readonly expiresIn: OrganizationInviteLinkCreatePayload["expiresIn"]
 }
 
 export type OrganizationInviteLinkCreateOutput = OrganizationInviteLinkInfo
 
 export type OrganizationInviteLinkListOutput = OrganizationInviteLinkList
 
-export type OrganizationInviteLinkRevokeInput = { readonly id: { readonly id: string }["id"] }
+type OrganizationInviteLinkRevokeParams = { readonly id: string }
+
+export type OrganizationInviteLinkRevokeInput = { readonly id: OrganizationInviteLinkRevokeParams["id"] }
 
 export type OrganizationInviteLinkRevokeOutput = void
 
-export type OrganizationJoinLinkPreviewInput = { readonly token: { readonly token: string }["token"] }
+type OrganizationJoinLinkPreviewParams = { readonly token: string }
+
+export type OrganizationJoinLinkPreviewInput = { readonly token: OrganizationJoinLinkPreviewParams["token"] }
 
 export type OrganizationJoinLinkPreviewOutput = OrganizationInviteLinkPreview
 
-export type OrganizationJoinLinkAcceptInput = { readonly token: { readonly token: string }["token"] }
+type OrganizationJoinLinkAcceptParams = { readonly token: string }
+
+export type OrganizationJoinLinkAcceptInput = { readonly token: OrganizationJoinLinkAcceptParams["token"] }
 
 export type OrganizationJoinLinkAcceptOutput = OrganizationInviteLinkJoined
 
+type EnvironmentTemplateListQuery = { readonly page: number; readonly pageSize: number }
+
 export type EnvironmentTemplateListInput = {
-  readonly page: { readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
+  readonly page: EnvironmentTemplateListQuery["page"]
+  readonly pageSize: EnvironmentTemplateListQuery["pageSize"]
 }
 
 export type EnvironmentTemplateListOutput = EnvironmentTemplatePage
 
-export type EnvironmentTemplateGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type EnvironmentTemplateGetParams = { readonly idOrSlug: string }
+
+export type EnvironmentTemplateGetInput = { readonly idOrSlug: EnvironmentTemplateGetParams["idOrSlug"] }
 
 export type EnvironmentTemplateGetOutput = EnvironmentTemplateInfo
 
+type EnvironmentTemplateCreatePayload = {
+  readonly name: string
+  readonly description?: string | null
+  readonly provider: string
+  readonly config: JsonValue
+  readonly sessionsPerEnvironment?: number
+  readonly networking?:
+    | { readonly type: "unrestricted" }
+    | {
+        readonly type: "limited"
+        readonly allowPackageManagers: boolean
+        readonly allowMcpServers: boolean
+        readonly allowedHosts: ReadonlyArray<string>
+      }
+}
+
 export type EnvironmentTemplateCreateInput = {
-  readonly name: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["name"]
-  readonly description?: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["description"]
-  readonly provider: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["provider"]
-  readonly config: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["config"]
-  readonly sessionsPerEnvironment: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["sessionsPerEnvironment"]
-  readonly networking: {
-    readonly name: string
-    readonly description?: string | null
-    readonly provider: string
-    readonly config: JsonValue
-    readonly sessionsPerEnvironment?: number
-    readonly networking?:
-      | { readonly type: "unrestricted" }
-      | {
-          readonly type: "limited"
-          readonly allowPackageManagers: boolean
-          readonly allowMcpServers: boolean
-          readonly allowedHosts: ReadonlyArray<string>
-        }
-  }["networking"]
+  readonly name: EnvironmentTemplateCreatePayload["name"]
+  readonly description?: EnvironmentTemplateCreatePayload["description"]
+  readonly provider: EnvironmentTemplateCreatePayload["provider"]
+  readonly config: EnvironmentTemplateCreatePayload["config"]
+  readonly sessionsPerEnvironment: EnvironmentTemplateCreatePayload["sessionsPerEnvironment"]
+  readonly networking: EnvironmentTemplateCreatePayload["networking"]
 }
 
 export type EnvironmentTemplateCreateOutput = EnvironmentTemplateInfo
 
+type EnvironmentTemplateUpdateParams = { readonly id: string }
+
+type EnvironmentTemplateUpdatePayload = {
+  readonly name?: string | undefined
+  readonly description?: string | null | undefined
+  readonly config?: JsonValue | undefined
+  readonly sessionsPerEnvironment?: number | undefined
+  readonly networking?:
+    | (
+        | { readonly type: "unrestricted" }
+        | {
+            readonly type: "limited"
+            readonly allowPackageManagers: boolean
+            readonly allowMcpServers: boolean
+            readonly allowedHosts: ReadonlyArray<string>
+          }
+      )
+    | undefined
+}
+
 export type EnvironmentTemplateUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | undefined
-    readonly description?: string | null | undefined
-    readonly config?: JsonValue | undefined
-    readonly sessionsPerEnvironment?: number | undefined
-    readonly networking?:
-      | (
-          | { readonly type: "unrestricted" }
-          | {
-              readonly type: "limited"
-              readonly allowPackageManagers: boolean
-              readonly allowMcpServers: boolean
-              readonly allowedHosts: ReadonlyArray<string>
-            }
-        )
-      | undefined
-  }["name"]
-  readonly description?: {
-    readonly name?: string | undefined
-    readonly description?: string | null | undefined
-    readonly config?: JsonValue | undefined
-    readonly sessionsPerEnvironment?: number | undefined
-    readonly networking?:
-      | (
-          | { readonly type: "unrestricted" }
-          | {
-              readonly type: "limited"
-              readonly allowPackageManagers: boolean
-              readonly allowMcpServers: boolean
-              readonly allowedHosts: ReadonlyArray<string>
-            }
-        )
-      | undefined
-  }["description"]
-  readonly config?: {
-    readonly name?: string | undefined
-    readonly description?: string | null | undefined
-    readonly config?: JsonValue | undefined
-    readonly sessionsPerEnvironment?: number | undefined
-    readonly networking?:
-      | (
-          | { readonly type: "unrestricted" }
-          | {
-              readonly type: "limited"
-              readonly allowPackageManagers: boolean
-              readonly allowMcpServers: boolean
-              readonly allowedHosts: ReadonlyArray<string>
-            }
-        )
-      | undefined
-  }["config"]
-  readonly sessionsPerEnvironment?: {
-    readonly name?: string | undefined
-    readonly description?: string | null | undefined
-    readonly config?: JsonValue | undefined
-    readonly sessionsPerEnvironment?: number | undefined
-    readonly networking?:
-      | (
-          | { readonly type: "unrestricted" }
-          | {
-              readonly type: "limited"
-              readonly allowPackageManagers: boolean
-              readonly allowMcpServers: boolean
-              readonly allowedHosts: ReadonlyArray<string>
-            }
-        )
-      | undefined
-  }["sessionsPerEnvironment"]
-  readonly networking?: {
-    readonly name?: string | undefined
-    readonly description?: string | null | undefined
-    readonly config?: JsonValue | undefined
-    readonly sessionsPerEnvironment?: number | undefined
-    readonly networking?:
-      | (
-          | { readonly type: "unrestricted" }
-          | {
-              readonly type: "limited"
-              readonly allowPackageManagers: boolean
-              readonly allowMcpServers: boolean
-              readonly allowedHosts: ReadonlyArray<string>
-            }
-        )
-      | undefined
-  }["networking"]
+  readonly id: EnvironmentTemplateUpdateParams["id"]
+  readonly name?: EnvironmentTemplateUpdatePayload["name"]
+  readonly description?: EnvironmentTemplateUpdatePayload["description"]
+  readonly config?: EnvironmentTemplateUpdatePayload["config"]
+  readonly sessionsPerEnvironment?: EnvironmentTemplateUpdatePayload["sessionsPerEnvironment"]
+  readonly networking?: EnvironmentTemplateUpdatePayload["networking"]
 }
 
 export type EnvironmentTemplateUpdateOutput = EnvironmentTemplateInfo
 
-export type EnvironmentTemplateArchiveInput = { readonly id: { readonly id: string }["id"] }
+type EnvironmentTemplateArchiveParams = { readonly id: string }
+
+export type EnvironmentTemplateArchiveInput = { readonly id: EnvironmentTemplateArchiveParams["id"] }
 
 export type EnvironmentTemplateArchiveOutput = EnvironmentTemplateInfo
 
-export type EnvironmentTemplateRetryBuildInput = { readonly id: { readonly id: string }["id"] }
+type EnvironmentTemplateRetryBuildParams = { readonly id: string }
+
+export type EnvironmentTemplateRetryBuildInput = { readonly id: EnvironmentTemplateRetryBuildParams["id"] }
 
 export type EnvironmentTemplateRetryBuildOutput = EnvironmentTemplateInfo
 
-export type EnvironmentTemplateAffectedSpacesInput = { readonly id: { readonly id: string }["id"] }
+type EnvironmentTemplateAffectedSpacesParams = { readonly id: string }
+
+export type EnvironmentTemplateAffectedSpacesInput = { readonly id: EnvironmentTemplateAffectedSpacesParams["id"] }
 
 export type EnvironmentTemplateAffectedSpacesOutput = EnvironmentTemplateAffectedSpaces
 
@@ -2875,194 +2582,170 @@ export type EnvironmentProviderListOutput = EnvironmentProviderInfos
 
 export type EnvironmentProviderBrainsOutput = EnvironmentProviderInfos
 
-export type SpaceSettingsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type SpaceSettingsGetParams = { readonly idOrSlug: string }
+
+export type SpaceSettingsGetInput = { readonly idOrSlug: SpaceSettingsGetParams["idOrSlug"] }
 
 export type SpaceSettingsGetOutput = SpaceSettingsInfo
 
-export type SpaceSettingsUpdateInput = {
-  readonly id: { readonly id: string }["id"]
+type SpaceSettingsUpdateParams = { readonly id: string }
+
+type SpaceSettingsUpdatePayload = {
   readonly settings: {
-    readonly settings: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
+    readonly instructions?: string
+    readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     }
-  }["settings"]
+    readonly steps?: number
+    readonly timezone?: string
+    readonly permissions?: ReadonlyArray<{
+      readonly action: string
+      readonly resource: string
+      readonly effect: "ask" | "deny"
+    }>
+    readonly references?: ReadonlyArray<{
+      readonly alias: string
+      readonly repository: string
+      readonly branch?: string
+      readonly description: string
+    }>
+  }
+}
+
+export type SpaceSettingsUpdateInput = {
+  readonly id: SpaceSettingsUpdateParams["id"]
+  readonly settings: SpaceSettingsUpdatePayload["settings"]
 }
 
 export type SpaceSettingsUpdateOutput = SpaceSettingsInfo
 
-export type OrganizationSettingsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type OrganizationSettingsGetParams = { readonly idOrSlug: string }
+
+export type OrganizationSettingsGetInput = { readonly idOrSlug: OrganizationSettingsGetParams["idOrSlug"] }
 
 export type OrganizationSettingsGetOutput = OrganizationSettingsInfo
 
-export type OrganizationSettingsUpdateInput = {
-  readonly id: { readonly id: string }["id"]
+type OrganizationSettingsUpdateParams = { readonly id: string }
+
+type OrganizationSettingsUpdatePayload = {
   readonly settings: {
-    readonly settings: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
+    readonly instructions?: string
+    readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     }
-  }["settings"]
+    readonly steps?: number
+    readonly timezone?: string
+    readonly permissions?: ReadonlyArray<{
+      readonly action: string
+      readonly resource: string
+      readonly effect: "ask" | "deny"
+    }>
+    readonly references?: ReadonlyArray<{
+      readonly alias: string
+      readonly repository: string
+      readonly branch?: string
+      readonly description: string
+    }>
+  }
+}
+
+export type OrganizationSettingsUpdateInput = {
+  readonly id: OrganizationSettingsUpdateParams["id"]
+  readonly settings: OrganizationSettingsUpdatePayload["settings"]
 }
 
 export type OrganizationSettingsUpdateOutput = OrganizationSettingsInfo
 
+type MemoryListQuery = { readonly spaceId?: string | undefined; readonly prefix?: string | undefined }
+
 export type MemoryListInput = {
-  readonly spaceId?: { readonly spaceId?: string | undefined; readonly prefix?: string | undefined }["spaceId"]
-  readonly prefix?: { readonly spaceId?: string | undefined; readonly prefix?: string | undefined }["prefix"]
+  readonly spaceId?: MemoryListQuery["spaceId"]
+  readonly prefix?: MemoryListQuery["prefix"]
 }
 
 export type MemoryListOutput = Array<MemoryPath>
 
-export type MemoryReadInput = {
-  readonly spaceId?: { readonly spaceId?: string | undefined; readonly path: string }["spaceId"]
-  readonly path: { readonly spaceId?: string | undefined; readonly path: string }["path"]
-}
+type MemoryReadQuery = { readonly spaceId?: string | undefined; readonly path: string }
+
+export type MemoryReadInput = { readonly spaceId?: MemoryReadQuery["spaceId"]; readonly path: MemoryReadQuery["path"] }
 
 export type MemoryReadOutput = MemoryFile
 
+type MemoryWritePayload = {
+  readonly spaceId?: string | null
+  readonly path: string
+  readonly content: string
+  readonly mode?: "create" | "replace" | null
+}
+
 export type MemoryWriteInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | null
-    readonly path: string
-    readonly content: string
-    readonly mode?: "create" | "replace" | null
-  }["spaceId"]
-  readonly path: {
-    readonly spaceId?: string | null
-    readonly path: string
-    readonly content: string
-    readonly mode?: "create" | "replace" | null
-  }["path"]
-  readonly content: {
-    readonly spaceId?: string | null
-    readonly path: string
-    readonly content: string
-    readonly mode?: "create" | "replace" | null
-  }["content"]
-  readonly mode?: {
-    readonly spaceId?: string | null
-    readonly path: string
-    readonly content: string
-    readonly mode?: "create" | "replace" | null
-  }["mode"]
+  readonly spaceId?: MemoryWritePayload["spaceId"]
+  readonly path: MemoryWritePayload["path"]
+  readonly content: MemoryWritePayload["content"]
+  readonly mode?: MemoryWritePayload["mode"]
 }
 
 export type MemoryWriteOutput = void
 
+type MemoryEditPayload = {
+  readonly spaceId?: string | undefined
+  readonly path: string
+  readonly oldString: string
+  readonly newString: string
+  readonly replaceAll?: boolean | undefined
+}
+
 export type MemoryEditInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly oldString: string
-    readonly newString: string
-    readonly replaceAll?: boolean | undefined
-  }["spaceId"]
-  readonly path: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly oldString: string
-    readonly newString: string
-    readonly replaceAll?: boolean | undefined
-  }["path"]
-  readonly oldString: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly oldString: string
-    readonly newString: string
-    readonly replaceAll?: boolean | undefined
-  }["oldString"]
-  readonly newString: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly oldString: string
-    readonly newString: string
-    readonly replaceAll?: boolean | undefined
-  }["newString"]
-  readonly replaceAll?: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly oldString: string
-    readonly newString: string
-    readonly replaceAll?: boolean | undefined
-  }["replaceAll"]
+  readonly spaceId?: MemoryEditPayload["spaceId"]
+  readonly path: MemoryEditPayload["path"]
+  readonly oldString: MemoryEditPayload["oldString"]
+  readonly newString: MemoryEditPayload["newString"]
+  readonly replaceAll?: MemoryEditPayload["replaceAll"]
 }
 
 export type MemoryEditOutput = MemoryFile
 
+type MemoryDeleteQuery = { readonly spaceId?: string | undefined; readonly path: string }
+
 export type MemoryDeleteInput = {
-  readonly spaceId?: { readonly spaceId?: string | undefined; readonly path: string }["spaceId"]
-  readonly path: { readonly spaceId?: string | undefined; readonly path: string }["path"]
+  readonly spaceId?: MemoryDeleteQuery["spaceId"]
+  readonly path: MemoryDeleteQuery["path"]
 }
 
 export type MemoryDeleteOutput = void
 
+type DriveStartUploadPayload = { readonly spaceId?: string | null; readonly path: string; readonly size: number }
+
 export type DriveStartUploadInput = {
-  readonly spaceId?: { readonly spaceId?: string | null; readonly path: string; readonly size: number }["spaceId"]
-  readonly path: { readonly spaceId?: string | null; readonly path: string; readonly size: number }["path"]
-  readonly size: { readonly spaceId?: string | null; readonly path: string; readonly size: number }["size"]
+  readonly spaceId?: DriveStartUploadPayload["spaceId"]
+  readonly path: DriveStartUploadPayload["path"]
+  readonly size: DriveStartUploadPayload["size"]
 }
 
 export type DriveStartUploadOutput = WriteResultUpload
 
+type DriveDownloadQuery = {
+  readonly spaceId?: string | undefined
+  readonly path: string
+  readonly disposition?: ("attachment" | "inline") | undefined
+}
+
 export type DriveDownloadInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly disposition?: ("attachment" | "inline") | undefined
-  }["spaceId"]
-  readonly path: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly disposition?: ("attachment" | "inline") | undefined
-  }["path"]
-  readonly disposition?: {
-    readonly spaceId?: string | undefined
-    readonly path: string
-    readonly disposition?: ("attachment" | "inline") | undefined
-  }["disposition"]
+  readonly spaceId?: DriveDownloadQuery["spaceId"]
+  readonly path: DriveDownloadQuery["path"]
+  readonly disposition?: DriveDownloadQuery["disposition"]
 }
 
 export type DriveDownloadOutput = DriveLink
@@ -3071,5437 +2754,1050 @@ export type IconUploadInput = { readonly payload: Blob | Uint8Array }
 
 export type IconUploadOutput = ResourceIconUpload
 
+type FilesListQuery = {
+  readonly source: "drive" | "memory"
+  readonly spaceId?: string | undefined
+  readonly folder?: string | undefined
+  readonly cursor?: string | undefined
+}
+
 export type FilesListInput = {
-  readonly source: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly folder?: string | undefined
-    readonly cursor?: string | undefined
-  }["source"]
-  readonly spaceId?: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly folder?: string | undefined
-    readonly cursor?: string | undefined
-  }["spaceId"]
-  readonly folder?: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly folder?: string | undefined
-    readonly cursor?: string | undefined
-  }["folder"]
-  readonly cursor?: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly folder?: string | undefined
-    readonly cursor?: string | undefined
-  }["cursor"]
+  readonly source: FilesListQuery["source"]
+  readonly spaceId?: FilesListQuery["spaceId"]
+  readonly folder?: FilesListQuery["folder"]
+  readonly cursor?: FilesListQuery["cursor"]
 }
 
 export type FilesListOutput = FileSystemPage
 
+type FilesReadQuery = {
+  readonly source: "drive" | "memory"
+  readonly spaceId?: string | undefined
+  readonly path: string
+}
+
 export type FilesReadInput = {
-  readonly source: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["source"]
-  readonly spaceId?: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["spaceId"]
-  readonly path: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["path"]
+  readonly source: FilesReadQuery["source"]
+  readonly spaceId?: FilesReadQuery["spaceId"]
+  readonly path: FilesReadQuery["path"]
 }
 
 export type FilesReadOutput = FileSystemContent
 
+type FilesDeleteQuery = {
+  readonly source: "drive" | "memory"
+  readonly spaceId?: string | undefined
+  readonly path: string
+}
+
 export type FilesDeleteInput = {
-  readonly source: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["source"]
-  readonly spaceId?: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["spaceId"]
-  readonly path: {
-    readonly source: "drive" | "memory"
-    readonly spaceId?: string | undefined
-    readonly path: string
-  }["path"]
+  readonly source: FilesDeleteQuery["source"]
+  readonly spaceId?: FilesDeleteQuery["spaceId"]
+  readonly path: FilesDeleteQuery["path"]
 }
 
 export type FilesDeleteOutput = void
 
+type AgentListQuery = {
+  readonly spaceId?: string | undefined
+  readonly isSubagent?: boolean | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type AgentListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly isSubagent?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly isSubagent?: {
-    readonly spaceId?: string | undefined
-    readonly isSubagent?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["isSubagent"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly isSubagent?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly isSubagent?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: AgentListQuery["spaceId"]
+  readonly isSubagent?: AgentListQuery["isSubagent"]
+  readonly page: AgentListQuery["page"]
+  readonly pageSize: AgentListQuery["pageSize"]
 }
 
 export type AgentListOutput = AgentPage
 
-export type AgentGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AgentGetParams = { readonly idOrSlug: string }
+
+export type AgentGetInput = { readonly idOrSlug: AgentGetParams["idOrSlug"] }
 
 export type AgentGetOutput = AgentInfo
 
+type AgentCreatePayload = {
+  readonly ownerSpaceId: string
+  readonly name: string
+  readonly description?: string | null
+  readonly isSubagent?: boolean
+  readonly settings?: {
+    readonly instructions?: string
+    readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+    }
+    readonly steps?: number
+    readonly timezone?: string
+    readonly permissions?: ReadonlyArray<{
+      readonly action: string
+      readonly resource: string
+      readonly effect: "ask" | "deny"
+    }>
+    readonly references?: ReadonlyArray<{
+      readonly alias: string
+      readonly repository: string
+      readonly branch?: string
+      readonly description: string
+    }>
+  }
+}
+
 export type AgentCreateInput = {
-  readonly ownerSpaceId: {
-    readonly ownerSpaceId: string
-    readonly name: string
-    readonly description?: string | null
-    readonly isSubagent?: boolean
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    }
-  }["ownerSpaceId"]
-  readonly name: {
-    readonly ownerSpaceId: string
-    readonly name: string
-    readonly description?: string | null
-    readonly isSubagent?: boolean
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    }
-  }["name"]
-  readonly description?: {
-    readonly ownerSpaceId: string
-    readonly name: string
-    readonly description?: string | null
-    readonly isSubagent?: boolean
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    }
-  }["description"]
-  readonly isSubagent: {
-    readonly ownerSpaceId: string
-    readonly name: string
-    readonly description?: string | null
-    readonly isSubagent?: boolean
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    }
-  }["isSubagent"]
-  readonly settings: {
-    readonly ownerSpaceId: string
-    readonly name: string
-    readonly description?: string | null
-    readonly isSubagent?: boolean
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    }
-  }["settings"]
+  readonly ownerSpaceId: AgentCreatePayload["ownerSpaceId"]
+  readonly name: AgentCreatePayload["name"]
+  readonly description?: AgentCreatePayload["description"]
+  readonly isSubagent: AgentCreatePayload["isSubagent"]
+  readonly settings: AgentCreatePayload["settings"]
 }
 
 export type AgentCreateOutput = AgentInfo
 
-export type AgentUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly isSubagent?: boolean | null
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    } | null
-  }["name"]
-  readonly description?: {
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly isSubagent?: boolean | null
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    } | null
-  }["description"]
-  readonly icon?: {
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly isSubagent?: boolean | null
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    } | null
-  }["icon"]
-  readonly isSubagent?: {
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly isSubagent?: boolean | null
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    } | null
-  }["isSubagent"]
+type AgentUpdateParams = { readonly id: string }
+
+type AgentUpdatePayload = {
+  readonly name?: string | null
+  readonly description?: string | null | null
+  readonly icon?: string | null | null
+  readonly isSubagent?: boolean | null
   readonly settings?: {
-    readonly name?: string | null
-    readonly description?: string | null | null
-    readonly icon?: string | null | null
-    readonly isSubagent?: boolean | null
-    readonly settings?: {
-      readonly instructions?: string
-      readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-      readonly defaultModels?: {
-        readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-        readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-        readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-      }
-      readonly steps?: number
-      readonly timezone?: string
-      readonly permissions?: ReadonlyArray<{
-        readonly action: string
-        readonly resource: string
-        readonly effect: "ask" | "deny"
-      }>
-      readonly references?: ReadonlyArray<{
-        readonly alias: string
-        readonly repository: string
-        readonly branch?: string
-        readonly description: string
-      }>
-    } | null
-  }["settings"]
+    readonly instructions?: string
+    readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+    readonly defaultModels?: {
+      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+      readonly decisions?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+      readonly realtime?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+    }
+    readonly steps?: number
+    readonly timezone?: string
+    readonly permissions?: ReadonlyArray<{
+      readonly action: string
+      readonly resource: string
+      readonly effect: "ask" | "deny"
+    }>
+    readonly references?: ReadonlyArray<{
+      readonly alias: string
+      readonly repository: string
+      readonly branch?: string
+      readonly description: string
+    }>
+  } | null
+}
+
+export type AgentUpdateInput = {
+  readonly id: AgentUpdateParams["id"]
+  readonly name?: AgentUpdatePayload["name"]
+  readonly description?: AgentUpdatePayload["description"]
+  readonly icon?: AgentUpdatePayload["icon"]
+  readonly isSubagent?: AgentUpdatePayload["isSubagent"]
+  readonly settings?: AgentUpdatePayload["settings"]
 }
 
 export type AgentUpdateOutput = AgentInfo
 
-export type AgentArchiveInput = { readonly id: { readonly id: string }["id"] }
+type AgentArchiveParams = { readonly id: string }
+
+export type AgentArchiveInput = { readonly id: AgentArchiveParams["id"] }
 
 export type AgentArchiveOutput = AgentInfo
 
+type AgentTransferOwnershipParams = { readonly id: string }
+
+type AgentTransferOwnershipPayload = { readonly spaceId: string }
+
 export type AgentTransferOwnershipInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly spaceId: { readonly spaceId: string }["spaceId"]
+  readonly id: AgentTransferOwnershipParams["id"]
+  readonly spaceId: AgentTransferOwnershipPayload["spaceId"]
 }
 
 export type AgentTransferOwnershipOutput = AgentInfo
 
+type AppListQuery = {
+  readonly spaceId?: string | undefined
+  readonly connected?: boolean | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type AppListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly connected?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly connected?: {
-    readonly spaceId?: string | undefined
-    readonly connected?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["connected"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly connected?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly connected?: boolean | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: AppListQuery["spaceId"]
+  readonly connected?: AppListQuery["connected"]
+  readonly page: AppListQuery["page"]
+  readonly pageSize: AppListQuery["pageSize"]
 }
 
 export type AppListOutput = AppPage
 
-export type AppGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AppGetParams = { readonly idOrSlug: string }
+
+export type AppGetInput = { readonly idOrSlug: AppGetParams["idOrSlug"] }
 
 export type AppGetOutput = AppInfo
 
-export type AppCreateInput = {
-  readonly name: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
+type AppCreatePayload = {
+  readonly name: string
+  readonly description: string
+  readonly icon?: string | null
+  readonly requiredCredentials?: ReadonlyArray<
+    | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | { readonly kind: "oauth_app"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | {
+        readonly kind: "text"
         readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
+        readonly description?: string
+        readonly optional?: boolean
         readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
+        readonly placeholder?: string
+        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
       }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["name"]
-  readonly description: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
+    | {
+        readonly kind: "select"
         readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
+        readonly description?: string
+        readonly optional?: boolean
         readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
+        readonly options: readonly [
+          { readonly label: string; readonly value: string; readonly hint?: string },
+          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+        ]
+        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
       }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["description"]
-  readonly icon?: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["icon"]
-  readonly requiredCredentials: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["requiredCredentials"]
+  >
   readonly environment?: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    readonly packages?: {
+      readonly apt?: ReadonlyArray<string>
+      readonly npm?: ReadonlyArray<string>
+      readonly pip?: ReadonlyArray<string>
+      readonly go?: ReadonlyArray<string>
+    }
+    readonly buildCommands?: ReadonlyArray<string>
+  } | null
+  readonly skills?: {
+    readonly [x: string]:
       | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
+          readonly type: "content"
+          readonly description: string
+          readonly requiredCredentials?: ReadonlyArray<
+            | {
+                readonly kind: "env"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+            | {
+                readonly kind: "oauth_app"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+          >
+          readonly instructions: string
+          readonly files?: { readonly [x: string]: string }
         }
       | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+          readonly type: "upstream"
+          readonly requiredCredentials?: ReadonlyArray<
+            | {
+                readonly kind: "env"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+            | {
+                readonly kind: "oauth_app"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+          >
+          readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
         }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
+  }
+  readonly mcps?: {
+    readonly [x: string]: {
+      readonly name: string
+      readonly description: string
+      readonly transport:
+        | { readonly type: "remote"; readonly url: string }
         | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly type: "local"
+            readonly command: readonly [string, ...Array<string>]
+            readonly cwd?: string
+            readonly env?: { readonly [x: string]: string }
+          }
+        | { readonly type: "provider"; readonly provider: string; readonly integration: string }
+        | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
+      readonly auth:
+        | { readonly type: "none" }
+        | {
+            readonly type: "oauth"
+            readonly authorizationEndpoint?: string
+            readonly tokenEndpoint?: string
+            readonly scopes?: ReadonlyArray<string>
+            readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+            readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
+          }
+        | { readonly type: "bearer"; readonly credential: string | string }
+        | { readonly type: "header"; readonly name: string; readonly credential: string | string }
+        | { readonly type: "query"; readonly name: string; readonly credential: string | string }
+        | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
+      readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
+      readonly requiredCredentials?: ReadonlyArray<
+        | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+        | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+        | {
+            readonly kind: "oauth_app"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
           }
         | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["environment"]
-  readonly skills: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly kind: "text"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
+            readonly message: string
+            readonly placeholder?: string
+            readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
           }
         | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
+            readonly kind: "select"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
+            readonly message: string
+            readonly options: readonly [
+              { readonly label: string; readonly value: string; readonly hint?: string },
+              ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+            ]
+            readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
           }
+      >
     }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["skills"]
-  readonly mcps: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
+  }
+  readonly dependsOn?: ReadonlyArray<string>
+  readonly webhooks?: {
+    readonly [x: string]: {
+      readonly name: string
+      readonly description: string
+      readonly message: string
+      readonly signature?:
+        | { readonly kind: "none" }
+        | { readonly kind: "header"; readonly header: string }
         | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly kind: "hmac"
+            readonly header: string
+            readonly encoding: "hex" | "base64"
+            readonly prefix?: string
           }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
+        | { readonly kind: "standard" }
+        | { readonly kind: "stripe" }
+      readonly handshake?: string
+      readonly signedHandshake?: string
+      readonly filter?: string
+      readonly eventId?: string
+      readonly threadKey?: string
+      readonly title?: string
+      readonly secret: "ren" | "provider"
+      readonly setup: string
     }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["mcps"]
-  readonly dependsOn: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["dependsOn"]
-  readonly webhooks: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["webhooks"]
-  readonly slug: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["slug"]
-  readonly ownerSpaceId: {
-    readonly name: string
-    readonly description: string
-    readonly icon?: string | null
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly slug: string
-    readonly ownerSpaceId: string
-  }["ownerSpaceId"]
+  }
+  readonly slug: string
+  readonly ownerSpaceId: string
+}
+
+export type AppCreateInput = {
+  readonly name: AppCreatePayload["name"]
+  readonly description: AppCreatePayload["description"]
+  readonly icon?: AppCreatePayload["icon"]
+  readonly requiredCredentials: AppCreatePayload["requiredCredentials"]
+  readonly environment?: AppCreatePayload["environment"]
+  readonly skills: AppCreatePayload["skills"]
+  readonly mcps: AppCreatePayload["mcps"]
+  readonly dependsOn: AppCreatePayload["dependsOn"]
+  readonly webhooks: AppCreatePayload["webhooks"]
+  readonly slug: AppCreatePayload["slug"]
+  readonly ownerSpaceId: AppCreatePayload["ownerSpaceId"]
 }
 
 export type AppCreateOutput = AppInfo
 
-export type AppUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly requiredCredentials: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
+type AppUpdateParams = { readonly id: string }
+
+type AppUpdatePayload = {
+  readonly requiredCredentials?: ReadonlyArray<
+    | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | { readonly kind: "oauth_app"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    | {
+        readonly kind: "text"
         readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
+        readonly description?: string
+        readonly optional?: boolean
         readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
+        readonly placeholder?: string
+        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
       }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["requiredCredentials"]
+    | {
+        readonly kind: "select"
+        readonly name: string
+        readonly description?: string
+        readonly optional?: boolean
+        readonly message: string
+        readonly options: readonly [
+          { readonly label: string; readonly value: string; readonly hint?: string },
+          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+        ]
+        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+      }
+  >
   readonly environment?: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+    readonly packages?: {
+      readonly apt?: ReadonlyArray<string>
+      readonly npm?: ReadonlyArray<string>
+      readonly pip?: ReadonlyArray<string>
+      readonly go?: ReadonlyArray<string>
+    }
+    readonly buildCommands?: ReadonlyArray<string>
+  } | null
+  readonly skills?: {
+    readonly [x: string]:
       | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
+          readonly type: "content"
+          readonly description: string
+          readonly requiredCredentials?: ReadonlyArray<
+            | {
+                readonly kind: "env"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+            | {
+                readonly kind: "oauth_app"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+          >
+          readonly instructions: string
+          readonly files?: { readonly [x: string]: string }
         }
       | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+          readonly type: "upstream"
+          readonly requiredCredentials?: ReadonlyArray<
+            | {
+                readonly kind: "env"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+            | {
+                readonly kind: "oauth_app"
+                readonly name: string
+                readonly description?: string
+                readonly optional?: boolean
+              }
+          >
+          readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
         }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
+  }
+  readonly mcps?: {
+    readonly [x: string]: {
+      readonly name: string
+      readonly description: string
+      readonly transport:
+        | { readonly type: "remote"; readonly url: string }
         | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly type: "local"
+            readonly command: readonly [string, ...Array<string>]
+            readonly cwd?: string
+            readonly env?: { readonly [x: string]: string }
+          }
+        | { readonly type: "provider"; readonly provider: string; readonly integration: string }
+        | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
+      readonly auth:
+        | { readonly type: "none" }
+        | {
+            readonly type: "oauth"
+            readonly authorizationEndpoint?: string
+            readonly tokenEndpoint?: string
+            readonly scopes?: ReadonlyArray<string>
+            readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+            readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
+          }
+        | { readonly type: "bearer"; readonly credential: string | string }
+        | { readonly type: "header"; readonly name: string; readonly credential: string | string }
+        | { readonly type: "query"; readonly name: string; readonly credential: string | string }
+        | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
+      readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
+      readonly requiredCredentials?: ReadonlyArray<
+        | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+        | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+        | {
+            readonly kind: "oauth_app"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
           }
         | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["environment"]
-  readonly skills: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly kind: "text"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
+            readonly message: string
+            readonly placeholder?: string
+            readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
           }
         | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
+            readonly kind: "select"
+            readonly name: string
+            readonly description?: string
+            readonly optional?: boolean
+            readonly message: string
+            readonly options: readonly [
+              { readonly label: string; readonly value: string; readonly hint?: string },
+              ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+            ]
+            readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
           }
+      >
     }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["skills"]
-  readonly mcps: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
+  }
+  readonly dependsOn?: ReadonlyArray<string>
+  readonly webhooks?: {
+    readonly [x: string]: {
+      readonly name: string
+      readonly description: string
+      readonly message: string
+      readonly signature?:
+        | { readonly kind: "none" }
+        | { readonly kind: "header"; readonly header: string }
         | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
+            readonly kind: "hmac"
+            readonly header: string
+            readonly encoding: "hex" | "base64"
+            readonly prefix?: string
           }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
+        | { readonly kind: "standard" }
+        | { readonly kind: "stripe" }
+      readonly handshake?: string
+      readonly signedHandshake?: string
+      readonly filter?: string
+      readonly eventId?: string
+      readonly threadKey?: string
+      readonly title?: string
+      readonly secret: "ren" | "provider"
+      readonly setup: string
     }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["mcps"]
-  readonly dependsOn: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["dependsOn"]
-  readonly webhooks: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["webhooks"]
-  readonly name?: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["name"]
-  readonly description?: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["description"]
-  readonly icon?: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["icon"]
-  readonly expectedRevision: {
-    readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-      | {
-          readonly kind: "oauth_app"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-        }
-      | {
-          readonly kind: "text"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly placeholder?: string
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-      | {
-          readonly kind: "select"
-          readonly name: string
-          readonly description?: string
-          readonly optional?: boolean
-          readonly message: string
-          readonly options: readonly [
-            { readonly label: string; readonly value: string; readonly hint?: string },
-            ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-          ]
-          readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-        }
-    >
-    readonly environment?: {
-      readonly packages?: {
-        readonly apt?: ReadonlyArray<string>
-        readonly npm?: ReadonlyArray<string>
-        readonly pip?: ReadonlyArray<string>
-        readonly go?: ReadonlyArray<string>
-      }
-      readonly buildCommands?: ReadonlyArray<string>
-    } | null
-    readonly skills?: {
-      readonly [x: string]:
-        | {
-            readonly type: "content"
-            readonly description: string
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly instructions: string
-            readonly files?: { readonly [x: string]: string }
-          }
-        | {
-            readonly type: "upstream"
-            readonly requiredCredentials?: ReadonlyArray<
-              | {
-                  readonly kind: "env"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-              | {
-                  readonly kind: "oauth_app"
-                  readonly name: string
-                  readonly description?: string
-                  readonly optional?: boolean
-                }
-            >
-            readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-          }
-    }
-    readonly mcps?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly transport:
-          | { readonly type: "remote"; readonly url: string }
-          | {
-              readonly type: "local"
-              readonly command: readonly [string, ...Array<string>]
-              readonly cwd?: string
-              readonly env?: { readonly [x: string]: string }
-            }
-          | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-          | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-        readonly auth:
-          | { readonly type: "none" }
-          | {
-              readonly type: "oauth"
-              readonly authorizationEndpoint?: string
-              readonly tokenEndpoint?: string
-              readonly scopes?: ReadonlyArray<string>
-              readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-              readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
-            }
-          | { readonly type: "bearer"; readonly credential: string | string }
-          | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-          | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-        readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
-        readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
-          | {
-              readonly kind: "secret"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "oauth_app"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-            }
-          | {
-              readonly kind: "text"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly placeholder?: string
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-          | {
-              readonly kind: "select"
-              readonly name: string
-              readonly description?: string
-              readonly optional?: boolean
-              readonly message: string
-              readonly options: readonly [
-                { readonly label: string; readonly value: string; readonly hint?: string },
-                ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-              ]
-              readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-            }
-        >
-      }
-    }
-    readonly dependsOn?: ReadonlyArray<string>
-    readonly webhooks?: {
-      readonly [x: string]: {
-        readonly name: string
-        readonly description: string
-        readonly message: string
-        readonly signature?:
-          | { readonly kind: "none" }
-          | { readonly kind: "header"; readonly header: string }
-          | {
-              readonly kind: "hmac"
-              readonly header: string
-              readonly encoding: "hex" | "base64"
-              readonly prefix?: string
-            }
-          | { readonly kind: "standard" }
-          | { readonly kind: "stripe" }
-        readonly handshake?: string
-        readonly signedHandshake?: string
-        readonly filter?: string
-        readonly eventId?: string
-        readonly threadKey?: string
-        readonly title?: string
-        readonly secret: "ren" | "provider"
-        readonly setup: string
-      }
-    }
-    readonly name?: string | null
-    readonly description?: string | null
-    readonly icon?: string | null | null
-    readonly expectedRevision: number
-  }["expectedRevision"]
+  }
+  readonly name?: string | null
+  readonly description?: string | null
+  readonly icon?: string | null | null
+  readonly expectedRevision: number
+}
+
+export type AppUpdateInput = {
+  readonly id: AppUpdateParams["id"]
+  readonly requiredCredentials: AppUpdatePayload["requiredCredentials"]
+  readonly environment?: AppUpdatePayload["environment"]
+  readonly skills: AppUpdatePayload["skills"]
+  readonly mcps: AppUpdatePayload["mcps"]
+  readonly dependsOn: AppUpdatePayload["dependsOn"]
+  readonly webhooks: AppUpdatePayload["webhooks"]
+  readonly name?: AppUpdatePayload["name"]
+  readonly description?: AppUpdatePayload["description"]
+  readonly icon?: AppUpdatePayload["icon"]
+  readonly expectedRevision: AppUpdatePayload["expectedRevision"]
 }
 
 export type AppUpdateOutput = AppInfo
 
-export type AppArchiveInput = { readonly id: { readonly id: string }["id"] }
+type AppArchiveParams = { readonly id: string }
+
+export type AppArchiveInput = { readonly id: AppArchiveParams["id"] }
 
 export type AppArchiveOutput = AppInfo
 
+type AppTransferOwnershipParams = { readonly id: string }
+
+type AppTransferOwnershipPayload = { readonly spaceId: string }
+
 export type AppTransferOwnershipInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly spaceId: { readonly spaceId: string }["spaceId"]
+  readonly id: AppTransferOwnershipParams["id"]
+  readonly spaceId: AppTransferOwnershipPayload["spaceId"]
 }
 
 export type AppTransferOwnershipOutput = AppInfo
 
-export type AppSkillsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AppSkillsGetParams = { readonly idOrSlug: string }
+
+export type AppSkillsGetInput = { readonly idOrSlug: AppSkillsGetParams["idOrSlug"] }
 
 export type AppSkillsGetOutput = AppSkills
 
+type AppProfileListQuery = {
+  readonly appId?: string | undefined
+  readonly spaceId?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type AppProfileListInput = {
-  readonly appId?: {
-    readonly appId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["appId"]
-  readonly spaceId?: {
-    readonly appId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: {
-    readonly appId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly appId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly appId?: AppProfileListQuery["appId"]
+  readonly spaceId?: AppProfileListQuery["spaceId"]
+  readonly page: AppProfileListQuery["page"]
+  readonly pageSize: AppProfileListQuery["pageSize"]
 }
 
 export type AppProfileListOutput = AppProfilePage
 
-export type AppProfileGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AppProfileGetParams = { readonly idOrSlug: string }
+
+export type AppProfileGetInput = { readonly idOrSlug: AppProfileGetParams["idOrSlug"] }
 
 export type AppProfileGetOutput = AppProfileInfo
 
+type AppProfileCreatePayload = {
+  readonly appId: string
+  readonly name: string
+  readonly slug: string
+  readonly kind: "shared" | "private"
+  readonly allSpaces?: boolean | undefined
+  readonly spaceIds?: ReadonlyArray<string> | undefined
+  readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
+}
+
 export type AppProfileCreateInput = {
-  readonly appId: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["appId"]
-  readonly name: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["name"]
-  readonly slug: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["slug"]
-  readonly kind: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["kind"]
-  readonly allSpaces?: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["allSpaces"]
-  readonly spaceIds?: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["spaceIds"]
-  readonly links?: {
-    readonly appId: string
-    readonly name: string
-    readonly slug: string
-    readonly kind: "shared" | "private"
-    readonly allSpaces?: boolean | undefined
-    readonly spaceIds?: ReadonlyArray<string> | undefined
-    readonly links?: ReadonlyArray<{ readonly appId: string; readonly profileId: string }> | undefined
-  }["links"]
+  readonly appId: AppProfileCreatePayload["appId"]
+  readonly name: AppProfileCreatePayload["name"]
+  readonly slug: AppProfileCreatePayload["slug"]
+  readonly kind: AppProfileCreatePayload["kind"]
+  readonly allSpaces?: AppProfileCreatePayload["allSpaces"]
+  readonly spaceIds?: AppProfileCreatePayload["spaceIds"]
+  readonly links?: AppProfileCreatePayload["links"]
 }
 
 export type AppProfileCreateOutput = AppProfileInfo
 
+type AppProfileUpdateParams = { readonly id: string }
+
+type AppProfileUpdatePayload = { readonly name?: string | undefined }
+
 export type AppProfileUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: { readonly name?: string | undefined }["name"]
+  readonly id: AppProfileUpdateParams["id"]
+  readonly name?: AppProfileUpdatePayload["name"]
 }
 
 export type AppProfileUpdateOutput = AppProfileInfo
 
+type AppProfileAccessParams = { readonly id: string }
+
+type AppProfileAccessPayload = {
+  readonly add?: ReadonlyArray<string> | undefined
+  readonly remove?: ReadonlyArray<string> | undefined
+  readonly allSpaces?: boolean | undefined
+}
+
 export type AppProfileAccessInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly add?: {
-    readonly add?: ReadonlyArray<string> | undefined
-    readonly remove?: ReadonlyArray<string> | undefined
-    readonly allSpaces?: boolean | undefined
-  }["add"]
-  readonly remove?: {
-    readonly add?: ReadonlyArray<string> | undefined
-    readonly remove?: ReadonlyArray<string> | undefined
-    readonly allSpaces?: boolean | undefined
-  }["remove"]
-  readonly allSpaces?: {
-    readonly add?: ReadonlyArray<string> | undefined
-    readonly remove?: ReadonlyArray<string> | undefined
-    readonly allSpaces?: boolean | undefined
-  }["allSpaces"]
+  readonly id: AppProfileAccessParams["id"]
+  readonly add?: AppProfileAccessPayload["add"]
+  readonly remove?: AppProfileAccessPayload["remove"]
+  readonly allSpaces?: AppProfileAccessPayload["allSpaces"]
 }
 
 export type AppProfileAccessOutput = AppProfileInfo
 
+type AppProfileLinkParams = { readonly id: string }
+
+type AppProfileLinkPayload = { readonly appId: string; readonly profileId: string | null }
+
 export type AppProfileLinkInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly appId: { readonly appId: string; readonly profileId: string | null }["appId"]
-  readonly profileId: { readonly appId: string; readonly profileId: string | null }["profileId"]
+  readonly id: AppProfileLinkParams["id"]
+  readonly appId: AppProfileLinkPayload["appId"]
+  readonly profileId: AppProfileLinkPayload["profileId"]
 }
 
 export type AppProfileLinkOutput = AppProfileInfo
 
+type AppProfilePromoteParams = { readonly id: string }
+
+type AppProfilePromotePayload = { readonly spaceId: string }
+
 export type AppProfilePromoteInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly spaceId: { readonly spaceId: string }["spaceId"]
+  readonly id: AppProfilePromoteParams["id"]
+  readonly spaceId: AppProfilePromotePayload["spaceId"]
 }
 
 export type AppProfilePromoteOutput = AppProfileInfo
 
-export type AppProfileReachAppProfileDeleteInput = { readonly id: { readonly id: string }["id"] }
+type AppProfileReachAppProfileDeleteParams = { readonly id: string }
+
+export type AppProfileReachAppProfileDeleteInput = { readonly id: AppProfileReachAppProfileDeleteParams["id"] }
 
 export type AppProfileReachAppProfileDeleteOutput = AppProfileInfo
 
-export type AppProfileReachSessionProfilesInput = { readonly id: { readonly id: string }["id"] }
+type AppProfileReachSessionProfilesParams = { readonly id: string }
+
+export type AppProfileReachSessionProfilesInput = { readonly id: AppProfileReachSessionProfilesParams["id"] }
 
 export type AppProfileReachSessionProfilesOutput = AppProfileReach
 
-export type AppProfileReachSpaceProfilesInput = { readonly id: { readonly id: string }["id"] }
+type AppProfileReachSpaceProfilesParams = { readonly id: string }
+
+export type AppProfileReachSpaceProfilesInput = { readonly id: AppProfileReachSpaceProfilesParams["id"] }
 
 export type AppProfileReachSpaceProfilesOutput = AppProfileReach
 
-export type AppProfileReachAppRequestConnectInput = { readonly app: { readonly app: string }["app"] }
+type AppProfileReachAppRequestConnectParams = { readonly app: string }
+
+export type AppProfileReachAppRequestConnectInput = { readonly app: AppProfileReachAppRequestConnectParams["app"] }
 
 export type AppProfileReachAppRequestConnectOutput = AppProfileConnect
 
+type AppRegistryListQuery = {
+  readonly search?: string | undefined
+  readonly category?: string | undefined
+  readonly slugs?: ReadonlyArray<string> | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type AppRegistryListInput = {
-  readonly search?: {
-    readonly search?: string | undefined
-    readonly category?: string | undefined
-    readonly slugs?: ReadonlyArray<string> | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["search"]
-  readonly category?: {
-    readonly search?: string | undefined
-    readonly category?: string | undefined
-    readonly slugs?: ReadonlyArray<string> | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["category"]
-  readonly slugs?: {
-    readonly search?: string | undefined
-    readonly category?: string | undefined
-    readonly slugs?: ReadonlyArray<string> | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["slugs"]
-  readonly page: {
-    readonly search?: string | undefined
-    readonly category?: string | undefined
-    readonly slugs?: ReadonlyArray<string> | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly search?: string | undefined
-    readonly category?: string | undefined
-    readonly slugs?: ReadonlyArray<string> | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly search?: AppRegistryListQuery["search"]
+  readonly category?: AppRegistryListQuery["category"]
+  readonly slugs?: AppRegistryListQuery["slugs"]
+  readonly page: AppRegistryListQuery["page"]
+  readonly pageSize: AppRegistryListQuery["pageSize"]
 }
 
 export type AppRegistryListOutput = AppRegistryPage
 
-export type AppRegistryGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AppRegistryGetParams = { readonly idOrSlug: string }
+
+export type AppRegistryGetInput = { readonly idOrSlug: AppRegistryGetParams["idOrSlug"] }
 
 export type AppRegistryGetOutput = AppRegistryInfo
 
-export type AppToolsGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type AppToolsGetParams = { readonly idOrSlug: string }
+
+export type AppToolsGetInput = { readonly idOrSlug: AppToolsGetParams["idOrSlug"] }
 
 export type AppToolsGetOutput = AppListingTools
 
-export type McpInspectMcpInspectInput = { readonly url: { readonly url: string }["url"] }
+type McpInspectMcpInspectPayload = { readonly url: string }
+
+export type McpInspectMcpInspectInput = { readonly url: McpInspectMcpInspectPayload["url"] }
 
 export type McpInspectMcpInspectOutput = McpInspectionResult
 
+type AgentMembershipListQuery = {
+  readonly spaceId?: string | undefined
+  readonly agentId?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type AgentMembershipListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly agentId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly agentId?: {
-    readonly spaceId?: string | undefined
-    readonly agentId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["agentId"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly agentId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly agentId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: AgentMembershipListQuery["spaceId"]
+  readonly agentId?: AgentMembershipListQuery["agentId"]
+  readonly page: AgentMembershipListQuery["page"]
+  readonly pageSize: AgentMembershipListQuery["pageSize"]
 }
 
 export type AgentMembershipListOutput = AgentMembershipPage
 
+type AgentMembershipCreatePayload = { readonly spaceId: string; readonly agentId: string }
+
 export type AgentMembershipCreateInput = {
-  readonly spaceId: { readonly spaceId: string; readonly agentId: string }["spaceId"]
-  readonly agentId: { readonly spaceId: string; readonly agentId: string }["agentId"]
+  readonly spaceId: AgentMembershipCreatePayload["spaceId"]
+  readonly agentId: AgentMembershipCreatePayload["agentId"]
 }
 
 export type AgentMembershipCreateOutput = AgentMembershipInfo
 
-export type AgentMembershipArchiveInput = { readonly id: { readonly id: string }["id"] }
+type AgentMembershipArchiveParams = { readonly id: string }
+
+export type AgentMembershipArchiveInput = { readonly id: AgentMembershipArchiveParams["id"] }
 
 export type AgentMembershipArchiveOutput = AgentMembershipInfo
 
+type SessionListQuery = {
+  readonly spaceId?: ReadonlyArray<string> | undefined
+  readonly createdBy?: ReadonlyArray<string> | undefined
+  readonly agentId?: ReadonlyArray<string> | undefined
+  readonly origin?: ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github"> | undefined
+  readonly status?: ("idle" | "busy") | undefined
+  readonly search?: string | undefined
+  readonly archived?: boolean | undefined
+  readonly orderBy?: ("updated" | "created") | undefined
+  readonly from?: string | undefined
+  readonly to?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type SessionListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly createdBy?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["createdBy"]
-  readonly agentId?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["agentId"]
-  readonly origin?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["origin"]
-  readonly status?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly search?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["search"]
-  readonly archived?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["archived"]
-  readonly orderBy?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["orderBy"]
-  readonly from?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["from"]
-  readonly to?: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["to"]
-  readonly page: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: ReadonlyArray<string> | undefined
-    readonly createdBy?: ReadonlyArray<string> | undefined
-    readonly agentId?: ReadonlyArray<string> | undefined
-    readonly origin?:
-      | ReadonlyArray<"chat" | "task" | "schedule" | "webhook" | "slack" | "linear" | "github">
-      | undefined
-    readonly status?: ("idle" | "busy") | undefined
-    readonly search?: string | undefined
-    readonly archived?: boolean | undefined
-    readonly orderBy?: ("updated" | "created") | undefined
-    readonly from?: string | undefined
-    readonly to?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: SessionListQuery["spaceId"]
+  readonly createdBy?: SessionListQuery["createdBy"]
+  readonly agentId?: SessionListQuery["agentId"]
+  readonly origin?: SessionListQuery["origin"]
+  readonly status?: SessionListQuery["status"]
+  readonly search?: SessionListQuery["search"]
+  readonly archived?: SessionListQuery["archived"]
+  readonly orderBy?: SessionListQuery["orderBy"]
+  readonly from?: SessionListQuery["from"]
+  readonly to?: SessionListQuery["to"]
+  readonly page: SessionListQuery["page"]
+  readonly pageSize: SessionListQuery["pageSize"]
 }
 
 export type SessionListOutput = SessionPage
 
-export type SessionGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type SessionGetParams = { readonly idOrSlug: string }
+
+export type SessionGetInput = { readonly idOrSlug: SessionGetParams["idOrSlug"] }
 
 export type SessionGetOutput = SessionInfo
 
-export type SessionCreateInput = {
-  readonly id: {
-    readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["id"]
-  readonly spaceId: {
-    readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["spaceId"]
+type SessionCreatePayload = {
+  readonly id: string
+  readonly spaceId: string
   readonly message?: {
     readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["message"]
-  readonly agentId?: {
-    readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["agentId"]
+    readonly text: string
+    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
+  } | null
+  readonly agentId?: string | null
   readonly defaultModels?: {
-    readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["defaultModels"]
-  readonly model?: {
-    readonly id: string
-    readonly spaceId: string
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-    readonly agentId?: string | null
-    readonly defaultModels?: {
-      readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-      readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-      readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-    } | null
-    readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
-  }["model"]
+    readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+    readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+    readonly decisions?: { readonly providerId: string; readonly modelId: string }
+    readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+    readonly realtime?: { readonly providerId: string; readonly modelId: string }
+    readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+  } | null
+  readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
+}
+
+export type SessionCreateInput = {
+  readonly id: SessionCreatePayload["id"]
+  readonly spaceId: SessionCreatePayload["spaceId"]
+  readonly message?: SessionCreatePayload["message"]
+  readonly agentId?: SessionCreatePayload["agentId"]
+  readonly defaultModels?: SessionCreatePayload["defaultModels"]
+  readonly model?: SessionCreatePayload["model"]
 }
 
 export type SessionCreateOutput = SessionInfo
 
-export type SessionArchiveInput = { readonly id: { readonly id: string }["id"] }
+type SessionArchiveParams = { readonly id: string }
+
+export type SessionArchiveInput = { readonly id: SessionArchiveParams["id"] }
 
 export type SessionArchiveOutput = SessionInfo
 
+type ChatAccessParams = { readonly id: string }
+
+type ChatAccessQuery = { readonly unreachable?: "true" | "false" | undefined }
+
 export type ChatAccessInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly unreachable?: { readonly unreachable?: "true" | "false" | undefined }["unreachable"]
+  readonly id: ChatAccessParams["id"]
+  readonly unreachable?: ChatAccessQuery["unreachable"]
 }
 
 export type ChatAccessOutput = SessionClientAccess
 
+type ChatMessagesParams = { readonly id: string }
+
+type ChatMessagesQuery = { readonly limit?: number | undefined; readonly cursor?: string | undefined }
+
 export type ChatMessagesInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly limit?: { readonly limit?: number | undefined; readonly cursor?: string | undefined }["limit"]
-  readonly cursor?: { readonly limit?: number | undefined; readonly cursor?: string | undefined }["cursor"]
+  readonly id: ChatMessagesParams["id"]
+  readonly limit?: ChatMessagesQuery["limit"]
+  readonly cursor?: ChatMessagesQuery["cursor"]
 }
 
 export type ChatMessagesOutput = SessionMessagePage
 
-export type ChatRetryInput = {
-  readonly id: { readonly id: string }["id"]
+type ChatRetryParams = { readonly id: string }
+
+type ChatRetryPayload = {
   readonly message?: {
-    readonly message?: {
-      readonly id: string
-      readonly text: string
-      readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
-    } | null
-  }["message"]
+    readonly id: string
+    readonly text: string
+    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }>
+  } | null
 }
+
+export type ChatRetryInput = { readonly id: ChatRetryParams["id"]; readonly message?: ChatRetryPayload["message"] }
 
 export type ChatRetryOutput = void
 
-export type ChatPrepareInput = { readonly id: { readonly id: string }["id"] }
+type ChatPrepareParams = { readonly id: string }
+
+export type ChatPrepareInput = { readonly id: ChatPrepareParams["id"] }
 
 export type ChatPrepareOutput = void
 
-export type ChatModelsInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly spaceId?: { readonly spaceId?: string | undefined }["spaceId"]
-}
+type ChatModelsParams = { readonly id: string }
+
+type ChatModelsQuery = { readonly spaceId?: string | undefined }
+
+export type ChatModelsInput = { readonly id: ChatModelsParams["id"]; readonly spaceId?: ChatModelsQuery["spaceId"] }
 
 export type ChatModelsOutput = SessionModelChoices
 
+type TaskListQuery = {
+  readonly spaceId?: string | undefined
+  readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
+  readonly includeDone?: boolean | undefined
+  readonly priority?: ("low" | "medium" | "high") | undefined
+  readonly agentId?: string | undefined
+  readonly ownerId?: string | undefined
+  readonly search?: string | undefined
+  readonly label?: string | undefined
+  readonly humanReview?: boolean | undefined
+  readonly linkedTo?: string | undefined
+  readonly parentId?: string | "none" | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type TaskListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly status?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly includeDone?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["includeDone"]
-  readonly priority?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["priority"]
-  readonly agentId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["agentId"]
-  readonly ownerId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["ownerId"]
-  readonly search?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["search"]
-  readonly label?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["label"]
-  readonly humanReview?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["humanReview"]
-  readonly linkedTo?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["linkedTo"]
-  readonly parentId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["parentId"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | undefined
-    readonly includeDone?: boolean | undefined
-    readonly priority?: ("low" | "medium" | "high") | undefined
-    readonly agentId?: string | undefined
-    readonly ownerId?: string | undefined
-    readonly search?: string | undefined
-    readonly label?: string | undefined
-    readonly humanReview?: boolean | undefined
-    readonly linkedTo?: string | undefined
-    readonly parentId?: string | "none" | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: TaskListQuery["spaceId"]
+  readonly status?: TaskListQuery["status"]
+  readonly includeDone?: TaskListQuery["includeDone"]
+  readonly priority?: TaskListQuery["priority"]
+  readonly agentId?: TaskListQuery["agentId"]
+  readonly ownerId?: TaskListQuery["ownerId"]
+  readonly search?: TaskListQuery["search"]
+  readonly label?: TaskListQuery["label"]
+  readonly humanReview?: TaskListQuery["humanReview"]
+  readonly linkedTo?: TaskListQuery["linkedTo"]
+  readonly parentId?: TaskListQuery["parentId"]
+  readonly page: TaskListQuery["page"]
+  readonly pageSize: TaskListQuery["pageSize"]
 }
 
 export type TaskListOutput = TaskPage
 
-export type TaskGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type TaskGetParams = { readonly idOrSlug: string }
+
+export type TaskGetInput = { readonly idOrSlug: TaskGetParams["idOrSlug"] }
 
 export type TaskGetOutput = TaskInfo
 
+type TaskCreatePayload = {
+  readonly spaceId: string
+  readonly title: string
+  readonly description?: string | null
+  readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
+  readonly priority?: ("low" | "medium" | "high") | null
+  readonly labels?: ReadonlyArray<string> | null
+  readonly links?: ReadonlyArray<string> | null
+  readonly dueAt?: string | null
+  readonly agentId?: string | null
+  readonly ownerId?: string | null
+  readonly parentId?: string | null
+}
+
 export type TaskCreateInput = {
-  readonly spaceId: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["spaceId"]
-  readonly title: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["title"]
-  readonly description?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["description"]
-  readonly status?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["status"]
-  readonly priority?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["priority"]
-  readonly labels?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["labels"]
-  readonly links?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["links"]
-  readonly dueAt?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["dueAt"]
-  readonly agentId?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["agentId"]
-  readonly ownerId?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["ownerId"]
-  readonly parentId?: {
-    readonly spaceId: string
-    readonly title: string
-    readonly description?: string | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly links?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null
-    readonly agentId?: string | null
-    readonly ownerId?: string | null
-    readonly parentId?: string | null
-  }["parentId"]
+  readonly spaceId: TaskCreatePayload["spaceId"]
+  readonly title: TaskCreatePayload["title"]
+  readonly description?: TaskCreatePayload["description"]
+  readonly status?: TaskCreatePayload["status"]
+  readonly priority?: TaskCreatePayload["priority"]
+  readonly labels?: TaskCreatePayload["labels"]
+  readonly links?: TaskCreatePayload["links"]
+  readonly dueAt?: TaskCreatePayload["dueAt"]
+  readonly agentId?: TaskCreatePayload["agentId"]
+  readonly ownerId?: TaskCreatePayload["ownerId"]
+  readonly parentId?: TaskCreatePayload["parentId"]
 }
 
 export type TaskCreateOutput = TaskInfo
 
+type TaskUpdateParams = { readonly id: string }
+
+type TaskUpdatePayload = {
+  readonly title?: string | null
+  readonly description?: string | null | null
+  readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
+  readonly priority?: ("low" | "medium" | "high") | null | null
+  readonly labels?: ReadonlyArray<string> | null
+  readonly dueAt?: string | null | null
+  readonly addLinks?: ReadonlyArray<string> | null
+  readonly removeLinks?: ReadonlyArray<string | string> | null
+  readonly parentId?: string | null | null
+}
+
 export type TaskUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly title?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["title"]
-  readonly description?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["description"]
-  readonly status?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["status"]
-  readonly priority?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["priority"]
-  readonly labels?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["labels"]
-  readonly dueAt?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["dueAt"]
-  readonly addLinks?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["addLinks"]
-  readonly removeLinks?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["removeLinks"]
-  readonly parentId?: {
-    readonly title?: string | null
-    readonly description?: string | null | null
-    readonly status?: ("backlog" | "todo" | "in_progress" | "done" | "dismissed") | null
-    readonly priority?: ("low" | "medium" | "high") | null | null
-    readonly labels?: ReadonlyArray<string> | null
-    readonly dueAt?: string | null | null
-    readonly addLinks?: ReadonlyArray<string> | null
-    readonly removeLinks?: ReadonlyArray<string | string> | null
-    readonly parentId?: string | null | null
-  }["parentId"]
+  readonly id: TaskUpdateParams["id"]
+  readonly title?: TaskUpdatePayload["title"]
+  readonly description?: TaskUpdatePayload["description"]
+  readonly status?: TaskUpdatePayload["status"]
+  readonly priority?: TaskUpdatePayload["priority"]
+  readonly labels?: TaskUpdatePayload["labels"]
+  readonly dueAt?: TaskUpdatePayload["dueAt"]
+  readonly addLinks?: TaskUpdatePayload["addLinks"]
+  readonly removeLinks?: TaskUpdatePayload["removeLinks"]
+  readonly parentId?: TaskUpdatePayload["parentId"]
 }
 
 export type TaskUpdateOutput = TaskInfo
 
-export type TaskArchiveInput = { readonly id: { readonly id: string }["id"] }
+type TaskArchiveParams = { readonly id: string }
+
+export type TaskArchiveInput = { readonly id: TaskArchiveParams["id"] }
 
 export type TaskArchiveOutput = TaskInfo
 
+type TaskAssignParams = { readonly id: string }
+
+type TaskAssignPayload = {
+  readonly agentId?: string | null | null
+  readonly ownerId?: string | null | null
+  readonly spaceId?: string | null
+  readonly note?: string | null
+  readonly start?: "new" | "continue" | "none" | null
+}
+
 export type TaskAssignInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly agentId?: {
-    readonly agentId?: string | null | null
-    readonly ownerId?: string | null | null
-    readonly spaceId?: string | null
-    readonly note?: string | null
-    readonly start?: "new" | "continue" | "none" | null
-  }["agentId"]
-  readonly ownerId?: {
-    readonly agentId?: string | null | null
-    readonly ownerId?: string | null | null
-    readonly spaceId?: string | null
-    readonly note?: string | null
-    readonly start?: "new" | "continue" | "none" | null
-  }["ownerId"]
-  readonly spaceId?: {
-    readonly agentId?: string | null | null
-    readonly ownerId?: string | null | null
-    readonly spaceId?: string | null
-    readonly note?: string | null
-    readonly start?: "new" | "continue" | "none" | null
-  }["spaceId"]
-  readonly note?: {
-    readonly agentId?: string | null | null
-    readonly ownerId?: string | null | null
-    readonly spaceId?: string | null
-    readonly note?: string | null
-    readonly start?: "new" | "continue" | "none" | null
-  }["note"]
-  readonly start?: {
-    readonly agentId?: string | null | null
-    readonly ownerId?: string | null | null
-    readonly spaceId?: string | null
-    readonly note?: string | null
-    readonly start?: "new" | "continue" | "none" | null
-  }["start"]
+  readonly id: TaskAssignParams["id"]
+  readonly agentId?: TaskAssignPayload["agentId"]
+  readonly ownerId?: TaskAssignPayload["ownerId"]
+  readonly spaceId?: TaskAssignPayload["spaceId"]
+  readonly note?: TaskAssignPayload["note"]
+  readonly start?: TaskAssignPayload["start"]
 }
 
 export type TaskAssignOutput = TaskInfo
 
-export type TaskStartInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly mode: { readonly mode: "new" | "continue" }["mode"]
-}
+type TaskStartParams = { readonly id: string }
+
+type TaskStartPayload = { readonly mode: "new" | "continue" }
+
+export type TaskStartInput = { readonly id: TaskStartParams["id"]; readonly mode: TaskStartPayload["mode"] }
 
 export type TaskStartOutput = TaskInfo
 
+type TaskReviewParams = { readonly id: string }
+
 export type TaskReviewInput = {
-  readonly id: { readonly id: string }["id"]
+  readonly id: TaskReviewParams["id"]
   readonly payload:
     | { readonly humanReview: true; readonly reason: string }
     | {
@@ -8514,1342 +3810,627 @@ export type TaskReviewInput = {
 
 export type TaskReviewOutput = TaskInfo
 
-export type TaskFinishInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly note?: { readonly note?: string | undefined }["note"]
-}
+type TaskFinishParams = { readonly id: string }
+
+type TaskFinishPayload = { readonly note?: string | undefined }
+
+export type TaskFinishInput = { readonly id: TaskFinishParams["id"]; readonly note?: TaskFinishPayload["note"] }
 
 export type TaskFinishOutput = TaskInfo
 
+type TaskCommentCreatePayload = { readonly taskId: string; readonly body: string }
+
 export type TaskCommentCreateInput = {
-  readonly taskId: { readonly taskId: string; readonly body: string }["taskId"]
-  readonly body: { readonly taskId: string; readonly body: string }["body"]
+  readonly taskId: TaskCommentCreatePayload["taskId"]
+  readonly body: TaskCommentCreatePayload["body"]
 }
 
 export type TaskCommentCreateOutput = TaskCommentInfo
 
+type TaskCommentUpdateParams = { readonly id: string }
+
+type TaskCommentUpdatePayload = { readonly body: string }
+
 export type TaskCommentUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly body: { readonly body: string }["body"]
+  readonly id: TaskCommentUpdateParams["id"]
+  readonly body: TaskCommentUpdatePayload["body"]
 }
 
 export type TaskCommentUpdateOutput = TaskCommentInfo
 
-export type TaskCommentArchiveInput = { readonly id: { readonly id: string }["id"] }
+type TaskCommentArchiveParams = { readonly id: string }
+
+export type TaskCommentArchiveInput = { readonly id: TaskCommentArchiveParams["id"] }
 
 export type TaskCommentArchiveOutput = TaskCommentInfo
 
 export type TemplateCatalogListOutput = Array<TemplateSummary>
 
-export type TemplateCatalogGetInput = { readonly slug: { readonly slug: string }["slug"] }
+type TemplateCatalogGetParams = { readonly slug: string }
+
+export type TemplateCatalogGetInput = { readonly slug: TemplateCatalogGetParams["slug"] }
 
 export type TemplateCatalogGetOutput = TemplateDetail
 
+type TemplateInstallPreviewPayload = {
+  readonly slug: string
+  readonly destination:
+    | { readonly kind: "existing"; readonly spaceId: string }
+    | { readonly kind: "new"; readonly name: string; readonly slug: string }
+  readonly agents?: ReadonlyArray<string> | undefined
+  readonly names?: { readonly [x: string]: string } | undefined
+  readonly bindings?:
+    | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+    | undefined
+  readonly chatOnly?: boolean | undefined
+  readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> } | undefined
+}
+
 export type TemplateInstallPreviewInput = {
-  readonly slug: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["slug"]
-  readonly destination: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["destination"]
-  readonly agents?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["agents"]
-  readonly names?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["names"]
-  readonly bindings?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["bindings"]
-  readonly chatOnly?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["chatOnly"]
-  readonly start?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-  }["start"]
+  readonly slug: TemplateInstallPreviewPayload["slug"]
+  readonly destination: TemplateInstallPreviewPayload["destination"]
+  readonly agents?: TemplateInstallPreviewPayload["agents"]
+  readonly names?: TemplateInstallPreviewPayload["names"]
+  readonly bindings?: TemplateInstallPreviewPayload["bindings"]
+  readonly chatOnly?: TemplateInstallPreviewPayload["chatOnly"]
+  readonly start?: TemplateInstallPreviewPayload["start"]
 }
 
 export type TemplateInstallPreviewOutput = TemplateInstallPreview
 
+type TemplateInstallApplyPayload = {
+  readonly slug: string
+  readonly destination:
+    | { readonly kind: "existing"; readonly spaceId: string }
+    | { readonly kind: "new"; readonly name: string; readonly slug: string }
+  readonly agents?: ReadonlyArray<string> | undefined
+  readonly names?: { readonly [x: string]: string } | undefined
+  readonly bindings?:
+    | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
+    | undefined
+  readonly chatOnly?: boolean | undefined
+  readonly start?: { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> } | undefined
+  readonly digest: string
+}
+
 export type TemplateInstallApplyInput = {
-  readonly slug: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["slug"]
-  readonly destination: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["destination"]
-  readonly agents?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["agents"]
-  readonly names?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["names"]
-  readonly bindings?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["bindings"]
-  readonly chatOnly?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["chatOnly"]
-  readonly start?: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["start"]
-  readonly digest: {
-    readonly slug: string
-    readonly destination:
-      | { readonly kind: "existing"; readonly spaceId: string }
-      | { readonly kind: "new"; readonly name: string; readonly slug: string }
-    readonly agents?: ReadonlyArray<string> | undefined
-    readonly names?: { readonly [x: string]: string } | undefined
-    readonly bindings?:
-      | { readonly [x: string]: { readonly installId: string; readonly places: readonly [string, ...Array<string>] } }
-      | undefined
-    readonly chatOnly?: boolean | undefined
-    readonly start?:
-      | { readonly schedules?: ReadonlyArray<string>; readonly webhooks?: ReadonlyArray<string> }
-      | undefined
-    readonly digest: string
-  }["digest"]
+  readonly slug: TemplateInstallApplyPayload["slug"]
+  readonly destination: TemplateInstallApplyPayload["destination"]
+  readonly agents?: TemplateInstallApplyPayload["agents"]
+  readonly names?: TemplateInstallApplyPayload["names"]
+  readonly bindings?: TemplateInstallApplyPayload["bindings"]
+  readonly chatOnly?: TemplateInstallApplyPayload["chatOnly"]
+  readonly start?: TemplateInstallApplyPayload["start"]
+  readonly digest: TemplateInstallApplyPayload["digest"]
 }
 
 export type TemplateInstallApplyOutput = TemplateInstallReceipt
 
+type TaskActivityListQuery = { readonly taskId: string; readonly page: number; readonly pageSize: number }
+
 export type TaskActivityListInput = {
-  readonly taskId: { readonly taskId: string; readonly page: number; readonly pageSize: number }["taskId"]
-  readonly page: { readonly taskId: string; readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: { readonly taskId: string; readonly page: number; readonly pageSize: number }["pageSize"]
+  readonly taskId: TaskActivityListQuery["taskId"]
+  readonly page: TaskActivityListQuery["page"]
+  readonly pageSize: TaskActivityListQuery["pageSize"]
 }
 
 export type TaskActivityListOutput = TaskActivityPage
 
-export type LinkSessionLinksInput = { readonly id: { readonly id: string }["id"] }
+type LinkSessionLinksParams = { readonly id: string }
+
+export type LinkSessionLinksInput = { readonly id: LinkSessionLinksParams["id"] }
 
 export type LinkSessionLinksOutput = SessionLinksInfo
 
-export type LinkSessionUsageInput = { readonly id: { readonly id: string }["id"] }
+type LinkSessionUsageParams = { readonly id: string }
+
+export type LinkSessionUsageInput = { readonly id: LinkSessionUsageParams["id"] }
 
 export type LinkSessionUsageOutput = SessionUsageInfo
 
-export type LinkSessionPullRequestsInput = { readonly id: { readonly id: string }["id"] }
+type LinkSessionPullRequestsParams = { readonly id: string }
+
+export type LinkSessionPullRequestsInput = { readonly id: LinkSessionPullRequestsParams["id"] }
 
 export type LinkSessionPullRequestsOutput = Array<PullRequestInfo>
 
-export type LinkTaskPullRequestsInput = { readonly id: { readonly id: string }["id"] }
+type LinkTaskPullRequestsParams = { readonly id: string }
+
+export type LinkTaskPullRequestsInput = { readonly id: LinkTaskPullRequestsParams["id"] }
 
 export type LinkTaskPullRequestsOutput = Array<PullRequestInfo>
 
+type LabelListQuery = { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }
+
 export type LabelListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: LabelListQuery["spaceId"]
+  readonly page: LabelListQuery["page"]
+  readonly pageSize: LabelListQuery["pageSize"]
 }
 
 export type LabelListOutput = LabelPage
 
+type LabelCreatePayload = {
+  readonly spaceId?: string | null
+  readonly name: string
+  readonly color?: string | null | null
+}
+
 export type LabelCreateInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly color?: string | null | null
-  }["spaceId"]
-  readonly name: {
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly color?: string | null | null
-  }["name"]
-  readonly color?: {
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly color?: string | null | null
-  }["color"]
+  readonly spaceId?: LabelCreatePayload["spaceId"]
+  readonly name: LabelCreatePayload["name"]
+  readonly color?: LabelCreatePayload["color"]
 }
 
 export type LabelCreateOutput = LabelInfo
 
+type LabelUpdateParams = { readonly id: string }
+
+type LabelUpdatePayload = { readonly name?: string | null; readonly color?: string | null | null }
+
 export type LabelUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: { readonly name?: string | null; readonly color?: string | null | null }["name"]
-  readonly color?: { readonly name?: string | null; readonly color?: string | null | null }["color"]
+  readonly id: LabelUpdateParams["id"]
+  readonly name?: LabelUpdatePayload["name"]
+  readonly color?: LabelUpdatePayload["color"]
 }
 
 export type LabelUpdateOutput = LabelInfo
 
-export type LabelArchiveInput = { readonly id: { readonly id: string }["id"] }
+type LabelArchiveParams = { readonly id: string }
+
+export type LabelArchiveInput = { readonly id: LabelArchiveParams["id"] }
 
 export type LabelArchiveOutput = LabelInfo
 
+type ViewListQuery = {
+  readonly type?: "task" | undefined
+  readonly spaceId?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type ViewListInput = {
-  readonly type?: {
-    readonly type?: "task" | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["type"]
-  readonly spaceId?: {
-    readonly type?: "task" | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: {
-    readonly type?: "task" | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly type?: "task" | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly type?: ViewListQuery["type"]
+  readonly spaceId?: ViewListQuery["spaceId"]
+  readonly page: ViewListQuery["page"]
+  readonly pageSize: ViewListQuery["pageSize"]
 }
 
 export type ViewListOutput = ViewPage
 
-export type ViewCreateInput = {
-  readonly type: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["type"]
-  readonly spaceId?: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["spaceId"]
-  readonly name: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["name"]
-  readonly shared?: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["shared"]
-  readonly filters: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["filters"]
+type ViewCreatePayload = {
+  readonly type: "task"
+  readonly spaceId?: string | null
+  readonly name: string
+  readonly shared?: boolean | null
+  readonly filters: { readonly [x: string]: ReadonlyArray<string> }
   readonly display?: {
-    readonly type: "task"
-    readonly spaceId?: string | null
-    readonly name: string
-    readonly shared?: boolean | null
-    readonly filters: { readonly [x: string]: ReadonlyArray<string> }
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["display"]
+    readonly layout: "list" | "board"
+    readonly groupBy: string
+    readonly orderBy: string
+    readonly direction: "asc" | "desc"
+    readonly showEmpty: boolean
+    readonly properties: ReadonlyArray<string>
+  } | null | null
+}
+
+export type ViewCreateInput = {
+  readonly type: ViewCreatePayload["type"]
+  readonly spaceId?: ViewCreatePayload["spaceId"]
+  readonly name: ViewCreatePayload["name"]
+  readonly shared?: ViewCreatePayload["shared"]
+  readonly filters: ViewCreatePayload["filters"]
+  readonly display?: ViewCreatePayload["display"]
 }
 
 export type ViewCreateOutput = ViewInfo
 
-export type ViewUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null
-    readonly shared?: boolean | null
-    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["name"]
-  readonly shared?: {
-    readonly name?: string | null
-    readonly shared?: boolean | null
-    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["shared"]
-  readonly filters?: {
-    readonly name?: string | null
-    readonly shared?: boolean | null
-    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["filters"]
+type ViewUpdateParams = { readonly id: string }
+
+type ViewUpdatePayload = {
+  readonly name?: string | null
+  readonly shared?: boolean | null
+  readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
   readonly display?: {
-    readonly name?: string | null
-    readonly shared?: boolean | null
-    readonly filters?: { readonly [x: string]: ReadonlyArray<string> } | null
-    readonly display?: {
-      readonly layout: "list" | "board"
-      readonly groupBy: string
-      readonly orderBy: string
-      readonly direction: "asc" | "desc"
-      readonly showEmpty: boolean
-      readonly properties: ReadonlyArray<string>
-    } | null | null
-  }["display"]
+    readonly layout: "list" | "board"
+    readonly groupBy: string
+    readonly orderBy: string
+    readonly direction: "asc" | "desc"
+    readonly showEmpty: boolean
+    readonly properties: ReadonlyArray<string>
+  } | null | null
+}
+
+export type ViewUpdateInput = {
+  readonly id: ViewUpdateParams["id"]
+  readonly name?: ViewUpdatePayload["name"]
+  readonly shared?: ViewUpdatePayload["shared"]
+  readonly filters?: ViewUpdatePayload["filters"]
+  readonly display?: ViewUpdatePayload["display"]
 }
 
 export type ViewUpdateOutput = ViewInfo
 
-export type ViewArchiveInput = { readonly id: { readonly id: string }["id"] }
+type ViewArchiveParams = { readonly id: string }
+
+export type ViewArchiveInput = { readonly id: ViewArchiveParams["id"] }
 
 export type ViewArchiveOutput = ViewInfo
 
+type ScheduleListQuery = {
+  readonly spaceId?: string | undefined
+  readonly status?: ("active" | "paused" | "ended") | undefined
+  readonly search?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type ScheduleListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("active" | "paused" | "ended") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly status?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("active" | "paused" | "ended") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly search?: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("active" | "paused" | "ended") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["search"]
-  readonly page: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("active" | "paused" | "ended") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly status?: ("active" | "paused" | "ended") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: ScheduleListQuery["spaceId"]
+  readonly status?: ScheduleListQuery["status"]
+  readonly search?: ScheduleListQuery["search"]
+  readonly page: ScheduleListQuery["page"]
+  readonly pageSize: ScheduleListQuery["pageSize"]
 }
 
 export type ScheduleListOutput = SchedulePage
 
-export type ScheduleGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type ScheduleGetParams = { readonly idOrSlug: string }
+
+export type ScheduleGetInput = { readonly idOrSlug: ScheduleGetParams["idOrSlug"] }
 
 export type ScheduleGetOutput = ScheduleInfo
 
+type ScheduleCreatePayload = {
+  readonly spaceId: string
+  readonly name: string
+  readonly slug?: string | null
+  readonly message: string
+  readonly when:
+    | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
+    | { readonly at: string }
+    | { readonly in: string }
+  readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
+  readonly agentId?: string | null
+}
+
 export type ScheduleCreateInput = {
-  readonly spaceId: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["spaceId"]
-  readonly name: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["name"]
-  readonly slug?: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["slug"]
-  readonly message: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["message"]
-  readonly when: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["when"]
-  readonly target?: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["target"]
-  readonly agentId?: {
-    readonly spaceId: string
-    readonly name: string
-    readonly slug?: string | null
-    readonly message: string
-    readonly when:
-      | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-      | { readonly at: string }
-      | { readonly in: string }
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null
-  }["agentId"]
+  readonly spaceId: ScheduleCreatePayload["spaceId"]
+  readonly name: ScheduleCreatePayload["name"]
+  readonly slug?: ScheduleCreatePayload["slug"]
+  readonly message: ScheduleCreatePayload["message"]
+  readonly when: ScheduleCreatePayload["when"]
+  readonly target?: ScheduleCreatePayload["target"]
+  readonly agentId?: ScheduleCreatePayload["agentId"]
 }
 
 export type ScheduleCreateOutput = ScheduleInfo
 
+type ScheduleUpdateParams = { readonly id: string }
+
+type ScheduleUpdatePayload = {
+  readonly name?: string | null
+  readonly message?: string | null
+  readonly when?:
+    | (
+        | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
+        | { readonly at: string }
+        | { readonly in: string }
+      )
+    | null
+  readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
+  readonly agentId?: string | null | null
+}
+
 export type ScheduleUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly when?:
-      | (
-          | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-          | { readonly at: string }
-          | { readonly in: string }
-        )
-      | null
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null | null
-  }["name"]
-  readonly message?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly when?:
-      | (
-          | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-          | { readonly at: string }
-          | { readonly in: string }
-        )
-      | null
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null | null
-  }["message"]
-  readonly when?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly when?:
-      | (
-          | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-          | { readonly at: string }
-          | { readonly in: string }
-        )
-      | null
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null | null
-  }["when"]
-  readonly target?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly when?:
-      | (
-          | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-          | { readonly at: string }
-          | { readonly in: string }
-        )
-      | null
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null | null
-  }["target"]
-  readonly agentId?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly when?:
-      | (
-          | { readonly cron: string; readonly timeZone?: string; readonly until?: string }
-          | { readonly at: string }
-          | { readonly in: string }
-        )
-      | null
-    readonly target?: ("new-chat" | "this-chat" | { readonly sessionId: string }) | null
-    readonly agentId?: string | null | null
-  }["agentId"]
+  readonly id: ScheduleUpdateParams["id"]
+  readonly name?: ScheduleUpdatePayload["name"]
+  readonly message?: ScheduleUpdatePayload["message"]
+  readonly when?: ScheduleUpdatePayload["when"]
+  readonly target?: ScheduleUpdatePayload["target"]
+  readonly agentId?: ScheduleUpdatePayload["agentId"]
 }
 
 export type ScheduleUpdateOutput = ScheduleInfo
 
-export type ScheduleArchiveInput = { readonly id: { readonly id: string }["id"] }
+type ScheduleArchiveParams = { readonly id: string }
+
+export type ScheduleArchiveInput = { readonly id: ScheduleArchiveParams["id"] }
 
 export type ScheduleArchiveOutput = ScheduleInfo
 
-export type SchedulePauseInput = { readonly id: { readonly id: string }["id"] }
+type SchedulePauseParams = { readonly id: string }
+
+export type SchedulePauseInput = { readonly id: SchedulePauseParams["id"] }
 
 export type SchedulePauseOutput = ScheduleInfo
 
-export type ScheduleResumeInput = { readonly id: { readonly id: string }["id"] }
+type ScheduleResumeParams = { readonly id: string }
+
+export type ScheduleResumeInput = { readonly id: ScheduleResumeParams["id"] }
 
 export type ScheduleResumeOutput = ScheduleInfo
 
-export type ScheduleRunInput = { readonly id: { readonly id: string }["id"] }
+type ScheduleRunParams = { readonly id: string }
+
+export type ScheduleRunInput = { readonly id: ScheduleRunParams["id"] }
 
 export type ScheduleRunOutput = ScheduleInfo
 
+type ScheduleRunListQuery = {
+  readonly scheduleId: string
+  readonly status?: ("pending" | "started" | "skipped" | "failed") | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type ScheduleRunListInput = {
-  readonly scheduleId: {
-    readonly scheduleId: string
-    readonly status?: ("pending" | "started" | "skipped" | "failed") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["scheduleId"]
-  readonly status?: {
-    readonly scheduleId: string
-    readonly status?: ("pending" | "started" | "skipped" | "failed") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["status"]
-  readonly page: {
-    readonly scheduleId: string
-    readonly status?: ("pending" | "started" | "skipped" | "failed") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly scheduleId: string
-    readonly status?: ("pending" | "started" | "skipped" | "failed") | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly scheduleId: ScheduleRunListQuery["scheduleId"]
+  readonly status?: ScheduleRunListQuery["status"]
+  readonly page: ScheduleRunListQuery["page"]
+  readonly pageSize: ScheduleRunListQuery["pageSize"]
 }
 
 export type ScheduleRunListOutput = ScheduleRunPage
 
+type WebhookListQuery = { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }
+
 export type WebhookListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: WebhookListQuery["spaceId"]
+  readonly page: WebhookListQuery["page"]
+  readonly pageSize: WebhookListQuery["pageSize"]
 }
 
 export type WebhookListOutput = WebhookPage
 
-export type WebhookGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type WebhookGetParams = { readonly idOrSlug: string }
+
+export type WebhookGetInput = { readonly idOrSlug: WebhookGetParams["idOrSlug"] }
 
 export type WebhookGetOutput = WebhookInfo
 
+type WebhookCreatePayload = {
+  readonly spaceId: string
+  readonly source:
+    | {
+        readonly _tag: "custom"
+        readonly name: string
+        readonly message: string
+        readonly parser?: {
+          readonly signature?:
+            | { readonly kind: "none" }
+            | { readonly kind: "header"; readonly header: string }
+            | {
+                readonly kind: "hmac"
+                readonly header: string
+                readonly encoding: "hex" | "base64"
+                readonly prefix?: string
+              }
+            | { readonly kind: "standard" }
+            | { readonly kind: "stripe" }
+          readonly handshake?: string
+          readonly signedHandshake?: string
+          readonly filter?: string
+          readonly eventId?: string
+          readonly threadKey?: string
+          readonly title?: string
+        }
+      }
+    | { readonly _tag: "preset"; readonly appId: string; readonly preset: string }
+  readonly slug?: string | null
+  readonly agentId?: string | null
+}
+
 export type WebhookCreateInput = {
-  readonly spaceId: {
-    readonly spaceId: string
-    readonly source:
-      | {
-          readonly _tag: "custom"
-          readonly name: string
-          readonly message: string
-          readonly parser?: {
-            readonly signature?:
-              | { readonly kind: "none" }
-              | { readonly kind: "header"; readonly header: string }
-              | {
-                  readonly kind: "hmac"
-                  readonly header: string
-                  readonly encoding: "hex" | "base64"
-                  readonly prefix?: string
-                }
-              | { readonly kind: "standard" }
-              | { readonly kind: "stripe" }
-            readonly handshake?: string
-            readonly signedHandshake?: string
-            readonly filter?: string
-            readonly eventId?: string
-            readonly threadKey?: string
-            readonly title?: string
-          }
-        }
-      | { readonly _tag: "preset"; readonly appId: string; readonly preset: string }
-    readonly slug?: string | null
-    readonly agentId?: string | null
-  }["spaceId"]
-  readonly source: {
-    readonly spaceId: string
-    readonly source:
-      | {
-          readonly _tag: "custom"
-          readonly name: string
-          readonly message: string
-          readonly parser?: {
-            readonly signature?:
-              | { readonly kind: "none" }
-              | { readonly kind: "header"; readonly header: string }
-              | {
-                  readonly kind: "hmac"
-                  readonly header: string
-                  readonly encoding: "hex" | "base64"
-                  readonly prefix?: string
-                }
-              | { readonly kind: "standard" }
-              | { readonly kind: "stripe" }
-            readonly handshake?: string
-            readonly signedHandshake?: string
-            readonly filter?: string
-            readonly eventId?: string
-            readonly threadKey?: string
-            readonly title?: string
-          }
-        }
-      | { readonly _tag: "preset"; readonly appId: string; readonly preset: string }
-    readonly slug?: string | null
-    readonly agentId?: string | null
-  }["source"]
-  readonly slug?: {
-    readonly spaceId: string
-    readonly source:
-      | {
-          readonly _tag: "custom"
-          readonly name: string
-          readonly message: string
-          readonly parser?: {
-            readonly signature?:
-              | { readonly kind: "none" }
-              | { readonly kind: "header"; readonly header: string }
-              | {
-                  readonly kind: "hmac"
-                  readonly header: string
-                  readonly encoding: "hex" | "base64"
-                  readonly prefix?: string
-                }
-              | { readonly kind: "standard" }
-              | { readonly kind: "stripe" }
-            readonly handshake?: string
-            readonly signedHandshake?: string
-            readonly filter?: string
-            readonly eventId?: string
-            readonly threadKey?: string
-            readonly title?: string
-          }
-        }
-      | { readonly _tag: "preset"; readonly appId: string; readonly preset: string }
-    readonly slug?: string | null
-    readonly agentId?: string | null
-  }["slug"]
-  readonly agentId?: {
-    readonly spaceId: string
-    readonly source:
-      | {
-          readonly _tag: "custom"
-          readonly name: string
-          readonly message: string
-          readonly parser?: {
-            readonly signature?:
-              | { readonly kind: "none" }
-              | { readonly kind: "header"; readonly header: string }
-              | {
-                  readonly kind: "hmac"
-                  readonly header: string
-                  readonly encoding: "hex" | "base64"
-                  readonly prefix?: string
-                }
-              | { readonly kind: "standard" }
-              | { readonly kind: "stripe" }
-            readonly handshake?: string
-            readonly signedHandshake?: string
-            readonly filter?: string
-            readonly eventId?: string
-            readonly threadKey?: string
-            readonly title?: string
-          }
-        }
-      | { readonly _tag: "preset"; readonly appId: string; readonly preset: string }
-    readonly slug?: string | null
-    readonly agentId?: string | null
-  }["agentId"]
+  readonly spaceId: WebhookCreatePayload["spaceId"]
+  readonly source: WebhookCreatePayload["source"]
+  readonly slug?: WebhookCreatePayload["slug"]
+  readonly agentId?: WebhookCreatePayload["agentId"]
 }
 
 export type WebhookCreateOutput = WebhookInfo
 
-export type WebhookUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["name"]
-  readonly message?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["message"]
+type WebhookUpdateParams = { readonly id: string }
+
+type WebhookUpdatePayload = {
+  readonly name?: string | null
+  readonly message?: string | null
   readonly parser?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["parser"]
-  readonly agentId?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["agentId"]
-  readonly fallbackUserId?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["fallbackUserId"]
-  readonly mode?: {
-    readonly name?: string | null
-    readonly message?: string | null
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly agentId?: string | null | null
-    readonly fallbackUserId?: string | null | null
-    readonly mode?: ("listening" | "live") | null
-  }["mode"]
+    readonly signature?:
+      | { readonly kind: "none" }
+      | { readonly kind: "header"; readonly header: string }
+      | {
+          readonly kind: "hmac"
+          readonly header: string
+          readonly encoding: "hex" | "base64"
+          readonly prefix?: string
+        }
+      | { readonly kind: "standard" }
+      | { readonly kind: "stripe" }
+    readonly handshake?: string
+    readonly signedHandshake?: string
+    readonly filter?: string
+    readonly eventId?: string
+    readonly threadKey?: string
+    readonly title?: string
+  } | null
+  readonly agentId?: string | null | null
+  readonly fallbackUserId?: string | null | null
+  readonly mode?: ("listening" | "live") | null
+}
+
+export type WebhookUpdateInput = {
+  readonly id: WebhookUpdateParams["id"]
+  readonly name?: WebhookUpdatePayload["name"]
+  readonly message?: WebhookUpdatePayload["message"]
+  readonly parser?: WebhookUpdatePayload["parser"]
+  readonly agentId?: WebhookUpdatePayload["agentId"]
+  readonly fallbackUserId?: WebhookUpdatePayload["fallbackUserId"]
+  readonly mode?: WebhookUpdatePayload["mode"]
 }
 
 export type WebhookUpdateOutput = WebhookInfo
 
-export type WebhookArchiveInput = { readonly id: { readonly id: string }["id"] }
+type WebhookArchiveParams = { readonly id: string }
+
+export type WebhookArchiveInput = { readonly id: WebhookArchiveParams["id"] }
 
 export type WebhookArchiveOutput = WebhookInfo
 
-export type WebhookRotateUrlInput = { readonly id: { readonly id: string }["id"] }
+type WebhookRotateUrlParams = { readonly id: string }
+
+export type WebhookRotateUrlInput = { readonly id: WebhookRotateUrlParams["id"] }
 
 export type WebhookRotateUrlOutput = WebhookInfo
 
+type WebhookSetSigningSecretParams = { readonly id: string }
+
+type WebhookSetSigningSecretPayload = { readonly secret?: string | undefined }
+
 export type WebhookSetSigningSecretInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly secret?: { readonly secret?: string | undefined }["secret"]
+  readonly id: WebhookSetSigningSecretParams["id"]
+  readonly secret?: WebhookSetSigningSecretPayload["secret"]
 }
 
 export type WebhookSetSigningSecretOutput = WebhookSecret
 
-export type WebhookRevealSigningSecretInput = { readonly id: { readonly id: string }["id"] }
+type WebhookRevealSigningSecretParams = { readonly id: string }
+
+export type WebhookRevealSigningSecretInput = { readonly id: WebhookRevealSigningSecretParams["id"] }
 
 export type WebhookRevealSigningSecretOutput = WebhookSecret
 
-export type WebhookTestInput = {
-  readonly id: { readonly id: string }["id"]
+type WebhookTestParams = { readonly id: string }
+
+type WebhookTestPayload = {
   readonly parser?: {
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly requestIds?: ReadonlyArray<string> | null
-  }["parser"]
-  readonly requestIds?: {
-    readonly parser?: {
-      readonly signature?:
-        | { readonly kind: "none" }
-        | { readonly kind: "header"; readonly header: string }
-        | {
-            readonly kind: "hmac"
-            readonly header: string
-            readonly encoding: "hex" | "base64"
-            readonly prefix?: string
-          }
-        | { readonly kind: "standard" }
-        | { readonly kind: "stripe" }
-      readonly handshake?: string
-      readonly signedHandshake?: string
-      readonly filter?: string
-      readonly eventId?: string
-      readonly threadKey?: string
-      readonly title?: string
-    } | null
-    readonly requestIds?: ReadonlyArray<string> | null
-  }["requestIds"]
+    readonly signature?:
+      | { readonly kind: "none" }
+      | { readonly kind: "header"; readonly header: string }
+      | {
+          readonly kind: "hmac"
+          readonly header: string
+          readonly encoding: "hex" | "base64"
+          readonly prefix?: string
+        }
+      | { readonly kind: "standard" }
+      | { readonly kind: "stripe" }
+    readonly handshake?: string
+    readonly signedHandshake?: string
+    readonly filter?: string
+    readonly eventId?: string
+    readonly threadKey?: string
+    readonly title?: string
+  } | null
+  readonly requestIds?: ReadonlyArray<string> | null
+}
+
+export type WebhookTestInput = {
+  readonly id: WebhookTestParams["id"]
+  readonly parser?: WebhookTestPayload["parser"]
+  readonly requestIds?: WebhookTestPayload["requestIds"]
 }
 
 export type WebhookTestOutput = WebhookTestResult
 
-export type WebhookReplayInput = { readonly id: { readonly id: string }["id"] }
+type WebhookReplayParams = { readonly id: string }
+
+export type WebhookReplayInput = { readonly id: WebhookReplayParams["id"] }
 
 export type WebhookReplayOutput = WebhookReplayed
 
+type WebhookRequestListQuery = {
+  readonly webhookId: string
+  readonly outcome?:
+    | (
+        | "queued"
+        | "started"
+        | "continued"
+        | "failed"
+        | "recorded"
+        | "throttled"
+        | "answered"
+        | "rejected"
+        | "ignored"
+        | "duplicate"
+      )
+    | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type WebhookRequestListInput = {
-  readonly webhookId: {
-    readonly webhookId: string
-    readonly outcome?:
-      | (
-          | "queued"
-          | "started"
-          | "continued"
-          | "failed"
-          | "recorded"
-          | "throttled"
-          | "answered"
-          | "rejected"
-          | "ignored"
-          | "duplicate"
-        )
-      | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["webhookId"]
-  readonly outcome?: {
-    readonly webhookId: string
-    readonly outcome?:
-      | (
-          | "queued"
-          | "started"
-          | "continued"
-          | "failed"
-          | "recorded"
-          | "throttled"
-          | "answered"
-          | "rejected"
-          | "ignored"
-          | "duplicate"
-        )
-      | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["outcome"]
-  readonly page: {
-    readonly webhookId: string
-    readonly outcome?:
-      | (
-          | "queued"
-          | "started"
-          | "continued"
-          | "failed"
-          | "recorded"
-          | "throttled"
-          | "answered"
-          | "rejected"
-          | "ignored"
-          | "duplicate"
-        )
-      | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly webhookId: string
-    readonly outcome?:
-      | (
-          | "queued"
-          | "started"
-          | "continued"
-          | "failed"
-          | "recorded"
-          | "throttled"
-          | "answered"
-          | "rejected"
-          | "ignored"
-          | "duplicate"
-        )
-      | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly webhookId: WebhookRequestListQuery["webhookId"]
+  readonly outcome?: WebhookRequestListQuery["outcome"]
+  readonly page: WebhookRequestListQuery["page"]
+  readonly pageSize: WebhookRequestListQuery["pageSize"]
 }
 
 export type WebhookRequestListOutput = WebhookRequestPage
 
-export type WebhookRequestGetInput = { readonly id: { readonly id: string }["id"] }
+type WebhookRequestGetParams = { readonly id: string }
+
+export type WebhookRequestGetInput = { readonly id: WebhookRequestGetParams["id"] }
 
 export type WebhookRequestGetOutput = WebhookRequestDetail
 
+type ArtifactListQuery = { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }
+
 export type ArtifactListInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: { readonly spaceId?: string | undefined; readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: {
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly spaceId?: ArtifactListQuery["spaceId"]
+  readonly page: ArtifactListQuery["page"]
+  readonly pageSize: ArtifactListQuery["pageSize"]
 }
 
 export type ArtifactListOutput = ArtifactPage
 
-export type ArtifactGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type ArtifactGetParams = { readonly idOrSlug: string }
+
+export type ArtifactGetInput = { readonly idOrSlug: ArtifactGetParams["idOrSlug"] }
 
 export type ArtifactGetOutput = ArtifactInfo
 
+type ArtifactUpdateParams = { readonly id: string }
+
+type ArtifactUpdatePayload = { readonly title?: string | null; readonly name?: string | null | null }
+
 export type ArtifactUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly title?: { readonly title?: string | null; readonly name?: string | null | null }["title"]
-  readonly name?: { readonly title?: string | null; readonly name?: string | null | null }["name"]
+  readonly id: ArtifactUpdateParams["id"]
+  readonly title?: ArtifactUpdatePayload["title"]
+  readonly name?: ArtifactUpdatePayload["name"]
 }
 
 export type ArtifactUpdateOutput = ArtifactInfo
 
-export type ArtifactArchiveInput = { readonly id: { readonly id: string }["id"] }
+type ArtifactArchiveParams = { readonly id: string }
+
+export type ArtifactArchiveInput = { readonly id: ArtifactArchiveParams["id"] }
 
 export type ArtifactArchiveOutput = ArtifactInfo
 
+type CredentialListQuery = {
+  readonly owner?: ("org" | "space" | "person" | "profile") | undefined
+  readonly spaceId?: string | undefined
+  readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
+  readonly search?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type CredentialListInput = {
-  readonly owner?: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["owner"]
-  readonly spaceId?: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly type?: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["type"]
-  readonly search?: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["search"]
-  readonly page: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly owner?: ("org" | "space" | "person" | "profile") | undefined
-    readonly spaceId?: string | undefined
-    readonly type?: ("key" | "basic" | "oauth" | "fields" | "route" | "client_credentials") | undefined
-    readonly search?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly owner?: CredentialListQuery["owner"]
+  readonly spaceId?: CredentialListQuery["spaceId"]
+  readonly type?: CredentialListQuery["type"]
+  readonly search?: CredentialListQuery["search"]
+  readonly page: CredentialListQuery["page"]
+  readonly pageSize: CredentialListQuery["pageSize"]
 }
 
 export type CredentialListOutput = CredentialPage
 
-export type CredentialGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type CredentialGetParams = { readonly idOrSlug: string }
+
+export type CredentialGetInput = { readonly idOrSlug: CredentialGetParams["idOrSlug"] }
 
 export type CredentialGetOutput = CredentialInfo
 
@@ -9912,499 +4493,327 @@ export type CredentialCreateInput = {
 
 export type CredentialCreateOutput = CredentialInfo
 
+type CredentialUpdateParams = { readonly id: string }
+
+type CredentialUpdatePayload = {
+  readonly name?: string | null | null
+  readonly hosts?: ReadonlyArray<"*" | (string & {})> | null
+  readonly delivery?: ("egress" | "delivered") | null
+}
+
 export type CredentialUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null | null
-    readonly hosts?: ReadonlyArray<"*" | (string & {})> | null
-    readonly delivery?: ("egress" | "delivered") | null
-  }["name"]
-  readonly hosts?: {
-    readonly name?: string | null | null
-    readonly hosts?: ReadonlyArray<"*" | (string & {})> | null
-    readonly delivery?: ("egress" | "delivered") | null
-  }["hosts"]
-  readonly delivery?: {
-    readonly name?: string | null | null
-    readonly hosts?: ReadonlyArray<"*" | (string & {})> | null
-    readonly delivery?: ("egress" | "delivered") | null
-  }["delivery"]
+  readonly id: CredentialUpdateParams["id"]
+  readonly name?: CredentialUpdatePayload["name"]
+  readonly hosts?: CredentialUpdatePayload["hosts"]
+  readonly delivery?: CredentialUpdatePayload["delivery"]
 }
 
 export type CredentialUpdateOutput = CredentialInfo
 
+type CredentialRotateParams = { readonly id: string }
+
+type CredentialRotatePayload = {
+  readonly value:
+    | { readonly type: "key"; readonly value: string }
+    | { readonly type: "basic"; readonly username: string; readonly password: string }
+    | { readonly type: "fields"; readonly fields: { readonly [x: string]: string } }
+    | {
+        readonly type: "client_credentials"
+        readonly clientId: string
+        readonly clientSecret: string
+        readonly tokenEndpoint: string
+        readonly tokenEndpointAuth?: "client_secret_post" | "client_secret_basic" | null
+        readonly scopes?: ReadonlyArray<string> | null
+      }
+}
+
 export type CredentialRotateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly value: {
-    readonly value:
-      | { readonly type: "key"; readonly value: string }
-      | { readonly type: "basic"; readonly username: string; readonly password: string }
-      | { readonly type: "fields"; readonly fields: { readonly [x: string]: string } }
-      | {
-          readonly type: "client_credentials"
-          readonly clientId: string
-          readonly clientSecret: string
-          readonly tokenEndpoint: string
-          readonly tokenEndpointAuth?: "client_secret_post" | "client_secret_basic" | null
-          readonly scopes?: ReadonlyArray<string> | null
-        }
-  }["value"]
+  readonly id: CredentialRotateParams["id"]
+  readonly value: CredentialRotatePayload["value"]
 }
 
 export type CredentialRotateOutput = CredentialInfo
 
+type CredentialMoveParams = { readonly id: string }
+
+type CredentialMovePayload = {
+  readonly owner:
+    | { readonly kind: "org" }
+    | { readonly kind: "space"; readonly spaceId: string }
+    | { readonly kind: "person"; readonly userId: string }
+}
+
 export type CredentialMoveInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly owner: {
-    readonly owner:
-      | { readonly kind: "org" }
-      | { readonly kind: "space"; readonly spaceId: string }
-      | { readonly kind: "person"; readonly userId: string }
-  }["owner"]
+  readonly id: CredentialMoveParams["id"]
+  readonly owner: CredentialMovePayload["owner"]
 }
 
 export type CredentialMoveOutput = CredentialInfo
 
+type CredentialCopyParams = { readonly id: string }
+
+type CredentialCopyPayload = {
+  readonly owner:
+    | { readonly kind: "org" }
+    | { readonly kind: "space"; readonly spaceId: string }
+    | { readonly kind: "person"; readonly userId: string }
+}
+
 export type CredentialCopyInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly owner: {
-    readonly owner:
-      | { readonly kind: "org" }
-      | { readonly kind: "space"; readonly spaceId: string }
-      | { readonly kind: "person"; readonly userId: string }
-  }["owner"]
+  readonly id: CredentialCopyParams["id"]
+  readonly owner: CredentialCopyPayload["owner"]
 }
 
 export type CredentialCopyOutput = CredentialInfo
 
-export type CredentialRemoveInput = { readonly id: { readonly id: string }["id"] }
+type CredentialRemoveParams = { readonly id: string }
+
+export type CredentialRemoveInput = { readonly id: CredentialRemoveParams["id"] }
 
 export type CredentialRemoveOutput = CredentialInfo
 
+type CredentialConnectCredentialConnectPayload = {
+  readonly profileId: string
+  readonly item: { readonly mcp: string }
+  readonly reconnect?: boolean | null
+  readonly returnTo?: string | null
+}
+
 export type CredentialConnectCredentialConnectInput = {
-  readonly profileId: {
-    readonly profileId: string
-    readonly item: { readonly mcp: string }
-    readonly reconnect?: boolean | null
-    readonly returnTo?: string | null
-  }["profileId"]
-  readonly item: {
-    readonly profileId: string
-    readonly item: { readonly mcp: string }
-    readonly reconnect?: boolean | null
-    readonly returnTo?: string | null
-  }["item"]
-  readonly reconnect?: {
-    readonly profileId: string
-    readonly item: { readonly mcp: string }
-    readonly reconnect?: boolean | null
-    readonly returnTo?: string | null
-  }["reconnect"]
-  readonly returnTo?: {
-    readonly profileId: string
-    readonly item: { readonly mcp: string }
-    readonly reconnect?: boolean | null
-    readonly returnTo?: string | null
-  }["returnTo"]
+  readonly profileId: CredentialConnectCredentialConnectPayload["profileId"]
+  readonly item: CredentialConnectCredentialConnectPayload["item"]
+  readonly reconnect?: CredentialConnectCredentialConnectPayload["reconnect"]
+  readonly returnTo?: CredentialConnectCredentialConnectPayload["returnTo"]
 }
 
 export type CredentialConnectCredentialConnectOutput = WriteResultRedirect | CredentialInfo
 
-export type OauthSessionGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type OauthSessionGetParams = { readonly idOrSlug: string }
+
+export type OauthSessionGetInput = { readonly idOrSlug: OauthSessionGetParams["idOrSlug"] }
 
 export type OauthSessionGetOutput = OAuthSessionInfo
 
+type OauthAppListQuery = { readonly page: number; readonly pageSize: number }
+
 export type OauthAppListInput = {
-  readonly page: { readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
+  readonly page: OauthAppListQuery["page"]
+  readonly pageSize: OauthAppListQuery["pageSize"]
 }
 
 export type OauthAppListOutput = OAuthAppPage
 
-export type OauthAppGetInput = { readonly idOrSlug: { readonly idOrSlug: string }["idOrSlug"] }
+type OauthAppGetParams = { readonly idOrSlug: string }
+
+export type OauthAppGetInput = { readonly idOrSlug: OauthAppGetParams["idOrSlug"] }
 
 export type OauthAppGetOutput = OAuthAppInfo
 
+type OauthAppCreatePayload = {
+  readonly name: string
+  readonly clientId: string
+  readonly clientSecret?: string | null
+  readonly scopes?: ReadonlyArray<string> | null
+  readonly discovery?: ("live" | "static") | null
+  readonly authorizationEndpoint?: string | null
+  readonly tokenEndpoint?: string | null
+  readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
+  readonly resource?: string | null
+  readonly authorizeParams?: { readonly [x: string]: string } | null
+}
+
 export type OauthAppCreateInput = {
-  readonly name: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["name"]
-  readonly clientId: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["clientId"]
-  readonly clientSecret?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["clientSecret"]
-  readonly scopes?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["scopes"]
-  readonly discovery?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["discovery"]
-  readonly authorizationEndpoint?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["authorizationEndpoint"]
-  readonly tokenEndpoint?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["tokenEndpoint"]
-  readonly tokenEndpointAuth?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["tokenEndpointAuth"]
-  readonly resource?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["resource"]
-  readonly authorizeParams?: {
-    readonly name: string
-    readonly clientId: string
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["authorizeParams"]
+  readonly name: OauthAppCreatePayload["name"]
+  readonly clientId: OauthAppCreatePayload["clientId"]
+  readonly clientSecret?: OauthAppCreatePayload["clientSecret"]
+  readonly scopes?: OauthAppCreatePayload["scopes"]
+  readonly discovery?: OauthAppCreatePayload["discovery"]
+  readonly authorizationEndpoint?: OauthAppCreatePayload["authorizationEndpoint"]
+  readonly tokenEndpoint?: OauthAppCreatePayload["tokenEndpoint"]
+  readonly tokenEndpointAuth?: OauthAppCreatePayload["tokenEndpointAuth"]
+  readonly resource?: OauthAppCreatePayload["resource"]
+  readonly authorizeParams?: OauthAppCreatePayload["authorizeParams"]
 }
 
 export type OauthAppCreateOutput = OAuthAppInfo
 
+type OauthAppUpdateParams = { readonly id: string }
+
+type OauthAppUpdatePayload = {
+  readonly name?: string | null
+  readonly clientId?: string | null
+  readonly clientSecret?: string | null
+  readonly scopes?: ReadonlyArray<string> | null
+  readonly discovery?: ("live" | "static") | null
+  readonly authorizationEndpoint?: string | null
+  readonly tokenEndpoint?: string | null
+  readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
+  readonly resource?: string | null
+  readonly authorizeParams?: { readonly [x: string]: string } | null
+}
+
 export type OauthAppUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly name?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["name"]
-  readonly clientId?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["clientId"]
-  readonly clientSecret?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["clientSecret"]
-  readonly scopes?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["scopes"]
-  readonly discovery?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["discovery"]
-  readonly authorizationEndpoint?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["authorizationEndpoint"]
-  readonly tokenEndpoint?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["tokenEndpoint"]
-  readonly tokenEndpointAuth?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["tokenEndpointAuth"]
-  readonly resource?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["resource"]
-  readonly authorizeParams?: {
-    readonly name?: string | null
-    readonly clientId?: string | null
-    readonly clientSecret?: string | null
-    readonly scopes?: ReadonlyArray<string> | null
-    readonly discovery?: ("live" | "static") | null
-    readonly authorizationEndpoint?: string | null
-    readonly tokenEndpoint?: string | null
-    readonly tokenEndpointAuth?: ("none" | "client_secret_basic" | "client_secret_post") | null
-    readonly resource?: string | null
-    readonly authorizeParams?: { readonly [x: string]: string } | null
-  }["authorizeParams"]
+  readonly id: OauthAppUpdateParams["id"]
+  readonly name?: OauthAppUpdatePayload["name"]
+  readonly clientId?: OauthAppUpdatePayload["clientId"]
+  readonly clientSecret?: OauthAppUpdatePayload["clientSecret"]
+  readonly scopes?: OauthAppUpdatePayload["scopes"]
+  readonly discovery?: OauthAppUpdatePayload["discovery"]
+  readonly authorizationEndpoint?: OauthAppUpdatePayload["authorizationEndpoint"]
+  readonly tokenEndpoint?: OauthAppUpdatePayload["tokenEndpoint"]
+  readonly tokenEndpointAuth?: OauthAppUpdatePayload["tokenEndpointAuth"]
+  readonly resource?: OauthAppUpdatePayload["resource"]
+  readonly authorizeParams?: OauthAppUpdatePayload["authorizeParams"]
 }
 
 export type OauthAppUpdateOutput = OAuthAppInfo
 
-export type OauthAppArchiveInput = { readonly id: { readonly id: string }["id"] }
+type OauthAppArchiveParams = { readonly id: string }
+
+export type OauthAppArchiveInput = { readonly id: OauthAppArchiveParams["id"] }
 
 export type OauthAppArchiveOutput = OAuthAppInfo
 
-export type RenInferenceSignInStartInput = { readonly provider: { readonly provider: string }["provider"] }
+type RenInferenceSignInStartPayload = { readonly provider: string }
+
+export type RenInferenceSignInStartInput = { readonly provider: RenInferenceSignInStartPayload["provider"] }
 
 export type RenInferenceSignInStartOutput = RenInferenceSignIn
 
+type RenInferenceSignInCompleteParams = { readonly id: string }
+
+type RenInferenceSignInCompletePayload = { readonly provider: string; readonly code: string }
+
 export type RenInferenceSignInCompleteInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly provider: { readonly provider: string; readonly code: string }["provider"]
-  readonly code: { readonly provider: string; readonly code: string }["code"]
+  readonly id: RenInferenceSignInCompleteParams["id"]
+  readonly provider: RenInferenceSignInCompletePayload["provider"]
+  readonly code: RenInferenceSignInCompletePayload["code"]
 }
 
 export type RenInferenceSignInCompleteOutput = void
 
 export type RenInferenceConnectionListOutput = Array<RenInferenceConnection>
 
+type RenInferenceConnectionRenameParams = { readonly id: string }
+
+type RenInferenceConnectionRenamePayload = { readonly label: string }
+
 export type RenInferenceConnectionRenameInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly label: { readonly label: string }["label"]
+  readonly id: RenInferenceConnectionRenameParams["id"]
+  readonly label: RenInferenceConnectionRenamePayload["label"]
 }
 
 export type RenInferenceConnectionRenameOutput = RenInferenceConnection
 
-export type RenInferenceConnectionRemoveInput = { readonly id: { readonly id: string }["id"] }
+type RenInferenceConnectionRemoveParams = { readonly id: string }
+
+export type RenInferenceConnectionRemoveInput = { readonly id: RenInferenceConnectionRemoveParams["id"] }
 
 export type RenInferenceConnectionRemoveOutput = void
 
 export type RenInferenceKeyListOutput = RenInferenceKeyList
 
-export type RenInferenceKeyUsageInput = { readonly period: { readonly period: "7d" | "30d" | "90d" }["period"] }
+type RenInferenceKeyUsageQuery = { readonly period: "7d" | "30d" | "90d" }
+
+export type RenInferenceKeyUsageInput = { readonly period: RenInferenceKeyUsageQuery["period"] }
 
 export type RenInferenceKeyUsageOutput = Array<RenInferenceKeyUsage>
 
+type RenInferenceKeyCreatePayload = { readonly name: string; readonly expiresIn: "7d" | "30d" | "1y" | "never" }
+
 export type RenInferenceKeyCreateInput = {
-  readonly name: { readonly name: string; readonly expiresIn: "7d" | "30d" | "1y" | "never" }["name"]
-  readonly expiresIn: { readonly name: string; readonly expiresIn: "7d" | "30d" | "1y" | "never" }["expiresIn"]
+  readonly name: RenInferenceKeyCreatePayload["name"]
+  readonly expiresIn: RenInferenceKeyCreatePayload["expiresIn"]
 }
 
 export type RenInferenceKeyCreateOutput = RenInferenceCreatedKey
 
-export type RenInferenceKeyRevokeInput = { readonly id: { readonly id: string }["id"] }
+type RenInferenceKeyRevokeParams = { readonly id: string }
+
+export type RenInferenceKeyRevokeInput = { readonly id: RenInferenceKeyRevokeParams["id"] }
 
 export type RenInferenceKeyRevokeOutput = void
 
-export type RenInferenceKeySecretInput = { readonly id: { readonly id: string }["id"] }
+type RenInferenceKeySecretParams = { readonly id: string }
+
+export type RenInferenceKeySecretInput = { readonly id: RenInferenceKeySecretParams["id"] }
 
 export type RenInferenceKeySecretOutput = RenInferenceKeySecret
 
+type RenInferenceHarnessPlanPayload = {
+  readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
+  readonly keyEnvVar?: string | undefined
+  readonly withOptional?: boolean | undefined
+  readonly schemaVersions: ReadonlyArray<number>
+  readonly supportedMutationKinds: ReadonlyArray<string>
+}
+
 export type RenInferenceHarnessPlanInput = {
-  readonly harnessId: {
-    readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
-    readonly keyEnvVar?: string | undefined
-    readonly withOptional?: boolean | undefined
-    readonly schemaVersions: ReadonlyArray<number>
-    readonly supportedMutationKinds: ReadonlyArray<string>
-  }["harnessId"]
-  readonly keyEnvVar?: {
-    readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
-    readonly keyEnvVar?: string | undefined
-    readonly withOptional?: boolean | undefined
-    readonly schemaVersions: ReadonlyArray<number>
-    readonly supportedMutationKinds: ReadonlyArray<string>
-  }["keyEnvVar"]
-  readonly withOptional?: {
-    readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
-    readonly keyEnvVar?: string | undefined
-    readonly withOptional?: boolean | undefined
-    readonly schemaVersions: ReadonlyArray<number>
-    readonly supportedMutationKinds: ReadonlyArray<string>
-  }["withOptional"]
-  readonly schemaVersions: {
-    readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
-    readonly keyEnvVar?: string | undefined
-    readonly withOptional?: boolean | undefined
-    readonly schemaVersions: ReadonlyArray<number>
-    readonly supportedMutationKinds: ReadonlyArray<string>
-  }["schemaVersions"]
-  readonly supportedMutationKinds: {
-    readonly harnessId: "claude-code" | "opencode" | "codex" | "pi" | "hermes"
-    readonly keyEnvVar?: string | undefined
-    readonly withOptional?: boolean | undefined
-    readonly schemaVersions: ReadonlyArray<number>
-    readonly supportedMutationKinds: ReadonlyArray<string>
-  }["supportedMutationKinds"]
+  readonly harnessId: RenInferenceHarnessPlanPayload["harnessId"]
+  readonly keyEnvVar?: RenInferenceHarnessPlanPayload["keyEnvVar"]
+  readonly withOptional?: RenInferenceHarnessPlanPayload["withOptional"]
+  readonly schemaVersions: RenInferenceHarnessPlanPayload["schemaVersions"]
+  readonly supportedMutationKinds: RenInferenceHarnessPlanPayload["supportedMutationKinds"]
 }
 
 export type RenInferenceHarnessPlanOutput = RenInferenceHarnessPlan
 
 export type ProviderListOutput = ProviderPage
 
+type ProviderUpdateParams = { readonly id: string }
+
+type ProviderUpdatePayload = {
+  readonly enabled?: boolean | undefined
+  readonly method?: ("key" | "subscription") | undefined
+}
+
 export type ProviderUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly enabled?: {
-    readonly enabled?: boolean | undefined
-    readonly method?: ("key" | "subscription") | undefined
-  }["enabled"]
-  readonly method?: {
-    readonly enabled?: boolean | undefined
-    readonly method?: ("key" | "subscription") | undefined
-  }["method"]
+  readonly id: ProviderUpdateParams["id"]
+  readonly enabled?: ProviderUpdatePayload["enabled"]
+  readonly method?: ProviderUpdatePayload["method"]
 }
 
 export type ProviderUpdateOutput = void
 
+type ProviderKeySaveParams = { readonly id: string }
+
+type ProviderKeySavePayload = { readonly fields: { readonly [x: string]: string } }
+
 export type ProviderKeySaveInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly fields: { readonly fields: { readonly [x: string]: string } }["fields"]
+  readonly id: ProviderKeySaveParams["id"]
+  readonly fields: ProviderKeySavePayload["fields"]
 }
 
 export type ProviderKeySaveOutput = void
 
-export type ProviderKeyRemoveInput = { readonly id: { readonly id: string }["id"] }
+type ProviderKeyRemoveParams = { readonly id: string }
+
+export type ProviderKeyRemoveInput = { readonly id: ProviderKeyRemoveParams["id"] }
 
 export type ProviderKeyRemoveOutput = void
 
-export type ProviderModelsListInput = { readonly id: { readonly id: string }["id"] }
+type ProviderModelsListParams = { readonly id: string }
+
+export type ProviderModelsListInput = { readonly id: ProviderModelsListParams["id"] }
 
 export type ProviderModelsListOutput = ProviderModelList
 
+type ProviderModelsUpdateParams = { readonly id: string }
+
+type ProviderModelsUpdatePayload = {
+  readonly models: ReadonlyArray<{ readonly id: string; readonly enabled: boolean }>
+}
+
 export type ProviderModelsUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly models: { readonly models: ReadonlyArray<{ readonly id: string; readonly enabled: boolean }> }["models"]
+  readonly id: ProviderModelsUpdateParams["id"]
+  readonly models: ProviderModelsUpdatePayload["models"]
 }
 
 export type ProviderModelsUpdateOutput = void
 
-export type LimitsGetInput = { readonly id: { readonly id: string }["id"] }
+type LimitsGetParams = { readonly id: string }
+
+export type LimitsGetInput = { readonly id: LimitsGetParams["id"] }
 
 export type LimitsGetOutput = LimitsInfo
 
@@ -10412,22 +4821,30 @@ export type BillingGetOutput = BillingSummary
 
 export type BillingPlanListOutput = Array<BillingPlan>
 
+type BillingInvoiceListQuery = { readonly page: number; readonly perPage: number }
+
 export type BillingInvoiceListInput = {
-  readonly page: { readonly page: number; readonly perPage: number }["page"]
-  readonly perPage: { readonly page: number; readonly perPage: number }["perPage"]
+  readonly page: BillingInvoiceListQuery["page"]
+  readonly perPage: BillingInvoiceListQuery["perPage"]
 }
 
 export type BillingInvoiceListOutput = BillingInvoicePage
 
-export type BillingInvoiceUrlInput = { readonly id: { readonly id: string }["id"] }
+type BillingInvoiceUrlParams = { readonly id: string }
+
+export type BillingInvoiceUrlInput = { readonly id: BillingInvoiceUrlParams["id"] }
 
 export type BillingInvoiceUrlOutput = BillingLink
 
-export type BillingSubscribeInput = { readonly plan: { readonly plan: string }["plan"] }
+type BillingSubscribePayload = { readonly plan: string }
+
+export type BillingSubscribeInput = { readonly plan: BillingSubscribePayload["plan"] }
 
 export type BillingSubscribeOutput = BillingCheckout
 
-export type BillingChangePlanInput = { readonly plan: { readonly plan: string }["plan"] }
+type BillingChangePlanPayload = { readonly plan: string }
+
+export type BillingChangePlanInput = { readonly plan: BillingChangePlanPayload["plan"] }
 
 export type BillingChangePlanOutput = void
 
@@ -10437,167 +4854,122 @@ export type BillingPortalOutput = BillingLink
 
 export type OnboardingGetOutput = OnboardingInfo
 
-export type OnboardingCompleteInput = { readonly step: { readonly step: "github.starred" | "memory.imported" }["step"] }
+type OnboardingCompletePayload = { readonly step: "github.starred" | "memory.imported" }
+
+export type OnboardingCompleteInput = { readonly step: OnboardingCompletePayload["step"] }
 
 export type OnboardingCompleteOutput = OnboardingInfo
 
-export type OnboardingDismissInput = {
-  readonly checklist: { readonly checklist: "organization" | "personal" }["checklist"]
-}
+type OnboardingDismissPayload = { readonly checklist: "organization" | "personal" }
+
+export type OnboardingDismissInput = { readonly checklist: OnboardingDismissPayload["checklist"] }
 
 export type OnboardingDismissOutput = OnboardingInfo
 
+type ChannelInstallListQuery = { readonly page: number; readonly pageSize: number }
+
 export type ChannelInstallListInput = {
-  readonly page: { readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: { readonly page: number; readonly pageSize: number }["pageSize"]
+  readonly page: ChannelInstallListQuery["page"]
+  readonly pageSize: ChannelInstallListQuery["pageSize"]
 }
 
 export type ChannelInstallListOutput = ChannelInstallPage
 
+type ChannelInstallUpdateParams = { readonly id: string }
+
+type ChannelInstallUpdatePayload = { readonly defaultSpaceId: string | null }
+
 export type ChannelInstallUpdateInput = {
-  readonly id: { readonly id: string }["id"]
-  readonly defaultSpaceId: { readonly defaultSpaceId: string | null }["defaultSpaceId"]
+  readonly id: ChannelInstallUpdateParams["id"]
+  readonly defaultSpaceId: ChannelInstallUpdatePayload["defaultSpaceId"]
 }
 
 export type ChannelInstallUpdateOutput = ChannelInstallInfo
 
-export type ChannelInstallRemoveInput = { readonly id: { readonly id: string }["id"] }
+type ChannelInstallRemoveParams = { readonly id: string }
+
+export type ChannelInstallRemoveInput = { readonly id: ChannelInstallRemoveParams["id"] }
 
 export type ChannelInstallRemoveOutput = ChannelInstallInfo
 
+type ChannelMappingListQuery = {
+  readonly installId?: string | undefined
+  readonly spaceId?: string | undefined
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type ChannelMappingListInput = {
-  readonly installId?: {
-    readonly installId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["installId"]
-  readonly spaceId?: {
-    readonly installId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["spaceId"]
-  readonly page: {
-    readonly installId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["page"]
-  readonly pageSize: {
-    readonly installId?: string | undefined
-    readonly spaceId?: string | undefined
-    readonly page: number
-    readonly pageSize: number
-  }["pageSize"]
+  readonly installId?: ChannelMappingListQuery["installId"]
+  readonly spaceId?: ChannelMappingListQuery["spaceId"]
+  readonly page: ChannelMappingListQuery["page"]
+  readonly pageSize: ChannelMappingListQuery["pageSize"]
 }
 
 export type ChannelMappingListOutput = ChannelMappingPage
 
+type ChannelMappingCreatePayload = {
+  readonly installId: string
+  readonly place: string
+  readonly spaceId: string
+  readonly agentId?: string | undefined
+  readonly fallback?: boolean | undefined
+  readonly fallbackUserId?: string | undefined
+  readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
+}
+
 export type ChannelMappingCreateInput = {
-  readonly installId: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["installId"]
-  readonly place: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["place"]
-  readonly spaceId: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["spaceId"]
-  readonly agentId?: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["agentId"]
-  readonly fallback?: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["fallback"]
-  readonly fallbackUserId?: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["fallbackUserId"]
-  readonly triggers?: {
-    readonly installId: string
-    readonly place: string
-    readonly spaceId: string
-    readonly agentId?: string | undefined
-    readonly fallback?: boolean | undefined
-    readonly fallbackUserId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["triggers"]
+  readonly installId: ChannelMappingCreatePayload["installId"]
+  readonly place: ChannelMappingCreatePayload["place"]
+  readonly spaceId: ChannelMappingCreatePayload["spaceId"]
+  readonly agentId?: ChannelMappingCreatePayload["agentId"]
+  readonly fallback?: ChannelMappingCreatePayload["fallback"]
+  readonly fallbackUserId?: ChannelMappingCreatePayload["fallbackUserId"]
+  readonly triggers?: ChannelMappingCreatePayload["triggers"]
 }
 
 export type ChannelMappingCreateOutput = ChannelMappingInfo
 
-export type ChannelMappingRemoveInput = { readonly id: { readonly id: string }["id"] }
+type ChannelMappingRemoveParams = { readonly id: string }
+
+export type ChannelMappingRemoveInput = { readonly id: ChannelMappingRemoveParams["id"] }
 
 export type ChannelMappingRemoveOutput = ChannelMappingInfo
 
 export type ChannelConnectChannelProviderListOutput = ChannelInstallProviderInfos
 
+type ChannelConnectChannelInstallStartPayload = { readonly provider: "slack" | "linear" | "github" }
+
 export type ChannelConnectChannelInstallStartInput = {
-  readonly provider: { readonly provider: "slack" | "linear" | "github" }["provider"]
+  readonly provider: ChannelConnectChannelInstallStartPayload["provider"]
 }
 
 export type ChannelConnectChannelInstallStartOutput = WriteResultRedirect
 
+type ChannelConnectChannelInstallRequestConnectPayload = {
+  readonly provider: "slack" | "linear" | "github"
+  readonly agentId?: string | undefined
+  readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
+}
+
 export type ChannelConnectChannelInstallRequestConnectInput = {
-  readonly provider: {
-    readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["provider"]
-  readonly agentId?: {
-    readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["agentId"]
-  readonly triggers?: {
-    readonly provider: "slack" | "linear" | "github"
-    readonly agentId?: string | undefined
-    readonly triggers?: ReadonlyArray<{ readonly id: string; readonly prompt?: string }> | undefined
-  }["triggers"]
+  readonly provider: ChannelConnectChannelInstallRequestConnectPayload["provider"]
+  readonly agentId?: ChannelConnectChannelInstallRequestConnectPayload["agentId"]
+  readonly triggers?: ChannelConnectChannelInstallRequestConnectPayload["triggers"]
 }
 
 export type ChannelConnectChannelInstallRequestConnectOutput = ChannelInstallConnectRequest
 
+type ChannelConnectChannelPlaceListQuery = {
+  readonly installId: string
+  readonly page: number
+  readonly pageSize: number
+}
+
 export type ChannelConnectChannelPlaceListInput = {
-  readonly installId: { readonly installId: string; readonly page: number; readonly pageSize: number }["installId"]
-  readonly page: { readonly installId: string; readonly page: number; readonly pageSize: number }["page"]
-  readonly pageSize: { readonly installId: string; readonly page: number; readonly pageSize: number }["pageSize"]
+  readonly installId: ChannelConnectChannelPlaceListQuery["installId"]
+  readonly page: ChannelConnectChannelPlaceListQuery["page"]
+  readonly pageSize: ChannelConnectChannelPlaceListQuery["pageSize"]
 }
 
 export type ChannelConnectChannelPlaceListOutput = ChannelPlacePage
@@ -10606,11 +4978,64 @@ export type RepositoryListOutput = Array<GitHostListing>
 
 export type SignInSignInProviderListOutput = AuthSignInProviders
 
-export type InfraPullInput = {
+type InfraPullPayload = {
   readonly spec?: {
-    readonly spec?: {
-      readonly org: {
-        readonly settings: {
+    readonly org: {
+      readonly settings: {
+        readonly instructions?: string
+        readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+        readonly defaultModels?: {
+          readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+          readonly decisions?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+          readonly realtime?: { readonly providerId: string; readonly modelId: string }
+          readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        }
+        readonly steps?: number
+        readonly timezone?: string
+        readonly permissions?: ReadonlyArray<{
+          readonly action: string
+          readonly resource: string
+          readonly effect: "ask" | "deny"
+        }>
+        readonly references?: ReadonlyArray<{
+          readonly alias: string
+          readonly repository: string
+          readonly branch?: string
+          readonly description: string
+        }>
+      }
+    }
+    readonly memory?: { readonly [x: string]: string }
+    readonly environments?: {
+      readonly [x: string]: {
+        readonly description?: string
+        readonly provider: string
+        readonly config: JsonValue
+        readonly sessionsPerEnvironment?: number
+        readonly networking?:
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+      }
+    }
+    readonly spaces: {
+      readonly [x: string]: {
+        readonly name: string
+        readonly description?: string
+        readonly brainScope?: "session" | "space"
+        readonly brain?: { readonly provider?: string; readonly environment?: string }
+        readonly hand?:
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly environment: string }
+          | { readonly placement: "none" }
+        readonly renamedFrom?: ReadonlyArray<string>
+        readonly settings?: {
           readonly instructions?: string
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
@@ -10635,1235 +5060,407 @@ export type InfraPullInput = {
             readonly description: string
           }>
         }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
+        readonly agents?: {
+          readonly [x: string]: {
+            readonly description?: string
+            readonly isSubagent?: boolean
+            readonly settings?: {
+              readonly instructions?: string
+              readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+              readonly defaultModels?: {
+                readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+                readonly decisions?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+                readonly realtime?: { readonly providerId: string; readonly modelId: string }
+                readonly video_generation?: { readonly providerId: string; readonly modelId: string }
               }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
+              readonly steps?: number
+              readonly timezone?: string
+              readonly permissions?: ReadonlyArray<{
+                readonly action: string
+                readonly resource: string
+                readonly effect: "ask" | "deny"
               }>
+              readonly references?: ReadonlyArray<{
+                readonly alias: string
+                readonly repository: string
+                readonly branch?: string
+                readonly description: string
+              }>
+            }
+            readonly renamedFrom?: ReadonlyArray<string>
+          }
+        }
+        readonly apps?: {
+          readonly [x: string]: {
+            readonly name: string
+            readonly description: string
+            readonly icon?: string
+            readonly requiredCredentials?: ReadonlyArray<
+              | {
+                  readonly kind: "env"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "secret"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "oauth_app"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "text"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly placeholder?: string
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+              | {
+                  readonly kind: "select"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly options: readonly [
+                    { readonly label: string; readonly value: string; readonly hint?: string },
+                    ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                  ]
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+            >
+            readonly environment?: {
+              readonly packages?: {
+                readonly apt?: ReadonlyArray<string>
+                readonly npm?: ReadonlyArray<string>
+                readonly pip?: ReadonlyArray<string>
+                readonly go?: ReadonlyArray<string>
+              }
+              readonly buildCommands?: ReadonlyArray<string>
+            }
+            readonly skills?: {
+              readonly [x: string]:
+                | {
+                    readonly type: "content"
+                    readonly description: string
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly instructions: string
+                    readonly files?: { readonly [x: string]: string }
+                  }
+                | {
+                    readonly type: "upstream"
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
+                  }
+            }
+            readonly mcps?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly transport:
+                  | { readonly type: "remote"; readonly url: string }
+                  | {
+                      readonly type: "local"
+                      readonly command: readonly [string, ...Array<string>]
+                      readonly cwd?: string
+                      readonly env?: { readonly [x: string]: string }
+                    }
+                  | { readonly type: "provider"; readonly provider: string; readonly integration: string }
+                  | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
+                readonly auth:
+                  | { readonly type: "none" }
+                  | {
+                      readonly type: "oauth"
+                      readonly authorizationEndpoint?: string
+                      readonly tokenEndpoint?: string
+                      readonly scopes?: ReadonlyArray<string>
+                      readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                      readonly client?: {
+                        readonly clientId: string
+                        readonly resource?: string
+                        readonly redirectUri?: string
+                      }
+                    }
+                  | { readonly type: "bearer"; readonly credential: string | string }
+                  | { readonly type: "header"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "query"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
+                readonly timeouts?: {
+                  readonly startup?: number
+                  readonly catalog?: number
+                  readonly execution?: number
+                }
+                readonly requiredCredentials?: ReadonlyArray<
+                  | {
+                      readonly kind: "env"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "secret"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "oauth_app"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "text"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly placeholder?: string
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                  | {
+                      readonly kind: "select"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly options: readonly [
+                        { readonly label: string; readonly value: string; readonly hint?: string },
+                        ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                      ]
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                >
+              }
+            }
+            readonly dependsOn?: ReadonlyArray<string>
+            readonly webhooks?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly secret: "ren" | "provider"
+                readonly setup: string
+              }
+            }
+          }
+        }
+        readonly schedules?: {
+          readonly [x: string]: {
+            readonly name?: string
+            readonly agent?: string
+            readonly cron: string
+            readonly timeZone: string
+            readonly message: string
+            readonly until?: string
+            readonly enabled?: boolean
+          }
+        }
+        readonly webhooks?: {
+          readonly [x: string]:
+            | {
+                readonly app: string
+                readonly preset: string
+                readonly agent?: string
+                readonly mode?: "listening" | "live"
+              }
+            | {
+                readonly name?: string
+                readonly agent?: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly mode?: "listening" | "live"
+              }
+        }
+        readonly channels?: {
+          readonly [x: string]:
+            | {
+                readonly kind: "slack"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+            | {
+                readonly kind: "github"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+        }
+        readonly memory?: { readonly [x: string]: string }
+        readonly factory?: {
+          readonly maxHandoffs?: number
+          readonly agents: ReadonlyArray<{
+            readonly agent: string
+            readonly maxRuns?: number
+            readonly finish?: true
+            readonly to?: ReadonlyArray<{
+              readonly agent: string
+              readonly max?: number
+              readonly else?: string
+              readonly start?: "new" | "continue"
             }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
+          }>
         }
+        readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
       }
-    } | null
-    readonly bindings?: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    } | null
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["spec"]
+    }
+  } | null
   readonly bindings?: {
-    readonly spec?: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
+    readonly organization: string
+    readonly profiles?: {
+      readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+    }
+    readonly spaces?: {
+      readonly [x: string]: {
+        readonly channels?: {
+          readonly [x: string]:
+            | { readonly kind: "slack"; readonly channelId: string }
+            | { readonly kind: "github"; readonly repository: string }
         }
+        readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
       }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    } | null
-    readonly bindings?: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    } | null
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["bindings"]
-  readonly lock?: {
-    readonly spec?: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
-        }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    } | null
-    readonly bindings?: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    } | null
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["lock"]
+    }
+  } | null
+  readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
+}
+
+export type InfraPullInput = {
+  readonly spec?: InfraPullPayload["spec"]
+  readonly bindings?: InfraPullPayload["bindings"]
+  readonly lock?: InfraPullPayload["lock"]
 }
 
 export type InfraPullOutput = InfraPulled
 
-export type InfraPlanInput = {
+type InfraPlanPayload = {
   readonly spec: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
+    readonly org: {
+      readonly settings: {
+        readonly instructions?: string
+        readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+        readonly defaultModels?: {
+          readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+          readonly decisions?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+          readonly realtime?: { readonly providerId: string; readonly modelId: string }
+          readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        }
+        readonly steps?: number
+        readonly timezone?: string
+        readonly permissions?: ReadonlyArray<{
+          readonly action: string
+          readonly resource: string
+          readonly effect: "ask" | "deny"
+        }>
+        readonly references?: ReadonlyArray<{
+          readonly alias: string
+          readonly repository: string
+          readonly branch?: string
+          readonly description: string
+        }>
+      }
+    }
+    readonly memory?: { readonly [x: string]: string }
+    readonly environments?: {
+      readonly [x: string]: {
+        readonly description?: string
+        readonly provider: string
+        readonly config: JsonValue
+        readonly sessionsPerEnvironment?: number
+        readonly networking?:
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+      }
+    }
+    readonly spaces: {
+      readonly [x: string]: {
+        readonly name: string
+        readonly description?: string
+        readonly brainScope?: "session" | "space"
+        readonly brain?: { readonly provider?: string; readonly environment?: string }
+        readonly hand?:
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly environment: string }
+          | { readonly placement: "none" }
+        readonly renamedFrom?: ReadonlyArray<string>
+        readonly settings?: {
           readonly instructions?: string
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
@@ -11888,1235 +5485,407 @@ export type InfraPlanInput = {
             readonly description: string
           }>
         }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
+        readonly agents?: {
+          readonly [x: string]: {
+            readonly description?: string
+            readonly isSubagent?: boolean
+            readonly settings?: {
+              readonly instructions?: string
+              readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+              readonly defaultModels?: {
+                readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+                readonly decisions?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+                readonly realtime?: { readonly providerId: string; readonly modelId: string }
+                readonly video_generation?: { readonly providerId: string; readonly modelId: string }
               }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
+              readonly steps?: number
+              readonly timezone?: string
+              readonly permissions?: ReadonlyArray<{
+                readonly action: string
+                readonly resource: string
+                readonly effect: "ask" | "deny"
               }>
+              readonly references?: ReadonlyArray<{
+                readonly alias: string
+                readonly repository: string
+                readonly branch?: string
+                readonly description: string
+              }>
+            }
+            readonly renamedFrom?: ReadonlyArray<string>
+          }
+        }
+        readonly apps?: {
+          readonly [x: string]: {
+            readonly name: string
+            readonly description: string
+            readonly icon?: string
+            readonly requiredCredentials?: ReadonlyArray<
+              | {
+                  readonly kind: "env"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "secret"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "oauth_app"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "text"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly placeholder?: string
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+              | {
+                  readonly kind: "select"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly options: readonly [
+                    { readonly label: string; readonly value: string; readonly hint?: string },
+                    ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                  ]
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+            >
+            readonly environment?: {
+              readonly packages?: {
+                readonly apt?: ReadonlyArray<string>
+                readonly npm?: ReadonlyArray<string>
+                readonly pip?: ReadonlyArray<string>
+                readonly go?: ReadonlyArray<string>
+              }
+              readonly buildCommands?: ReadonlyArray<string>
+            }
+            readonly skills?: {
+              readonly [x: string]:
+                | {
+                    readonly type: "content"
+                    readonly description: string
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly instructions: string
+                    readonly files?: { readonly [x: string]: string }
+                  }
+                | {
+                    readonly type: "upstream"
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
+                  }
+            }
+            readonly mcps?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly transport:
+                  | { readonly type: "remote"; readonly url: string }
+                  | {
+                      readonly type: "local"
+                      readonly command: readonly [string, ...Array<string>]
+                      readonly cwd?: string
+                      readonly env?: { readonly [x: string]: string }
+                    }
+                  | { readonly type: "provider"; readonly provider: string; readonly integration: string }
+                  | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
+                readonly auth:
+                  | { readonly type: "none" }
+                  | {
+                      readonly type: "oauth"
+                      readonly authorizationEndpoint?: string
+                      readonly tokenEndpoint?: string
+                      readonly scopes?: ReadonlyArray<string>
+                      readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                      readonly client?: {
+                        readonly clientId: string
+                        readonly resource?: string
+                        readonly redirectUri?: string
+                      }
+                    }
+                  | { readonly type: "bearer"; readonly credential: string | string }
+                  | { readonly type: "header"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "query"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
+                readonly timeouts?: {
+                  readonly startup?: number
+                  readonly catalog?: number
+                  readonly execution?: number
+                }
+                readonly requiredCredentials?: ReadonlyArray<
+                  | {
+                      readonly kind: "env"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "secret"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "oauth_app"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "text"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly placeholder?: string
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                  | {
+                      readonly kind: "select"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly options: readonly [
+                        { readonly label: string; readonly value: string; readonly hint?: string },
+                        ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                      ]
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                >
+              }
+            }
+            readonly dependsOn?: ReadonlyArray<string>
+            readonly webhooks?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly secret: "ren" | "provider"
+                readonly setup: string
+              }
+            }
+          }
+        }
+        readonly schedules?: {
+          readonly [x: string]: {
+            readonly name?: string
+            readonly agent?: string
+            readonly cron: string
+            readonly timeZone: string
+            readonly message: string
+            readonly until?: string
+            readonly enabled?: boolean
+          }
+        }
+        readonly webhooks?: {
+          readonly [x: string]:
+            | {
+                readonly app: string
+                readonly preset: string
+                readonly agent?: string
+                readonly mode?: "listening" | "live"
+              }
+            | {
+                readonly name?: string
+                readonly agent?: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly mode?: "listening" | "live"
+              }
+        }
+        readonly channels?: {
+          readonly [x: string]:
+            | {
+                readonly kind: "slack"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+            | {
+                readonly kind: "github"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+        }
+        readonly memory?: { readonly [x: string]: string }
+        readonly factory?: {
+          readonly maxHandoffs?: number
+          readonly agents: ReadonlyArray<{
+            readonly agent: string
+            readonly maxRuns?: number
+            readonly finish?: true
+            readonly to?: ReadonlyArray<{
+              readonly agent: string
+              readonly max?: number
+              readonly else?: string
+              readonly start?: "new" | "continue"
             }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
+          }>
         }
+        readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
       }
     }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["spec"]
+  }
   readonly bindings: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
+    readonly organization: string
+    readonly profiles?: {
+      readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+    }
+    readonly spaces?: {
+      readonly [x: string]: {
+        readonly channels?: {
+          readonly [x: string]:
+            | { readonly kind: "slack"; readonly channelId: string }
+            | { readonly kind: "github"; readonly repository: string }
         }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
+        readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
       }
     }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["bindings"]
-  readonly lock?: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
-        }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-  }["lock"]
+  }
+  readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
+}
+
+export type InfraPlanInput = {
+  readonly spec: InfraPlanPayload["spec"]
+  readonly bindings: InfraPlanPayload["bindings"]
+  readonly lock?: InfraPlanPayload["lock"]
 }
 
 export type InfraPlanOutput = InfraPlan
 
-export type InfraApplyInput = {
+type InfraApplyPayload = {
   readonly spec: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
+    readonly org: {
+      readonly settings: {
+        readonly instructions?: string
+        readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+        readonly defaultModels?: {
+          readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+          readonly decisions?: { readonly providerId: string; readonly modelId: string }
+          readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+          readonly realtime?: { readonly providerId: string; readonly modelId: string }
+          readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        }
+        readonly steps?: number
+        readonly timezone?: string
+        readonly permissions?: ReadonlyArray<{
+          readonly action: string
+          readonly resource: string
+          readonly effect: "ask" | "deny"
+        }>
+        readonly references?: ReadonlyArray<{
+          readonly alias: string
+          readonly repository: string
+          readonly branch?: string
+          readonly description: string
+        }>
+      }
+    }
+    readonly memory?: { readonly [x: string]: string }
+    readonly environments?: {
+      readonly [x: string]: {
+        readonly description?: string
+        readonly provider: string
+        readonly config: JsonValue
+        readonly sessionsPerEnvironment?: number
+        readonly networking?:
+          | { readonly type: "unrestricted" }
+          | {
+              readonly type: "limited"
+              readonly allowPackageManagers: boolean
+              readonly allowMcpServers: boolean
+              readonly allowedHosts: ReadonlyArray<string>
+            }
+      }
+    }
+    readonly spaces: {
+      readonly [x: string]: {
+        readonly name: string
+        readonly description?: string
+        readonly brainScope?: "session" | "space"
+        readonly brain?: { readonly provider?: string; readonly environment?: string }
+        readonly hand?:
+          | { readonly placement: "colocated" }
+          | { readonly placement: "remote"; readonly environment: string }
+          | { readonly placement: "none" }
+        readonly renamedFrom?: ReadonlyArray<string>
+        readonly settings?: {
           readonly instructions?: string
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
@@ -13141,2272 +5910,389 @@ export type InfraApplyInput = {
             readonly description: string
           }>
         }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
+        readonly agents?: {
+          readonly [x: string]: {
+            readonly description?: string
+            readonly isSubagent?: boolean
+            readonly settings?: {
+              readonly instructions?: string
+              readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
+              readonly defaultModels?: {
+                readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
+                readonly decisions?: { readonly providerId: string; readonly modelId: string }
+                readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
+                readonly realtime?: { readonly providerId: string; readonly modelId: string }
+                readonly video_generation?: { readonly providerId: string; readonly modelId: string }
               }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
+              readonly steps?: number
+              readonly timezone?: string
+              readonly permissions?: ReadonlyArray<{
+                readonly action: string
+                readonly resource: string
+                readonly effect: "ask" | "deny"
               }>
+              readonly references?: ReadonlyArray<{
+                readonly alias: string
+                readonly repository: string
+                readonly branch?: string
+                readonly description: string
+              }>
+            }
+            readonly renamedFrom?: ReadonlyArray<string>
+          }
+        }
+        readonly apps?: {
+          readonly [x: string]: {
+            readonly name: string
+            readonly description: string
+            readonly icon?: string
+            readonly requiredCredentials?: ReadonlyArray<
+              | {
+                  readonly kind: "env"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "secret"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "oauth_app"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                }
+              | {
+                  readonly kind: "text"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly placeholder?: string
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+              | {
+                  readonly kind: "select"
+                  readonly name: string
+                  readonly description?: string
+                  readonly optional?: boolean
+                  readonly message: string
+                  readonly options: readonly [
+                    { readonly label: string; readonly value: string; readonly hint?: string },
+                    ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                  ]
+                  readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                }
+            >
+            readonly environment?: {
+              readonly packages?: {
+                readonly apt?: ReadonlyArray<string>
+                readonly npm?: ReadonlyArray<string>
+                readonly pip?: ReadonlyArray<string>
+                readonly go?: ReadonlyArray<string>
+              }
+              readonly buildCommands?: ReadonlyArray<string>
+            }
+            readonly skills?: {
+              readonly [x: string]:
+                | {
+                    readonly type: "content"
+                    readonly description: string
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly instructions: string
+                    readonly files?: { readonly [x: string]: string }
+                  }
+                | {
+                    readonly type: "upstream"
+                    readonly requiredCredentials?: ReadonlyArray<
+                      | {
+                          readonly kind: "env"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                      | {
+                          readonly kind: "oauth_app"
+                          readonly name: string
+                          readonly description?: string
+                          readonly optional?: boolean
+                        }
+                    >
+                    readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
+                  }
+            }
+            readonly mcps?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly transport:
+                  | { readonly type: "remote"; readonly url: string }
+                  | {
+                      readonly type: "local"
+                      readonly command: readonly [string, ...Array<string>]
+                      readonly cwd?: string
+                      readonly env?: { readonly [x: string]: string }
+                    }
+                  | { readonly type: "provider"; readonly provider: string; readonly integration: string }
+                  | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
+                readonly auth:
+                  | { readonly type: "none" }
+                  | {
+                      readonly type: "oauth"
+                      readonly authorizationEndpoint?: string
+                      readonly tokenEndpoint?: string
+                      readonly scopes?: ReadonlyArray<string>
+                      readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                      readonly client?: {
+                        readonly clientId: string
+                        readonly resource?: string
+                        readonly redirectUri?: string
+                      }
+                    }
+                  | { readonly type: "bearer"; readonly credential: string | string }
+                  | { readonly type: "header"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "query"; readonly name: string; readonly credential: string | string }
+                  | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
+                readonly timeouts?: {
+                  readonly startup?: number
+                  readonly catalog?: number
+                  readonly execution?: number
+                }
+                readonly requiredCredentials?: ReadonlyArray<
+                  | {
+                      readonly kind: "env"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "secret"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "oauth_app"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                    }
+                  | {
+                      readonly kind: "text"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly placeholder?: string
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                  | {
+                      readonly kind: "select"
+                      readonly name: string
+                      readonly description?: string
+                      readonly optional?: boolean
+                      readonly message: string
+                      readonly options: readonly [
+                        { readonly label: string; readonly value: string; readonly hint?: string },
+                        ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
+                      ]
+                      readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
+                    }
+                >
+              }
+            }
+            readonly dependsOn?: ReadonlyArray<string>
+            readonly webhooks?: {
+              readonly [x: string]: {
+                readonly name: string
+                readonly description: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly secret: "ren" | "provider"
+                readonly setup: string
+              }
+            }
+          }
+        }
+        readonly schedules?: {
+          readonly [x: string]: {
+            readonly name?: string
+            readonly agent?: string
+            readonly cron: string
+            readonly timeZone: string
+            readonly message: string
+            readonly until?: string
+            readonly enabled?: boolean
+          }
+        }
+        readonly webhooks?: {
+          readonly [x: string]:
+            | {
+                readonly app: string
+                readonly preset: string
+                readonly agent?: string
+                readonly mode?: "listening" | "live"
+              }
+            | {
+                readonly name?: string
+                readonly agent?: string
+                readonly message: string
+                readonly signature?:
+                  | { readonly kind: "none" }
+                  | { readonly kind: "header"; readonly header: string }
+                  | {
+                      readonly kind: "hmac"
+                      readonly header: string
+                      readonly encoding: "hex" | "base64"
+                      readonly prefix?: string
+                    }
+                  | { readonly kind: "standard" }
+                  | { readonly kind: "stripe" }
+                readonly handshake?: string
+                readonly signedHandshake?: string
+                readonly filter?: string
+                readonly eventId?: string
+                readonly threadKey?: string
+                readonly title?: string
+                readonly mode?: "listening" | "live"
+              }
+        }
+        readonly channels?: {
+          readonly [x: string]:
+            | {
+                readonly kind: "slack"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+            | {
+                readonly kind: "github"
+                readonly purpose: string
+                readonly agent?: string
+                readonly fallback?: boolean
+                readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
+              }
+        }
+        readonly memory?: { readonly [x: string]: string }
+        readonly factory?: {
+          readonly maxHandoffs?: number
+          readonly agents: ReadonlyArray<{
+            readonly agent: string
+            readonly maxRuns?: number
+            readonly finish?: true
+            readonly to?: ReadonlyArray<{
+              readonly agent: string
+              readonly max?: number
+              readonly else?: string
+              readonly start?: "new" | "continue"
             }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
+          }>
         }
+        readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
       }
     }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-    readonly digest: string
-    readonly force?: boolean | null
-  }["spec"]
+  }
   readonly bindings: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
+    readonly organization: string
+    readonly profiles?: {
+      readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
+    }
+    readonly spaces?: {
+      readonly [x: string]: {
+        readonly channels?: {
+          readonly [x: string]:
+            | { readonly kind: "slack"; readonly channelId: string }
+            | { readonly kind: "github"; readonly repository: string }
         }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
+        readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
       }
     }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-    readonly digest: string
-    readonly force?: boolean | null
-  }["bindings"]
-  readonly lock?: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
-        }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-    readonly digest: string
-    readonly force?: boolean | null
-  }["lock"]
-  readonly digest: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
-        }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-    readonly digest: string
-    readonly force?: boolean | null
-  }["digest"]
-  readonly force?: {
-    readonly spec: {
-      readonly org: {
-        readonly settings: {
-          readonly instructions?: string
-          readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-          readonly defaultModels?: {
-            readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-            readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-            readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-          }
-          readonly steps?: number
-          readonly timezone?: string
-          readonly permissions?: ReadonlyArray<{
-            readonly action: string
-            readonly resource: string
-            readonly effect: "ask" | "deny"
-          }>
-          readonly references?: ReadonlyArray<{
-            readonly alias: string
-            readonly repository: string
-            readonly branch?: string
-            readonly description: string
-          }>
-        }
-      }
-      readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
-        readonly [x: string]: {
-          readonly description?: string
-          readonly provider: string
-          readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
-          readonly networking?:
-            | { readonly type: "unrestricted" }
-            | {
-                readonly type: "limited"
-                readonly allowPackageManagers: boolean
-                readonly allowMcpServers: boolean
-                readonly allowedHosts: ReadonlyArray<string>
-              }
-        }
-      }
-      readonly spaces: {
-        readonly [x: string]: {
-          readonly name: string
-          readonly description?: string
-          readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
-          readonly hand?:
-            | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
-            | { readonly placement: "none" }
-          readonly renamedFrom?: ReadonlyArray<string>
-          readonly settings?: {
-            readonly instructions?: string
-            readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-            readonly defaultModels?: {
-              readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-              readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-              readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-            }
-            readonly steps?: number
-            readonly timezone?: string
-            readonly permissions?: ReadonlyArray<{
-              readonly action: string
-              readonly resource: string
-              readonly effect: "ask" | "deny"
-            }>
-            readonly references?: ReadonlyArray<{
-              readonly alias: string
-              readonly repository: string
-              readonly branch?: string
-              readonly description: string
-            }>
-          }
-          readonly agents?: {
-            readonly [x: string]: {
-              readonly description?: string
-              readonly isSubagent?: boolean
-              readonly settings?: {
-                readonly instructions?: string
-                readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
-                readonly defaultModels?: {
-                  readonly image_generation?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
-                  readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
-                  readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
-                }
-                readonly steps?: number
-                readonly timezone?: string
-                readonly permissions?: ReadonlyArray<{
-                  readonly action: string
-                  readonly resource: string
-                  readonly effect: "ask" | "deny"
-                }>
-                readonly references?: ReadonlyArray<{
-                  readonly alias: string
-                  readonly repository: string
-                  readonly branch?: string
-                  readonly description: string
-                }>
-              }
-              readonly renamedFrom?: ReadonlyArray<string>
-            }
-          }
-          readonly apps?: {
-            readonly [x: string]: {
-              readonly name: string
-              readonly description: string
-              readonly icon?: string
-              readonly requiredCredentials?: ReadonlyArray<
-                | {
-                    readonly kind: "env"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "secret"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "oauth_app"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                  }
-                | {
-                    readonly kind: "text"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly placeholder?: string
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-                | {
-                    readonly kind: "select"
-                    readonly name: string
-                    readonly description?: string
-                    readonly optional?: boolean
-                    readonly message: string
-                    readonly options: readonly [
-                      { readonly label: string; readonly value: string; readonly hint?: string },
-                      ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                    ]
-                    readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                  }
-              >
-              readonly environment?: {
-                readonly packages?: {
-                  readonly apt?: ReadonlyArray<string>
-                  readonly npm?: ReadonlyArray<string>
-                  readonly pip?: ReadonlyArray<string>
-                  readonly go?: ReadonlyArray<string>
-                }
-                readonly buildCommands?: ReadonlyArray<string>
-              }
-              readonly skills?: {
-                readonly [x: string]:
-                  | {
-                      readonly type: "content"
-                      readonly description: string
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly instructions: string
-                      readonly files?: { readonly [x: string]: string }
-                    }
-                  | {
-                      readonly type: "upstream"
-                      readonly requiredCredentials?: ReadonlyArray<
-                        | {
-                            readonly kind: "env"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                        | {
-                            readonly kind: "oauth_app"
-                            readonly name: string
-                            readonly description?: string
-                            readonly optional?: boolean
-                          }
-                      >
-                      readonly upstream: { readonly url: string; readonly ref?: string; readonly path: string }
-                    }
-              }
-              readonly mcps?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly transport:
-                    | { readonly type: "remote"; readonly url: string }
-                    | {
-                        readonly type: "local"
-                        readonly command: readonly [string, ...Array<string>]
-                        readonly cwd?: string
-                        readonly env?: { readonly [x: string]: string }
-                      }
-                    | { readonly type: "provider"; readonly provider: string; readonly integration: string }
-                    | { readonly type: "managed"; readonly server: string; readonly replaces?: string }
-                  readonly auth:
-                    | { readonly type: "none" }
-                    | {
-                        readonly type: "oauth"
-                        readonly authorizationEndpoint?: string
-                        readonly tokenEndpoint?: string
-                        readonly scopes?: ReadonlyArray<string>
-                        readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
-                        readonly client?: {
-                          readonly clientId: string
-                          readonly resource?: string
-                          readonly redirectUri?: string
-                        }
-                      }
-                    | { readonly type: "bearer"; readonly credential: string | string }
-                    | { readonly type: "header"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "query"; readonly name: string; readonly credential: string | string }
-                    | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
-                  readonly timeouts?: {
-                    readonly startup?: number
-                    readonly catalog?: number
-                    readonly execution?: number
-                  }
-                  readonly requiredCredentials?: ReadonlyArray<
-                    | {
-                        readonly kind: "env"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "secret"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "oauth_app"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                      }
-                    | {
-                        readonly kind: "text"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly placeholder?: string
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                    | {
-                        readonly kind: "select"
-                        readonly name: string
-                        readonly description?: string
-                        readonly optional?: boolean
-                        readonly message: string
-                        readonly options: readonly [
-                          { readonly label: string; readonly value: string; readonly hint?: string },
-                          ...Array<{ readonly label: string; readonly value: string; readonly hint?: string }>,
-                        ]
-                        readonly when?: { readonly name: string; readonly op: "eq" | "neq"; readonly value: string }
-                      }
-                  >
-                }
-              }
-              readonly dependsOn?: ReadonlyArray<string>
-              readonly webhooks?: {
-                readonly [x: string]: {
-                  readonly name: string
-                  readonly description: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly secret: "ren" | "provider"
-                  readonly setup: string
-                }
-              }
-            }
-          }
-          readonly schedules?: {
-            readonly [x: string]: {
-              readonly name?: string
-              readonly agent?: string
-              readonly cron: string
-              readonly timeZone: string
-              readonly message: string
-              readonly until?: string
-              readonly enabled?: boolean
-            }
-          }
-          readonly webhooks?: {
-            readonly [x: string]:
-              | {
-                  readonly app: string
-                  readonly preset: string
-                  readonly agent?: string
-                  readonly mode?: "listening" | "live"
-                }
-              | {
-                  readonly name?: string
-                  readonly agent?: string
-                  readonly message: string
-                  readonly signature?:
-                    | { readonly kind: "none" }
-                    | { readonly kind: "header"; readonly header: string }
-                    | {
-                        readonly kind: "hmac"
-                        readonly header: string
-                        readonly encoding: "hex" | "base64"
-                        readonly prefix?: string
-                      }
-                    | { readonly kind: "standard" }
-                    | { readonly kind: "stripe" }
-                  readonly handshake?: string
-                  readonly signedHandshake?: string
-                  readonly filter?: string
-                  readonly eventId?: string
-                  readonly threadKey?: string
-                  readonly title?: string
-                  readonly mode?: "listening" | "live"
-                }
-          }
-          readonly channels?: {
-            readonly [x: string]:
-              | {
-                  readonly kind: "slack"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-              | {
-                  readonly kind: "github"
-                  readonly purpose: string
-                  readonly agent?: string
-                  readonly fallback?: boolean
-                  readonly triggers?: { readonly [x: string]: { readonly prompt?: string } }
-                }
-          }
-          readonly memory?: { readonly [x: string]: string }
-          readonly factory?: {
-            readonly maxHandoffs?: number
-            readonly agents: ReadonlyArray<{
-              readonly agent: string
-              readonly maxRuns?: number
-              readonly finish?: true
-              readonly to?: ReadonlyArray<{
-                readonly agent: string
-                readonly max?: number
-                readonly else?: string
-                readonly start?: "new" | "continue"
-              }>
-            }>
-          }
-          readonly uses?: { readonly apps?: ReadonlyArray<string>; readonly agents?: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly bindings: {
-      readonly organization: string
-      readonly profiles?: {
-        readonly [x: string]: { readonly [x: string]: { readonly name: string; readonly allSpaces?: boolean } }
-      }
-      readonly spaces?: {
-        readonly [x: string]: {
-          readonly channels?: {
-            readonly [x: string]:
-              | { readonly kind: "slack"; readonly channelId: string }
-              | { readonly kind: "github"; readonly repository: string }
-          }
-          readonly profiles?: { readonly [x: string]: ReadonlyArray<string> }
-        }
-      }
-    }
-    readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
-    readonly digest: string
-    readonly force?: boolean | null
-  }["force"]
+  }
+  readonly lock?: { readonly organization: string; readonly resources: { readonly [x: string]: string } } | null
+  readonly digest: string
+  readonly force?: boolean | null
+}
+
+export type InfraApplyInput = {
+  readonly spec: InfraApplyPayload["spec"]
+  readonly bindings: InfraApplyPayload["bindings"]
+  readonly lock?: InfraApplyPayload["lock"]
+  readonly digest: InfraApplyPayload["digest"]
+  readonly force?: InfraApplyPayload["force"]
 }
 
 export type InfraApplyOutput = InfraApplied
 
+type InsightsQueryQuery = {
+  readonly spaceId?: string | undefined
+  readonly from: string
+  readonly to: string
+  readonly timezone: string
+  readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
+  readonly userId?: ReadonlyArray<string> | undefined
+  readonly agent?: ReadonlyArray<string> | undefined
+  readonly model?: ReadonlyArray<string> | undefined
+  readonly payer?: ("ren" | "customer") | undefined
+  readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
+  readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
+  readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
+  readonly limit: number
+}
+
 export type InsightsQueryInput = {
-  readonly spaceId?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["spaceId"]
-  readonly from: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["from"]
-  readonly to: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["to"]
-  readonly timezone: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["timezone"]
-  readonly groupBy: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["groupBy"]
-  readonly userId?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["userId"]
-  readonly agent?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["agent"]
-  readonly model?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["model"]
-  readonly payer?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["payer"]
-  readonly kind?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["kind"]
-  readonly type?: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["type"]
-  readonly orderBy: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["orderBy"]
-  readonly limit: {
-    readonly spaceId?: string | undefined
-    readonly from: string
-    readonly to: string
-    readonly timezone: string
-    readonly groupBy: "none" | "hour" | "day" | "week" | "space" | "member" | "agent" | "model" | "provider"
-    readonly userId?: ReadonlyArray<string> | undefined
-    readonly agent?: ReadonlyArray<string> | undefined
-    readonly model?: ReadonlyArray<string> | undefined
-    readonly payer?: ("ren" | "customer") | undefined
-    readonly kind?: ("primary" | "compaction" | "title" | "generate") | undefined
-    readonly type?: ReadonlyArray<"model.call" | "sandbox.compute" | "api.call"> | undefined
-    readonly orderBy: "cost" | "tokens" | "calls" | "sessions" | "tasksDone"
-    readonly limit: number
-  }["limit"]
+  readonly spaceId?: InsightsQueryQuery["spaceId"]
+  readonly from: InsightsQueryQuery["from"]
+  readonly to: InsightsQueryQuery["to"]
+  readonly timezone: InsightsQueryQuery["timezone"]
+  readonly groupBy: InsightsQueryQuery["groupBy"]
+  readonly userId?: InsightsQueryQuery["userId"]
+  readonly agent?: InsightsQueryQuery["agent"]
+  readonly model?: InsightsQueryQuery["model"]
+  readonly payer?: InsightsQueryQuery["payer"]
+  readonly kind?: InsightsQueryQuery["kind"]
+  readonly type?: InsightsQueryQuery["type"]
+  readonly orderBy: InsightsQueryQuery["orderBy"]
+  readonly limit: InsightsQueryQuery["limit"]
 }
 
 export type InsightsQueryOutput = InsightsResult
 
-export type FeedbackReportInput = { readonly message: { readonly message: string }["message"] }
+type FeedbackReportPayload = { readonly message: string }
+
+export type FeedbackReportInput = { readonly message: FeedbackReportPayload["message"] }
 
 export type FeedbackReportOutput = void
