@@ -22,7 +22,7 @@ const page = Astro.props.page
   <link slot="head" rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
   <link slot="head" rel="alternate" type="text/markdown" href={`/vs/${page.slug}.md`} title="Markdown" />
 
-  <main class="l-root" data-vs-review style={{ "--them-dark": page.color.dark, "--them-light": page.color.light }}>
+  <main class="l-root" data-vs-them style={{ "--them-dark": page.color.dark, "--them-light": page.color.light }}>
     <Hero page={page} />
     <Price name={page.name} logo={page.logo} logoTone={page.logoTone} price={page.price} />
     <OnlyInRen page={page} />
@@ -39,11 +39,3 @@ const page = Astro.props.page
   </main>
 </Layout>
 
-<style>
-  [data-vs-review] {
-    --them: var(--them-dark);
-  }
-  :global(:root[data-theme="light"]) [data-vs-review] {
-    --them: var(--them-light);
-  }
-</style>

@@ -1,13 +1,22 @@
 ---
 import SectionHead from "../landing/section-head.astro"
-import { USAGE } from "./grok-bot-data.js"
+import type { Usage } from "./vs-page.js"
+
+interface Props {
+  name: string
+  logo: string
+  logoTone: "mono" | "color"
+  usage: Usage
+}
+
+const usage = Astro.props.usage
 
 const dollars = (amount: number) => `$${amount.toLocaleString("en-US")}`
 ---
 
 <section class="l-wrap py-16 lg:py-24">
-  <SectionHead first={USAGE.first} second={USAGE.second}>
-    <p class="l-lead text-pretty text-l-muted">{USAGE.lead}</p>
+  <SectionHead first={usage.first} second={usage.second}>
+    <p class="l-lead text-pretty text-l-muted">{usage.lead}</p>
   </SectionHead>
   <div
     class="mt-10 grid border-y border-l-line lg:mt-12 lg:grid-cols-[1fr_1px_1fr]"
@@ -22,39 +31,39 @@ const dollars = (amount: number) => `$${amount.toLocaleString("en-US")}`
           </svg>
         </span>
         <span>
-          <span class="block l-label text-l-fg">{USAGE.ren.plan}</span>
-          <span class="block l-small text-l-muted">{USAGE.ren.price}</span>
+          <span class="block l-label text-l-fg">{usage.ren.plan}</span>
+          <span class="block l-small text-l-muted">{usage.ren.price}</span>
         </span>
       </div>
       <p
-        data-usage-count={USAGE.ren.usage}
+        data-usage-count={usage.ren.usage}
         data-usage-suffix="+"
         class="text-[4.5rem]/[4.5rem] tracking-[-0.06em] text-l-fg tabular-nums lg:text-[7.5rem]/[7rem]"
       >
-        {dollars(USAGE.ren.usage)}+
+        {dollars(usage.ren.usage)}+
       </p>
       <p class="max-w-[300px] l-body text-balance text-l-muted">
-        of usage at API prices, with <span class="font-medium text-l-fg">{USAGE.ren.markup}</span> from Ren.
+        of usage at API prices, with <span class="font-medium text-l-fg">{usage.ren.markup}</span> from Ren.
       </p>
     </div>
     <div class="mx-6 h-px bg-l-line lg:mx-0 lg:my-10 lg:h-auto"></div>
     <div class="flex flex-col items-center gap-4 px-6 py-12 text-center lg:py-14">
       <div class="mb-2 flex flex-col items-center gap-3">
         <span class="grid size-10 place-items-center rounded-xl bg-l-surface shadow-[0_0_0_1px_var(--l-line)]">
-          <img src="/logos/models/grok.svg" alt="" width="20" height="20" class="size-5 l-logo" />
+          <img src={Astro.props.logo} alt="" width="20" height="20" class:list={["size-5", Astro.props.logoTone === "mono" && "l-logo"]} />
         </span>
         <span>
-          <span class="block l-label text-l-fg">{USAGE.grok.plan}</span>
-          <span class="block l-small text-l-muted">{USAGE.grok.price}</span>
+          <span class="block l-label text-l-fg">{usage.them.plan}</span>
+          <span class="block l-small text-l-muted">{usage.them.price}</span>
         </span>
       </div>
       <p
-        data-usage-count={USAGE.grok.usage}
+        data-usage-count={usage.them.usage}
         class="text-[4.5rem]/[4.5rem] tracking-[-0.06em] text-l-muted/60 tabular-nums lg:text-[7.5rem]/[7rem]"
       >
-        {dollars(USAGE.grok.usage)}
+        {dollars(usage.them.usage)}
       </p>
-      <p class="max-w-[300px] l-body text-balance text-l-muted">of usage at API prices, {USAGE.grok.pool}.</p>
+      <p class="max-w-[300px] l-body text-balance text-l-muted">{usage.them.note}</p>
     </div>
   </div>
 </section>

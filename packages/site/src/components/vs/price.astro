@@ -1,26 +1,38 @@
 ---
 import SectionHead from "../landing/section-head.astro"
+import { type CreditPrice, renCost as creditRenCost, themCost } from "./credit-price.js"
 import { dollars, renCost, type Price } from "./review-vs.js"
 
 interface Props {
   name: string
   logo: string
   logoTone: "mono" | "color"
-  price: Price
+  price: Price | CreditPrice
 }
 
 const name = Astro.props.name
 const price = Astro.props.price
+const credit = "task" in price ? price : undefined
 const start = price.start
-const them = price.perUnit * start
-const ren = renCost(start)
+const them = "task" in price ? themCost(start, price.task, price) : price.perUnit * start
+const ren = "task" in price ? creditRenCost(start, price.task, price) : renCost(start)
 ---
 
 <section class="l-wrap py-16 lg:py-24">
   <SectionHead first={price.first} second={price.second}>
     <p class="l-lead text-pretty text-l-muted">{price.lead}</p>
   </SectionHead>
-  <div data-price data-name={name} data-per-unit={price.perUnit} data-plural={price.unit.plural} data-start={start} class="mt-10 grid overflow-hidden rounded-[13px] border border-l-line lg:mt-14 xl:grid-cols-[minmax(0,1fr)_44rem]">
+  <div
+    data-price
+    data-name={name}
+    data-per-unit={"perUnit" in price ? price.perUnit : undefined}
+    data-credit-each={credit?.creditPrice}
+    data-min-plan={credit?.minPlan}
+    data-credits={credit?.task.credits}
+    data-minutes={credit?.task.minutes}
+    data-plural={price.unit.plural}
+    data-start={start}
+    class="mt-10 grid overflow-hidden rounded-[13px] border border-l-line lg:mt-14 xl:grid-cols-[minmax(0,1fr)_44rem]">
     <div class="flex flex-col justify-between gap-8 bg-l-surface p-8 lg:p-10">
       <div>
         <label for="price-pushes" class="block l-label text-l-fg">{price.unit.label}</label>
@@ -67,7 +79,7 @@ const ren = renCost(start)
           <p data-price-them class="price-them mt-3.5 text-[4rem]/16 tracking-[-0.06em] tabular-nums lg:text-[5.5rem]/[5.25rem]">
             {dollars(them)}
           </p>
-          <p class="mt-2 l-small text-l-muted">a month</p>
+          <p class="mt-2 l-small text-l-muted">{credit?.themNote ?? "a month"}</p>
         </div>
       </div>
       <p data-price-say class="border-t border-l-line pt-6 text-[1.25rem]/7 tracking-[-0.02em] text-pretty text-l-fg">
@@ -79,6 +91,7 @@ const ren = renCost(start)
 </section>
 
 <script>
+  import { renCost as creditRenCost, renMachines, themCost as creditThemCost } from "./credit-price.js"
   import { dollars, renCost } from "./review-vs.js"
 
   const root = document.querySelector<HTMLElement>("[data-price]")
@@ -87,7 +100,18 @@ const ren = renCost(start)
     const name = root.dataset.name ?? ""
     const perUnit = Number(root.dataset.perUnit)
     const plural = root.dataset.plural ?? ""
-    const themCost = (pushes: number) => perUnit * pushes
+    const credit = root.dataset.credits
+      ? {
+          price: { creditPrice: Number(root.dataset.creditEach), minPlan: Number(root.dataset.minPlan) },
+          task: { label: "", credits: Number(root.dataset.credits), minutes: Number(root.dataset.minutes) },
+        }
+      : undefined
+    const themCost = (count: number) => (credit ? creditThemCost(count, credit.task, credit.price) : perUnit * count)
+    const renPrice = (count: number) => (credit ? creditRenCost(count, credit.task, credit.price) : renCost(count))
+    const less = (count: number, ren: number, them: number) =>
+      credit
+        ? `At this volume ${name} costs ${dollars(ren - them)} less. If you already pay for an AI subscription, Ren costs ${dollars(renMachines(count, credit.task))}.`
+        : `At this volume Ren’s two plans cost ${dollars(ren - them)} more, and they also run your team’s other agent work.`
     const toPushes = (step: number) => {
       const value = 100 * 200 ** (step / 1000)
       const unit = [10, 50, 100][Number(value >= 1000) + Number(value >= 5000)] ?? 100
@@ -98,7 +122,7 @@ const ren = renCost(start)
     const update = () => {
       const pushes = toPushes(Number(range.value))
       const them = themCost(pushes)
-      const ren = renCost(pushes)
+      const ren = renPrice(pushes)
       range.style.setProperty("--fill", `${Number(range.value) / 10}%`)
       range.setAttribute("aria-valuetext", `${pushes.toLocaleString("en-US")} ${plural} a month`)
       root.querySelector("[data-price-pushes]")?.replaceChildren(pushes.toLocaleString("en-US"))
@@ -109,7 +133,7 @@ const ren = renCost(start)
         say.innerHTML =
           them > ren
             ? `${name} costs <span class="price-them">${dollars(them - ren)} more a month</span>, ${(them / ren).toFixed(1)}× as much as Ren.`
-            : `At this volume Ren’s two plans cost ${dollars(ren - them)} more, and they also run your team’s other agent work.`
+            : less(pushes, ren, them)
       for (const chip of chips) chip.setAttribute("aria-pressed", String(Number(chip.dataset.pushes) === pushes))
     }
     const announce = () => {
@@ -117,7 +141,7 @@ const ren = renCost(start)
       root
         .querySelector("[data-price-status]")
         ?.replaceChildren(
-          `${pushes.toLocaleString("en-US")} ${plural} a month: ${name} ${dollars(themCost(pushes))}, Ren ${dollars(renCost(pushes))}.`,
+          `${pushes.toLocaleString("en-US")} ${plural} a month: ${name} ${dollars(themCost(pushes))}, Ren ${dollars(renPrice(pushes))}.`,
         )
     }
     range.value = String(toStep(Number(root.dataset.start)))
@@ -134,6 +158,12 @@ const ren = renCost(start)
 </script>
 
 <style>
+  :global([data-vs-them]) {
+    --them: var(--them-dark);
+  }
+  :global(:root[data-theme="light"] [data-vs-them]) {
+    --them: var(--them-light);
+  }
   [data-price] :global(.price-them) {
     color: var(--them);
   }

@@ -35,7 +35,7 @@ export interface ReviewVsPage extends VsPage {
 }
 
 // oxlint-disable-next-line ren/no-comments -- The source of a published price: $200 of Claude and ChatGPT plans is assumed to cover about $10,000 of API-priced inference, at about $2.99 a review.
-const PLANS = { price: 200, value: 10_000, perReview: 0.299 * 10 }
+export const PLANS = { price: 200, value: 10_000, perReview: 0.299 * 10 }
 // oxlint-disable-next-line ren/no-comments -- The source of a published price: E2B at $0.000037 a second for 2 vCPU and 2 GiB, for 9.5 minutes reviewing, 5 running linters and 10 idle before the machine pauses.
 const SANDBOX_PER_REVIEW = ((9.5 + 5 + 10) / 60) * 0.1332
 

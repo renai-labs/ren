@@ -54,6 +54,7 @@ export const index = () =>
       `- [The open-source CodeRabbit alternative](${absolute("/vs/coderabbit.md")}): Ren and CodeRabbit side by side, what code review costs in each as your team pushes more, and how to migrate your CodeRabbit setup to Ren`,
       `- [The open-source Greptile alternative](${absolute("/vs/greptile.md")}): Ren and Greptile side by side, what code review costs in each as your team reviews more, and how to migrate your Greptile setup to Ren`,
       `- [The open-source Macroscope alternative](${absolute("/vs/macroscope.md")}): Ren and Macroscope side by side, what code review costs in each as your team pushes more, and how to migrate your Macroscope setup to Ren`,
+      `- [The open-source Viktor alternative](${absolute("/vs/viktor.md")}): Ren and Viktor side by side, what $200 a month buys in each, and how to migrate your Viktor workspace to Ren in under 5 minutes`,
       "",
       "## Documentation sets",
       "",

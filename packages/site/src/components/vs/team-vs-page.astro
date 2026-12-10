@@ -1,0 +1,40 @@
+---
+import sans from "@fontsource-variable/dm-sans/files/dm-sans-latin-opsz-normal.woff2?url"
+import Cta from "../landing/cta.astro"
+import SectionHead from "../landing/section-head.astro"
+import Layout from "../../layouts/layout.astro"
+import Compare from "./compare.astro"
+import Hero from "./hero.astro"
+import Migrate from "./migrate.astro"
+import OnlyInRen from "./only-in-ren.astro"
+import Price from "./price.astro"
+import type { TeamVsPage } from "./team-vs.js"
+import Usage from "./usage.astro"
+
+interface Props {
+  page: TeamVsPage
+}
+
+const page = Astro.props.page
+---
+
+<Layout title={page.meta.title} description={page.meta.description} themed>
+  <link slot="head" rel="preload" as="font" type="font/woff2" href={sans} crossorigin />
+  <link slot="head" rel="alternate" type="text/markdown" href={`/vs/${page.slug}.md`} title="Markdown" />
+
+  <main class="l-root" data-vs-them style={page.color ? { "--them-dark": page.color.dark, "--them-light": page.color.light } : undefined}>
+    <Hero page={page} />
+    {page.price ? <Price name={page.name} logo={page.logo} logoTone={page.logoTone} price={page.price} /> : null}
+    <OnlyInRen page={page} />
+    <Compare page={page} />
+    {page.usage ? <Usage name={page.name} logo={page.logo} logoTone={page.logoTone} usage={page.usage} /> : null}
+    <Migrate page={page} />
+
+    <section class="l-wrap py-16 lg:py-24">
+      <SectionHead first={page.closing.first} second={page.closing.second}>
+        <p class="l-lead text-pretty text-l-muted">{page.closing.lead}</p>
+        <Cta source={`${page.slug}-cta`} demo class="mt-8" />
+      </SectionHead>
+    </section>
+  </main>
+</Layout>
