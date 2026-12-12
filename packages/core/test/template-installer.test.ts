@@ -491,6 +491,13 @@ describe("TemplateInstaller", () => {
             name: "Credits Search",
             description: "Search the web on Ren credits",
             mcps: {
+              personal: {
+                name: "Personal Search",
+                description: "Search with a connected account",
+                transport: { type: "remote", url: "https://search.example.com/mcp" },
+                auth: { type: "oauth", tokenEndpointAuth: "client_secret_basic" },
+                requiredCredentials: [],
+              },
               search: {
                 name: "Search",
                 description: "Search",

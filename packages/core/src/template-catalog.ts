@@ -42,7 +42,6 @@ export const listedApps = Effect.fnUntraced(function* (
       const row = bySlug.get(slug)
       if (!row) return []
       const mcps = Object.values(row.mcps)
-      const selfServe = !row.requiredCredentials.length && mcps.every((mcp) => mcp.transport.type === "managed")
       const used = {
         id: row.id,
         slug,
@@ -51,8 +50,9 @@ export const listedApps = Effect.fnUntraced(function* (
         revision: row.revision,
         webhooks: row.webhooks,
       }
-      if (!selfServe) return [{ ...used, access: "sign-in" }]
-      return [{ ...used, access: mcps.length ? "credits" : "none" }]
+      if (row.requiredCredentials.length) return [{ ...used, access: "sign-in" }]
+      if (mcps.some((mcp) => mcp.transport.type === "managed")) return [{ ...used, access: "credits" }]
+      return [{ ...used, access: mcps.length ? "sign-in" : "none" }]
     },
   )
 })
