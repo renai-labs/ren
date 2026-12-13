@@ -214,6 +214,11 @@ describe("BrainHost calls to a brain", () => {
           brainId: Brain.ofSession(subject.sessionId),
         }
         const synced = yield* Seed.session({ ...subject.owner, brainId: placement.brainId })
+        const restoring = yield* Seed.session({ ...subject.owner, brainId: placement.brainId })
+        yield* database.db
+          .update(Database.Schema.agent_session)
+          .set({ started_at: null, sync_seq: null, sync_upload: 1 })
+          .where(eq(Database.Schema.agent_session.id, restoring))
         yield* database.db
           .update(Database.Schema.agent_session)
           .set({ started_at: null })
@@ -229,8 +234,9 @@ describe("BrainHost calls to a brain", () => {
         const pulled = yield* Effect.gen(function* () {
           yield* start(subject.sessionId)
           yield* start(synced)
+          yield* start(restoring)
           yield* Effect.sync(() => bodies.length).pipe(
-            Effect.repeat({ until: (count) => count >= 2, schedule: Schedule.spaced("20 millis") }),
+            Effect.repeat({ until: (count) => count >= 3, schedule: Schedule.spaced("20 millis") }),
             Effect.timeout("20 seconds"),
           )
           return yield* Brains.Service.use((brain) =>
@@ -245,6 +251,7 @@ describe("BrainHost calls to a brain", () => {
         expect(bodyOf(subject.sessionId)).toMatchObject({ isNew: true, settings: settingsOf(subject.sessionId) })
         expect(bodyOf(synced)).toMatchObject({ settings: settingsOf(synced) })
         expect(bodyOf(synced)).not.toHaveProperty("isNew")
+        expect(bodyOf(restoring)).not.toHaveProperty("isNew")
       }),
   )
 

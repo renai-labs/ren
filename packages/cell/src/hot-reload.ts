@@ -28,6 +28,7 @@ const Since = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number))
 export interface Interface {
   readonly pull: Effect.Effect<void>
   readonly push: Effect.Effect<void>
+  readonly forTurn: (sessionId: string) => Effect.Effect<void>
   readonly tick: Effect.Effect<void>
 }
 
@@ -51,7 +52,7 @@ export const layer = Layer.effect(
     const catalog = yield* ModelCatalog.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
     const url = info.vars.REN_URL
-    if (!url) return Service.of({ pull: Effect.void, push: Effect.void, tick: Effect.void })
+    if (!url) return Service.of({ pull: Effect.void, push: Effect.void, forTurn: () => Effect.void, tick: Effect.void })
     const host = yield* HostToken.client(url).pipe(
       Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
     )
@@ -85,7 +86,7 @@ export const layer = Layer.effect(
       const reply = yield* host.pull
         .pull({
           payload: {
-            ...(Option.isNone(yield* Ref.get(activity.pulledAt)) && { includeTools: true }),
+            ...(Option.isNone(yield* tools.cached) && { includeTools: true }),
             version: info.version,
             keyIds: (yield* keys.current).map((key) => key.id),
             sessions: sessions.map((session) => ({
@@ -100,7 +101,6 @@ export const layer = Layer.effect(
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
       if (reply.renTools) yield* tools.seed(reply.renTools)
-      yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
       // oxlint-disable-next-line ren/no-comments -- Ren sends the full state; each store compares it with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps
@@ -166,6 +166,7 @@ export const layer = Layer.effect(
           if (!Equal.equals(next, since)) yield* Effect.promise(() => storage.put(deletedKey, JSON.stringify(next)))
         }),
       )
+      yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
     }).pipe(
       Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message)),
       Effect.catch((error) => Effect.logWarning("The pull failed; the brain keeps its last settings", error)),
@@ -195,6 +196,14 @@ export const layer = Layer.effect(
     return Service.of({
       pull: locked,
       push,
+      forTurn: Effect.fn("HotReload.forTurn")(function* (sessionId) {
+        const source = yield* settings.source(sessionId)
+        if (source === "start") return yield* push
+        if (source === "missing") return yield* locked
+        const last = yield* Ref.get(activity.pulledAt)
+        const now = yield* Clock.currentTimeMillis
+        return yield* Option.exists(last, (at) => now - DateTime.toEpochMillis(at) < 60_000) ? push : locked
+      }),
       // oxlint-disable-next-line ren/no-comments -- An open harness pulls every PULL_INTERVAL_MS; the alarm starts the pull and does not wait for it.
       tick: Effect.gen(function* () {
         if (!(yield* harness.state).isOpen) return

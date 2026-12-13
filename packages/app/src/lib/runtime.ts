@@ -37,8 +37,7 @@ export function make(platform: Platform.Info) {
         const invalidated = queryClient.invalidateQueries({
           predicate: (query) => groups.some((name) => name === query.queryKey[0]),
         })
-        // oxlint-disable-next-line ren/no-comments -- A new chat's first message waits for this mutation, so the sidebar refresh must not delay it; the list still refetches in the background.
-        if (group === "session" && mutation.options.mutationKey?.[1] === "create") void invalidated
+        if (mutation.options.meta?.backgroundInvalidation === true) void invalidated
         else await invalidated
         void RewardToasts.announce({ queryClient, api }, before)
       },

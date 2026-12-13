@@ -55,8 +55,9 @@ export function HomePage(props: {
   const model = ModelChoice.pick(models.models, [(sent ?? draft).model, models.fallback])
   usePrepareChat(spaceId)
   const chunkLoaded = useRef(new Set<string>())
-  const create = useMutation(api.session.create.mutationOptions())
-  const createInBackground = useMutation(api.session.create.mutationOptions())
+  const start = { ...api.session.create.mutationOptions(), meta: { backgroundInvalidation: true } }
+  const create = useMutation(start)
+  const createInBackground = useMutation(start)
   const mentions = useMentionSuggestions(spaceId, draft)
   const suggest = mentions.suggest
   const starting = create.isPending

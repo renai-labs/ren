@@ -107,7 +107,14 @@ func acceptsGzip(values []string) bool {
 			if !strings.EqualFold(strings.TrimSpace(coding), "gzip") {
 				continue
 			}
-			return strings.ReplaceAll(strings.TrimSpace(params), " ", "") != "q=0"
+			for param := range strings.SplitSeq(params, ";") {
+				key, value, _ := strings.Cut(param, "=")
+				if strings.EqualFold(strings.TrimSpace(key), "q") {
+					quality, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+					return err == nil && quality > 0 && quality <= 1
+				}
+			}
+			return true
 		}
 	}
 	return false

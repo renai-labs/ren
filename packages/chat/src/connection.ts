@@ -4,7 +4,8 @@ import type { SessionEvent } from "@ren/schema/session/event"
 import {
   Clock,
   Data,
-  type Duration,
+  Deferred,
+  Duration,
   Effect,
   Exit,
   Fiber,
@@ -111,43 +112,50 @@ export const make = Effect.fnUntraced(function* (options: Options) {
   const lost = (message: string) => () => Effect.fail(new Lost({ message }))
 
   // oxlint-disable-next-line ren/no-comments -- One try at the event stream, in its own scope: a try that loses the race below closes its stream at once.
-  const open = Effect.gen(function* () {
-    const own = yield* Scope.make()
-    const opened = yield* Effect.gen(function* () {
-      const pull = yield* options.subscribe.pipe(
-        Effect.mapError((cause) => new Lost({ message: "Could not open the event stream", cause })),
-        Effect.flatMap(Stream.toPull),
+  const open = (within: Duration.Input) =>
+    Effect.gen(function* () {
+      const own = yield* Scope.fork(yield* Effect.scope)
+      return yield* Effect.gen(function* () {
+        const pull = yield* options.subscribe.pipe(
+          Effect.mapError((cause) => new Lost({ message: "Could not open the event stream", cause })),
+          Effect.flatMap(Stream.toPull),
+        )
+        const next = pull.pipe(
+          Effect.mapError((cause) => new Lost({ message: "The event stream failed", cause })),
+          Pull.catchDone(lost("The event stream disconnected")),
+          Effect.tap(() => touch),
+        )
+        const opening = yield* next.pipe(
+          Effect.timeoutOrElse({
+            duration: within,
+            orElse: () => Effect.fail(new Lost({ message: "Timed out connecting to the session", timedOut: true })),
+          }),
+        )
+        if (opening.at(0)?.type !== "server.connected")
+          return yield* new Lost({ message: "The event stream did not start with server.connected" })
+        return { next, opening }
+      }).pipe(
+        Scope.provide(own),
+        Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(own, exit))),
       )
-      const next = pull.pipe(
-        Effect.mapError((cause) => new Lost({ message: "The event stream failed", cause })),
-        Pull.catchDone(lost("The event stream disconnected")),
-        Effect.tap(() => touch),
-      )
-      const opening = yield* next.pipe(
-        Effect.timeoutOrElse({
-          duration: settings.connectTimeout,
-          orElse: () => Effect.fail(new Lost({ message: "Timed out connecting to the session", timedOut: true })),
-        }),
-      )
-      return { next, opening }
-    }).pipe(
-      Scope.provide(own),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : Scope.close(own, exit))),
-    )
-    return { ...opened, scope: own }
-  })
+    })
 
   const connect = (first: boolean) =>
     Effect.gen(function* () {
       yield* SubscriptionRef.set(retryAt, 0)
       yield* setStatus(first ? "connecting" : "reconnecting")
-      // oxlint-disable-next-line ren/no-comments -- A request to a new or lossy address can hang for seconds while the next one answers at once: a try that has not ended after hedgeAfter gets a second try beside it, and the first to end counts.
-      const won = yield* Effect.raceFirst(open, Effect.delay(open, settings.hedgeAfter))
-      yield* Effect.addFinalizer(() => Scope.close(won.scope, Exit.void))
+      // oxlint-disable-next-line ren/no-comments -- Fail immediately before the hedge starts. Once both are in flight either valid stream can win.
+      const failed = yield* Deferred.make<never, Lost>()
+      const remaining = Duration.subtract(
+        Duration.fromInputUnsafe(settings.connectTimeout),
+        Duration.fromInputUnsafe(settings.hedgeAfter),
+      )
+      const won = yield* Effect.race(
+        open(settings.connectTimeout).pipe(Effect.tapError((error) => Deferred.fail(failed, error))),
+        Deferred.await(failed).pipe(Effect.timeoutOption(settings.hedgeAfter), Effect.andThen(open(remaining))),
+      )
       const next = won.next
       const opening = won.opening
-      if (opening.at(0)?.type !== "server.connected")
-        return yield* new Lost({ message: "The event stream did not start with server.connected" })
       yield* Ref.set(attempt, 0)
       yield* Ref.set(timeouts, 0)
       yield* setStatus("connected")

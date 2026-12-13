@@ -57,6 +57,7 @@ export interface Interface {
     owned: InferenceBackend.Owned,
   ) => Effect.Effect<ReadonlyArray<Models.Info>, InferenceBackend.Unavailable>
   readonly notifyBrains: (organizationId: Auth.OrganizationID) => Effect.Effect<void>
+  readonly invalidate: (organizationId: Auth.OrganizationID) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/ModelLists") {}
@@ -129,12 +130,14 @@ export const layer = Layer.effect(
       timeToLive: (exit) => (Exit.isSuccess(exit) ? listLifetime : Duration.zero),
     })
 
+    const invalidate = (organizationId: Auth.OrganizationID) => Cache.invalidate(listed, organizationId)
     return Service.of({
       providers,
       settings,
       models,
+      invalidate,
       notifyBrains: (organizationId) =>
-        Cache.invalidate(listed, organizationId).pipe(
+        invalidate(organizationId).pipe(
           Effect.andThen(pg.notify(Postgres.brainsChannel, `org:${organizationId}`)),
           Effect.catch((error) => Effect.logWarning("Brains were not told of a model change", error)),
         ),

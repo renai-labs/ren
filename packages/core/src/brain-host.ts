@@ -18,7 +18,7 @@ export class BrainFailed extends Schema.TaggedError<BrainFailed>()("BrainFailed"
 export interface Interface {
   // oxlint-disable-next-line ren/no-comments -- Whether Ren manages the host's machines, so a brain applies its space's settings at its start and wake. A cell has no wake of its own.
   readonly isManaged: boolean
-  readonly target: (brainId: Brain.ID) => Effect.Effect<BrainClient.Target, BrainUnavailable | BrainFailed>
+  readonly target: (brainId: Brain.ID) => Effect.Effect<BrainLifecycle.Target, BrainUnavailable | BrainFailed>
   readonly access: (brainId: Brain.ID) => Effect.Effect<BrainLifecycle.Access>
   readonly ensure: (brainId: Brain.ID) => Effect.Effect<void>
   readonly observe: (brainId: Brain.ID, sessions: PullRequest["sessions"]) => Effect.Effect<void>
@@ -84,6 +84,7 @@ export const layerCell = Layer.effect(
         url,
         keyIds: row.keyIds,
         egress: false,
+        appliedHand: null,
       }
     })
     return Service.of({

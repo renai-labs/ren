@@ -122,52 +122,41 @@ const removeUnused = async (code: string, kept: ReadonlySet<string>) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Unpacks one bundle unless it is there already. A source bundle becomes current; a new executor stops the running one, which its supervisor starts again on the new tree. The brain stops itself (CodeUpdate).
-const install = async (home: string, bundle: Bundle.Download, dependencies: Bundle.Download | undefined) => {
-  const code = join(home, ".ren", "code")
-  const target = join(code, bundle.kind, bundle.tree)
-  if (!(await exists(join(target, ".ready")))) {
-    const archive = join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`)
-    const base =
-      bundle.kind === "dependencies" || !dependencies ? undefined : join(code, "dependencies", dependencies.tree)
-    await unpack(archive, target, base)
-  }
-  if (bundle.kind === "dependencies") return
-  const file = join(home, ".ren", `${bundle.kind}.version`)
-  const previous = await readText(file)
-  await writeAtomic(file, bundle.tree)
-  const executor = Number(await readText(join(home, ".ren", "executor.pid")))
-  if (bundle.kind === "executor" && previous && previous !== bundle.tree && executor > 0)
-    Bun.spawnSync(["kill", "-TERM", String(executor)])
+// oxlint-disable-next-line ren/no-comments -- Keep the prepare lock until every writer has stopped, including when only one of them failed.
+const finish = async (work: ReadonlyArray<Promise<unknown>>) => {
+  const failed = (await Promise.allSettled(work)).find((result) => result.status === "rejected")
+  if (failed) throw failed.reason
 }
 
 export const prepare = (home: string, bundles: ReadonlyArray<Bundle.Download>, ca?: string) =>
   withLock(join(home, ".ren", "code"), async () => {
-    const before = await versionsIn(home)
     const code = join(home, ".ren", "code")
     const dependencies = bundles.find((bundle) => bundle.kind === "dependencies")
-    const missing = (
-      await Promise.all(
-        bundles.map(async (bundle) => ({
-          bundle,
-          isReady: await exists(join(code, bundle.kind, bundle.tree, ".ready")),
-        })),
-      )
-    )
-      .filter((each) => !each.isReady)
-      .map((each) => each.bundle)
-    // oxlint-disable-next-line ren/no-comments -- Every archive downloads at once: the network is the slow part of a cold start.
-    await Promise.all(
-      missing.map((bundle) => download(bundle, join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`), ca)),
-    )
-    // oxlint-disable-next-line ren/no-comments -- The dependencies unpack first, because each source bundle unpacks onto a copy of them; the sources then unpack beside each other.
-    await Promise.all(
-      bundles.filter((bundle) => bundle.kind === "dependencies").map((bundle) => install(home, bundle, undefined)),
-    )
-    await Promise.all(
-      bundles.filter((bundle) => bundle.kind !== "dependencies").map((bundle) => install(home, bundle, dependencies)),
-    )
-    await removeUnused(code, new Set([...before, ...(await versionsIn(home))].filter(Boolean)))
+    const sources = bundles.filter((bundle) => bundle.kind !== "dependencies")
+    const [before, entries] = await Promise.all([
+      versionsIn(home),
+      Promise.all(
+        bundles.map(async (bundle) => {
+          const target = join(code, bundle.kind, bundle.tree)
+          const archive = join(code, "downloads", `${bundle.kind}-${bundle.version}.tar.gz`)
+          return { bundle, target, archive, ready: await exists(join(target, ".ready")) }
+        }),
+      ),
+    ])
+    const missing = entries.filter((entry) => !entry.ready)
+    await finish(missing.map((entry) => download(entry.bundle, entry.archive, ca)))
+    const base = missing.find((entry) => entry.bundle.kind === "dependencies")
+    if (base) await unpack(base.archive, base.target, undefined)
+    const modules = dependencies && join(code, "dependencies", dependencies.tree)
+    await finish(missing.filter((entry) => entry !== base).map((entry) => unpack(entry.archive, entry.target, modules)))
+    // oxlint-disable-next-line ren/no-comments -- Publish only after all trees are ready. The supervisor restarts a changed executor; CodeUpdate restarts the brain.
+    await finish(sources.map((bundle) => writeAtomic(join(home, ".ren", `${bundle.kind}.version`), bundle.tree)))
+    const next = sources.find((bundle) => bundle.kind === "executor")
+    if (next && before[1] && before[1] !== next.tree) {
+      const executor = Number(await readText(join(home, ".ren", "executor.pid")))
+      if (executor > 0) Bun.spawnSync(["kill", "-TERM", String(executor)])
+    }
+    await removeUnused(code, new Set([...before, ...sources.map((bundle) => bundle.tree)].filter(Boolean)))
   })
 
 const prepareUntilReady = async (
@@ -218,11 +207,12 @@ const isInstalled = async (home: string) => {
   const uploaded = Bun.file(join(home, ".ren", "egress-ca.pem"))
   return (await installed.exists()) && (await uploaded.exists()) && (await installed.text()) === (await uploaded.text())
 }
-const trustEgress = async (home: string, bundle: string | undefined): Promise<void> => {
-  if (!bundle) return
+const trustEgress = async (home: string, bundle: string | undefined) => {
+  if (!bundle) return true
   const ca = join(home, ".ren", "egress-ca.pem")
   // oxlint-disable-next-line ren/no-comments -- An image built with this deployment's egress CA trusts it already; the store update is most of this function's time.
-  if (!(await isInstalled(home)) && (await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
+  const alreadyTrusted = await isInstalled(home)
+  if (!alreadyTrusted && (await Bun.$`sudo -n true`.nothrow().quiet()).exitCode === 0) {
     await attempt(
       "Adding the egress CA to the system store",
       Bun.$`sudo cp ${ca} /usr/local/share/ca-certificates/ren-egress.crt && sudo update-ca-certificates`
@@ -246,6 +236,7 @@ const trustEgress = async (home: string, bundle: string | undefined): Promise<vo
       Bun.$`certutil -d sql:${nssdb} -A -t C,, -n ren-egress -i ${ca}`.nothrow().quiet(),
     )
   }
+  return alreadyTrusted
 }
 
 // oxlint-disable-next-line ren/no-comments -- The executor runs in the ren-tools slice when the machine has systemd, so the tools' memory has its own limit (75%) and the brain survives a tool that fills memory. OOMPolicy=continue: an out-of-memory kill stops one process, not the whole scope. setpriv gives the user's groups (docker); systemd-run --uid gives root's.
@@ -379,7 +370,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>, waiting?:
   const ca = await caBundleOf(home)
   const trusted = ca ? Object.fromEntries(caVariables.map((name) => [name, ca])) : {}
   // oxlint-disable-next-line ren/no-comments -- The certificate stores, the tools probe and the bundles are independent: the downloads trust the bundle file, so they run side by side. The processes start after all three: starting the brain beside the stores' CPU work made it load slower.
-  const [, tools] = await Promise.all([
+  const [alreadyTrusted, tools] = await Promise.all([
     trustEgress(home, ca),
     toolsOf(home),
     prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES), ca),
@@ -409,13 +400,12 @@ const main = async (env: Readonly<Record<string, string | undefined>>, waiting?:
   const port = env.BRAIN_PORT ?? "4800"
   const adoptable = { waiting }
   // oxlint-disable-next-line ren/no-comments -- The waiting brain serves only when it runs the code Ren wants and the image's store already trusts the egress, since a process reads its CA at start.
-  const isTrusted = !ca || (await isInstalled(home))
   const brain = async () => {
     const tree = await readText(join(ren, "brain.version"))
     const variables = { ...base, REN_HOME: home, PORT: port, REN_BRAIN_VERSION: tree }
     const found = adoptable.waiting
     adoptable.waiting = undefined
-    if (found?.tree === tree && isTrusted && mode !== "hand") {
+    if (found?.tree === tree && alreadyTrusted && mode !== "hand") {
       await writeAtomic(found.file, JSON.stringify(variables))
       void watch(found.child, port, home)
       return found.child

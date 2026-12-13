@@ -315,6 +315,20 @@ effect(
     }),
 )
 
+effect("a failed backup leaves the original stream free to connect", () =>
+  Effect.gen(function* () {
+    const fake = yield* setup()
+    const first = yield* Queue.take(fake.subscriptions)
+    yield* TestClock.adjust("1500 millis")
+    const backup = yield* Queue.take(fake.subscriptions)
+    yield* Queue.fail(backup.queue, new Error("unavailable"))
+    yield* Deferred.await(backup.closed)
+    yield* TestClock.adjust("100 millis")
+    yield* Queue.offer(first.queue, connected)
+    expect(yield* Queue.take(fake.statuses)).toBe("connected")
+  }),
+)
+
 effect("two connect timeouts in a row report the brain unreachable once, so Ren checks its sandbox (#196)", () =>
   Effect.gen(function* () {
     const unreachable = yield* Queue.unbounded<void>()

@@ -20,7 +20,6 @@ import {
   Duration,
   Fiber,
   Option,
-  Predicate,
   PubSub,
   Ref,
   Schedule,
@@ -30,7 +29,8 @@ import {
   SubscriptionRef,
 } from "effect"
 import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
-import { ChatCache } from "./chat-cache.js"
+import { AccessFailed, ChatBoot, messagePageLimit } from "./chat-boot.js"
+import type { ChatCache } from "./chat-cache.js"
 import { ChatState } from "./chat-state.js"
 import { Connection } from "./connection.js"
 import { Hydrate } from "./hydrate.js"
@@ -40,7 +40,7 @@ import { Reads } from "./reads.js"
 import { Reducer } from "./reducer.js"
 import { WebSearch } from "./websearch.js"
 
-export const messagePageLimit = 20
+export { AccessFailed, messagePageLimit, savedPageSizes } from "./chat-boot.js"
 export const olderPageLimit = 200
 export const settleMs = 150
 export const headersTimeout = "60 seconds"
@@ -49,9 +49,6 @@ const autoApproveRetries = 2
 const refreshBefore = 60_000
 
 const retryPollMs = 2_000
-const startingPollFastMs = 150
-const startingPollFastPolls = 67
-const startingPollSlowMs = 1_000
 const unreachableAfter = "20 seconds"
 const retryCap = "30 seconds"
 const retryLimit = "2 minutes"
@@ -60,11 +57,6 @@ export const sendRetry = Schedule.exponential(retryPollMs).pipe(
   Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.fromInputUnsafe(retryCap)))),
   Schedule.upTo({ duration: retryLimit }),
 )
-
-// oxlint-disable-next-line ren/no-comments -- Ren refuses a page of saved history over its size limit with 413; the runtime asks again for fewer messages.
-export const savedPageSizes = [messagePageLimit, 5, 1]
-
-const savedRetries = 3
 
 const prepareEveryMs = 5 * 60_000
 
@@ -105,8 +97,6 @@ export const quote = (form: Form.Info, answer: Form.Answer) =>
       return [...asked.map((line) => `> ${line}`), text].join("\n")
     }),
   ].join("\n\n")
-
-export class AccessFailed extends Data.TaggedError("ChatSession.AccessFailed")<{ readonly cause: unknown }> {}
 
 export interface Options {
   readonly sessionID: Session.ID
@@ -220,7 +210,6 @@ export const make = Effect.fnUntraced(function* (options: Options) {
         )
       : ChatState.empty,
   )
-  const boot = yield* SubscriptionRef.make<Boot>({ _tag: "Checking" })
   const events = yield* PubSub.unbounded<SessionEvent.Event>()
   const reads = yield* Reads.make<unknown>()
   const accessLock = yield* Semaphore.make(1)
@@ -251,56 +240,8 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
   const unkeep = (id: SessionMessage.ID) => keep((items) => items.filter((item) => item.id !== id))
 
-  const savedPage = (sizes: ReadonlyArray<number>): Effect.Effect<SessionMessage.Page, unknown> => {
-    const size = sizes.at(0)
-    if (!options.saved || !size) return Effect.fail(new Error("Ren has no saved page small enough"))
-    return options.saved({ limit: size }).pipe(
-      Effect.retry({
-        while: (error) => Predicate.isTagged(error, "UnavailableError"),
-        times: savedRetries,
-        schedule: Schedule.spaced(retryPollMs),
-      }),
-      Effect.catchIf(
-        (error) => Predicate.isTagged(error, "TooLargeError"),
-        () => savedPage(sizes.slice(1)),
-      ),
-    )
-  }
-
-  // oxlint-disable-next-line ren/no-comments -- A device cache miss can show the saved transcript while access is still being checked. A late saved page never replaces live messages or an optimistic first prompt.
-  const shown = { saved: false }
-  const showSaved = Effect.gen(function* () {
-    if (!options.saved || handoff || shown.saved) return
-    shown.saved = true
-    if ((yield* SubscriptionRef.get(state)).messages[root]) return
-    yield* savedPage(savedPageSizes).pipe(
-      Effect.flatMap((page) =>
-        update((current) => (current.messages[root] ? current : Hydrate.saved(current, root, page))),
-      ),
-      Effect.catch(report),
-      Effect.forkIn(scope),
-    )
-  })
-
-  if (options.cache) {
-    const cache = options.cache
-    if (!handoff)
-      yield* cache.read.pipe(
-        Effect.flatMap((items) =>
-          items?.length
-            ? update((current) => (current.messages[root] ? current : Hydrate.cached(current, root, items)))
-            : showSaved,
-        ),
-        Effect.forkIn(scope),
-      )
-    yield* SubscriptionRef.changes(state).pipe(
-      Stream.filter((current) => Boolean(current.messages[root]) && !current.partial.has(root)),
-      Stream.map((current) => ChatState.messages(current, root).filter((message) => !current.outbox.has(message.id))),
-      Stream.debounce(ChatCache.writeDelay),
-      Stream.runForEach((messages) => cache.write(ChatCache.newestTurns(messages))),
-      Effect.forkIn(scope),
-    )
-  }
+  const startup = yield* ChatBoot.make(options, state, report)
+  const boot = startup.boot
 
   const client = accessLock.withPermits(1)(
     Effect.gen(function* () {
@@ -316,42 +257,7 @@ export const make = Effect.fnUntraced(function* (options: Options) {
         return cached.current.value.client
       const unreachable = reach.unreachable
       reach.unreachable = false
-      const polls = { count: 0 }
-      const access = yield* options.access({ unreachable }).pipe(
-        Effect.mapError((cause) => new AccessFailed({ cause })),
-        Effect.flatMap((answer) => {
-          if (answer.status === "ready")
-            return SubscriptionRef.set(boot, { _tag: "Ready" }).pipe(Effect.as(Option.some(answer)))
-          if (answer.status === "failed")
-            return SubscriptionRef.set(boot, { _tag: "Failed", reason: answer.reason }).pipe(
-              Effect.andThen(showSaved),
-              Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error(answer.reason) }))),
-            )
-          if (answer.status === "stopped")
-            return SubscriptionRef.set(boot, { _tag: "Stopped" }).pipe(
-              Effect.andThen(showSaved),
-              Effect.andThen(Effect.fail(new AccessFailed({ cause: new Error("The space was shut down") }))),
-            )
-          return SubscriptionRef.set(boot, { _tag: "Starting", phase: answer.phase }).pipe(
-            Effect.andThen(showSaved),
-            Effect.andThen(
-              Effect.suspend(() => {
-                const delay = polls.count < startingPollFastPolls ? startingPollFastMs : startingPollSlowMs
-                polls.count += 1
-                return Effect.sleep(delay)
-              }),
-            ),
-            Effect.as(Option.none<Session.ReadyAccess>()),
-          )
-        }),
-        Effect.repeat({ until: Option.isSome }),
-        Effect.flatMap((answer) =>
-          Option.match(answer, {
-            onNone: () => Effect.fail(new AccessFailed({ cause: new Error("The brain did not start") })),
-            onSome: Effect.succeed,
-          }),
-        ),
-      )
+      const access = yield* startup.access({ unreachable })
       const authorized = HttpClient.mapRequest(http, HttpClientRequest.basicAuth("ren", access.token)).pipe(
         HttpClient.transform((response, request) =>
           response.pipe(

@@ -19,8 +19,6 @@ import type { StartBody } from "@ren/host-api/brain-api"
 import type { PullChat, PullMemory } from "@ren/host-api/ren-host-api"
 import { Model, type SendInput } from "@ren/schema/session"
 import {
-  Clock,
-  DateTime,
   Effect,
   Equal,
   Layer,
@@ -57,6 +55,7 @@ import type { OpenCodeMcp } from "./mcp.js"
 import { OpenCodeRenTools } from "./ren-tools.js"
 import { RenPlugin } from "./plugin.js"
 import { OpenCodeServer } from "./server.js"
+import { OpenCodeSessions } from "./sessions.js"
 import { InstructionEntries } from "./instruction-entries.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { SessionSettings } from "./session-settings.js"
@@ -85,14 +84,6 @@ const deniedActions = (input: StartBody) => (input.interactive ? [] : ["question
 
 const findSession = (server: OpenCodeServer.Instance, sessionID: Session.ID) =>
   server.sessions.get(sessionID).pipe(Effect.option)
-
-const rootSessions = (server: OpenCodeServer.Instance) =>
-  Stream.paginate(undefined, (cursor: Session.ListCursor | undefined) =>
-    server.sessions.list({ parentID: null, ...(cursor && { cursor }) }).pipe(
-      Effect.orDie,
-      Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
-    ),
-  ).pipe(Stream.runCollect)
 
 // oxlint-disable-next-line ren/no-comments -- The chat's instruction about its file and shell tools matches what it has: at start, and at each pull that adds or takes away its hand.
 const applyEnvironmentInstructions = Effect.fnUntraced(function* (
@@ -594,10 +585,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   memory: Option.Option<PullMemory> = Option.none(),
 ) {
   const client = server.client
-  const state: {
-    firstAskedAt: Map<string, number>
-    models: ReadonlyArray<Models.Endpoint>
-  } = { firstAskedAt: new Map(), models: endpoints }
+  const state = { models: endpoints }
   const mutations = yield* Semaphore.make(1)
   const modelsChanged = yield* PubSub.unbounded<void>()
   const restate = new Set<string>()
@@ -620,7 +608,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     }
     const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), chat))
     if (pending.length === 0) return false
-    const openCodeChats = new Map((yield* rootSessions(server)).map((info) => [info.id, info]))
+    const openCodeChats = new Map((yield* OpenCodeSessions.roots(server)).map((info) => [info.id, info]))
     if (!pending.some((chat) => openCodeChats.has(Session.ID.make(chat.id)))) {
       for (const chat of pending) lastApplied.chats.set(chat.id, chat)
       return false
@@ -723,61 +711,9 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ),
   })
 
-  // oxlint-disable-next-line ren/no-comments -- A pull needs no inbox, history or forms. Shells live in memory, so an unopened location cannot have a background process; asking for its shells would boot all its plugins.
-  const activity = Effect.fnUntraced(function* (options: { readonly includeWork: boolean }) {
-    const roots = yield* rootSessions(server)
-    const instances = Option.isSome(server.chats) ? yield* Ref.get(server.chats.value.instances) : undefined
-    const snapshots = yield* Effect.forEach(roots, (info) =>
-      Effect.gen(function* () {
-        const background =
-          instances && !instances.has(info.id)
-            ? false
-            : yield* server
-                .shells(info.id, (shells) => shells.list())
-                .pipe(
-                  Effect.map((shells) => shells.some((shell) => shell.status === "running")),
-                  Effect.orElseSucceed(() => false),
-                )
-        const session = {
-          id: info.id,
-          root: true,
-          background,
-          progress: String(DateTime.toEpochMillis(info.time.updated)),
-        }
-        if (!options.includeWork) return { ...session, inbox: [], unfinished: false }
-        const inbox = yield* server.sessions.inbox(info.id).pipe(Effect.orDie)
-        const lastRelevantMessage = yield* OpenCodeServer.recentMessages(server.sessions, info.id, { limit: 50 }).pipe(
-          Stream.filter(
-            (message) => message.type === "idle" || message.type === "user" || message.type === "synthetic",
-          ),
-          Stream.runHead,
-          Effect.orDie,
-        )
-        return {
-          ...session,
-          inbox,
-          unfinished: Option.isSome(lastRelevantMessage) && lastRelevantMessage.value.type !== "idle",
-        }
-      }),
-    )
-    const active = yield* server.sessions.active
-    const ids = new Set(snapshots.map((session) => session.id))
-    return [
-      ...snapshots,
-      ...[...active]
-        .filter((id) => !ids.has(id))
-        .map((id) => ({ id, root: false, background: false, progress: "", inbox: [], unfinished: false })),
-    ].map((session) =>
-      Object.assign(session, {
-        active: active.has(session.id),
-        interrupt: client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
-      }),
-    )
-  })
-
   return {
     fetch: server.fetch,
-    activity: activity({ includeWork: false }),
+    ...OpenCodeSessions.watch(server),
     chat: OpenCodeChat.make(
       server,
       Effect.sync(() => Models.catalog({ endpoints: state.models })),
@@ -956,34 +892,5 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             discard: true,
           }),
       }),
-    sessions: Effect.gen(function* () {
-      const snapshots = yield* activity({ includeWork: true })
-      const active = snapshots.filter((session) => session.active).map((session) => session.id)
-      const forms = yield* Effect.forEach(active, (sessionID) =>
-        client.session.form.list({ sessionID }).pipe(Effect.orDie),
-      ).pipe(Effect.map((lists) => lists.flat()))
-      const now = yield* Clock.currentTimeMillis
-      state.firstAskedAt = new Map(forms.map((form) => [form.id, state.firstAskedAt.get(form.id) ?? now]))
-      return snapshots.map((session) => {
-        const questionAgesMs = forms
-          .filter((form) => form.sessionID === session.id)
-          .map((form) => now - (state.firstAskedAt.get(form.id) ?? now))
-        return Object.assign(session, {
-          questionAgeMs: questionAgesMs.reduce<number | undefined>(
-            (oldest, ms) => Math.max(oldest ?? ms, ms),
-            undefined,
-          ),
-          resend: Effect.fn("OpenCodeHarness.resend")(function* (id: string) {
-            const item = session.inbox.find((entry) => entry.id === id)
-            if (item?.type !== "user") return
-            yield* client.session
-              .prompt({ sessionID: item.sessionID, id: item.id, delivery: item.delivery, text: item.payload.text })
-              .pipe(Effect.orDie)
-          }),
-          wait: (ms: number) =>
-            client.experimental.session.wait({ sessionID: session.id }).pipe(Effect.timeout(ms), Effect.ignore),
-        })
-      })
-    }),
   } satisfies Harness.Instance
 })

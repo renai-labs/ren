@@ -229,6 +229,27 @@ describe("start.js prepare", () => {
     expect(await prepare(home, [dependencies, wrong, executor])).toBe(false)
     expect(await versionIn(home, "brain")).toBe(brain.tree)
   })
+
+  test("a broken source archive leaves both running versions intact", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await MachineStart.prepare(home, [dependencies, brain, executor])
+    const next = await bundle("brain", "next", { "new.ts": "export {}" })
+    const dir = join(home, ".ren/code/brain", next.tree)
+    await mkdir(dir, { recursive: true })
+    await Bun.write(join(dir, ".ready"), "")
+    const broken = await bundle("executor", "broken", { "new.ts": "export {}" })
+    const invalid = new TextEncoder().encode("not an archive")
+    archives.set(new URL(broken.url).pathname, invalid)
+    expect(
+      await prepare(home, [
+        dependencies,
+        next,
+        { ...broken, sha256: createHash("sha256").update(invalid).digest("hex") },
+      ]),
+    ).toBe(false)
+    expect(await versionIn(home, "brain")).toBe(brain.tree)
+    expect(await versionIn(home, "executor")).toBe(executor.tree)
+  })
 })
 
 describe("start.js", () => {

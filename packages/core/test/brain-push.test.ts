@@ -8,7 +8,10 @@ import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { ChannelMapping } from "@ren/schema/channel-mapping"
 import { eq } from "drizzle-orm"
-import { Effect, Layer, Queue, Ref, Schedule } from "effect"
+import { Context, Effect, Layer, Queue, Ref, Schedule } from "effect"
+import { ModelLists } from "../src/model-lists.js"
+import { ModelListsTest } from "./lib/model-lists.js"
+import { TestInferenceBackend } from "./lib/inference-backend.js"
 import { BrainHost } from "../src/brain-host.js"
 import { BrainPush } from "../src/brain-push.js"
 import { testEffect } from "./lib/effect.js"
@@ -198,7 +201,14 @@ describe("BrainPush (HR10, HR12)", () => {
         const brains = [space, Brain.ofSession(yield* Seed.session(owner))]
         const other = yield* Seed.owner()
         yield* Seed.session(other)
-        yield* Layer.build(BrainPush.layer.pipe(Layer.provide([host, Host.noTemplates])))
+        const backend = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren")] })
+        const services = yield* Layer.build(
+          BrainPush.layer.pipe(
+            Layer.provideMerge(ModelListsTest.layer(backend.backend)),
+            Layer.provide([host, Host.noTemplates]),
+          ),
+        )
+        const lists = Context.get(services, ModelLists.Service)
         const write = (instructions: string) =>
           database.db
             .insert(Database.Schema.settings)
@@ -219,6 +229,13 @@ describe("BrainPush (HR10, HR12)", () => {
         yield* listeners.pipe(
           Effect.repeat({ until: (rows) => rows.length > 0, schedule: Schedule.spaced("20 millis") }),
         )
+        yield* backend.setModels("ren", { revision: "1", models: [TestInferenceBackend.model("old")] })
+        yield* lists.list(owner.organizationId)
+        yield* backend.setModels("ren", { revision: "2", models: [TestInferenceBackend.model("new")] })
+        yield* pg.notify(BrainPush.channel, `org:${owner.organizationId}`)
+        expect(yield* allOf(notified)).toEqual(brains.toSorted())
+        expect(yield* allOf(refreshed)).toEqual(brains.toSorted())
+        expect((yield* lists.list(owner.organizationId)).at(0)?.models.at(0)?.id).toBe("new")
         yield* write("first")
         expect(yield* allOf(notified)).toEqual(brains.toSorted())
         expect(yield* allOf(refreshed)).toEqual(brains.toSorted())

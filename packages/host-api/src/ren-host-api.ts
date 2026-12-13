@@ -130,7 +130,8 @@ export const PullChat = Schema.Struct({
 export interface PullReply extends Schema.Schema.Type<typeof PullReply> {}
 export const PullReply = Schema.Struct({
   renTools: Schema.optionalKey(HostMcp.Catalog).annotate({
-    description: "The shared Ren tool listing, requested once at boot. Each call still carries the chat and speaker.",
+    description:
+      "The shared Ren tool listing, requested at boot and on expiry. Each call still carries the chat and speaker.",
   }),
   publicKeys: Schema.Array(Signature.PublicKey),
   providers: Schema.optionalKey(Models.Providers).annotate({

@@ -24,6 +24,7 @@ export interface Interface {
   readonly chats: Effect.Effect<ReadonlyArray<PullChat>>
   readonly save: (layers: BrainSettings.Layers, chats: ReadonlyArray<PullChat>, asked?: number) => Effect.Effect<void>
   readonly adopt: (layers: BrainSettings.Layers, chat: PullChat) => Effect.Effect<void>
+  readonly source: (id: string) => Effect.Effect<"start" | "pull" | "missing">
   readonly mark: Effect.Effect<number>
   readonly saved: Effect.Effect<ReadonlyMap<string, BrainSettings.Chat>>
   readonly keep: (changes: ReadonlyMap<string, BrainSettings.Chat>) => Effect.Effect<void>
@@ -55,12 +56,12 @@ export const layer = Layer.effect(
     const saved = yield* Ref.make<ReadonlyMap<string, BrainSettings.Chat>>(
       new Map(Object.entries(yield* read(resolvedKey, StoredResolved, {}))),
     )
-    // oxlint-disable-next-line ren/no-comments -- What starts carried, numbered in order: a pull asked before one came (its mark is lower) does not know it yet, so its answer keeps it.
-    const adopted = yield* Ref.make<{
-      readonly mark: number
-      readonly layersAt: number
-      readonly chats: ReadonlyMap<string, { readonly chat: PullChat; readonly at: number }>
-    }>({ mark: 0, layersAt: 0, chats: new Map() })
+    // oxlint-disable-next-line ren/no-comments -- Only a pull publishes shared layers. Each start resolves against its own snapshot until a pull covers it, even when starts arrive out of order.
+    const carried = new Map<
+      string,
+      { readonly chat: PullChat; readonly layers: BrainSettings.Layers; readonly at: number }
+    >()
+    let mark = 0
     const store = Effect.fnUntraced(function* (nextLayers: BrainSettings.Layers, nextChats: ReadonlyArray<PullChat>) {
       const encodedLayers = Schema.encodeSync(StoredLayers)(nextLayers)
       const encodedChats = Schema.encodeSync(StoredChats)(nextChats)
@@ -69,38 +70,30 @@ export const layer = Layer.effect(
         Schema.encodeSync(StoredChats)(yield* Ref.get(chats)) === encodedChats
       )
         return
-      yield* Ref.set(layers, nextLayers)
-      yield* Ref.set(chats, nextChats)
       yield* Effect.promise(() => storage.put(layersKey, encodedLayers))
       yield* Effect.promise(() => storage.put(chatsKey, encodedChats))
+      yield* Ref.set(layers, nextLayers)
+      yield* Ref.set(chats, nextChats)
     })
     return Service.of({
       layers: Ref.get(layers),
       chats: Ref.get(chats),
-      mark: Effect.map(Ref.get(adopted), (current) => current.mark),
-      adopt: Effect.fn("ChatSettings.adopt")(function* (nextLayers, chat) {
-        yield* Ref.update(adopted, (current) => ({
-          mark: current.mark + 1,
-          layersAt: current.mark + 1,
-          chats: new Map([...current.chats, [chat.id, { chat, at: current.mark + 1 }]]),
-        }))
-        yield* store(nextLayers, [...(yield* Ref.get(chats)).filter((each) => each.id !== chat.id), chat])
-      }),
-      save: Effect.fn("ChatSettings.save")(function* (pulledLayers, pulledChats, mark) {
-        const current = yield* Ref.get(adopted)
-        const asked = mark ?? current.mark
-        const newer = [...current.chats.values()].filter(
-          (each) => each.at > asked && !pulledChats.some((chat) => chat.id === each.chat.id),
-        )
-        yield* Ref.set(adopted, {
-          mark: current.mark,
-          layersAt: current.layersAt > asked ? current.layersAt : 0,
-          chats: new Map(newer.map((each) => [each.chat.id, each])),
-        })
-        yield* store(current.layersAt > asked ? yield* Ref.get(layers) : pulledLayers, [
-          ...pulledChats,
-          ...newer.map((each) => each.chat),
-        ])
+      mark: Effect.sync(() => mark),
+      source: (id) =>
+        Effect.sync(() => {
+          if (carried.has(id)) return "start"
+          return Ref.getUnsafe(chats).some((chat) => chat.id === id) ? "pull" : "missing"
+        }),
+      adopt: (layers, chat) =>
+        Effect.sync(() => {
+          mark += 1
+          carried.set(chat.id, { layers, chat, at: mark })
+        }),
+      save: Effect.fn("ChatSettings.save")(function* (pulledLayers, pulledChats, asked = mark) {
+        yield* store(pulledLayers, pulledChats)
+        for (const [id, entry] of carried) {
+          if (entry.at <= asked || pulledChats.some((chat) => chat.id === id)) carried.delete(id)
+        }
       }),
       saved: Ref.get(saved),
       keep: Effect.fn("ChatSettings.keep")(function* (changes) {
@@ -110,10 +103,11 @@ export const layer = Layer.effect(
         )
       }),
       resolve: Effect.fn("ChatSettings.resolve")(function* (sessionId, model, lookup, defaults) {
-        const chat = (yield* Ref.get(chats)).find((each) => each.id === sessionId)
+        const snapshot = carried.get(sessionId)
+        const chat = snapshot?.chat ?? (yield* Ref.get(chats)).find((each) => each.id === sessionId)
         return yield* Result.match(
           BrainSettings.resolve(
-            yield* Ref.get(layers),
+            snapshot?.layers ?? (yield* Ref.get(layers)),
             {
               agent: chat?.agent ?? null,
               model,

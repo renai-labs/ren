@@ -11,21 +11,7 @@ import {
 import { Observability } from "@ren/schema/observability"
 import { Session } from "@ren/schema/session"
 import type { SessionEvent } from "@ren/schema/session/event"
-import {
-  Clock,
-  DateTime,
-  Deferred,
-  Duration,
-  Effect,
-  Layer,
-  Option,
-  Predicate,
-  Ref,
-  Result,
-  Schema,
-  type Scope,
-  Stream,
-} from "effect"
+import { Clock, Deferred, Effect, Layer, Option, Predicate, Ref, Result, Schema, type Scope, Stream } from "effect"
 import { Base64Url } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
@@ -377,17 +363,7 @@ const handlers = Layer.mergeAll(
           run((harness) =>
             Effect.gen(function* () {
               const hotReload = yield* HotReload.Service
-              const activity = yield* Cell.Activity
-              const last = yield* Ref.get(activity.pulledAt)
-              const now = yield* DateTime.now
-              // oxlint-disable-next-line ren/no-comments -- A prompt does not wait for a pull when the brain pulled within the last minute: the pull runs in the background, and a stale brain still pulls before it answers.
-              if (
-                Option.isSome(last) &&
-                DateTime.toEpochMillis(now) - DateTime.toEpochMillis(last.value) <
-                  Duration.toMillis(Duration.seconds(60))
-              )
-                yield* hotReload.push
-              else yield* hotReload.pull
+              yield* hotReload.forTurn(request.params.sessionID)
               yield* harness.chat.prompt(request.params.sessionID, { ...request.payload, sender: yield* sender })
               return { id: request.payload.id }
             }).pipe(

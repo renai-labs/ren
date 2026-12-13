@@ -9,7 +9,9 @@ import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
 // ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
 import { Session as RenSession } from "@ren/schema/session"
-import { Effect, Layer, Option, Ref } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect"
+import { TestClock } from "effect/testing"
+import { McpSchema } from "effect/ai"
 import { Base64Url } from "effect/encoding"
 import { HttpServer } from "effect/http"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
@@ -28,6 +30,38 @@ setDefaultTimeout(60_000)
 const it = testEffect(Layer.empty)
 
 const stub = Shared.stub()
+
+it.effect("an expired tool listing cannot be reused by a newly opened location", () =>
+  Effect.gen(function* () {
+    const tools = yield* OpenCodeRenTools.make(Effect.succeedNone)
+    yield* tools.seed({ tools: [], instructions: "old" })
+    yield* TestClock.adjust("6 minutes")
+    expect(yield* tools.cached).toEqual(Option.none())
+    yield* tools.seed({ tools: [], instructions: "new" })
+    expect(Option.map(yield* tools.cached, (catalog) => catalog.instructions)).toEqual(Option.some("new"))
+  }),
+)
+
+it.effect("interrupting a tool discovery lets the next location try again", () =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>()
+    const ready = yield* Ref.make(false)
+    const tools = yield* OpenCodeRenTools.make(
+      Effect.gen(function* () {
+        if (yield* Ref.get(ready)) return Option.none()
+        yield* Deferred.succeed(entered, undefined)
+        return yield* Effect.never
+      }),
+    )
+    const first = yield* Effect.forkChild(tools.load({}))
+    yield* Deferred.await(entered)
+    yield* Fiber.interrupt(first)
+    yield* Ref.set(ready, true)
+    const next = yield* Effect.forkChild(tools.load({}).pipe(Effect.flip, Effect.timeoutOption("1 second")))
+    yield* TestClock.adjust("1 second")
+    expect(Option.isSome(yield* Fiber.join(next))).toBe(true)
+  }),
+)
 
 const open = Effect.fnUntraced(function* (
   ren: Option.Option<OpenCodeMcp.RenAccess>,
@@ -243,7 +277,7 @@ it.live("the first turn uses the pulled listing and sends the speaker only on th
     const tools = yield* OpenCodeRenTools.make(ren.ren.address)
     const opened = yield* open(Option.some({ ...ren.ren, tools }))
     yield* tools.seed({
-      tools: [{ name: "marker", inputSchema: { type: "object", properties: {} } }],
+      tools: [new McpSchema.Tool({ name: "marker", inputSchema: { type: "object", properties: {} } })],
       instructions: "Use the marker.",
     })
     const chat = yield* opened.chat()

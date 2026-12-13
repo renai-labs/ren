@@ -307,6 +307,7 @@ const open = Effect.fnUntraced(function* (
     resets,
     activity: Context.get(services, Cell.Activity),
     reload: Context.get(services, HotReload.Service),
+    settings: Context.get(services, ChatSettings.Service),
     harness: Context.get(services, Harness.Service),
     holdNextPull: () => {
       const hold = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }
@@ -332,7 +333,10 @@ const open = Effect.fnUntraced(function* (
 it.live("a pull with the same full state writes nothing and keeps the harness closed (HR9)", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    opened.answer(catalog, { env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } } })
+    opened.answer(catalog, {
+      renTools: { tools: [], instructions: "Ren" },
+      env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } },
+    })
     yield* opened.reload.pull
     expect(opened.requests.at(0)?.includeTools).toBe(true)
     expect(yield* opened.saved).toEqual(catalog)
@@ -346,6 +350,36 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
     expect(yield* opened.saved).toEqual(empty)
     expect((yield* opened.env.current).placeholders).toEqual({})
     expect(yield* opened.harness.state).toEqual({ isOpen: false, holders: 0 })
+  }),
+)
+
+it.live("a carried start need not wait for the first pull", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const chat = { id: Session.ID.create(), agent: null, archived: false }
+    yield* opened.settings.adopt(TestSettings.layers(), chat)
+    opened.answer(undefined, { chats: [chat] })
+    const held = opened.holdNextPull()
+    yield* Effect.addFinalizer(() => Effect.sync(held.release))
+    const turn = yield* Effect.forkChild(opened.reload.forTurn(chat.id))
+    yield* held.entered
+    const done = turn.pollUnsafe()
+    held.release()
+    yield* Fiber.join(turn)
+    expect(done).toBeDefined()
+  }),
+)
+
+it.live("a failed settings write does not signal readiness and the next pull retries the same settings", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    opened.failNextWrite("ren:settings-layers")
+    opened.answer(undefined, { layers: TestSettings.layers({ ren: { instructions: "First." } }) })
+    yield* opened.reload.pull
+    expect(yield* Ref.get(opened.activity.pulledAt)).toEqual(Option.none())
+    yield* opened.reload.pull
+    expect(Option.isSome(yield* Ref.get(opened.activity.pulledAt))).toBe(true)
+    expect((yield* opened.settings.layers).ren.settings?.instructions).toBe("First.")
   }),
 )
 

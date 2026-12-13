@@ -335,15 +335,16 @@ export const layer = Layer.effect(
           message: `The creator of ${input.sessionId} can no longer see its space`,
         })
       // oxlint-disable-next-line ren/no-comments -- The start carries what the brain would pull for this chat, and whether Ren holds anything of it, so the brain starts it without a round trip to Ren. Settings that cannot be read leave the start to pull them.
-      const [target, applied, pulled, isNew] = yield* Effect.all(
+      const [target, pulled, isNew] = yield* Effect.all(
         [
-          brainHost.target(placement.brainId),
-          // oxlint-disable-next-line ren/no-comments -- A chat starts with its brain's applied hand, not the space's newer setting: a brain that is awake keeps one coherent setup until its next wake. A host with no wake of its own applies the space's setting at each start.
           brainHost.isManaged
-            ? compute.appliedOrApply(placement.brainId)
-            : compute
-                .applySettings(placement.brainId, { machine: "none" })
-                .pipe(Effect.andThen(compute.appliedOrApply(placement.brainId))),
+            ? brainHost.target(placement.brainId)
+            : Effect.zipWith(
+                brainHost.target(placement.brainId),
+                compute.applySettings(placement.brainId, { machine: "none" }),
+                (target, plan) => ({ ...target, appliedHand: plan._tag === "Apply" ? plan.hand : null }),
+                { concurrent: true },
+              ),
           settings.pull(placement.brainId).pipe(Effect.option),
           database.db
             .select({ id: Database.Schema.agent_session.id })
@@ -353,6 +354,8 @@ export const layer = Layer.effect(
                 eq(Database.Schema.agent_session.id, input.sessionId),
                 isNull(Database.Schema.agent_session.started_at),
                 isNull(Database.Schema.agent_session.sync_seq),
+                // oxlint-disable-next-line ren/no-comments -- Restore clears sync_seq, but never resets the upload counter.
+                eq(Database.Schema.agent_session.sync_upload, 0),
               ),
             )
             .pipe(
@@ -360,9 +363,9 @@ export const layer = Layer.effect(
               Effect.map((rows) => rows.length > 0),
             ),
         ],
-        { concurrency: 4 },
+        { concurrency: 3 },
       )
-      const hand = applied.hand
+      const hand = target.appliedHand ?? (yield* compute.appliedOrApply(placement.brainId)).hand
       const tools = yield* appliedOf(placement.brainId, hand)
       const colocated =
         hand.placement === "colocated" ? yield* environments.findDirectory(subject, tools) : Option.none()
@@ -374,23 +377,17 @@ export const layer = Layer.effect(
                 .pipe(Effect.mapError((error) => new BrainRejectedError({ message: error.message }))),
             )
           : Option.map(colocated, (directory) => ({ directory, isNew: false }))
-      const chat = Option.flatMap(pulled, (found) =>
-        Option.fromUndefinedOr(found.chats.find((each) => each.id === input.sessionId)),
-      )
-      const settled = yield* Effect.forEach(Option.toArray(chat), (found) =>
-        chatEntries(placement, [found], hand, tools),
-      ).pipe(
-        Effect.map((entries) =>
-          Option.flatMap(Option.fromUndefinedOr(entries.flat().at(0)), (entry) =>
-            Option.map(pulled, (found) => ({ layers: found.layers, chat: entry })),
-          ),
-        ),
-        Effect.orElseSucceed(() => Option.none()),
-      )
+      const settled = yield* Effect.gen(function* () {
+        if (Option.isNone(pulled)) return
+        const found = pulled.value.chats.find((each) => each.id === input.sessionId)
+        if (!found) return
+        const chat = (yield* chatEntries(placement, [found], hand, tools)).at(0)
+        return chat && { layers: pulled.value.layers, chat }
+      }).pipe(Effect.orElseSucceed(() => undefined))
       const payload = {
         ...Struct.omit(input, ["hand"]),
         ...Option.match(binding, { onNone: () => ({}), onSome: (found) => ({ directory: found.directory }) }),
-        ...Option.match(settled, { onNone: () => ({}), onSome: (found) => ({ settings: found }) }),
+        ...(settled && { settings: settled }),
         ...(isNew && { isNew }),
       } satisfies StartBody
       const api = yield* client.brain(target)

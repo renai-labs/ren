@@ -24,6 +24,8 @@ import {
   Semaphore,
 } from "effect"
 import { HostToken } from "../../host-token.js"
+import type { McpSchema } from "effect/ai"
+import { Base64 } from "effect/encoding"
 import { OpenCodeChat } from "./chat.js"
 import { OpenCodeRenTools } from "./ren-tools.js"
 import type { OpenCodeExecution } from "./execution.js"
@@ -180,7 +182,7 @@ export const retrying = (input: { readonly down: Effect.Effect<boolean>; readonl
   ).pipe(Effect.asVoid)
 
 // oxlint-disable-next-line ren/no-comments -- What OpenCode makes of an MCP tool's answer (2.2.7 McpTool), for Ren's tools that the brain calls itself.
-const resultOf = (tool: OpenCodeRenTools.Tool, result: OpenCodeRenTools.Called["result"]) => {
+const resultOf = (tool: McpSchema.Tool, result: McpSchema.CallToolResult) => {
   const texts = result.content.flatMap((part) =>
     part.type === "text" && typeof part.text === "string" ? [part.text] : [],
   )
@@ -188,8 +190,8 @@ const resultOf = (tool: OpenCodeRenTools.Tool, result: OpenCodeRenTools.Called["
     return Effect.fail(new Tool.Error({ message: texts.join("\n").trim() || "Ren’s tool returned an error" }))
   const content = result.content.flatMap((part): ReadonlyArray<Tool.Content> => {
     if (part.type === "text" && typeof part.text === "string") return [{ type: "text", text: part.text }]
-    if (typeof part.data === "string" && typeof part.mimeType === "string")
-      return [{ type: "file", uri: `data:${part.mimeType};base64,${part.data}`, mime: part.mimeType }]
+    if (part.type === "image" || part.type === "audio")
+      return [{ type: "file", uri: `data:${part.mimeType};base64,${Base64.encode(part.data)}`, mime: part.mimeType }]
     return []
   })
   const text = texts.join("\n")
@@ -273,7 +275,7 @@ export const make = Effect.fnUntraced(function* (input: {
     ])
   // oxlint-disable-next-line ren/no-comments -- Ren's own tools come from the brain's one listing of them and each call is one request with this chat's headers, so a chat registers them at once instead of connecting to Ren.
   const renCatalog = yield* Ref.make(
-    Option.isSome(input.ren) ? yield* input.ren.value.tools.cached : Option.none<OpenCodeRenTools.Catalog>(),
+    Option.isSome(input.ren) ? yield* input.ren.value.tools.cached : Option.none<HostMcp.Catalog>(),
   )
   const renHeaders = Effect.gen(function* () {
     if (Option.isNone(input.ren)) return Option.none<Readonly<Record<string, string>>>()
@@ -286,7 +288,7 @@ export const make = Effect.fnUntraced(function* (input: {
       ...(Option.isSome(current) && { [HostMcp.userHeader]: current.value.userID }),
     })
   })
-  const callRen = (tool: OpenCodeRenTools.Tool, args: unknown, invocation: Tool.Context) =>
+  const callRen = (tool: McpSchema.Tool, args: unknown, invocation: Tool.Context) =>
     Effect.gen(function* () {
       yield* input.context.permission.assert({
         action: `${renServer}_${tool.name}`,
@@ -301,7 +303,7 @@ export const make = Effect.fnUntraced(function* (input: {
       if (Option.isNone(input.ren) || Option.isNone(headers))
         return yield* new Tool.Error({ message: "Ren is not reachable from this chat" })
       const result = yield* input.ren.value.tools
-        .call(headers.value, tool.name, args)
+        .call(headers.value, tool, args)
         .pipe(Effect.mapError((error) => new Tool.Error({ message: error.message })))
       return yield* resultOf(tool, result)
     })
@@ -416,7 +418,7 @@ export const make = Effect.fnUntraced(function* (input: {
 
   // oxlint-disable-next-line ren/no-comments -- A chat with no listing yet asks for one before its first turn, and again at its next prompt if Ren did not answer.
   const loadRenTools = Effect.gen(function* () {
-    if (Option.isNone(input.ren) || Option.isSome(yield* Ref.get(renCatalog))) return
+    if (Option.isNone(input.ren)) return
     const headers = yield* renHeaders
     if (Option.isNone(headers)) return
     const catalog = yield* input.ren.value.tools.load(headers.value).pipe(
@@ -424,8 +426,8 @@ export const make = Effect.fnUntraced(function* (input: {
       Effect.option,
     )
     if (Option.isNone(catalog)) return
-    yield* Ref.set(renCatalog, catalog)
-    yield* input.context.tool.reload()
+    const previous = yield* Ref.getAndSet(renCatalog, catalog)
+    if (!Equal.equals(previous, catalog)) yield* input.context.tool.reload()
   })
   if (Option.isSome(input.ren) && Option.isNone(yield* Ref.get(renCatalog)))
     yield* input.boundary
@@ -454,24 +456,26 @@ export const make = Effect.fnUntraced(function* (input: {
         yield* reload(before.value, sendingSpeaker).pipe(Effect.andThen(watchIfDown))
       }
       if ((yield* down).length) yield* retry
-      if (Option.isSome(input.ren) && Option.isNone(yield* Ref.get(renCatalog)))
-        yield* input.boundary
-          .holdUntil(loadRenTools)
-          .pipe(Effect.withErrorReporting, Effect.forkIn(scope, { startImmediately: true }))
+      if (Option.isNone(input.ren)) return
+      const current = yield* Ref.get(renCatalog)
+      const latestCatalog = yield* input.ren.value.tools.cached
+      if (Option.isSome(current) && Option.isSome(latestCatalog) && current.value === latestCatalog.value) return
+      const refresh = Option.isNone(current) ? input.boundary.holdUntil(loadRenTools) : loadRenTools
+      yield* refresh.pipe(Effect.withErrorReporting, Effect.forkIn(scope, { startImmediately: true }))
     }),
   )
   yield* input.context.session.hook("context", (event) =>
     Effect.sync(() => {
       for (const text of notes(Ref.getUnsafe(latest))) event.system.push({ type: "text", text })
-      const instructions = Option.flatMap(Ref.getUnsafe(renCatalog), (found) => found.instructions)
-      if (Option.isSome(instructions))
+      const instructions = Option.getOrUndefined(Ref.getUnsafe(renCatalog))?.instructions
+      if (instructions)
         event.system.push({
           type: "text",
           text: [
             "<mcp_instructions>",
             `  <server name="${renServer}">`,
             `    Use tools from this server through \`execute\` under \`tools[${JSON.stringify(renServer)}]\`.`,
-            ...instructions.value.split("\n").map((line) => `    ${line}`),
+            ...instructions.split("\n").map((line) => `    ${line}`),
             "  </server>",
             "</mcp_instructions>",
           ].join("\n"),

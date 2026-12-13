@@ -2,7 +2,7 @@ export * as Brain from "./brain.js"
 
 import { BrainApi, hostTokenHeader } from "@ren/host-api/brain-api"
 import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/host-api/errors"
-import { DateTime, Duration, Effect, Layer, Option, Ref, type Scope } from "effect"
+import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Cell } from "./cell.js"
@@ -64,12 +64,14 @@ const check = Effect.gen(function* () {
   return Option.none()
 })
 
-// oxlint-disable-next-line ren/no-comments -- A caller that just pulled passes `pulled`, so a brain whose models are still missing does not pull a second time at once.
-const configured = (options: { readonly pulled?: boolean } = {}) =>
+const configured = (turn?: string) =>
   Effect.gen(function* () {
-    if (Option.isNone(yield* check)) return
     const hotReload = yield* HotReload.Service
-    if (!options.pulled) yield* hotReload.pull
+    if (Option.isNone(yield* check)) {
+      if (turn) yield* hotReload.forTurn(turn)
+      return
+    }
+    yield* hotReload.pull
     const harness = yield* Cell.acquire
     yield* harness.refreshModels
     const again = yield* check
@@ -85,20 +87,6 @@ const admitted = Effect.gen(function* () {
 
 // oxlint-disable-next-line ren/no-comments -- Ren gives a shutdown 60 seconds per brain; the brain keeps 5 of them to answer.
 const stopWithin = Duration.seconds(55)
-
-// oxlint-disable-next-line ren/no-comments -- A chat whose settings the brain already has, from a pull in the last minute or from its start, does not wait for another pull: it pulls in the background. A new chat that Ren started without them waits, since its settings come with the pull.
-const pullFor = (chat: string, options: { readonly isCarried?: boolean } = {}) =>
-  Effect.gen(function* () {
-    const hotReload = yield* HotReload.Service
-    const settings = yield* ChatSettings.Service
-    const activity = yield* Cell.Activity
-    const last = yield* Ref.get(activity.pulledAt)
-    const now = yield* DateTime.now
-    const isKnown = (yield* settings.chats).some((each) => each.id === chat)
-    const isFresh = Option.exists(last, (at) => DateTime.toEpochMillis(now) - DateTime.toEpochMillis(at) < 60_000)
-    if (isKnown && (isFresh || options.isCarried)) return yield* hotReload.push
-    yield* hotReload.pull
-  })
 
 const keepHostToken = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
@@ -124,9 +112,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
               yield* Effect.flatMap(ChatSettings.Service, (settings) => settings.adopt(carried.layers, carried.chat))
             // oxlint-disable-next-line ren/no-comments -- The restore does not wait for the pull: a starting chat takes its settings from the start, and a restored chat with no settings pulls them itself. A chat Ren holds nothing of has nothing to restore.
             yield* Effect.zip(
-              pullFor(request.payload.sessionId, { isCarried: Boolean(carried) }).pipe(
-                Effect.andThen(configured({ pulled: true })),
-              ),
+              configured(request.payload.sessionId),
               (request.payload.isNew
                 ? Effect.void
                 : restore.ensure(request.payload.sessionId, { isStarting: true })
@@ -150,7 +136,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             yield* admitted
             const restore = yield* Restore.Service
             yield* Effect.zip(
-              pullFor(request.params.id).pipe(Effect.andThen(configured({ pulled: true }))),
+              configured(request.params.id),
               restore
                 .ensure(request.params.id)
                 .pipe(

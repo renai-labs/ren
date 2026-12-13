@@ -140,6 +140,8 @@ func TestMaskGzipsAMaskedBodyForAWorkloadThatAskedForGzip(t *testing.T) {
 	}{
 		{"br", large, "application/json"},
 		{"gzip;q=0", large, "application/json"},
+		{"gzip;q=0.000", large, "application/json"},
+		{"br, GZip; Q=0.0", large, "application/json"},
 		{"gzip", `{"small":true}`, "application/json"},
 		{"gzip", large, "image/png"},
 	} {
