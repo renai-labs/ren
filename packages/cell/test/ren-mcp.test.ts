@@ -17,6 +17,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
 import { OpenCodeMcp } from "../src/harness/opencode/mcp.js"
+import { OpenCodeRenTools } from "../src/harness/opencode/ren-tools.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { McpPeer } from "./lib/mcp.js"
 import { ManagedMcp } from "./lib/managed-mcp.js"
@@ -233,6 +234,22 @@ it.live("a chat that starts with a message admits it while the Ren server connec
     expect(McpPeer.result(script)).toBe("first")
     expect(connects(ren)).toBe(1)
     expect(ren.last(sessionId)?.get(HostMcp.userHeader)).toBe("usr_ada")
+  }),
+)
+
+it.live("the first turn uses the pulled listing and sends the speaker only on the tool call", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const tools = yield* OpenCodeRenTools.make(ren.ren.address)
+    const opened = yield* open(Option.some({ ...ren.ren, tools }))
+    yield* tools.seed({
+      tools: [{ name: "marker", inputSchema: { type: "object", properties: {} } }],
+      instructions: "Use the marker.",
+    })
+    const chat = yield* opened.chat()
+    expect(yield* opened.call(chat, Option.some("usr_ada"))).toBe("first")
+    expect(ren.peer.methods).toEqual(["tools/call"])
+    expect(ren.last(chat)?.get(HostMcp.userHeader)).toBe("usr_ada")
   }),
 )
 

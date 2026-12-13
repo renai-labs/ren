@@ -316,13 +316,31 @@ export const messagesOf = (transaction: Database.Transaction, sessionId: Session
     )
     .orderBy(desc(Database.Schema.opencode_message.seq), desc(Database.Schema.opencode_message.id))
 
-// oxlint-disable-next-line ren/no-comments -- A restore page stops at limit rows or at maxBytes of row data, whichever comes first, and always has at least one row.
+// oxlint-disable-next-line ren/no-comments -- Rank only the next page and one lookahead row. A standalone page always makes progress; an inline page can be omitted if its first row alone exceeds the budget.
 export const messages = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
   sessionId: Session.ID,
-  input: { readonly after: Cursor | undefined; readonly limit: number; readonly maxBytes: number },
+  input: {
+    readonly after?: Cursor | undefined
+    readonly limit: number
+    readonly maxBytes: number
+    readonly inline?: boolean
+  },
 ) {
-  const table = Database.Schema.opencode_message
+  const source = Database.Schema.opencode_message
+  const table = transaction
+    .select(Struct.omit(getColumns(source), ["removed_at"]))
+    .from(source)
+    .where(
+      and(
+        eq(source.session_id, sessionId),
+        isNull(source.removed_at),
+        input.after && sql`(${source.seq}, ${source.id}) > (${input.after.seq}, ${input.after.id})`,
+      ),
+    )
+    .orderBy(asc(source.seq), asc(source.id))
+    .limit(input.limit + 1)
+    .as("candidates")
   const order = sql`order by ${table.seq}, ${table.id}`
   const ranked = transaction
     .select({
@@ -336,13 +354,6 @@ export const messages = Effect.fnUntraced(function* (
       remaining: sql<number>`(count(*) over ())::int`.as("remaining"),
     })
     .from(table)
-    .where(
-      and(
-        eq(table.session_id, sessionId),
-        isNull(table.removed_at),
-        input.after && sql`(${table.seq}, ${table.id}) > (${input.after.seq}, ${input.after.id})`,
-      ),
-    )
     .as("ranked")
   const rows = yield* transaction
     .select({
@@ -354,11 +365,12 @@ export const messages = Effect.fnUntraced(function* (
       remaining: ranked.remaining,
     })
     .from(ranked)
-    .where(or(eq(ranked.position, 1), sql`${ranked.running} <= ${input.maxBytes}`))
+    .where(or(input.inline ? undefined : eq(ranked.position, 1), sql`${ranked.running} <= ${input.maxBytes}`))
     .orderBy(asc(ranked.position))
     .limit(input.limit)
+  const last = rows.at(-1)
   return {
-    rows: rows.map((row) => Struct.omit(row, ["remaining"])),
-    hasMore: (rows.at(0)?.remaining ?? 0) > rows.length,
+    messages: rows.map((row) => Struct.omit(row, ["remaining"])),
+    next: last && last.remaining > rows.length ? { seq: last.seq, id: last.id } : null,
   }
 })

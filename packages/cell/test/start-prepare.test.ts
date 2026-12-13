@@ -3,7 +3,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Schema } from "effect"
 import { createHash } from "node:crypto"
 import { watch } from "node:fs"
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { MachineStart } from "../machine/start.js"
@@ -127,13 +127,16 @@ const readIn = (home: string, name: string) =>
   )
 
 describe("start.js prepare", () => {
-  test("unpacks each source bundle on a copy of the dependencies and names it current; a second prepare downloads nothing", async () => {
+  test("source bundles share one installed module tree; a second prepare downloads nothing", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
     expect(await versionIn(home, "brain")).toBe(brain.tree)
     const tree = join(home, ".ren/code/brain", brain.tree)
     expect(await Bun.file(join(tree, "packages/cell/src/bun.ts")).text()).toBe("export {}")
     expect(await Bun.file(join(tree, "node_modules/shared/index.js")).text()).toBe("export const shared = 1")
+    expect(await realpath(join(tree, "node_modules"))).toBe(
+      await realpath(join(home, ".ren/code/executor", executor.tree, "node_modules")),
+    )
     requests.length = 0
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
     expect(requests).toEqual([])

@@ -107,7 +107,7 @@ const SyncGroup = HttpApiGroup.make("sync")
     HttpApiEndpoint.get("sync.messages", "/host/sync/sessions/:id/messages", {
       params: SessionParams,
       query: MessagesQuery,
-      success: Schema.Struct({ messages: Schema.Array(Sync.OpenCodeMessageRow), next: Schema.NullOr(Sync.Cursor) }),
+      success: Sync.MessagePage,
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "sync.messages",

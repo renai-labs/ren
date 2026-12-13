@@ -1,8 +1,9 @@
 export * as OpenCodeRenTools from "./ren-tools.js"
 
 import { HostMcp } from "@ren/host-api/host-mcp"
-import { Clock, Deferred, Duration, Effect, Option, Ref, Schema } from "effect"
+import { Clock, Context, Deferred, Duration, Effect, Layer, Option, Ref, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { RenAddress } from "../../ren-address.js"
 
 const protocol = "2026-07-28"
 
@@ -11,16 +12,9 @@ const keepFor = Duration.minutes(5)
 
 const answerWithin = Duration.seconds(30)
 
-const Tool = Schema.Struct({
-  name: Schema.String,
-  description: Schema.optional(Schema.String),
-  inputSchema: Schema.Record(Schema.String, Schema.Unknown),
-  outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
-})
+export type Tool = HostMcp.Tool
 
-export interface Tool extends Schema.Schema.Type<typeof Tool> {}
-
-const Listed = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(Tool) }) })
+const Listed = Schema.Struct({ result: Schema.Struct({ tools: Schema.Array(HostMcp.Tool) }) })
 
 const Discovered = Schema.Struct({ result: Schema.Struct({ instructions: Schema.optional(Schema.String) }) })
 
@@ -53,6 +47,7 @@ export interface Catalog {
 }
 
 export interface Interface {
+  readonly seed: (listing: HostMcp.Catalog) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The listing this brain holds now, without asking Ren.
   readonly cached: Effect.Effect<Option.Option<Catalog>>
   // oxlint-disable-next-line ren/no-comments -- The listing, asking Ren when this brain holds none or an old one. Concurrent callers share one request.
@@ -170,5 +165,17 @@ export const make = Effect.fnUntraced(function* (address: Effect.Effect<Option.O
       ),
       Effect.map((called) => called.result),
     )
-  return { cached, load, call } satisfies Interface
+  const seed = Effect.fnUntraced(function* (listing: HostMcp.Catalog) {
+    const at = yield* Clock.currentTimeMillis
+    const catalog = { tools: listing.tools, instructions: Option.some(listing.instructions) }
+    yield* Ref.update(held, (current) => Option.orElse(current, () => Option.some({ catalog, at })))
+  })
+  return { cached, load, call, seed } satisfies Interface
 })
+
+export class Service extends Context.Service<Service, Interface>()("@ren/cell/OpenCodeRenTools") {}
+
+export const layer = Layer.effect(
+  Service,
+  Effect.flatMap(RenAddress.Service, (address) => make(address.current)),
+)

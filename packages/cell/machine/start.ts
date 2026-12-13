@@ -4,8 +4,8 @@ import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Bundle } from "@ren/schema/bundle"
 import { Schema } from "effect"
 import { closeSync, openSync } from "node:fs"
-import { mkdir, readdir, rename, rm } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { mkdir, readdir, rename, rm, symlink } from "node:fs/promises"
+import { dirname, join, relative } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
 
 // oxlint-disable-next-line ren/no-comments -- What a machine runs: a brain with its tools' executor, a brain whose tools run on remote hands (no executor), or a remote hand (the executor only, open to the brains).
@@ -83,16 +83,20 @@ const download = async (bundle: Bundle.Download, archive: string, ca: string | u
   await rename(`${archive}.part`, archive)
 }
 
-// oxlint-disable-next-line ren/no-comments -- A source bundle unpacks onto a hard-linked copy of the dependencies, so most deploys download only the sources. The tree appears whole or not at all.
+// oxlint-disable-next-line ren/no-comments -- Only the workspace links must resolve against this version's sources. Share the installed modules through one relative link instead of hard-linking every file on every source update.
 const unpack = async (archive: string, target: string, dependencies: string | undefined) => {
   const part = `${target}.part`
   await rm(part, { recursive: true, force: true })
-  await mkdir(dirname(target), { recursive: true })
+  await mkdir(part, { recursive: true })
   if (dependencies) {
-    const linked = await Bun.$`cp -al ${dependencies} ${part}`.nothrow().quiet()
-    if (linked.exitCode !== 0) await Bun.$`cp -R ${dependencies} ${part}`.quiet()
-    await rm(join(part, ".ready"), { force: true })
-  } else await mkdir(part, { recursive: true })
+    const entries = await readdir(dependencies)
+    const workspace = entries
+      .filter((name) => name !== "node_modules" && name !== ".ready")
+      .map((name) => join(dependencies, name))
+    if (workspace.length) await Bun.$`cp -a ${workspace} ${part}`.quiet()
+    if (entries.includes("node_modules"))
+      await symlink(relative(part, join(dependencies, "node_modules")), join(part, "node_modules"))
+  }
   await Bun.$`tar -xzf ${archive} -C ${part}`.quiet()
   await rm(target, { recursive: true, force: true })
   await rename(part, target)

@@ -39,6 +39,7 @@ import { AppResolve } from "./app/resolve.js"
 import { BrainClient } from "./brain-client.js"
 import { CredentialEnv } from "./credential-env.js"
 import { BrainHost } from "./brain-host.js"
+import { BrainRegistry } from "./brain-registry.js"
 import { ChannelInstallQueries } from "./channel-install/queries.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
@@ -287,23 +288,15 @@ export const layer = Layer.effect(
         tools,
       )
       const hasHand = hand.placement !== "none"
-      const directories = new Map(
-        yield* Effect.forEach(hasHand ? chats : [], (chat) =>
-          Effect.map(
-            environments.findDirectory({ sessionId: chat.id, organizationId: owner.organizationId }, tools),
-            (directory) => [chat.id, directory] as const,
-          ),
-        ),
-      )
       return chats.map((chat): PullChat => {
         const capability = capabilities.get(chat.id)
-        const directory = Option.getOrUndefined(directories.get(chat.id) ?? Option.none())
-        const found = { id: chat.id, agent: chat.agent, archived: chat.archived, hasHand }
-        return Object.assign(
-          found,
-          directory && { directory },
-          capability && { drives: drives.availability(owner, capability) },
-        )
+        return {
+          id: chat.id,
+          agent: chat.agent,
+          archived: chat.archived,
+          hasHand,
+          ...(capability && { directory: capability.directory, drives: drives.availability(owner, capability) }),
+        }
       })
     })
 
@@ -421,20 +414,6 @@ export const layer = Layer.effect(
         ),
       )
     })
-
-    const spaceBrain = (spaceId: Space.ID) =>
-      database.db
-        .select({
-          id: Database.Schema.brain.id,
-          phase: Database.Schema.brain.phase,
-          keepAliveUntil: Database.Schema.brain.keep_alive_until,
-        })
-        .from(Database.Schema.brain)
-        .where(and(eq(Database.Schema.brain.space_id, spaceId), eq(Database.Schema.brain.scope, "space")))
-        .pipe(
-          Effect.orDie,
-          Effect.map((rows) => Option.fromNullishOr(rows.at(0))),
-        )
 
     const send = Effect.fn("Brains.send")(function* (input: Session.SendInput) {
       yield* validatePrompt(input.prompt)
@@ -589,15 +568,39 @@ export const layer = Layer.effect(
         } satisfies Session.ClientAccess
       }, Observability.Trace.chatOpen),
       prepare: Effect.fn("Brains.prepare")(function* (spaceId: Space.ID) {
-        const brain = yield* spaceBrain(spaceId)
-        if (Option.isNone(brain)) return
+        const spaces = Database.Schema.space
+        const brains = Database.Schema.brain
+        const found = (yield* database.db
+          .select({
+            organizationId: spaces.organization_id,
+            brain: { id: brains.id, phase: brains.phase, keepAliveUntil: brains.keep_alive_until },
+          })
+          .from(spaces)
+          .leftJoin(brains, and(eq(brains.space_id, spaces.id), eq(brains.scope, "space")))
+          .where(
+            and(
+              eq(spaces.id, spaceId),
+              eq(spaces.brain_scope, "space"),
+              isNull(spaces.shutdown_state),
+              isNull(spaces.archived_at),
+            ),
+          )
+          .pipe(Effect.orDie)).at(0)
+        if (!found || (!found.brain && !brainHost.isManaged)) return
+        // oxlint-disable-next-line ren/no-comments -- Get a head start even on the space's first chat. A concurrent send claims the same unique row.
+        const brain =
+          found.brain ??
+          (yield* database.transaction((transaction) =>
+            BrainRegistry.shared(transaction, { spaceId, organizationId: found.organizationId }),
+          ))
+        if (brain.phase === "stopped") return
         const now = yield* Clock.currentTimeMillis
-        const awake = brain.value.phase === "ready" && (brain.value.keepAliveUntil?.getTime() ?? 0) > now
-        if (now - (prepared.get(brain.value.id) ?? 0) < 20_000) return
-        prepared.set(brain.value.id, now)
+        const awake = brain.phase === "ready" && (brain.keepAliveUntil?.getTime() ?? 0) > now
+        if (now - (prepared.get(brain.id) ?? 0) < 20_000) return
+        prepared.set(brain.id, now)
         // oxlint-disable-next-line ren/no-comments -- An awake brain is asked to pull: it opens its connections to Ren and its model endpoints before the message arrives. Any other brain is woken.
-        if (awake) yield* brainHost.notify(brain.value.id)
-        else yield* brainHost.ensure(brain.value.id)
+        if (awake) yield* brainHost.notify(brain.id)
+        else yield* brainHost.ensure(brain.id)
       }),
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)

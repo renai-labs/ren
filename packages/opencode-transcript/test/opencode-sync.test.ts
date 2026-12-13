@@ -44,13 +44,14 @@ const message = (sessionId: Session.ID, id: string, seq: number): Sync.OpenCodeM
   data: "{}",
 })
 
-const chat = (row: Sync.OpenCodeSessionRow): Sync.RestoredChat => ({
+const chat = (row: Sync.OpenCodeSessionRow, firstPage?: Sync.MessagePage): Sync.RestoredChat => ({
   id: row.id,
   harness: "opencode",
   harnessVersion: null,
   parentId: row.parent_id,
   revertMessageId: null,
   session: row,
+  ...(firstPage && { firstPage }),
   inbox: [],
 })
 
@@ -141,6 +142,30 @@ test("a restore of a parent and its child, each with more than one page, imports
       expect(imported).toEqual([
         { id: parent.id, messages: ["msg_1", "msg_2", "msg_3"] },
         { id: child.id, messages: ["msg_4", "msg_5", "msg_6"] },
+      ])
+    }),
+  ))
+
+test("a restore uses the carried messages and only requests the remaining pages", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const parent = session(Session.ID.create())
+      const child = session(Session.ID.create(), parent.id)
+      const first = message(parent.id, "msg_1", 1)
+      const second = message(parent.id, "msg_2", 1)
+      const imported: Array<{ readonly id: Session.ID; readonly messages: ReadonlyArray<string> }> = []
+      const subject = yield* make({
+        tree: [
+          chat(parent, { messages: [first], next: { seq: first.seq, id: first.id } }),
+          chat(child, { messages: [], next: null }),
+        ],
+        pages: new Map([[parent.id, [[first], [second]]]]),
+      })
+      yield* restore(subject.sync, parent.id, { imported })
+      expect(yield* Ref.get(subject.calls)).toEqual([`restore:${parent.id}`, `messages:${parent.id}`])
+      expect(imported).toEqual([
+        { id: parent.id, messages: [first.id, second.id] },
+        { id: child.id, messages: [] },
       ])
     }),
   ))

@@ -4,7 +4,7 @@ import { OpenCodeRows } from "./opencode-rows.js"
 import { Session } from "@ren/schema/session"
 import { Sync } from "@ren/schema/sync"
 import { Observability } from "@ren/schema/observability"
-import { Clock, Duration, Effect, Fiber, Metric, Option, Predicate, Record, Schema, Semaphore } from "effect"
+import { Clock, Duration, Effect, Metric, Option, Predicate, Record, Schema, Semaphore } from "effect"
 
 export type Binding = string | number | null
 
@@ -27,10 +27,7 @@ export interface Upload {
   readonly upload: number
 }
 
-export interface Page {
-  readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
-  readonly next: Sync.Cursor | null
-}
+export type Page = Sync.MessagePage
 
 export interface Remote {
   readonly checkpoints: Effect.Effect<ReadonlyArray<Sync.Checkpoint>, RemoteError>
@@ -287,6 +284,12 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
 
   const step = Effect.fn("OpenCodeSync.step")(function* (input: { readonly deadline?: number } = {}) {
     if (!(yield* hasTables)) return { drained: true }
+    const local = yield* read((query) => [
+      ...query(
+        "select s.id, s.parent_id, s.time_suspended, e.seq from session_v2 s join event_sequence e on e.aggregate_id = s.id order by s.time_created, s.id",
+      ),
+    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Local), rows)))
+    if (!local.length) return { drained: true }
     const restoring = yield* options.restoring
     const checkpoints = new Map(
       (yield* remote.checkpoints.pipe(
@@ -296,11 +299,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         ),
       )).map((checkpoint) => [checkpoint.id, checkpoint]),
     )
-    const local = yield* read((query) => [
-      ...query(
-        "select s.id, s.parent_id, s.time_suspended, e.seq from session_v2 s join event_sequence e on e.aggregate_id = s.id order by s.time_created, s.id",
-      ),
-    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Local), rows)))
     const parents = new Map(local.map((session) => [session.id, session.parent_id]))
     const depth = (id: Session.ID): number => {
       const parent = parents.get(id)
@@ -351,26 +349,15 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     return held.length === 0 ? { drained: true } : { drained: false, throttledUntil: Math.min(...held) }
   })
 
-  // oxlint-disable-next-line ren/no-comments -- A page's next request starts before the page is kept, so the round trips of one chat's pages overlap instead of waiting for each other.
-  const fetchMessages = (id: Session.ID) =>
+  const fetchMessages = (chat: Sync.RestoredChat) =>
     Effect.gen(function* () {
-      const messages: Array<Sync.OpenCodeMessageRow> = []
-      let cursor: Sync.Cursor | null = null
-      let next: Fiber.Fiber<Page, SyncError> | null = null
+      if (chat.firstPage && !chat.firstPage.next) return chat.firstPage.messages
+      const messages = [...(chat.firstPage?.messages ?? [])]
+      let cursor = chat.firstPage?.next ?? null
       do {
-        const page: Page = next
-          ? yield* Fiber.join(next)
-          : yield* remote
-              .messages(id, cursor, batchRows)
-              .pipe(Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })))
-        next = page.next
-          ? yield* Effect.forkChild(
-              remote
-                .messages(id, page.next, batchRows)
-                .pipe(Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message }))),
-              { startImmediately: true },
-            )
-          : null
+        const page: Page = yield* remote
+          .messages(chat.id, cursor, batchRows)
+          .pipe(Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })))
         messages.push(...page.messages)
         cursor = page.next
       } while (cursor)
@@ -426,7 +413,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
                             )
                           return
                         }
-                        const messages = yield* fetchMessages(chat.id)
+                        const messages = yield* fetchMessages(chat)
                         yield* running.withPermit(input.import({ chat, session: chat.session, messages }))
                       }),
                     { concurrency: 4, discard: true },

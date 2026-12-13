@@ -71,6 +71,7 @@ export type Applied =
 export interface Capability {
   readonly canMount: boolean
   readonly egress: boolean
+  readonly directory: Hand.Directory
 }
 
 interface Bound {
@@ -723,7 +724,17 @@ export const layer = Layer.effect(
             Option.match(applied.hand, {
               onNone: () => [],
               onSome: (hand) =>
-                sessionIds.map((sessionId) => [sessionId, { canMount: hand.canMount, egress: hand.egress }] as const),
+                sessionIds.map(
+                  (sessionId) =>
+                    [
+                      sessionId,
+                      {
+                        canMount: hand.canMount,
+                        egress: hand.egress,
+                        directory: handDirectory(hand, sessionId),
+                      },
+                    ] as const,
+                ),
             }),
           )
         const bound =
@@ -743,7 +754,14 @@ export const layer = Layer.effect(
             Option.match(Option.flatMap(Option.fromNullishOr(row.provider), registry.get), {
               onNone: () => [],
               onSome: (provider) => [
-                [row.sessionId, { canMount: provider.canMount, egress: isBehindEgress(provider) }] as const,
+                [
+                  row.sessionId,
+                  {
+                    canMount: provider.canMount,
+                    egress: isBehindEgress(provider),
+                    directory: directoryOf(provider, row.sessionId),
+                  },
+                ] as const,
               ],
             }),
           ),

@@ -35,6 +35,7 @@ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unkno
 export interface RenAccess {
   readonly address: Effect.Effect<Option.Option<string>>
   readonly token: Effect.Effect<Option.Option<string>>
+  readonly tools?: OpenCodeRenTools.Interface
 }
 
 export interface Ren extends RenAccess {

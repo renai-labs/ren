@@ -125,7 +125,7 @@ describe("OpenCodeSync", () => {
       expect(imported.map((message) => message.id)).toEqual(expected.messages.map((message) => message.id))
       expect(
         host.proxy.requests.filter((request) => request.path === `/host/sync/sessions/${host.root}/messages`),
-      ).toHaveLength(Math.floor(expected.messages.length / 500) + 1)
+      ).toHaveLength(Math.ceil(expected.messages.length / 500) - 1)
     }),
   )
 

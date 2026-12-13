@@ -221,26 +221,6 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       : ChatState.empty,
   )
   const boot = yield* SubscriptionRef.make<Boot>({ _tag: "Checking" })
-  if (options.cache) {
-    const cache = options.cache
-    yield* cache.read.pipe(
-      Effect.flatMap((items) =>
-        items?.length
-          ? SubscriptionRef.update(state, (current) =>
-              current.messages[root] ? current : Hydrate.cached(current, root, items),
-            )
-          : Effect.void,
-      ),
-      Effect.forkIn(scope),
-    )
-    yield* SubscriptionRef.changes(state).pipe(
-      Stream.filter((current) => Boolean(current.messages[root]) && !current.partial.has(root)),
-      Stream.map((current) => ChatState.messages(current, root).filter((message) => !current.outbox.has(message.id))),
-      Stream.debounce(ChatCache.writeDelay),
-      Stream.runForEach((messages) => cache.write(ChatCache.newestTurns(messages))),
-      Effect.forkIn(scope),
-    )
-  }
   const events = yield* PubSub.unbounded<SessionEvent.Event>()
   const reads = yield* Reads.make<unknown>()
   const accessLock = yield* Semaphore.make(1)
@@ -287,20 +267,40 @@ export const make = Effect.fnUntraced(function* (options: Options) {
     )
   }
 
-  // oxlint-disable-next-line ren/no-comments -- While the brain starts, the chat shows the history Ren saved; the brain's read replaces it at ready, so each message shows once.
+  // oxlint-disable-next-line ren/no-comments -- A device cache miss can show the saved transcript while access is still being checked. A late saved page never replaces live messages or an optimistic first prompt.
   const shown = { saved: false }
-  const showSaved = Effect.suspend(() => {
-    if (!options.saved || shown.saved) return Effect.void
+  const showSaved = Effect.gen(function* () {
+    if (!options.saved || handoff || shown.saved) return
     shown.saved = true
-    return savedPage(savedPageSizes).pipe(
+    if ((yield* SubscriptionRef.get(state)).messages[root]) return
+    yield* savedPage(savedPageSizes).pipe(
       Effect.flatMap((page) =>
         update((current) => (current.messages[root] ? current : Hydrate.saved(current, root, page))),
       ),
       Effect.catch(report),
       Effect.forkIn(scope),
-      Effect.asVoid,
     )
   })
+
+  if (options.cache) {
+    const cache = options.cache
+    if (!handoff)
+      yield* cache.read.pipe(
+        Effect.flatMap((items) =>
+          items?.length
+            ? update((current) => (current.messages[root] ? current : Hydrate.cached(current, root, items)))
+            : showSaved,
+        ),
+        Effect.forkIn(scope),
+      )
+    yield* SubscriptionRef.changes(state).pipe(
+      Stream.filter((current) => Boolean(current.messages[root]) && !current.partial.has(root)),
+      Stream.map((current) => ChatState.messages(current, root).filter((message) => !current.outbox.has(message.id))),
+      Stream.debounce(ChatCache.writeDelay),
+      Stream.runForEach((messages) => cache.write(ChatCache.newestTurns(messages))),
+      Effect.forkIn(scope),
+    )
+  }
 
   const client = accessLock.withPermits(1)(
     Effect.gen(function* () {
@@ -610,11 +610,14 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       }),
   })
 
-  const open = (sessionID: Session.ID) =>
-    Effect.all(
+  // oxlint-disable-next-line ren/no-comments -- Register every read before connecting, but leave room for the stream, transcript and a prompt. The connected frame kicks off the other reads during a slow restore; a slow stream never holds them past the transcript.
+  const open = (sessionID: Session.ID) => {
+    const history = Effect.all([sync({ _tag: "Info", sessionID }), sync({ _tag: "Messages", sessionID })], {
+      concurrency: 2,
+      discard: true,
+    })
+    const details = Effect.all(
       [
-        sync({ _tag: "Info", sessionID }),
-        sync({ _tag: "Messages", sessionID }),
         sync({ _tag: "Pending", sessionID }),
         sync({ _tag: "Permissions", sessionID }),
         sync({ _tag: "Forms", sessionID }),
@@ -622,6 +625,12 @@ export const make = Effect.fnUntraced(function* (options: Options) {
       ],
       { concurrency: "unbounded", discard: true },
     )
+    return Effect.flatMap(SubscriptionRef.get(connection.status), (status) =>
+      status === "connecting"
+        ? Effect.andThen(history, details)
+        : Effect.all([history, details], { concurrency: 2, discard: true }),
+    )
+  }
 
   const loadMore = (sessionID: Session.ID, all = false): Effect.Effect<void, unknown> =>
     Effect.suspend(() => {

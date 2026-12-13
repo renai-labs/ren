@@ -27,6 +27,7 @@ import { BrainStorage } from "./brain-storage.js"
 import { Env } from "./env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
+import { OpenCodeRenTools } from "./harness/opencode/ren-tools.js"
 import { CredentialEnv } from "./credential-env.js"
 import { GitSources } from "./git-sources.js"
 import { HostToken } from "./host-token.js"
@@ -221,6 +222,7 @@ export const hostLayer = Layer.unwrap(
     return (behindEgress ? ModelRefresh.layerEgress : ModelRefresh.layer(cell.vars.REN_URL)).pipe(
       Layer.provideMerge(behindEgress ? HostToken.layerEgress : HostToken.layer(cell.vars.REN_URL)),
       Layer.provideMerge(GitSources.layer),
+      Layer.provideMerge(OpenCodeRenTools.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           ModelStore.layer,

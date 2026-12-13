@@ -248,7 +248,7 @@ const boot = Effect.gen(function* () {
     Effect.flatMap(() =>
       Effect.gen(function* () {
         gate.open = false
-        const sessions = yield* opened.sessions
+        const sessions = yield* opened.activity
         yield* Effect.forEach(sessions, (session) => (session.active ? session.interrupt : Effect.void), {
           discard: true,
         })

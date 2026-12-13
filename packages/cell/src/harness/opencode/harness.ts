@@ -11,7 +11,7 @@ import { HandConnections } from "@ren/brain/hand/connections"
 import { BrainSettings } from "@ren/brain/settings"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
-import type { SessionCreateInput, SessionListInput, SessionUpdateInput } from "@opencode/client/effect/api"
+import type { SessionCreateInput, SessionUpdateInput } from "@opencode/client/effect/api"
 import { BrainRejectedError, SessionNotStartedError } from "@ren/host-api/errors"
 import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
@@ -54,6 +54,7 @@ import { OpenCodeVersion } from "./version.js"
 import { OpenCodeChat } from "./chat.js"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import type { OpenCodeMcp } from "./mcp.js"
+import { OpenCodeRenTools } from "./ren-tools.js"
 import { RenPlugin } from "./plugin.js"
 import { OpenCodeServer } from "./server.js"
 import { InstructionEntries } from "./instruction-entries.js"
@@ -82,16 +83,12 @@ const environmentInstructions = (server: OpenCodeServer.Instance, environmentDir
 
 const deniedActions = (input: StartBody) => (input.interactive ? [] : ["question"])
 
-const findSession = (client: OpenCodeClient, sessionID: Session.ID) =>
-  client.session.get({ sessionID }).pipe(
-    Effect.map(Option.some),
-    Effect.catchTag("SessionNotFoundError", () => Effect.succeed(Option.none())),
-    Effect.orDie,
-  )
+const findSession = (server: OpenCodeServer.Instance, sessionID: Session.ID) =>
+  server.sessions.get(sessionID).pipe(Effect.option)
 
-const rootSessions = (client: OpenCodeClient) =>
-  Stream.paginate(undefined, (cursor: SessionListInput["cursor"]) =>
-    client.session.list({ parentID: null, cursor }).pipe(
+const rootSessions = (server: OpenCodeServer.Instance) =>
+  Stream.paginate(undefined, (cursor: Session.ListCursor | undefined) =>
+    server.sessions.list({ parentID: null, ...(cursor && { cursor }) }).pipe(
       Effect.orDie,
       Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
     ),
@@ -286,7 +283,7 @@ const remember = Effect.fnUntraced(function* (
 ) {
   if (!chat || Option.isNone(server.chats)) return
   yield* Ref.update(server.chats.value.latest, (all) => new Map([...all, [sessionId, chat]]))
-  if (Option.isSome(settings)) yield* settings.value.keep(sessionId, chat)
+  if (Option.isSome(settings)) yield* settings.value.keep(new Map([[sessionId, chat]]))
   if (!options.install) return
   yield* server.activate(sessionId).pipe(Effect.ignore)
   yield* server.configure({ chats: yield* Ref.get(server.chats.value.latest) })
@@ -345,7 +342,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
 ) {
   const sessionID = Session.ID.make(input.sessionId)
   const directory = AbsolutePath.make(server.directoryOf(input.sessionId))
-  const session = yield* findSession(client, sessionID)
+  const session = yield* findSession(server, sessionID)
   const start = input.model ?? null
   const override = overrideOf(session, input)
   const resolved = yield* resolve(client, settings, sessionID, override.model, {
@@ -387,7 +384,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   if (input.initialMessage) {
     const initial = { ...input.initialMessage, sessionId: input.sessionId }
     yield* attach(server, initial).pipe(
-      Effect.flatMap((attachments) => send(client, initial, attachments)),
+      Effect.flatMap((attachments) => send(server, initial, attachments)),
       Effect.catchTag("SessionNotStartedError", Effect.die),
     )
   }
@@ -421,21 +418,17 @@ const answered = Effect.fnUntraced(function* (error: Effect.Error<ReturnType<Ope
 })
 
 const send = Effect.fn("OpenCodeHarness.send")(function* (
-  client: OpenCodeClient,
+  server: OpenCodeServer.Instance,
   input: Omit<SendInput, "delivery"> & { readonly delivery?: SendInput["delivery"] },
   attachments: OpenCodeAttachments.Prepared,
 ) {
   const sessionID = Session.ID.make(input.sessionId)
-  const session = yield* findSession(client, sessionID)
+  const client = server.client
+  const session = yield* findSession(server, sessionID)
   if (Option.isNone(session))
     return yield* new SessionNotStartedError({ message: `Session ${input.sessionId} has not been started` })
   const messageID = SessionMessage.ID.make(input.messageId)
-  const isSent = yield* client.session.message.get({ sessionID, messageID }).pipe(
-    Effect.as(true),
-    Effect.catchTag("MessageNotFoundError", () => Effect.succeed(false)),
-    Effect.orDie,
-  )
-  if (isSent) return { messageId: input.messageId }
+  if (yield* server.sessions.message({ sessionID, messageID })) return { messageId: input.messageId }
   if (input.synthetic) {
     yield* client.session
       .synthetic({
@@ -497,11 +490,16 @@ const layerWith = (opener: Opener) =>
       const memory = yield* Effect.serviceOption(MemoryStore.Service)
       const address = yield* Effect.serviceOption(RenAddress.Service)
       const hostToken = yield* Effect.serviceOption(HostToken.Service)
+      const tools = yield* Effect.serviceOption(OpenCodeRenTools.Service)
       const found = yield* Effect.serviceOption(GitSources.Service)
       const sources = Option.isSome(found) ? found.value : yield* GitSources.make()
       const ren =
         cell.vars.REN_URL && Option.isSome(address) && Option.isSome(hostToken)
-          ? Option.some({ address: address.value.current, token: hostToken.value.current })
+          ? Option.some({
+              address: address.value.current,
+              token: hostToken.value.current,
+              ...(Option.isSome(tools) && { tools: tools.value }),
+            })
           : Option.none()
       const prepare = HarnessStorage.prepare(version).pipe(
         Effect.provideService(BrainStorage.Service, yield* BrainStorage.Service),
@@ -622,7 +620,11 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     }
     const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), chat))
     if (pending.length === 0) return false
-    const openCodeChats = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
+    const openCodeChats = new Map((yield* rootSessions(server)).map((info) => [info.id, info]))
+    if (!pending.some((chat) => openCodeChats.has(Session.ID.make(chat.id)))) {
+      for (const chat of pending) lastApplied.chats.set(chat.id, chat)
+      return false
+    }
     const openCodeModelLookup = yield* readModelLookup(client)
     const renEndpointIds = new Set([...state.models, ...models].map((endpoint) => endpoint.id))
     const findRenModel = Models.lookup({ endpoints: models })
@@ -632,13 +634,14 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         return found.model.type === "chat" ? Option.some({ variants: found.model.efforts ?? [] }) : Option.none()
       return renEndpointIds.has(model.endpointId) ? Option.none() : openCodeModelLookup(model)
     }
-    const updated = yield* Effect.forEach(pending, (chat) =>
+    const changes = new Map<string, RenPlugin.Chat>()
+    const applied = yield* Effect.forEach(pending, (chat) =>
       Effect.gen(function* () {
         const session = openCodeChats.get(Session.ID.make(chat.id))
-        if (!session) return false
+        if (!session) return chat
         if (chat.archived) {
           yield* client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie)
-          return false
+          return chat
         }
         const saved = Option.getOrUndefined(SessionSettings.savedOf(session))
         const resolved = BrainSettings.resolve(
@@ -655,7 +658,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         )
         if (Result.isFailure(resolved)) {
           yield* Effect.logWarning(`Chat ${chat.id} keeps its settings: ${resolved.failure.message}`)
-          return false
+          return chat
         }
         yield* gainWorkspace(server, chat.id, chat.directory)
         yield* applyHandInstructions(client, server, session.id, {
@@ -663,20 +666,22 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           restate: restate.has(chat.id),
         })
         restate.delete(chat.id)
-        const next = { resolved: resolved.success, interactive: saved?.interactive ?? true }
-        yield* Ref.update(pluginChats.latest, (all) => new Map([...all, [chat.id, next]]))
-        if (Option.isSome(settings)) yield* settings.value.keep(chat.id, next)
-        return true
+        changes.set(chat.id, { resolved: resolved.success, interactive: saved?.interactive ?? true })
+        return chat
       }).pipe(
-        Effect.tap(() => Effect.sync(() => lastApplied.chats.set(chat.id, chat))),
         Effect.catchDefect((defect) =>
           Effect.logError(`Chat ${chat.id} did not get its settings; the next pull tries again`, defect).pipe(
-            Effect.as(false),
+            Effect.as(undefined),
           ),
         ),
       ),
     )
-    return updated.some(Boolean)
+    if (changes.size) {
+      if (Option.isSome(settings)) yield* settings.value.keep(changes)
+      yield* Ref.update(pluginChats.latest, (all) => new Map([...all, ...changes]))
+    }
+    for (const chat of applied) if (chat) lastApplied.chats.set(chat.id, chat)
+    return changes.size > 0
   })
   const configure = Effect.fn("OpenCodeHarness.configure")(function* (
     update: HarnessConfig.Update,
@@ -718,8 +723,61 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ),
   })
 
+  // oxlint-disable-next-line ren/no-comments -- A pull needs no inbox, history or forms. Shells live in memory, so an unopened location cannot have a background process; asking for its shells would boot all its plugins.
+  const activity = Effect.fnUntraced(function* (options: { readonly includeWork: boolean }) {
+    const roots = yield* rootSessions(server)
+    const instances = Option.isSome(server.chats) ? yield* Ref.get(server.chats.value.instances) : undefined
+    const snapshots = yield* Effect.forEach(roots, (info) =>
+      Effect.gen(function* () {
+        const background =
+          instances && !instances.has(info.id)
+            ? false
+            : yield* server
+                .shells(info.id, (shells) => shells.list())
+                .pipe(
+                  Effect.map((shells) => shells.some((shell) => shell.status === "running")),
+                  Effect.orElseSucceed(() => false),
+                )
+        const session = {
+          id: info.id,
+          root: true,
+          background,
+          progress: String(DateTime.toEpochMillis(info.time.updated)),
+        }
+        if (!options.includeWork) return { ...session, inbox: [], unfinished: false }
+        const inbox = yield* server.sessions.inbox(info.id).pipe(Effect.orDie)
+        const lastRelevantMessage = yield* OpenCodeServer.recentMessages(server.sessions, info.id, { limit: 50 }).pipe(
+          Stream.filter(
+            (message) => message.type === "idle" || message.type === "user" || message.type === "synthetic",
+          ),
+          Stream.runHead,
+          Effect.orDie,
+        )
+        return {
+          ...session,
+          inbox,
+          unfinished: Option.isSome(lastRelevantMessage) && lastRelevantMessage.value.type !== "idle",
+        }
+      }),
+    )
+    const active = yield* server.sessions.active
+    const ids = new Set(snapshots.map((session) => session.id))
+    return [
+      ...snapshots,
+      ...[...active]
+        .filter((id) => !ids.has(id))
+        .map((id) => ({ id, root: false, background: false, progress: "", inbox: [], unfinished: false })),
+    ].map((session) =>
+      Object.assign(session, {
+        active: active.has(session.id),
+        interrupt: client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
+      }),
+    )
+  })
+
   return {
     fetch: server.fetch,
+    activity: activity({ includeWork: false }),
     chat: OpenCodeChat.make(
       server,
       Effect.sync(() => Models.catalog({ endpoints: state.models })),
@@ -744,7 +802,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       ),
     send: (input: SendInput) =>
       attach(server, input).pipe(
-        Effect.flatMap((attachments) => mutations.withPermit(send(client, input, attachments))),
+        Effect.flatMap((attachments) => mutations.withPermit(send(server, input, attachments))),
       ),
     transcript: {
       drop: (chat) =>
@@ -754,7 +812,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         server.hasEnvironmentConnections
           ? Effect.promise(() => rm(server.directoryOf(chat), { recursive: true, force: true }))
           : Effect.void,
-      has: (chat) => findSession(client, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
+      has: (chat) => findSession(server, Session.ID.make(chat)).pipe(Effect.map(Option.isSome)),
       start: (input) =>
         mutations
           .withPermit(
@@ -868,7 +926,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
       mutations.withPermit(
         Effect.gen(function* () {
           const sessionID = Session.ID.make(sessionId)
-          const session = yield* findSession(client, sessionID)
+          const session = yield* findSession(server, sessionID)
           if (Option.isNone(session))
             return yield* new SessionNotStartedError({ message: `Session ${sessionId} has not been started` })
           const saved = Option.getOrUndefined(SessionSettings.savedOf(session.value))
@@ -899,65 +957,22 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           }),
       }),
     sessions: Effect.gen(function* () {
-      const roots = yield* rootSessions(client)
-      const snapshots = yield* Effect.forEach(roots, (info) =>
-        Effect.gen(function* () {
-          const inbox = yield* client.session.inbox.list({ sessionID: info.id }).pipe(Effect.orDie)
-          const lastRelevantMessage = yield* Stream.paginate(undefined, (cursor: string | undefined) =>
-            client.message.list({ sessionID: info.id, limit: 50, ...(cursor ? { cursor } : { order: "desc" }) }).pipe(
-              Effect.orDie,
-              Effect.map((page) => [page.data, Option.fromNullishOr(page.cursor.next)] as const),
-            ),
-          ).pipe(
-            Stream.filter(
-              (message) => message.type === "idle" || message.type === "user" || message.type === "synthetic",
-            ),
-            Stream.runHead,
-          )
-          // oxlint-disable-next-line ren/no-comments -- A shell that still runs, such as one the agent put in the background, keeps the machine awake.
-          const background = yield* server
-            .shells(info.id, (shells) => shells.list())
-            .pipe(
-              Effect.map((shells) => shells.some((shell) => shell.status === "running")),
-              Effect.orElseSucceed(() => false),
-            )
-          return {
-            id: info.id,
-            root: true,
-            inbox,
-            background,
-            progress: String(DateTime.toEpochMillis(info.time.updated)),
-            unfinished: Option.isSome(lastRelevantMessage) && lastRelevantMessage.value.type !== "idle",
-          }
-        }),
-      )
-      const active = Object.keys(yield* client.session.active().pipe(Effect.orDie)).map((id) => Session.ID.make(id))
+      const snapshots = yield* activity({ includeWork: true })
+      const active = snapshots.filter((session) => session.active).map((session) => session.id)
       const forms = yield* Effect.forEach(active, (sessionID) =>
         client.session.form.list({ sessionID }).pipe(Effect.orDie),
       ).pipe(Effect.map((lists) => lists.flat()))
       const now = yield* Clock.currentTimeMillis
       state.firstAskedAt = new Map(forms.map((form) => [form.id, state.firstAskedAt.get(form.id) ?? now]))
-      return [
-        ...snapshots,
-        ...active
-          .filter((id) => !snapshots.some((session) => session.id === id))
-          .map((id) => ({ id, root: false, inbox: [], background: false, progress: "", unfinished: false })),
-      ].map((session) => {
+      return snapshots.map((session) => {
         const questionAgesMs = forms
           .filter((form) => form.sessionID === session.id)
           .map((form) => now - (state.firstAskedAt.get(form.id) ?? now))
-        return {
-          id: session.id,
-          root: session.root,
-          active: active.includes(session.id),
-          progress: session.progress,
-          background: session.background,
-          unfinished: session.unfinished,
+        return Object.assign(session, {
           questionAgeMs: questionAgesMs.reduce<number | undefined>(
             (oldest, ms) => Math.max(oldest ?? ms, ms),
             undefined,
           ),
-          inbox: session.inbox,
           resend: Effect.fn("OpenCodeHarness.resend")(function* (id: string) {
             const item = session.inbox.find((entry) => entry.id === id)
             if (item?.type !== "user") return
@@ -967,8 +982,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           }),
           wait: (ms: number) =>
             client.experimental.session.wait({ sessionID: session.id }).pipe(Effect.timeout(ms), Effect.ignore),
-          interrupt: client.session.interrupt({ sessionID: session.id }).pipe(Effect.orDie, Effect.asVoid),
-        }
+        })
       })
     }),
   } satisfies Harness.Instance

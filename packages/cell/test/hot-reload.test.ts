@@ -29,6 +29,7 @@ import { Env } from "../src/env.js"
 import { Fence } from "../src/fence.js"
 import { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
+import { OpenCodeRenTools } from "../src/harness/opencode/ren-tools.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { HostToken } from "../src/host-token.js"
 import { HotReload } from "../src/hot-reload.js"
@@ -223,6 +224,7 @@ const open = Effect.fnUntraced(function* (
   )
   const services = yield* Layer.build(
     HotReload.layer.pipe(
+      Layer.provideMerge(OpenCodeRenTools.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           HostToken.layer(server.url.origin),
@@ -332,6 +334,7 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
     const opened = yield* open()
     opened.answer(catalog, { env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } } })
     yield* opened.reload.pull
+    expect(opened.requests.at(0)?.includeTools).toBe(true)
     expect(yield* opened.saved).toEqual(catalog)
     expect((yield* opened.env.current).placeholders).toEqual({ NOTES_KEY: "ren:NOTES_KEY" })
     const written = opened.writes.length
@@ -394,6 +397,32 @@ it.live("a chat whose files a person asked for stays marked until a pull can nam
       [],
       new Set([sessionId]),
     ])
+  }),
+)
+
+it.live("the first pull after a restart reports saved chats without opening their locations", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const chats = [Session.ID.create(), Session.ID.create()].map((id) => ({ id, agent: null, archived: false }))
+    opened.answer(undefined, { chats })
+    yield* opened.reload.pull
+    yield* Effect.scoped(
+      Effect.flatMap(opened.harness.get, (harness) =>
+        Effect.forEach(chats, (chat) => harness.start({ sessionId: chat.id, harness: "opencode", interactive: true })),
+      ),
+    )
+    yield* opened.harness.close
+    opened.writes.length = 0
+    const harness = yield* opened.harness.get
+    const before = yield* harness.configuration
+    yield* opened.reload.pull
+    expect(opened.requests.at(-1)?.sessions).toEqual(
+      expect.arrayContaining(
+        chats.map((chat) => expect.objectContaining({ id: chat.id, busy: false, background: false })),
+      ),
+    )
+    expect(yield* harness.configuration).toEqual(before)
+    expect(opened.writes.filter((key) => key === "ren:chat-settings").length).toBeLessThanOrEqual(1)
   }),
 )
 

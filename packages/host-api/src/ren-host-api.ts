@@ -14,6 +14,7 @@ import { Space } from "@ren/schema/space"
 import { Context, Effect, Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
 import { Host } from "./host.js"
+import { HostMcp } from "./host-mcp.js"
 import {
   ArtifactConflictError,
   ArtifactFailedError,
@@ -69,6 +70,7 @@ export const PullSession = Schema.Struct({
 
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 export const PullRequest = Schema.Struct({
+  includeTools: Schema.optionalKey(Schema.Boolean),
   version: Schema.String.annotate({ description: "The brain’s version." }),
   keyIds: Schema.Array(Schema.String).annotate({ description: "The ids of the public keys the brain holds." }),
   sessions: Schema.Array(PullSession),
@@ -127,6 +129,9 @@ export const PullChat = Schema.Struct({
 
 export interface PullReply extends Schema.Schema.Type<typeof PullReply> {}
 export const PullReply = Schema.Struct({
+  renTools: Schema.optionalKey(HostMcp.Catalog).annotate({
+    description: "The shared Ren tool listing, requested once at boot. Each call still carries the chat and speaker.",
+  }),
   publicKeys: Schema.Array(Signature.PublicKey),
   providers: Schema.optionalKey(Models.Providers).annotate({
     description:

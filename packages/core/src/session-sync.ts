@@ -21,10 +21,7 @@ export interface Checkpoint {
   readonly timeSuspended: number | null
 }
 
-export interface Page {
-  readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
-  readonly next: Cursor | null
-}
+export type Page = Sync.MessagePage
 
 export interface Interface {
   readonly checkpoints: (host: Host) => Effect.Effect<ReadonlyArray<Checkpoint>>
@@ -299,6 +296,14 @@ export const layer = Layer.effect(
                     onNone: () => restored,
                     onSome: (found) => ({ ...restored, directory: found }),
                   })
+                  if (session && !chat.parentId) {
+                    const firstPage = yield* OpenCodeStore.messages(transaction, chat.id, {
+                      limit: 500,
+                      maxBytes: 1024 * 1024,
+                      inline: true,
+                    })
+                    if (firstPage.messages.length) return { ...located, firstPage } satisfies Sync.RestoredChat
+                  }
                   if (session || !chat.startInput) return located satisfies Sync.RestoredChat
                   const start = yield* Schema.decodeUnknownEffect(Session.StartInput)(chat.startInput).pipe(
                     Effect.orDie,
@@ -321,13 +326,11 @@ export const layer = Layer.effect(
               .from(Database.Schema.agent_session)
               .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(host)))
             if (visible.length === 0) return yield* forbidden
-            const page = yield* OpenCodeStore.messages(transaction, sessionId, {
+            return yield* OpenCodeStore.messages(transaction, sessionId, {
               after: input.after,
               limit: input.limit,
               maxBytes: restorePageBytes,
             })
-            const last = page.rows.at(-1)
-            return { messages: page.rows, next: last && page.hasMore ? { seq: last.seq, id: last.id } : null }
           }),
         )
       }),

@@ -356,6 +356,25 @@ describe("MachineLifecycle", () => {
       }),
   )
 
+  it.effect("a completed boot releases all local waiters before the next poll", () =>
+    Effect.gen(function* () {
+      const memory = yield* kind
+      memory.switches.boots = true
+      memory.switches.capacity = true
+      const id = memory.add()
+      const run = yield* Effect.forkChild(memory.machines.access(id))
+      yield* TestClock.adjust("29900 millis")
+      const waiting = yield* Effect.forkChild(
+        Effect.all([memory.machines.ready(id), memory.machines.ready(id)], { concurrency: 2 }),
+      )
+      yield* TestClock.adjust("100 millis")
+      yield* Fiber.join(run)
+      yield* TestClock.adjust("1 millis")
+      expect(waiting.pollUnsafe()).toBeDefined()
+      expect(yield* Fiber.join(waiting)).toEqual(["http://machine-1.test", "http://machine-1.test"])
+    }),
+  )
+
   it.effect("waiting for capacity is reported once, with the provider's reason", () =>
     Effect.gen(function* () {
       reports.length = 0

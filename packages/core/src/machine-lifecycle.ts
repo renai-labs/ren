@@ -11,12 +11,12 @@ import {
   Cause,
   Clock,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Equivalence,
   ErrorReporter,
   Option,
-  Schedule,
   Schema,
 } from "effect"
 import type { MachineAccess } from "./machine-access.js"
@@ -288,8 +288,22 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     return true
   })
 
+  const waiting = new Map<Id, Set<Deferred.Deferred<void>>>()
   const ready = (row: R) =>
-    update(row.id, { phase: "ready", failures: 0, failure: null, retries: 0, retry_at: null, unanswered_since: null })
+    update(row.id, {
+      phase: "ready",
+      failures: 0,
+      failure: null,
+      retries: 0,
+      retry_at: null,
+      unanswered_since: null,
+    }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          for (const signal of waiting.get(row.id) ?? []) Deferred.doneUnsafe(signal, Effect.void)
+        }),
+      ),
+    )
 
   // oxlint-disable-next-line ren/no-comments -- Capacity is not a failure: the machine shows "waiting for capacity", and the step that hit it runs again after Retry-After.
   const waitForCapacity = Effect.fnUntraced(function* (row: R, error: MachineProvider.Capacity) {
@@ -722,16 +736,32 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       return isAwake(row, at) ? definition.target(row) : Option.none()
     }),
     ready: Effect.fn(`${name}.ready`)(function* (id: Id) {
+      // oxlint-disable-next-line ren/no-comments -- Register before reading so a local boot or wake cannot be missed. A different runner can finish the machine too, so keep polling and always recheck access.
       const wait = Effect.gen(function* () {
+        const signal = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const signal = Deferred.makeUnsafe<void>()
+            const listeners = waiting.get(id) ?? new Set<Deferred.Deferred<void>>()
+            waiting.set(id, listeners.add(signal))
+            return signal
+          }),
+          (signal) =>
+            Effect.sync(() => {
+              const listeners = waiting.get(id)
+              listeners?.delete(signal)
+              if (!listeners?.size) waiting.delete(id)
+            }),
+        )
         const result = yield* access(id)
         if (result._tag === "Ready") return Option.some(result.target)
         if (result._tag === "Failed") return yield* new Unavailable({ message: result.reason })
         if (result._tag === "Stopped") return yield* new Unavailable({ message: `${noun} ${id} is stopped` })
+        yield* Deferred.await(signal).pipe(Effect.timeoutOption(timing.poll))
         return Option.none<Target>()
-      }).pipe(Effect.withTracerEnabled(false))
+      }).pipe(Effect.scoped, Effect.withTracerEnabled(false))
       const within = Duration.sum(definition.bootWithin, definition.wakeWithin)
       return yield* wait.pipe(
-        Effect.repeat({ until: Option.isSome, schedule: Schedule.spaced(timing.poll) }),
+        Effect.repeat({ until: Option.isSome }),
         Effect.timeoutOrElse({
           duration: within,
           orElse: () =>

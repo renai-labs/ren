@@ -109,6 +109,7 @@ const setup = Effect.gen(function* () {
     },
     send: () => Effect.die(new Error("alarm must not send messages")),
     setModel: () => Effect.die(new Error("alarm must not set models")),
+    activity: Effect.sync(() => current.snapshots),
     sessions: Effect.suspend(() => current.reading.pipe(Effect.andThen(Effect.sync(() => current.snapshots)))),
     configuration: Effect.die(new Error("alarm must not read configuration")),
     refreshModels: Effect.void,

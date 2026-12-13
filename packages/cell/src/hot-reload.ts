@@ -13,6 +13,7 @@ import { ChatSettings } from "./chat-settings.js"
 import { CredentialEnv } from "./credential-env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
+import { OpenCodeRenTools } from "./harness/opencode/ren-tools.js"
 import { HostToken } from "./host-token.js"
 import { MemoryStore } from "./memory-store.js"
 import { ModelCatalog } from "./model-catalog.js"
@@ -45,6 +46,7 @@ export const layer = Layer.effect(
     const keys = yield* BrainKeys.Service
     const fence = yield* Fence.Service
     const harness = yield* Harness.Service
+    const tools = yield* OpenCodeRenTools.Service
     const credentialEnv = yield* CredentialEnv.Service
     const catalog = yield* ModelCatalog.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
@@ -68,9 +70,10 @@ export const layer = Layer.effect(
       if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid host token; it skips a pull")
       const sessions = yield* Effect.scoped(
         Effect.gen(function* () {
-          const opened = yield* harness.getIfOpen
+          // oxlint-disable-next-line ren/no-comments -- Start the request while the harness opens. Applying its reply below still waits for the opening so no settings change is missed.
+          const opened = yield* harness.getIfReady
           if (Option.isNone(opened)) return []
-          return yield* opened.value.sessions
+          return yield* opened.value.activity
         }),
       )
       // oxlint-disable-next-line ren/no-comments -- A chat that the harness does not hold now is named at a later pull, when it does.
@@ -82,6 +85,7 @@ export const layer = Layer.effect(
       const reply = yield* host.pull
         .pull({
           payload: {
+            ...(Option.isNone(yield* Ref.get(activity.pulledAt)) && { includeTools: true }),
             version: info.version,
             keyIds: (yield* keys.current).map((key) => key.id),
             sessions: sessions.map((session) => ({
@@ -95,6 +99,7 @@ export const layer = Layer.effect(
           },
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
+      if (reply.renTools) yield* tools.seed(reply.renTools)
       yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
       // oxlint-disable-next-line ren/no-comments -- Ren sends the full state; each store compares it with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps

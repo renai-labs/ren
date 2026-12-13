@@ -26,7 +26,7 @@ export interface Interface {
   readonly adopt: (layers: BrainSettings.Layers, chat: PullChat) => Effect.Effect<void>
   readonly mark: Effect.Effect<number>
   readonly saved: Effect.Effect<ReadonlyMap<string, BrainSettings.Chat>>
-  readonly keep: (sessionId: string, chat: BrainSettings.Chat) => Effect.Effect<void>
+  readonly keep: (changes: ReadonlyMap<string, BrainSettings.Chat>) => Effect.Effect<void>
   readonly resolve: (
     sessionId: string,
     model: Option.Option<Session.Model>,
@@ -103,8 +103,8 @@ export const layer = Layer.effect(
         ])
       }),
       saved: Ref.get(saved),
-      keep: Effect.fn("ChatSettings.keep")(function* (sessionId, chat) {
-        const next = yield* Ref.updateAndGet(saved, (all) => new Map([...all, [sessionId, chat]]))
+      keep: Effect.fn("ChatSettings.keep")(function* (changes) {
+        const next = yield* Ref.updateAndGet(saved, (all) => new Map([...all, ...changes]))
         yield* Effect.promise(() =>
           storage.put(resolvedKey, Schema.encodeSync(StoredResolved)(Object.fromEntries(next))),
         )

@@ -3,7 +3,7 @@ import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { testEffect } from "@ren/executor/testing"
 import { Session } from "@ren/schema/session"
-import { Context, DateTime, Effect, FiberHandle, Layer, Option, Ref, Semaphore, Stream } from "effect"
+import { Context, DateTime, Deferred, Effect, Fiber, FiberHandle, Layer, Option, Ref, Semaphore, Stream } from "effect"
 import { Cell } from "../src/cell.js"
 import { ChatSettings } from "../src/chat-settings.js"
 import { Harness } from "../src/harness/harness.js"
@@ -21,7 +21,7 @@ if (!recorded) throw new Error("No recorded chat")
 
 const chatId = Session.ID.make(recorded.session.id)
 
-const setup = Effect.fnUntraced(function* () {
+const setup = Effect.fnUntraced(function* (onImport: Effect.Effect<void> = Effect.void) {
   const counts = { restore: 0, has: 0, import: 0, configure: 0, open: 0 }
   const activity = Cell.Activity.of({
     requests: yield* Ref.make(0),
@@ -86,7 +86,8 @@ const setup = Effect.fnUntraced(function* () {
         }),
       start: () => Effect.die(new Error("restore must not start a chat")),
       restore: () =>
-        Effect.sync(() => {
+        Effect.gen(function* () {
+          yield* onImport
           counts.import += 1
         }),
       drop: () => Effect.die(new Error("restore must not drop chats")),
@@ -94,6 +95,7 @@ const setup = Effect.fnUntraced(function* () {
     },
     send: () => Effect.die(new Error("restore must not send messages")),
     setModel: () => Effect.die(new Error("restore must not set models")),
+    activity: Effect.succeed([]),
     sessions: Effect.succeed([]),
     configuration: Effect.die(new Error("restore must not read configuration")),
     refreshModels: Effect.void,
@@ -164,6 +166,23 @@ it.effect("a second ensure of a chat this process restored does not restore it a
     yield* restore.ensure(chatId)
     expect(subject.counts).toMatchObject({ restore: 1, has: 1, import: 1 })
     yield* restore.ensure(chatId)
+    expect(subject.counts).toMatchObject({ restore: 1, has: 1, import: 1 })
+  }),
+)
+
+it.effect("overlapping requests for the same chat share the restore through import", () =>
+  Effect.gen(function* () {
+    const importing = yield* Deferred.make<void>()
+    const release = yield* Deferred.make<void>()
+    const subject = yield* setup(Deferred.succeed(importing, undefined).pipe(Effect.andThen(Deferred.await(release))))
+    const restore = Context.get(subject.context, Restore.Service)
+    const first = yield* Effect.forkChild(restore.ensure(chatId))
+    yield* Deferred.await(importing)
+    const second = yield* Effect.forkChild(restore.ensure(chatId))
+    yield* subject.harness.state.pipe(Effect.repeat({ until: (state) => state.holders === 2 }))
+    yield* Deferred.succeed(release, undefined)
+    yield* Fiber.join(first)
+    yield* Fiber.join(second)
     expect(subject.counts).toMatchObject({ restore: 1, has: 1, import: 1 })
   }),
 )

@@ -230,19 +230,19 @@ const metadataOf = (session: Plugin.Context["session"], sessionID: SessionID) =>
     ),
   )
 
-const withOrigin =
-  (metadata: ReadonlyMap<string, unknown>) =>
-  (message: Message): Message =>
-    message.role !== "user"
-      ? message
-      : Option.match(headerOf(metadata.get(message.id ?? "")), {
-          onNone: () => message,
-          onSome: (header) =>
-            Message.make({
-              ...Struct.omit(message, ["content"]),
-              content: [Message.text(header), ...message.content],
-            }),
-        })
+const withNotes = (message: Message, data: unknown, notes: ReadonlyArray<string> = []) => {
+  if (message.role !== "user") return message
+  const header = Option.getOrUndefined(headerOf(data))
+  if (!header && !notes.length) return message
+  return Message.make({
+    ...Struct.omit(message, ["content"]),
+    content: [
+      ...(header ? [Message.text(header)] : []),
+      ...message.content,
+      ...notes.map((text) => Message.text(text)),
+    ],
+  })
+}
 
 const withoutModel = (value: unknown) =>
   Predicate.isObject(value) ? Record.filter(value, (_, key) => key !== "model") : value
@@ -413,33 +413,10 @@ export const make = (
             )
           }),
         )
-        yield* context.session.hook("context", (event) =>
-          Effect.gen(function* () {
-            const metadata = yield* metadataOf(context.session, event.sessionID)
-            const speakers = event.messages.map((message) =>
-              message.role === "user"
-                ? Option.getOrUndefined(OpenCodeChat.speakerOf(metadata.get(message.id ?? "")))
-                : undefined,
-            )
-            event.messages = event.messages.map((message, index) => {
-              const speaker = speakers[index]
-              const previous = speakers.slice(0, index).findLast(Predicate.isNotUndefined)
-              if (message.role !== "user" || !speaker || !previous || previous.userID === speaker.userID) return message
-              const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
-              return Message.make({
-                ...Struct.omit(message, ["content"]),
-                content: [
-                  ...message.content,
-                  Message.text(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`),
-                ],
-              })
-            })
-            event.messages = event.messages.map(withOrigin(metadata))
-          }),
-        )
         yield* context.session.hook("compaction", (event) =>
           Effect.gen(function* () {
-            event.messages = event.messages.map(withOrigin(yield* metadataOf(context.session, event.sessionID)))
+            const metadata = yield* metadataOf(context.session, event.sessionID)
+            event.messages = event.messages.map((message) => withNotes(message, metadata.get(message.id ?? "")))
           }),
         )
         if (isSession && Option.isSome(ren))
@@ -560,16 +537,45 @@ export const make = (
               refresh: (credential) => refresh(integrationID, credential, refreshKey),
             })
         })
+        const agentOf = (name: string | undefined) =>
+          Option.flatMap(Ref.getUnsafe(installed), (chat) =>
+            Option.fromUndefinedOr(
+              !name || name === chat.resolved.primary.name
+                ? chat.resolved.primary
+                : chat.resolved.subagents.find((agent) => agent.name === name),
+            ),
+          )
+        const spaceDrive = `${Hand.sharedDirectoryOf({ directory: folder })}/${Drives.root}/space`
+        yield* context.session.hook("context", (event) =>
+          Effect.gen(function* () {
+            if (!event.messages.some((message) => message.role === "user")) return
+            const metadata = yield* metadataOf(context.session, event.sessionID)
+            const agent = Option.getOrUndefined(agentOf(event.agent))
+            let previous: string | undefined
+            event.messages = event.messages.map((message) => {
+              if (message.role !== "user") return message
+              const data = metadata.get(message.id ?? "")
+              const speaker = Option.getOrUndefined(OpenCodeChat.speakerOf(data))
+              const notes: Array<string> = []
+              if (speaker) {
+                if (previous && previous !== speaker.userID) {
+                  const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
+                  notes.push(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`)
+                }
+                previous = speaker.userID
+              }
+              if (Option.isSome(settings)) {
+                const attached = Option.getOrUndefined(attachedOf(data))
+                if (attached?.files.length) notes.push(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)
+                const sent = Option.getOrUndefined(sentAtOf(data))
+                if (agent && sent) notes.push(sentAtNote(sent.sentAt, agent.timezone))
+              }
+              return withNotes(message, data, notes)
+            })
+          }),
+        )
         if (Option.isSome(settings)) {
           const shared = settings.value
-          const agentOf = (name: string | undefined) =>
-            Option.flatMap(Ref.getUnsafe(installed), (chat) =>
-              Option.fromUndefinedOr(
-                !name || name === chat.resolved.primary.name
-                  ? chat.resolved.primary
-                  : chat.resolved.subagents.find((agent) => agent.name === name),
-              ),
-            )
           yield* context.agent.transform((editor) => {
             const resolved = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved
             if (!resolved) return
@@ -599,7 +605,6 @@ export const make = (
             drives: () => Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.drives,
           })
           copySources.push(references.items)
-          const spaceDrive = `${Hand.sharedDirectoryOf({ directory: folder })}/${Drives.root}/space`
           const onSpaceDrive = <A>(use: (client: HandClient.Client) => Effect.Effect<A, DriveFiles.Refused>) =>
             Effect.gen(function* () {
               const drive = references.items().find((item) => item.path === spaceDrive)
@@ -641,20 +646,6 @@ export const make = (
                 ),
             })
           })
-          yield* context.session.hook("context", (event) =>
-            Effect.gen(function* () {
-              const metadata = yield* metadataOf(context.session, event.sessionID)
-              event.messages = event.messages.map((message) => {
-                if (message.role !== "user") return message
-                const attached = Option.getOrUndefined(attachedOf(metadata.get(message.id ?? "")))
-                if (!attached?.files.length) return message
-                return Message.make({
-                  ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)],
-                })
-              })
-            }),
-          )
           yield* context.session.hook("prompt", (event) =>
             Effect.map(Clock.currentTimeMillis, (millis) => {
               event.metadata = { ...event.metadata, sentAt: millis }
@@ -669,16 +660,6 @@ export const make = (
               event.system.push({
                 type: "text",
                 text: `Timezone: ${agent.timezone} (UTC${DateTime.zonedOffsetIso(now)}). Each user message ends with <sent_at>, the local time it was sent.`,
-              })
-              const metadata = yield* metadataOf(context.session, event.sessionID)
-              event.messages = event.messages.map((message) => {
-                if (message.role !== "user") return message
-                const sent = Option.getOrUndefined(sentAtOf(metadata.get(message.id ?? "")))
-                if (!sent) return message
-                return Message.make({
-                  ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(sentAtNote(sent.sentAt, agent.timezone))],
-                })
               })
               const memory = Ref.getUnsafe(applied).memory
               if (isSession && event.sessionID === sessionId && Option.isSome(memory))

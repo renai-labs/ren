@@ -235,7 +235,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
             const opened = yield* harness.getIfOpen
             if (Option.isSome(opened))
               yield* Effect.forEach(
-                yield* opened.value.sessions,
+                yield* opened.value.activity,
                 (session) => (session.active ? session.interrupt : Effect.void),
                 { discard: true },
               )

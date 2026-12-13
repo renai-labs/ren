@@ -150,7 +150,7 @@ describe("Ren Host API: host token checks", () => {
             HttpClientRequest.bearerToken(yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)),
             HttpClientRequest.setHeader("accept-encoding", "gzip"),
             HttpClientRequest.bodyText(
-              JSON.stringify({ version: "test", keyIds: [], sessions: [] }),
+              JSON.stringify({ version: "test", keyIds: [], sessions: [], includeTools: true }),
               "application/json",
             ),
           ),
@@ -158,6 +158,12 @@ describe("Ren Host API: host token checks", () => {
         expect([response.status, response.headers["content-encoding"]]).toEqual([200, "gzip"])
         expect(yield* response.json).toMatchObject({
           chats: expect.arrayContaining([expect.objectContaining({ id: sessionId })]),
+          renTools: expect.objectContaining({
+            tools: expect.arrayContaining([
+              expect.objectContaining({ name: "me_get", inputSchema: expect.any(Object) }),
+            ]),
+            instructions: expect.stringContaining("Ren runs teams"),
+          }),
         })
       }),
   )
