@@ -2,7 +2,6 @@ import { useState } from "react"
 import { IconBuilding, IconChevronDown, IconCube } from "@tabler/icons-react"
 import type { AppProfileInfo } from "@ren/client"
 import { useMutation } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { Button } from "@ren/ui/button"
 import {
   DropdownMenu,
@@ -17,7 +16,7 @@ import { ConfirmDialog } from "./confirm-dialog.js"
 import { toastRemoved } from "./space-removal.js"
 import { lastSpaceWarning } from "../lib/apps.js"
 import { useSpaces } from "../lib/use-spaces.js"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 
 type AppProfile = AppProfileInfo
@@ -32,10 +31,7 @@ export function AccountAccess(props: { profile: AppProfile }) {
   if (props.profile.kind === "private") return null
   if (!props.profile.canAccess) return null
   const change = (input: { add?: string[]; remove?: string[]; allSpaces?: boolean }) =>
-    access.mutateAsync(
-      { id: props.profile.id, ...input },
-      { onError: (error) => toast.error("Couldn’t change the spaces", { description: errorMessage(error) }) },
-    )
+    access.mutateAsync({ id: props.profile.id, ...input }, { onError: toastError("Couldn’t change the spaces") })
   const remove = (spaceId: string) =>
     change({ remove: [spaceId] }).then((info) =>
       toastRemoved(info, spaces.find((space) => space.id === spaceId)?.name ?? "the space", {

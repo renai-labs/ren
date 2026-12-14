@@ -22,6 +22,32 @@ export const membershipOf = (actor: Actor.Info) =>
     Actor.fenced(actor, membership.space_id),
   )
 
+// oxlint-disable-next-line ren/no-comments -- A live space of the actor's organization, with the actor's membership in it. A lock holds the space's row until the transaction ends.
+export const liveFor = Effect.fnUntraced(function* (
+  transaction: Pick<Database.Transaction, "select">,
+  actor: Actor.Info,
+  spaceId: Space.ID,
+  lock?: "share" | "update",
+) {
+  const query = transaction
+    .select({
+      kind: Database.Schema.space.kind,
+      ownerUserId: Database.Schema.space.owner_user_id,
+      membershipId: membership.id,
+      name: Database.Schema.space.name,
+    })
+    .from(Database.Schema.space)
+    .leftJoin(membership, membershipOf(actor))
+    .where(
+      and(
+        eq(Database.Schema.space.id, spaceId),
+        eq(Database.Schema.space.organization_id, actor.organizationId),
+        isNull(Database.Schema.space.archived_at),
+      ),
+    )
+  return (yield* lock ? query.for(lock, { of: Database.Schema.space }) : query).at(0)
+})
+
 // oxlint-disable-next-line ren/no-comments -- The SQL of the space and session facts.
 export const where: ReadonlyMap<string, SQL> = new Map([
   [SpacePolicy.facts.member, isNotNull(membership.id)],

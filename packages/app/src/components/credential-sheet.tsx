@@ -5,13 +5,13 @@ import { toast } from "@ren/ui/sonner"
 import { Button } from "@ren/ui/button"
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldError } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@ren/ui/sheet"
 import { Spinner } from "@ren/ui/spinner"
 import { Switch } from "@ren/ui/switch"
 import { errorMessage } from "../lib/errors.js"
 import { formText } from "../lib/format.js"
 import { RouterContext } from "../lib/router-context.js"
+import { OptionSelect } from "./option-select.js"
 
 export type Owner = { value: string; label: string }
 
@@ -44,20 +44,7 @@ function OwnerField(props: {
   return (
     <Field>
       <FieldLabel>Who can use it</FieldLabel>
-      <Select items={props.owners} value={props.value} onValueChange={(value) => props.onChange(String(value))}>
-        <SelectTrigger aria-label="Who can use it" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {props.owners.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <OptionSelect label="Who can use it" options={props.owners} value={props.value} onChange={props.onChange} />
     </Field>
   )
 }

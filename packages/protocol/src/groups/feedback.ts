@@ -4,6 +4,7 @@ import { UnavailableError } from "../errors.js"
 import { Exposure } from "../exposure.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
 import { Authentication } from "../middleware/authentication.js"
+import { Primitive } from "../primitive.js"
 
 const Report = Schema.Struct({
   message: Schema.Trim.check(
@@ -17,17 +18,14 @@ const Report = Schema.Struct({
 
 export const FeedbackGroup = HttpApiGroup.make("feedback")
   .add(
-    HttpApiEndpoint.post("feedback.report", "/feedback", {
-      payload: Report,
-      success: HttpApiSchema.NoContent,
-      error: UnavailableError,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "feedback.report",
-        summary: "Send feedback to the Ren team",
-        description:
-          "Send feedback about Ren to the Ren team: a bug, something confusing, a missing feature or something that works well. Send it when the person asks you to, or when Ren itself gets in the way of their task and the team should know. The team sees who sent it, from which organization, and, from a chat, the space, agent and chat. Nobody replies here.",
+    Primitive.described(
+      HttpApiEndpoint.post("feedback.report", "/feedback", {
+        payload: Report,
+        success: HttpApiSchema.NoContent,
+        error: UnavailableError,
       }),
+      "Send feedback to the Ren team",
+      "Send feedback about Ren to the Ren team: a bug, something confusing, a missing feature or something that works well. Send it when the person asks you to, or when Ren itself gets in the way of their task and the team should know. The team sees who sent it, from which organization, and, from a chat, the space, agent and chat. Nobody replies here.",
     ),
   )
   .middleware(ActiveOrganization)

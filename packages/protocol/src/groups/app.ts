@@ -18,17 +18,14 @@ export const AppGroup = Primitive.group(App.definition, "sdk", [
 
 export const AppSkillsGroup = HttpApiGroup.make("app-skills")
   .add(
-    HttpApiEndpoint.get("app-skills.get", "/apps/:idOrSlug/skills", {
-      params: { idOrSlug: Schema.String },
-      success: App.Skills,
-      error: NotFoundError,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "app-skills.get",
-        summary: "Read an app’s skills",
-        description:
-          "Return each skill of the app with its instructions and files. app.get and app.list leave these out, since they can be large.",
+    Primitive.described(
+      HttpApiEndpoint.get("app-skills.get", "/apps/:idOrSlug/skills", {
+        params: { idOrSlug: Schema.String },
+        success: App.Skills,
+        error: NotFoundError,
       }),
+      "Read an app’s skills",
+      "Return each skill of the app with its instructions and files. app.get and app.list leave these out, since they can be large.",
     ),
   )
   .middleware(ActiveOrganization)

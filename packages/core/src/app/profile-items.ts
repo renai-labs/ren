@@ -117,5 +117,3 @@ export const statusOf = (
     scopesOf(declaration).some((scope) => !row.scopes.includes(scope))
   return isStale ? "reconnect" : "ok"
 }
-
-export const isGap = (item: Declared, status: AppProfile.ItemStatus) => status !== "ok" && !item.optional

@@ -12,7 +12,7 @@ The public HTTP contract (`Api`): endpoint groups, middleware tags and errors. R
 - `src/exposure.ts`: the `Exposure` annotation every group carries.
 - `script/contract.ts`: the API contract check, run by `bun run generate`.
 - `src/middleware/*.ts`: middleware tags and the services they provide, such as `Authentication` and `CurrentUser`. The server implements them.
-- `openapi.json`: generated. Do not edit.
+- `openapi.json`, `usage-ingest.openapi.json`: written by `bun run generate` and ignored by git. The server serves the same document at `/openapi.json`.
 
 ## What does not
 
@@ -27,7 +27,6 @@ The public HTTP contract (`Api`): endpoint groups, middleware tags and errors. R
 
 ```sh
 bun run generate
-bun run check:generated
 bun run test
 bun typecheck
 ```

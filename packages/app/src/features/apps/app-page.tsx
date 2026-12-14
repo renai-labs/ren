@@ -36,7 +36,7 @@ import { AppDetailFrame, AppDetailSample, AppDetailsSample, AppHeader } from "..
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { CustomAppDialog } from "../../components/custom-app-dialog.js"
 import { ReadMore } from "../../components/read-more.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { AccountList, AppSections } from "../../components/app-list.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { useShapeId } from "../../components/page.js"
@@ -348,7 +348,7 @@ function OwnerMenu(props: { app: CatalogApp }) {
                 toast.success(`${app.name} archived`)
                 void navigate({ to: "/apps", search: { tab: "organization" } })
               },
-              onError: (error) => toast.error(`Couldn’t archive ${app.name}`, { description: errorMessage(error) }),
+              onError: toastError(`Couldn’t archive ${app.name}`),
             },
           )
         }

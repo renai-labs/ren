@@ -45,12 +45,11 @@ import {
   DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
 import { FileIcon } from "@ren/ui/file-icon"
-import { FileExplorer } from "@ren/ui/file-tree"
+import { FileExplorer, TreeAction } from "@ren/ui/file-tree"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@ren/ui/empty"
 import { ResizeHandle } from "@ren/ui/resize-handle"
 import { Spinner } from "@ren/ui/spinner"
 import { Toggle } from "@ren/ui/toggle"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { FileName } from "@ren/util/file-name"
 import { cn } from "cn"
 import { ChatPreferences } from "../lib/chat-preferences.js"
@@ -290,32 +289,11 @@ const TreeToggle = createContext<{ readonly shown: boolean; readonly onShownChan
   null,
 )
 
-function TreeButton(props: { label: string; icon: ReactNode; onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={props.label}
-            className="text-muted-foreground"
-            onClick={props.onClick}
-          />
-        }
-      >
-        {props.icon}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{props.label}</TooltipContent>
-    </Tooltip>
-  )
-}
-
 function ShowTree() {
   const toggle = use(TreeToggle)
   if (!toggle || toggle.shown) return null
   return (
-    <TreeButton
+    <TreeAction
       label="Show file tree"
       icon={<IconLayoutSidebar stroke={2.25} />}
       onClick={() => toggle.onShownChange(true)}
@@ -616,10 +594,10 @@ export function FileBrowser(props: {
             <Tree
               tree={props.tree}
               header={props.header}
-              tools={<TreeButton label="Changes" icon={<IconFileDiff />} onClick={props.onChanges} />}
+              tools={<TreeAction label="Changes" icon={<IconFileDiff />} onClick={props.onChanges} />}
               actions={
                 props.open ? (
-                  <TreeButton
+                  <TreeAction
                     label="Hide file tree"
                     icon={<IconLayoutSidebar stroke={2.25} />}
                     onClick={() => toggle.onShownChange(false)}

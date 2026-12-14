@@ -11,7 +11,7 @@ import { cn } from "cn"
 import { AppIcon } from "../../components/app-icon.js"
 import { Platform } from "../../platform/platform.js"
 import { listsSpace, reachedSpaces, type CatalogApp } from "../../lib/apps.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { plural } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useAppProfiles } from "../../lib/use-app-profiles.js"
@@ -173,8 +173,7 @@ function AddRequest(props: Request) {
                 toast.success(`${profile.name} is now in ${space.name}`)
                 props.onClose()
               },
-              (error: unknown) =>
-                toast.error(`Couldn’t add ${profile.name} to ${space.name}`, { description: errorMessage(error) }),
+              toastError(`Couldn’t add ${profile.name} to ${space.name}`),
             )
           }
         >
@@ -216,7 +215,7 @@ function LockedRequest(props: Request) {
                 `Can you add the ${app.name} account “${profile.name}” to ${space.name} in Ren?\n${link}`,
               ).then(
                 () => toast.success("Request copied", { description: `Send it to ${owner}.` }),
-                (error: unknown) => toast.error("Couldn’t copy the request", { description: errorMessage(error) }),
+                toastError("Couldn’t copy the request"),
               )
             }
           >

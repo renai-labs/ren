@@ -380,4 +380,4 @@ function FileExplorer(props: {
   )
 }
 
-export { FileExplorer, FileTree }
+export { FileExplorer, FileTree, TreeAction }

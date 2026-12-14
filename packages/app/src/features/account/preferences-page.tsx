@@ -10,7 +10,7 @@ import { EditableText } from "../../components/editable-text.js"
 import { Page, Row, Rows, Section } from "../../components/page.js"
 import { useMe } from "../../lib/use-me.js"
 import { useSignOut } from "../../lib/use-sign-out.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { resetSession } from "../../lib/chat.js"
 import { ChatPreferences } from "../../lib/chat-preferences.js"
 import {
@@ -73,7 +73,7 @@ export function PreferencesPage() {
     },
     // ast-grep-ignore: no-manual-invalidation -- Better Auth changes the user
     onSuccess: () => queryClient.invalidateQueries({ queryKey: api.me.get.queryKey() }),
-    onError: (error) => toast.error("Couldn’t change your name", { description: errorMessage(error) }),
+    onError: toastError("Couldn’t change your name"),
   })
   const photo = useMutation({
     mutationFn: async (image: string | null) => {
@@ -103,7 +103,7 @@ export function PreferencesPage() {
   const deleteAccount = () =>
     deletion
       .mutateAsync(undefined, {
-        onError: (error) => toast.error("Couldn’t delete your account", { description: errorMessage(error) }),
+        onError: toastError("Couldn’t delete your account"),
       })
       .then(async () => {
         toast.success("We’ve received your request", {

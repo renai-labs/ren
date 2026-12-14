@@ -7,7 +7,7 @@ import { Button } from "@ren/ui/button"
 import { Spinner } from "@ren/ui/spinner"
 import { AuthLayout } from "../../components/auth-layout.js"
 import { AuthSkeleton } from "../../components/auth-skeleton.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { initials } from "../../lib/format.js"
 import { openWorkspace } from "../../lib/invitation.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -45,7 +45,7 @@ function JoinSpace(props: { token: string; target: Target }) {
           toast.success(`Joined ${props.target.space.name}`)
           void open(props.target)
         },
-        onError: (error) => toast.error("Could not join the space", { description: errorMessage(error) }),
+        onError: toastError("Could not join the space"),
       },
     )
   return (

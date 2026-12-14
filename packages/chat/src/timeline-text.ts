@@ -1,16 +1,9 @@
 export * as TimelineText from "./timeline-text.js"
 
 import type { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { DateTime } from "effect"
 import { ChatState } from "./chat-state.js"
 import { Projection } from "./projection.js"
-
-export interface Retry {
-  readonly attempt: number
-  readonly message: string
-  readonly next: number
-}
 
 export interface Notice {
   readonly title: string
@@ -23,32 +16,6 @@ const ansi = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007]*\u0007/g
 const capitalize = (value: string) => value.slice(0, 1).toUpperCase() + value.slice(1)
 
 const formatters: { compact?: Intl.NumberFormat } = {}
-
-export const retryStatus = (assistants: ReadonlyArray<SessionMessage.Assistant>): Retry | undefined => {
-  const last = assistants.at(-1)?.retry
-  return last && { attempt: last.attempt, message: last.error.message, next: DateTime.toEpochMillis(last.at) }
-}
-
-const errorTitles: Readonly<Record<string, string>> = {
-  "provider.auth": "The model provider rejected the credentials.",
-  "provider.quota": "The model account is out of credits.",
-  "provider.free-limit": "The free limit for this model is used up.",
-  "provider.rate-limit": "The model provider is limiting requests. Try again shortly.",
-  "provider.timeout": "The model provider did not answer in time.",
-  "provider.transport": "Ren could not reach the model provider.",
-  "provider.no-route": "This model is not available.",
-  "provider.content-filter": "The model provider blocked this content.",
-  "provider.invalid-request": "The model provider rejected the request.",
-  "provider.internal": "The model provider had an internal error.",
-  "provider.unknown": "The model request failed.",
-}
-
-export const errorTitle = (kind: string) => errorTitles[kind]
-
-export const errorParts = (text: string) => {
-  const colon = text.indexOf(":")
-  return colon < 0 ? { head: "", body: text } : { head: text.slice(0, colon + 1), body: text.slice(colon + 1) }
-}
 
 export const duration = (millis: number) => {
   if (!(millis >= 0)) return
@@ -106,11 +73,6 @@ export const compaction = (message: SessionMessage.Compaction) =>
     ? "Compacting"
     : [compactionOutcome(message), usage(message.tokens)].filter(Boolean).join(" · ")
 
-export const compactionError = (message: SessionMessage.Compaction) =>
-  message.status === "failed" && message.error.type !== "aborted" && message.error.type !== "compaction.interrupted"
-    ? Projection.unwrapErrorMessage(message.error.message)
-    : undefined
-
 const agentNotice = (message: SessionMessage.AgentSwitched): Notice => ({
   title: "Agent changed",
   detail: message.previous
@@ -152,21 +114,4 @@ export const shellEnd = (shell: {
   if (shell.exit) return { text: `Exited with code ${shell.exit}`, failed: true }
   if (shell.state === "error") return { text: "Failed", failed: true }
   return { text: "Exited", failed: false }
-}
-
-export const mentions = (message: SessionMessage.User) =>
-  [...(message.files ?? []), ...(message.agents ?? []), ...(message.skills ?? [])]
-    .flatMap((item) => (item.mention ? [{ start: item.mention.start, end: item.mention.end }] : []))
-    .filter((range) => range.start >= 0 && range.end > range.start && range.end <= message.text.length)
-    .toSorted((a, b) => a.start - b.start)
-    .reduce<Array<{ start: number; end: number }>>((kept, range) => {
-      if ((kept.at(-1)?.end ?? 0) <= range.start) kept.push(range)
-      return kept
-    }, [])
-
-export const modelLabel = (model: SessionModel.Ref, names: ReadonlyMap<string, string>) => {
-  if (!model.id) return
-  const name = names.get(model.id) ?? model.id
-  const variant = model.variant && model.variant !== "default" ? model.variant : undefined
-  return variant ? `${name} ${variant.slice(0, 1).toUpperCase()}${variant.slice(1)}` : name
 }

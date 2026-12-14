@@ -11,11 +11,6 @@ export const providerField = (form: Form.Info) =>
     (field): field is Form.StringField => field.type === "string" && field.key === "provider" && Boolean(field.options),
   )
 
-export const selected = (form: Form.Info, options: ReadonlyArray<Form.Option>, chosen: string) => {
-  if (!providerField(form)) return chosen
-  return options.some((option) => option.value === chosen) ? chosen : options.at(0)?.value
-}
-
 export const reply = <E>(input: {
   readonly form: Form.Info
   readonly selection: string | false

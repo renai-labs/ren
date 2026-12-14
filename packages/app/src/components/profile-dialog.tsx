@@ -50,7 +50,7 @@ import { useMembers } from "../lib/use-members.js"
 import { useSignIn } from "../lib/use-sign-in.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { useMe } from "../lib/use-me.js"
-import { errorMessage } from "../lib/errors.js"
+import { errorMessage, toastError } from "../lib/errors.js"
 import { plural } from "../lib/format.js"
 import {
   gaps,
@@ -657,8 +657,7 @@ function ExistingState(props: StateProps & { options: ReadonlyArray<AppProfile> 
         : access.mutateAsync({ id: profile.id, add: [from.spaceId] })
     ).then(
       () => toast.success(`${profile.name} is now in ${from.name}`),
-      (error: unknown) =>
-        toast.error(`Couldn’t use ${profile.name} in ${from.name}`, { description: errorMessage(error) }),
+      toastError(`Couldn’t use ${profile.name} in ${from.name}`),
     )
   const picked = props.options.find((profile) => profile.id === choice)
   const button = (
@@ -1039,7 +1038,7 @@ function LockedState(props: StateProps & { locked: AppProfile }) {
                 `Can you add your ${props.app.name} account “${locked.name}” to ${from.name} in Ren?\n${link}`,
               ).then(
                 () => toast.success("Share link copied", { description: `Send it to ${who}.` }),
-                (error: unknown) => toast.error("Couldn’t copy the link", { description: errorMessage(error) }),
+                toastError("Couldn’t copy the link"),
               )
             }
           >
@@ -1467,7 +1466,7 @@ function ExistingStep(props: { app: App; from: From; onDone: () => void }) {
     )
       .then(
         () => setAdded((previous) => new Set([...previous, profile.id])),
-        (error: unknown) => toast.error(`Couldn’t add ${profile.name}`, { description: errorMessage(error) }),
+        toastError(`Couldn’t add ${profile.name}`),
       )
       .finally(() => setAdding(undefined))
   }
@@ -1692,7 +1691,7 @@ function Gates(props: { profile: AppProfile }) {
                 onClick={() =>
                   void write(`Can you set up the “${gate.name}” sign-in for our organization in Ren?`).then(
                     () => toast.success("Message copied"),
-                    (error: unknown) => toast.error("Couldn’t copy the message", { description: errorMessage(error) }),
+                    toastError("Couldn’t copy the message"),
                   )
                 }
               >

@@ -28,7 +28,7 @@ import { RowMenu } from "../../components/row-menu.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { WorkspacePending } from "../../components/workspace-pending.js"
 import { DriveSearch } from "../../lib/drive-search.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { formatBytes } from "../../lib/format.js"
 import { QueryResult } from "../../lib/query-result.js"
 import { RouterContext } from "../../lib/router-context.js"
@@ -209,10 +209,7 @@ function EntryRow(props: {
             {
               label: "Download",
               icon: IconDownload,
-              onSelect: () =>
-                download(entry.path).then(undefined, (error: unknown) =>
-                  toast.error(`Could not download ${name}`, { description: errorMessage(error) }),
-                ),
+              onSelect: () => download(entry.path).then(undefined, toastError(`Could not download ${name}`)),
             },
             ...(props.actions.includes("remove")
               ? [
@@ -226,11 +223,7 @@ function EntryRow(props: {
                           ...(props.space && { spaceId: props.space }),
                           path: entry.path,
                         })
-                        .then(
-                          () => toast.success(`${name} deleted`),
-                          (error: unknown) =>
-                            toast.error("Could not delete the file", { description: errorMessage(error) }),
-                        ),
+                        .then(() => toast.success(`${name} deleted`), toastError("Could not delete the file")),
                     confirm: {
                       title: `Delete ${name}?`,
                       description: "It leaves the drive for everyone, and you can’t undo this.",

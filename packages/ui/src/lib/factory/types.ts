@@ -40,7 +40,7 @@ export type FactoryTask = {
 
 export type HumanGate = "approve" | "hint" | "account" | "merge" | "triage"
 
-const RESOLUTIONS = [
+export const RESOLUTIONS = [
   "approve",
   "request_changes",
   "hint",

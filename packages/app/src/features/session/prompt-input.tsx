@@ -75,7 +75,7 @@ import { RepositoriesDialog } from "./repositories-picker.js"
 import { StatusDot } from "../../components/status-dot.js"
 import { isBundle, statusAction, statusLabel, waitsForUser, type CatalogApp, type Status } from "../../lib/apps.js"
 import { useApps } from "../../lib/use-app.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { connectTarget, useSpaceApps } from "./use-space-apps.js"
 import { ComposerMotion } from "../../lib/composer-motion.js"
 import { useCountdown } from "../../lib/use-countdown.js"
@@ -378,11 +378,7 @@ function useMentions(spaceId: string | undefined, suggest: Suggest | undefined, 
       if (missing.length === 0 || !from) return onSubmit()
       setAdding(true)
       void Promise.all(
-        missing.map((app) =>
-          addManaged(app, from).catch((error: unknown) =>
-            toast.error(`Couldn’t add ${app.name} to ${from.name}`, { description: errorMessage(error) }),
-          ),
-        ),
+        missing.map((app) => addManaged(app, from).catch(toastError(`Couldn’t add ${app.name} to ${from.name}`))),
       )
         .then(onSubmit)
         .finally(() => setAdding(false))

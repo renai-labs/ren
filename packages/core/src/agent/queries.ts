@@ -117,18 +117,7 @@ export const visibleSpace = Effect.fnUntraced(function* (
   actor: Actor.Info,
   spaceId: Space.ID,
 ) {
-  const row = (yield* transaction
-    .select({ membershipId: SpaceQueries.membership.id, name: Database.Schema.space.name })
-    .from(Database.Schema.space)
-    .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-    .where(
-      and(
-        eq(Database.Schema.space.id, spaceId),
-        eq(Database.Schema.space.organization_id, actor.organizationId),
-        isNull(Database.Schema.space.archived_at),
-      ),
-    )
-    .for("share", { of: Database.Schema.space })).at(0)
+  const row = yield* SpaceQueries.liveFor(transaction, actor, spaceId, "share")
   // oxlint-disable-next-line ren/no-comments -- Members only.
   if (!row?.membershipId) return yield* new Primitive.NotFound({ message: "Space not found." })
   return { isMember: true, membershipId: row.membershipId, name: row.name }

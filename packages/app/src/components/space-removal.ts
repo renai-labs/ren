@@ -1,6 +1,6 @@
 import type { AppProfileInfo } from "@ren/client"
 import { toast } from "@ren/ui/sonner"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { reachedSpaces } from "../lib/apps.js"
 
 type AppProfile = AppProfileInfo
@@ -21,12 +21,7 @@ export function toastRemoved(profile: AppProfile, space: string, options: { onUn
     duration: Infinity,
     action: {
       label: "Undo",
-      onClick: () =>
-        void options
-          .onUndo()
-          .catch((error: unknown) =>
-            toast.error(`Couldn’t add ${profile.name} back to ${space}`, { description: errorMessage(error) }),
-          ),
+      onClick: () => void options.onUndo().catch(toastError(`Couldn’t add ${profile.name} back to ${space}`)),
     },
   })
 }

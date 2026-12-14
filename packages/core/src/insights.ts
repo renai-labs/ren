@@ -6,7 +6,7 @@ import { Insights } from "@ren/schema/insights"
 import { Models } from "@ren/schema/models"
 import { Space } from "@ren/schema/space"
 import type { Usage } from "@ren/schema/usage"
-import { and, count, countDistinct, eq, gte, inArray, isNull, lt, type SQL, type SQLWrapper, sql } from "drizzle-orm"
+import { and, count, countDistinct, eq, gte, inArray, lt, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { Context, DateTime, Effect, Layer, Order, Predicate, Schema } from "effect"
 import type { Actor } from "./actor.js"
@@ -278,18 +278,7 @@ export const layer = Layer.effect(
     return Service.of({
       query: Effect.fn("Insights.query")(function* (actor: Actor.Info, query: Insights.Query) {
         if (query.spaceId) {
-          const found = (yield* database.db
-            .select({ kind: spaces.kind, membershipId: SpaceQueries.membership.id })
-            .from(spaces)
-            .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-            .where(
-              and(
-                eq(spaces.id, query.spaceId),
-                eq(spaces.organization_id, actor.organizationId),
-                isNull(spaces.archived_at),
-              ),
-            )
-            .pipe(Effect.orDie)).at(0)
+          const found = yield* SpaceQueries.liveFor(database.db, actor, query.spaceId).pipe(Effect.orDie)
           if (
             !found ||
             !access.isAllowed({ actor, action: SpacePolicy.actions.read, resource: SpacePolicy.resource(found) })

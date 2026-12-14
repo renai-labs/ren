@@ -20,18 +20,6 @@ const assistant = (
 })
 
 describe("timeline text", () => {
-  test("reads the retry from the last assistant only", () => {
-    const retrying = assistant("msg_retrying", [], {
-      retry: { attempt: 3, at: at(9_000), error: { type: "provider", message: "Rate limited" } },
-    })
-    expect(TimelineText.retryStatus([assistant("msg_first", []), retrying])).toEqual({
-      attempt: 3,
-      message: "Rate limited",
-      next: 9_000,
-    })
-    expect(TimelineText.retryStatus([retrying, assistant("msg_after", [])])).toBeUndefined()
-  })
-
   test("elapsed pads the trailing unit: 12s, 1m 05s, 1h 02m", () => {
     expect(TimelineText.elapsed(0)).toBe("0s")
     expect(TimelineText.elapsed(12_400)).toBe("12s")
@@ -178,43 +166,5 @@ describe("timeline text", () => {
     expect(TimelineText.shellEnd({ state: "error", exit: 2 })).toEqual({ text: "Exited with code 2", failed: true })
     expect(TimelineText.shellEnd({ state: "error" })).toEqual({ text: "Failed", failed: true })
     expect(TimelineText.shellEnd({ exit: 0 })).toEqual({ text: "Exited", failed: false })
-  })
-
-  test("highlights mention ranges in order and skips overlaps", () => {
-    const user: SessionMessage.User = {
-      id: SessionMessage.ID.make("msg_user"),
-      type: "user",
-      text: "Ask @review about @src/a.ts now",
-      time: { created: at(1) },
-      agents: [{ name: "review", mention: { start: 4, end: 11, text: "@review" } }],
-      files: [
-        {
-          data: "",
-          mime: "text/plain",
-          source: { type: "uri", uri: "file:///src/a.ts" },
-          mention: { start: 18, end: 27, text: "@src/a.ts" },
-        },
-        {
-          data: "",
-          mime: "text/plain",
-          source: { type: "uri", uri: "file:///src" },
-          mention: { start: 20, end: 24, text: "rc/a" },
-        },
-      ],
-    }
-    expect(TimelineText.mentions(user)).toEqual([
-      { start: 4, end: 11 },
-      { start: 18, end: 27 },
-    ])
-  })
-
-  test("names a model from the catalog with its variant", () => {
-    const names = new Map([["claude-sonnet", "Claude Sonnet"]])
-    expect(TimelineText.modelLabel({ id: "claude-sonnet", providerID: "anthropic" }, names)).toBe("Claude Sonnet")
-    expect(TimelineText.modelLabel({ id: "claude-sonnet", providerID: "anthropic", variant: "high" }, names)).toBe(
-      "Claude Sonnet High",
-    )
-    expect(TimelineText.modelLabel({ id: "gpt", providerID: "openai", variant: "default" }, names)).toBe("gpt")
-    expect(TimelineText.modelLabel({ id: "", providerID: "" }, names)).toBeUndefined()
   })
 })

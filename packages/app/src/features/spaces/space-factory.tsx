@@ -8,13 +8,12 @@ import { Badge } from "@ren/ui/badge"
 import { Button } from "@ren/ui/button"
 import { Card } from "@ren/ui/card"
 import { Loading } from "@ren/ui/loading"
-import { toast } from "@ren/ui/sonner"
 import { Tabs, TabsList, TabsTrigger } from "@ren/ui/tabs"
 import { Textarea } from "@ren/ui/textarea"
 import { PageActions, useShapeId } from "../../components/page.js"
 import { FactorySample } from "../../components/route-skeleton.js"
 import { Drafts } from "../../lib/drafts.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { FactoryFlow } from "./factory-flow.js"
 import { FactorySpec } from "./factory-spec.js"
@@ -161,7 +160,7 @@ function useFactoryDraft(space: SpaceInfo, agents: ReadonlyArray<AgentInfo>) {
               queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: space.id }).queryKey, updated)
               setDraft(undefined)
             },
-            onError: (error) => toast.error("Couldn’t save the factory", { description: errorMessage(error) }),
+            onError: toastError("Couldn’t save the factory"),
           },
         )
     },

@@ -7,8 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { Spinner } from "@ren/ui/spinner"
 import { labelColor } from "./task-meta.js"
 import { useMutation } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 import { useLabels } from "../lib/use-labels.js"
 
@@ -36,7 +35,7 @@ function LabelOptions(props: {
           props.onChange([...props.value, label.name])
           setQuery("")
         },
-        onError: (error) => toast.error("Couldn’t create the label", { description: errorMessage(error) }),
+        onError: toastError("Couldn’t create the label"),
       },
     )
   return (

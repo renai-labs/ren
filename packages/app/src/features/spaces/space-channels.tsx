@@ -11,7 +11,7 @@ import { LoadMore } from "../../components/load-more.js"
 import { PageActions, TableCard, TableEmpty } from "../../components/page.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { Search } from "@ren/schema/search"
 import { useShown } from "../../lib/use-shown.js"
 import { Channels } from "../../lib/channels.js"
@@ -59,7 +59,7 @@ export function SpaceChannelsTab() {
       { id: mapping.id },
       {
         onSuccess: () => toast.success(`${Channels.label(mapping.provider, mapping.placeName)} unlinked`),
-        onError: (error) => toast.error("Couldn’t unlink the channel", { description: errorMessage(error) }),
+        onError: toastError("Couldn’t unlink the channel"),
       },
     )
   return (

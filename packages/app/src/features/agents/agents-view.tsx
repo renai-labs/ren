@@ -15,7 +15,7 @@ import { AgentAvatar } from "../../components/resource-avatar.js"
 import { RowMenu } from "../../components/row-menu.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { Agents } from "../../lib/agents.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { modelKey } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Search } from "@ren/schema/search"
@@ -77,8 +77,7 @@ function AgentRow(props: { agent: AgentInfo; spaceId: string; model: string; sou
                           { id: agent.id },
                           {
                             onSuccess: () => toast.success(`${agent.name} archived`),
-                            onError: (error) =>
-                              toast.error("Couldn’t archive the agent", { description: errorMessage(error) }),
+                            onError: toastError("Couldn’t archive the agent"),
                           },
                         ),
                       confirm: Agents.archiveConfirmation(agent),

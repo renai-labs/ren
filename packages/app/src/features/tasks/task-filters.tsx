@@ -3,10 +3,10 @@ import { cn } from "cn"
 import { IconAdjustmentsHorizontal, IconLayoutKanbanFilled, IconLayoutListFilled } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Switch } from "@ren/ui/switch"
 import { Tabs, TabsList, TabsTrigger } from "@ren/ui/tabs"
 import type { TaskDisplay } from "./task-display.js"
+import { OptionSelect } from "../../components/option-select.js"
 
 const displayChoices = [
   {
@@ -59,24 +59,14 @@ function Choice(props: {
   return (
     <div className="flex h-8 items-center justify-between">
       <span className="text-muted-foreground">{props.label}</span>
-      <Select items={[...props.options]} value={props.value} onValueChange={(value) => props.onChange(String(value))}>
-        <SelectTrigger
-          size="sm"
-          aria-label={props.label}
-          className="h-7 w-32 border-transparent bg-muted hover:bg-secondary dark:bg-muted dark:hover:bg-secondary"
-        >
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {props.options.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+      <OptionSelect
+        label={props.label}
+        options={props.options}
+        value={props.value}
+        onChange={props.onChange}
+        size="sm"
+        className="h-7 w-32 border-transparent bg-muted hover:bg-secondary dark:bg-muted dark:hover:bg-secondary"
+      />
     </div>
   )
 }

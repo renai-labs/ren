@@ -27,7 +27,6 @@ import { Tasks } from "@ren/client/react"
 import { Session } from "@ren/schema/session"
 import { TaskEvent } from "@ren/schema/task-event"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@ren/ui/input-group"
-import { toast } from "@ren/ui/sonner"
 import { formatDateTime } from "@ren/ui/time"
 import { PersonAvatar } from "../../components/person-avatar.js"
 import { Item, ItemHeader } from "@ren/ui/item"
@@ -38,7 +37,7 @@ import { StatusGlyph } from "../../components/task-meta.js"
 import { driveFile } from "../../components/drive-file.js"
 import { Markdown } from "../../components/markdown.js"
 import { MarkdownEditor } from "../../components/markdown-editor.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useAgents } from "../../lib/use-agents.js"
 import { useNow } from "../../lib/use-now.js"
@@ -115,7 +114,7 @@ function StopSession(props: { sessionId: string; agent: string }) {
       onClick={() => {
         setStopping(true)
         void stop()
-          .catch((error: unknown) => toast.error("Couldn’t stop the session", { description: errorMessage(error) }))
+          .catch(toastError("Couldn’t stop the session"))
           .finally(() => setStopping(false))
       }}
     >
@@ -285,7 +284,7 @@ function CommentComposer(props: { task: TaskInfo }) {
           setBody("")
           setSent((count) => count + 1)
         },
-        onError: (error) => toast.error("Couldn’t post the comment", { description: errorMessage(error) }),
+        onError: toastError("Couldn’t post the comment"),
       },
     )
   }

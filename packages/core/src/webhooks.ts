@@ -586,17 +586,7 @@ export const layer = Layer.effect(
         const inherited = actor.agent?.spaceId === input.spaceId ? actor.agent.agentId : undefined
         const created = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const space = (yield* transaction
-              .select({ id: Database.Schema.space.id, membershipId: SpaceQueries.membership.id })
-              .from(Database.Schema.space)
-              .leftJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-              .where(
-                and(
-                  eq(Database.Schema.space.id, input.spaceId),
-                  eq(Database.Schema.space.organization_id, actor.organizationId),
-                  isNull(Database.Schema.space.archived_at),
-                ),
-              )).at(0)
+            const space = yield* SpaceQueries.liveFor(transaction, actor, input.spaceId)
             if (!space?.membershipId) return yield* new Primitive.NotFound({ message: "Space not found." })
             if (
               !access.isAllowed({

@@ -1,399 +1,4 @@
-import type {
-  HealthGetOutput,
-  MeGetOutput,
-  MeRequestDeletionOutput,
-  InvitationPreviewInput,
-  InvitationPreviewOutput,
-  SpaceListInput,
-  SpaceListOutput,
-  SpaceGetInput,
-  SpaceGetOutput,
-  SpaceCreateInput,
-  SpaceCreateOutput,
-  SpaceUpdateInput,
-  SpaceUpdateOutput,
-  SpaceArchiveInput,
-  SpaceArchiveOutput,
-  SpaceShutdownInput,
-  SpaceShutdownOutput,
-  SpaceMemberListInput,
-  SpaceMemberListOutput,
-  SpaceMemberCreateInput,
-  SpaceMemberCreateOutput,
-  SpaceMemberArchiveInput,
-  SpaceMemberArchiveOutput,
-  SpaceJoinRequestListInput,
-  SpaceJoinRequestListOutput,
-  SpaceJoinRequestCreateInput,
-  SpaceJoinRequestCreateOutput,
-  SpaceJoinRequestApproveInput,
-  SpaceJoinRequestApproveOutput,
-  SpaceJoinRequestDeclineInput,
-  SpaceJoinRequestDeclineOutput,
-  SpaceJoinRequestCancelInput,
-  SpaceJoinRequestCancelOutput,
-  SpaceInviteLinkGetInput,
-  SpaceInviteLinkGetOutput,
-  SpaceInviteLinkResetInput,
-  SpaceInviteLinkResetOutput,
-  JoinLinkPreviewInput,
-  JoinLinkPreviewOutput,
-  JoinLinkAcceptInput,
-  JoinLinkAcceptOutput,
-  OrganizationInviteLinkCreateInput,
-  OrganizationInviteLinkCreateOutput,
-  OrganizationInviteLinkListOutput,
-  OrganizationInviteLinkRevokeInput,
-  OrganizationInviteLinkRevokeOutput,
-  OrganizationJoinLinkPreviewInput,
-  OrganizationJoinLinkPreviewOutput,
-  OrganizationJoinLinkAcceptInput,
-  OrganizationJoinLinkAcceptOutput,
-  EnvironmentTemplateListInput,
-  EnvironmentTemplateListOutput,
-  EnvironmentTemplateGetInput,
-  EnvironmentTemplateGetOutput,
-  EnvironmentTemplateCreateInput,
-  EnvironmentTemplateCreateOutput,
-  EnvironmentTemplateUpdateInput,
-  EnvironmentTemplateUpdateOutput,
-  EnvironmentTemplateArchiveInput,
-  EnvironmentTemplateArchiveOutput,
-  EnvironmentTemplateRetryBuildInput,
-  EnvironmentTemplateRetryBuildOutput,
-  EnvironmentTemplateAffectedSpacesInput,
-  EnvironmentTemplateAffectedSpacesOutput,
-  EnvironmentProviderListOutput,
-  EnvironmentProviderBrainsOutput,
-  SpaceSettingsGetInput,
-  SpaceSettingsGetOutput,
-  SpaceSettingsUpdateInput,
-  SpaceSettingsUpdateOutput,
-  OrganizationSettingsGetInput,
-  OrganizationSettingsGetOutput,
-  OrganizationSettingsUpdateInput,
-  OrganizationSettingsUpdateOutput,
-  MemoryListInput,
-  MemoryListOutput,
-  MemoryReadInput,
-  MemoryReadOutput,
-  MemoryWriteInput,
-  MemoryWriteOutput,
-  MemoryEditInput,
-  MemoryEditOutput,
-  MemoryDeleteInput,
-  MemoryDeleteOutput,
-  DriveStartUploadInput,
-  DriveStartUploadOutput,
-  DriveDownloadInput,
-  DriveDownloadOutput,
-  IconUploadInput,
-  IconUploadOutput,
-  FilesListInput,
-  FilesListOutput,
-  FilesReadInput,
-  FilesReadOutput,
-  FilesDeleteInput,
-  FilesDeleteOutput,
-  AgentListInput,
-  AgentListOutput,
-  AgentGetInput,
-  AgentGetOutput,
-  AgentCreateInput,
-  AgentCreateOutput,
-  AgentUpdateInput,
-  AgentUpdateOutput,
-  AgentArchiveInput,
-  AgentArchiveOutput,
-  AgentTransferOwnershipInput,
-  AgentTransferOwnershipOutput,
-  AppListInput,
-  AppListOutput,
-  AppGetInput,
-  AppGetOutput,
-  AppCreateInput,
-  AppCreateOutput,
-  AppUpdateInput,
-  AppUpdateOutput,
-  AppArchiveInput,
-  AppArchiveOutput,
-  AppTransferOwnershipInput,
-  AppTransferOwnershipOutput,
-  AppSkillsGetInput,
-  AppSkillsGetOutput,
-  AppProfileListInput,
-  AppProfileListOutput,
-  AppProfileGetInput,
-  AppProfileGetOutput,
-  AppProfileCreateInput,
-  AppProfileCreateOutput,
-  AppProfileUpdateInput,
-  AppProfileUpdateOutput,
-  AppProfileAccessInput,
-  AppProfileAccessOutput,
-  AppProfileLinkInput,
-  AppProfileLinkOutput,
-  AppProfilePromoteInput,
-  AppProfilePromoteOutput,
-  AppProfileReachAppProfileDeleteInput,
-  AppProfileReachAppProfileDeleteOutput,
-  AppProfileReachSessionProfilesInput,
-  AppProfileReachSessionProfilesOutput,
-  AppProfileReachSpaceProfilesInput,
-  AppProfileReachSpaceProfilesOutput,
-  AppProfileReachAppRequestConnectInput,
-  AppProfileReachAppRequestConnectOutput,
-  AppRegistryListInput,
-  AppRegistryListOutput,
-  AppRegistryGetInput,
-  AppRegistryGetOutput,
-  AppToolsGetInput,
-  AppToolsGetOutput,
-  McpInspectMcpInspectInput,
-  McpInspectMcpInspectOutput,
-  AgentMembershipListInput,
-  AgentMembershipListOutput,
-  AgentMembershipCreateInput,
-  AgentMembershipCreateOutput,
-  AgentMembershipArchiveInput,
-  AgentMembershipArchiveOutput,
-  SessionListInput,
-  SessionListOutput,
-  SessionGetInput,
-  SessionGetOutput,
-  SessionCreateInput,
-  SessionCreateOutput,
-  SessionArchiveInput,
-  SessionArchiveOutput,
-  ChatAccessInput,
-  ChatAccessOutput,
-  ChatMessagesInput,
-  ChatMessagesOutput,
-  ChatRetryInput,
-  ChatRetryOutput,
-  ChatPrepareInput,
-  ChatPrepareOutput,
-  ChatModelsInput,
-  ChatModelsOutput,
-  TaskListInput,
-  TaskListOutput,
-  TaskGetInput,
-  TaskGetOutput,
-  TaskCreateInput,
-  TaskCreateOutput,
-  TaskUpdateInput,
-  TaskUpdateOutput,
-  TaskArchiveInput,
-  TaskArchiveOutput,
-  TaskAssignInput,
-  TaskAssignOutput,
-  TaskStartInput,
-  TaskStartOutput,
-  TaskReviewInput,
-  TaskReviewOutput,
-  TaskFinishInput,
-  TaskFinishOutput,
-  TaskCommentCreateInput,
-  TaskCommentCreateOutput,
-  TaskCommentUpdateInput,
-  TaskCommentUpdateOutput,
-  TaskCommentArchiveInput,
-  TaskCommentArchiveOutput,
-  TemplateCatalogListOutput,
-  TemplateCatalogGetInput,
-  TemplateCatalogGetOutput,
-  TemplateInstallPreviewInput,
-  TemplateInstallPreviewOutput,
-  TemplateInstallApplyInput,
-  TemplateInstallApplyOutput,
-  TaskActivityListInput,
-  TaskActivityListOutput,
-  LinkSessionLinksInput,
-  LinkSessionLinksOutput,
-  LinkSessionUsageInput,
-  LinkSessionUsageOutput,
-  LinkSessionPullRequestsInput,
-  LinkSessionPullRequestsOutput,
-  LinkTaskPullRequestsInput,
-  LinkTaskPullRequestsOutput,
-  LabelListInput,
-  LabelListOutput,
-  LabelCreateInput,
-  LabelCreateOutput,
-  LabelUpdateInput,
-  LabelUpdateOutput,
-  LabelArchiveInput,
-  LabelArchiveOutput,
-  ViewListInput,
-  ViewListOutput,
-  ViewCreateInput,
-  ViewCreateOutput,
-  ViewUpdateInput,
-  ViewUpdateOutput,
-  ViewArchiveInput,
-  ViewArchiveOutput,
-  ScheduleListInput,
-  ScheduleListOutput,
-  ScheduleGetInput,
-  ScheduleGetOutput,
-  ScheduleCreateInput,
-  ScheduleCreateOutput,
-  ScheduleUpdateInput,
-  ScheduleUpdateOutput,
-  ScheduleArchiveInput,
-  ScheduleArchiveOutput,
-  SchedulePauseInput,
-  SchedulePauseOutput,
-  ScheduleResumeInput,
-  ScheduleResumeOutput,
-  ScheduleRunInput,
-  ScheduleRunOutput,
-  ScheduleRunListInput,
-  ScheduleRunListOutput,
-  WebhookListInput,
-  WebhookListOutput,
-  WebhookGetInput,
-  WebhookGetOutput,
-  WebhookCreateInput,
-  WebhookCreateOutput,
-  WebhookUpdateInput,
-  WebhookUpdateOutput,
-  WebhookArchiveInput,
-  WebhookArchiveOutput,
-  WebhookRotateUrlInput,
-  WebhookRotateUrlOutput,
-  WebhookSetSigningSecretInput,
-  WebhookSetSigningSecretOutput,
-  WebhookRevealSigningSecretInput,
-  WebhookRevealSigningSecretOutput,
-  WebhookTestInput,
-  WebhookTestOutput,
-  WebhookReplayInput,
-  WebhookReplayOutput,
-  WebhookRequestListInput,
-  WebhookRequestListOutput,
-  WebhookRequestGetInput,
-  WebhookRequestGetOutput,
-  ArtifactListInput,
-  ArtifactListOutput,
-  ArtifactGetInput,
-  ArtifactGetOutput,
-  ArtifactUpdateInput,
-  ArtifactUpdateOutput,
-  ArtifactArchiveInput,
-  ArtifactArchiveOutput,
-  CredentialListInput,
-  CredentialListOutput,
-  CredentialGetInput,
-  CredentialGetOutput,
-  CredentialCreateInput,
-  CredentialCreateOutput,
-  CredentialUpdateInput,
-  CredentialUpdateOutput,
-  CredentialRotateInput,
-  CredentialRotateOutput,
-  CredentialMoveInput,
-  CredentialMoveOutput,
-  CredentialCopyInput,
-  CredentialCopyOutput,
-  CredentialRemoveInput,
-  CredentialRemoveOutput,
-  CredentialConnectCredentialConnectInput,
-  CredentialConnectCredentialConnectOutput,
-  OauthSessionGetInput,
-  OauthSessionGetOutput,
-  OauthAppListInput,
-  OauthAppListOutput,
-  OauthAppGetInput,
-  OauthAppGetOutput,
-  OauthAppCreateInput,
-  OauthAppCreateOutput,
-  OauthAppUpdateInput,
-  OauthAppUpdateOutput,
-  OauthAppArchiveInput,
-  OauthAppArchiveOutput,
-  RenInferenceSignInStartInput,
-  RenInferenceSignInStartOutput,
-  RenInferenceSignInCompleteInput,
-  RenInferenceSignInCompleteOutput,
-  RenInferenceConnectionListOutput,
-  RenInferenceConnectionRenameInput,
-  RenInferenceConnectionRenameOutput,
-  RenInferenceConnectionRemoveInput,
-  RenInferenceConnectionRemoveOutput,
-  RenInferenceKeyListOutput,
-  RenInferenceKeyUsageInput,
-  RenInferenceKeyUsageOutput,
-  RenInferenceKeyCreateInput,
-  RenInferenceKeyCreateOutput,
-  RenInferenceKeyRevokeInput,
-  RenInferenceKeyRevokeOutput,
-  RenInferenceKeySecretInput,
-  RenInferenceKeySecretOutput,
-  RenInferenceHarnessPlanInput,
-  RenInferenceHarnessPlanOutput,
-  ProviderListOutput,
-  ProviderUpdateInput,
-  ProviderUpdateOutput,
-  ProviderKeySaveInput,
-  ProviderKeySaveOutput,
-  ProviderKeyRemoveInput,
-  ProviderKeyRemoveOutput,
-  ProviderModelsListInput,
-  ProviderModelsListOutput,
-  ProviderModelsUpdateInput,
-  ProviderModelsUpdateOutput,
-  LimitsGetInput,
-  LimitsGetOutput,
-  BillingGetOutput,
-  BillingPlanListOutput,
-  BillingInvoiceListInput,
-  BillingInvoiceListOutput,
-  BillingInvoiceUrlInput,
-  BillingInvoiceUrlOutput,
-  BillingSubscribeInput,
-  BillingSubscribeOutput,
-  BillingChangePlanInput,
-  BillingChangePlanOutput,
-  BillingCancelOutput,
-  BillingPortalOutput,
-  OnboardingGetOutput,
-  OnboardingCompleteInput,
-  OnboardingCompleteOutput,
-  OnboardingDismissInput,
-  OnboardingDismissOutput,
-  ChannelInstallListInput,
-  ChannelInstallListOutput,
-  ChannelInstallUpdateInput,
-  ChannelInstallUpdateOutput,
-  ChannelInstallRemoveInput,
-  ChannelInstallRemoveOutput,
-  ChannelMappingListInput,
-  ChannelMappingListOutput,
-  ChannelMappingCreateInput,
-  ChannelMappingCreateOutput,
-  ChannelMappingRemoveInput,
-  ChannelMappingRemoveOutput,
-  ChannelConnectChannelProviderListOutput,
-  ChannelConnectChannelInstallStartInput,
-  ChannelConnectChannelInstallStartOutput,
-  ChannelConnectChannelInstallRequestConnectInput,
-  ChannelConnectChannelInstallRequestConnectOutput,
-  ChannelConnectChannelPlaceListInput,
-  ChannelConnectChannelPlaceListOutput,
-  RepositoryListOutput,
-  SignInSignInProviderListOutput,
-  InfraPullInput,
-  InfraPullOutput,
-  InfraPlanInput,
-  InfraPlanOutput,
-  InfraApplyInput,
-  InfraApplyOutput,
-  InsightsQueryInput,
-  InsightsQueryOutput,
-  FeedbackReportInput,
-  FeedbackReportOutput,
-} from "./types.js"
+import type * as Types from "./types.js"
 import { ClientError } from "./client-error.js"
 
 export interface ClientOptions {
@@ -483,26 +88,26 @@ export function make(options: ClientOptions) {
   return {
     health: {
       get: (requestOptions?: RequestOptions) =>
-        request<HealthGetOutput>(
+        request<Types.HealthGetOutput>(
           { method: "GET", path: `/health`, successStatus: 200, declaredStatuses: [], empty: false },
           requestOptions,
         ),
     },
     me: {
       get: (requestOptions?: RequestOptions) =>
-        request<MeGetOutput>(
+        request<Types.MeGetOutput>(
           { method: "GET", path: `/me`, successStatus: 200, declaredStatuses: [401], empty: false },
           requestOptions,
         ),
       requestDeletion: (requestOptions?: RequestOptions) =>
-        request<MeRequestDeletionOutput>(
+        request<Types.MeRequestDeletionOutput>(
           { method: "POST", path: `/me/deletion`, successStatus: 204, declaredStatuses: [401, 409], empty: true },
           requestOptions,
         ),
     },
     invitation: {
-      preview: (input: InvitationPreviewInput, requestOptions?: RequestOptions) =>
-        request<InvitationPreviewOutput>(
+      preview: (input: Types.InvitationPreviewInput, requestOptions?: RequestOptions) =>
+        request<Types.InvitationPreviewOutput>(
           {
             method: "GET",
             path: `/invitations/${encodeURIComponent(input.id)}/preview`,
@@ -514,8 +119,8 @@ export function make(options: ClientOptions) {
         ),
     },
     space: {
-      list: (input: SpaceListInput, requestOptions?: RequestOptions) =>
-        request<SpaceListOutput>(
+      list: (input: Types.SpaceListInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceListOutput>(
           {
             method: "GET",
             path: `/spaces`,
@@ -526,8 +131,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: SpaceGetInput, requestOptions?: RequestOptions) =>
-        request<SpaceGetOutput>(
+      get: (input: Types.SpaceGetInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceGetOutput>(
           {
             method: "GET",
             path: `/spaces/${encodeURIComponent(input.idOrSlug)}`,
@@ -537,8 +142,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: SpaceCreateInput, requestOptions?: RequestOptions) =>
-        request<SpaceCreateOutput>(
+      create: (input: Types.SpaceCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceCreateOutput>(
           {
             method: "POST",
             path: `/spaces`,
@@ -549,8 +154,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: SpaceUpdateInput, requestOptions?: RequestOptions) =>
-        request<SpaceUpdateOutput>(
+      update: (input: Types.SpaceUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceUpdateOutput>(
           {
             method: "PATCH",
             path: `/spaces/${encodeURIComponent(input.id)}`,
@@ -569,8 +174,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: SpaceArchiveInput, requestOptions?: RequestOptions) =>
-        request<SpaceArchiveOutput>(
+      archive: (input: Types.SpaceArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceArchiveOutput>(
           {
             method: "DELETE",
             path: `/spaces/${encodeURIComponent(input.id)}`,
@@ -580,8 +185,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      shutdown: (input: SpaceShutdownInput, requestOptions?: RequestOptions) =>
-        request<SpaceShutdownOutput>(
+      shutdown: (input: Types.SpaceShutdownInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceShutdownOutput>(
           {
             method: "POST",
             path: `/spaces/${encodeURIComponent(input.id)}/shutdown`,
@@ -594,8 +199,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "space-member": {
-      list: (input: SpaceMemberListInput, requestOptions?: RequestOptions) =>
-        request<SpaceMemberListOutput>(
+      list: (input: Types.SpaceMemberListInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceMemberListOutput>(
           {
             method: "GET",
             path: `/space-members`,
@@ -612,8 +217,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: SpaceMemberCreateInput, requestOptions?: RequestOptions) =>
-        request<SpaceMemberCreateOutput>(
+      create: (input: Types.SpaceMemberCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceMemberCreateOutput>(
           {
             method: "POST",
             path: `/space-members`,
@@ -624,8 +229,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: SpaceMemberArchiveInput, requestOptions?: RequestOptions) =>
-        request<SpaceMemberArchiveOutput>(
+      archive: (input: Types.SpaceMemberArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceMemberArchiveOutput>(
           {
             method: "DELETE",
             path: `/space-members/${encodeURIComponent(input.id)}`,
@@ -637,8 +242,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "space-join-request": {
-      list: (input: SpaceJoinRequestListInput, requestOptions?: RequestOptions) =>
-        request<SpaceJoinRequestListOutput>(
+      list: (input: Types.SpaceJoinRequestListInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceJoinRequestListOutput>(
           {
             method: "GET",
             path: `/space-join-requests`,
@@ -654,8 +259,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: SpaceJoinRequestCreateInput, requestOptions?: RequestOptions) =>
-        request<SpaceJoinRequestCreateOutput>(
+      create: (input: Types.SpaceJoinRequestCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceJoinRequestCreateOutput>(
           {
             method: "POST",
             path: `/space-join-requests`,
@@ -666,8 +271,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      approve: (input: SpaceJoinRequestApproveInput, requestOptions?: RequestOptions) =>
-        request<SpaceJoinRequestApproveOutput>(
+      approve: (input: Types.SpaceJoinRequestApproveInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceJoinRequestApproveOutput>(
           {
             method: "POST",
             path: `/space-join-requests/${encodeURIComponent(input.id)}/approve`,
@@ -678,8 +283,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      decline: (input: SpaceJoinRequestDeclineInput, requestOptions?: RequestOptions) =>
-        request<SpaceJoinRequestDeclineOutput>(
+      decline: (input: Types.SpaceJoinRequestDeclineInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceJoinRequestDeclineOutput>(
           {
             method: "POST",
             path: `/space-join-requests/${encodeURIComponent(input.id)}/decline`,
@@ -690,8 +295,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      cancel: (input: SpaceJoinRequestCancelInput, requestOptions?: RequestOptions) =>
-        request<SpaceJoinRequestCancelOutput>(
+      cancel: (input: Types.SpaceJoinRequestCancelInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceJoinRequestCancelOutput>(
           {
             method: "POST",
             path: `/space-join-requests/${encodeURIComponent(input.id)}/cancel`,
@@ -704,8 +309,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "space-invite-link": {
-      get: (input: SpaceInviteLinkGetInput, requestOptions?: RequestOptions) =>
-        request<SpaceInviteLinkGetOutput>(
+      get: (input: Types.SpaceInviteLinkGetInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceInviteLinkGetOutput>(
           {
             method: "GET",
             path: `/spaces/${encodeURIComponent(input.id)}/invite-link`,
@@ -715,8 +320,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      reset: (input: SpaceInviteLinkResetInput, requestOptions?: RequestOptions) =>
-        request<SpaceInviteLinkResetOutput>(
+      reset: (input: Types.SpaceInviteLinkResetInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceInviteLinkResetOutput>(
           {
             method: "POST",
             path: `/spaces/${encodeURIComponent(input.id)}/invite-link/reset`,
@@ -728,8 +333,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "join-link": {
-      preview: (input: JoinLinkPreviewInput, requestOptions?: RequestOptions) =>
-        request<JoinLinkPreviewOutput>(
+      preview: (input: Types.JoinLinkPreviewInput, requestOptions?: RequestOptions) =>
+        request<Types.JoinLinkPreviewOutput>(
           {
             method: "GET",
             path: `/join-links/${encodeURIComponent(input.token)}/preview`,
@@ -739,8 +344,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      accept: (input: JoinLinkAcceptInput, requestOptions?: RequestOptions) =>
-        request<JoinLinkAcceptOutput>(
+      accept: (input: Types.JoinLinkAcceptInput, requestOptions?: RequestOptions) =>
+        request<Types.JoinLinkAcceptOutput>(
           {
             method: "POST",
             path: `/join-links/${encodeURIComponent(input.token)}/accept`,
@@ -752,8 +357,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "organization-invite-link": {
-      create: (input: OrganizationInviteLinkCreateInput, requestOptions?: RequestOptions) =>
-        request<OrganizationInviteLinkCreateOutput>(
+      create: (input: Types.OrganizationInviteLinkCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationInviteLinkCreateOutput>(
           {
             method: "POST",
             path: `/organization-invite-links`,
@@ -765,7 +370,7 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       list: (requestOptions?: RequestOptions) =>
-        request<OrganizationInviteLinkListOutput>(
+        request<Types.OrganizationInviteLinkListOutput>(
           {
             method: "GET",
             path: `/organization-invite-links`,
@@ -775,8 +380,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      revoke: (input: OrganizationInviteLinkRevokeInput, requestOptions?: RequestOptions) =>
-        request<OrganizationInviteLinkRevokeOutput>(
+      revoke: (input: Types.OrganizationInviteLinkRevokeInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationInviteLinkRevokeOutput>(
           {
             method: "DELETE",
             path: `/organization-invite-links/${encodeURIComponent(input.id)}`,
@@ -788,8 +393,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "organization-join-link": {
-      preview: (input: OrganizationJoinLinkPreviewInput, requestOptions?: RequestOptions) =>
-        request<OrganizationJoinLinkPreviewOutput>(
+      preview: (input: Types.OrganizationJoinLinkPreviewInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationJoinLinkPreviewOutput>(
           {
             method: "GET",
             path: `/organization-join-links/${encodeURIComponent(input.token)}/preview`,
@@ -799,8 +404,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      accept: (input: OrganizationJoinLinkAcceptInput, requestOptions?: RequestOptions) =>
-        request<OrganizationJoinLinkAcceptOutput>(
+      accept: (input: Types.OrganizationJoinLinkAcceptInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationJoinLinkAcceptOutput>(
           {
             method: "POST",
             path: `/organization-join-links/${encodeURIComponent(input.token)}/accept`,
@@ -812,8 +417,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "environment-template": {
-      list: (input: EnvironmentTemplateListInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateListOutput>(
+      list: (input: Types.EnvironmentTemplateListInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateListOutput>(
           {
             method: "GET",
             path: `/environment-templates`,
@@ -824,8 +429,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: EnvironmentTemplateGetInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateGetOutput>(
+      get: (input: Types.EnvironmentTemplateGetInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateGetOutput>(
           {
             method: "GET",
             path: `/environment-templates/${encodeURIComponent(input.idOrSlug)}`,
@@ -835,8 +440,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: EnvironmentTemplateCreateInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateCreateOutput>(
+      create: (input: Types.EnvironmentTemplateCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateCreateOutput>(
           {
             method: "POST",
             path: `/environment-templates`,
@@ -854,8 +459,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: EnvironmentTemplateUpdateInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateUpdateOutput>(
+      update: (input: Types.EnvironmentTemplateUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateUpdateOutput>(
           {
             method: "PATCH",
             path: `/environment-templates/${encodeURIComponent(input.id)}`,
@@ -872,8 +477,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: EnvironmentTemplateArchiveInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateArchiveOutput>(
+      archive: (input: Types.EnvironmentTemplateArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateArchiveOutput>(
           {
             method: "DELETE",
             path: `/environment-templates/${encodeURIComponent(input.id)}`,
@@ -883,8 +488,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      retryBuild: (input: EnvironmentTemplateRetryBuildInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateRetryBuildOutput>(
+      retryBuild: (input: Types.EnvironmentTemplateRetryBuildInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateRetryBuildOutput>(
           {
             method: "POST",
             path: `/environment-templates/${encodeURIComponent(input.id)}/retryBuild`,
@@ -895,8 +500,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      affectedSpaces: (input: EnvironmentTemplateAffectedSpacesInput, requestOptions?: RequestOptions) =>
-        request<EnvironmentTemplateAffectedSpacesOutput>(
+      affectedSpaces: (input: Types.EnvironmentTemplateAffectedSpacesInput, requestOptions?: RequestOptions) =>
+        request<Types.EnvironmentTemplateAffectedSpacesOutput>(
           {
             method: "POST",
             path: `/environment-templates/${encodeURIComponent(input.id)}/affectedSpaces`,
@@ -910,7 +515,7 @@ export function make(options: ClientOptions) {
     },
     environmentProvider: {
       list: (requestOptions?: RequestOptions) =>
-        request<EnvironmentProviderListOutput>(
+        request<Types.EnvironmentProviderListOutput>(
           {
             method: "GET",
             path: `/environment-providers`,
@@ -921,14 +526,14 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       brains: (requestOptions?: RequestOptions) =>
-        request<EnvironmentProviderBrainsOutput>(
+        request<Types.EnvironmentProviderBrainsOutput>(
           { method: "GET", path: `/brain-providers`, successStatus: 200, declaredStatuses: [401, 403], empty: false },
           requestOptions,
         ),
     },
     "space-settings": {
-      get: (input: SpaceSettingsGetInput, requestOptions?: RequestOptions) =>
-        request<SpaceSettingsGetOutput>(
+      get: (input: Types.SpaceSettingsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceSettingsGetOutput>(
           {
             method: "GET",
             path: `/space-settings/${encodeURIComponent(input.idOrSlug)}`,
@@ -938,8 +543,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: SpaceSettingsUpdateInput, requestOptions?: RequestOptions) =>
-        request<SpaceSettingsUpdateOutput>(
+      update: (input: Types.SpaceSettingsUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.SpaceSettingsUpdateOutput>(
           {
             method: "PATCH",
             path: `/space-settings/${encodeURIComponent(input.id)}`,
@@ -952,8 +557,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "organization-settings": {
-      get: (input: OrganizationSettingsGetInput, requestOptions?: RequestOptions) =>
-        request<OrganizationSettingsGetOutput>(
+      get: (input: Types.OrganizationSettingsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationSettingsGetOutput>(
           {
             method: "GET",
             path: `/organization-settings/${encodeURIComponent(input.idOrSlug)}`,
@@ -963,8 +568,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: OrganizationSettingsUpdateInput, requestOptions?: RequestOptions) =>
-        request<OrganizationSettingsUpdateOutput>(
+      update: (input: Types.OrganizationSettingsUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.OrganizationSettingsUpdateOutput>(
           {
             method: "PATCH",
             path: `/organization-settings/${encodeURIComponent(input.id)}`,
@@ -977,8 +582,8 @@ export function make(options: ClientOptions) {
         ),
     },
     memory: {
-      list: (input?: MemoryListInput, requestOptions?: RequestOptions) =>
-        request<MemoryListOutput>(
+      list: (input?: Types.MemoryListInput, requestOptions?: RequestOptions) =>
+        request<Types.MemoryListOutput>(
           {
             method: "GET",
             path: `/memory`,
@@ -989,8 +594,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      read: (input: MemoryReadInput, requestOptions?: RequestOptions) =>
-        request<MemoryReadOutput>(
+      read: (input: Types.MemoryReadInput, requestOptions?: RequestOptions) =>
+        request<Types.MemoryReadOutput>(
           {
             method: "GET",
             path: `/memory/file`,
@@ -1001,8 +606,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      write: (input: MemoryWriteInput, requestOptions?: RequestOptions) =>
-        request<MemoryWriteOutput>(
+      write: (input: Types.MemoryWriteInput, requestOptions?: RequestOptions) =>
+        request<Types.MemoryWriteOutput>(
           {
             method: "PUT",
             path: `/memory/file`,
@@ -1013,8 +618,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      edit: (input: MemoryEditInput, requestOptions?: RequestOptions) =>
-        request<MemoryEditOutput>(
+      edit: (input: Types.MemoryEditInput, requestOptions?: RequestOptions) =>
+        request<Types.MemoryEditOutput>(
           {
             method: "PATCH",
             path: `/memory/file`,
@@ -1031,8 +636,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      delete: (input: MemoryDeleteInput, requestOptions?: RequestOptions) =>
-        request<MemoryDeleteOutput>(
+      delete: (input: Types.MemoryDeleteInput, requestOptions?: RequestOptions) =>
+        request<Types.MemoryDeleteOutput>(
           {
             method: "DELETE",
             path: `/memory/file`,
@@ -1045,8 +650,8 @@ export function make(options: ClientOptions) {
         ),
     },
     drive: {
-      startUpload: (input: DriveStartUploadInput, requestOptions?: RequestOptions) =>
-        request<DriveStartUploadOutput>(
+      startUpload: (input: Types.DriveStartUploadInput, requestOptions?: RequestOptions) =>
+        request<Types.DriveStartUploadOutput>(
           {
             method: "POST",
             path: `/drive/uploads`,
@@ -1057,8 +662,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      download: (input: DriveDownloadInput, requestOptions?: RequestOptions) =>
-        request<DriveDownloadOutput>(
+      download: (input: Types.DriveDownloadInput, requestOptions?: RequestOptions) =>
+        request<Types.DriveDownloadOutput>(
           {
             method: "GET",
             path: `/drive/file`,
@@ -1071,8 +676,8 @@ export function make(options: ClientOptions) {
         ),
     },
     icon: {
-      upload: (input: IconUploadInput, requestOptions?: RequestOptions) =>
-        request<IconUploadOutput>(
+      upload: (input: Types.IconUploadInput, requestOptions?: RequestOptions) =>
+        request<Types.IconUploadOutput>(
           {
             method: "POST",
             path: `/icons`,
@@ -1086,8 +691,8 @@ export function make(options: ClientOptions) {
         ),
     },
     files: {
-      list: (input: FilesListInput, requestOptions?: RequestOptions) =>
-        request<FilesListOutput>(
+      list: (input: Types.FilesListInput, requestOptions?: RequestOptions) =>
+        request<Types.FilesListOutput>(
           {
             method: "GET",
             path: `/files`,
@@ -1103,8 +708,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      read: (input: FilesReadInput, requestOptions?: RequestOptions) =>
-        request<FilesReadOutput>(
+      read: (input: Types.FilesReadInput, requestOptions?: RequestOptions) =>
+        request<Types.FilesReadOutput>(
           {
             method: "GET",
             path: `/files/content`,
@@ -1115,8 +720,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      delete: (input: FilesDeleteInput, requestOptions?: RequestOptions) =>
-        request<FilesDeleteOutput>(
+      delete: (input: Types.FilesDeleteInput, requestOptions?: RequestOptions) =>
+        request<Types.FilesDeleteOutput>(
           {
             method: "DELETE",
             path: `/files`,
@@ -1129,8 +734,8 @@ export function make(options: ClientOptions) {
         ),
     },
     agent: {
-      list: (input: AgentListInput, requestOptions?: RequestOptions) =>
-        request<AgentListOutput>(
+      list: (input: Types.AgentListInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentListOutput>(
           {
             method: "GET",
             path: `/agents`,
@@ -1146,8 +751,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: AgentGetInput, requestOptions?: RequestOptions) =>
-        request<AgentGetOutput>(
+      get: (input: Types.AgentGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentGetOutput>(
           {
             method: "GET",
             path: `/agents/${encodeURIComponent(input.idOrSlug)}`,
@@ -1157,8 +762,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: AgentCreateInput, requestOptions?: RequestOptions) =>
-        request<AgentCreateOutput>(
+      create: (input: Types.AgentCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentCreateOutput>(
           {
             method: "POST",
             path: `/agents`,
@@ -1175,8 +780,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: AgentUpdateInput, requestOptions?: RequestOptions) =>
-        request<AgentUpdateOutput>(
+      update: (input: Types.AgentUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentUpdateOutput>(
           {
             method: "PATCH",
             path: `/agents/${encodeURIComponent(input.id)}`,
@@ -1193,8 +798,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: AgentArchiveInput, requestOptions?: RequestOptions) =>
-        request<AgentArchiveOutput>(
+      archive: (input: Types.AgentArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentArchiveOutput>(
           {
             method: "DELETE",
             path: `/agents/${encodeURIComponent(input.id)}`,
@@ -1204,8 +809,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      transferOwnership: (input: AgentTransferOwnershipInput, requestOptions?: RequestOptions) =>
-        request<AgentTransferOwnershipOutput>(
+      transferOwnership: (input: Types.AgentTransferOwnershipInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentTransferOwnershipOutput>(
           {
             method: "POST",
             path: `/agents/${encodeURIComponent(input.id)}/transferOwnership`,
@@ -1218,8 +823,8 @@ export function make(options: ClientOptions) {
         ),
     },
     app: {
-      list: (input: AppListInput, requestOptions?: RequestOptions) =>
-        request<AppListOutput>(
+      list: (input: Types.AppListInput, requestOptions?: RequestOptions) =>
+        request<Types.AppListOutput>(
           {
             method: "GET",
             path: `/apps`,
@@ -1235,8 +840,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: AppGetInput, requestOptions?: RequestOptions) =>
-        request<AppGetOutput>(
+      get: (input: Types.AppGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AppGetOutput>(
           {
             method: "GET",
             path: `/apps/${encodeURIComponent(input.idOrSlug)}`,
@@ -1246,8 +851,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: AppCreateInput, requestOptions?: RequestOptions) =>
-        request<AppCreateOutput>(
+      create: (input: Types.AppCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.AppCreateOutput>(
           {
             method: "POST",
             path: `/apps`,
@@ -1270,8 +875,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: AppUpdateInput, requestOptions?: RequestOptions) =>
-        request<AppUpdateOutput>(
+      update: (input: Types.AppUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.AppUpdateOutput>(
           {
             method: "PATCH",
             path: `/apps/${encodeURIComponent(input.id)}`,
@@ -1293,8 +898,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: AppArchiveInput, requestOptions?: RequestOptions) =>
-        request<AppArchiveOutput>(
+      archive: (input: Types.AppArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.AppArchiveOutput>(
           {
             method: "DELETE",
             path: `/apps/${encodeURIComponent(input.id)}`,
@@ -1304,8 +909,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      transferOwnership: (input: AppTransferOwnershipInput, requestOptions?: RequestOptions) =>
-        request<AppTransferOwnershipOutput>(
+      transferOwnership: (input: Types.AppTransferOwnershipInput, requestOptions?: RequestOptions) =>
+        request<Types.AppTransferOwnershipOutput>(
           {
             method: "POST",
             path: `/apps/${encodeURIComponent(input.id)}/transferOwnership`,
@@ -1318,8 +923,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "app-skills": {
-      get: (input: AppSkillsGetInput, requestOptions?: RequestOptions) =>
-        request<AppSkillsGetOutput>(
+      get: (input: Types.AppSkillsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AppSkillsGetOutput>(
           {
             method: "GET",
             path: `/apps/${encodeURIComponent(input.idOrSlug)}/skills`,
@@ -1331,8 +936,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "app-profile": {
-      list: (input: AppProfileListInput, requestOptions?: RequestOptions) =>
-        request<AppProfileListOutput>(
+      list: (input: Types.AppProfileListInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileListOutput>(
           {
             method: "GET",
             path: `/app-profiles`,
@@ -1348,8 +953,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: AppProfileGetInput, requestOptions?: RequestOptions) =>
-        request<AppProfileGetOutput>(
+      get: (input: Types.AppProfileGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileGetOutput>(
           {
             method: "GET",
             path: `/app-profiles/${encodeURIComponent(input.idOrSlug)}`,
@@ -1359,8 +964,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: AppProfileCreateInput, requestOptions?: RequestOptions) =>
-        request<AppProfileCreateOutput>(
+      create: (input: Types.AppProfileCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileCreateOutput>(
           {
             method: "POST",
             path: `/app-profiles`,
@@ -1379,8 +984,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: AppProfileUpdateInput, requestOptions?: RequestOptions) =>
-        request<AppProfileUpdateOutput>(
+      update: (input: Types.AppProfileUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileUpdateOutput>(
           {
             method: "PATCH",
             path: `/app-profiles/${encodeURIComponent(input.id)}`,
@@ -1391,8 +996,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      access: (input: AppProfileAccessInput, requestOptions?: RequestOptions) =>
-        request<AppProfileAccessOutput>(
+      access: (input: Types.AppProfileAccessInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileAccessOutput>(
           {
             method: "POST",
             path: `/app-profiles/${encodeURIComponent(input.id)}/access`,
@@ -1403,8 +1008,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      link: (input: AppProfileLinkInput, requestOptions?: RequestOptions) =>
-        request<AppProfileLinkOutput>(
+      link: (input: Types.AppProfileLinkInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfileLinkOutput>(
           {
             method: "POST",
             path: `/app-profiles/${encodeURIComponent(input.id)}/link`,
@@ -1415,8 +1020,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      promote: (input: AppProfilePromoteInput, requestOptions?: RequestOptions) =>
-        request<AppProfilePromoteOutput>(
+      promote: (input: Types.AppProfilePromoteInput, requestOptions?: RequestOptions) =>
+        request<Types.AppProfilePromoteOutput>(
           {
             method: "POST",
             path: `/app-profiles/${encodeURIComponent(input.id)}/promote`,
@@ -1430,8 +1035,8 @@ export function make(options: ClientOptions) {
     },
     "app-profile-reach": {
       "app-profile": {
-        delete: (input: AppProfileReachAppProfileDeleteInput, requestOptions?: RequestOptions) =>
-          request<AppProfileReachAppProfileDeleteOutput>(
+        delete: (input: Types.AppProfileReachAppProfileDeleteInput, requestOptions?: RequestOptions) =>
+          request<Types.AppProfileReachAppProfileDeleteOutput>(
             {
               method: "DELETE",
               path: `/app-profiles/${encodeURIComponent(input.id)}`,
@@ -1443,8 +1048,8 @@ export function make(options: ClientOptions) {
           ),
       },
       session: {
-        profiles: (input: AppProfileReachSessionProfilesInput, requestOptions?: RequestOptions) =>
-          request<AppProfileReachSessionProfilesOutput>(
+        profiles: (input: Types.AppProfileReachSessionProfilesInput, requestOptions?: RequestOptions) =>
+          request<Types.AppProfileReachSessionProfilesOutput>(
             {
               method: "GET",
               path: `/sessions/${encodeURIComponent(input.id)}/profiles`,
@@ -1456,8 +1061,8 @@ export function make(options: ClientOptions) {
           ),
       },
       space: {
-        profiles: (input: AppProfileReachSpaceProfilesInput, requestOptions?: RequestOptions) =>
-          request<AppProfileReachSpaceProfilesOutput>(
+        profiles: (input: Types.AppProfileReachSpaceProfilesInput, requestOptions?: RequestOptions) =>
+          request<Types.AppProfileReachSpaceProfilesOutput>(
             {
               method: "GET",
               path: `/spaces/${encodeURIComponent(input.id)}/profiles`,
@@ -1469,8 +1074,8 @@ export function make(options: ClientOptions) {
           ),
       },
       app: {
-        "request-connect": (input: AppProfileReachAppRequestConnectInput, requestOptions?: RequestOptions) =>
-          request<AppProfileReachAppRequestConnectOutput>(
+        "request-connect": (input: Types.AppProfileReachAppRequestConnectInput, requestOptions?: RequestOptions) =>
+          request<Types.AppProfileReachAppRequestConnectOutput>(
             {
               method: "GET",
               path: `/apps/${encodeURIComponent(input.app)}/request-connect`,
@@ -1483,8 +1088,8 @@ export function make(options: ClientOptions) {
       },
     },
     "app-registry": {
-      list: (input: AppRegistryListInput, requestOptions?: RequestOptions) =>
-        request<AppRegistryListOutput>(
+      list: (input: Types.AppRegistryListInput, requestOptions?: RequestOptions) =>
+        request<Types.AppRegistryListOutput>(
           {
             method: "GET",
             path: `/app-registry`,
@@ -1501,8 +1106,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: AppRegistryGetInput, requestOptions?: RequestOptions) =>
-        request<AppRegistryGetOutput>(
+      get: (input: Types.AppRegistryGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AppRegistryGetOutput>(
           {
             method: "GET",
             path: `/app-registry/${encodeURIComponent(input.idOrSlug)}`,
@@ -1514,8 +1119,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "app-tools": {
-      get: (input: AppToolsGetInput, requestOptions?: RequestOptions) =>
-        request<AppToolsGetOutput>(
+      get: (input: Types.AppToolsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.AppToolsGetOutput>(
           {
             method: "GET",
             path: `/app-registry/${encodeURIComponent(input.idOrSlug)}/tools`,
@@ -1528,8 +1133,8 @@ export function make(options: ClientOptions) {
     },
     "mcp-inspect": {
       mcp: {
-        inspect: (input: McpInspectMcpInspectInput, requestOptions?: RequestOptions) =>
-          request<McpInspectMcpInspectOutput>(
+        inspect: (input: Types.McpInspectMcpInspectInput, requestOptions?: RequestOptions) =>
+          request<Types.McpInspectMcpInspectOutput>(
             {
               method: "POST",
               path: `/mcp/inspect`,
@@ -1543,8 +1148,8 @@ export function make(options: ClientOptions) {
       },
     },
     "agent-membership": {
-      list: (input: AgentMembershipListInput, requestOptions?: RequestOptions) =>
-        request<AgentMembershipListOutput>(
+      list: (input: Types.AgentMembershipListInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentMembershipListOutput>(
           {
             method: "GET",
             path: `/agent-memberships`,
@@ -1560,8 +1165,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: AgentMembershipCreateInput, requestOptions?: RequestOptions) =>
-        request<AgentMembershipCreateOutput>(
+      create: (input: Types.AgentMembershipCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentMembershipCreateOutput>(
           {
             method: "POST",
             path: `/agent-memberships`,
@@ -1572,8 +1177,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: AgentMembershipArchiveInput, requestOptions?: RequestOptions) =>
-        request<AgentMembershipArchiveOutput>(
+      archive: (input: Types.AgentMembershipArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentMembershipArchiveOutput>(
           {
             method: "DELETE",
             path: `/agent-memberships/${encodeURIComponent(input.id)}`,
@@ -1585,8 +1190,8 @@ export function make(options: ClientOptions) {
         ),
     },
     session: {
-      list: (input: SessionListInput, requestOptions?: RequestOptions) =>
-        request<SessionListOutput>(
+      list: (input: Types.SessionListInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionListOutput>(
           {
             method: "GET",
             path: `/sessions`,
@@ -1610,8 +1215,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: SessionGetInput, requestOptions?: RequestOptions) =>
-        request<SessionGetOutput>(
+      get: (input: Types.SessionGetInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionGetOutput>(
           {
             method: "GET",
             path: `/sessions/${encodeURIComponent(input.idOrSlug)}`,
@@ -1621,8 +1226,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: SessionCreateInput, requestOptions?: RequestOptions) =>
-        request<SessionCreateOutput>(
+      create: (input: Types.SessionCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionCreateOutput>(
           {
             method: "POST",
             path: `/sessions`,
@@ -1640,8 +1245,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: SessionArchiveInput, requestOptions?: RequestOptions) =>
-        request<SessionArchiveOutput>(
+      archive: (input: Types.SessionArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionArchiveOutput>(
           {
             method: "DELETE",
             path: `/sessions/${encodeURIComponent(input.id)}`,
@@ -1653,8 +1258,8 @@ export function make(options: ClientOptions) {
         ),
     },
     chat: {
-      access: (input: ChatAccessInput, requestOptions?: RequestOptions) =>
-        request<ChatAccessOutput>(
+      access: (input: Types.ChatAccessInput, requestOptions?: RequestOptions) =>
+        request<Types.ChatAccessOutput>(
           {
             method: "POST",
             path: `/sessions/${encodeURIComponent(input.id)}/chat`,
@@ -1665,8 +1270,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      messages: (input: ChatMessagesInput, requestOptions?: RequestOptions) =>
-        request<ChatMessagesOutput>(
+      messages: (input: Types.ChatMessagesInput, requestOptions?: RequestOptions) =>
+        request<Types.ChatMessagesOutput>(
           {
             method: "GET",
             path: `/sessions/${encodeURIComponent(input.id)}/messages`,
@@ -1677,8 +1282,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      retry: (input: ChatRetryInput, requestOptions?: RequestOptions) =>
-        request<ChatRetryOutput>(
+      retry: (input: Types.ChatRetryInput, requestOptions?: RequestOptions) =>
+        request<Types.ChatRetryOutput>(
           {
             method: "POST",
             path: `/sessions/${encodeURIComponent(input.id)}/chat/retry`,
@@ -1689,8 +1294,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      prepare: (input: ChatPrepareInput, requestOptions?: RequestOptions) =>
-        request<ChatPrepareOutput>(
+      prepare: (input: Types.ChatPrepareInput, requestOptions?: RequestOptions) =>
+        request<Types.ChatPrepareOutput>(
           {
             method: "POST",
             path: `/spaces/${encodeURIComponent(input.id)}/chat/prepare`,
@@ -1700,8 +1305,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      models: (input: ChatModelsInput, requestOptions?: RequestOptions) =>
-        request<ChatModelsOutput>(
+      models: (input: Types.ChatModelsInput, requestOptions?: RequestOptions) =>
+        request<Types.ChatModelsOutput>(
           {
             method: "GET",
             path: `/sessions/${encodeURIComponent(input.id)}/models`,
@@ -1714,8 +1319,8 @@ export function make(options: ClientOptions) {
         ),
     },
     task: {
-      list: (input: TaskListInput, requestOptions?: RequestOptions) =>
-        request<TaskListOutput>(
+      list: (input: Types.TaskListInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskListOutput>(
           {
             method: "GET",
             path: `/tasks`,
@@ -1740,8 +1345,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: TaskGetInput, requestOptions?: RequestOptions) =>
-        request<TaskGetOutput>(
+      get: (input: Types.TaskGetInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskGetOutput>(
           {
             method: "GET",
             path: `/tasks/${encodeURIComponent(input.idOrSlug)}`,
@@ -1751,8 +1356,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: TaskCreateInput, requestOptions?: RequestOptions) =>
-        request<TaskCreateOutput>(
+      create: (input: Types.TaskCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskCreateOutput>(
           {
             method: "POST",
             path: `/tasks`,
@@ -1775,8 +1380,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: TaskUpdateInput, requestOptions?: RequestOptions) =>
-        request<TaskUpdateOutput>(
+      update: (input: Types.TaskUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskUpdateOutput>(
           {
             method: "PATCH",
             path: `/tasks/${encodeURIComponent(input.id)}`,
@@ -1797,8 +1402,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: TaskArchiveInput, requestOptions?: RequestOptions) =>
-        request<TaskArchiveOutput>(
+      archive: (input: Types.TaskArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskArchiveOutput>(
           {
             method: "DELETE",
             path: `/tasks/${encodeURIComponent(input.id)}`,
@@ -1808,8 +1413,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      assign: (input: TaskAssignInput, requestOptions?: RequestOptions) =>
-        request<TaskAssignOutput>(
+      assign: (input: Types.TaskAssignInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskAssignOutput>(
           {
             method: "POST",
             path: `/tasks/${encodeURIComponent(input.id)}/assign`,
@@ -1826,8 +1431,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      start: (input: TaskStartInput, requestOptions?: RequestOptions) =>
-        request<TaskStartOutput>(
+      start: (input: Types.TaskStartInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskStartOutput>(
           {
             method: "POST",
             path: `/tasks/${encodeURIComponent(input.id)}/start`,
@@ -1838,8 +1443,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      review: (input: TaskReviewInput, requestOptions?: RequestOptions) =>
-        request<TaskReviewOutput>(
+      review: (input: Types.TaskReviewInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskReviewOutput>(
           {
             method: "POST",
             path: `/tasks/${encodeURIComponent(input.id)}/review`,
@@ -1850,8 +1455,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      finish: (input: TaskFinishInput, requestOptions?: RequestOptions) =>
-        request<TaskFinishOutput>(
+      finish: (input: Types.TaskFinishInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskFinishOutput>(
           {
             method: "POST",
             path: `/tasks/${encodeURIComponent(input.id)}/finish`,
@@ -1864,8 +1469,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "task-comment": {
-      create: (input: TaskCommentCreateInput, requestOptions?: RequestOptions) =>
-        request<TaskCommentCreateOutput>(
+      create: (input: Types.TaskCommentCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskCommentCreateOutput>(
           {
             method: "POST",
             path: `/task-comments`,
@@ -1876,8 +1481,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: TaskCommentUpdateInput, requestOptions?: RequestOptions) =>
-        request<TaskCommentUpdateOutput>(
+      update: (input: Types.TaskCommentUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskCommentUpdateOutput>(
           {
             method: "PATCH",
             path: `/task-comments/${encodeURIComponent(input.id)}`,
@@ -1888,8 +1493,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: TaskCommentArchiveInput, requestOptions?: RequestOptions) =>
-        request<TaskCommentArchiveOutput>(
+      archive: (input: Types.TaskCommentArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskCommentArchiveOutput>(
           {
             method: "DELETE",
             path: `/task-comments/${encodeURIComponent(input.id)}`,
@@ -1902,12 +1507,12 @@ export function make(options: ClientOptions) {
     },
     "template-catalog": {
       list: (requestOptions?: RequestOptions) =>
-        request<TemplateCatalogListOutput>(
+        request<Types.TemplateCatalogListOutput>(
           { method: "GET", path: `/template-catalog`, successStatus: 200, declaredStatuses: [409], empty: false },
           requestOptions,
         ),
-      get: (input: TemplateCatalogGetInput, requestOptions?: RequestOptions) =>
-        request<TemplateCatalogGetOutput>(
+      get: (input: Types.TemplateCatalogGetInput, requestOptions?: RequestOptions) =>
+        request<Types.TemplateCatalogGetOutput>(
           {
             method: "GET",
             path: `/template-catalog/${encodeURIComponent(input.slug)}`,
@@ -1919,8 +1524,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "template-install": {
-      preview: (input: TemplateInstallPreviewInput, requestOptions?: RequestOptions) =>
-        request<TemplateInstallPreviewOutput>(
+      preview: (input: Types.TemplateInstallPreviewInput, requestOptions?: RequestOptions) =>
+        request<Types.TemplateInstallPreviewOutput>(
           {
             method: "POST",
             path: `/template-install/preview`,
@@ -1939,8 +1544,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      apply: (input: TemplateInstallApplyInput, requestOptions?: RequestOptions) =>
-        request<TemplateInstallApplyOutput>(
+      apply: (input: Types.TemplateInstallApplyInput, requestOptions?: RequestOptions) =>
+        request<Types.TemplateInstallApplyOutput>(
           {
             method: "POST",
             path: `/template-install/apply`,
@@ -1962,8 +1567,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "task-activity": {
-      list: (input: TaskActivityListInput, requestOptions?: RequestOptions) =>
-        request<TaskActivityListOutput>(
+      list: (input: Types.TaskActivityListInput, requestOptions?: RequestOptions) =>
+        request<Types.TaskActivityListOutput>(
           {
             method: "GET",
             path: `/task-activities`,
@@ -1977,8 +1582,8 @@ export function make(options: ClientOptions) {
     },
     link: {
       session: {
-        links: (input: LinkSessionLinksInput, requestOptions?: RequestOptions) =>
-          request<LinkSessionLinksOutput>(
+        links: (input: Types.LinkSessionLinksInput, requestOptions?: RequestOptions) =>
+          request<Types.LinkSessionLinksOutput>(
             {
               method: "GET",
               path: `/sessions/${encodeURIComponent(input.id)}/links`,
@@ -1988,8 +1593,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        usage: (input: LinkSessionUsageInput, requestOptions?: RequestOptions) =>
-          request<LinkSessionUsageOutput>(
+        usage: (input: Types.LinkSessionUsageInput, requestOptions?: RequestOptions) =>
+          request<Types.LinkSessionUsageOutput>(
             {
               method: "GET",
               path: `/sessions/${encodeURIComponent(input.id)}/usage`,
@@ -1999,8 +1604,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        pullRequests: (input: LinkSessionPullRequestsInput, requestOptions?: RequestOptions) =>
-          request<LinkSessionPullRequestsOutput>(
+        pullRequests: (input: Types.LinkSessionPullRequestsInput, requestOptions?: RequestOptions) =>
+          request<Types.LinkSessionPullRequestsOutput>(
             {
               method: "GET",
               path: `/sessions/${encodeURIComponent(input.id)}/pull-requests`,
@@ -2012,8 +1617,8 @@ export function make(options: ClientOptions) {
           ),
       },
       task: {
-        pullRequests: (input: LinkTaskPullRequestsInput, requestOptions?: RequestOptions) =>
-          request<LinkTaskPullRequestsOutput>(
+        pullRequests: (input: Types.LinkTaskPullRequestsInput, requestOptions?: RequestOptions) =>
+          request<Types.LinkTaskPullRequestsOutput>(
             {
               method: "GET",
               path: `/tasks/${encodeURIComponent(input.id)}/pull-requests`,
@@ -2026,8 +1631,8 @@ export function make(options: ClientOptions) {
       },
     },
     label: {
-      list: (input: LabelListInput, requestOptions?: RequestOptions) =>
-        request<LabelListOutput>(
+      list: (input: Types.LabelListInput, requestOptions?: RequestOptions) =>
+        request<Types.LabelListOutput>(
           {
             method: "GET",
             path: `/labels`,
@@ -2038,8 +1643,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: LabelCreateInput, requestOptions?: RequestOptions) =>
-        request<LabelCreateOutput>(
+      create: (input: Types.LabelCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.LabelCreateOutput>(
           {
             method: "POST",
             path: `/labels`,
@@ -2050,8 +1655,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: LabelUpdateInput, requestOptions?: RequestOptions) =>
-        request<LabelUpdateOutput>(
+      update: (input: Types.LabelUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.LabelUpdateOutput>(
           {
             method: "PATCH",
             path: `/labels/${encodeURIComponent(input.id)}`,
@@ -2062,8 +1667,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: LabelArchiveInput, requestOptions?: RequestOptions) =>
-        request<LabelArchiveOutput>(
+      archive: (input: Types.LabelArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.LabelArchiveOutput>(
           {
             method: "DELETE",
             path: `/labels/${encodeURIComponent(input.id)}`,
@@ -2075,8 +1680,8 @@ export function make(options: ClientOptions) {
         ),
     },
     view: {
-      list: (input: ViewListInput, requestOptions?: RequestOptions) =>
-        request<ViewListOutput>(
+      list: (input: Types.ViewListInput, requestOptions?: RequestOptions) =>
+        request<Types.ViewListOutput>(
           {
             method: "GET",
             path: `/views`,
@@ -2087,8 +1692,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: ViewCreateInput, requestOptions?: RequestOptions) =>
-        request<ViewCreateOutput>(
+      create: (input: Types.ViewCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.ViewCreateOutput>(
           {
             method: "POST",
             path: `/views`,
@@ -2106,8 +1711,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: ViewUpdateInput, requestOptions?: RequestOptions) =>
-        request<ViewUpdateOutput>(
+      update: (input: Types.ViewUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.ViewUpdateOutput>(
           {
             method: "PATCH",
             path: `/views/${encodeURIComponent(input.id)}`,
@@ -2123,8 +1728,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: ViewArchiveInput, requestOptions?: RequestOptions) =>
-        request<ViewArchiveOutput>(
+      archive: (input: Types.ViewArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.ViewArchiveOutput>(
           {
             method: "DELETE",
             path: `/views/${encodeURIComponent(input.id)}`,
@@ -2136,8 +1741,8 @@ export function make(options: ClientOptions) {
         ),
     },
     schedule: {
-      list: (input: ScheduleListInput, requestOptions?: RequestOptions) =>
-        request<ScheduleListOutput>(
+      list: (input: Types.ScheduleListInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleListOutput>(
           {
             method: "GET",
             path: `/schedules`,
@@ -2154,8 +1759,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: ScheduleGetInput, requestOptions?: RequestOptions) =>
-        request<ScheduleGetOutput>(
+      get: (input: Types.ScheduleGetInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleGetOutput>(
           {
             method: "GET",
             path: `/schedules/${encodeURIComponent(input.idOrSlug)}`,
@@ -2165,8 +1770,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: ScheduleCreateInput, requestOptions?: RequestOptions) =>
-        request<ScheduleCreateOutput>(
+      create: (input: Types.ScheduleCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleCreateOutput>(
           {
             method: "POST",
             path: `/schedules`,
@@ -2185,8 +1790,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: ScheduleUpdateInput, requestOptions?: RequestOptions) =>
-        request<ScheduleUpdateOutput>(
+      update: (input: Types.ScheduleUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleUpdateOutput>(
           {
             method: "PATCH",
             path: `/schedules/${encodeURIComponent(input.id)}`,
@@ -2203,8 +1808,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: ScheduleArchiveInput, requestOptions?: RequestOptions) =>
-        request<ScheduleArchiveOutput>(
+      archive: (input: Types.ScheduleArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleArchiveOutput>(
           {
             method: "DELETE",
             path: `/schedules/${encodeURIComponent(input.id)}`,
@@ -2214,8 +1819,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      pause: (input: SchedulePauseInput, requestOptions?: RequestOptions) =>
-        request<SchedulePauseOutput>(
+      pause: (input: Types.SchedulePauseInput, requestOptions?: RequestOptions) =>
+        request<Types.SchedulePauseOutput>(
           {
             method: "POST",
             path: `/schedules/${encodeURIComponent(input.id)}/pause`,
@@ -2226,8 +1831,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      resume: (input: ScheduleResumeInput, requestOptions?: RequestOptions) =>
-        request<ScheduleResumeOutput>(
+      resume: (input: Types.ScheduleResumeInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleResumeOutput>(
           {
             method: "POST",
             path: `/schedules/${encodeURIComponent(input.id)}/resume`,
@@ -2238,8 +1843,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      run: (input: ScheduleRunInput, requestOptions?: RequestOptions) =>
-        request<ScheduleRunOutput>(
+      run: (input: Types.ScheduleRunInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleRunOutput>(
           {
             method: "POST",
             path: `/schedules/${encodeURIComponent(input.id)}/run`,
@@ -2252,8 +1857,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "schedule-run": {
-      list: (input: ScheduleRunListInput, requestOptions?: RequestOptions) =>
-        request<ScheduleRunListOutput>(
+      list: (input: Types.ScheduleRunListInput, requestOptions?: RequestOptions) =>
+        request<Types.ScheduleRunListOutput>(
           {
             method: "GET",
             path: `/schedule-runs`,
@@ -2271,8 +1876,8 @@ export function make(options: ClientOptions) {
         ),
     },
     webhook: {
-      list: (input: WebhookListInput, requestOptions?: RequestOptions) =>
-        request<WebhookListOutput>(
+      list: (input: Types.WebhookListInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookListOutput>(
           {
             method: "GET",
             path: `/webhooks`,
@@ -2283,8 +1888,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: WebhookGetInput, requestOptions?: RequestOptions) =>
-        request<WebhookGetOutput>(
+      get: (input: Types.WebhookGetInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookGetOutput>(
           {
             method: "GET",
             path: `/webhooks/${encodeURIComponent(input.idOrSlug)}`,
@@ -2294,8 +1899,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: WebhookCreateInput, requestOptions?: RequestOptions) =>
-        request<WebhookCreateOutput>(
+      create: (input: Types.WebhookCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookCreateOutput>(
           {
             method: "POST",
             path: `/webhooks`,
@@ -2311,8 +1916,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: WebhookUpdateInput, requestOptions?: RequestOptions) =>
-        request<WebhookUpdateOutput>(
+      update: (input: Types.WebhookUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookUpdateOutput>(
           {
             method: "PATCH",
             path: `/webhooks/${encodeURIComponent(input.id)}`,
@@ -2330,8 +1935,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: WebhookArchiveInput, requestOptions?: RequestOptions) =>
-        request<WebhookArchiveOutput>(
+      archive: (input: Types.WebhookArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookArchiveOutput>(
           {
             method: "DELETE",
             path: `/webhooks/${encodeURIComponent(input.id)}`,
@@ -2341,8 +1946,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      rotateUrl: (input: WebhookRotateUrlInput, requestOptions?: RequestOptions) =>
-        request<WebhookRotateUrlOutput>(
+      rotateUrl: (input: Types.WebhookRotateUrlInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookRotateUrlOutput>(
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/rotateUrl`,
@@ -2353,8 +1958,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      setSigningSecret: (input: WebhookSetSigningSecretInput, requestOptions?: RequestOptions) =>
-        request<WebhookSetSigningSecretOutput>(
+      setSigningSecret: (input: Types.WebhookSetSigningSecretInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookSetSigningSecretOutput>(
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/setSigningSecret`,
@@ -2365,8 +1970,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      revealSigningSecret: (input: WebhookRevealSigningSecretInput, requestOptions?: RequestOptions) =>
-        request<WebhookRevealSigningSecretOutput>(
+      revealSigningSecret: (input: Types.WebhookRevealSigningSecretInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookRevealSigningSecretOutput>(
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/revealSigningSecret`,
@@ -2377,8 +1982,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      test: (input: WebhookTestInput, requestOptions?: RequestOptions) =>
-        request<WebhookTestOutput>(
+      test: (input: Types.WebhookTestInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookTestOutput>(
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/test`,
@@ -2389,8 +1994,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      replay: (input: WebhookReplayInput, requestOptions?: RequestOptions) =>
-        request<WebhookReplayOutput>(
+      replay: (input: Types.WebhookReplayInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookReplayOutput>(
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/replay`,
@@ -2403,8 +2008,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "webhook-request": {
-      list: (input: WebhookRequestListInput, requestOptions?: RequestOptions) =>
-        request<WebhookRequestListOutput>(
+      list: (input: Types.WebhookRequestListInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookRequestListOutput>(
           {
             method: "GET",
             path: `/webhook-requests`,
@@ -2420,8 +2025,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: WebhookRequestGetInput, requestOptions?: RequestOptions) =>
-        request<WebhookRequestGetOutput>(
+      get: (input: Types.WebhookRequestGetInput, requestOptions?: RequestOptions) =>
+        request<Types.WebhookRequestGetOutput>(
           {
             method: "POST",
             path: `/webhook-requests/${encodeURIComponent(input.id)}/get`,
@@ -2434,8 +2039,8 @@ export function make(options: ClientOptions) {
         ),
     },
     artifact: {
-      list: (input: ArtifactListInput, requestOptions?: RequestOptions) =>
-        request<ArtifactListOutput>(
+      list: (input: Types.ArtifactListInput, requestOptions?: RequestOptions) =>
+        request<Types.ArtifactListOutput>(
           {
             method: "GET",
             path: `/artifacts`,
@@ -2446,8 +2051,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: ArtifactGetInput, requestOptions?: RequestOptions) =>
-        request<ArtifactGetOutput>(
+      get: (input: Types.ArtifactGetInput, requestOptions?: RequestOptions) =>
+        request<Types.ArtifactGetOutput>(
           {
             method: "GET",
             path: `/artifacts/${encodeURIComponent(input.idOrSlug)}`,
@@ -2457,8 +2062,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: ArtifactUpdateInput, requestOptions?: RequestOptions) =>
-        request<ArtifactUpdateOutput>(
+      update: (input: Types.ArtifactUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.ArtifactUpdateOutput>(
           {
             method: "PATCH",
             path: `/artifacts/${encodeURIComponent(input.id)}`,
@@ -2469,8 +2074,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: ArtifactArchiveInput, requestOptions?: RequestOptions) =>
-        request<ArtifactArchiveOutput>(
+      archive: (input: Types.ArtifactArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.ArtifactArchiveOutput>(
           {
             method: "DELETE",
             path: `/artifacts/${encodeURIComponent(input.id)}`,
@@ -2482,8 +2087,8 @@ export function make(options: ClientOptions) {
         ),
     },
     credential: {
-      list: (input: CredentialListInput, requestOptions?: RequestOptions) =>
-        request<CredentialListOutput>(
+      list: (input: Types.CredentialListInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialListOutput>(
           {
             method: "GET",
             path: `/credentials`,
@@ -2501,8 +2106,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: CredentialGetInput, requestOptions?: RequestOptions) =>
-        request<CredentialGetOutput>(
+      get: (input: Types.CredentialGetInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialGetOutput>(
           {
             method: "GET",
             path: `/credentials/${encodeURIComponent(input.idOrSlug)}`,
@@ -2512,8 +2117,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: CredentialCreateInput, requestOptions?: RequestOptions) =>
-        request<CredentialCreateOutput>(
+      create: (input: Types.CredentialCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialCreateOutput>(
           {
             method: "POST",
             path: `/credentials`,
@@ -2524,8 +2129,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: CredentialUpdateInput, requestOptions?: RequestOptions) =>
-        request<CredentialUpdateOutput>(
+      update: (input: Types.CredentialUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialUpdateOutput>(
           {
             method: "PATCH",
             path: `/credentials/${encodeURIComponent(input.id)}`,
@@ -2536,8 +2141,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      rotate: (input: CredentialRotateInput, requestOptions?: RequestOptions) =>
-        request<CredentialRotateOutput>(
+      rotate: (input: Types.CredentialRotateInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialRotateOutput>(
           {
             method: "POST",
             path: `/credentials/${encodeURIComponent(input.id)}/rotate`,
@@ -2548,8 +2153,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      move: (input: CredentialMoveInput, requestOptions?: RequestOptions) =>
-        request<CredentialMoveOutput>(
+      move: (input: Types.CredentialMoveInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialMoveOutput>(
           {
             method: "POST",
             path: `/credentials/${encodeURIComponent(input.id)}/move`,
@@ -2560,8 +2165,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      copy: (input: CredentialCopyInput, requestOptions?: RequestOptions) =>
-        request<CredentialCopyOutput>(
+      copy: (input: Types.CredentialCopyInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialCopyOutput>(
           {
             method: "POST",
             path: `/credentials/${encodeURIComponent(input.id)}/copy`,
@@ -2572,8 +2177,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      remove: (input: CredentialRemoveInput, requestOptions?: RequestOptions) =>
-        request<CredentialRemoveOutput>(
+      remove: (input: Types.CredentialRemoveInput, requestOptions?: RequestOptions) =>
+        request<Types.CredentialRemoveOutput>(
           {
             method: "POST",
             path: `/credentials/${encodeURIComponent(input.id)}/remove`,
@@ -2587,8 +2192,8 @@ export function make(options: ClientOptions) {
     },
     "credential-connect": {
       credential: {
-        connect: (input: CredentialConnectCredentialConnectInput, requestOptions?: RequestOptions) =>
-          request<CredentialConnectCredentialConnectOutput>(
+        connect: (input: Types.CredentialConnectCredentialConnectInput, requestOptions?: RequestOptions) =>
+          request<Types.CredentialConnectCredentialConnectOutput>(
             {
               method: "POST",
               path: `/credentials/connect`,
@@ -2607,8 +2212,8 @@ export function make(options: ClientOptions) {
       },
     },
     "oauth-session": {
-      get: (input: OauthSessionGetInput, requestOptions?: RequestOptions) =>
-        request<OauthSessionGetOutput>(
+      get: (input: Types.OauthSessionGetInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthSessionGetOutput>(
           {
             method: "GET",
             path: `/oauth-sessions/${encodeURIComponent(input.idOrSlug)}`,
@@ -2620,8 +2225,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "oauth-app": {
-      list: (input: OauthAppListInput, requestOptions?: RequestOptions) =>
-        request<OauthAppListOutput>(
+      list: (input: Types.OauthAppListInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthAppListOutput>(
           {
             method: "GET",
             path: `/oauth-apps`,
@@ -2632,8 +2237,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: OauthAppGetInput, requestOptions?: RequestOptions) =>
-        request<OauthAppGetOutput>(
+      get: (input: Types.OauthAppGetInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthAppGetOutput>(
           {
             method: "GET",
             path: `/oauth-apps/${encodeURIComponent(input.idOrSlug)}`,
@@ -2643,8 +2248,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: OauthAppCreateInput, requestOptions?: RequestOptions) =>
-        request<OauthAppCreateOutput>(
+      create: (input: Types.OauthAppCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthAppCreateOutput>(
           {
             method: "POST",
             path: `/oauth-apps`,
@@ -2666,8 +2271,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: OauthAppUpdateInput, requestOptions?: RequestOptions) =>
-        request<OauthAppUpdateOutput>(
+      update: (input: Types.OauthAppUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthAppUpdateOutput>(
           {
             method: "PATCH",
             path: `/oauth-apps/${encodeURIComponent(input.id)}`,
@@ -2689,8 +2294,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      archive: (input: OauthAppArchiveInput, requestOptions?: RequestOptions) =>
-        request<OauthAppArchiveOutput>(
+      archive: (input: Types.OauthAppArchiveInput, requestOptions?: RequestOptions) =>
+        request<Types.OauthAppArchiveOutput>(
           {
             method: "DELETE",
             path: `/oauth-apps/${encodeURIComponent(input.id)}`,
@@ -2703,8 +2308,8 @@ export function make(options: ClientOptions) {
     },
     "ren-inference": {
       signIn: {
-        start: (input: RenInferenceSignInStartInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceSignInStartOutput>(
+        start: (input: Types.RenInferenceSignInStartInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceSignInStartOutput>(
             {
               method: "POST",
               path: `/ren-inference/sign-in`,
@@ -2715,8 +2320,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        complete: (input: RenInferenceSignInCompleteInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceSignInCompleteOutput>(
+        complete: (input: Types.RenInferenceSignInCompleteInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceSignInCompleteOutput>(
             {
               method: "POST",
               path: `/ren-inference/sign-in/${encodeURIComponent(input.id)}`,
@@ -2730,7 +2335,7 @@ export function make(options: ClientOptions) {
       },
       connection: {
         list: (requestOptions?: RequestOptions) =>
-          request<RenInferenceConnectionListOutput>(
+          request<Types.RenInferenceConnectionListOutput>(
             {
               method: "GET",
               path: `/ren-inference/connections`,
@@ -2740,8 +2345,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        rename: (input: RenInferenceConnectionRenameInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceConnectionRenameOutput>(
+        rename: (input: Types.RenInferenceConnectionRenameInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceConnectionRenameOutput>(
             {
               method: "PATCH",
               path: `/ren-inference/connections/${encodeURIComponent(input.id)}`,
@@ -2752,8 +2357,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        remove: (input: RenInferenceConnectionRemoveInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceConnectionRemoveOutput>(
+        remove: (input: Types.RenInferenceConnectionRemoveInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceConnectionRemoveOutput>(
             {
               method: "DELETE",
               path: `/ren-inference/connections/${encodeURIComponent(input.id)}`,
@@ -2766,7 +2371,7 @@ export function make(options: ClientOptions) {
       },
       key: {
         list: (requestOptions?: RequestOptions) =>
-          request<RenInferenceKeyListOutput>(
+          request<Types.RenInferenceKeyListOutput>(
             {
               method: "GET",
               path: `/ren-inference/keys`,
@@ -2776,8 +2381,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        usage: (input: RenInferenceKeyUsageInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceKeyUsageOutput>(
+        usage: (input: Types.RenInferenceKeyUsageInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceKeyUsageOutput>(
             {
               method: "GET",
               path: `/ren-inference/keys/usage`,
@@ -2788,8 +2393,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        create: (input: RenInferenceKeyCreateInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceKeyCreateOutput>(
+        create: (input: Types.RenInferenceKeyCreateInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceKeyCreateOutput>(
             {
               method: "POST",
               path: `/ren-inference/keys`,
@@ -2800,8 +2405,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        revoke: (input: RenInferenceKeyRevokeInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceKeyRevokeOutput>(
+        revoke: (input: Types.RenInferenceKeyRevokeInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceKeyRevokeOutput>(
             {
               method: "DELETE",
               path: `/ren-inference/keys/${encodeURIComponent(input.id)}`,
@@ -2811,8 +2416,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        secret: (input: RenInferenceKeySecretInput, requestOptions?: RequestOptions) =>
-          request<RenInferenceKeySecretOutput>(
+        secret: (input: Types.RenInferenceKeySecretInput, requestOptions?: RequestOptions) =>
+          request<Types.RenInferenceKeySecretOutput>(
             {
               method: "GET",
               path: `/ren-inference/keys/${encodeURIComponent(input.id)}/secret`,
@@ -2823,8 +2428,8 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
-      "harness-plan": (input: RenInferenceHarnessPlanInput, requestOptions?: RequestOptions) =>
-        request<RenInferenceHarnessPlanOutput>(
+      "harness-plan": (input: Types.RenInferenceHarnessPlanInput, requestOptions?: RequestOptions) =>
+        request<Types.RenInferenceHarnessPlanOutput>(
           {
             method: "POST",
             path: `/ren-inference/harness-plans`,
@@ -2844,7 +2449,7 @@ export function make(options: ClientOptions) {
     },
     provider: {
       list: (requestOptions?: RequestOptions) =>
-        request<ProviderListOutput>(
+        request<Types.ProviderListOutput>(
           {
             method: "GET",
             path: `/providers`,
@@ -2854,8 +2459,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: ProviderUpdateInput, requestOptions?: RequestOptions) =>
-        request<ProviderUpdateOutput>(
+      update: (input: Types.ProviderUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.ProviderUpdateOutput>(
           {
             method: "PATCH",
             path: `/providers/${encodeURIComponent(input.id)}`,
@@ -2867,8 +2472,8 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       key: {
-        save: (input: ProviderKeySaveInput, requestOptions?: RequestOptions) =>
-          request<ProviderKeySaveOutput>(
+        save: (input: Types.ProviderKeySaveInput, requestOptions?: RequestOptions) =>
+          request<Types.ProviderKeySaveOutput>(
             {
               method: "PUT",
               path: `/providers/${encodeURIComponent(input.id)}/key`,
@@ -2879,8 +2484,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        remove: (input: ProviderKeyRemoveInput, requestOptions?: RequestOptions) =>
-          request<ProviderKeyRemoveOutput>(
+        remove: (input: Types.ProviderKeyRemoveInput, requestOptions?: RequestOptions) =>
+          request<Types.ProviderKeyRemoveOutput>(
             {
               method: "DELETE",
               path: `/providers/${encodeURIComponent(input.id)}/key`,
@@ -2892,8 +2497,8 @@ export function make(options: ClientOptions) {
           ),
       },
       models: {
-        list: (input: ProviderModelsListInput, requestOptions?: RequestOptions) =>
-          request<ProviderModelsListOutput>(
+        list: (input: Types.ProviderModelsListInput, requestOptions?: RequestOptions) =>
+          request<Types.ProviderModelsListOutput>(
             {
               method: "GET",
               path: `/providers/${encodeURIComponent(input.id)}/models`,
@@ -2903,8 +2508,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        update: (input: ProviderModelsUpdateInput, requestOptions?: RequestOptions) =>
-          request<ProviderModelsUpdateOutput>(
+        update: (input: Types.ProviderModelsUpdateInput, requestOptions?: RequestOptions) =>
+          request<Types.ProviderModelsUpdateOutput>(
             {
               method: "PATCH",
               path: `/providers/${encodeURIComponent(input.id)}/models`,
@@ -2918,8 +2523,8 @@ export function make(options: ClientOptions) {
       },
     },
     limits: {
-      get: (input: LimitsGetInput, requestOptions?: RequestOptions) =>
-        request<LimitsGetOutput>(
+      get: (input: Types.LimitsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.LimitsGetOutput>(
           {
             method: "GET",
             path: `/sessions/${encodeURIComponent(input.id)}/limits`,
@@ -2932,7 +2537,7 @@ export function make(options: ClientOptions) {
     },
     billing: {
       get: (requestOptions?: RequestOptions) =>
-        request<BillingGetOutput>(
+        request<Types.BillingGetOutput>(
           {
             method: "GET",
             path: `/billing`,
@@ -2944,7 +2549,7 @@ export function make(options: ClientOptions) {
         ),
       plan: {
         list: (requestOptions?: RequestOptions) =>
-          request<BillingPlanListOutput>(
+          request<Types.BillingPlanListOutput>(
             {
               method: "GET",
               path: `/billing/plans`,
@@ -2956,8 +2561,8 @@ export function make(options: ClientOptions) {
           ),
       },
       invoice: {
-        list: (input: BillingInvoiceListInput, requestOptions?: RequestOptions) =>
-          request<BillingInvoiceListOutput>(
+        list: (input: Types.BillingInvoiceListInput, requestOptions?: RequestOptions) =>
+          request<Types.BillingInvoiceListOutput>(
             {
               method: "GET",
               path: `/billing/invoices`,
@@ -2968,8 +2573,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        url: (input: BillingInvoiceUrlInput, requestOptions?: RequestOptions) =>
-          request<BillingInvoiceUrlOutput>(
+        url: (input: Types.BillingInvoiceUrlInput, requestOptions?: RequestOptions) =>
+          request<Types.BillingInvoiceUrlOutput>(
             {
               method: "GET",
               path: `/billing/invoices/${encodeURIComponent(input.id)}/url`,
@@ -2980,8 +2585,8 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
-      subscribe: (input: BillingSubscribeInput, requestOptions?: RequestOptions) =>
-        request<BillingSubscribeOutput>(
+      subscribe: (input: Types.BillingSubscribeInput, requestOptions?: RequestOptions) =>
+        request<Types.BillingSubscribeOutput>(
           {
             method: "POST",
             path: `/billing/subscribe`,
@@ -2992,8 +2597,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      "change-plan": (input: BillingChangePlanInput, requestOptions?: RequestOptions) =>
-        request<BillingChangePlanOutput>(
+      "change-plan": (input: Types.BillingChangePlanInput, requestOptions?: RequestOptions) =>
+        request<Types.BillingChangePlanOutput>(
           {
             method: "POST",
             path: `/billing/change-plan`,
@@ -3005,7 +2610,7 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       cancel: (requestOptions?: RequestOptions) =>
-        request<BillingCancelOutput>(
+        request<Types.BillingCancelOutput>(
           {
             method: "POST",
             path: `/billing/cancel`,
@@ -3016,7 +2621,7 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       portal: (requestOptions?: RequestOptions) =>
-        request<BillingPortalOutput>(
+        request<Types.BillingPortalOutput>(
           {
             method: "POST",
             path: `/billing/portal`,
@@ -3029,12 +2634,12 @@ export function make(options: ClientOptions) {
     },
     onboarding: {
       get: (requestOptions?: RequestOptions) =>
-        request<OnboardingGetOutput>(
+        request<Types.OnboardingGetOutput>(
           { method: "GET", path: `/onboarding`, successStatus: 200, declaredStatuses: [401, 403], empty: false },
           requestOptions,
         ),
-      complete: (input: OnboardingCompleteInput, requestOptions?: RequestOptions) =>
-        request<OnboardingCompleteOutput>(
+      complete: (input: Types.OnboardingCompleteInput, requestOptions?: RequestOptions) =>
+        request<Types.OnboardingCompleteOutput>(
           {
             method: "POST",
             path: `/onboarding/complete`,
@@ -3045,8 +2650,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      dismiss: (input: OnboardingDismissInput, requestOptions?: RequestOptions) =>
-        request<OnboardingDismissOutput>(
+      dismiss: (input: Types.OnboardingDismissInput, requestOptions?: RequestOptions) =>
+        request<Types.OnboardingDismissOutput>(
           {
             method: "POST",
             path: `/onboarding/dismiss`,
@@ -3059,8 +2664,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "channel-install": {
-      list: (input: ChannelInstallListInput, requestOptions?: RequestOptions) =>
-        request<ChannelInstallListOutput>(
+      list: (input: Types.ChannelInstallListInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelInstallListOutput>(
           {
             method: "GET",
             path: `/channel-installs`,
@@ -3071,8 +2676,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      update: (input: ChannelInstallUpdateInput, requestOptions?: RequestOptions) =>
-        request<ChannelInstallUpdateOutput>(
+      update: (input: Types.ChannelInstallUpdateInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelInstallUpdateOutput>(
           {
             method: "PATCH",
             path: `/channel-installs/${encodeURIComponent(input.id)}`,
@@ -3083,8 +2688,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      remove: (input: ChannelInstallRemoveInput, requestOptions?: RequestOptions) =>
-        request<ChannelInstallRemoveOutput>(
+      remove: (input: Types.ChannelInstallRemoveInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelInstallRemoveOutput>(
           {
             method: "POST",
             path: `/channel-installs/${encodeURIComponent(input.id)}/remove`,
@@ -3097,8 +2702,8 @@ export function make(options: ClientOptions) {
         ),
     },
     "channel-mapping": {
-      list: (input: ChannelMappingListInput, requestOptions?: RequestOptions) =>
-        request<ChannelMappingListOutput>(
+      list: (input: Types.ChannelMappingListInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelMappingListOutput>(
           {
             method: "GET",
             path: `/channel-mappings`,
@@ -3114,8 +2719,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: ChannelMappingCreateInput, requestOptions?: RequestOptions) =>
-        request<ChannelMappingCreateOutput>(
+      create: (input: Types.ChannelMappingCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelMappingCreateOutput>(
           {
             method: "POST",
             path: `/channel-mappings`,
@@ -3134,8 +2739,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      remove: (input: ChannelMappingRemoveInput, requestOptions?: RequestOptions) =>
-        request<ChannelMappingRemoveOutput>(
+      remove: (input: Types.ChannelMappingRemoveInput, requestOptions?: RequestOptions) =>
+        request<Types.ChannelMappingRemoveOutput>(
           {
             method: "POST",
             path: `/channel-mappings/${encodeURIComponent(input.id)}/remove`,
@@ -3150,7 +2755,7 @@ export function make(options: ClientOptions) {
     "channel-connect": {
       "channel-provider": {
         list: (requestOptions?: RequestOptions) =>
-          request<ChannelConnectChannelProviderListOutput>(
+          request<Types.ChannelConnectChannelProviderListOutput>(
             {
               method: "GET",
               path: `/channel-providers`,
@@ -3162,8 +2767,8 @@ export function make(options: ClientOptions) {
           ),
       },
       "channel-install": {
-        start: (input: ChannelConnectChannelInstallStartInput, requestOptions?: RequestOptions) =>
-          request<ChannelConnectChannelInstallStartOutput>(
+        start: (input: Types.ChannelConnectChannelInstallStartInput, requestOptions?: RequestOptions) =>
+          request<Types.ChannelConnectChannelInstallStartOutput>(
             {
               method: "POST",
               path: `/channel-installs/start`,
@@ -3174,8 +2779,11 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        "request-connect": (input: ChannelConnectChannelInstallRequestConnectInput, requestOptions?: RequestOptions) =>
-          request<ChannelConnectChannelInstallRequestConnectOutput>(
+        "request-connect": (
+          input: Types.ChannelConnectChannelInstallRequestConnectInput,
+          requestOptions?: RequestOptions,
+        ) =>
+          request<Types.ChannelConnectChannelInstallRequestConnectOutput>(
             {
               method: "POST",
               path: `/channel-installs/request-connect`,
@@ -3188,8 +2796,8 @@ export function make(options: ClientOptions) {
           ),
       },
       "channel-place": {
-        list: (input: ChannelConnectChannelPlaceListInput, requestOptions?: RequestOptions) =>
-          request<ChannelConnectChannelPlaceListOutput>(
+        list: (input: Types.ChannelConnectChannelPlaceListInput, requestOptions?: RequestOptions) =>
+          request<Types.ChannelConnectChannelPlaceListOutput>(
             {
               method: "GET",
               path: `/channel-places`,
@@ -3204,7 +2812,7 @@ export function make(options: ClientOptions) {
     },
     repository: {
       list: (requestOptions?: RequestOptions) =>
-        request<RepositoryListOutput>(
+        request<Types.RepositoryListOutput>(
           { method: "GET", path: `/repositories`, successStatus: 200, declaredStatuses: [401, 403, 503], empty: false },
           requestOptions,
         ),
@@ -3212,15 +2820,15 @@ export function make(options: ClientOptions) {
     "sign-in": {
       "sign-in-provider": {
         list: (requestOptions?: RequestOptions) =>
-          request<SignInSignInProviderListOutput>(
+          request<Types.SignInSignInProviderListOutput>(
             { method: "GET", path: `/sign-in-providers`, successStatus: 200, declaredStatuses: [], empty: false },
             requestOptions,
           ),
       },
     },
     infra: {
-      pull: (input?: InfraPullInput, requestOptions?: RequestOptions) =>
-        request<InfraPullOutput>(
+      pull: (input?: Types.InfraPullInput, requestOptions?: RequestOptions) =>
+        request<Types.InfraPullOutput>(
           {
             method: "POST",
             path: `/infra/pull`,
@@ -3231,8 +2839,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      plan: (input: InfraPlanInput, requestOptions?: RequestOptions) =>
-        request<InfraPlanOutput>(
+      plan: (input: Types.InfraPlanInput, requestOptions?: RequestOptions) =>
+        request<Types.InfraPlanOutput>(
           {
             method: "POST",
             path: `/infra/plan`,
@@ -3243,8 +2851,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      apply: (input: InfraApplyInput, requestOptions?: RequestOptions) =>
-        request<InfraApplyOutput>(
+      apply: (input: Types.InfraApplyInput, requestOptions?: RequestOptions) =>
+        request<Types.InfraApplyOutput>(
           {
             method: "POST",
             path: `/infra/apply`,
@@ -3263,8 +2871,8 @@ export function make(options: ClientOptions) {
         ),
     },
     insights: {
-      query: (input: InsightsQueryInput, requestOptions?: RequestOptions) =>
-        request<InsightsQueryOutput>(
+      query: (input: Types.InsightsQueryInput, requestOptions?: RequestOptions) =>
+        request<Types.InsightsQueryOutput>(
           {
             method: "GET",
             path: `/insights`,
@@ -3291,8 +2899,8 @@ export function make(options: ClientOptions) {
         ),
     },
     feedback: {
-      report: (input: FeedbackReportInput, requestOptions?: RequestOptions) =>
-        request<FeedbackReportOutput>(
+      report: (input: Types.FeedbackReportInput, requestOptions?: RequestOptions) =>
+        request<Types.FeedbackReportOutput>(
           {
             method: "POST",
             path: `/feedback`,

@@ -7,7 +7,7 @@ import type { Types } from "./types.js"
 
 function renderEndpoint(group: Types.Group, endpoint: Types.Endpoint) {
   const inputMode = Operations.promiseInputMode(endpoint)
-  const input = `${Names.promiseTypePrefix(group.identifier, endpoint.clientPath)}Input`
+  const input = `Types.${Names.promiseTypePrefix(group.identifier, endpoint.clientPath)}Input`
   const key = [group.identifier, ...endpoint.clientPath].map((part) => JSON.stringify(part)).join(", ")
   const call = `client${group.endpoints[0]?.topLevel ? "" : `[${JSON.stringify(group.identifier)}]`}${endpoint.clientPath.map((part) => `[${JSON.stringify(part)}]`).join("")}`
   if (endpoint.endpoint.method !== "GET") {
@@ -25,13 +25,6 @@ export function emitReactQuery(contract: Types.Contract, options: { readonly cli
     ...group,
     endpoints: group.endpoints.filter((endpoint) => endpoint.operation.success !== "stream"),
   }))
-  const inputs = groups.flatMap((group) =>
-    group.endpoints.flatMap((endpoint) =>
-      Operations.promiseInputMode(endpoint) === "none"
-        ? []
-        : [`${Names.promiseTypePrefix(group.identifier, endpoint.clientPath)}Input`],
-    ),
-  )
   const fields = groups.flatMap((group) => {
     if (group.endpoints.length === 0) return []
     const tree = ClientTree.renderClientTree(
@@ -56,7 +49,7 @@ export function emitReactQuery(contract: Types.Contract, options: { readonly cli
     files: [
       {
         path: "query.ts",
-        content: `${imports.length === 0 ? "" : `import { ${imports.join(", ")} } from "@tanstack/react-query"\n`}import type { ${["Ren", ...inputs].join(", ")} } from ${JSON.stringify(options.client)}\n\nexport function make(client: ReturnType<typeof Ren.make>) {\n  return { ${fields.join(", ")} }\n}\n`,
+        content: `${imports.length === 0 ? "" : `import { ${imports.join(", ")} } from "@tanstack/react-query"\n`}import type * as Types from ${JSON.stringify(options.client)}\n\nexport function make(client: ReturnType<typeof Types.Ren.make>) {\n  return { ${fields.join(", ")} }\n}\n`,
       },
       { path: "index.ts", content: 'export * as RenQuery from "./query.js"\n' },
     ],

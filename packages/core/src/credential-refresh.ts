@@ -46,8 +46,6 @@ export class Refreshers extends Context.Service<Refreshers, ReadonlyMap<Credenti
   "@ren/core/CredentialRefresh/Refreshers",
 ) {}
 
-export const layerNoRefreshers = Layer.succeed(Refreshers, new Map())
-
 export interface Interface {
   readonly sweep: Effect.Effect<void>
   readonly refresh: (id: Credential.ID, options: { readonly revision?: number }) => Effect.Effect<void>

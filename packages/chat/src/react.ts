@@ -212,10 +212,6 @@ export const useShellOutput = (view: ChatAtoms.ShellView) => useAtomValue(useAto
 
 export const useModels = (sessionID: Session.ID) => useAtomValue(useAtoms().models(sessionID))
 
-export const useAgents = (sessionID: Session.ID) => useAtomValue(useAtoms().agents(sessionID))
-
-export const useSkills = (sessionID: Session.ID) => useAtomValue(useAtoms().skills(sessionID))
-
 export const useCommands = (sessionID: Session.ID) => useAtomValue(useAtoms().commands(sessionID))
 
 export const useFiles = (search: ChatAtoms.FileQuery) => useAtomValue(useAtoms().files(search))
@@ -272,8 +268,6 @@ export const useVcsProjects = (root: Session.ID) => useRefreshable(useAtoms().vc
 export const useVcsDiff = (view: ChatAtoms.PathView & { readonly mode: SessionVcs.Mode }) =>
   useRefreshable(useAtoms().vcsDiff(view))
 
-export const useRunningShells = (root: Session.ID) => useAtomValue(useAtoms().runningShells(root))
-
 export const useShell = (view: Omit<ChatAtoms.ShellView, "running">) => useAtomValue(useAtoms().shell(view))
 
 export function useAttention(sessionId: string, options: { readonly busy: boolean }): Family.Attention {
@@ -284,8 +278,6 @@ export function useAttention(sessionId: string, options: { readonly busy: boolea
   )
   return attention ?? (options.busy ? "running" : "idle")
 }
-
-export const useStatus = (sessionID: Session.ID) => useAtomValue(useAtoms().status(sessionID))
 
 export const useAction = <A, E, Args extends ReadonlyArray<unknown>>(
   sessionID: Session.ID,

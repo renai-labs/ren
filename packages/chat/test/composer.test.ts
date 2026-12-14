@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test"
 import { Session } from "@ren/schema/session"
 import type { SessionInbox } from "@ren/schema/session/inbox"
 import { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { DateTime } from "effect"
 import { Composer } from "../src/composer.js"
 import { Mentions } from "../src/mentions.js"
@@ -226,25 +225,6 @@ describe("Composer queue", () => {
 })
 
 describe("Composer model", () => {
-  const models: ReadonlyArray<SessionModel.Info> = [
-    { id: "a", providerID: "p", name: "A", variants: [{ id: "high" }], input: [], limit: { context: 1, output: 1 } },
-    { id: "b", providerID: "p", name: "B", variants: [], input: [], limit: { context: 1, output: 1 } },
-  ]
-
-  test("shows the draft's model while the list has it, then the session's model, then the first model", () => {
-    expect(
-      Composer.model({ ...draft(""), model: { id: "b", providerID: "p" } }, { id: "a", providerID: "p" }, models),
-    ).toEqual({
-      id: "b",
-      providerID: "p",
-    })
-    expect(
-      Composer.model({ ...draft(""), model: { id: "gone", providerID: "p" } }, { id: "a", providerID: "p" }, models),
-    ).toEqual({ id: "a", providerID: "p" })
-    expect(Composer.model(draft(""), undefined, models)).toEqual({ id: "a", providerID: "p" })
-    expect(Composer.model(draft(""), undefined, [])).toBeUndefined()
-  })
-
   test("switches the model with a steer only when the draft picked another model or variant", () => {
     const current = { id: "a", providerID: "p" }
     expect(Composer.switching(draft(""), current)).toBeUndefined()
@@ -258,13 +238,6 @@ describe("Composer model", () => {
 
 describe("Composer lists", () => {
   test("hides OpenCode's built-in skills and commands, which members can't use in Ren", () => {
-    expect(
-      Composer.offeredSkills([
-        { id: "opencode", name: "opencode" },
-        { id: "report", name: "report" },
-        { id: "release-notes", name: "Release notes" },
-      ]).map((skill) => skill.id),
-    ).toEqual(["release-notes"])
     expect(
       Composer.offeredCommands([{ name: "init" }, { name: "review" }, { name: "deploy" }]).map(
         (command) => command.name,

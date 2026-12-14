@@ -1,9 +1,35 @@
-import { AREAS } from "./catalog.js"
-import { rngFor, pick, type Rng } from "./rng.js"
-import { costPerMs, tokensPerUsd } from "./simulate.js"
-import { MINUTE, startOfDay } from "./time.js"
-import { activeBetween, visitAt } from "./timeline.js"
-import type { FactoryTask, FactoryWorld, HumanGate, Stage, Timeline, Visit } from "./types.js"
+import {
+  AREAS,
+  MINUTE,
+  activeBetween,
+  costPerMs,
+  pick,
+  rngFor,
+  startOfDay,
+  tokensPerUsd,
+  visitAt,
+  type FactoryTask,
+  type FactoryTaskEvent,
+  type FactoryWorld,
+  type HumanGate,
+  type Rng,
+  type Stage,
+  type Timeline,
+  type Visit,
+} from "@ren/ui/factory-model"
+
+export const STAGES = ["backlog", "plan", "build", "review", "qa", "monitoring"] as const satisfies ReadonlyArray<Stage>
+
+export const STAGE_TITLES: Record<Stage, string> = {
+  backlog: "Backlog",
+  plan: "Plan",
+  build: "Build",
+  review: "Review",
+  qa: "QA",
+  monitoring: "Monitoring",
+}
+
+export type FactoryEventType = FactoryTaskEvent["type"]
 
 type CardPhase = "backlog" | "queued" | "working" | "waiting"
 

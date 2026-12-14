@@ -10,7 +10,7 @@ import { FileName } from "@ren/util/file-name"
 import { IconFile, IconFolder, IconTrash } from "@tabler/icons-react"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { formatBytes } from "../lib/format.js"
 import { QueryResult } from "../lib/query-result.js"
 import { RouterContext } from "../lib/router-context.js"
@@ -97,10 +97,9 @@ function EntryRow(props: {
                 label: "Delete",
                 icon: IconTrash,
                 onSelect: () =>
-                  remove.mutateAsync({ ...props.scope, path: entry.path }).then(
-                    () => toast.success(`${name} deleted`),
-                    (error: unknown) => toast.error("Could not delete the file", { description: errorMessage(error) }),
-                  ),
+                  remove
+                    .mutateAsync({ ...props.scope, path: entry.path })
+                    .then(() => toast.success(`${name} deleted`), toastError("Could not delete the file")),
                 confirm: {
                   title: `Delete ${name}?`,
                   description: "Agents stop remembering what it says, and you can’t undo this.",

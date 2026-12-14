@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { Button } from "@ren/ui/button"
 import { EmptyState } from "../../components/empty-state.js"
 import { PageActions } from "../../components/page.js"
-import { PeriodSelect } from "../../components/period-select.js"
+import { OptionSelect } from "../../components/option-select.js"
 import { Insights } from "../../lib/insights.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useNow } from "../../lib/use-now.js"
@@ -67,8 +67,9 @@ export function UsageView(props: {
       <PageActions>
         {props.actions}
         <UsageFilter scope={props.scope} search={props.search} onSearchChange={props.onSearchChange} />
-        <PeriodSelect
+        <OptionSelect
           label="Usage period"
+          className="w-36"
           value={UsageQuery.periodOf(props.search)}
           options={Insights.periods}
           onChange={(period) => props.onSearchChange({ period })}

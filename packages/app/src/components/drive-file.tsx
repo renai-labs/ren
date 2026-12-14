@@ -1,8 +1,7 @@
 import { createContext, use, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { FileName } from "@ren/util/file-name"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { useDriveDownload, useDriveLink } from "../lib/use-drive-file.js"
 import { ImageThumbnail } from "./image-set.js"
 import { blockImage } from "./markdown-image.js"
@@ -11,10 +10,7 @@ export const DriveSpace = createContext<string | undefined>(undefined)
 
 export function useOpenDriveFile() {
   const save = useDriveDownload(use(DriveSpace))
-  return (path: string) =>
-    void save(path).catch((error: unknown) =>
-      toast.error(`Couldn’t open ${FileName.base(path)}`, { description: errorMessage(error) }),
-    )
+  return (path: string) => void save(path).catch(toastError(`Couldn’t open ${FileName.base(path)}`))
 }
 
 export function DriveImage(props: { path: string; alt: string }) {

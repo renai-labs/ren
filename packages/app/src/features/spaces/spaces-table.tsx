@@ -12,7 +12,7 @@ import { Loading } from "@ren/ui/loading"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { TableCard, TableEmpty } from "../../components/page.js"
 import { RowMenu } from "../../components/row-menu.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { initials, plural } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
@@ -95,7 +95,7 @@ function JoinButton(props: { space: SpaceInfo }) {
               toast.success(`Joined ${space.name}`)
               void navigate({ to: "/spaces/$spaceId", params: { spaceId: space.id } })
             },
-            onError: (error) => toast.error("Could not join the space", { description: errorMessage(error) }),
+            onError: toastError("Could not join the space"),
           },
         )
       }
@@ -162,8 +162,7 @@ function SpaceRow(props: { space: SpaceInfo; browsing: boolean; pinned: boolean;
                             { id: space.id },
                             {
                               onSuccess: () => toast.success(`${space.name} archived`),
-                              onError: (error) =>
-                                toast.error("Could not archive the space", { description: errorMessage(error) }),
+                              onError: toastError("Could not archive the space"),
                             },
                           ),
                         confirm: {

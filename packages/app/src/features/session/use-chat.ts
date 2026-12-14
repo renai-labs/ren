@@ -30,7 +30,7 @@ import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useModels } from "../../lib/use-models.js"
 import { useSpaces } from "../../lib/use-spaces.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
 import { notificationsOf } from "./chat-view.js"
 import { useStartingChat } from "../../lib/chat.js"
@@ -206,10 +206,7 @@ const viewerOf = (user: {
 function useBackgroundWork(root: Session.ID, child: Session.ID | undefined, activity: ReadonlyArray<Family.Activity>) {
   const background = ChatReact.useAction(root, (opened) => opened.background)
   const blocking = activity.some((item) => item.blocking)
-  const move = () =>
-    void background().catch((error: unknown) =>
-      toast.error("Could not move the work to the background", { description: errorMessage(error) }),
-    )
+  const move = () => void background().catch(toastError("Could not move the work to the background"))
   Keyboard.useKeyDown((event) => {
     if (child || !blocking || event.key !== "b" || !event.ctrlKey || event.metaKey || event.altKey) return
     event.preventDefault()
@@ -362,14 +359,8 @@ export function useChat(
     browserIds,
     running,
     queued: Composer.queued(ChatState.pending(state, root)),
-    removeQueued: (id: SessionMessage.ID) =>
-      void cancelQueued(id).catch((error: unknown) =>
-        toast.error("Could not remove the message", { description: errorMessage(error) }),
-      ),
-    sendQueuedNow: (id: SessionMessage.ID) =>
-      void steerQueued(id).catch((error: unknown) =>
-        toast.error("Could not send the message now", { description: errorMessage(error) }),
-      ),
+    removeQueued: (id: SessionMessage.ID) => void cancelQueued(id).catch(toastError("Could not remove the message")),
+    sendQueuedNow: (id: SessionMessage.ID) => void steerQueued(id).catch(toastError("Could not send the message now")),
     reverted,
     reverting,
     failed: AsyncResult.isFailure(view.session.state),
@@ -410,7 +401,7 @@ export function useChat(
         text: `I connected ${app}.`,
         delivery: running ? ChatPreferences.followUp.read(platform.storage) : "steer",
         ...(model && { model }),
-      }).catch((error: unknown) => toast.error("Could not send your message", { description: errorMessage(error) }))
+      }).catch(toastError("Could not send your message"))
     },
     resend: (text: string) => {
       const model = switchTo()
@@ -419,37 +410,22 @@ export function useChat(
         text,
         delivery: "steer",
         ...(model && { model }),
-      }).catch((error: unknown) => toast.error("Could not send your message", { description: errorMessage(error) }))
+      }).catch(toastError("Could not send your message"))
     },
-    retryUnsent: (id: SessionMessage.ID) =>
-      void retryMessage(id).catch((error: unknown) =>
-        toast.error("Could not send your message", { description: errorMessage(error) }),
-      ),
+    retryUnsent: (id: SessionMessage.ID) => void retryMessage(id).catch(toastError("Could not send your message")),
     removeUnsent: (id: SessionMessage.ID) =>
-      void removeMessage(id).then(
-        (item) => {
-          if (!item) return
-          draftStore.update((current) => {
-            const next = Composer.recall(current, item)
-            return item.files?.length && spaceId && !next.chat
-              ? Composer.withChat(next, { sessionId: root, spaceId })
-              : next
-          })
-        },
-        (error: unknown) => toast.error("Could not remove your message", { description: errorMessage(error) }),
-      ),
-    stop: () =>
-      void interrupt().catch((error: unknown) =>
-        toast.error("Could not stop Ren", { description: errorMessage(error) }),
-      ),
-    loadMore: () =>
-      void loadMore().catch((error: unknown) =>
-        toast.error("Could not load earlier messages", { description: errorMessage(error) }),
-      ),
-    loadAll: () =>
-      void loadAll().catch((error: unknown) =>
-        toast.error("Could not load earlier messages", { description: errorMessage(error) }),
-      ),
+      void removeMessage(id).then((item) => {
+        if (!item) return
+        draftStore.update((current) => {
+          const next = Composer.recall(current, item)
+          return item.files?.length && spaceId && !next.chat
+            ? Composer.withChat(next, { sessionId: root, spaceId })
+            : next
+        })
+      }, toastError("Could not remove your message")),
+    stop: () => void interrupt().catch(toastError("Could not stop Ren")),
+    loadMore: () => void loadMore().catch(toastError("Could not load earlier messages")),
+    loadAll: () => void loadAll().catch(toastError("Could not load earlier messages")),
     edit: (message: SessionMessage.User, text: string) => {
       setReverting(true)
       const request = Composer.request({ ...Composer.fromMessage(message), text })
@@ -463,34 +439,22 @@ export function useChat(
             ...(model && { model }),
           }),
         )
-        .catch((error: unknown) => toast.error("Could not edit your message", { description: errorMessage(error) }))
+        .catch(toastError("Could not edit your message"))
         .finally(() => setReverting(false))
     },
     rename,
     apps: { open: appsOpen, onOpenChange: setAppsOpen },
     prompted: ChatState.visibleUserMessages(state, root).length > 0,
     undo: () =>
-      void undo().then(
-        (message) => {
-          if (Option.isSome(message))
-            draftStore.update((current) => Composer.fromHistory(current, Composer.fromMessage(message.value)))
-        },
-        (error: unknown) => toast.error("Could not undo the last message", { description: errorMessage(error) }),
-      ),
-    compact: () =>
-      void compact(switchTo()).catch((error: unknown) =>
-        toast.error("Could not compact the chat", { description: errorMessage(error) }),
-      ),
-    restore: () =>
-      void redo().catch((error: unknown) =>
-        toast.error("Could not restore messages", { description: errorMessage(error) }),
-      ),
+      void undo().then((message) => {
+        if (Option.isSome(message))
+          draftStore.update((current) => Composer.fromHistory(current, Composer.fromMessage(message.value)))
+      }, toastError("Could not undo the last message")),
+    compact: () => void compact(switchTo()).catch(toastError("Could not compact the chat")),
+    restore: () => void redo().catch(toastError("Could not restore messages")),
     reopen,
     retryNow: () => void retryNow(),
-    retry: () =>
-      void restart().catch((error: unknown) =>
-        toast.error("Could not start this chat again", { description: errorMessage(error) }),
-      ),
+    retry: () => void restart().catch(toastError("Could not start this chat again")),
     openChild: (id: Session.ID | undefined) => (options.onChild ? options.onChild(id) : setLocalChild(id)),
     archive: () =>
       archive.mutateAsync(
@@ -606,10 +570,7 @@ export function useSubagentChat(root: Session.ID, child: Session.ID) {
     more: ChatState.more(view.state, child),
     loading: view.loading,
     loadingHistory: ChatState.loadingHistory(view.state, child),
-    loadMore: () =>
-      void loadMore().catch((error: unknown) =>
-        toast.error("Could not load earlier messages", { description: errorMessage(error) }),
-      ),
+    loadMore: () => void loadMore().catch(toastError("Could not load earlier messages")),
     fold,
     detail,
     foldMessages,

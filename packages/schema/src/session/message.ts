@@ -405,7 +405,6 @@ export type Info =
   | Assistant
   | Compaction
   | Idle
-export type Type = Info["type"]
 
 export interface Page extends Schema.Schema.Type<typeof Page> {}
 export const Page = Schema.Struct({

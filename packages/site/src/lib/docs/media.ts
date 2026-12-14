@@ -1,6 +1,6 @@
 import type { ImageMetadata } from "astro"
 
-const images = import.meta.glob<ImageMetadata>("/src/assets/docs/**/*.png", {
+const images = import.meta.glob<ImageMetadata>("/src/assets/docs/**/*.webp", {
   eager: true,
   import: "default",
 })
@@ -16,11 +16,11 @@ function lookup<T>(files: Record<string, T>, file: string) {
   return found
 }
 
-export const image = (id: string) => lookup(images, `${id}.png`)
+export const image = (id: string) => lookup(images, `${id}.webp`)
 
-export const darkImage = (id: string): ImageMetadata | undefined => images[`/src/assets/docs/${id}.dark.png`]
+export const darkImage = (id: string): ImageMetadata | undefined => images[`/src/assets/docs/${id}.dark.webp`]
 
 export const video = (id: string) => ({
   src: lookup(videos, `${id}.mp4`),
-  poster: lookup(images, `${id}.poster.png`),
+  poster: lookup(images, `${id}.poster.webp`),
 })

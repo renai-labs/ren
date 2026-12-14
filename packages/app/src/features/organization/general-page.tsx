@@ -13,7 +13,7 @@ import { Page, Row, Rows, Section } from "../../components/page.js"
 import { ResourceAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
 import { useMe } from "../../lib/use-me.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { organizationOptions } from "../../lib/auth.js"
 import { RouterContext } from "../../lib/router-context.js"
 
@@ -30,7 +30,7 @@ export function GeneralSettingsPage() {
   const save = (next: SettingsInfo) =>
     update.mutateAsync(
       { id: me.organization.id, settings: next },
-      { onError: (error) => toast.error("Couldn’t save the settings", { description: errorMessage(error) }) },
+      { onError: toastError("Couldn’t save the settings") },
     )
   const saveSettings = (patch: Partial<SettingsInfo>) => save({ ...current, ...patch })
   const chooseTimezone = (timezone: string) =>

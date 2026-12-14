@@ -9,7 +9,7 @@ import { SpaceJoinRequest } from "@ren/schema/space-join-request"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
 import { Textarea } from "@ren/ui/textarea"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { formText } from "../../lib/format.js"
 import { RouterContext } from "../../lib/router-context.js"
 
@@ -22,7 +22,7 @@ function AskToJoinDialog(props: { space: SpaceInfo; open: boolean; onOpenChange:
       props.onOpenChange(false)
       toast.success(`Asked to join ${space.name}`)
     },
-    onError: (error) => toast.error("Could not send the request", { description: errorMessage(error) }),
+    onError: toastError("Could not send the request"),
   })
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -88,7 +88,7 @@ export function AskToJoin(props: { space: SpaceInfo; size?: "default" | "sm" | u
               { id: requestId },
               {
                 onSuccess: () => toast.success(`Request to join ${space.name} cancelled`),
-                onError: (error) => toast.error("Could not cancel the request", { description: errorMessage(error) }),
+                onError: toastError("Could not cancel the request"),
               },
             )
           }

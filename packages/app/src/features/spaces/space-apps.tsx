@@ -27,7 +27,7 @@ import { Loading } from "@ren/ui/loading"
 import { ProfileDialog, type ProfileTarget } from "../../components/profile-dialog.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { Search } from "@ren/schema/search"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { useApp, useApps } from "../../lib/use-app.js"
 import { fromApp, isBundle, listNames, source, statusOf, waitsForUser, type CatalogApp } from "../../lib/apps.js"
 import { pickerPageSize } from "../../lib/pagination.js"
@@ -134,8 +134,7 @@ function useRemoveApp(space: { id: string; name: string; kind: string; membershi
               description.length > 0 ? { description: description.join(" ") } : {},
             )
           },
-          (error: unknown) =>
-            toast.error(`Couldn’t remove ${app.name} from ${space.name}`, { description: errorMessage(error) }),
+          toastError(`Couldn’t remove ${app.name} from ${space.name}`),
         ),
     }
   }

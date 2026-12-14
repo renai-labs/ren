@@ -4,7 +4,7 @@ import { Drive } from "@ren/schema/drive"
 import { toast } from "@ren/ui/sonner"
 import { FileName } from "@ren/util/file-name"
 import type { Attached, Upload } from "../components/markdown-editor.js"
-import { errorMessage } from "./errors.js"
+import { errorMessage, toastError } from "./errors.js"
 import { formatBytes } from "./format.js"
 import { RouterContext } from "./router-context.js"
 
@@ -107,8 +107,6 @@ export function useHeldFiles() {
       : undefined,
     without: (markdown: string) => [...held.current.keys()].reduce(withoutLink, markdown),
     attach: (task: Place & { readonly id: string; readonly identifier: string }, markdown: string) =>
-      void send(task, markdown).catch((error: unknown) =>
-        toast.error(`Couldn’t add the files to ${task.identifier}`, { description: errorMessage(error) }),
-      ),
+      void send(task, markdown).catch(toastError(`Couldn’t add the files to ${task.identifier}`)),
   }
 }

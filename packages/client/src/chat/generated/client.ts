@@ -1,80 +1,4 @@
-import type {
-  EventSubscribeOutput,
-  ModelListOutput,
-  SessionGetInput,
-  SessionGetOutput,
-  SessionMessagesInput,
-  SessionMessagesOutput,
-  SessionMessageInput,
-  SessionMessageOutput,
-  SessionChildrenInput,
-  SessionChildrenOutput,
-  SessionInboxListInput,
-  SessionInboxListOutput,
-  SessionPermissionListInput,
-  SessionPermissionListOutput,
-  SessionFormListInput,
-  SessionFormListOutput,
-  SessionPromptInput,
-  SessionPromptOutput,
-  SessionCompactInput,
-  SessionCompactOutput,
-  SessionInterruptInput,
-  SessionInterruptOutput,
-  SessionBackgroundInput,
-  SessionBackgroundOutput,
-  SessionRenameInput,
-  SessionRenameOutput,
-  SessionRevertStageInput,
-  SessionRevertStageOutput,
-  SessionRevertClearInput,
-  SessionRevertClearOutput,
-  SessionRevertCommitInput,
-  SessionRevertCommitOutput,
-  SessionInboxCancelInput,
-  SessionInboxCancelOutput,
-  SessionInboxUpdateInput,
-  SessionInboxUpdateOutput,
-  SessionCommandInput,
-  SessionCommandOutput,
-  SessionModelSwitchInput,
-  SessionModelSwitchOutput,
-  SessionPermissionReplyInput,
-  SessionPermissionReplyOutput,
-  SessionFormReplyInput,
-  SessionFormReplyOutput,
-  SessionFormCancelInput,
-  SessionFormCancelOutput,
-  SessionStatusOutput,
-  ShellListInput,
-  ShellListOutput,
-  ShellCreateInput,
-  ShellCreateOutput,
-  ShellGetInput,
-  ShellGetOutput,
-  ShellOutputInput,
-  ShellOutputOutput,
-  ShellRemoveInput,
-  ShellRemoveOutput,
-  AgentListInput,
-  AgentListOutput,
-  SkillListInput,
-  SkillListOutput,
-  CommandListInput,
-  CommandListOutput,
-  FileSearchInput,
-  FileSearchOutput,
-  FileListInput,
-  FileListOutput,
-  FileReadInput,
-  FileReadOutput,
-  VcsGetInput,
-  VcsGetOutput,
-  VcsProjectsInput,
-  VcsProjectsOutput,
-  VcsDiffInput,
-  VcsDiffOutput,
-} from "./types.js"
+import type * as Types from "./types.js"
 import { ClientError } from "./client-error.js"
 
 export interface ClientOptions {
@@ -219,22 +143,22 @@ export function make(options: ClientOptions) {
 
   return {
     event: {
-      subscribe: (requestOptions?: RequestOptions): AsyncIterable<EventSubscribeOutput> =>
-        sse<EventSubscribeOutput>(
+      subscribe: (requestOptions?: RequestOptions): AsyncIterable<Types.EventSubscribeOutput> =>
+        sse<Types.EventSubscribeOutput>(
           { method: "GET", path: `/chat/event`, successStatus: 200, declaredStatuses: [], empty: false },
           requestOptions,
         ),
     },
     model: {
       list: (requestOptions?: RequestOptions) =>
-        request<ModelListOutput>(
+        request<Types.ModelListOutput>(
           { method: "GET", path: `/chat/model`, successStatus: 200, declaredStatuses: [], empty: false },
           requestOptions,
         ),
     },
     session: {
-      get: (input: SessionGetInput, requestOptions?: RequestOptions) =>
-        request<SessionGetOutput>(
+      get: (input: Types.SessionGetInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionGetOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}`,
@@ -244,8 +168,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      messages: (input: SessionMessagesInput, requestOptions?: RequestOptions) =>
-        request<SessionMessagesOutput>(
+      messages: (input: Types.SessionMessagesInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionMessagesOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/message`,
@@ -256,8 +180,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      message: (input: SessionMessageInput, requestOptions?: RequestOptions) =>
-        request<SessionMessageOutput>(
+      message: (input: Types.SessionMessageInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionMessageOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/message/${encodeURIComponent(input.messageID)}`,
@@ -267,8 +191,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      children: (input: SessionChildrenInput, requestOptions?: RequestOptions) =>
-        request<SessionChildrenOutput>(
+      children: (input: Types.SessionChildrenInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionChildrenOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/children`,
@@ -279,8 +203,8 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       inbox: {
-        list: (input: SessionInboxListInput, requestOptions?: RequestOptions) =>
-          request<SessionInboxListOutput>(
+        list: (input: Types.SessionInboxListInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionInboxListOutput>(
             {
               method: "GET",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/inbox`,
@@ -290,8 +214,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        cancel: (input: SessionInboxCancelInput, requestOptions?: RequestOptions) =>
-          request<SessionInboxCancelOutput>(
+        cancel: (input: Types.SessionInboxCancelInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionInboxCancelOutput>(
             {
               method: "DELETE",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/inbox/${encodeURIComponent(input.inboxID)}`,
@@ -301,8 +225,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        update: (input: SessionInboxUpdateInput, requestOptions?: RequestOptions) =>
-          request<SessionInboxUpdateOutput>(
+        update: (input: Types.SessionInboxUpdateInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionInboxUpdateOutput>(
             {
               method: "PATCH",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/inbox/${encodeURIComponent(input.inboxID)}`,
@@ -315,8 +239,8 @@ export function make(options: ClientOptions) {
           ),
       },
       permission: {
-        list: (input: SessionPermissionListInput, requestOptions?: RequestOptions) =>
-          request<SessionPermissionListOutput>(
+        list: (input: Types.SessionPermissionListInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionPermissionListOutput>(
             {
               method: "GET",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/permission`,
@@ -326,8 +250,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        reply: (input: SessionPermissionReplyInput, requestOptions?: RequestOptions) =>
-          request<SessionPermissionReplyOutput>(
+        reply: (input: Types.SessionPermissionReplyInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionPermissionReplyOutput>(
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/permission/${encodeURIComponent(input.requestID)}/reply`,
@@ -340,8 +264,8 @@ export function make(options: ClientOptions) {
           ),
       },
       form: {
-        list: (input: SessionFormListInput, requestOptions?: RequestOptions) =>
-          request<SessionFormListOutput>(
+        list: (input: Types.SessionFormListInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionFormListOutput>(
             {
               method: "GET",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/form`,
@@ -351,8 +275,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        reply: (input: SessionFormReplyInput, requestOptions?: RequestOptions) =>
-          request<SessionFormReplyOutput>(
+        reply: (input: Types.SessionFormReplyInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionFormReplyOutput>(
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/form/${encodeURIComponent(input.formID)}/reply`,
@@ -363,8 +287,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        cancel: (input: SessionFormCancelInput, requestOptions?: RequestOptions) =>
-          request<SessionFormCancelOutput>(
+        cancel: (input: Types.SessionFormCancelInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionFormCancelOutput>(
             {
               method: "DELETE",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/form/${encodeURIComponent(input.formID)}`,
@@ -375,8 +299,8 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
-      prompt: (input: SessionPromptInput, requestOptions?: RequestOptions) =>
-        request<SessionPromptOutput>(
+      prompt: (input: Types.SessionPromptInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionPromptOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/prompt`,
@@ -396,8 +320,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      compact: (input: SessionCompactInput, requestOptions?: RequestOptions) =>
-        request<SessionCompactOutput>(
+      compact: (input: Types.SessionCompactInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionCompactOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/compact`,
@@ -408,8 +332,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      interrupt: (input: SessionInterruptInput, requestOptions?: RequestOptions) =>
-        request<SessionInterruptOutput>(
+      interrupt: (input: Types.SessionInterruptInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionInterruptOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/interrupt`,
@@ -420,8 +344,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      background: (input: SessionBackgroundInput, requestOptions?: RequestOptions) =>
-        request<SessionBackgroundOutput>(
+      background: (input: Types.SessionBackgroundInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionBackgroundOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/background`,
@@ -431,8 +355,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      rename: (input: SessionRenameInput, requestOptions?: RequestOptions) =>
-        request<SessionRenameOutput>(
+      rename: (input: Types.SessionRenameInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionRenameOutput>(
           {
             method: "PATCH",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}`,
@@ -444,8 +368,8 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       revert: {
-        stage: (input: SessionRevertStageInput, requestOptions?: RequestOptions) =>
-          request<SessionRevertStageOutput>(
+        stage: (input: Types.SessionRevertStageInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionRevertStageOutput>(
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/revert`,
@@ -456,8 +380,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        clear: (input: SessionRevertClearInput, requestOptions?: RequestOptions) =>
-          request<SessionRevertClearOutput>(
+        clear: (input: Types.SessionRevertClearInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionRevertClearOutput>(
             {
               method: "DELETE",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/revert`,
@@ -467,8 +391,8 @@ export function make(options: ClientOptions) {
             },
             requestOptions,
           ),
-        commit: (input: SessionRevertCommitInput, requestOptions?: RequestOptions) =>
-          request<SessionRevertCommitOutput>(
+        commit: (input: Types.SessionRevertCommitInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionRevertCommitOutput>(
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/revert/commit`,
@@ -479,8 +403,8 @@ export function make(options: ClientOptions) {
             requestOptions,
           ),
       },
-      command: (input: SessionCommandInput, requestOptions?: RequestOptions) =>
-        request<SessionCommandOutput>(
+      command: (input: Types.SessionCommandInput, requestOptions?: RequestOptions) =>
+        request<Types.SessionCommandOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/command`,
@@ -498,8 +422,8 @@ export function make(options: ClientOptions) {
           requestOptions,
         ),
       model: {
-        switch: (input: SessionModelSwitchInput, requestOptions?: RequestOptions) =>
-          request<SessionModelSwitchOutput>(
+        switch: (input: Types.SessionModelSwitchInput, requestOptions?: RequestOptions) =>
+          request<Types.SessionModelSwitchOutput>(
             {
               method: "POST",
               path: `/chat/session/${encodeURIComponent(input.sessionID)}/model`,
@@ -512,14 +436,14 @@ export function make(options: ClientOptions) {
           ),
       },
       status: (requestOptions?: RequestOptions) =>
-        request<SessionStatusOutput>(
+        request<Types.SessionStatusOutput>(
           { method: "GET", path: `/chat/status`, successStatus: 200, declaredStatuses: [], empty: false },
           requestOptions,
         ),
     },
     shell: {
-      list: (input: ShellListInput, requestOptions?: RequestOptions) =>
-        request<ShellListOutput>(
+      list: (input: Types.ShellListInput, requestOptions?: RequestOptions) =>
+        request<Types.ShellListOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/shell`,
@@ -529,8 +453,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      create: (input: ShellCreateInput, requestOptions?: RequestOptions) =>
-        request<ShellCreateOutput>(
+      create: (input: Types.ShellCreateInput, requestOptions?: RequestOptions) =>
+        request<Types.ShellCreateOutput>(
           {
             method: "POST",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/shell`,
@@ -541,8 +465,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      get: (input: ShellGetInput, requestOptions?: RequestOptions) =>
-        request<ShellGetOutput>(
+      get: (input: Types.ShellGetInput, requestOptions?: RequestOptions) =>
+        request<Types.ShellGetOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/shell/${encodeURIComponent(input.shellID)}`,
@@ -552,8 +476,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      output: (input: ShellOutputInput, requestOptions?: RequestOptions) =>
-        request<ShellOutputOutput>(
+      output: (input: Types.ShellOutputInput, requestOptions?: RequestOptions) =>
+        request<Types.ShellOutputOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/shell/${encodeURIComponent(input.shellID)}/output`,
@@ -564,8 +488,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      remove: (input: ShellRemoveInput, requestOptions?: RequestOptions) =>
-        request<ShellRemoveOutput>(
+      remove: (input: Types.ShellRemoveInput, requestOptions?: RequestOptions) =>
+        request<Types.ShellRemoveOutput>(
           {
             method: "DELETE",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/shell/${encodeURIComponent(input.shellID)}`,
@@ -577,8 +501,8 @@ export function make(options: ClientOptions) {
         ),
     },
     agent: {
-      list: (input: AgentListInput, requestOptions?: RequestOptions) =>
-        request<AgentListOutput>(
+      list: (input: Types.AgentListInput, requestOptions?: RequestOptions) =>
+        request<Types.AgentListOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/agent`,
@@ -590,8 +514,8 @@ export function make(options: ClientOptions) {
         ),
     },
     skill: {
-      list: (input: SkillListInput, requestOptions?: RequestOptions) =>
-        request<SkillListOutput>(
+      list: (input: Types.SkillListInput, requestOptions?: RequestOptions) =>
+        request<Types.SkillListOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/skill`,
@@ -603,8 +527,8 @@ export function make(options: ClientOptions) {
         ),
     },
     command: {
-      list: (input: CommandListInput, requestOptions?: RequestOptions) =>
-        request<CommandListOutput>(
+      list: (input: Types.CommandListInput, requestOptions?: RequestOptions) =>
+        request<Types.CommandListOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/command`,
@@ -616,8 +540,8 @@ export function make(options: ClientOptions) {
         ),
     },
     file: {
-      search: (input: FileSearchInput, requestOptions?: RequestOptions) =>
-        request<FileSearchOutput>(
+      search: (input: Types.FileSearchInput, requestOptions?: RequestOptions) =>
+        request<Types.FileSearchOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/file`,
@@ -628,8 +552,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      list: (input: FileListInput, requestOptions?: RequestOptions) =>
-        request<FileListOutput>(
+      list: (input: Types.FileListInput, requestOptions?: RequestOptions) =>
+        request<Types.FileListOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/file/list`,
@@ -640,8 +564,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      read: (input: FileReadInput, requestOptions?: RequestOptions) =>
-        request<FileReadOutput>(
+      read: (input: Types.FileReadInput, requestOptions?: RequestOptions) =>
+        request<Types.FileReadOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/file/read`,
@@ -654,8 +578,8 @@ export function make(options: ClientOptions) {
         ),
     },
     vcs: {
-      get: (input: VcsGetInput, requestOptions?: RequestOptions) =>
-        request<VcsGetOutput>(
+      get: (input: Types.VcsGetInput, requestOptions?: RequestOptions) =>
+        request<Types.VcsGetOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/vcs`,
@@ -666,8 +590,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      projects: (input: VcsProjectsInput, requestOptions?: RequestOptions) =>
-        request<VcsProjectsOutput>(
+      projects: (input: Types.VcsProjectsInput, requestOptions?: RequestOptions) =>
+        request<Types.VcsProjectsOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/vcs/projects`,
@@ -677,8 +601,8 @@ export function make(options: ClientOptions) {
           },
           requestOptions,
         ),
-      diff: (input: VcsDiffInput, requestOptions?: RequestOptions) =>
-        request<VcsDiffOutput>(
+      diff: (input: Types.VcsDiffInput, requestOptions?: RequestOptions) =>
+        request<Types.VcsDiffOutput>(
           {
             method: "GET",
             path: `/chat/session/${encodeURIComponent(input.sessionID)}/vcs/diff`,

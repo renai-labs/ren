@@ -20,7 +20,7 @@ import { Input } from "@ren/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@ren/ui/input-group"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
-import { errorMessage } from "../lib/errors.js"
+import { errorMessage, toastError } from "../lib/errors.js"
 import { formText } from "../lib/format.js"
 import { RouterContext } from "../lib/router-context.js"
 import { Platform } from "../platform/platform.js"
@@ -48,14 +48,13 @@ export function useArtifactActions() {
       ? (url: string) =>
           void write(url).then(
             () => toast.success("Link copied", { description: url }),
-            (error: unknown) => toast.error("Could not copy the link", { description: errorMessage(error) }),
+            toastError("Could not copy the link"),
           )
       : undefined,
     archive: (artifact: ArtifactInfo) =>
-      archive.mutateAsync({ id: artifact.id }).then(
-        () => toast.success(`“${artifact.title}” archived`),
-        (error: unknown) => toast.error("Could not archive the artifact", { description: errorMessage(error) }),
-      ),
+      archive
+        .mutateAsync({ id: artifact.id })
+        .then(() => toast.success(`“${artifact.title}” archived`), toastError("Could not archive the artifact")),
   }
 }
 

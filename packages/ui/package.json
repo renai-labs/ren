@@ -16,6 +16,7 @@
   "exports": {
     "./styles": "./src/styles/index.css",
     "./styles/fonts": "./src/styles/fonts.css",
+    "./styles/factory": "./src/styles/factory.css",
     "./factory-model": "./src/lib/factory/model.ts",
     "./*": "./src/components/*.tsx"
   },

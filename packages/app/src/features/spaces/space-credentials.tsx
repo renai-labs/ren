@@ -28,7 +28,7 @@ import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { useMe } from "../../lib/use-me.js"
 import { Debounce } from "@ren/client/react"
 import { useSpaces } from "../../lib/use-spaces.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { pickerPageSize } from "../../lib/pagination.js"
 import { Pages } from "../../lib/pages.js"
 import { Search } from "@ren/schema/search"
@@ -140,8 +140,7 @@ export function SpaceCredentialsTab() {
                         { id, owner: { kind: "space", spaceId: space.id } },
                         {
                           onSuccess: () => toast.success(`${label} copied`),
-                          onError: (error) =>
-                            toast.error("Could not copy the secret", { description: errorMessage(error) }),
+                          onError: toastError("Could not copy the secret"),
                         },
                       ))(credential.id, credential.label)
                   }

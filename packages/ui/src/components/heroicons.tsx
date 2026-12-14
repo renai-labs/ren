@@ -5,16 +5,13 @@ import {
   ArchiveBoxIcon,
   ArrowDownIcon,
   ArrowDownTrayIcon,
-  ArrowLeftEndOnRectangleIcon,
   ArrowLeftIcon,
   ArrowPathIcon,
-  ArrowPathRoundedSquareIcon,
   ArrowRightIcon,
   ArrowRightStartOnRectangleIcon,
   ArrowTopRightOnSquareIcon,
   ArrowTurnUpRightIcon,
   ArrowUpIcon,
-  ArrowUpLeftIcon,
   ArrowUpRightIcon,
   ArrowUpTrayIcon,
   ArrowUturnLeftIcon,
@@ -29,13 +26,11 @@ import {
   BookmarkIcon,
   BookmarkSlashIcon,
   BuildingOffice2Icon,
-  BuildingStorefrontIcon,
   CalendarDateRangeIcon,
   CalendarDaysIcon,
   CalendarIcon,
   ChartBarIcon,
   ChartBarSquareIcon,
-  ChartPieIcon,
   ChatBubbleLeftEllipsisIcon,
   ChatBubbleLeftIcon,
   ChatBubbleOvalLeftIcon,
@@ -49,7 +44,6 @@ import {
   ChevronUpIcon,
   CircleStackIcon,
   ClipboardDocumentCheckIcon,
-  ClipboardDocumentListIcon,
   ClockIcon,
   CodeBracketIcon,
   Cog6ToothIcon,
@@ -117,7 +111,6 @@ import {
   StopIcon,
   SunIcon,
   SwatchIcon,
-  TableCellsIcon,
   TagIcon,
   TicketIcon,
   TrashIcon,
@@ -132,7 +125,6 @@ import {
   WrenchIcon,
   WrenchScrewdriverIcon,
   XCircleIcon,
-  ChatBubbleLeftRightIcon,
 } from "@heroicons/react/20/solid"
 
 export * from "#tabler-icons"
@@ -266,9 +258,7 @@ export const IconArrowRight = wrap(ArrowRightIcon)
 export const IconArrowsDiagonal = wrap(ArrowsPointingOutIcon)
 export const IconArrowsDiagonalMinimize2 = wrap(ArrowsPointingInIcon)
 export const IconArrowsExchange = wrap(ArrowsRightLeftIcon)
-export const IconArrowsMinimize = wrap(ArrowsPointingInIcon)
 export const IconArrowUp = wrap(ArrowUpIcon)
-export const IconArrowUpLeft = wrap(ArrowUpLeftIcon)
 export const IconArrowUpRight = wrap(ArrowUpRightIcon)
 export const IconAt = wrap(AtSymbolIcon)
 export const IconAtom = wrap(BeakerIcon)
@@ -286,7 +276,6 @@ export const IconCalendarMonth = wrap(CalendarDaysIcon)
 export const IconCalendarWeek = wrap(CalendarDaysIcon)
 export const IconChartBar = wrap(ChartBarIcon)
 export const IconChartLine = wrap(PresentationChartLineIcon)
-export const IconChartPie = wrap(ChartPieIcon)
 export const IconCheck = wrap(CheckIcon)
 export const IconChecklist = wrap(ClipboardDocumentCheckIcon)
 export const IconChevronDown = wrap(ChevronDownIcon)
@@ -296,7 +285,6 @@ export const IconChevronUp = wrap(ChevronUpIcon)
 export const IconCircleCheck = wrap(CheckCircleIcon)
 export const IconCirclePlus = wrap(PlusCircleIcon)
 export const IconCircleX = wrap(XCircleIcon)
-export const IconClipboardText = wrap(ClipboardDocumentListIcon)
 export const IconClock = wrap(ClockIcon)
 export const IconCode = wrap(CodeBracketIcon)
 export const IconCopy = wrap(DocumentDuplicateIcon)
@@ -318,10 +306,7 @@ export const IconFileDiff = wrap(DocumentTextIcon)
 export const IconFilePencil = wrap(DocumentTextIcon)
 export const IconFiles = wrap(DocumentDuplicateIcon)
 export const IconFileSearch = wrap(DocumentMagnifyingGlassIcon)
-export const IconFileSpreadsheet = wrap(TableCellsIcon)
 export const IconFileText = wrap(DocumentTextIcon)
-export const IconFileTypePdf = wrap(DocumentIcon)
-export const IconFileZip = wrap(ArchiveBoxIcon)
 export const IconFilter2 = wrap(FunnelIcon)
 export const IconFolder = wrap(FolderIcon)
 export const IconGhost = wrap(FaceSmileIcon)
@@ -334,9 +319,6 @@ export const IconInbox = wrap(InboxIcon)
 export const IconInfoCircle = wrap(InformationCircleIcon)
 export const IconKey = wrap(KeyIcon)
 export const IconLanguage = wrap(LanguageIcon)
-export const IconLayoutDashboard = wrap(Squares2X2Icon)
-export const IconLayoutGrid = wrap(BuildingStorefrontIcon)
-export const IconLayoutGridFilled = wrap(Squares2X2Icon)
 
 export const IconLayoutKanban = wrap(ViewColumnsIcon)
 export const IconLifebuoy = wrap(LifebuoyIcon)
@@ -344,9 +326,7 @@ export const IconLink = wrap(LinkIcon)
 export const IconLinkOff = wrap(LinkSlashIcon)
 export const IconList = wrap(ListBulletIcon)
 export const IconListCheck = wrap(ListBulletIcon)
-export const IconListSearch = wrap(MagnifyingGlassIcon)
 export const IconLock = wrap(LockClosedIcon)
-export const IconLogin2 = wrap(ArrowLeftEndOnRectangleIcon)
 export const IconLogout = wrap(ArrowRightStartOnRectangleIcon)
 export const IconMail = wrap(EnvelopeIcon)
 export const IconMailExclamation = wrap(EnvelopeIcon)
@@ -378,10 +358,8 @@ export const IconPlugOff = wrap(PowerIcon)
 export const IconPlus = wrap(PlusIcon, 1.5)
 export const IconProgress = wrap(ArrowPathIcon)
 export const IconRefresh = wrap(ArrowPathIcon)
-export const IconRepeat = wrap(ArrowPathRoundedSquareIcon)
 export const IconRestore = wrap(ArrowUturnLeftIcon)
 export const IconRocket = wrap(RocketLaunchIcon)
-export const IconRosetteDiscountCheck = wrap(CheckBadgeIcon)
 export const IconRosetteDiscountCheckFilled = wrap(CheckBadgeIcon)
 export const IconRoute = wrap(MapIcon)
 export const IconSearch = wrap(MagnifyingGlassIcon, 0.9)
@@ -415,4 +393,3 @@ export const IconWifiOff = wrap(SignalIcon)
 export const IconWorld = wrap(GlobeAltIcon)
 export const IconWorldSearch = wrap(GlobeAltIcon)
 export const IconWorldWww = wrap(GlobeAltIcon)
-export const IconMessages = wrap(ChatBubbleLeftRightIcon)

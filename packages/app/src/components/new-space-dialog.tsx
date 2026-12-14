@@ -8,7 +8,7 @@ import { Textarea } from "@ren/ui/textarea"
 import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
 import { formText } from "../lib/format.js"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 
 export function NewSpaceDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -31,7 +31,7 @@ export function NewSpaceDialog(props: { open: boolean; onOpenChange: (open: bool
                   toast.success(`Created ${space.name}`)
                   void navigate({ to: "/spaces/$spaceId", params: { spaceId: space.id } })
                 },
-                onError: (error) => toast.error("Could not create the space", { description: errorMessage(error) }),
+                onError: toastError("Could not create the space"),
               },
             )
           }}

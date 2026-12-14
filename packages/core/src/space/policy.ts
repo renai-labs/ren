@@ -104,8 +104,6 @@ export const documents = [
   },
 ] satisfies ReadonlyArray<typeof Policy.Document.Encoded>
 
-export const organization: Access.Resource = { facts: [] }
-
 export interface Holds {
   readonly membershipId: Space.MembershipID | null
   readonly kind: Space.Kind

@@ -2,7 +2,6 @@ export * as Projection from "./projection.js"
 
 import type { SessionError } from "@ren/schema/session/error"
 import type { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { Exit, Option, Predicate, Schema } from "effect"
 import { TimelineDetail } from "./timeline-detail.js"
 import { TimelineRow } from "./timeline-row.js"
@@ -690,24 +689,6 @@ export const project = (input: Input): Projection => {
   }
 }
 
-export const indexes = (
-  rows: ReadonlyArray<TimelineRow.Row>,
-): {
-  readonly messageRowIndex: ReadonlyMap<string, number>
-  readonly messageLastRowIndex: ReadonlyMap<string, number>
-  readonly lastAssistantGroupKey: ReadonlyMap<string, string>
-} => {
-  const messageRowIndex = new Map<string, number>()
-  const messageLastRowIndex = new Map<string, number>()
-  const lastAssistantGroupKey = new Map<string, string>()
-  for (const [index, row] of rows.entries()) {
-    if (!messageRowIndex.has(row.userMessageID)) messageRowIndex.set(row.userMessageID, index)
-    messageLastRowIndex.set(row.userMessageID, index)
-    if (Predicate.isTagged(row, "AssistantPart")) lastAssistantGroupKey.set(row.userMessageID, row.group.key)
-  }
-  return { messageRowIndex, messageLastRowIndex, lastAssistantGroupKey }
-}
-
 export const assistantMessagesByParent = (
   messages: ReadonlyArray<SessionMessage.Info>,
 ): ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>> => {
@@ -724,57 +705,3 @@ export const assistantMessagesByParent = (
   }
   return result
 }
-
-export const userContext = (
-  messages: ReadonlyArray<SessionMessage.Info>,
-): ReadonlyMap<string, { readonly agent: string; readonly model: SessionModel.Ref }> => {
-  const result = new Map<string, { readonly agent: string; readonly model: SessionModel.Ref }>()
-  const state: { agent: string; model: SessionModel.Ref; userID: string | undefined } = {
-    agent: "",
-    model: { id: "", providerID: "" },
-    userID: undefined,
-  }
-  for (const message of messages) {
-    if (message.type === "agent-switched") state.agent = message.agent
-    else if (message.type === "model-switched") state.model = message.model
-    else if (message.type === "user") {
-      state.userID = message.id
-      result.set(message.id, { agent: state.agent, model: state.model })
-    } else if (message.type === "shell") state.userID = undefined
-    else if (message.type === "assistant") {
-      state.agent = message.agent
-      state.model = message.model
-      if (state.userID) result.set(state.userID, { agent: message.agent, model: message.model })
-    }
-  }
-  return result
-}
-
-export const reasoningHeading = (text: string): string | undefined => {
-  const markdown = text.replaceAll(/\r\n?/g, "\n")
-  const html = lastHeading(markdown, /<h[1-6][^>]*>([\s\S]*?)<\/h[1-6]>/gi, (value) =>
-    value.replaceAll(/<[^>]+>/g, " "),
-  )
-  const atx = lastHeading(markdown, /^\s{0,3}#{1,6}[ \t]+(.+?)(?:[ \t]+#+[ \t]*)?$/gm)
-  const setext = lastHeading(markdown, /^([^\n]+)\n(?:=+|-+)\s*$/gm)
-  const strong = lastHeading(markdown, /^\s*(?:\*\*((?:(?!\*\*).)+)\*\*|__((?:(?!__).)+)__)\s*$/gm)
-  const latest = [html, atx, strong].reduce<{ readonly index: number; readonly value: string } | undefined>(
-    (best, current) => (!best || (current && current.index >= best.index) ? current : best),
-    undefined,
-  )
-  return (latest ?? setext)?.value
-}
-
-const lastHeading = (markdown: string, pattern: RegExp, transform?: (value: string) => string) =>
-  [...markdown.matchAll(pattern)].reduce<{ readonly index: number; readonly value: string } | undefined>(
-    (best, match) => {
-      const raw = match.at(1) ?? match.at(2) ?? ""
-      const value = (transform ? transform(raw) : raw)
-        .replaceAll(/`([^`]+)`/g, "$1")
-        .replaceAll(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-        .replaceAll(/[*_~]+/g, "")
-        .trim()
-      return value ? { index: match.index, value } : best
-    },
-    undefined,
-  )

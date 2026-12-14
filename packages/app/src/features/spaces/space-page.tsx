@@ -8,7 +8,7 @@ import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { isSoftwareFactory } from "../../lib/factory.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
@@ -42,7 +42,7 @@ function NotJoined(props: { space: SpaceInfo }) {
                   { payload: { spaceId: space.id, userId: me.user.id } },
                   {
                     onSuccess: () => toast.success(`Joined ${space.name}`),
-                    onError: (error) => toast.error("Could not join the space", { description: errorMessage(error) }),
+                    onError: toastError("Could not join the space"),
                   },
                 )
               }

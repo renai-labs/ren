@@ -1,6 +1,6 @@
 import { animate, useReducedMotion, type AnimationPlaybackControls } from "motion/react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { HOUR } from "../../lib/factory/time.js"
+import { HOUR } from "@ren/ui/factory-model"
 
 export type TimelineMode = "live" | "paused" | "playing"
 export const SPEEDS = [0.5, 1, 2, 4, 8] as const

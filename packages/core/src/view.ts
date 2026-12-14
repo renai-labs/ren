@@ -147,19 +147,7 @@ export const layer = Layer.effect(
           Effect.gen(function* () {
             const spaceId = input.spaceId
             const isMember = spaceId
-              ? Boolean(
-                  (yield* transaction
-                    .select({ id: Database.Schema.space.id })
-                    .from(Database.Schema.space)
-                    .innerJoin(SpaceQueries.membership, SpaceQueries.membershipOf(actor))
-                    .where(
-                      and(
-                        eq(Database.Schema.space.id, spaceId),
-                        eq(Database.Schema.space.organization_id, actor.organizationId),
-                        isNull(Database.Schema.space.archived_at),
-                      ),
-                    )).at(0),
-                )
+              ? Boolean((yield* SpaceQueries.liveFor(transaction, actor, spaceId))?.membershipId)
               : false
             const shared = input.shared ?? false
             const resource = ViewPolicy.resource({ isOwner: true, shared, spaceId: spaceId ?? null, isMember })

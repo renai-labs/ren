@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { Row, Rows, Section } from "../../components/page.js"
 import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
 import { Choice } from "../../components/settings-shared.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Machines } from "../../lib/machines.js"
 
@@ -252,7 +252,7 @@ export function SpaceComputeTab(props: { space: SpaceInfo }) {
       {
         onSuccess: (updated) =>
           queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: space.id }).queryKey, updated),
-        onError: (error) => toast.error("Could not save the space", { description: errorMessage(error) }),
+        onError: toastError("Could not save the space"),
       },
     )
   return (

@@ -157,6 +157,15 @@ export const action = <
   )
 }
 
+// oxlint-disable-next-line ren/no-comments -- A hand-written endpoint with its OpenAPI identifier, which is its name, and its summary and description.
+export const described = <
+  Endpoint extends { readonly identifier: string; annotateMerge(annotations: Context.Context<never>): Endpoint },
+>(
+  endpoint: Endpoint,
+  summary: string,
+  description: string,
+) => endpoint.annotateMerge(OpenApi.annotations({ identifier: endpoint.identifier, summary, description }))
+
 export const group = <
   const Name extends string,
   const Endpoints extends NonEmptyReadonlyArray<HttpApiEndpoint.Constraint>,

@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router"
 import { buttonVariants } from "@ren/ui/button"
 import { FactoryDashboard } from "./factory-view.js"
 import { PageActions } from "../../components/page.js"
-import { PeriodSelect } from "../../components/period-select.js"
+import { OptionSelect } from "../../components/option-select.js"
 import { Insights } from "../../lib/insights.js"
 import { isSoftwareFactory } from "../../lib/factory.js"
 import { OverviewActivity } from "./overview-activity.js"
@@ -25,7 +25,13 @@ export function SpaceOverviewTab(props: { period: Insights.Period; onPeriod: (pe
         >
           See usage
         </Link>
-        <PeriodSelect value={props.period} options={Insights.periods} onChange={props.onPeriod} />
+        <OptionSelect
+          label="Period"
+          className="w-36"
+          value={props.period}
+          options={Insights.periods}
+          onChange={props.onPeriod}
+        />
       </PageActions>
       <OverviewSummary spaceId={space.id} period={props.period} />
       <OverviewActivity spaceId={space.id} period={props.period} />

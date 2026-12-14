@@ -2,7 +2,6 @@ export * as ToolDisplay from "./tool-display.js"
 
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Predicate } from "effect"
-import { PatchFiles } from "./patch-files.js"
 import { TimelineText } from "./timeline-text.js"
 import { ToolState } from "./tool-state.js"
 
@@ -303,16 +302,6 @@ export const error = (tool: SessionMessage.Tool) => {
   return ToolState.output(tool) ?? "Failed"
 }
 
-export const errorSummary = (tool: string, message: string) => {
-  const cleaned = message.replace(/^Error:\s*/, "").trim()
-  const tail = cleaned.startsWith(`${tool} `) ? cleaned.slice(tool.length + 1) : cleaned
-  const head = (tail.split(": ").at(0) ?? "").trim()
-  return head ? capitalize(head) : "Failed"
-}
-
-export const dismissed = (tool: SessionMessage.Tool) =>
-  tool.name === "question" && Boolean(ToolState.error(tool)?.includes("dismissed this question"))
-
 export const standsAlone = (items: ReadonlyArray<GroupItem>) =>
   (items.length === 1 && items.at(0)?.type !== "text") || items.every((item) => item.type === "reasoning")
 
@@ -368,41 +357,4 @@ export const matches = (tool: SessionMessage.Tool) => {
   return `${value} ${value === 1 ? "match" : "matches"}`
 }
 
-export const loaded = (tool: SessionMessage.Tool) => {
-  if (tool.name !== "read" || tool.state.status !== "completed") return []
-  const value = ToolState.metadata(tool).loaded
-  return Array.isArray(value) ? value.filter((path): path is string => typeof path === "string") : []
-}
-
 export type RunKind = "read" | "file" | "skill" | "single"
-
-export type Run =
-  | { readonly type: "tools"; readonly kind: RunKind; readonly tools: ReadonlyArray<SessionMessage.Tool> }
-  | { readonly type: "item"; readonly item: GroupItem }
-
-const runKind = (tool: SessionMessage.Tool): RunKind => {
-  if (PatchFiles.isFileChange(tool)) return "file"
-  if (ToolState.groupedRead(tool)) return "read"
-  return tool.name === "skill" && tool.state.status !== "error" && subtitle(tool) ? "skill" : "single"
-}
-
-export const runs = (items: ReadonlyArray<GroupItem>): ReadonlyArray<Run> =>
-  items
-    .reduce<
-      Array<{ type: "item"; item: GroupItem } | { type: "tools"; kind: RunKind; tools: Array<SessionMessage.Tool> }>
-    >((result, item) => {
-      if (item.type !== "tool") {
-        result.push({ type: "item", item })
-        return result
-      }
-      const kind = runKind(item)
-      const previous = result.at(-1)
-      if (kind !== "single" && previous?.type === "tools" && previous.kind === kind) previous.tools.push(item)
-      else result.push({ type: "tools", kind, tools: [item] })
-      return result
-    }, [])
-    .map((run): Run =>
-      run.type === "tools" && run.tools.length === 1 && run.kind !== "file"
-        ? { type: "tools", kind: "single", tools: run.tools }
-        : run,
-    )

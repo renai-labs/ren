@@ -28,7 +28,7 @@ import { AddRepositoriesDialog } from "../../components/add-repositories-dialog.
 import { RowMenu } from "../../components/row-menu.js"
 import { GitHubMark } from "../../icons/brands.js"
 import { Platform } from "../../platform/platform.js"
-import { errorMessage } from "../../lib/errors.js"
+import { errorMessage, toastError } from "../../lib/errors.js"
 import { Search } from "@ren/schema/search"
 import { useShown } from "../../lib/use-shown.js"
 import { formText } from "../../lib/format.js"
@@ -110,7 +110,7 @@ export function SpaceRepositoriesTab() {
   const remove = (reference: ReferenceInfo) =>
     save(references.filter((each) => each.alias !== reference.alias)).then(
       () => toast.success(`${Repositories.nameOf(reference.repository)} removed`),
-      (error: unknown) => toast.error("Could not remove the repository", { description: errorMessage(error) }),
+      toastError("Could not remove the repository"),
     )
   return (
     <div className="flex flex-1 flex-col gap-4">

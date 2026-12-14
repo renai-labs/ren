@@ -62,9 +62,9 @@ export const fromInput = (files: ReadonlyArray<File>): ReadonlyArray<Entry> => {
   }))
 }
 
-export function useEntries(onEntries: (entries: Promise<ReadonlyArray<Entry>>) => void) {
+function useDrop(onDrop: (transfer: DataTransfer | null) => void) {
   const [dragging, setDragging] = useState(false)
-  const dropped = useEffectEvent(onEntries)
+  const dropped = useEffectEvent(onDrop)
   useEffect(() => {
     const depth = { current: 0 }
     const enter = (event: DragEvent) => {
@@ -85,8 +85,7 @@ export function useEntries(onEntries: (entries: Promise<ReadonlyArray<Entry>>) =
       event.preventDefault()
       depth.current = 0
       setDragging(false)
-      const entries = [...(event.dataTransfer?.items ?? [])].flatMap((item) => item.webkitGetAsEntry() ?? [])
-      dropped(Promise.all(entries.map(entryOf)))
+      dropped(event.dataTransfer)
     }
     window.addEventListener("dragenter", enter)
     window.addEventListener("dragover", over)
@@ -102,40 +101,10 @@ export function useEntries(onEntries: (entries: Promise<ReadonlyArray<Entry>>) =
   return dragging
 }
 
-export function use(onFiles: (files: ReadonlyArray<File>) => void) {
-  const [dragging, setDragging] = useState(false)
-  useEffect(() => {
-    const depth = { current: 0 }
-    const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth.current += 1
-      setDragging(true)
-    }
-    const over = (event: DragEvent) => {
-      if (hasFiles(event)) event.preventDefault()
-    }
-    const leave = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth.current = Math.max(0, depth.current - 1)
-      if (depth.current === 0) setDragging(false)
-    }
-    const drop = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      event.preventDefault()
-      depth.current = 0
-      setDragging(false)
-      onFiles([...(event.dataTransfer?.files ?? [])])
-    }
-    window.addEventListener("dragenter", enter)
-    window.addEventListener("dragover", over)
-    window.addEventListener("dragleave", leave)
-    window.addEventListener("drop", drop)
-    return () => {
-      window.removeEventListener("dragenter", enter)
-      window.removeEventListener("dragover", over)
-      window.removeEventListener("dragleave", leave)
-      window.removeEventListener("drop", drop)
-    }
-  }, [onFiles])
-  return dragging
-}
+export const useEntries = (onEntries: (entries: Promise<ReadonlyArray<Entry>>) => void) =>
+  useDrop((transfer) =>
+    onEntries(Promise.all([...(transfer?.items ?? [])].flatMap((item) => item.webkitGetAsEntry() ?? []).map(entryOf))),
+  )
+
+export const use = (onFiles: (files: ReadonlyArray<File>) => void) =>
+  useDrop((transfer) => onFiles([...(transfer?.files ?? [])]))

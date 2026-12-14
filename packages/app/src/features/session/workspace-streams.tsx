@@ -5,10 +5,9 @@ import { IconArrowLeft, IconArrowRight, IconHandFinger, IconRefresh, IconWorld }
 import { Button } from "@ren/ui/button"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@ren/ui/empty"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@ren/ui/input-group"
-import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
 import { Browser } from "../../lib/browser.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { useLiveView } from "../../lib/use-live-view.js"
 
 function Waiting(props: { icon: ReactNode; title: string; description: string }) {
@@ -68,11 +67,7 @@ function LiveView(props: { info: Browser.Info; root: Session.ID; running: boolea
             disabled={view.pending}
             aria-pressed={view.controlled}
             className="pointer-events-auto rounded-full bg-background shadow-md"
-            onClick={() =>
-              view.toggle((error) =>
-                toast.error("Couldn’t change who controls the browser", { description: errorMessage(error) }),
-              )
-            }
+            onClick={() => view.toggle(toastError("Couldn’t change who controls the browser"))}
           >
             {view.pending ? <Spinner data-icon="inline-start" /> : <IconHandFinger data-icon="inline-start" />}
             {view.controlled ? "Give control back" : "Take control"}
@@ -118,10 +113,7 @@ export function BrowserTab(props: { root: Session.ID; ids: ReadonlyArray<string>
   const info = browser.info
   const live = Boolean(info && !info.closed && !browser.failed)
   const [typed, setTyped] = useState<string>()
-  const go = (to: Browser.Navigate) =>
-    void browser
-      .navigate(to)
-      .catch((error: unknown) => toast.error("Couldn’t open the page", { description: errorMessage(error) }))
+  const go = (to: Browser.Navigate) => void browser.navigate(to).catch(toastError("Couldn’t open the page"))
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <form

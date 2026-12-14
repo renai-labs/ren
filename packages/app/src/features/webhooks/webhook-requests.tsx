@@ -19,7 +19,7 @@ import { formatDateTime } from "@ren/ui/time"
 import { cn } from "cn"
 import { EmptyState } from "../../components/empty-state.js"
 import { TableCard } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
+import { toastError } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Webhooks } from "../../lib/webhooks.js"
 import { useWebhookForm } from "./use-webhook-form.js"
@@ -160,7 +160,7 @@ function RequestsToolbar(props: { webhook: WebhookInfo; outcome: WebhookRequestO
         onClick={() =>
           void replayAll(0).then(
             (replayed) => toast.success(`${replayed} requests went to their sessions`),
-            (error: unknown) => toast.error("Couldn’t replay the requests", { description: errorMessage(error) }),
+            toastError("Couldn’t replay the requests"),
           )
         }
       >

@@ -15,16 +15,14 @@ export const AppRegistryGroup = Primitive.group(AppRegistry.definition, "sdk", [
 
 export const AppToolsGroup = HttpApiGroup.make("app-tools")
   .add(
-    HttpApiEndpoint.get("app-tools.get", "/app-registry/:idOrSlug/tools", {
-      params: { idOrSlug: Schema.String },
-      success: AppListing.Tools,
-      error: NotFoundError,
-    }).annotateMerge(
-      OpenApi.annotations({
-        identifier: "app-tools.get",
-        summary: "List a registry app’s tools",
-        description: "Return the tools each MCP of a registry app offers, by MCP slug, as its listing records them.",
+    Primitive.described(
+      HttpApiEndpoint.get("app-tools.get", "/app-registry/:idOrSlug/tools", {
+        params: { idOrSlug: Schema.String },
+        success: AppListing.Tools,
+        error: NotFoundError,
       }),
+      "List a registry app’s tools",
+      "Return the tools each MCP of a registry app offers, by MCP slug, as its listing records them.",
     ),
   )
   .middleware(ActiveOrganization)

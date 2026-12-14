@@ -1156,532 +1156,393 @@ export type EventSubscribeOutput = SessionEventFrame
 
 export type ModelListOutput = Array<SessionModelInfo>
 
-export type SessionGetInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionGetParams = { readonly sessionID: string }
+
+export type SessionGetInput = { readonly sessionID: SessionGetParams["sessionID"] }
 
 export type SessionGetOutput = SessionInfoInfo
 
+type SessionMessagesParams = { readonly sessionID: string }
+
+type SessionMessagesQuery = { readonly limit?: number | undefined; readonly cursor?: string | undefined }
+
 export type SessionMessagesInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly limit?: { readonly limit?: number | undefined; readonly cursor?: string | undefined }["limit"]
-  readonly cursor?: { readonly limit?: number | undefined; readonly cursor?: string | undefined }["cursor"]
+  readonly sessionID: SessionMessagesParams["sessionID"]
+  readonly limit?: SessionMessagesQuery["limit"]
+  readonly cursor?: SessionMessagesQuery["cursor"]
 }
 
 export type SessionMessagesOutput = SessionMessagePage
 
+type SessionMessageParams = { readonly sessionID: string; readonly messageID: string }
+
 export type SessionMessageInput = {
-  readonly sessionID: { readonly sessionID: string; readonly messageID: string }["sessionID"]
-  readonly messageID: { readonly sessionID: string; readonly messageID: string }["messageID"]
+  readonly sessionID: SessionMessageParams["sessionID"]
+  readonly messageID: SessionMessageParams["messageID"]
 }
 
 export type SessionMessageOutput = SessionMessageInfo
 
-export type SessionChildrenInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionChildrenParams = { readonly sessionID: string }
+
+export type SessionChildrenInput = { readonly sessionID: SessionChildrenParams["sessionID"] }
 
 export type SessionChildrenOutput = Array<SessionInfoInfo>
 
-export type SessionInboxListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionInboxListParams = { readonly sessionID: string }
+
+export type SessionInboxListInput = { readonly sessionID: SessionInboxListParams["sessionID"] }
 
 export type SessionInboxListOutput = Array<SessionInboxInfo>
 
-export type SessionPermissionListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionPermissionListParams = { readonly sessionID: string }
+
+export type SessionPermissionListInput = { readonly sessionID: SessionPermissionListParams["sessionID"] }
 
 export type SessionPermissionListOutput = Array<PermissionRequest>
 
-export type SessionFormListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionFormListParams = { readonly sessionID: string }
+
+export type SessionFormListInput = { readonly sessionID: SessionFormListParams["sessionID"] }
 
 export type SessionFormListOutput = Array<FormInfo>
 
-export type SessionPromptInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly id: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["id"]
-  readonly text: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["text"]
-  readonly delivery: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["delivery"]
-  readonly resume?: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["resume"]
-  readonly files?: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["files"]
+type SessionPromptParams = { readonly sessionID: string }
+
+type SessionPromptPayload = {
+  readonly id: string
+  readonly text: string
+  readonly delivery: "steer" | "queue"
+  readonly resume?: boolean | null
+  readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
   readonly presentation?: {
+    readonly displayText: string
+    readonly comments: ReadonlyArray<{
+      readonly type: "quote"
+      readonly text: string
+      readonly comment?: string
+      readonly source?: string
+    }>
+  } | null
+  readonly agents?: ReadonlyArray<{
+    readonly name: string
+    readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
+  }> | null
+  readonly skills?: ReadonlyArray<{
     readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["presentation"]
-  readonly agents?: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["agents"]
-  readonly skills?: {
-    readonly id: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly resume?: boolean | null
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly name: string }> | null
-    readonly presentation?: {
-      readonly displayText: string
-      readonly comments: ReadonlyArray<{
-        readonly type: "quote"
-        readonly text: string
-        readonly comment?: string
-        readonly source?: string
-      }>
-    } | null
-    readonly agents?: ReadonlyArray<{
-      readonly name: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-    readonly skills?: ReadonlyArray<{
-      readonly id: string
-      readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-    }> | null
-  }["skills"]
+    readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
+  }> | null
+}
+
+export type SessionPromptInput = {
+  readonly sessionID: SessionPromptParams["sessionID"]
+  readonly id: SessionPromptPayload["id"]
+  readonly text: SessionPromptPayload["text"]
+  readonly delivery: SessionPromptPayload["delivery"]
+  readonly resume?: SessionPromptPayload["resume"]
+  readonly files?: SessionPromptPayload["files"]
+  readonly presentation?: SessionPromptPayload["presentation"]
+  readonly agents?: SessionPromptPayload["agents"]
+  readonly skills?: SessionPromptPayload["skills"]
 }
 
 export type SessionPromptOutput = ChatAccepted
 
+type SessionCompactParams = { readonly sessionID: string }
+
+type SessionCompactPayload = { readonly id: string }
+
 export type SessionCompactInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly id: { readonly id: string }["id"]
+  readonly sessionID: SessionCompactParams["sessionID"]
+  readonly id: SessionCompactPayload["id"]
 }
 
 export type SessionCompactOutput = SessionInboxCompaction
 
+type SessionInterruptParams = { readonly sessionID: string }
+
+type SessionInterruptQuery = { readonly resume?: boolean | undefined }
+
 export type SessionInterruptInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly resume?: { readonly resume?: boolean | undefined }["resume"]
+  readonly sessionID: SessionInterruptParams["sessionID"]
+  readonly resume?: SessionInterruptQuery["resume"]
 }
 
 export type SessionInterruptOutput = void
 
-export type SessionBackgroundInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionBackgroundParams = { readonly sessionID: string }
+
+export type SessionBackgroundInput = { readonly sessionID: SessionBackgroundParams["sessionID"] }
 
 export type SessionBackgroundOutput = void
 
+type SessionRenameParams = { readonly sessionID: string }
+
+type SessionRenamePayload = { readonly title: string }
+
 export type SessionRenameInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly title: { readonly title: string }["title"]
+  readonly sessionID: SessionRenameParams["sessionID"]
+  readonly title: SessionRenamePayload["title"]
 }
 
 export type SessionRenameOutput = void
 
+type SessionRevertStageParams = { readonly sessionID: string }
+
+type SessionRevertStagePayload = { readonly messageID: string }
+
 export type SessionRevertStageInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly messageID: { readonly messageID: string }["messageID"]
+  readonly sessionID: SessionRevertStageParams["sessionID"]
+  readonly messageID: SessionRevertStagePayload["messageID"]
 }
 
 export type SessionRevertStageOutput = SessionInfoRevert
 
-export type SessionRevertClearInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionRevertClearParams = { readonly sessionID: string }
+
+export type SessionRevertClearInput = { readonly sessionID: SessionRevertClearParams["sessionID"] }
 
 export type SessionRevertClearOutput = void
 
-export type SessionRevertCommitInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SessionRevertCommitParams = { readonly sessionID: string }
+
+export type SessionRevertCommitInput = { readonly sessionID: SessionRevertCommitParams["sessionID"] }
 
 export type SessionRevertCommitOutput = void
 
+type SessionInboxCancelParams = { readonly sessionID: string; readonly inboxID: string }
+
 export type SessionInboxCancelInput = {
-  readonly sessionID: { readonly sessionID: string; readonly inboxID: string }["sessionID"]
-  readonly inboxID: { readonly sessionID: string; readonly inboxID: string }["inboxID"]
+  readonly sessionID: SessionInboxCancelParams["sessionID"]
+  readonly inboxID: SessionInboxCancelParams["inboxID"]
 }
 
 export type SessionInboxCancelOutput = void
 
+type SessionInboxUpdateParams = { readonly sessionID: string; readonly inboxID: string }
+
+type SessionInboxUpdatePayload = { readonly delivery: "steer" | "queue" }
+
 export type SessionInboxUpdateInput = {
-  readonly sessionID: { readonly sessionID: string; readonly inboxID: string }["sessionID"]
-  readonly inboxID: { readonly sessionID: string; readonly inboxID: string }["inboxID"]
-  readonly delivery: { readonly delivery: "steer" | "queue" }["delivery"]
+  readonly sessionID: SessionInboxUpdateParams["sessionID"]
+  readonly inboxID: SessionInboxUpdateParams["inboxID"]
+  readonly delivery: SessionInboxUpdatePayload["delivery"]
 }
 
 export type SessionInboxUpdateOutput = void
 
+type SessionCommandParams = { readonly sessionID: string }
+
+type SessionCommandPayload = {
+  readonly name: string
+  readonly text: string
+  readonly delivery: "steer" | "queue"
+  readonly agents?:
+    | ReadonlyArray<{
+        readonly name: string
+        readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
+      }>
+    | undefined
+  readonly skills?:
+    | ReadonlyArray<{
+        readonly id: string
+        readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
+      }>
+    | undefined
+}
+
 export type SessionCommandInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly name: {
-    readonly name: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly agents?:
-      | ReadonlyArray<{
-          readonly name: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-    readonly skills?:
-      | ReadonlyArray<{
-          readonly id: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-  }["name"]
-  readonly text: {
-    readonly name: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly agents?:
-      | ReadonlyArray<{
-          readonly name: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-    readonly skills?:
-      | ReadonlyArray<{
-          readonly id: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-  }["text"]
-  readonly delivery: {
-    readonly name: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly agents?:
-      | ReadonlyArray<{
-          readonly name: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-    readonly skills?:
-      | ReadonlyArray<{
-          readonly id: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-  }["delivery"]
-  readonly agents?: {
-    readonly name: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly agents?:
-      | ReadonlyArray<{
-          readonly name: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-    readonly skills?:
-      | ReadonlyArray<{
-          readonly id: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-  }["agents"]
-  readonly skills?: {
-    readonly name: string
-    readonly text: string
-    readonly delivery: "steer" | "queue"
-    readonly agents?:
-      | ReadonlyArray<{
-          readonly name: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-    readonly skills?:
-      | ReadonlyArray<{
-          readonly id: string
-          readonly mention?: { readonly start: number; readonly end: number; readonly text: string }
-        }>
-      | undefined
-  }["skills"]
+  readonly sessionID: SessionCommandParams["sessionID"]
+  readonly name: SessionCommandPayload["name"]
+  readonly text: SessionCommandPayload["text"]
+  readonly delivery: SessionCommandPayload["delivery"]
+  readonly agents?: SessionCommandPayload["agents"]
+  readonly skills?: SessionCommandPayload["skills"]
 }
 
 export type SessionCommandOutput = void
 
+type SessionModelSwitchParams = { readonly sessionID: string }
+
+type SessionModelSwitchPayload = {
+  readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
+}
+
 export type SessionModelSwitchInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly model: {
-    readonly model: { readonly id: string; readonly providerID: string; readonly variant?: string }
-  }["model"]
+  readonly sessionID: SessionModelSwitchParams["sessionID"]
+  readonly model: SessionModelSwitchPayload["model"]
 }
 
 export type SessionModelSwitchOutput = void
 
+type SessionPermissionReplyParams = { readonly sessionID: string; readonly requestID: string }
+
+type SessionPermissionReplyPayload = {
+  readonly reply: "once" | "always" | "reject"
+  readonly message?: string | undefined
+}
+
 export type SessionPermissionReplyInput = {
-  readonly sessionID: { readonly sessionID: string; readonly requestID: string }["sessionID"]
-  readonly requestID: { readonly sessionID: string; readonly requestID: string }["requestID"]
-  readonly reply: { readonly reply: "once" | "always" | "reject"; readonly message?: string | undefined }["reply"]
-  readonly message?: { readonly reply: "once" | "always" | "reject"; readonly message?: string | undefined }["message"]
+  readonly sessionID: SessionPermissionReplyParams["sessionID"]
+  readonly requestID: SessionPermissionReplyParams["requestID"]
+  readonly reply: SessionPermissionReplyPayload["reply"]
+  readonly message?: SessionPermissionReplyPayload["message"]
 }
 
 export type SessionPermissionReplyOutput = void
 
+type SessionFormReplyParams = { readonly sessionID: string; readonly formID: string }
+
+type SessionFormReplyPayload = {
+  readonly answer: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> }
+}
+
 export type SessionFormReplyInput = {
-  readonly sessionID: { readonly sessionID: string; readonly formID: string }["sessionID"]
-  readonly formID: { readonly sessionID: string; readonly formID: string }["formID"]
-  readonly answer: {
-    readonly answer: { readonly [x: string]: string | number | boolean | ReadonlyArray<string> }
-  }["answer"]
+  readonly sessionID: SessionFormReplyParams["sessionID"]
+  readonly formID: SessionFormReplyParams["formID"]
+  readonly answer: SessionFormReplyPayload["answer"]
 }
 
 export type SessionFormReplyOutput = void
 
+type SessionFormCancelParams = { readonly sessionID: string; readonly formID: string }
+
 export type SessionFormCancelInput = {
-  readonly sessionID: { readonly sessionID: string; readonly formID: string }["sessionID"]
-  readonly formID: { readonly sessionID: string; readonly formID: string }["formID"]
+  readonly sessionID: SessionFormCancelParams["sessionID"]
+  readonly formID: SessionFormCancelParams["formID"]
 }
 
 export type SessionFormCancelOutput = void
 
 export type SessionStatusOutput = SessionStatusFamily
 
-export type ShellListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type ShellListParams = { readonly sessionID: string }
+
+export type ShellListInput = { readonly sessionID: ShellListParams["sessionID"] }
 
 export type ShellListOutput = Array<ShellInfo>
 
+type ShellCreateParams = { readonly sessionID: string }
+
+type ShellCreatePayload = { readonly command: string; readonly timeout?: number | undefined }
+
 export type ShellCreateInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly command: { readonly command: string; readonly timeout?: number | undefined }["command"]
-  readonly timeout?: { readonly command: string; readonly timeout?: number | undefined }["timeout"]
+  readonly sessionID: ShellCreateParams["sessionID"]
+  readonly command: ShellCreatePayload["command"]
+  readonly timeout?: ShellCreatePayload["timeout"]
 }
 
 export type ShellCreateOutput = ShellInfo
 
+type ShellGetParams = { readonly sessionID: string; readonly shellID: string }
+
 export type ShellGetInput = {
-  readonly sessionID: { readonly sessionID: string; readonly shellID: string }["sessionID"]
-  readonly shellID: { readonly sessionID: string; readonly shellID: string }["shellID"]
+  readonly sessionID: ShellGetParams["sessionID"]
+  readonly shellID: ShellGetParams["shellID"]
 }
 
 export type ShellGetOutput = ShellInfo
 
+type ShellOutputParams = { readonly sessionID: string; readonly shellID: string }
+
+type ShellOutputQuery = { readonly cursor?: number | undefined; readonly limit?: number | undefined }
+
 export type ShellOutputInput = {
-  readonly sessionID: { readonly sessionID: string; readonly shellID: string }["sessionID"]
-  readonly shellID: { readonly sessionID: string; readonly shellID: string }["shellID"]
-  readonly cursor?: { readonly cursor?: number | undefined; readonly limit?: number | undefined }["cursor"]
-  readonly limit?: { readonly cursor?: number | undefined; readonly limit?: number | undefined }["limit"]
+  readonly sessionID: ShellOutputParams["sessionID"]
+  readonly shellID: ShellOutputParams["shellID"]
+  readonly cursor?: ShellOutputQuery["cursor"]
+  readonly limit?: ShellOutputQuery["limit"]
 }
 
 export type ShellOutputOutput = ShellOutput
 
+type ShellRemoveParams = { readonly sessionID: string; readonly shellID: string }
+
 export type ShellRemoveInput = {
-  readonly sessionID: { readonly sessionID: string; readonly shellID: string }["sessionID"]
-  readonly shellID: { readonly sessionID: string; readonly shellID: string }["shellID"]
+  readonly sessionID: ShellRemoveParams["sessionID"]
+  readonly shellID: ShellRemoveParams["shellID"]
 }
 
 export type ShellRemoveOutput = void
 
-export type AgentListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type AgentListParams = { readonly sessionID: string }
+
+export type AgentListInput = { readonly sessionID: AgentListParams["sessionID"] }
 
 export type AgentListOutput = Array<SessionCatalogAgent>
 
-export type SkillListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type SkillListParams = { readonly sessionID: string }
+
+export type SkillListInput = { readonly sessionID: SkillListParams["sessionID"] }
 
 export type SkillListOutput = Array<SessionCatalogSkill>
 
-export type CommandListInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type CommandListParams = { readonly sessionID: string }
+
+export type CommandListInput = { readonly sessionID: CommandListParams["sessionID"] }
 
 export type CommandListOutput = Array<SessionCatalogCommand>
 
+type FileSearchParams = { readonly sessionID: string }
+
+type FileSearchQuery = {
+  readonly query: string
+  readonly type?: ("file" | "directory") | undefined
+  readonly limit?: number | undefined
+}
+
 export type FileSearchInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly query: {
-    readonly query: string
-    readonly type?: ("file" | "directory") | undefined
-    readonly limit?: number | undefined
-  }["query"]
-  readonly type?: {
-    readonly query: string
-    readonly type?: ("file" | "directory") | undefined
-    readonly limit?: number | undefined
-  }["type"]
-  readonly limit?: {
-    readonly query: string
-    readonly type?: ("file" | "directory") | undefined
-    readonly limit?: number | undefined
-  }["limit"]
+  readonly sessionID: FileSearchParams["sessionID"]
+  readonly query: FileSearchQuery["query"]
+  readonly type?: FileSearchQuery["type"]
+  readonly limit?: FileSearchQuery["limit"]
 }
 
 export type FileSearchOutput = Array<FileSystemEntry>
 
-export type FileListInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly path?: { readonly path?: string | undefined }["path"]
-}
+type FileListParams = { readonly sessionID: string }
+
+type FileListQuery = { readonly path?: string | undefined }
+
+export type FileListInput = { readonly sessionID: FileListParams["sessionID"]; readonly path?: FileListQuery["path"] }
 
 export type FileListOutput = FileSystemPage
 
-export type FileReadInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly path: { readonly path: string }["path"]
-}
+type FileReadParams = { readonly sessionID: string }
+
+type FileReadQuery = { readonly path: string }
+
+export type FileReadInput = { readonly sessionID: FileReadParams["sessionID"]; readonly path: FileReadQuery["path"] }
 
 export type FileReadOutput = FileSystemContent
 
-export type VcsGetInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly path?: { readonly path?: string | undefined }["path"]
-}
+type VcsGetParams = { readonly sessionID: string }
+
+type VcsGetQuery = { readonly path?: string | undefined }
+
+export type VcsGetInput = { readonly sessionID: VcsGetParams["sessionID"]; readonly path?: VcsGetQuery["path"] }
 
 export type VcsGetOutput = SessionVcsInfo
 
-export type VcsProjectsInput = { readonly sessionID: { readonly sessionID: string }["sessionID"] }
+type VcsProjectsParams = { readonly sessionID: string }
+
+export type VcsProjectsInput = { readonly sessionID: VcsProjectsParams["sessionID"] }
 
 export type VcsProjectsOutput = Array<SessionVcsProject>
 
+type VcsDiffParams = { readonly sessionID: string }
+
+type VcsDiffQuery = {
+  readonly path?: string | undefined
+  readonly mode?: ("working" | "branch" | "committed") | undefined
+  readonly context?: number | undefined
+}
+
 export type VcsDiffInput = {
-  readonly sessionID: { readonly sessionID: string }["sessionID"]
-  readonly path?: {
-    readonly path?: string | undefined
-    readonly mode?: ("working" | "branch" | "committed") | undefined
-    readonly context?: number | undefined
-  }["path"]
-  readonly mode?: {
-    readonly path?: string | undefined
-    readonly mode?: ("working" | "branch" | "committed") | undefined
-    readonly context?: number | undefined
-  }["mode"]
-  readonly context?: {
-    readonly path?: string | undefined
-    readonly mode?: ("working" | "branch" | "committed") | undefined
-    readonly context?: number | undefined
-  }["context"]
+  readonly sessionID: VcsDiffParams["sessionID"]
+  readonly path?: VcsDiffQuery["path"]
+  readonly mode?: VcsDiffQuery["mode"]
+  readonly context?: VcsDiffQuery["context"]
 }
 
 export type VcsDiffOutput = Array<SessionInfoFileDiff>

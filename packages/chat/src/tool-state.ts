@@ -36,9 +36,6 @@ export const liveShellID = (tool: SessionMessage.Tool) => {
   return values.shellID
 }
 
-export const error = (tool: SessionMessage.Tool) =>
-  tool.state.status === "error" ? tool.state.error.message : undefined
-
 export const shellFailed = (values: Readonly<Record<string, unknown>>) =>
   values.timeout === true || (typeof values.exit === "number" && values.exit !== 0)
 

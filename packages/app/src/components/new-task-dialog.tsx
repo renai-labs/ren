@@ -36,7 +36,7 @@ import { PriorityIcon, StatusGlyph, UnassignedIcon, priorityLabelOf, statusOf } 
 import { PriorityMenu, StatusMenu } from "./task-pickers.js"
 import { Spinner } from "@ren/ui/spinner"
 import { useSpaces } from "../lib/use-spaces.js"
-import { errorMessage } from "../lib/errors.js"
+import { toastError } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 import { Keyboard } from "../platform/keyboard.js"
 import { TaskAgentPicker, TaskPersonPicker } from "./assignee-picker.js"
@@ -312,8 +312,7 @@ function useTaskForm(spaceId: string, parentId: string | undefined, titleRef: Re
           held.attach(task, description)
           onCreated()
         },
-        onError: (error) =>
-          toast.error(`Could not create the ${parentId ? "sub-task" : "task"}`, { description: errorMessage(error) }),
+        onError: toastError(`Could not create the ${parentId ? "sub-task" : "task"}`),
       })
     },
   }

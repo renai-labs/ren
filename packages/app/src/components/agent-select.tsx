@@ -11,7 +11,6 @@ import {
   DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
 import { InputGroupButton } from "@ren/ui/input-group"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
 import { Search } from "@ren/schema/search"
 import { pickerPageSize } from "../lib/pagination.js"
 import { RouterContext } from "../lib/router-context.js"
@@ -20,6 +19,7 @@ import { Webhooks } from "../lib/webhooks.js"
 import { MenuSearch } from "./menu-search.js"
 import { modelRef } from "./model-picker.js"
 import { ProviderMark } from "./provider-mark.js"
+import { OptionSelect } from "./option-select.js"
 
 export function AgentSelect(props: {
   spaceId: string
@@ -38,20 +38,13 @@ export function AgentSelect(props: {
       .map((agent) => ({ value: agent.id, label: agent.name })),
   ]
   return (
-    <Select items={options} value={props.value} onValueChange={(value) => props.onChange(String(value))}>
-      <SelectTrigger aria-label="Agent" className={props.className ?? "w-full"}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {options.map((option) => (
-            <SelectItem key={option.value} value={option.value}>
-              {option.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+    <OptionSelect
+      label="Agent"
+      options={options}
+      value={props.value}
+      onChange={props.onChange}
+      className={props.className}
+    />
   )
 }
 
