@@ -1,6 +1,7 @@
-import type { TemplateDetail, TemplateUsedApp } from "@ren/client"
+import type { TemplateDetail } from "@ren/client"
 import { IconArrowLeft, IconCheck, IconCopy } from "@tabler/icons-react"
 import { useId, useState, type ReactNode } from "react"
+import { SlackLogo } from "../factory/icons.js"
 import { GithubIcon } from "../ui/github-icon.js"
 import { ChevronRightIcon } from "../ui/icons.js"
 
@@ -8,7 +9,7 @@ type Fragment = {
   // ast-grep-ignore: no-boolean-mode-props -- the API's field name in a data type, not a component prop
   agents: Record<string, { description?: string; isSubagent?: boolean }>
   factory?: { agents: Array<{ agent: string; to?: Array<{ agent: string }> }> }
-  apps: Record<string, { name?: string; skills: Record<string, unknown> }>
+  apps: Record<string, { skills: Record<string, unknown> }>
   uses: { apps?: Array<string> }
   channels: Record<string, { kind: keyof typeof providers }>
   schedules: Record<string, { name?: string; cron: string; timeZone: string }>
@@ -16,23 +17,9 @@ type Fragment = {
   memory: Record<string, string>
 }
 
-type Addition = { kind: string; name: string; detail: string; icon?: string | null }
-
-const sections = [
-  { title: "Agents it adds", kinds: ["Agent", "Subagent", "Factory"] },
-  { title: "Apps it can use", kinds: ["App", "Uses"] },
-  { title: "Jobs that run on their own", kinds: ["Schedule", "Webhook"] },
-  { title: "Apps it connects to", kinds: ["GitHub", "Slack"] },
-  { title: "What it already knows", kinds: ["Memory"] },
-]
+type Addition = { kind: string; name: string; detail: string }
 
 const providers = { github: "GitHub", slack: "Slack" }
-
-const accessNotes: Record<TemplateUsedApp["access"], string> = {
-  credits: "Runs on Ren credits. No account needed.",
-  none: "No account needed.",
-  "sign-in": "Connect your account in the first chat.",
-}
 
 function useCopy() {
   const [copied, setCopied] = useState(false)
@@ -82,12 +69,24 @@ function Prompt(props: { text: string }) {
 
 const isGlyph = (icon: string) => /lucide-static|\/skill-icons\/|@tabler\/icons|\/heroicons@/u.test(icon)
 
-function AppTile(props: { name: string; icon: string | null | undefined }) {
+function AppTile(props: { slug: string; name: string; icon: string | null | undefined }) {
   const [failed, setFailed] = useState(false)
+  if (props.slug === "slack")
+    return (
+      <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-lg bg-white factory [&>svg]:size-5">
+        <SlackLogo />
+      </span>
+    )
+  if (props.slug === "github")
+    return (
+      <span aria-hidden className="grid size-7 shrink-0 place-items-center text-l-fg [&>svg]:size-6">
+        <GithubIcon />
+      </span>
+    )
   if (props.icon && !failed && isGlyph(props.icon))
     return (
-      <span className="grid size-9 place-items-center rounded-lg bg-l-soft" aria-hidden>
-        <img src={props.icon} alt="" onError={() => setFailed(true)} className="size-5 brightness-0 invert" />
+      <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-l-soft" aria-hidden>
+        <img src={props.icon} alt="" onError={() => setFailed(true)} className="size-4 brightness-0 invert" />
       </span>
     )
   if (props.icon && !failed)
@@ -96,37 +95,37 @@ function AppTile(props: { name: string; icon: string | null | undefined }) {
         src={props.icon}
         alt=""
         onError={() => setFailed(true)}
-        className="size-9 rounded-lg bg-l-soft object-cover"
+        className="size-7 shrink-0 rounded-lg bg-white object-contain"
       />
     )
   return (
-    <span className="grid size-9 place-items-center rounded-lg bg-l-soft l-body text-l-muted" aria-hidden>
+    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-l-soft l-body text-l-muted" aria-hidden>
       {props.name.at(0)}
     </span>
   )
 }
 
-function AdditionName(props: { item: Addition }) {
-  if (props.item.kind === "GitHub")
-    return (
-      <span className="inline-flex items-center gap-3">
-        <span className="grid size-9 place-items-center rounded-lg bg-l-fg text-l-bg [&>svg]:size-6" aria-hidden>
-          <GithubIcon />
-        </span>
-        GitHub
-      </span>
-    )
-  if (props.item.kind === "Uses" || props.item.kind === "App")
-    return (
-      <span className="inline-flex items-center gap-3">
-        <AppTile name={props.item.name} icon={props.item.icon} />
-        {props.item.name}
-      </span>
-    )
+function WorksWith(props: { template: TemplateDetail; fragment: Fragment }) {
+  const registry = new Map(props.template.apps.map((app) => [app.slug, app]))
+  const names = new Map(Object.entries(props.template.listing.worksWith ?? {}))
+  for (const channel of Object.values(props.fragment.channels)) names.set(channel.kind, providers[channel.kind])
+  const slugs = new Set([...names.keys(), ...(props.fragment.uses.apps ?? []), ...registry.keys()])
+  if (!slugs.size) return null
   return (
-    <span className={props.item.kind === "Factory" || props.item.kind === "Memory" ? "font-l-mono" : undefined}>
-      {props.item.name}
-    </span>
+    <Section title="Works with">
+      <ul className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-3">
+        {[...slugs].map((slug) => {
+          const app = registry.get(slug)
+          const name = names.get(slug) ?? app?.name ?? slug
+          return (
+            <li key={slug} className="flex min-w-0 items-center gap-2.5 l-body text-l-fg">
+              <AppTile slug={slug} name={name} icon={app?.icon} />
+              <span className="wrap-anywhere">{name}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
   )
 }
 
@@ -142,41 +141,46 @@ function Section(props: { title: string; children: ReactNode }) {
   )
 }
 
+function Additions(props: { title: string; items: Array<Addition> }) {
+  if (!props.items.length) return null
+  return (
+    <Section title={props.title}>
+      <ul className="flex flex-col gap-8">
+        {props.items.map((item) => (
+          <li key={`${item.kind}:${item.name}`}>
+            <p className="l-lead text-l-fg">
+              <span className={item.kind === "Factory" ? "font-l-mono" : undefined}>{item.name}</span>
+            </p>
+            {item.detail ? (
+              <p className="mt-1.5 l-body text-pretty text-l-muted">
+                {item.kind === "Subagent" ? `Subagent. ${item.detail}` : item.detail}
+              </p>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
 export function TemplateDetailContent(props: { template: TemplateDetail }) {
   const template = props.template
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the API encodes a Template.Fragment here, but its contract types it only as a JSON object
   const fragment = template.fragment as Fragment
-  const registry = new Map(template.apps.map((app) => [app.slug, app]))
+  const skills = Object.values(fragment.apps).flatMap((app) => Object.keys(app.skills))
   const routes = (fragment.factory?.agents ?? []).flatMap((node) =>
     (node.to ?? []).map((edge) => `${node.agent} → ${edge.agent}`),
   )
   const memory = Object.keys(fragment.memory)
-  const additions: Array<Addition> = [
+  const agents: Array<Addition> = [
     ...Object.entries(fragment.agents).map(([name, agent]) => ({
       kind: agent.isSubagent ? "Subagent" : "Agent",
       name,
       detail: agent.description ?? "",
     })),
     ...(routes.length ? [{ kind: "Factory", name: routes.join(", "), detail: "Hands work between the agents." }] : []),
-    ...Object.entries(fragment.apps).map(([slug, app]) => ({
-      kind: "App",
-      name: app.name ?? slug,
-      detail: `Part of this template. Skills: ${Object.keys(app.skills).join(", ")}.`,
-    })),
-    ...(fragment.uses.apps ?? []).map((slug) => {
-      const app = registry.get(slug)
-      return {
-        kind: "Uses",
-        name: app?.name ?? slug,
-        detail: accessNotes[app?.access ?? "sign-in"],
-        icon: app?.icon ?? null,
-      }
-    }),
-    ...[...new Set(Object.values(fragment.channels).map((channel) => providers[channel.kind]))].map((provider) => ({
-      kind: provider,
-      name: provider,
-      detail: "",
-    })),
+  ]
+  const jobs: Array<Addition> = [
     ...Object.entries(fragment.schedules).map(([slug, schedule]) => ({
       kind: "Schedule",
       name: schedule.name ?? slug,
@@ -187,7 +191,6 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
       name: slug,
       detail: hook.app ? `From the ${hook.app} app` : "A custom webhook. You get its URL after the install.",
     })),
-    ...(memory.length ? [{ kind: "Memory", name: memory.join(", "), detail: "Memory for a new space" }] : []),
   ]
   return (
     <div className="mx-auto flex max-w-[960px] flex-col gap-20">
@@ -220,28 +223,27 @@ export function TemplateDetailContent(props: { template: TemplateDetail }) {
       </div>
 
       <div className="flex flex-col gap-16">
-        {sections.map((section) => {
-          const items = additions.filter((item) => section.kinds.includes(item.kind))
-          if (!items.length) return null
-          return (
-            <Section key={section.title} title={section.title}>
-              <ul className="flex flex-col gap-8">
-                {items.map((item) => (
-                  <li key={`${item.kind}:${item.name}`}>
-                    <p className="l-lead text-l-fg">
-                      <AdditionName item={item} />
-                    </p>
-                    {item.detail ? (
-                      <p className="mt-1.5 l-body text-pretty text-l-muted">
-                        {item.kind === "Subagent" ? `Subagent. ${item.detail}` : item.detail}
-                      </p>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          )
-        })}
+        <Additions title="Agents it adds" items={agents} />
+        <WorksWith template={template} fragment={fragment} />
+        {skills.length ? (
+          <Section title="Skills it knows">
+            <ul className="flex flex-col gap-3">
+              {skills.map((skill) => (
+                <li key={skill} className="flex items-center gap-3 l-body text-l-fg">
+                  <IconCheck aria-hidden className="size-4 shrink-0 text-l-muted" />
+                  <span className="first-letter:uppercase">{skill.replaceAll("-", " ")}</span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        ) : null}
+        <Additions title="Jobs that run on their own" items={jobs} />
+        {memory.length ? (
+          <Section title="What it remembers">
+            <p className="font-l-mono l-lead text-l-fg">{memory.join(", ")}</p>
+            <p className="mt-1.5 l-body text-l-muted">Memory for a new space</p>
+          </Section>
+        ) : null}
         {template.listing.examplePrompts?.length ? (
           <Section title="Try asking">
             <ul className="flex flex-col gap-3">

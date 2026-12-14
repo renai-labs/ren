@@ -121,15 +121,20 @@ export const layer = Layer.effect(
       get,
       detail: (slug) =>
         get(slug).pipe(
-          Effect.flatMap((entry) =>
-            Effect.map(appsOf(database, entry.fragment.uses.apps ?? []), (apps) => ({
+          Effect.flatMap((entry) => {
+            const slugs = new Set([
+              ...(entry.fragment.uses.apps ?? []),
+              ...Object.values(entry.fragment.webhooks).flatMap((hook) => ("app" in hook ? [hook.app] : [])),
+              ...Object.keys(entry.listing.worksWith ?? {}),
+            ])
+            return Effect.map(appsOf(database, [...slugs]), (apps) => ({
               ...Struct.omit(entry, ["fragment"]),
               fragment: Schema.decodeUnknownSync(Schema.JsonObject)(
                 Schema.encodeSync(Template.Fragment)(entry.fragment),
               ),
               apps,
-            })),
-          ),
+            }))
+          }),
         ),
     })
   }),

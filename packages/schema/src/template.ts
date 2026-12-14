@@ -63,6 +63,12 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
 export interface Listing extends Schema.Schema.Type<typeof Listing> {}
 export const Listing = Schema.Struct({
   ...Struct.pick(AppListing.Input.fields, ["body", "categories", "examplePrompts"]),
+  worksWith: Schema.optionalKey(
+    Schema.Record(Primitive.Slug, Primitive.Name).annotate({
+      description:
+        "Optional apps and channels by slug and display name. Listing them does not request access or install them.",
+    }),
+  ),
   image: Schema.optionalKey(
     Schema.String.check(Schema.isPattern(/^https:\/\/\S+$/u, { message: "Use an https URL." })).annotate({
       description: "The template’s cover art, shown on its catalog card and its page.",
@@ -129,7 +135,9 @@ export interface Detail extends Schema.Schema.Type<typeof Detail> {}
 export const Detail = Schema.Struct({
   ...Summary.fields,
   fragment: Schema.JsonObject,
-  apps: Schema.Array(UsedApp).annotate({ description: "The listed registry apps of fragment.uses.apps, in order." }),
+  apps: Schema.Array(UsedApp).annotate({
+    description: "Listed registry apps used by the template or named in worksWith, in order without duplicates.",
+  }),
 }).annotate({
   identifier: "Template.Detail",
 })
