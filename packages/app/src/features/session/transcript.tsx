@@ -25,6 +25,7 @@ import { cn } from "cn"
 import { IconArrowDown } from "@tabler/icons-react"
 import { AppConnectCard } from "./app-connect.js"
 import { ChannelConnectCard } from "./channel-connect.js"
+import { WebhookSetupCard } from "./webhook-setup.js"
 import { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
@@ -109,6 +110,7 @@ export interface TranscriptProps {
   readonly onTryAgain?: ((text: string) => void) | undefined
   readonly onContinue?: (() => void) | undefined
   readonly onConnected?: ((app: string) => void) | undefined
+  readonly onWebhookPrompt?: ((text: string) => void) | undefined
   readonly onChangeModel?: (() => void) | undefined
   readonly renCredit?: number | null | undefined
   readonly renModel?: string | undefined
@@ -438,6 +440,16 @@ function BlockView(props: {
           <Marker variant="default">
             <MarkerContent>Ren sent an empty response.</MarkerContent>
           </Marker>
+        </MessageContent>
+      </Message>
+    )
+  if (block.kind === "webhook")
+    return (
+      <Message>
+        <MessageContent>
+          {block.requests.map((request) => (
+            <WebhookSetupCard key={request.id} request={request} onPrompt={props.transcript.onWebhookPrompt} />
+          ))}
         </MessageContent>
       </Message>
     )

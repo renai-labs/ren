@@ -106,7 +106,13 @@ describe("ChannelInstalls.requestConnect", () => {
         isSubagent: false,
       })
       const agent = { ...person, agent: { agentId: reviewer, sessionId: Session.ID.create(), spaceId, fence: null } }
-      const triggers = [{ id: "pull_request_ready" }]
+      const triggers = [
+        { id: "pull_request_ready" },
+        { id: "pull_request_merged" },
+        { id: "release_published" },
+        { id: "tag_created" },
+        { id: "deployment_succeeded" },
+      ]
 
       expect(yield* installs.requestConnect(agent, { provider: "github", agentId: reviewer, triggers })).toEqual({
         provider: "github",

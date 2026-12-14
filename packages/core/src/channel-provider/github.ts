@@ -1,6 +1,6 @@
 export * as GitHub from "./github.js"
 
-import type { Channel } from "@ren/schema/channel"
+import { Channel } from "@ren/schema/channel"
 import { TaskLink } from "@ren/schema/task-link"
 import { Clock, Effect, Option, Redacted, Schema } from "effect"
 import { createHmac, timingSafeEqual } from "node:crypto"
@@ -28,22 +28,74 @@ const Comment = Schema.Struct({
   pull_request: Schema.optionalKey(Item),
 })
 
-const PullRequestEvent = Schema.Struct({
-  action: Schema.String,
+const repositoryFields = {
   installation: Schema.Struct({ id: Schema.Number }),
   sender: Account,
   repository: Schema.Struct({ id: Schema.Number, full_name: Schema.String, private: Schema.Boolean }),
+}
+
+const PullRequestEvent = Schema.Struct({
+  ...repositoryFields,
+  action: Schema.String,
   pull_request: Schema.Struct({
     number: Schema.Number,
     html_url: Schema.String,
     title: Schema.optionalKey(Schema.String),
     body: Schema.optionalKey(Schema.NullOr(Schema.String)),
     head: Schema.optionalKey(Schema.Struct({ ref: Schema.String })),
+    base: Schema.optionalKey(Schema.Struct({ ref: Schema.String })),
+    merge_commit_sha: Schema.optionalKey(Schema.NullOr(Schema.String)),
     draft: Schema.optionalKey(Schema.Boolean),
     merged: Schema.optionalKey(Schema.Boolean),
     user: Account,
   }),
 })
+
+const repositoryEvents = {
+  release: {
+    trigger: Channel.githubTriggers.releasePublished,
+    decode: Schema.decodeUnknownOption(
+      Schema.Struct({
+        ...repositoryFields,
+        action: Schema.Literal("published"),
+        release: Schema.Struct({
+          id: Schema.Number,
+          tag_name: Schema.NonEmptyString,
+          draft: Schema.Literal(false),
+          prerelease: Schema.Boolean,
+        }),
+      }),
+    ),
+  },
+  create: {
+    trigger: Channel.githubTriggers.tagCreated,
+    decode: Schema.decodeUnknownOption(
+      Schema.Struct({
+        ...repositoryFields,
+        ref_type: Schema.Literal("tag"),
+        ref: Schema.NonEmptyString,
+      }),
+    ),
+  },
+  deployment_status: {
+    trigger: Channel.githubTriggers.deploymentSucceeded,
+    decode: Schema.decodeUnknownOption(
+      Schema.Struct({
+        ...repositoryFields,
+        action: Schema.Literal("created"),
+        deployment: Schema.Struct({
+          id: Schema.Number,
+          sha: Schema.NonEmptyString,
+          environment: Schema.NonEmptyString,
+        }),
+        deployment_status: Schema.Struct({
+          state: Schema.Literal("success"),
+          environment: Schema.optionalKey(Schema.String),
+        }),
+      }),
+    ),
+  },
+}
 
 const IssueEvent = Schema.Struct({
   action: Schema.String,
@@ -102,12 +154,31 @@ const decodeIssue = Schema.decodeUnknownEffect(IssueEvent)
 
 const mentionActions: ReadonlySet<string> = new Set(["opened", "edited", "reopened"])
 
-export const pullRequestReady: Channel.Trigger = {
-  id: "pull_request_ready",
-  title: "Review pull requests when ready",
-  description: "When a pull request is opened, or marked ready for review. Not for a draft, and not on each push.",
-  defaultPrompt: "Review this pull request.",
-}
+const pullRequestReady = Channel.githubTriggers.pullRequestReady
+
+const repositoryEvent = (
+  delivery: string,
+  body: Pick<typeof PullRequestEvent.Type, "installation" | "sender" | "repository">,
+  trigger: Channel.Trigger,
+  details: object,
+): Channel.Event => ({
+  provider: "github",
+  eventId: delivery,
+  install: String(body.installation.id),
+  place: {
+    id: String(body.repository.id),
+    kind: "repository",
+    name: body.repository.full_name,
+    anyoneCanWrite: !body.repository.private,
+  },
+  thread: { id: `${body.repository.id}:event:${delivery}` },
+  message: `event:${delivery}`,
+  sender: { accountId: String(body.sender.id), handle: body.sender.login },
+  text: trigger.defaultPrompt,
+  trigger: trigger.id,
+  triggerContext: JSON.stringify({ repositoryId: body.repository.id, ...details }),
+  files: [],
+})
 
 const subjectOf = (message: string) => {
   const kind = message.slice(0, message.indexOf(":"))
@@ -120,6 +191,25 @@ const subjectOf = (message: string) => {
 const malformed = (error: Schema.SchemaError) => new ChannelProvider.Malformed({ message: error.message })
 
 const ignore = (reason: string) => ({ _tag: "Ignore", reason }) satisfies Channel.Parsed
+
+const isRepositoryEvent = (event: string): event is keyof typeof repositoryEvents =>
+  Object.hasOwn(repositoryEvents, event)
+
+const fromRepository = (event: keyof typeof repositoryEvents, delivery: string, body: unknown): Channel.Parsed => {
+  const activity = repositoryEvents[event]
+  const parsed = activity.decode(body)
+  if (parsed._tag === "None") return ignore(`GitHub ${event} is not a supported repository event`)
+  const data = parsed.value
+  const start = (details: object) =>
+    ({ _tag: "Event", event: repositoryEvent(delivery, data, activity.trigger, details) }) satisfies Channel.Parsed
+  if ("release" in data) return start(data.release)
+  if ("deployment" in data)
+    return start({ ...data.deployment, environment: data.deployment_status.environment ?? data.deployment.environment })
+  return start({ tag: data.ref })
+}
+
+const supported = (event: string) =>
+  event === "pull_request" || isRepositoryEvent(event) || Object.hasOwn(commentEvents, event)
 
 export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
   const secret = Redacted.value(app.settings.webhookSecret)
@@ -181,12 +271,20 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
       },
     }
   }
-  const fromMerge = (body: typeof PullRequestEvent.Type): Channel.Parsed => {
+  const fromMerge = (delivery: string, body: typeof PullRequestEvent.Type): Channel.Parsed => {
     const url = webUrl(body.pull_request.html_url)
     const link = url ? TaskLink.classify(url) : undefined
-    return url && link?.kind === "github_pr"
-      ? { _tag: "Signal", signal: { kind: "pull_request_merged", install: String(body.installation.id), link, url } }
-      : ignore(`GitHub pull_request.closed names no pull request on ${web.host}`)
+    if (!url || link?.kind !== "github_pr")
+      return ignore(`GitHub pull_request.closed names no pull request on ${web.host}`)
+    return {
+      _tag: "Event",
+      signal: { kind: "pull_request_merged", install: String(body.installation.id), link, url },
+      event: repositoryEvent(delivery, body, Channel.githubTriggers.pullRequestMerged, {
+        pullRequest: body.pull_request.number,
+        base: body.pull_request.base?.ref,
+        sha: body.pull_request.merge_commit_sha,
+      }),
+    }
   }
   const mentionIn = (
     body: {
@@ -216,7 +314,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
   }
   const fromPullRequest = (delivery: string, body: typeof PullRequestEvent.Type): Channel.Parsed => {
     const pull = body.pull_request
-    if (body.action === "closed" && pull.merged) return fromMerge(body)
+    if (body.action === "closed" && pull.merged) return fromMerge(delivery, body)
     const mention = mentionIn(body, pull.html_url, [pull.head?.ref, pull.title, pull.body])
     const unhandled = (reason: string): Channel.Parsed =>
       mention ? { _tag: "Signal", signal: mention } : ignore(reason)
@@ -249,7 +347,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
   }
   return {
     id: "github",
-    triggers: [pullRequestReady],
+    triggers: Object.values(Channel.githubTriggers),
     verify: (request) => {
       const given = Buffer.from(request.headers.get("x-hub-signature-256") ?? "")
       const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(request.body).digest("hex")}`)
@@ -269,11 +367,12 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
           Effect.map(fromIssue),
           Effect.orElseSucceed(() => ignore("GitHub issues has no installation or issue")),
         )
-      const kind = commentEvents[event]
-      if (!kind && event !== "pull_request")
+      if (!supported(event))
         return ignore(`GitHub ${[event, envelope.action].filter(Boolean).join(".")} is not handled`)
       const delivery = request.headers.get("x-github-delivery")
       if (!delivery) return yield* new ChannelProvider.Malformed({ message: "GitHub sent no X-GitHub-Delivery" })
+      if (isRepositoryEvent(event)) return fromRepository(event, delivery, body)
+      const kind = commentEvents[event]
       if (!kind)
         return yield* decodePullRequest(body).pipe(
           Effect.map((pull) => fromPullRequest(delivery, pull)),
@@ -292,6 +391,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
       ),
     context: Effect.fn("GitHub.context")(
       function* (event) {
+        if (event.triggerContext) return Option.some({ text: event.triggerContext, files: [] })
         const repository = (event.place.name ?? "").split("/").map(encodeURIComponent).join("/")
         const number = event.thread.id.split(":").at(1) ?? ""
         const subject = subjectOf(event.message)
@@ -320,6 +420,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
       Effect.mapError((error) => new ChannelProvider.Unavailable({ message: error.message })),
     ),
     send: Effect.fn("GitHub.send")(function* (target, text) {
+      if (target.message.startsWith("event:")) return Option.none()
       const repository = target.place.split("/").map(encodeURIComponent).join("/")
       const number = target.thread.split(":").at(1) ?? ""
       const review = target.message.startsWith("review:")
@@ -351,6 +452,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
     }),
     progress: Effect.fn("GitHub.progress")(
       function* (target, status) {
+        if (target.message.startsWith("event:")) return
         const repository = target.place.split("/").map(encodeURIComponent).join("/")
         const reactions = `/repos/${repository}/${subjectOf(target.message).reactions}`
         if (status === "received") return yield* app.post(target.install, reactions, { content: "eyes" })

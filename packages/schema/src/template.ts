@@ -3,11 +3,14 @@ export * as Template from "./template.js"
 import { Effect, Schema, Struct } from "effect"
 import { Agent } from "./agent.js"
 import { AppListing } from "./app-listing.js"
+import { Channel } from "./channel.js"
 import { Infra } from "./infra.js"
 import { Primitive } from "./primitive.js"
 import { Task } from "./task.js"
 
 export const appSuffixLength = 6
+
+const githubTriggers = new Set(Object.values(Channel.githubTriggers).map((trigger) => trigger.id))
 
 export interface Fragment extends Schema.Schema.Type<typeof Fragment> {}
 export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
@@ -44,9 +47,7 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
         return "A template webhook must start in listening mode."
       if (
         Object.values(space.channels).some((channel) =>
-          Object.keys(channel.triggers ?? {}).some(
-            (event) => channel.kind !== "github" || event !== "pull_request_ready",
-          ),
+          Object.keys(channel.triggers ?? {}).some((event) => channel.kind !== "github" || !githubTriggers.has(event)),
         )
       )
         return "Unsupported channel trigger."

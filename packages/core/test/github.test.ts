@@ -231,7 +231,7 @@ describe("GitHub", () => {
       }),
   )
 
-  app.live("a merged pull request is a signal for the tasks that link it, also from a bot; a close is ignored", () =>
+  app.live("a merge signals linked tasks and triggers a separate run as the merger, including bots", () =>
     Effect.gen(function* () {
       const provider = GitHub.make(yield* client)
       const closed = (input: { readonly merged: boolean; readonly sender?: object }) =>
@@ -247,13 +247,15 @@ describe("GitHub", () => {
                 number: 41,
                 html_url: "https://github.com/Acme/API/pull/41",
                 merged: input.merged,
+                base: { ref: "stable" },
+                merge_commit_sha: "landed",
                 user: { id: 1, login: "hubot", type: "User" },
               },
             }),
           ),
         )
       const signal = {
-        _tag: "Signal",
+        _tag: "Event",
         signal: {
           kind: "pull_request_merged",
           install: "77",
@@ -261,11 +263,76 @@ describe("GitHub", () => {
           url: "https://github.com/Acme/API/pull/41",
         },
       } as const
-      expect(yield* closed({ merged: true })).toEqual(signal)
+      const merged = yield* closed({ merged: true })
+      expect(merged).toMatchObject({
+        ...signal,
+        event: { trigger: "pull_request_merged", sender: { handle: "octocat" } },
+      })
+      if (merged._tag !== "Event") return yield* Effect.die(new Error("Missing merge event"))
+      expect(merged.event.thread.id).not.toBe("8812:41")
+      expect(merged.event.thread.url).toBeUndefined()
+      const context = Option.getOrThrow(yield* provider.context(merged.event)).text
+      expect(context).toContain("stable")
+      expect(context).toContain("landed")
       expect(
         yield* closed({ merged: true, sender: { id: 41898282, login: "github-actions[bot]", type: "Bot" } }),
-      ).toEqual(signal)
+      ).toMatchObject({ ...signal, event: { trigger: "pull_request_merged", sender: { accountId: "41898282" } } })
       expect((yield* closed({ merged: false }))._tag).toBe("Ignore")
+    }),
+  )
+
+  app.live("release events keep the revision in context without posting issue comments or reactions", () =>
+    Effect.gen(function* () {
+      const provider = GitHub.make(yield* client)
+      const install = installation("acme")
+      const parse = (name: string, fields: object) =>
+        provider.parse(
+          request(
+            name,
+            JSON.stringify({
+              installation: { id: Number(install) },
+              sender: octocat,
+              repository: { id: 42, full_name: "acme/api", private: true },
+              ...fields,
+            }),
+          ),
+        )
+      const release = { id: 5, tag_name: "v3.2", prerelease: true, draft: false, body: "private release text" }
+      const deployment = { id: 7, environment: "production", sha: "deployed" }
+      const status = (state: string) =>
+        parse("deployment_status", { action: "created", deployment, deployment_status: { state } })
+      const before = github.posted.length
+      const published = yield* parse("release", { action: "published", release })
+      const tag = yield* parse("create", { ref_type: "tag", ref: "v3.2" })
+      const deployed = yield* status("success")
+      yield* Effect.forEach(
+        [
+          { parsed: published, trigger: "release_published", detail: "v3.2" },
+          { parsed: tag, trigger: "tag_created", detail: "v3.2" },
+          { parsed: deployed, trigger: "deployment_succeeded", detail: "deployed" },
+        ],
+        (each) =>
+          Effect.gen(function* () {
+            if (each.parsed._tag !== "Event") return yield* Effect.die(new Error(`Missing ${each.trigger}`))
+            const event = each.parsed.event
+            expect(event).toMatchObject({ trigger: each.trigger, install, place: { id: "42" }, eventId: "d-1" })
+            expect(Option.getOrThrow(yield* provider.context(event)).text).toContain(each.detail)
+            expect(JSON.stringify(event)).not.toContain("private release text")
+            const target = { install, place: "acme/api", thread: event.thread.id, message: event.message }
+            yield* provider.progress(target, "received")
+            yield* provider.send(target, "Failure notice")
+          }),
+      )
+      expect(github.posted).toHaveLength(before)
+      const ignored = yield* Effect.all([
+        parse("release", { action: "edited", release }),
+        parse("release", { action: "published", release: { ...release, draft: true } }),
+        parse("create", { ref_type: "branch", ref: "main" }),
+        status("pending"),
+        status("failure"),
+        parse("release", { action: "published", release, installation: undefined }),
+      ])
+      expect(ignored.every((result) => result._tag === "Ignore")).toBe(true)
     }),
   )
 

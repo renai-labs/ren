@@ -221,6 +221,28 @@ test("the model reads a webhook request as data from outside Ren, and the transc
     }),
   ))
 
+test("a repository trigger without a conversation does not ask the model to post to GitHub", () =>
+  live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const script = stub.script()
+      yield* brain.send(`Draft notes ${script.marker}`, {
+        channel: {
+          provider: "github",
+          place: "acme/api",
+          sender: "octocat",
+          trigger: "Release published",
+          context: "Tag v2",
+        },
+      })
+      const text = (yield* Effect.promise(() => script.called())).text
+      expect(text).toContain("Tag v2")
+      expect(text).not.toContain("post the result there")
+      expect(text).not.toContain("comment, review or push")
+    }),
+  ))
+
 test("a prompt sent with resume false waits in the inbox of an idle session until another prompt starts the turn", () =>
   live(
     Effect.gen(function* () {
