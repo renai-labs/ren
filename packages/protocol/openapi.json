@@ -32156,7 +32156,7 @@
             "items": {
               "$ref": "#/components/schemas/Template.UsedApp"
             },
-            "description": "The listed registry apps of fragment.uses.apps, in order."
+            "description": "Listed registry apps used by the template or named in worksWith, in order without duplicates."
           }
         },
         "required": ["slug", "name", "description", "publisher", "listing", "fragment", "apps"],
@@ -32185,6 +32185,21 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "worksWith": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "Optional apps and channels by slug and display name. Listing them does not request access or install them."
           },
           "image": {
             "type": "string",

@@ -138,6 +138,8 @@ function CatalogList() {
         template.name,
         template.description,
         template.listing.body ?? "",
+        ...Object.keys(template.listing.worksWith ?? {}),
+        ...Object.values(template.listing.worksWith ?? {}),
         ...categoriesOf(template),
         ...(template.listing.examplePrompts ?? []),
       ].some((value) => value.toLowerCase().includes(needle))

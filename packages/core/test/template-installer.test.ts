@@ -565,6 +565,47 @@ describe("TemplateInstaller", () => {
     }),
   )
 
+  it.live("shows compatible apps without requesting their accounts or linking channels at install", () =>
+    Effect.gen(function* () {
+      const catalog = yield* CatalogFixture
+      const templates = yield* TemplateCatalog.Service
+      const installer = yield* TemplateInstaller.Service
+      const registry = yield* AppRegistry.Service
+      const o = yield* InfraFixture.org
+      yield* registry.publish({
+        apps: ["board", "notes"].map((slug) =>
+          Schema.decodeUnknownSync(AppRegistry.Publication)({
+            slug,
+            name: slug,
+            description: "Read project updates",
+            icon: `https://example.com/${slug}.png`,
+            listing: {},
+          }),
+        ),
+      })
+      const entry = template(
+        "briefs",
+        { agents: { writer: { description: "Summarize progress." } }, uses: { apps: ["board"] } },
+        { worksWith: { board: "Board", notes: "Notes", slack: "Slack" } },
+      )
+      yield* catalog({ templates: [entry] })
+      const detail = yield* templates.detail(entry.slug)
+      expect(detail.apps.map((app) => app.icon)).toEqual([
+        "https://example.com/board.png",
+        "https://example.com/notes.png",
+      ])
+      expect(detail.listing.worksWith?.slack).toBe("Slack")
+      const request = input(entry.slug, { kind: "new", name: "Briefs", slug: "briefs" })
+      const preview = yield* installer.preview(o.admin, request)
+      expect(preview.problems).toEqual([])
+      const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
+      expect(receipt.created.filter((item) => item.kind === "app-account").map((item) => item.source)).toEqual([
+        "board",
+      ])
+      expect(receipt.created.some((item) => item.kind === "channel")).toBe(false)
+    }),
+  )
+
   it.live("lists the entries Ren can read when the catalog has one it cannot", () =>
     Effect.gen(function* () {
       const catalog = yield* CatalogFixture

@@ -1376,6 +1376,7 @@ export type TemplateListing = {
   body?: string | null
   categories?: AppListingCategories
   examplePrompts?: Array<string>
+  worksWith?: { [x: PrimitiveSlug]: string }
   image?: string
 }
 
