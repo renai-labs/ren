@@ -69,7 +69,7 @@ export const signatureKinds: ReadonlyArray<{ readonly value: WebhookSignature["k
   { value: "stripe", label: "Stripe" },
 ]
 
-const needsSecret = (parser: WebhookParser | null) => (parser?.signature?.kind ?? "none") !== "none"
+export const needsSecret = (parser: WebhookParser | null) => (parser?.signature?.kind ?? "none") !== "none"
 
 export const canGoLive = (webhook: Pick<WebhookInfo, "parser" | "hasSigningSecret">) =>
   webhook.parser !== null && (!needsSecret(webhook.parser) || webhook.hasSigningSecret)

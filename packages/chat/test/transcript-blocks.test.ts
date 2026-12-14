@@ -35,6 +35,55 @@ const kinds = (blocks: ReadonlyArray<TranscriptBlocks.Block>) =>
   )
 
 describe("transcript blocks", () => {
+  test("webhook setup stays actionable in folded chats and exposes only the webhook and space IDs", () => {
+    const hook = { id: "whk_123", spaceId: "spc_team" }
+    const blocksFor = (name: string, output: unknown, toolCalls: string[] = []) => {
+      const messages: SessionMessage.Info[] = [
+        {
+          type: "user",
+          id: SessionMessage.ID.make("msg_1"),
+          text: "Connect releases",
+          time: { created: DateTime.makeUnsafe(1) },
+        },
+        {
+          type: "assistant",
+          id: SessionMessage.ID.make("msg_2"),
+          agent: "build",
+          model: { id: "model", providerID: "provider" },
+          time: { created: DateTime.makeUnsafe(2), completed: DateTime.makeUnsafe(3) },
+          content: [
+            {
+              type: "tool",
+              id: "call_1",
+              name,
+              time: { created: DateTime.makeUnsafe(2) },
+              state: {
+                status: "completed",
+                input: {},
+                metadata: { toolCalls: toolCalls.map((call) => ({ tool: call, status: "completed" })) },
+                content: [{ type: "text", text: JSON.stringify(output) }],
+              },
+            },
+          ],
+        },
+      ]
+      const rows = Projection.project({ messages, busy: false, detail: TimelineDetail.compact }).rows
+      return TranscriptBlocks.groupTurns(TranscriptBlocks.blocksOf(rows, new Map(messages.map((m) => [m.id, m]))), {
+        live: () => false,
+        fold: true,
+      })
+    }
+    const raw = { ...hook, mode: "listening", url: "https://example.invalid/private", hasSigningSecret: true }
+    const created = blocksFor("ren_webhook_create", raw)
+    expect(kinds(created)).toContain("webhook")
+    expect(JSON.stringify(created)).not.toContain("private")
+    const requested = blocksFor("execute", { webhookSetup: [hook, hook] }, ["ren.webhook_get"])
+    expect(requested).toContainEqual(expect.objectContaining({ kind: "webhook", requests: [hook] }))
+    expect(kinds(blocksFor("execute", { webhookSetup: hook }, ["ren.webhook_list"]))).not.toContain("webhook")
+    expect(kinds(blocksFor("ren_webhook_get", raw))).not.toContain("webhook")
+    expect(kinds(blocksFor("ren_webhook_create", { error: "forbidden" }))).not.toContain("webhook")
+  })
+
   test("with narration, text followed by a tool call folds into the live turn's steps and the last text stays the answer", () => {
     const blocks = [steps("a"), answer("b", "Reading the config"), steps("c"), answer("d", "Done.")]
     const grouped = TranscriptBlocks.groupTurns(blocks, { live: () => true, fold: true, narration: true })

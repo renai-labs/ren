@@ -183,6 +183,7 @@ function Block(props: { readonly block: TranscriptBlocks.Block; readonly context
   if (block.kind === "reply") return <Reply tool={block.tool} />
   if (block.kind === "empty") return <Marker>Ren sent an empty response.</Marker>
   if (block.kind === "file") return <DriveFileCards spaceId={context.spaceId} files={[block.file]} />
+  if (block.kind === "webhook") return <Marker>Open this chat on the web to finish webhook setup.</Marker>
   if (block.kind === "link")
     return (
       <View className="gap-2">

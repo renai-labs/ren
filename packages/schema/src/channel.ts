@@ -27,6 +27,39 @@ export const Trigger = Schema.Struct({
   description: "An event that a mapping can turn on, so that Ren runs a turn with no mention.",
 })
 
+export const githubTriggers = {
+  pullRequestReady: {
+    id: "pull_request_ready",
+    title: "Review pull requests when ready",
+    description: "When a pull request is opened, or marked ready for review. Not for a draft, and not on each push.",
+    defaultPrompt: "Review this pull request.",
+  },
+  pullRequestMerged: {
+    id: "pull_request_merged",
+    title: "Pull request merged",
+    description: "When a pull request lands on its base branch.",
+    defaultPrompt: "Summarize the merged change and its impact.",
+  },
+  releasePublished: {
+    id: "release_published",
+    title: "Release published",
+    description: "When a release or prerelease is published, excluding drafts and edits.",
+    defaultPrompt: "Summarize the published release and the changes included in its tag.",
+  },
+  tagCreated: {
+    id: "tag_created",
+    title: "Tag created",
+    description: "When a new Git tag is created.",
+    defaultPrompt: "Check which changes are included in the new tag.",
+  },
+  deploymentSucceeded: {
+    id: "deployment_succeeded",
+    title: "Deployment succeeded",
+    description: "When GitHub reports a successful deployment to any environment.",
+    defaultPrompt: "Check the deployment environment and summarize the deployed revision.",
+  },
+} satisfies Record<string, Trigger>
+
 export interface TriggerSetting extends Schema.Schema.Type<typeof TriggerSetting> {}
 export const TriggerSetting = Schema.Struct({
   id: TriggerID,
@@ -104,6 +137,7 @@ export const Event = Schema.Struct({
     description:
       "Set when nobody mentioned Ren. Only a mapping with this trigger on answers, with its prompt in place of the text.",
   }),
+  triggerContext: Schema.optionalKey(Schema.String),
   data: Schema.optionalKey(ThreadData),
 }).annotate({ identifier: "Channel.Event" })
 

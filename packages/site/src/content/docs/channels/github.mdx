@@ -61,6 +61,12 @@ Ren matches the sender by the GitHub account they signed in to Ren with, or by t
 
 On a linked repository, select `✎` and turn on **Review pull requests when ready**. Ren reviews each pull request when it is opened, or when it is marked ready for review. It does not review drafts, new pushes, or pull requests that a bot opened.
 
+## Follow releases
+
+Select `✎` on a linked repository and choose **Pull request merged**, **Release published**, **Tag created** or **Deployment succeeded**. Each event starts a separate chat in the linked space. Ren uses the GitHub app you connected, so you don't need a second webhook.
+
+Published releases include prereleases. Successful deployments include preview environments. Tell your agent which releases and environments count as shipped. If a bot publishes releases, check who [unmatched senders run as](#who-ren-runs-as).
+
 ## Link pull requests to tasks
 
 Write a task's number, such as `REN-12`, or paste its link in the title or description of an issue or a pull request, or in the branch name, such as `ren-12-fix-login`. Ren links it to that [task](/docs/tasks/) and posts a card with the task's title and status. Words such as `Fixes` and `Closes` change nothing.

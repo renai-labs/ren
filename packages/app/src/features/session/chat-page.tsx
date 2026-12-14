@@ -111,6 +111,7 @@ function ChatThread(props: { chat: Chat; dock?: ReactNode }) {
         onTryAgain={chat.child ? undefined : chat.resend}
         onContinue={chat.child ? undefined : () => chat.resend("Continue.")}
         onConnected={chat.connected}
+        onWebhookPrompt={chat.resend}
         onChangeModel={chat.child || !chat.canChooseModel ? undefined : () => chat.setPicking(true)}
         onStop={chat.stop}
         background={chat.background}

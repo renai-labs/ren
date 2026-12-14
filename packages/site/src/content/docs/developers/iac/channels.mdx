@@ -71,7 +71,17 @@ Fallback is on by default, and off for a public GitHub repository. For a new cha
 
 ## Triggers
 
-A trigger runs the agent when something happens, without a mention. GitHub has one, `pull_request_ready` (**Review pull requests when ready** in the app). It runs the agent when a pull request is opened or marked ready for review, but not for a draft or on each push. Slack has none.
+A trigger runs the agent without a mention. Choose the GitHub events for each linked repository. Slack has none.
+
+| GitHub trigger         | When it runs                                                  |
+| ---------------------- | ------------------------------------------------------------- |
+| `pull_request_ready`   | A pull request opens ready for review or leaves draft.        |
+| `pull_request_merged`  | A pull request merges. Closing without merging doesn't count. |
+| `release_published`    | A release or prerelease is published.                         |
+| `tag_created`          | A Git tag is created.                                         |
+| `deployment_succeeded` | A deployment succeeds in any environment.                     |
+
+The last four events start separate chats in Ren. They have no GitHub conversation to reply to. For a self-hosted deployment, subscribe your GitHub App to **Pull request**, **Release**, **Create** and **Deployment status** for the events you use.
 
 ```yaml title="spaces/engineering/channels.yaml"
 example-app:

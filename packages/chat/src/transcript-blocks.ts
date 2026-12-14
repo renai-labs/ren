@@ -10,6 +10,7 @@ import { ShownFile } from "./shown-file.js"
 import { TimelineRow } from "./timeline-row.js"
 import { TimelineText } from "./timeline-text.js"
 import { ToolDisplay } from "./tool-display.js"
+import { WebhookSetup } from "./webhook-setup.js"
 
 export type Step =
   | {
@@ -48,6 +49,7 @@ export type Block =
       readonly connects: ReadonlyArray<{ readonly appId: string; readonly spaceId: string }>
     }
   | { readonly kind: "link"; readonly key: string; readonly requests: ReadonlyArray<ChannelConnect.Request> }
+  | { readonly kind: "webhook"; readonly key: string; readonly requests: ReadonlyArray<WebhookSetup.Reference> }
   | { readonly kind: "row"; readonly key: string; readonly row: TimelineRow.Row }
   | { readonly kind: "empty"; readonly key: string; readonly turn: string }
 
@@ -116,6 +118,8 @@ function toolBlock(content: SessionMessage.Tool, key: string): Block | undefined
   if (connects.length > 0) return { kind: "connect", key, connects }
   const requests = ChannelConnect.of(content)
   if (requests.length > 0) return { kind: "link", key, requests }
+  const webhooks = WebhookSetup.of(content)
+  if (webhooks.length > 0) return { kind: "webhook", key, requests: webhooks }
   const shown = Option.getOrUndefined(ShownFile.of(content))
   return shown && { kind: "file", key, file: shown }
 }

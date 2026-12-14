@@ -30,6 +30,16 @@ describe("template entries", () => {
 })
 
 describe("template fragments", () => {
+  test("repository triggers belong to GitHub and unknown events stay invalid", () => {
+    const channel = (kind: string, event: string) =>
+      fragment({
+        channels: { releases: { kind, purpose: "Track releases", triggers: { [event]: {} } } },
+      })
+    expect(channel("github", "release_published").channels.releases?.kind).toBe("github")
+    expect(() => channel("slack", "release_published")).toThrow("Unsupported channel trigger")
+    expect(() => channel("github", "push")).toThrow("Unsupported channel trigger")
+  })
+
   test("accepts an agent without requiring a space name or a factory", () => {
     const result = fragment({ agents: { writer: { description: "Write a brief." } }, uses: { apps: ["notion"] } })
     expect(result.name).toBeUndefined()
