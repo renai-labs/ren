@@ -293,6 +293,12 @@ function KeySection(props: { provider: ProviderInfo; onConnect: () => void; onRe
   )
 }
 
+function noUsageText(connection: RenInferenceConnection): string {
+  if (connection.canReconnect) return "Sign in again to keep using it."
+  if (connection.reportsUsage === false) return `${connection.providerName} doesn’t report this subscription’s usage.`
+  return "Usage appears after the first request."
+}
+
 function SeatCard(props: {
   connection: RenInferenceConnection
   onReconnect: () => void
@@ -320,6 +326,7 @@ function SeatCard(props: {
           !connection.limits.some((limit) => (limit.percent ?? 0) >= 100) ? (
             <span>· free again {formatWeekdayTime(connection.availableAt)}</span>
           ) : null}
+          {connection.signInBy ? <span>· sign in again by {formatWeekdayTime(connection.signInBy)}</span> : null}
         </span>
       </div>
       {connection.canManage ? (
@@ -341,9 +348,7 @@ function SeatCard(props: {
         </div>
       ) : null}
       {connection.limits.length === 0 ? (
-        <p className="text-xs text-muted-foreground">
-          {connection.canReconnect ? "Sign in again to keep using it." : "Usage appears after the first request."}
-        </p>
+        <p className="text-xs text-muted-foreground">{noUsageText(connection)}</p>
       ) : (
         <SubscriptionLimits limits={connection.limits} />
       )}
