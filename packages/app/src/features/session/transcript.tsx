@@ -447,9 +447,7 @@ function BlockView(props: {
     return (
       <Message>
         <MessageContent>
-          {block.requests.map((request) => (
-            <WebhookSetupCard key={request.id} request={request} onPrompt={props.transcript.onWebhookPrompt} />
-          ))}
+          <WebhookSetupCard requests={block.requests} onPrompt={props.transcript.onWebhookPrompt} />
         </MessageContent>
       </Message>
     )
