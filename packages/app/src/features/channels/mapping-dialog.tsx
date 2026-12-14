@@ -3,9 +3,10 @@ import type { ChannelInstallInfo, ChannelMappingInfo, ChannelTrigger, SpaceInfo 
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Button } from "@ren/ui/button"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@ren/ui/dialog"
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@ren/ui/field"
+import { Checkbox } from "@ren/ui/checkbox"
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@ren/ui/field"
 import { Spinner } from "@ren/ui/spinner"
-import { Switch } from "@ren/ui/switch"
+import { ChannelMark } from "../../components/channel-mark.js"
 import { Choice } from "../../components/settings-shared.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { Channels } from "../../lib/channels.js"
@@ -36,7 +37,10 @@ export function MappingDialog(props: {
     >
       <DialogContent className="gap-6 p-6">
         <DialogHeader>
-          <DialogTitle>{Channels.label(props.install.provider, props.place.name)}</DialogTitle>
+          <DialogTitle className="flex items-center gap-2 pr-6">
+            <ChannelMark provider={props.install.provider} className="size-5 shrink-0" />
+            <span className="min-w-0 wrap-anywhere">{Channels.label(props.install.provider, props.place.name)}</span>
+          </DialogTitle>
         </DialogHeader>
         <form
           className="flex flex-col gap-6"
@@ -84,24 +88,30 @@ export function MappingDialog(props: {
               onChange={setSender}
               disabled={save.isPending}
             />
-            {props.triggers.map((trigger) => (
-              <Field key={trigger.id} orientation="horizontal">
-                <FieldContent>
-                  <FieldLabel htmlFor={`trigger-${trigger.id}`}>{trigger.title}</FieldLabel>
-                  <FieldDescription>{trigger.description}</FieldDescription>
-                </FieldContent>
-                <Switch
-                  id={`trigger-${trigger.id}`}
-                  disabled={save.isPending}
-                  checked={triggers.some((each) => each.id === trigger.id)}
-                  onCheckedChange={(on) =>
-                    setTriggers((previous) =>
-                      on ? [...previous, { id: trigger.id }] : previous.filter((each) => each.id !== trigger.id),
-                    )
-                  }
-                />
-              </Field>
-            ))}
+            {props.triggers.length ? (
+              <FieldSet className="gap-0">
+                <FieldLegend variant="label">Start a chat on</FieldLegend>
+                {props.triggers.map((trigger) => (
+                  <Field key={trigger.id} orientation="horizontal" className="gap-2.5">
+                    <Checkbox
+                      id={`trigger-${trigger.id}`}
+                      aria-describedby={`description-${trigger.id}`}
+                      disabled={save.isPending}
+                      checked={triggers.some((each) => each.id === trigger.id)}
+                      onCheckedChange={(on) =>
+                        setTriggers((previous) =>
+                          on ? [...previous, { id: trigger.id }] : previous.filter((each) => each.id !== trigger.id),
+                        )
+                      }
+                    />
+                    <TriggerLabel trigger={trigger} />
+                    <span className="sr-only" id={`description-${trigger.id}`}>
+                      {trigger.description}
+                    </span>
+                  </Field>
+                ))}
+              </FieldSet>
+            ) : null}
             {save.isError ? <FieldError>{errorMessage(save.error, "Couldn’t save. Try again.")}</FieldError> : null}
           </FieldGroup>
           <div className="flex justify-end gap-2">
@@ -116,6 +126,28 @@ export function MappingDialog(props: {
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function TriggerLabel(props: { trigger: ChannelTrigger }) {
+  const trigger = props.trigger
+  return (
+    <FieldLabel
+      htmlFor={`trigger-${trigger.id}`}
+      className="min-h-9 cursor-pointer flex-wrap justify-between gap-x-2 gap-y-0 font-normal"
+    >
+      {trigger.id === "pull_request_ready" ? "Pull request ready for review" : trigger.title}
+      {trigger.id === "release_published" ? (
+        <span aria-hidden className="text-xs text-muted-foreground">
+          Includes prereleases
+        </span>
+      ) : null}
+      {trigger.id === "deployment_succeeded" ? (
+        <span aria-hidden className="text-xs text-muted-foreground">
+          All environments
+        </span>
+      ) : null}
+    </FieldLabel>
   )
 }
 
