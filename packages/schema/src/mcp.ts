@@ -67,6 +67,9 @@ const OAuth = Schema.Struct({
     description: "Asked for when neither the server’s challenge nor its metadata names scopes.",
   }),
   tokenEndpointAuth: Schema.Literals(["client_secret_basic", "client_secret_post", "none"]),
+  preferRegistration: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "Prefer dynamic registration if advertised by a server that rejects client metadata documents.",
+  }),
   client: Schema.optionalKey(
     Schema.Struct({
       clientId: Schema.NonEmptyString,

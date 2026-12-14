@@ -20094,6 +20094,11 @@
           "name": {
             "$ref": "#/components/schemas/Credential.AppEnvName"
           },
+          "location": {
+            "type": "string",
+            "enum": ["header", "query"],
+            "description": "Where the egress replaces the key. Defaults to header. All declarations of a key must opt into query."
+          },
           "description": {
             "type": "string"
           },
@@ -23769,6 +23774,10 @@
                 "type": "string",
                 "enum": ["client_secret_basic", "client_secret_post", "none"]
               },
+              "preferRegistration": {
+                "type": "boolean",
+                "description": "Prefer dynamic registration if advertised by a server that rejects client metadata documents."
+              },
               "client": {
                 "type": "object",
                 "properties": {
@@ -24040,6 +24049,10 @@
                   "tokenEndpointAuth": {
                     "type": "string",
                     "enum": ["client_secret_basic", "client_secret_post", "none"]
+                  },
+                  "preferRegistration": {
+                    "type": "boolean",
+                    "description": "Prefer dynamic registration if advertised by a server that rejects client metadata documents."
                   },
                   "client": {
                     "type": "object",

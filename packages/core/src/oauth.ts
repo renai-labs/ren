@@ -373,7 +373,8 @@ export const layer = Layer.effect(
       const metadata = Option.getOrUndefined(
         Option.flatMap(info, (found) => Option.fromNullishOr(found.authorizationServerMetadata)),
       )
-      const strategy = McpInspect.clientOf(metadata)
+      const strategy =
+        auth.preferRegistration && metadata?.registration_endpoint ? "registration" : McpInspect.clientOf(metadata)
       if (strategy === "metadata-document")
         return { clientId: clientDocument, tokenEndpointAuth: "none" } satisfies Client
       if (strategy === "registration" && metadata && Option.isSome(info)) return yield* register(info.value, metadata)

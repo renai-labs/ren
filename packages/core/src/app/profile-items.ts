@@ -13,6 +13,7 @@ export interface Declared {
   readonly name: string
   readonly optional: boolean
   readonly madeFor: string
+  readonly inQuery: boolean
   readonly mcp?: Mcp.Declaration
 }
 
@@ -24,6 +25,7 @@ export interface Row {
   readonly scopes: ReadonlyArray<string>
   readonly field_names: ReadonlyArray<string>
   readonly made_for: string | null
+  readonly inject: Credential.Inject
   readonly account_user_id: string | null
 }
 
@@ -76,6 +78,7 @@ export const declared = (definition: Pick<App.Definition, "mcps" | "skills" | "r
           name: declaration.name,
           optional: false,
           madeFor: madeFor(declaration),
+          inQuery: declaration.auth.type === "query",
           mcp: declaration,
         },
       ]
@@ -86,6 +89,7 @@ export const declared = (definition: Pick<App.Definition, "mcps" | "skills" | "r
       label: ProfileLabel.labelOf({ env }, slug),
       name: env,
       optional: requirements.every((requirement) => requirement.optional),
+      inQuery: requirements.every((requirement) => requirement.location === "query"),
       madeFor: madeFor(undefined),
     })),
   ]
@@ -108,7 +112,10 @@ export const statusOf = (
   if (item.kind === "provider" && !options.isProviderSetUp) return "unavailable"
   if (!row) return "missing"
   const declaration = item.mcp
-  if (!declaration) return row.status === "reconnect" ? "reconnect" : "ok"
+  if (!declaration) {
+    const query = row.inject.op === "replace" && row.inject.in.includes("query")
+    return query === item.inQuery ? row.status : "reconnect"
+  }
   if (row.type === "fields" && Mcp.credentialsOf(declaration.auth).some((field) => !row.field_names.includes(field)))
     return "missing"
   const isStale =

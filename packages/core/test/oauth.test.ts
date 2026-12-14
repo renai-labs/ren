@@ -225,6 +225,9 @@ describe("OAuth.connect: client, scope, resource and PKCE (tests 9, 10, 11, 32)"
       const document = yield* connect(yield* setup())
       expect(document.searchParams.get("client_id")).toBe("https://ren.test/oauth/client.json")
       expect(server.seen.map((seen) => seen.path)).not.toContain("/register")
+      const registered = yield* connect(yield* setup(oauth({ preferRegistration: true })))
+      expect(registered.searchParams.get("client_id")).toBe("registered-client")
+      expect(registered.searchParams.get("code_challenge_method")).toBe("S256")
     }),
   )
 

@@ -64,6 +64,10 @@ export interface Env extends Schema.Schema.Type<typeof Env> {}
 export const Env = Schema.Struct({
   kind: Schema.Literal("env"),
   name: AppEnvName,
+  location: Schema.optionalKey(Schema.Literals(["header", "query"])).annotate({
+    description:
+      "Where the egress replaces the key. Defaults to header. All declarations of a key must opt into query.",
+  }),
   description: Schema.optionalKey(Schema.String),
   optional,
 }).annotate({ identifier: "Credential.Env" })

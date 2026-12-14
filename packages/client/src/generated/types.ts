@@ -757,7 +757,13 @@ export type TaskEventAssigned = {
 
 export type TaskEventFinished = { _tag: "finished"; agentId: AgentID | null; note: string | null }
 
-export type CredentialEnv = { kind: "env"; name: CredentialAppEnvName; description?: string; optional?: boolean }
+export type CredentialEnv = {
+  kind: "env"
+  name: CredentialAppEnvName
+  location?: "header" | "query"
+  description?: string
+  optional?: boolean
+}
 
 export type CredentialItem = { mcp: PrimitiveSlug } | { env: CredentialAppEnvName }
 
@@ -2065,6 +2071,7 @@ export type McpInfo = {
         tokenEndpoint?: string
         scopes?: Array<string>
         tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+        preferRegistration?: boolean
         client?: { clientId: string; resource?: string; redirectUri?: string }
       }
     | { type: "bearer"; credential: CredentialName }
@@ -3544,7 +3551,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -3592,6 +3605,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -3611,6 +3625,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -3646,6 +3661,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -3654,7 +3670,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -3726,7 +3748,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -3774,6 +3802,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -3793,6 +3822,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -3828,6 +3858,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -3836,7 +3867,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -3908,7 +3945,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -3956,6 +3999,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -3975,6 +4019,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4010,6 +4055,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4018,7 +4064,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -4090,7 +4142,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -4138,6 +4196,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4157,6 +4216,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4192,6 +4252,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4200,7 +4261,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -4272,7 +4339,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -4320,6 +4393,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4339,6 +4413,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4374,6 +4449,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4382,7 +4458,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -4454,7 +4536,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -4502,6 +4590,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4521,6 +4610,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4556,6 +4646,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4564,7 +4655,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -4636,7 +4733,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -4684,6 +4787,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4703,6 +4807,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4738,6 +4843,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4746,7 +4852,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -4818,7 +4930,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -4866,6 +4984,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4885,6 +5004,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -4920,6 +5040,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -4928,7 +5049,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5000,7 +5127,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5048,6 +5181,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5067,6 +5201,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5102,6 +5237,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -5110,7 +5246,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5182,7 +5324,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5230,6 +5378,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5249,6 +5398,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5284,6 +5434,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -5292,7 +5443,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5364,7 +5521,13 @@ export type AppCreateInput = {
     readonly description: string
     readonly icon?: string | null
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5412,6 +5575,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5431,6 +5595,7 @@ export type AppCreateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5466,6 +5631,7 @@ export type AppCreateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -5474,7 +5640,13 @@ export type AppCreateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5549,7 +5721,13 @@ export type AppUpdateInput = {
   readonly id: { readonly id: string }["id"]
   readonly requiredCredentials: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5597,6 +5775,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5616,6 +5795,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5651,6 +5831,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -5659,7 +5840,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5730,7 +5917,13 @@ export type AppUpdateInput = {
   }["requiredCredentials"]
   readonly environment?: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5778,6 +5971,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5797,6 +5991,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5832,6 +6027,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -5840,7 +6036,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -5911,7 +6113,13 @@ export type AppUpdateInput = {
   }["environment"]
   readonly skills: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -5959,6 +6167,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -5978,6 +6187,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6013,6 +6223,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6021,7 +6232,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6092,7 +6309,13 @@ export type AppUpdateInput = {
   }["skills"]
   readonly mcps: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -6140,6 +6363,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6159,6 +6383,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6194,6 +6419,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6202,7 +6428,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6273,7 +6505,13 @@ export type AppUpdateInput = {
   }["mcps"]
   readonly dependsOn: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -6321,6 +6559,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6340,6 +6579,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6375,6 +6615,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6383,7 +6624,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6454,7 +6701,13 @@ export type AppUpdateInput = {
   }["dependsOn"]
   readonly webhooks: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -6502,6 +6755,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6521,6 +6775,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6556,6 +6811,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6564,7 +6820,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6635,7 +6897,13 @@ export type AppUpdateInput = {
   }["webhooks"]
   readonly name?: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -6683,6 +6951,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6702,6 +6971,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6737,6 +7007,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6745,7 +7016,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6816,7 +7093,13 @@ export type AppUpdateInput = {
   }["name"]
   readonly description?: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -6864,6 +7147,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6883,6 +7167,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -6918,6 +7203,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -6926,7 +7212,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -6997,7 +7289,13 @@ export type AppUpdateInput = {
   }["description"]
   readonly icon?: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -7045,6 +7343,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -7064,6 +7363,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -7099,6 +7399,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -7107,7 +7408,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -7178,7 +7485,13 @@ export type AppUpdateInput = {
   }["icon"]
   readonly expectedRevision: {
     readonly requiredCredentials?: ReadonlyArray<
-      | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+      | {
+          readonly kind: "env"
+          readonly name: string
+          readonly location?: "header" | "query"
+          readonly description?: string
+          readonly optional?: boolean
+        }
       | { readonly kind: "secret"; readonly name: string; readonly description?: string; readonly optional?: boolean }
       | {
           readonly kind: "oauth_app"
@@ -7226,6 +7539,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -7245,6 +7559,7 @@ export type AppUpdateInput = {
               | {
                   readonly kind: "env"
                   readonly name: string
+                  readonly location?: "header" | "query"
                   readonly description?: string
                   readonly optional?: boolean
                 }
@@ -7280,6 +7595,7 @@ export type AppUpdateInput = {
               readonly tokenEndpoint?: string
               readonly scopes?: ReadonlyArray<string>
               readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+              readonly preferRegistration?: boolean
               readonly client?: { readonly clientId: string; readonly resource?: string; readonly redirectUri?: string }
             }
           | { readonly type: "bearer"; readonly credential: string | string }
@@ -7288,7 +7604,13 @@ export type AppUpdateInput = {
           | { readonly type: "basic"; readonly username: string | string; readonly password: string | string }
         readonly timeouts?: { readonly startup?: number; readonly catalog?: number; readonly execution?: number }
         readonly requiredCredentials?: ReadonlyArray<
-          | { readonly kind: "env"; readonly name: string; readonly description?: string; readonly optional?: boolean }
+          | {
+              readonly kind: "env"
+              readonly name: string
+              readonly location?: "header" | "query"
+              readonly description?: string
+              readonly optional?: boolean
+            }
           | {
               readonly kind: "secret"
               readonly name: string
@@ -10730,6 +11052,7 @@ export type InfraPullInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -10785,6 +11108,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -10804,6 +11128,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -10839,6 +11164,7 @@ export type InfraPullInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -10858,6 +11184,7 @@ export type InfraPullInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -11146,6 +11473,7 @@ export type InfraPullInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -11201,6 +11529,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -11220,6 +11549,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -11255,6 +11585,7 @@ export type InfraPullInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -11274,6 +11605,7 @@ export type InfraPullInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -11562,6 +11894,7 @@ export type InfraPullInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -11617,6 +11950,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -11636,6 +11970,7 @@ export type InfraPullInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -11671,6 +12006,7 @@ export type InfraPullInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -11690,6 +12026,7 @@ export type InfraPullInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -11983,6 +12320,7 @@ export type InfraPlanInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -12038,6 +12376,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12057,6 +12396,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12092,6 +12432,7 @@ export type InfraPlanInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -12111,6 +12452,7 @@ export type InfraPlanInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -12399,6 +12741,7 @@ export type InfraPlanInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -12454,6 +12797,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12473,6 +12817,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12508,6 +12853,7 @@ export type InfraPlanInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -12527,6 +12873,7 @@ export type InfraPlanInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -12815,6 +13162,7 @@ export type InfraPlanInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -12870,6 +13218,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12889,6 +13238,7 @@ export type InfraPlanInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -12924,6 +13274,7 @@ export type InfraPlanInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -12943,6 +13294,7 @@ export type InfraPlanInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -13236,6 +13588,7 @@ export type InfraApplyInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -13291,6 +13644,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -13310,6 +13664,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -13345,6 +13700,7 @@ export type InfraApplyInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -13364,6 +13720,7 @@ export type InfraApplyInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -13654,6 +14011,7 @@ export type InfraApplyInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -13709,6 +14067,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -13728,6 +14087,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -13763,6 +14123,7 @@ export type InfraApplyInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -13782,6 +14143,7 @@ export type InfraApplyInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -14072,6 +14434,7 @@ export type InfraApplyInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -14127,6 +14490,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -14146,6 +14510,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -14181,6 +14546,7 @@ export type InfraApplyInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -14200,6 +14566,7 @@ export type InfraApplyInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -14490,6 +14857,7 @@ export type InfraApplyInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -14545,6 +14913,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -14564,6 +14933,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -14599,6 +14969,7 @@ export type InfraApplyInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -14618,6 +14989,7 @@ export type InfraApplyInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
@@ -14908,6 +15280,7 @@ export type InfraApplyInput = {
                 | {
                     readonly kind: "env"
                     readonly name: string
+                    readonly location?: "header" | "query"
                     readonly description?: string
                     readonly optional?: boolean
                   }
@@ -14963,6 +15336,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -14982,6 +15356,7 @@ export type InfraApplyInput = {
                         | {
                             readonly kind: "env"
                             readonly name: string
+                            readonly location?: "header" | "query"
                             readonly description?: string
                             readonly optional?: boolean
                           }
@@ -15017,6 +15392,7 @@ export type InfraApplyInput = {
                         readonly tokenEndpoint?: string
                         readonly scopes?: ReadonlyArray<string>
                         readonly tokenEndpointAuth: "client_secret_basic" | "client_secret_post" | "none"
+                        readonly preferRegistration?: boolean
                         readonly client?: {
                           readonly clientId: string
                           readonly resource?: string
@@ -15036,6 +15412,7 @@ export type InfraApplyInput = {
                     | {
                         readonly kind: "env"
                         readonly name: string
+                        readonly location?: "header" | "query"
                         readonly description?: string
                         readonly optional?: boolean
                       }
