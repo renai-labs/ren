@@ -3,6 +3,7 @@ import type { WebhookInfo, WebhookTested } from "@ren/client"
 import type { WebhookSetup } from "@ren/chat/webhook-setup"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
+import { Schema } from "effect"
 import { IconCheck, IconChevronDown, IconCopy, IconSettings, IconWebhook } from "@tabler/icons-react"
 import { Button, buttonVariants } from "@ren/ui/button"
 import {
@@ -28,7 +29,9 @@ import { Spinner } from "@ren/ui/spinner"
 import { toast } from "@ren/ui/sonner"
 import { AppIcon } from "../../components/app-icon.js"
 import { StatusDot } from "../../components/status-dot.js"
+import { Preference } from "../../lib/preference.js"
 import { RouterContext } from "../../lib/router-context.js"
+import { useMe } from "../../lib/use-me.js"
 import { Webhooks } from "../../lib/webhooks.js"
 import { Platform } from "../../platform/platform.js"
 
@@ -138,44 +141,60 @@ const currentDelivery = (hook: WebhookInfo) => {
   return hook.lastRequest && Date.parse(hook.lastRequest.receivedAt) >= updated ? hook.lastRequest.id : undefined
 }
 
+const deliveryKey = (hook: WebhookInfo, request: string) =>
+  `${request}:${hook.updatedAt}:${hook.preset?.updatedAt ?? ""}`
+
 function useDeliveryTest(props: SetupProps) {
   const { api } = RouterContext.useRouterContext()
+  const storage = Platform.usePlatform().storage
+  const key = `webhook.verified.${useMe().user.id}.${props.hook.id}`
+  const receipt = Preference.make(`${key}.v1`, Schema.String, "")
+  const saved = Preference.usePreference(receipt)
   const test = useMutation(api.webhook.test.mutationOptions())
   const [notice, setNotice] = useState("")
   const [checking, startCheck] = useTransition()
   const request = currentDelivery(props.hook)
   const result = test.data?.items.find((item) => item.requestId === request)
-  const verified = result?.outcome === "passed" && !result.broken
+  const verified = request !== undefined && saved === deliveryKey(props.hook, request)
   const verify = () =>
     startCheck(async () => {
       setNotice("")
+      storage.remove(receipt.key)
       test.reset()
       const latest = await props.refresh()
       if (!latest) return setNotice("Couldn’t refresh the webhook. Try again.")
       const last = currentDelivery(latest)
       if (!last)
         return setNotice(latest.lastRequest ? "Send a new event after changing the webhook." : outcome(undefined))
-      test.mutate({ id: latest.id, requestIds: [last] })
+      test.mutate(
+        { id: latest.id, requestIds: [last] },
+        {
+          onSuccess: (data) => {
+            const checked = data.items.find((item) => item.requestId === last)
+            if (checked?.outcome === "passed" && !checked.broken) receipt.write(storage, deliveryKey(latest, last))
+          },
+        },
+      )
     })
   const status = test.isError ? "Couldn’t test the delivery. Try again." : notice
   return { verify, verified, busy: checking || test.isPending, status: status || (result && outcome(result)) }
 }
 
-function SetupForm(props: { hook: WebhookInfo; test: ReturnType<typeof useDeliveryTest> }) {
+function SetupForm(props: { hook: WebhookInfo; busy: boolean; status: string | undefined; onVerify: () => void }) {
   const hook = props.hook
   const id = useId()
   const { api } = RouterContext.useRouterContext()
   const save = useMutation({ ...api.webhook.setSigningSecret.mutationOptions(), gcTime: 0 })
   const [value, setValue] = useState("")
   const [editing, setEditing] = useState(!Webhooks.canGoLive(hook))
-  const busy = props.test.busy || save.isPending
+  const busy = props.busy || save.isPending
   return (
     <form
       className="flex flex-col gap-5"
       onSubmit={(event) => {
         event.preventDefault()
         if (busy) return
-        if (!editing) return props.test.verify()
+        if (!editing) return props.onVerify()
         if (!value.trim()) return
         save.mutate(
           { id: hook.id, secret: value.trim() },
@@ -211,9 +230,7 @@ function SetupForm(props: { hook: WebhookInfo; test: ReturnType<typeof useDelive
         ) : (
           <SecretRow hook={hook} onEdit={() => setEditing(true)} />
         )}
-        {!editing ? (
-          <output className="text-pretty text-muted-foreground empty:hidden">{props.test.status}</output>
-        ) : null}
+        {!editing ? <output className="text-pretty text-muted-foreground empty:hidden">{props.status}</output> : null}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <DialogClose render={<Button type="button" variant="outline" disabled={busy} />}>Cancel</DialogClose>
@@ -268,15 +285,16 @@ function SetupMenu(props: { name: string; automatic: () => void; manual: () => v
 function Setup(props: SetupProps) {
   const hook = props.hook
   const test = useDeliveryTest(props)
-  const [open, setOpen] = useState(false)
+  const [dialog, setDialog] = useState<"open" | "edit">()
+  const review = test.verified && dialog !== "edit"
   const send = (prompt: string) => {
-    setOpen(false)
+    setDialog(undefined)
     props.onPrompt?.(prompt)
   }
   const automatic = () => send(`Set up webhook ${hook.id} automatically. Keep it in Debug.`)
   const next = () => send(`I verified a delivery for webhook ${hook.id}. Check its source and continue setup in Debug.`)
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={dialog !== undefined} onOpenChange={(open) => setDialog(open ? "open" : undefined)}>
       <Row
         name={hook.name}
         preset={hook.preset}
@@ -284,7 +302,7 @@ function Setup(props: SetupProps) {
         status={test.verified ? "Verified · Not live" : undefined}
       >
         {props.onPrompt && !test.verified ? (
-          <SetupMenu name={hook.name} automatic={automatic} manual={() => setOpen(true)} />
+          <SetupMenu name={hook.name} automatic={automatic} manual={() => setDialog("open")} />
         ) : (
           <DialogTrigger
             render={<Button size="sm" aria-label={`${test.verified ? "Review" : "Set up"} ${hook.name}`} />}
@@ -299,19 +317,31 @@ function Setup(props: SetupProps) {
           <div className="min-w-0">
             <DialogTitle className="wrap-anywhere">{hook.name}</DialogTitle>
             <DialogDescription>
-              {test.verified ? "Delivery verified. The webhook is still in Debug." : "Test events won’t start a chat."}
+              {review ? "Delivery verified. The webhook is still in Debug." : "Test events won’t start a chat."}
             </DialogDescription>
           </div>
         </DialogHeader>
-        {test.verified ? (
-          <div className="flex justify-end gap-2">
+        {review ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="ghost" onClick={() => setDialog("edit")}>
+              Edit setup
+            </Button>
             <Button variant="outline" onClick={test.verify}>
               Verify again
             </Button>
             {props.onPrompt ? <Button onClick={next}>Continue setup</Button> : null}
           </div>
         ) : (
-          <SetupForm key={hook.updatedAt} hook={hook} test={test} />
+          <SetupForm
+            key={hook.updatedAt}
+            hook={hook}
+            busy={test.busy}
+            status={test.status}
+            onVerify={() => {
+              setDialog("open")
+              test.verify()
+            }}
+          />
         )}
       </DialogContent>
     </Dialog>

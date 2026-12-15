@@ -25,6 +25,8 @@ const references = (value: unknown, mode: "create" | "get" | "setup"): ReadonlyA
   return Object.values(value).flatMap((item) => references(item, mode))
 }
 
+export const unique = (hooks: ReadonlyArray<Reference>) => [...new Map(hooks.map((hook) => [hook.id, hook])).values()]
+
 export const of = (content: SessionMessage.Tool): ReadonlyArray<Reference> => {
   if (content.state.status !== "completed") return []
   const tools =
@@ -35,8 +37,7 @@ export const of = (content: SessionMessage.Tool): ReadonlyArray<Reference> => {
       : []
   const create = content.name.endsWith("_webhook_create") || tools.includes("ren.webhook_create")
   if (!create && !tools.includes("ren.webhook_get")) return []
-  const found = references(ToolState.output(content), create ? "create" : "get")
-  return [...new Map(found.map((hook) => [hook.id, hook])).values()]
+  return unique(references(ToolState.output(content), create ? "create" : "get"))
 }
 
 export const shown = (content: SessionMessage.Tool) => of(content).length > 0

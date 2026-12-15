@@ -37,7 +37,7 @@ const kinds = (blocks: ReadonlyArray<TranscriptBlocks.Block>) =>
 describe("transcript blocks", () => {
   test("webhook setup stays actionable in folded chats and exposes only the webhook and space IDs", () => {
     const hook = { id: "whk_123", spaceId: "spc_team" }
-    const blocksFor = (name: string, output: unknown, toolCalls: string[] = []) => {
+    const blocksFor = (name: string, output: unknown, toolCalls: string[] = [], ...more: unknown[]) => {
       const messages: SessionMessage.Info[] = [
         {
           type: "user",
@@ -51,20 +51,18 @@ describe("transcript blocks", () => {
           agent: "build",
           model: { id: "model", providerID: "provider" },
           time: { created: DateTime.makeUnsafe(2), completed: DateTime.makeUnsafe(3) },
-          content: [
-            {
-              type: "tool",
-              id: "call_1",
-              name,
-              time: { created: DateTime.makeUnsafe(2) },
-              state: {
-                status: "completed",
-                input: {},
-                metadata: { toolCalls: toolCalls.map((call) => ({ tool: call, status: "completed" })) },
-                content: [{ type: "text", text: JSON.stringify(output) }],
-              },
+          content: [output, ...more].map((value, index): SessionMessage.Tool => ({
+            type: "tool",
+            id: `call_${index}`,
+            name,
+            time: { created: DateTime.makeUnsafe(2) },
+            state: {
+              status: "completed",
+              input: {},
+              metadata: { toolCalls: toolCalls.map((call) => ({ tool: call, status: "completed" })) },
+              content: [{ type: "text", text: JSON.stringify(value) }],
             },
-          ],
+          })),
         },
       ]
       const rows = Projection.project({ messages, busy: false, detail: TimelineDetail.compact }).rows
@@ -79,6 +77,11 @@ describe("transcript blocks", () => {
     expect(JSON.stringify(created)).not.toContain("private")
     const requested = blocksFor("execute", { webhookSetup: [hook, hook] }, ["ren.webhook_get"])
     expect(requested).toContainEqual(expect.objectContaining({ kind: "webhook", requests: [hook] }))
+    const other = { id: "whk_456", spaceId: "spc_team" }
+    const separate = blocksFor("execute", { webhookSetup: hook }, ["ren.webhook_get"], { webhookSetup: [other, hook] })
+    expect(separate.filter((block) => block.kind === "webhook")).toEqual([
+      expect.objectContaining({ requests: [hook, other] }),
+    ])
     expect(kinds(blocksFor("execute", { webhookSetup: hook }, ["ren.webhook_list"]))).not.toContain("webhook")
     expect(kinds(blocksFor("ren_webhook_get", raw))).not.toContain("webhook")
     expect(kinds(blocksFor("ren_webhook_create", { error: "forbidden" }))).not.toContain("webhook")
