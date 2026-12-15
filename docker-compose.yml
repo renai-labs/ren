@@ -47,21 +47,6 @@ services:
         '{"CORSRules":[{"AllowedOrigins":["http://localhost:5173","http://127.0.0.1:4011"],"AllowedMethods":["GET","POST"],"AllowedHeaders":["*"]}]}';
         done
 
-  celld:
-    build:
-      context: packages/cell/docker
-      secrets:
-        - ca-bundle
-    image: ren-celld
-    command: ["dev", "/repo/packages/cell", "--host", "0.0.0.0"]
-    ports:
-      - "127.0.0.1:9876:9876"
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    volumes:
-      - .:/repo
-      - celld:/repo/packages/cell/.celld
-
   # The egress proxy (iron-proxy fork). Make its certificates first, then
   # `docker compose --profile egress up -d`:
   # bun run --cwd repos/iron-proxy certificates
@@ -83,9 +68,3 @@ services:
 volumes:
   postgres17:
   rustfs:
-  celld:
-
-# A build step trusts the CAs of the machine that builds: in a Ren sandbox, SSL_CERT_FILE adds the egress CA.
-secrets:
-  ca-bundle:
-    file: ${SSL_CERT_FILE:-/dev/null}
