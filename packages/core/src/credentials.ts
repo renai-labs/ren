@@ -803,10 +803,9 @@ export const layer = Layer.effect(
           if (!item) return yield* new Primitive.NotFound({ message: "The app has no such item." })
           if (["oauth", "provider"].includes(item.kind))
             return yield* new Primitive.Invalid({ message: "This item connects with a sign-in.", field: "item" })
-          const inject: Credential.Inject =
-            item.mcp?.auth.type === "query"
-              ? { op: "replace", in: ["query"] }
-              : Credential.defaultInject(input.value.type)
+          const inject: Credential.Inject = item.inQuery
+            ? { op: "replace", in: ["query"] }
+            : Credential.defaultInject(input.value.type)
           yield* checkAnyHost(owner, input.hosts, inject)
           const exchanged = yield* exchange(sealedOf(input.value))
           const created = yield* insert(actor, owner, {

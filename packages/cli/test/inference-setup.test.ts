@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test"
-import { mkdtemp } from "node:fs/promises"
+import { chmod, mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -97,7 +97,9 @@ await Bun.write(
 )
 
 // oxlint-disable-next-line ren/no-comments -- A `codex` on PATH that reports a version, so setup asks the base URL for Codex's model list.
-await Bun.write(join(home, "bin/codex"), '#!/bin/sh\necho "codex-cli 0.166.0"\n', { mode: 0o755 })
+const codex = join(home, "bin/codex")
+await Bun.write(codex, '#!/bin/sh\necho "codex-cli 0.166.0"\n')
+await chmod(codex, 0o755)
 
 const cli = async (args: ReadonlyArray<string>) => {
   const child = Bun.spawn([process.execPath, fileURLToPath(new URL("../src/index.ts", import.meta.url)), ...args], {

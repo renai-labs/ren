@@ -279,6 +279,30 @@ describe("Credentials: who may do what", () => {
 })
 
 describe("Credentials: store rules", () => {
+  it.live("a profile key replaces placeholders only where the app declared them", () =>
+    Effect.gen(function* () {
+      const credentials = yield* Credentials.Service
+      const profiles = yield* AppProfiles.Service
+      const setup = yield* team()
+      const app = yield* ProfilesFixture.app(setup.ada, setup.space.id, "reports", {
+        requiredCredentials: [
+          { kind: "env", name: "REPORT_KEY", location: "query", optional: false },
+          Seed.env("OTHER_KEY"),
+        ],
+      })
+      const shared = (yield* profiles.list(setup.ada, { appId: app.id, ...page })).items.at(0)
+      if (!shared) return yield* Effect.die(new Error("expected the owner-space profile"))
+      const save = (env: string) =>
+        credentials.create(setup.ada, {
+          owner: { kind: "profile", profileId: shared.id },
+          item: { env },
+          ...key("report-key", ["reports.example.com"]),
+        })
+      expect((yield* save("REPORT_KEY")).inject).toEqual({ op: "replace", in: ["query"] })
+      expect((yield* save("OTHER_KEY")).inject).toEqual({ op: "replace", in: ["header"] })
+    }),
+  )
+
   it.live(
     "a second label on one owner is LabelTaken; a rotate to another type is TypeChange; basic shows the username",
     () =>
