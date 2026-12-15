@@ -44,7 +44,9 @@ const TranscribeInput = Transcription.Parameters.mapFields((fields) => ({
 const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, model }))
 
 const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
-  snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
+  snapshot.models.some((endpoint) =>
+    endpoint.models.some((model) => model.type === ModelTypes.modelType[type] && !model.unconfirmed),
+  )
 
 const work: Readonly<Record<ModelTypes.Type, string>> = {
   image_generation: "making images",
@@ -63,19 +65,57 @@ const unavailable = (found: Models.Info | undefined, type: ModelTypes.Type) => {
   return found.unconfirmed ? "Ren can’t confirm that its connection pays for it" : undefined
 }
 
+const refused = (type: ModelTypes.Type, ref: string, reason: string, chosen: "organization" | "call") =>
+  new Tool.Error({
+    message:
+      chosen === "organization"
+        ? `The organization’s model for ${work[type]} (${ref}) can’t run now: ${reason}. Ren doesn’t use another model or connection. An admin can choose another in Settings › Providers.`
+        : `The model ${ref} can’t do ${work[type]} now: ${reason}. Ren doesn’t use another model or connection.`,
+  })
+
+export const refOf = (value: string): ModelTypes.ModelRef | undefined => {
+  const at = value.indexOf("/")
+  const modelId =
+    value
+      .slice(at + 1)
+      .split("#")
+      .at(0) ?? ""
+  return at > 0 && modelId ? { providerId: value.slice(0, at), modelId } : undefined
+}
+
 export const requireAvailable = (
   endpoints: ReadonlyArray<Models.Endpoint>,
   type: ModelTypes.Type,
   ref: ModelTypes.ModelRef | undefined,
+  chosen: "organization" | "call" = "organization",
 ) => {
   if (!ref) return Effect.void
   const reason = unavailable(Models.lookup({ endpoints })({ providerID: ref.providerId, id: ref.modelId })?.model, type)
-  if (!reason) return Effect.void
-  return Effect.fail(
-    new Tool.Error({
-      message: `The organization’s model for ${work[type]} (${ref.providerId}/${ref.modelId}) can’t run now: ${reason}. Ren doesn’t use another model or connection. An admin can choose another in Settings › Providers.`,
-    }),
+  return reason ? Effect.fail(refused(type, `${ref.providerId}/${ref.modelId}`, reason, chosen)) : Effect.void
+}
+
+const candidate = (
+  endpoints: ReadonlyArray<Models.Endpoint>,
+  type: ModelTypes.Type,
+  input: {
+    readonly ref: string | undefined
+    readonly selected: ModelTypes.ModelRef | undefined
+    readonly endpointId: string
+  },
+) => {
+  const models = endpoints.flatMap((endpoint) =>
+    endpoint.models
+      .filter((model) => model.type === ModelTypes.modelType[type])
+      .map((model) => ({ endpoint, model, gateway: model.gateway ?? model.id })),
   )
+  if (input.ref)
+    return models.find(
+      (item) =>
+        `${item.endpoint.id}/${item.model.id}` === input.ref ||
+        (item.endpoint.id === input.selected?.providerId && item.model.id === input.ref),
+    )
+  const usable = models.filter((item) => !item.model.unconfirmed)
+  return usable.find((item) => item.endpoint.id === input.endpointId) ?? usable.at(0)
 }
 
 const select = Effect.fn("OpenCodeModelTools.select")(function* (
@@ -94,20 +134,12 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
   const selected = agent?.defaultModels?.[type]
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
   if (!override) yield* requireAvailable(current.models, type, selected)
-  const models = current.models.flatMap((endpoint) =>
-    endpoint.models
-      .filter((model) => model.type === ModelTypes.modelType[type])
-      .map((model) => ({ endpoint, model, gateway: model.gateway ?? model.id })),
-  )
   const ref = override ?? (selected && `${selected.providerId}/${selected.modelId}`)
-  const found = ref
-    ? models.find(
-        (item) =>
-          `${item.endpoint.id}/${item.model.id}` === ref ||
-          (item.endpoint.id === selected?.providerId && item.model.id === ref),
-      )
-    : (models.find((item) => item.endpoint.id === agent.model.endpointId) ?? models.at(0))
+  const found = candidate(current.models, type, { ref, selected, endpointId: agent.model.endpointId })
   if (!found) return yield* new Tool.Error({ message: `Unknown ${type} model: ${ref ?? "none available"}` })
+  const reason = unavailable(found.model, type)
+  if (reason)
+    return yield* refused(type, `${found.endpoint.id}/${found.model.id}`, reason, override ? "call" : "organization")
   return {
     agent: agent.name,
     provider: found.endpoint,
@@ -130,7 +162,7 @@ export const register = (editor: ToolEditor, input: Input) => {
     snapshot.models
       .flatMap((endpoint) =>
         endpoint.models
-          .filter((model) => model.type === ModelTypes.modelType[type])
+          .filter((model) => model.type === ModelTypes.modelType[type] && !model.unconfirmed)
           .map((model) => `${endpoint.id}/${model.id}`),
       )
       .join(", ")

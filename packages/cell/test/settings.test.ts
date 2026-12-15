@@ -281,6 +281,55 @@ describe("settings in the cell", () => {
       ])
     }),
   )
+  it.live("a decisions model Ren can't confirm the payer of is never called, named or picked automatically", () =>
+    Effect.gen(function* () {
+      const calls: Array<string | undefined> = []
+      const gateway = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          Bun.serve({
+            port: 0,
+            hostname: "127.0.0.1",
+            fetch: async (request) => {
+              calls.push(/"model":"([^"]+)"/u.exec(await request.text())?.[1])
+              return Response.json({ answers: [] })
+            },
+          }),
+        ),
+        (server) => Effect.promise(() => server.stop(true)),
+      )
+      const layers = TestSettings.layers()
+      const opened = yield* open(layers)
+      yield* opened.pull(layers, {
+        models: [
+          ...opened.access.endpoints,
+          {
+            id: "seat",
+            protocol: "openai-chat",
+            baseUrl: `${gateway.url.origin}/v1`,
+            apiKey: { key: Redacted.make("seat-key") },
+            models: [
+              { id: "unpaid", type: "decision", protocol: "openai-decisions", unconfirmed: true },
+              { id: "paid", type: "decision", protocol: "openai-decisions" },
+            ],
+          },
+        ],
+      })
+      const script = stub.script({
+        tools: [
+          {
+            name: "execute",
+            input: { code: 'return await tools.decisions({ input: "A", questions: [], model: "seat/unpaid" })' },
+          },
+          { name: "execute", input: { code: 'return await tools.decisions({ input: "B", questions: [] })' } },
+        ],
+      })
+      yield* opened.turn(script)
+      expect(JSON.stringify(script.calls.at(-1)?.body.messages ?? [])).toContain(
+        "The model seat/unpaid can’t do decisions now: Ren can’t confirm that its connection pays for it",
+      )
+      expect(calls).toEqual(["paid"])
+    }),
+  )
   it.live("web search honors explicit OpenCode disablement over Ren's random default", () =>
     Effect.gen(function* () {
       const opened = yield* open(TestSettings.layers(), { config: JSON.stringify({ websearch: false }) })

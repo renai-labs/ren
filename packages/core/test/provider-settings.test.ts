@@ -363,6 +363,41 @@ describe("ProviderSettings defaults (#733)", () => {
     }),
   )
 
+  it.live("the first defaults of an organization saved at the same time all persist", () =>
+    Effect.gen(function* () {
+      const found = yield* withMedia
+      const saved = yield* Effect.forEach(
+        Array.from({ length: 10 }),
+        () =>
+          Effect.gen(function* () {
+            const organizationId = yield* Seed.organization()
+            const admin = yield* Seed.actor(organizationId, "admin")
+            yield* found.test.setModels(
+              "openai",
+              { revision: "1", models: [image("gpt-image-2", "openai/gpt-image-2", true)] },
+              organizationId,
+              "key",
+            )
+            yield* found.test.setSettings(organizationId, "openai", {
+              enabled: true,
+              method: "key",
+              key: { last4: "4f2a" },
+              off: [],
+            })
+            yield* Effect.all(
+              (["image_generation", "image_edit"] as const).map((operation) =>
+                found.providers.setDefault(admin, operation, { providerId: "openai", modelId: "gpt-image-2" }),
+              ),
+              { concurrency: "unbounded" },
+            )
+            return (yield* found.providers.defaults(admin)).defaults.filter((each) => each.chosen && !each.byRen).length
+          }),
+        { concurrency: "unbounded" },
+      )
+      expect(saved).toEqual(Array.from({ length: 10 }, () => 2))
+    }),
+  )
+
   it.live("a default whose connection is no longer allowed keeps its choice and says why", () =>
     Effect.gen(function* () {
       const found = yield* withMedia

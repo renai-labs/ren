@@ -699,8 +699,13 @@ export const make = (
               const operation = mediaTypes[event.tool]
               if (!operation || !Predicate.isObject(event.input)) return
               const type = operation(event.input)
+              if (Predicate.isString(event.input.model)) {
+                const named = OpenCodeModelTools.refOf(event.input.model)
+                yield* OpenCodeModelTools.requireAvailable(Ref.getUnsafe(models), type, named, "call")
+                return
+              }
               const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
-              if (!Predicate.isUndefined(event.input.model) || !selected) return
+              if (!selected) return
               yield* OpenCodeModelTools.requireAvailable(Ref.getUnsafe(models), type, selected)
               event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
             }),

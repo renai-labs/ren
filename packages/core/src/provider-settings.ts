@@ -433,6 +433,10 @@ export const layer = Layer.effect(
         }
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
+            yield* transaction
+              .insert(Database.Schema.settings)
+              .values({ organization_id: actor.organizationId, settings: {} })
+              .onConflictDoNothing()
             const row = (yield* transaction
               .select()
               .from(Database.Schema.settings)
