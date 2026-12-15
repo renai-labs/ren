@@ -2,7 +2,7 @@ name: ren
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:17.9
     environment:
       POSTGRES_USER: ren
       POSTGRES_PASSWORD: ren
@@ -10,7 +10,7 @@ services:
     ports:
       - "54320:5432"
     volumes:
-      - postgres:/var/lib/postgresql/data
+      - postgres17:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ren"]
       interval: 2s
@@ -78,6 +78,6 @@ services:
     stop_grace_period: 15m
 
 volumes:
-  postgres:
+  postgres17:
   rustfs:
   celld:
