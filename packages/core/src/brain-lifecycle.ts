@@ -9,6 +9,7 @@ import { Hand } from "@ren/schema/hand"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import { Signature } from "@ren/schema/signature"
 import type { Session } from "@ren/schema/session"
+import type { Space } from "@ren/schema/space"
 import { and, eq, exists, gt, inArray, isNotNull, isNull, lt, notExists, notInArray, or, sql } from "drizzle-orm"
 import {
   Cause,
@@ -16,6 +17,7 @@ import {
   Config,
   Context,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Layer,
@@ -41,12 +43,14 @@ import { OpenCodeStore } from "./session/opencode-store.js"
 import { SandboxEgress } from "./sandbox-egress.js"
 import { SpaceCompute } from "./space-compute.js"
 
-export type Access = MachineAccess.Access<BrainClient.Target>
+export interface Target extends BrainClient.Target {
+  readonly appliedHand: Space.AppliedHand | null
+}
 
-export interface Interface extends MachineAccess.Interface<Brain.ID, BrainClient.Target> {
-  readonly ready: (
-    brainId: Brain.ID,
-  ) => Effect.Effect<BrainClient.Target, MachineLifecycle.Unavailable | MachineLifecycle.Starting>
+export type Access = MachineAccess.Access<Target>
+
+export interface Interface extends MachineAccess.Interface<Brain.ID, Target> {
+  readonly ready: (brainId: Brain.ID) => Effect.Effect<Target, MachineLifecycle.Unavailable | MachineLifecycle.Starting>
   readonly awake: (brainId: Brain.ID) => Effect.Effect<Option.Option<BrainClient.Target>>
   readonly observe: (brainId: Brain.ID, sessions: ReadonlyArray<PullSession>) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its chats' hand. It is behind the egress when its brain is.
@@ -64,6 +68,8 @@ export interface Interrupted {
   readonly sessionIds: ReadonlyArray<Session.ID>
   readonly repeated: boolean
 }
+
+const hedgeAfter = Duration.millis(750)
 
 export const timing = {
   stop: Duration.seconds(60),
@@ -149,7 +155,7 @@ export const layer = Layer.effect(
 
     type Row = typeof brains.$inferSelect
 
-    const targetOf = (row: Row): Option.Option<BrainClient.Target> =>
+    const targetOf = (row: Row): Option.Option<Target> =>
       row.url
         ? Option.some({
             brainId: row.id,
@@ -158,6 +164,7 @@ export const layer = Layer.effect(
             url: row.url,
             keyIds: row.key_ids,
             egress: row.egress,
+            appliedHand: row.hand,
           })
         : Option.none()
 
@@ -416,7 +423,7 @@ export const layer = Layer.effect(
       boot: Effect.fnUntraced(function* (target, within) {
         const api = yield* client.brain(target)
         // oxlint-disable-next-line ren/no-comments -- Ready means the brain answers and has reached Ren with a pull, so a brain whose path to Ren is broken (egress, CA, DNS) fails with that reason instead of looking ready. The last try's reason is the one reported. An older brain does not report pulledAt.
-        const booted = yield* api.brain["brain.state"]().pipe(
+        const probe = api.brain["brain.state"]().pipe(
           Effect.mapError(() => `The brain did not answer within ${Duration.format(within)}`),
           Effect.flatMap((found) =>
             // ast-grep-ignore: no-nullish-comparison, -- null is "not yet pulled"; an older brain leaves pulledAt out and is not waited for
@@ -424,6 +431,17 @@ export const layer = Layer.effect(
               ? Effect.fail(`The brain answers but did not reach Ren within ${Duration.format(within)}`)
               : Effect.void,
           ),
+        )
+        const booted = yield* Effect.gen(function* () {
+          const failed = yield* Deferred.make<never, string>()
+          const backup = (delay: Duration.Duration) =>
+            Deferred.await(failed).pipe(Effect.timeoutOption(delay), Effect.andThen(probe))
+          return yield* Effect.raceAll([
+            probe.pipe(Effect.tapError((error) => Deferred.fail(failed, error))),
+            backup(hedgeAfter),
+            backup(Duration.times(hedgeAfter, 2)),
+          ])
+        }).pipe(
           Effect.timeoutOrElse({
             duration: MachineLifecycle.timing.probeTimeout,
             orElse: () => Effect.fail(`The brain did not answer within ${Duration.format(within)}`),

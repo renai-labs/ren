@@ -9,6 +9,7 @@ import { eq } from "drizzle-orm"
 import { Duration, Effect, Layer, Queue, Schedule } from "effect"
 import { BrainHost } from "./brain-host.js"
 import { Hands } from "./hands.js"
+import { ModelLists } from "./model-lists.js"
 
 export const channel = Postgres.brainsChannel
 
@@ -22,6 +23,7 @@ export const layer = Layer.effectDiscard(
     const database = yield* Database.Service
     const host = yield* BrainHost.Service
     const environments = yield* Hands.Service
+    const models = yield* ModelLists.Service
     const brains = Database.Schema.brain
     const idsOf = (scope: string) => {
       const query = database.db.select({ id: brains.id, spaceId: brains.space_id }).from(brains)
@@ -30,7 +32,12 @@ export const layer = Layer.effectDiscard(
       const kind = scope.slice(0, separator)
       const id = scope.slice(separator + 1)
       if (kind === "space") return query.where(eq(brains.space_id, Space.ID.make(id)))
-      if (kind === "org") return query.where(eq(brains.organization_id, Auth.OrganizationID.make(id)))
+      if (kind === "org") {
+        const organizationId = Auth.OrganizationID.make(id)
+        return models
+          .invalidate(organizationId)
+          .pipe(Effect.andThen(query.where(eq(brains.organization_id, organizationId))))
+      }
       return Effect.succeed([])
     }
     const push = Effect.fnUntraced(function* (scopes: ReadonlySet<string>) {

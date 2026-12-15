@@ -10,6 +10,17 @@ interface State<A, E> {
 
 export const make = <A, E>(open: Effect.Effect<A, E>, close: (value: A) => Effect.Effect<void>) => {
   const state: State<A, E> = { leases: 0, current: undefined, closing: undefined }
+  const acquireIfOpen = Effect.gen(function* () {
+    const current = state.current
+    if (!current) return Option.none<A>()
+    state.leases += 1
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        state.leases -= 1
+      }),
+    )
+    return Option.some(yield* Deferred.await(current))
+  })
   return {
     state: () => ({ open: Boolean(state.current), leases: state.leases }),
     acquire: Effect.gen(function* () {
@@ -34,17 +45,10 @@ export const make = <A, E>(open: Effect.Effect<A, E>, close: (value: A) => Effec
       )
       return yield* exit
     }),
-    acquireIfOpen: Effect.gen(function* () {
-      const current = state.current
-      if (!current) return Option.none<A>()
-      state.leases += 1
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          state.leases -= 1
-        }),
-      )
-      return Option.some(yield* Deferred.await(current))
-    }),
+    acquireIfOpen,
+    acquireIfReady: Effect.suspend(() =>
+      state.current && Deferred.isDoneUnsafe(state.current) ? acquireIfOpen : Effect.succeedNone,
+    ),
     close: Effect.uninterruptible(
       Effect.gen(function* () {
         const current = state.current

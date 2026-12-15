@@ -19,6 +19,7 @@ import { Cell } from "./cell.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
+import { Preconnect } from "./preconnect.js"
 import { Restore } from "./restore.js"
 
 type Services = Cell.Info | Cell.Activity | Harness.Service | HotReload.Service | Restore.Service
@@ -262,8 +263,10 @@ const access = Layer.effect(
     const run = yield* harnessed
     const restore = yield* Restore.Service
     const fence = yield* Effect.serviceOption(Fence.Service)
+    const context = yield* Effect.context<Cell.Info>()
     return ChatAccess.of(
       Effect.fnUntraced(function* (httpEffect) {
+        yield* Preconnect.run.pipe(Effect.provide(context))
         // oxlint-disable-next-line ren/no-comments -- A brain closed for a shutdown still answers reads, and refuses each change, so no new work starts on a machine that is about to go.
         const closed = Option.isSome(fence) ? yield* fence.value.closed : Option.none<string>()
         if (Option.isSome(closed) && (yield* HttpServerRequest.HttpServerRequest).method !== "GET")
@@ -360,7 +363,7 @@ const handlers = Layer.mergeAll(
           run((harness) =>
             Effect.gen(function* () {
               const hotReload = yield* HotReload.Service
-              yield* hotReload.pull
+              yield* hotReload.forTurn(request.params.sessionID)
               yield* harness.chat.prompt(request.params.sessionID, { ...request.payload, sender: yield* sender })
               return { id: request.payload.id }
             }).pipe(

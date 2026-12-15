@@ -34,9 +34,11 @@ export function make(platform: Platform.Info) {
         if (typeof group !== "string") return
         const groups = Invalidation.affected(group)
         const before = groups.includes("onboarding") ? RewardToasts.snapshot({ queryClient, api }) : undefined
-        await queryClient.invalidateQueries({
+        const invalidated = queryClient.invalidateQueries({
           predicate: (query) => groups.some((name) => name === query.queryKey[0]),
         })
+        if (mutation.options.meta?.backgroundInvalidation === true) void invalidated
+        else await invalidated
         void RewardToasts.announce({ queryClient, api }, before)
       },
     }),

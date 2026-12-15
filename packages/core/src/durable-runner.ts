@@ -111,7 +111,8 @@ export const supervised = <Name extends string, Payload extends Workflow.AnyStru
 
 export const layerMemory = WorkflowEngine.layerMemory
 
+// oxlint-disable-next-line ren/no-comments -- A run's next step, such as a brain's create after its sandbox is found gone, waits for this poll: the 10 s default put up to 10 s into a chat's start.
 export const layerEffect = ClusterWorkflowEngine.layer.pipe(
-  Layer.provideMerge(SingleRunner.layer()),
+  Layer.provideMerge(SingleRunner.layer({ shardingConfig: { entityMessagePollInterval: Duration.millis(500) } })),
   Layer.provide(Digest.layerWebCrypto),
 )

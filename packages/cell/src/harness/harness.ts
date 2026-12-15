@@ -184,6 +184,9 @@ export interface Instance {
     sessionId: string,
     model: Option.Option<Session.Model>,
   ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError>
+  readonly activity: Effect.Effect<
+    ReadonlyArray<Pick<SessionState, "id" | "root" | "progress" | "active" | "background" | "interrupt">>
+  >
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>
@@ -194,6 +197,7 @@ export interface Instance {
 export interface Interface {
   readonly get: Effect.Effect<Instance, never, Scope.Scope>
   readonly getIfOpen: Effect.Effect<Option.Option<Instance>, never, Scope.Scope>
+  readonly getIfReady: Effect.Effect<Option.Option<Instance>, never, Scope.Scope>
   readonly state: Effect.Effect<{ readonly isOpen: boolean; readonly holders: number }>
   readonly close: Effect.Effect<void>
 }
@@ -220,6 +224,7 @@ export const layer = (open: Effect.Effect<Instance, Error, Scope.Scope>) => {
         Effect.orDie,
       ),
       getIfOpen: lease.acquireIfOpen.pipe(Effect.map(Option.map((opened) => opened.instance)), Effect.orDie),
+      getIfReady: lease.acquireIfReady.pipe(Effect.map(Option.map((opened) => opened.instance)), Effect.orDie),
       state: Effect.sync(() => ({ isOpen: lease.state().open, holders: lease.state().leases })),
       close: lease.close,
     }),

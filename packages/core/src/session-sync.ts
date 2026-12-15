@@ -21,10 +21,7 @@ export interface Checkpoint {
   readonly timeSuspended: number | null
 }
 
-export interface Page {
-  readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
-  readonly next: Cursor | null
-}
+export type Page = Sync.MessagePage
 
 export interface Interface {
   readonly checkpoints: (host: Host) => Effect.Effect<ReadonlyArray<Checkpoint>>
@@ -266,6 +263,14 @@ export const layer = Layer.effect(
                 tree.map((chat) => chat.id),
               )).map((row) => [row.id, row]),
             )
+            // oxlint-disable-next-line ren/no-comments -- A top chat's folder is a read of the pool, not of this transaction, so the folders of a tree's top chats are found at once instead of one after another.
+            const directories = new Map(
+              yield* Effect.forEach(
+                tree.filter((chat) => !chat.parentId),
+                (chat) => directoryOf(chat.id).pipe(Effect.map((directory) => [chat.id, directory] as const)),
+                { concurrency: 4 },
+              ),
+            )
             return yield* Effect.forEach(
               tree.toSorted(
                 (left, right) =>
@@ -286,11 +291,19 @@ export const layer = Layer.effect(
                     inbox: queued.filter((row) => row.session_id === chat.id),
                   }
                   // oxlint-disable-next-line ren/no-comments -- A top chat gets its folder on the hand its brain applied, also when it had none before: it then gets a workspace there. A subagent's chat uses its parent's.
-                  const directory = chat.parentId ? Option.none<string>() : yield* directoryOf(chat.id)
+                  const directory = chat.parentId ? Option.none<string>() : (directories.get(chat.id) ?? Option.none())
                   const located = Option.match(directory, {
                     onNone: () => restored,
                     onSome: (found) => ({ ...restored, directory: found }),
                   })
+                  if (session && !chat.parentId) {
+                    const firstPage = yield* OpenCodeStore.messages(transaction, chat.id, {
+                      limit: 500,
+                      maxBytes: 1024 * 1024,
+                      inline: true,
+                    })
+                    if (firstPage.messages.length) return { ...located, firstPage } satisfies Sync.RestoredChat
+                  }
                   if (session || !chat.startInput) return located satisfies Sync.RestoredChat
                   const start = yield* Schema.decodeUnknownEffect(Session.StartInput)(chat.startInput).pipe(
                     Effect.orDie,
@@ -313,13 +326,11 @@ export const layer = Layer.effect(
               .from(Database.Schema.agent_session)
               .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(host)))
             if (visible.length === 0) return yield* forbidden
-            const page = yield* OpenCodeStore.messages(transaction, sessionId, {
+            return yield* OpenCodeStore.messages(transaction, sessionId, {
               after: input.after,
               limit: input.limit,
               maxBytes: restorePageBytes,
             })
-            const last = page.rows.at(-1)
-            return { messages: page.rows, next: last && page.hasMore ? { seq: last.seq, id: last.id } : null }
           }),
         )
       }),

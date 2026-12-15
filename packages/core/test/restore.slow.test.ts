@@ -211,6 +211,7 @@ it.live(
       expect(after.filter((id) => id === next)).toHaveLength(1)
       expect(after.indexOf(next)).toBeLessThan(after.length - before.messages.length)
       expect(outage.paths.slice(asked).filter((path) => path === "/host/sync/restore")).toHaveLength(1)
+      expect(outage.paths.slice(asked).filter((path) => path.endsWith("/messages"))).toHaveLength(0)
     }),
 )
 
@@ -220,7 +221,7 @@ it.live(
     Effect.gen(function* () {
       const outage = yield* Host.Outage
       const script = stub.script()
-      const chat = yield* opened(`open ${script.marker}`)
+      const chat = yield* opened(`open ${subagent(script).marker}`)
       yield* Effect.promise(() => script.called())
       yield* chat.idle
       const before = yield* chat.read
@@ -240,7 +241,7 @@ it.live(
 )
 
 it.live(
-  "a brain killed between the imports of two subagent chats copies only the missing chat at the next request, with no message twice",
+  "a brain killed between the imports of two subagent chats copies the chats that were not in yet at the next request, with no message twice",
   () =>
     Effect.gen(function* () {
       const outage = yield* Host.Outage
@@ -268,9 +269,13 @@ it.live(
       yield* Host.restart(chat.brainId, () => Promise.resolve())
       held.release()
       expect(yield* Fiber.join(reading)).toEqual(before)
-      expect(
-        [chat.sessionId, ...before.children].map((id) => outage.paths.filter((path) => path === pages(id)).length),
-      ).toEqual([1, 1, 2])
+      // oxlint-disable-next-line ren/no-comments -- The root comes with the restore itself. Siblings fetch at once, so the kill may interrupt both; the held child always fetches twice.
+      const fetches = [chat.sessionId, ...before.children].map(
+        (id) => outage.paths.filter((path) => path === pages(id)).length,
+      )
+      expect([fetches[0], fetches[2]]).toEqual([0, 2])
+      expect(fetches[1]).toBeGreaterThanOrEqual(1)
+      expect(fetches[1]).toBeLessThanOrEqual(2)
     }),
 )
 

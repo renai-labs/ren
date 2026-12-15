@@ -7,7 +7,7 @@ import type { HandConnections } from "@ren/brain/hand/connections"
 import { Tool } from "@opencode/schema/tool"
 import { ModelTypes } from "@ren/schema/model-types"
 import { Session } from "@ren/schema/session"
-import { Effect, Layer, Option, Ref, Schema, Struct } from "effect"
+import { Effect, Layer, Option, Schema, Struct } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { basename } from "node:path"
 import { Decisions } from "../../decisions.js"
@@ -18,7 +18,7 @@ import type { HarnessConfig } from "../config.js"
 import type { Harness } from "../harness.js"
 
 export interface Input {
-  readonly current: Ref.Ref<HarnessConfig.Snapshot>
+  readonly current: () => HarnessConfig.Inputs
   readonly sessionId: string
   readonly directory: string
   readonly connections: Option.Option<HandConnections.Interface>
@@ -42,17 +42,17 @@ const TranscribeInput = Transcription.Parameters.mapFields((fields) => ({
 }))
 const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, model }))
 
-const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
+const available = (snapshot: HarnessConfig.Inputs, type: ModelTypes.Type) =>
   snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
 
 const select = Effect.fn("OpenCodeModelTools.select")(function* (
-  input: Pick<Input, "current" | "sessionId" | "keyFor">,
+  input: Pick<Input, "current" | "keyFor">,
   type: ModelTypes.Type,
   agentName: string | undefined,
   override?: string,
 ) {
-  const current = yield* Ref.get(input.current)
-  const chat = current.chats.get(input.sessionId)
+  const current = input.current()
+  const chat = current.chat
   const agent =
     chat &&
     [chat.resolved.primary, ...chat.resolved.subagents].find(
@@ -82,7 +82,7 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
 })
 
 export const register = (editor: ToolEditor, input: Input) => {
-  const snapshot = Ref.getUnsafe(input.current)
+  const snapshot = input.current()
   const files = Layer.provide(
     Option.match(input.connections, {
       onNone: () => WorkspaceFiles.layerLocal(input.directory),

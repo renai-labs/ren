@@ -3,6 +3,7 @@ import os from "os"
 import path from "path"
 import { Budget } from "@ren/test-harness/budget"
 import { Homes } from "@ren/test-harness/homes"
+import { Podman } from "@ren/test-harness/podman"
 
 const started = performance.now()
 const requested = Number(process.env.REN_TEST_WORKERS ?? 2)
@@ -52,6 +53,7 @@ const environment = {
   XDG_STATE_HOME: path.join(home, ".local", "state"),
   TMPDIR: temporary,
   REN_TEST_HOME_ROOT: home,
+  ...(await Podman.storage(process.env, home)),
 }
 
 const ready = performance.now()

@@ -13,6 +13,7 @@ import { ChatSettings } from "./chat-settings.js"
 import { CredentialEnv } from "./credential-env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
+import { OpenCodeRenTools } from "./harness/opencode/ren-tools.js"
 import { HostToken } from "./host-token.js"
 import { MemoryStore } from "./memory-store.js"
 import { ModelCatalog } from "./model-catalog.js"
@@ -27,6 +28,7 @@ const Since = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Number))
 export interface Interface {
   readonly pull: Effect.Effect<void>
   readonly push: Effect.Effect<void>
+  readonly forTurn: (sessionId: string) => Effect.Effect<void>
   readonly tick: Effect.Effect<void>
 }
 
@@ -45,11 +47,12 @@ export const layer = Layer.effect(
     const keys = yield* BrainKeys.Service
     const fence = yield* Fence.Service
     const harness = yield* Harness.Service
+    const tools = yield* OpenCodeRenTools.Service
     const credentialEnv = yield* CredentialEnv.Service
     const catalog = yield* ModelCatalog.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
     const url = info.vars.REN_URL
-    if (!url) return Service.of({ pull: Effect.void, push: Effect.void, tick: Effect.void })
+    if (!url) return Service.of({ pull: Effect.void, push: Effect.void, forTurn: () => Effect.void, tick: Effect.void })
     const host = yield* HostToken.client(url).pipe(
       Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
     )
@@ -68,9 +71,10 @@ export const layer = Layer.effect(
       if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid host token; it skips a pull")
       const sessions = yield* Effect.scoped(
         Effect.gen(function* () {
-          const opened = yield* harness.getIfOpen
+          // oxlint-disable-next-line ren/no-comments -- Start the request while the harness opens. Applying its reply below still waits for the opening so no settings change is missed.
+          const opened = yield* harness.getIfReady
           if (Option.isNone(opened)) return []
-          return yield* opened.value.sessions
+          return yield* opened.value.activity
         }),
       )
       // oxlint-disable-next-line ren/no-comments -- A chat that the harness does not hold now is named at a later pull, when it does.
@@ -78,9 +82,11 @@ export const layer = Layer.effect(
         const named = new Set(sessions.flatMap((session) => (all.has(session.id) ? [session.id] : [])))
         return [named, new Set([...all].filter((id) => !named.has(id)))]
       })
+      const asked = yield* settings.mark
       const reply = yield* host.pull
         .pull({
           payload: {
+            ...(Option.isNone(yield* tools.cached) && { includeTools: true }),
             version: info.version,
             keyIds: (yield* keys.current).map((key) => key.id),
             sessions: sessions.map((session) => ({
@@ -94,7 +100,7 @@ export const layer = Layer.effect(
           },
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
-      yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
+      if (reply.renTools) yield* tools.seed(reply.renTools)
       // oxlint-disable-next-line ren/no-comments -- Ren sends the full state; each store compares it with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps
@@ -129,7 +135,7 @@ export const layer = Layer.effect(
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply(reply.env)
       if (reply.providers) yield* catalog.register(reply.providers)
-      yield* settings.save(reply.layers, reply.chats)
+      yield* settings.save(reply.layers, reply.chats, asked)
       yield* Effect.scoped(
         Effect.gen(function* () {
           const current = yield* harness.getIfOpen
@@ -160,6 +166,7 @@ export const layer = Layer.effect(
           if (!Equal.equals(next, since)) yield* Effect.promise(() => storage.put(deletedKey, JSON.stringify(next)))
         }),
       )
+      yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
     }).pipe(
       Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message)),
       Effect.catch((error) => Effect.logWarning("The pull failed; the brain keeps its last settings", error)),
@@ -189,6 +196,14 @@ export const layer = Layer.effect(
     return Service.of({
       pull: locked,
       push,
+      forTurn: Effect.fn("HotReload.forTurn")(function* (sessionId) {
+        const source = yield* settings.source(sessionId)
+        if (source === "start") return yield* push
+        if (source === "missing") return yield* locked
+        const last = yield* Ref.get(activity.pulledAt)
+        const now = yield* Clock.currentTimeMillis
+        return yield* Option.exists(last, (at) => now - DateTime.toEpochMillis(at) < 60_000) ? push : locked
+      }),
       // oxlint-disable-next-line ren/no-comments -- An open harness pulls every PULL_INTERVAL_MS; the alarm starts the pull and does not wait for it.
       tick: Effect.gen(function* () {
         if (!(yield* harness.state).isOpen) return

@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
-import { Effect, Exit, Layer } from "effect"
+import { Duration, Effect, Exit, Layer } from "effect"
+import { TestClock } from "effect/testing"
 import { Billing } from "../src/billing.js"
 import { InferenceBackend } from "../src/inference-backend.js"
 import { ModelLists } from "../src/model-lists.js"
@@ -26,7 +27,7 @@ describe("InferenceBackend.registry", () => {
 })
 
 describe("ModelLists", () => {
-  it.live("Ren core stores no list: each pull asks the inference service and gets its current models", () =>
+  it.effect("a list is kept for 30 s, then the inference service is asked again", () =>
     Effect.gen(function* () {
       const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren")] })
       const organizationId = yield* Seed.organization()
@@ -35,6 +36,8 @@ describe("ModelLists", () => {
         yield* test.setModels("ren", { revision: "1", models: [TestInferenceBackend.model("vendor/old")] })
         expect(modelIds(yield* lists.list(organizationId))).toEqual(["vendor/old"])
         yield* test.setModels("ren", { revision: "2", models: [TestInferenceBackend.model("vendor/new")] })
+        expect(modelIds(yield* lists.list(organizationId))).toEqual(["vendor/old"])
+        yield* TestClock.adjust(Duration.seconds(31))
         expect(modelIds(yield* lists.list(organizationId))).toEqual(["vendor/new"])
       }).pipe(Effect.provide(ModelListsTest.layer(test.backend)))
     }),

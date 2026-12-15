@@ -96,6 +96,7 @@ export const make = Effect.fnUntraced(function* (
         HotReload.Service.of({
           pull: Ref.update(pulls, (count) => count + 1),
           push: Ref.update(pulls, (count) => count + 1),
+          forTurn: () => Ref.update(pulls, (count) => count + 1),
           tick: Effect.void,
         }),
       ),

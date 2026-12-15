@@ -114,7 +114,9 @@ describe("SessionSync", () => {
       })
       yield* SyncFixture.pass(host, row, 40, [edited, idle])
       expect(yield* stored(rootId)).toMatchObject({ messages: [edited, reply, idle], removed: [reply.id] })
-      expect((yield* sync.restore(host, rootId)).map((chat) => chat.session)).toEqual([row])
+      const restored = yield* sync.restore(host, rootId)
+      expect(restored.map((chat) => chat.session)).toEqual([row])
+      expect(restored.at(0)?.firstPage).toEqual({ messages: [edited, idle], next: null })
     }),
   )
 
@@ -390,6 +392,29 @@ describe("SessionSync", () => {
         "msg_d",
         "msg_e",
       ])
+    }),
+  )
+
+  it.live("a long restore continues after the carried page even when the boundary shares a sequence", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { host, rootId } = yield* tree()
+      const messages = Array.from({ length: 501 }, (_, index) => SyncFixture.message(rootId, `msg_${1000 + index}`, 1))
+      yield* SyncFixture.pass(host, SyncFixture.session(rootId), 1, messages)
+      const first = (yield* sync.restore(host, rootId)).at(0)?.firstPage
+      if (!first?.next) return yield* Effect.die(new Error("Missing restore continuation"))
+      expect([...first.messages, ...(yield* pages(host, rootId, first.next))]).toEqual(messages)
+    }),
+  )
+
+  it.live("a first message larger than the restore budget stays on the standalone page", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { host, rootId } = yield* tree()
+      const large = SyncFixture.message(rootId, "msg_1", 1, { data: JSON.stringify({ text: "é".repeat(524288) }) })
+      yield* SyncFixture.pass(host, SyncFixture.session(rootId), 1, [large])
+      expect((yield* sync.restore(host, rootId)).at(0)?.firstPage).toBeUndefined()
+      expect(yield* pages(host, rootId)).toEqual([large])
     }),
   )
 

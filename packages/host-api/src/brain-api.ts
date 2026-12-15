@@ -3,6 +3,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"
 import { Packages } from "@ren/schema/packages"
 import { Session } from "@ren/schema/session"
+import { SessionSettings } from "@ren/schema/session/settings"
 import { Schema, Struct } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
 import {
@@ -12,6 +13,7 @@ import {
   SessionNotStartedError,
   SyncUnavailableError,
 } from "./errors.js"
+import { PullChat } from "./ren-host-api.js"
 
 export const hostTokenHeader = "ren-host-token"
 
@@ -20,6 +22,18 @@ export const StartBody = Session.StartInput.mapFields((fields) => ({
   directory: Schema.optionalKey(
     Hand.Directory.annotate({
       description: "The session’s directory on its environment. Only a session with an environment has one.",
+    }),
+  ),
+  settings: Schema.optionalKey(
+    Schema.Struct({ layers: SessionSettings.Layers, chat: PullChat }).annotate({
+      description:
+        "The brain’s settings layers and the chat’s entry, as a pull now answers them, so the brain starts the chat without waiting for a pull. Omitted by an older Ren.",
+    }),
+  ),
+  isNew: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "True when Ren holds nothing of the chat yet, so there is nothing to restore before it starts. Omitted by an older Ren.",
     }),
   ),
 })).annotate({ identifier: "Brain.StartBody" })

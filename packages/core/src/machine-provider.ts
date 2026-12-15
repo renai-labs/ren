@@ -79,6 +79,18 @@ export interface Created {
   readonly url: string
 }
 
+// oxlint-disable-next-line ren/no-comments -- What a connect does besides resuming: set the keep-alive itself, and skip the network update when the machine already has the host list.
+export interface ConnectOptions {
+  readonly keepAlive?: Duration.Duration
+  readonly updateHosts?: boolean
+}
+
+export interface Connected {
+  readonly url: string
+  // oxlint-disable-next-line ren/no-comments -- True when the connect set the keep-alive, so the caller needs no separate keepAlive call.
+  readonly keptAlive?: boolean
+}
+
 export interface Hand {
   readonly url: string
   readonly workspace: Hand.Directory
@@ -136,7 +148,8 @@ interface Definition<Config, Binding> {
   readonly connect: (
     binding: Binding,
     network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
+    options?: ConnectOptions,
+  ) => Effect.Effect<Connected, Gone | Failed | Capacity>
   readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
@@ -165,7 +178,8 @@ export interface Provider {
   readonly connect: (
     binding: Schema.Json,
     network: Network,
-  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
+    options?: ConnectOptions,
+  ) => Effect.Effect<Connected, Gone | Failed | Capacity>
   readonly destroy: (binding: Schema.Json) => Effect.Effect<void, Failed>
   readonly updateNetwork: Option.Option<(binding: Schema.Json, network: Network) => Effect.Effect<void, Gone | Failed>>
   readonly build: Option.Option<Build<Schema.Json>>
@@ -234,8 +248,8 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
           Effect.map(encode(created.binding), (encoded) => ({ binding: encoded, url: created.url })),
         ),
       ),
-    connect: (value, network) =>
-      storedBinding(value).pipe(Effect.flatMap((found) => definition.connect(found, network))),
+    connect: (value, network, options) =>
+      storedBinding(value).pipe(Effect.flatMap((found) => definition.connect(found, network, options))),
     destroy: (value) => storedBinding(value).pipe(Effect.flatMap(definition.destroy)),
     updateNetwork: Option.map(
       Option.fromUndefinedOr(definition.updateNetwork),

@@ -18,6 +18,28 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainRegistry") {}
 
+export const shared = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  placement: { readonly organizationId: Auth.OrganizationID; readonly spaceId: Space.ID },
+) {
+  const brain = Database.Schema.brain
+  yield* transaction
+    .insert(brain)
+    .values({
+      id: Brain.ID.create(),
+      organization_id: placement.organizationId,
+      space_id: placement.spaceId,
+      scope: "space",
+    })
+    .onConflictDoNothing({ target: brain.space_id, where: sql`${brain.scope} = 'space'` })
+  const found = (yield* transaction
+    .select({ id: brain.id, phase: brain.phase, keepAliveUntil: brain.keep_alive_until })
+    .from(brain)
+    .where(and(eq(brain.space_id, placement.spaceId), eq(brain.scope, "space")))).at(0)
+  if (!found) return yield* Effect.die(new Error(`Space ${placement.spaceId} has no space brain`))
+  return found
+})
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -45,26 +67,7 @@ export const layer = Layer.effect(
                 .onConflictDoNothing()
               return id
             }
-            yield* transaction
-              .insert(Database.Schema.brain)
-              .values({
-                id: Brain.ID.create(),
-                organization_id: placement.organizationId,
-                space_id: placement.spaceId,
-                scope: "space",
-              })
-              .onConflictDoNothing({
-                target: Database.Schema.brain.space_id,
-                where: sql`${Database.Schema.brain.scope} = 'space'`,
-              })
-            const found = (yield* transaction
-              .select({ id: Database.Schema.brain.id })
-              .from(Database.Schema.brain)
-              .where(
-                and(eq(Database.Schema.brain.space_id, placement.spaceId), eq(Database.Schema.brain.scope, "space")),
-              )).at(0)
-            if (!found) return yield* Effect.die(new Error(`Space ${placement.spaceId} has no space brain`))
-            return found.id
+            return (yield* shared(transaction, placement)).id
           }),
         )
       }),

@@ -243,19 +243,17 @@ export const provider = Effect.gen(function* () {
         Schema.decodeUnknownEffect(Schema.fromJsonString(Runs))(text).pipe(Effect.mapError(failed("events"))),
       ),
     )
+  // oxlint-disable-next-line ren/no-comments -- One upload for every file: envd writes the parts in order and takes each part's filename as its full path, so the CA is there before start.sh sees brain.env.
   const upload = Effect.fnUntraced(function* (
     binding: Binding,
     accessToken: Option.Option<string>,
-    path: string,
-    content: string,
+    files: ReadonlyArray<{ readonly path: string; readonly content: string }>,
   ) {
     const form = new FormData()
-    form.append("file", new Blob([content]), path.slice(path.lastIndexOf("/") + 1))
+    for (const file of files) form.append("file", new Blob([file.content]), file.path)
     const response = yield* http
       .execute(
-        HttpClientRequest.post(
-          `https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?path=${encodeURIComponent(path)}&username=user`,
-        ).pipe(
+        HttpClientRequest.post(`https://${envdPort}-${binding.sandboxId}.${binding.domain}/files?username=user`).pipe(
           HttpClientRequest.setHeaders(
             Option.match(accessToken, { onNone: () => ({}), onSome: (token) => ({ "x-access-token": token }) }),
           ),
@@ -273,11 +271,13 @@ export const provider = Effect.gen(function* () {
     proxy: Option.Option<MachineProvider.Proxy>,
   ) {
     const ca = Option.flatMap(proxy, (found) => found.ca)
-    if (Option.isSome(ca)) yield* upload(binding, accessToken, caFile, ca.value)
     const content = Object.keys(env)
       .map((name) => `${name}=${quote(env[name] ?? "")}`)
       .join("\n")
-    yield* upload(binding, accessToken, envFile, `${content}\n`)
+    yield* upload(binding, accessToken, [
+      ...(Option.isSome(ca) ? [{ path: caFile, content: ca.value }] : []),
+      { path: envFile, content: `${content}\n` },
+    ])
   })
   // oxlint-disable-next-line ren/no-comments -- Every connect sends the current host list. E2B refuses a network update of a paused sandbox, so it comes after connect.
   const updateNetwork = Effect.fn("E2BSandbox.updateNetwork")(function* (
@@ -354,17 +354,17 @@ export const provider = Effect.gen(function* () {
       yield* configure(binding, Option.fromNullishOr(created.envdAccessToken), input.variables, input.network.proxy)
       return { binding, url: urlOf(binding) }
     }),
-    connect: Effect.fn("E2BSandbox.connect")(function* (binding, network) {
+    connect: Effect.fn("E2BSandbox.connect")(function* (binding, network, options) {
       const response = yield* send(
         "connect",
         HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(createTimeout) }),
+          HttpClientRequest.bodyJsonUnsafe({ timeout: Duration.toSeconds(options?.keepAlive ?? createTimeout) }),
         ),
       )
       if (response.status === 404) return yield* gone(binding)
       yield* body("connect", response)
-      yield* updateNetwork(binding, network)
-      return { url: urlOf(binding) }
+      if (options?.updateHosts ?? true) yield* updateNetwork(binding, network)
+      return { url: urlOf(binding), keptAlive: Boolean(options?.keepAlive) }
     }),
     // oxlint-disable-next-line ren/no-comments -- The image is a tag of the template's own E2B template, named by a hash of the system image and the config, so a config built before gives its image at once.
     build: {

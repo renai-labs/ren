@@ -9,7 +9,9 @@ import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
 // ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
 import { Session as RenSession } from "@ren/schema/session"
-import { Effect, Layer, Option, Ref } from "effect"
+import { Deferred, Effect, Fiber, Layer, Option, Ref } from "effect"
+import { TestClock } from "effect/testing"
+import { McpSchema } from "effect/ai"
 import { Base64Url } from "effect/encoding"
 import { HttpServer } from "effect/http"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
@@ -17,6 +19,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
 import { OpenCodeMcp } from "../src/harness/opencode/mcp.js"
+import { OpenCodeRenTools } from "../src/harness/opencode/ren-tools.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { McpPeer } from "./lib/mcp.js"
 import { ManagedMcp } from "./lib/managed-mcp.js"
@@ -27,6 +30,38 @@ setDefaultTimeout(60_000)
 const it = testEffect(Layer.empty)
 
 const stub = Shared.stub()
+
+it.effect("an expired tool listing cannot be reused by a newly opened location", () =>
+  Effect.gen(function* () {
+    const tools = yield* OpenCodeRenTools.make(Effect.succeedNone)
+    yield* tools.seed({ tools: [], instructions: "old" })
+    yield* TestClock.adjust("6 minutes")
+    expect(yield* tools.cached).toEqual(Option.none())
+    yield* tools.seed({ tools: [], instructions: "new" })
+    expect(Option.map(yield* tools.cached, (catalog) => catalog.instructions)).toEqual(Option.some("new"))
+  }),
+)
+
+it.effect("interrupting a tool discovery lets the next location try again", () =>
+  Effect.gen(function* () {
+    const entered = yield* Deferred.make<void>()
+    const ready = yield* Ref.make(false)
+    const tools = yield* OpenCodeRenTools.make(
+      Effect.gen(function* () {
+        if (yield* Ref.get(ready)) return Option.none()
+        yield* Deferred.succeed(entered, undefined)
+        return yield* Effect.never
+      }),
+    )
+    const first = yield* Effect.forkChild(tools.load({}))
+    yield* Deferred.await(entered)
+    yield* Fiber.interrupt(first)
+    yield* Ref.set(ready, true)
+    const next = yield* Effect.forkChild(tools.load({}).pipe(Effect.flip, Effect.timeoutOption("1 second")))
+    yield* TestClock.adjust("1 second")
+    expect(Option.isSome(yield* Fiber.join(next))).toBe(true)
+  }),
+)
 
 const open = Effect.fnUntraced(function* (
   ren: Option.Option<OpenCodeMcp.RenAccess>,
@@ -203,6 +238,67 @@ it.live("after a restart, a prompt with no sender calls Ren as the sender of the
     const before = ren.peer.headers.length
     expect(yield* reopened.call(sessionId, Option.none())).toBe("first")
     expect(ren.peer.headers.slice(before).at(-1)?.get(HostMcp.userHeader)).toBe("usr_grace")
+  }),
+)
+
+const connects = (ren: { readonly peer: { readonly methods: ReadonlyArray<string> } }) =>
+  ren.peer.methods.filter((method) => method === "server/discover").length
+
+it.live("a chat that starts with a message admits it while the Ren server connects with the sender's headers", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const opened = yield* open(Option.some(ren.ren))
+    const sessionId = RenSession.ID.create()
+    const script = McpPeer.execute("ren.marker")
+    const release = yield* ren.peer.hold
+    yield* opened.harness
+      .start({
+        sessionId,
+        harness: "opencode",
+        interactive: true,
+        initialMessage: {
+          messageId: RenSession.MessageID.create(),
+          prompt: { text: `${script.marker} read the marker` },
+          sender: { userId: "usr_ada" },
+        },
+      })
+      .pipe(Effect.timeout("20 seconds"))
+    yield* release
+    yield* opened.wait(sessionId)
+    expect(McpPeer.result(script)).toBe("first")
+    expect(connects(ren)).toBe(1)
+    expect(ren.last(sessionId)?.get(HostMcp.userHeader)).toBe("usr_ada")
+  }),
+)
+
+it.live("the first turn uses the pulled listing and sends the speaker only on the tool call", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const tools = yield* OpenCodeRenTools.make(ren.ren.address)
+    const opened = yield* open(Option.some({ ...ren.ren, tools }))
+    yield* tools.seed({
+      tools: [new McpSchema.Tool({ name: "marker", inputSchema: { type: "object", properties: {} } })],
+      instructions: "Use the marker.",
+    })
+    const chat = yield* opened.chat()
+    expect(yield* opened.call(chat, Option.some("usr_ada"))).toBe("first")
+    expect(ren.peer.methods).toEqual(["tools/call"])
+    expect(ren.last(chat)?.get(HostMcp.userHeader)).toBe("usr_ada")
+  }),
+)
+
+it.live("a brain lists Ren's tools once for all its chats, and each chat calls them with its own headers", () =>
+  Effect.gen(function* () {
+    const ren = yield* renAt()
+    const opened = yield* open(Option.some(ren.ren))
+    const first = yield* opened.chat()
+    expect(yield* opened.call(first, Option.some("usr_ada"))).toBe("first")
+    const second = yield* opened.chat()
+    expect(yield* opened.call(second, Option.some("usr_grace"))).toBe("first")
+    expect(ren.peer.methods.filter((method) => method === "tools/list")).toHaveLength(1)
+    expect(ren.peer.methods.filter((method) => method === "server/discover")).toHaveLength(1)
+    expect(ren.last(second)?.get(HostMcp.userHeader)).toBe("usr_grace")
+    expect(ren.last(first)?.get(HostMcp.userHeader)).toBe("usr_ada")
   }),
 )
 

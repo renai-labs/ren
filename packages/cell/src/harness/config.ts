@@ -27,6 +27,16 @@ export interface Snapshot {
   readonly chats: ReadonlyMap<string, BrainSettings.Chat>
 }
 
+// oxlint-disable-next-line ren/no-comments -- Only these inputs require a location reload. Memory is read at each turn, revision only orders offers.
+export const inputsOf = (snapshot: Snapshot, id: string) => ({
+  models: snapshot.models,
+  apps: snapshot.apps,
+  channels: snapshot.channels,
+  chat: snapshot.chats.get(id),
+})
+
+export type Inputs = ReturnType<typeof inputsOf>
+
 export interface Observation {
   readonly directory: string
   readonly workspaceID?: string | undefined

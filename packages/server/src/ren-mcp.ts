@@ -55,7 +55,7 @@ const part = (location: "path" | "query" | "body", schema: Schema.Top) => {
   }
 }
 
-const toTool = (endpoint: HttpApiEndpoint.Top, router: HttpRouter.HttpRouter) => {
+const toTool = (endpoint: HttpApiEndpoint.Top) => {
   const name = endpoint.identifier.replaceAll(/[.-]/gu, "_")
   if (HostMcp.brainTools.some((tool) => tool === name)) {
     throw new Error(`Ren MCP tool ${name} has the name of a tool that a brain serves in the ren namespace`)
@@ -80,6 +80,7 @@ const toTool = (endpoint: HttpApiEndpoint.Top, router: HttpRouter.HttpRouter) =>
   const body = parts.find((value) => value.location === "body")
   const query = parts.find((value) => value.location === "query")
   const handle = Effect.fnUntraced(function* (payload: unknown) {
+    const router = yield* HttpRouter.HttpRouter
     const args = yield* Schema.decodeUnknownEffect(Arguments)(payload ?? {}).pipe(
       Effect.mapError(() => new McpSchema.InvalidParams({ message: `The arguments of ${name} must be an object.` })),
     )
@@ -153,19 +154,33 @@ const toTool = (endpoint: HttpApiEndpoint.Top, router: HttpRouter.HttpRouter) =>
   }
 }
 
+const entries: Array<ReturnType<typeof toTool>> = []
+HttpApi.reflect(Api, {
+  predicate: Mcp.isTool,
+  onGroup: () => {},
+  onEndpoint: (options) => {
+    entries.push(toTool(options.endpoint))
+  },
+})
+
+export const catalog = Schema.decodeUnknownSync(HostMcp.Catalog)({
+  tools: entries.map((entry) => entry.tool),
+  instructions,
+})
+
 const tools = Layer.effectDiscard(
   Effect.gen(function* () {
     const server = yield* McpServer.McpServer
     const router = yield* HttpRouter.HttpRouter
-    const endpoints: Array<HttpApiEndpoint.Top> = []
-    HttpApi.reflect(Api, {
-      predicate: Mcp.isTool,
-      onGroup: () => {},
-      onEndpoint: (options) => {
-        endpoints.push(options.endpoint)
-      },
-    })
-    yield* Effect.forEach(endpoints, (endpoint) => server.addTool(toTool(endpoint, router)), { discard: true })
+    yield* Effect.forEach(
+      entries,
+      (entry) =>
+        server.addTool({
+          ...entry,
+          handle: (payload) => entry.handle(payload).pipe(Effect.provideService(HttpRouter.HttpRouter, router)),
+        }),
+      { discard: true },
+    )
   }),
 )
 
@@ -210,6 +225,8 @@ export const layer = tools.pipe(
         instructions,
         path: Auth.mcpPath,
         protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
+        // oxlint-disable-next-line ren/no-comments -- The tool list is fixed when the server starts, so no client needs change notifications; without them a client connects with one round trip fewer (no subscriptions/listen).
+        allowSubscriptions: false,
       }),
     ),
   ),

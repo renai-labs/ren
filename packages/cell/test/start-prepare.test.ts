@@ -3,7 +3,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Schema } from "effect"
 import { createHash } from "node:crypto"
 import { watch } from "node:fs"
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { MachineStart } from "../machine/start.js"
@@ -127,13 +127,16 @@ const readIn = (home: string, name: string) =>
   )
 
 describe("start.js prepare", () => {
-  test("unpacks each source bundle on a copy of the dependencies and names it current; a second prepare downloads nothing", async () => {
+  test("source bundles share one installed module tree; a second prepare downloads nothing", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
     expect(await versionIn(home, "brain")).toBe(brain.tree)
     const tree = join(home, ".ren/code/brain", brain.tree)
     expect(await Bun.file(join(tree, "packages/cell/src/bun.ts")).text()).toBe("export {}")
     expect(await Bun.file(join(tree, "node_modules/shared/index.js")).text()).toBe("export const shared = 1")
+    expect(await realpath(join(tree, "node_modules"))).toBe(
+      await realpath(join(home, ".ren/code/executor", executor.tree, "node_modules")),
+    )
     requests.length = 0
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
     expect(requests).toEqual([])
@@ -199,6 +202,23 @@ describe("start.js prepare", () => {
     expect(await versionIn(home, "brain")).toBe(slow.tree)
   })
 
+  test("downloads every missing bundle at once", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    const release = Promise.withResolvers<void>()
+    const paths = [dependencies, brain, executor].map((each) => new URL(each.url).pathname)
+    requests.length = 0
+    const waits = paths.map((path) => {
+      const arrived = Promise.withResolvers<void>()
+      held.set(path, { arrived: [arrived, arrived], released: release.promise })
+      return arrived.promise
+    })
+    const prepared = prepare(home, [dependencies, brain, executor])
+    await Promise.all(waits)
+    release.resolve()
+    for (const path of paths) held.delete(path)
+    expect(await prepared).toBe(true)
+  })
+
   test("an archive that does not match its sha256 fails the prepare and changes nothing", async () => {
     const home = await mkdtemp(join(work, "home-"))
     expect(await prepare(home, [dependencies, brain, executor])).toBe(true)
@@ -208,6 +228,27 @@ describe("start.js prepare", () => {
     }
     expect(await prepare(home, [dependencies, wrong, executor])).toBe(false)
     expect(await versionIn(home, "brain")).toBe(brain.tree)
+  })
+
+  test("a broken source archive leaves both running versions intact", async () => {
+    const home = await mkdtemp(join(work, "home-"))
+    await MachineStart.prepare(home, [dependencies, brain, executor])
+    const next = await bundle("brain", "next", { "new.ts": "export {}" })
+    const dir = join(home, ".ren/code/brain", next.tree)
+    await mkdir(dir, { recursive: true })
+    await Bun.write(join(dir, ".ready"), "")
+    const broken = await bundle("executor", "broken", { "new.ts": "export {}" })
+    const invalid = new TextEncoder().encode("not an archive")
+    archives.set(new URL(broken.url).pathname, invalid)
+    expect(
+      await prepare(home, [
+        dependencies,
+        next,
+        { ...broken, sha256: createHash("sha256").update(invalid).digest("hex") },
+      ]),
+    ).toBe(false)
+    expect(await versionIn(home, "brain")).toBe(brain.tree)
+    expect(await versionIn(home, "executor")).toBe(executor.tree)
   })
 })
 

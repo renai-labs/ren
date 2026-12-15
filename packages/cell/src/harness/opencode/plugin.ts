@@ -47,7 +47,7 @@ import { ModelProviders } from "./model-providers.js"
 import { OpenCodeModelTools } from "./model-tools.js"
 import { OpenCodeActivity } from "./activity.js"
 import { OpenCodeFeedback } from "./feedback.js"
-import { basename, resolve } from "node:path"
+import { basename, dirname, resolve } from "node:path"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeChat } from "./chat.js"
 import type { OpenCodeExecution } from "./execution.js"
@@ -57,7 +57,7 @@ import { OpenCodeCopies } from "./copies.js"
 import { OpenCodeHandTools } from "./hand-tools.js"
 import { OpenCodeReferences } from "./references.js"
 import { OpenCodeSkills } from "./skills.js"
-import type { HarnessConfig } from "../config.js"
+import { HarnessConfig } from "../config.js"
 
 // oxlint-disable-next-line ren/no-comments -- OpenCode 2.0.27 keys a skill by its id and an MCP's tools by the server key with each character outside [A-Za-z0-9_-] as "_"; a later registration silently replaces an earlier one with the same name.
 const naming: AppCatalog.Naming = {
@@ -230,19 +230,19 @@ const metadataOf = (session: Plugin.Context["session"], sessionID: SessionID) =>
     ),
   )
 
-const withOrigin =
-  (metadata: ReadonlyMap<string, unknown>) =>
-  (message: Message): Message =>
-    message.role !== "user"
-      ? message
-      : Option.match(headerOf(metadata.get(message.id ?? "")), {
-          onNone: () => message,
-          onSome: (header) =>
-            Message.make({
-              ...Struct.omit(message, ["content"]),
-              content: [Message.text(header), ...message.content],
-            }),
-        })
+const withNotes = (message: Message, data: unknown, notes: ReadonlyArray<string> = []) => {
+  if (message.role !== "user") return message
+  const header = Option.getOrUndefined(headerOf(data))
+  if (!header && !notes.length) return message
+  return Message.make({
+    ...Struct.omit(message, ["content"]),
+    content: [
+      ...(header ? [Message.text(header)] : []),
+      ...message.content,
+      ...notes.map((text) => Message.text(text)),
+    ],
+  })
+}
 
 const withoutModel = (value: unknown) =>
   Predicate.isObject(value) ? Record.filter(value, (_, key) => key !== "model") : value
@@ -363,11 +363,20 @@ export const make = (
           )
         const folder = context.location.directory
         if (Option.isSome(confinement) && folder.startsWith(`${confinement.value.workspace}/`)) {
-          const allow = [...confinement.value.allow, ...OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)]
+          const workspace = confinement.value.workspace
+          const granted = OpenCodeReferences.rootsOf(folder).map((root) => `${root}/`)
+          const allow = [...confinement.value.allow, ...granted]
+          // oxlint-disable-next-line ren/no-comments -- Other chats' folders and the brain's state stay closed even when an allowed folder holds them, such as a brain home under /tmp/.
+          const closed = [`${workspace}/`, `${dirname(workspace)}/.ren/`]
+          const isAllowed = (resource: string) =>
+            granted.some((prefix) => resource.startsWith(prefix)) ||
+            (resource !== workspace &&
+              !closed.some((prefix) => resource.startsWith(prefix)) &&
+              confinement.value.allow.some((prefix) => resource.startsWith(prefix)))
           yield* context.permission.hook("evaluate", (event) =>
             Effect.sync(() => {
               if (event.action !== "external_directory" || event.effect === "deny") return
-              if (event.resources.every((resource) => allow.some((prefix) => resource.startsWith(prefix)))) {
+              if (event.resources.every(isAllowed)) {
                 event.effect = "allow"
                 return
               }
@@ -404,33 +413,10 @@ export const make = (
             )
           }),
         )
-        yield* context.session.hook("context", (event) =>
-          Effect.gen(function* () {
-            const metadata = yield* metadataOf(context.session, event.sessionID)
-            const speakers = event.messages.map((message) =>
-              message.role === "user"
-                ? Option.getOrUndefined(OpenCodeChat.speakerOf(metadata.get(message.id ?? "")))
-                : undefined,
-            )
-            event.messages = event.messages.map((message, index) => {
-              const speaker = speakers[index]
-              const previous = speakers.slice(0, index).findLast(Predicate.isNotUndefined)
-              if (message.role !== "user" || !speaker || !previous || previous.userID === speaker.userID) return message
-              const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
-              return Message.make({
-                ...Struct.omit(message, ["content"]),
-                content: [
-                  ...message.content,
-                  Message.text(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`),
-                ],
-              })
-            })
-            event.messages = event.messages.map(withOrigin(metadata))
-          }),
-        )
         yield* context.session.hook("compaction", (event) =>
           Effect.gen(function* () {
-            event.messages = event.messages.map(withOrigin(yield* metadataOf(context.session, event.sessionID)))
+            const metadata = yield* metadataOf(context.session, event.sessionID)
+            event.messages = event.messages.map((message) => withNotes(message, metadata.get(message.id ?? "")))
           }),
         )
         if (isSession && Option.isSome(ren))
@@ -478,25 +464,29 @@ export const make = (
               : Effect.void,
           )
         }
-        const initial = yield* Ref.get(desired)
-        const installed = yield* Ref.make(Option.fromUndefinedOr(initial.chats.get(sessionId)))
+        const local = (snapshot: HarnessConfig.Snapshot) => ({
+          revision: snapshot.revision,
+          memory: snapshot.memory,
+          inputs: HarnessConfig.inputsOf(snapshot, sessionId),
+        })
+        const initial = local(yield* Ref.get(desired))
+        const installed = yield* Ref.make(Option.fromUndefinedOr(initial.inputs.chat))
         // oxlint-disable-next-line ren/no-comments -- One rule: a chat's file and shell tools leave its tool list unless it has a hand now: environments, a workspace, and a space with a hand. A chat created without a workspace never gets one; a space that loses its hand takes them at the next pull and gives them back with the hand.
         yield* tool.transform((editor) => {
           const hasHand = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.hasHand !== false
           if (Option.isSome(connections) && workspaceID && hasHand) return
           for (const id of OpenCodeHandTools.names) editor.remove(id)
         })
-        const appConflicts = yield* Ref.make(conflictsOf(initial.apps))
-        const applied = yield* Ref.make(
-          (yield* Ref.get(appConflicts)).length ? { ...initial, apps: Option.none<AppCatalog.Info>() } : initial,
-        )
+        const appConflicts = yield* Ref.make(conflictsOf(initial.inputs.apps))
+        if ((yield* Ref.get(appConflicts)).length) initial.inputs.apps = Option.none()
+        const applied = yield* Ref.make(initial)
         const mcp = yield* OpenCodeMcp.make({
           context,
           boundary: boundaryOf(context.location),
           isSession,
           hasWorkspace: Boolean(workspaceID),
-          apps: (yield* Ref.get(applied)).apps,
-          channels: initial.channels,
+          apps: initial.inputs.apps,
+          channels: initial.inputs.channels,
           sessionId,
           ren,
         })
@@ -511,14 +501,14 @@ export const make = (
           isSession,
           hasWorkspace,
           sources: sources.skills,
-          apps: (yield* Ref.get(applied)).apps,
+          apps: initial.inputs.apps,
           onPrompt: Effect.flatten(Ref.get(refreshSkills)),
         })
         // oxlint-disable-next-line ren/no-comments -- One record of copies for the chat's apps' setup, references and skills.
         const copySources: Array<() => ReadonlyArray<OpenCodeCopies.Item>> = [
           () =>
             Option.match(
-              Option.flatMap(Ref.getUnsafe(applied).apps, (info) => HandCopies.setupOf(info.catalog.apps)),
+              Option.flatMap(Ref.getUnsafe(applied).inputs.apps, (info) => HandCopies.setupOf(info.catalog.apps)),
               {
                 onNone: () => [],
                 onSome: (item) => [
@@ -537,9 +527,9 @@ export const make = (
           copies,
           items: () => copySources.flatMap((source) => source()),
         })
-        const models = yield* Ref.make(initial.models)
+        const models = yield* Ref.make(initial.inputs.models)
         // oxlint-disable-next-line ren/no-comments -- Every endpoint Ren listed since start: one that leaves the list is still Ren's.
-        const renEndpoints = new Set(initial.models.map((endpoint) => endpoint.id))
+        const renEndpoints = new Set(initial.inputs.models.map((endpoint) => endpoint.id))
         yield* provider.transform((editor) => ModelProviders.apply(editor, Ref.getUnsafe(models)))
         yield* integration.transform((editor) => {
           for (const integrationID of Ref.getUnsafe(models).map((endpoint) => endpoint.id))
@@ -551,16 +541,45 @@ export const make = (
               refresh: (credential) => refresh(integrationID, credential, refreshKey),
             })
         })
+        const agentOf = (name: string | undefined) =>
+          Option.flatMap(Ref.getUnsafe(installed), (chat) =>
+            Option.fromUndefinedOr(
+              !name || name === chat.resolved.primary.name
+                ? chat.resolved.primary
+                : chat.resolved.subagents.find((agent) => agent.name === name),
+            ),
+          )
+        const spaceDrive = `${Hand.sharedDirectoryOf({ directory: folder })}/${Drives.root}/space`
+        yield* context.session.hook("context", (event) =>
+          Effect.gen(function* () {
+            if (!event.messages.some((message) => message.role === "user")) return
+            const metadata = yield* metadataOf(context.session, event.sessionID)
+            const agent = Option.getOrUndefined(agentOf(event.agent))
+            let previous: string | undefined
+            event.messages = event.messages.map((message) => {
+              if (message.role !== "user") return message
+              const data = metadata.get(message.id ?? "")
+              const speaker = Option.getOrUndefined(OpenCodeChat.speakerOf(data))
+              const notes: Array<string> = []
+              if (speaker) {
+                if (previous && previous !== speaker.userID) {
+                  const user = speaker.userName ? `user=${JSON.stringify(speaker.userName)} ` : ""
+                  notes.push(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`)
+                }
+                previous = speaker.userID
+              }
+              if (Option.isSome(settings)) {
+                const attached = Option.getOrUndefined(attachedOf(data))
+                if (attached?.files.length) notes.push(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)
+                const sent = Option.getOrUndefined(sentAtOf(data))
+                if (agent && sent) notes.push(sentAtNote(sent.sentAt, agent.timezone))
+              }
+              return withNotes(message, data, notes)
+            })
+          }),
+        )
         if (Option.isSome(settings)) {
           const shared = settings.value
-          const agentOf = (name: string | undefined) =>
-            Option.flatMap(Ref.getUnsafe(installed), (chat) =>
-              Option.fromUndefinedOr(
-                !name || name === chat.resolved.primary.name
-                  ? chat.resolved.primary
-                  : chat.resolved.subagents.find((agent) => agent.name === name),
-              ),
-            )
           yield* context.agent.transform((editor) => {
             const resolved = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved
             if (!resolved) return
@@ -590,7 +609,6 @@ export const make = (
             drives: () => Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.drives,
           })
           copySources.push(references.items)
-          const spaceDrive = `${Hand.sharedDirectoryOf({ directory: folder })}/${Drives.root}/space`
           const onSpaceDrive = <A>(use: (client: HandClient.Client) => Effect.Effect<A, DriveFiles.Refused>) =>
             Effect.gen(function* () {
               const drive = references.items().find((item) => item.path === spaceDrive)
@@ -632,20 +650,6 @@ export const make = (
                 ),
             })
           })
-          yield* context.session.hook("context", (event) =>
-            Effect.gen(function* () {
-              const metadata = yield* metadataOf(context.session, event.sessionID)
-              event.messages = event.messages.map((message) => {
-                if (message.role !== "user") return message
-                const attached = Option.getOrUndefined(attachedOf(metadata.get(message.id ?? "")))
-                if (!attached?.files.length) return message
-                return Message.make({
-                  ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)],
-                })
-              })
-            }),
-          )
           yield* context.session.hook("prompt", (event) =>
             Effect.map(Clock.currentTimeMillis, (millis) => {
               event.metadata = { ...event.metadata, sentAt: millis }
@@ -660,16 +664,6 @@ export const make = (
               event.system.push({
                 type: "text",
                 text: `Timezone: ${agent.timezone} (UTC${DateTime.zonedOffsetIso(now)}). Each user message ends with <sent_at>, the local time it was sent.`,
-              })
-              const metadata = yield* metadataOf(context.session, event.sessionID)
-              event.messages = event.messages.map((message) => {
-                if (message.role !== "user") return message
-                const sent = Option.getOrUndefined(sentAtOf(metadata.get(message.id ?? "")))
-                if (!sent) return message
-                return Message.make({
-                  ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(sentAtNote(sent.sentAt, agent.timezone))],
-                })
               })
               const memory = Ref.getUnsafe(applied).memory
               if (isSession && event.sessionID === sessionId && Option.isSome(memory))
@@ -774,7 +768,7 @@ export const make = (
           })
         })
         const modelTools: OpenCodeModelTools.Input = {
-          current: applied,
+          current: () => Ref.getUnsafe(applied).inputs,
           sessionId,
           directory: context.location.directory,
           connections: Option.filter(connections, () => Boolean(workspaceID)),
@@ -840,25 +834,26 @@ export const make = (
           Effect.forkScoped,
         )
         const applying = yield* Semaphore.make(1)
-        const offer = (snapshot: HarnessConfig.Snapshot, prepared: ReadonlyArray<OpenCodeSkills.Registration>) =>
+        const offer = (next: typeof initial, prepared: ReadonlyArray<OpenCodeSkills.Registration>) =>
           applying.withPermit(
             Effect.gen(function* () {
-              if (snapshot.revision !== (yield* Ref.get(desired)).revision) return
-              const modelChanged = !Equal.equals(snapshot.models, (yield* Ref.get(applied)).models)
+              if (next.revision !== (yield* Ref.get(desired)).revision) return
+              const snapshot = next.inputs
+              const current = (yield* Ref.get(applied)).inputs
+              const modelChanged = !Equal.equals(snapshot.models, current.models)
               yield* Ref.set(models, snapshot.models)
               for (const endpoint of snapshot.models) renEndpoints.add(endpoint.id)
               if (modelChanged) {
                 yield* integration.reload()
                 yield* provider.reload()
               }
-              if (Option.isSome(settings)) yield* settings.value.install(sessionId, snapshot.chats.get(sessionId))
+              if (Option.isSome(settings)) yield* settings.value.install(sessionId, snapshot.chat)
               const conflicts = conflictsOf(snapshot.apps)
               const previous = yield* Ref.getAndSet(appConflicts, conflicts)
               if (conflicts.length && conflicts.join("\n") !== previous.join("\n"))
                 yield* Effect.logWarning(`The brain keeps its applied app catalog:\n${conflicts.join("\n")}`)
-              const before = (yield* Ref.get(applied)).apps
-              const apps = conflicts.length ? before : snapshot.apps
-              yield* Ref.set(applied, { ...snapshot, apps })
+              const apps = conflicts.length ? current.apps : snapshot.apps
+              yield* Ref.set(applied, { ...next, inputs: { ...snapshot, apps } })
               if (isSession) yield* tool.reload()
               yield* mcp.apply(apps, snapshot.channels)
               if (!conflicts.length) yield* skills.apply(prepared)
@@ -873,19 +868,33 @@ export const make = (
               workspaceID: context.location.workspaceID,
               desiredRevision: (yield* Ref.get(desired)).revision,
               appliedRevision: snapshot.revision,
-              appFingerprint: Option.map(snapshot.apps, (info) => info.fingerprint),
+              appFingerprint: Option.map(snapshot.inputs.apps, (info) => info.fingerprint),
               appConflicts: yield* Ref.get(appConflicts),
               appsReloading: yield* mcp.reloading,
             }
           }),
+          // oxlint-disable-next-line ren/no-comments -- Each chat has its own location, and a new chat changes only its own entry: every other location takes the snapshot as is, without reloading its tools, servers and skills. Memory and context are read at each turn.
           offer: (snapshot) =>
-            skills.prepare(snapshot.apps).pipe(Effect.flatMap((prepared) => offer(snapshot, prepared))),
+            Effect.gen(function* () {
+              const next = local(snapshot)
+              const isTaken = yield* applying.withPermit(
+                Effect.gen(function* () {
+                  const current = (yield* Ref.get(applied)).inputs
+                  if (Struct.keys(next.inputs).some((key) => next.inputs[key] !== current[key])) return false
+                  if (next.revision === (yield* Ref.get(desired)).revision) yield* Ref.set(applied, next)
+                  return true
+                }),
+              )
+              if (isTaken) return
+              const prepared = yield* skills.prepare(next.inputs.apps)
+              yield* offer(next, prepared)
+            }),
         }
         yield* Ref.set(
           refreshSkills,
           Effect.gen(function* () {
-            const snapshot = yield* Ref.get(desired)
-            const prepared = yield* skills.prepare(snapshot.apps)
+            const snapshot = local(yield* Ref.get(desired))
+            const prepared = yield* skills.prepare(snapshot.inputs.apps)
             if (skills.isChanged(prepared)) yield* offer(snapshot, prepared)
           }),
         )

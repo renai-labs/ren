@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
+import { Deferred, Effect, Exit, Fiber, Option, Scope } from "effect"
 import { Lease } from "../src/lease.js"
 
 const host = (
@@ -64,7 +64,10 @@ describe("host leases", () => {
         )
         yield* Effect.yieldNow
         expect(opened.lease.state()).toEqual({ open: true, leases: 3 })
+        const activity = yield* Effect.forkChild(Effect.scoped(opened.lease.acquireIfReady), { startImmediately: true })
+        const snapshot = activity.pollUnsafe()
         yield* Deferred.succeed(opening, undefined)
+        expect(snapshot).toEqual(Exit.succeed(Option.none()))
         expect(yield* Fiber.join(leases)).toEqual([1, 1, 1])
         expect(yield* Effect.scoped(opened.lease.acquire)).toBe(1)
         expect(opened.state.opened).toBe(1)

@@ -26,6 +26,7 @@ const applyClient = (info: Types.DeepMutable<Model.Info>, client: NonNullable<Mo
   if (client.effortUpdates === false) info.compatibility = { ...info.compatibility, supportsEffortUpdates: false }
   if (client.compaction) info.settings = { ...info.settings, compaction: { type: client.compaction } }
   if (client.cost === false) info.cost = []
+  if (client.promptCacheKey) info.compatibility = { ...info.compatibility, supportsPromptCacheKey: true }
 }
 
 const runtimes = {

@@ -141,15 +141,16 @@ test("a prompt shows at once, streams its turn, and the live transcript equals a
     }),
   ))
 
-const logged = (brain: Brain, log: Array<string>) =>
+const logged = (brain: Brain, log: Array<string>, before?: (path: string) => Promise<void>) =>
   FetchHttpClient.layer.pipe(
     Layer.provide(
       Layer.succeed(
         FetchHttpClient.Fetch,
         Object.assign(
-          (input: string | URL | Request, init?: RequestInit) => {
+          async (input: string | URL | Request, init?: RequestInit) => {
             const url = new URL(input instanceof Request ? input.url : String(input))
             log.push(`${url.origin} ${url.pathname}`)
+            if (before) await before(url.pathname)
             return brain.chatFetch(`${url.pathname}${url.search}`, input instanceof Request ? input : (init ?? {}))
           },
           { preconnect: fetch.preconnect },
@@ -157,6 +158,40 @@ const logged = (brain: Brain, log: Array<string>) =>
       ),
     ),
   )
+
+test("opening a chat starts history immediately and reads the side panels once when the stream connects during restore", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const log: Array<string> = []
+      const history = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const connected = Promise.withResolvers<void>()
+      const panels = Promise.withResolvers<void>()
+      const chat = yield* ChatSession.make({ sessionID: brain.id, access }).pipe(
+        Effect.provide(
+          logged(brain, log, async (path) => {
+            if (path.endsWith("/event")) await connected.promise
+            if (path.endsWith("/message")) {
+              history.resolve()
+              await release.promise
+            }
+            if (path.endsWith("/children")) panels.resolve()
+          }),
+        ),
+      )
+      const opening = yield* Effect.forkChild(chat.open(brain.id))
+      yield* Effect.promise(() => history.promise)
+      connected.resolve()
+      yield* ChatTest.until(chat.state, (state) => state.connection > 0)
+      yield* Effect.promise(() => panels.promise)
+      release.resolve()
+      yield* Fiber.join(opening)
+      yield* ChatTest.until(chat.state, (state) => Boolean(state.forms[brain.id]))
+      expect(log.filter((path) => path.endsWith("/children"))).toHaveLength(1)
+    }),
+  ))
 
 test("an unreadable live rename rereads the persisted title without another user action", () =>
   ChatTest.live(
@@ -225,6 +260,35 @@ test("while access is starting the history comes from Ren, a page that is too la
       expect(yield* SubscriptionRef.get(chat.boot)).toEqual({ _tag: "Ready" })
       const live = yield* ChatTest.until(chat.state, settled(brain.id))
       expect(ChatState.messages(live, brain.id).map((message) => message.id)).toEqual(expected)
+    }),
+  ))
+
+test("a device cache miss shows saved history while access is still checking, then replaces it with the live page", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const brain = yield* BrainTest.make()
+      yield* brain.start()
+      const first = yield* open(brain)
+      yield* first.open(brain.id)
+      yield* first.prompt({ text: stub.script().marker })
+      const done = yield* ChatTest.until(first.state, settled(brain.id))
+      const expected = ChatState.messages(done, brain.id).map((message) => message.id)
+      const release = yield* Deferred.make<void>()
+      const chat = yield* ChatSession.make({
+        sessionID: brain.id,
+        access: () => Deferred.await(release).pipe(Effect.andThen(access())),
+        cache: { read: Effect.succeed([]), write: () => Effect.void },
+        saved: () => brain.chat.session["session.messages"]({ params: { sessionID: brain.id }, query: { limit: 1 } }),
+      }).pipe(Effect.provide(http(brain)))
+      const opening = yield* Effect.forkChild(chat.open(brain.id))
+      const saved = yield* ChatTest.until(chat.state, (state) => state.partial.has(brain.id))
+      expect(ChatState.messages(saved, brain.id).map((message) => message.id)).toEqual(expected.slice(-1))
+      expect((yield* SubscriptionRef.get(chat.boot))._tag).toBe("Checking")
+      yield* Deferred.succeed(release, undefined)
+      yield* Fiber.join(opening)
+      expect(ChatState.messages(yield* SubscriptionRef.get(chat.state), brain.id).map((message) => message.id)).toEqual(
+        expected,
+      )
     }),
   ))
 

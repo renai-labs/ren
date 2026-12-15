@@ -22,9 +22,12 @@ const StoredChats = Schema.fromJsonString(Schema.Array(PullChat))
 export interface Interface {
   readonly layers: Effect.Effect<BrainSettings.Layers>
   readonly chats: Effect.Effect<ReadonlyArray<PullChat>>
-  readonly save: (layers: BrainSettings.Layers, chats: ReadonlyArray<PullChat>) => Effect.Effect<void>
+  readonly save: (layers: BrainSettings.Layers, chats: ReadonlyArray<PullChat>, asked?: number) => Effect.Effect<void>
+  readonly adopt: (layers: BrainSettings.Layers, chat: PullChat) => Effect.Effect<void>
+  readonly source: (id: string) => Effect.Effect<"start" | "pull" | "missing">
+  readonly mark: Effect.Effect<number>
   readonly saved: Effect.Effect<ReadonlyMap<string, BrainSettings.Chat>>
-  readonly keep: (sessionId: string, chat: BrainSettings.Chat) => Effect.Effect<void>
+  readonly keep: (changes: ReadonlyMap<string, BrainSettings.Chat>) => Effect.Effect<void>
   readonly resolve: (
     sessionId: string,
     model: Option.Option<Session.Model>,
@@ -53,34 +56,58 @@ export const layer = Layer.effect(
     const saved = yield* Ref.make<ReadonlyMap<string, BrainSettings.Chat>>(
       new Map(Object.entries(yield* read(resolvedKey, StoredResolved, {}))),
     )
+    // oxlint-disable-next-line ren/no-comments -- Only a pull publishes shared layers. Each start resolves against its own snapshot until a pull covers it, even when starts arrive out of order.
+    const carried = new Map<
+      string,
+      { readonly chat: PullChat; readonly layers: BrainSettings.Layers; readonly at: number }
+    >()
+    let mark = 0
+    const store = Effect.fnUntraced(function* (nextLayers: BrainSettings.Layers, nextChats: ReadonlyArray<PullChat>) {
+      const encodedLayers = Schema.encodeSync(StoredLayers)(nextLayers)
+      const encodedChats = Schema.encodeSync(StoredChats)(nextChats)
+      if (
+        Schema.encodeSync(StoredLayers)(yield* Ref.get(layers)) === encodedLayers &&
+        Schema.encodeSync(StoredChats)(yield* Ref.get(chats)) === encodedChats
+      )
+        return
+      yield* Effect.promise(() => storage.put(layersKey, encodedLayers))
+      yield* Effect.promise(() => storage.put(chatsKey, encodedChats))
+      yield* Ref.set(layers, nextLayers)
+      yield* Ref.set(chats, nextChats)
+    })
     return Service.of({
       layers: Ref.get(layers),
       chats: Ref.get(chats),
-      save: Effect.fn("ChatSettings.save")(function* (nextLayers, nextChats) {
-        const encodedLayers = Schema.encodeSync(StoredLayers)(nextLayers)
-        const encodedChats = Schema.encodeSync(StoredChats)(nextChats)
-        if (
-          Schema.encodeSync(StoredLayers)(yield* Ref.get(layers)) === encodedLayers &&
-          Schema.encodeSync(StoredChats)(yield* Ref.get(chats)) === encodedChats
-        )
-          return
-        yield* Ref.set(layers, nextLayers)
-        yield* Ref.set(chats, nextChats)
-        yield* Effect.promise(() => storage.put(layersKey, encodedLayers))
-        yield* Effect.promise(() => storage.put(chatsKey, encodedChats))
+      mark: Effect.sync(() => mark),
+      source: (id) =>
+        Effect.sync(() => {
+          if (carried.has(id)) return "start"
+          return Ref.getUnsafe(chats).some((chat) => chat.id === id) ? "pull" : "missing"
+        }),
+      adopt: (layers, chat) =>
+        Effect.sync(() => {
+          mark += 1
+          carried.set(chat.id, { layers, chat, at: mark })
+        }),
+      save: Effect.fn("ChatSettings.save")(function* (pulledLayers, pulledChats, asked = mark) {
+        yield* store(pulledLayers, pulledChats)
+        for (const [id, entry] of carried) {
+          if (entry.at <= asked || pulledChats.some((chat) => chat.id === id)) carried.delete(id)
+        }
       }),
       saved: Ref.get(saved),
-      keep: Effect.fn("ChatSettings.keep")(function* (sessionId, chat) {
-        const next = yield* Ref.updateAndGet(saved, (all) => new Map([...all, [sessionId, chat]]))
+      keep: Effect.fn("ChatSettings.keep")(function* (changes) {
+        const next = yield* Ref.updateAndGet(saved, (all) => new Map([...all, ...changes]))
         yield* Effect.promise(() =>
           storage.put(resolvedKey, Schema.encodeSync(StoredResolved)(Object.fromEntries(next))),
         )
       }),
       resolve: Effect.fn("ChatSettings.resolve")(function* (sessionId, model, lookup, defaults) {
-        const chat = (yield* Ref.get(chats)).find((each) => each.id === sessionId)
+        const snapshot = carried.get(sessionId)
+        const chat = snapshot?.chat ?? (yield* Ref.get(chats)).find((each) => each.id === sessionId)
         return yield* Result.match(
           BrainSettings.resolve(
-            yield* Ref.get(layers),
+            snapshot?.layers ?? (yield* Ref.get(layers)),
             {
               agent: chat?.agent ?? null,
               model,

@@ -111,6 +111,12 @@ describe("POST /mcp", () => {
     expect(current.status).toBe(200)
     expect((await result(current)).supportedVersions).toContain("2026-07-28")
   })
+
+  test("advertises no tool list changes, so a client connects without a subscription stream", async () => {
+    const caller = await accessToken(app, "listen@example.com")
+    const current = await mcp(app, discover, { authorization: `Bearer ${caller.token}`, ...discoverHeaders })
+    expect(await result(current)).toMatchObject({ capabilities: { tools: { listChanged: false } } })
+  })
 })
 
 describe("Ren API with an MCP access token", () => {
@@ -165,6 +171,33 @@ describe("Ren MCP tools", () => {
     expect(listed.tools).not.toContainEqual(expect.objectContaining({ name: "artifact_archive" }))
     expect(listed.tools).not.toContainEqual(expect.objectContaining({ name: "credential_create" }))
     expect(listed.tools).not.toContainEqual(expect.objectContaining({ name: "sign_in_provider_list" }))
+  })
+
+  test("gzip compresses a JSON answer, so a large tools/list crosses a slow egress small", async () => {
+    const caller = await accessToken(app, "gzip@example.com")
+    const response = await mcp(
+      app,
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/list",
+        params: {
+          _meta: {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+          },
+        },
+      },
+      {
+        authorization: `Bearer ${caller.token}`,
+        "mcp-protocol-version": "2026-07-28",
+        "mcp-method": "tools/list",
+        "accept-encoding": "gzip",
+      },
+    )
+    expect(response.headers.get("content-encoding")).toBe("gzip")
+    const text = new TextDecoder().decode(Bun.gunzipSync(await response.arrayBuffer()))
+    expect(Schema.decodeUnknownSync(Tools)(JSON.parse(text).result).tools.length).toBeGreaterThan(0)
   })
 
   test("runs a tool through its endpoint as the caller, in the protocol versions before and after 2026-07-28", async () => {

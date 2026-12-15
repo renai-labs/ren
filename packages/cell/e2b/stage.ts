@@ -3,7 +3,7 @@ export * as Stage from "./stage.js"
 import { Sandbox, Template, defaultBuildLogger } from "e2b"
 import { Bundle } from "@ren/schema/bundle"
 import { BundleBuild } from "../machine/bundle.js"
-import { Option, Schema } from "effect"
+import { Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -17,9 +17,13 @@ const Options = Schema.Struct({
   E2B_TEMPLATE_MEMORY_MB: Schema.optionalKey(Schema.NumberFromString),
   E2B_TEMPLATE_TOOLS: Schema.optionalKey(Schema.Literals(["base", "full"])),
   E2B_TEMPLATE_OWNER: Schema.optionalKey(Schema.String),
+  E2B_TEMPLATE_EGRESS_CA: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The deployment’s egress CA (the file EGRESS_CA_FILE names). The image then trusts it already, so a machine that gets the same CA skips the system store update at its start. It is part of the template’s tag.",
+  }),
   E2B_TEMPLATE_SEED: Schema.optionalKey(Schema.String).annotate({
     description:
-      "A folder of Ren’s bundles (bun machine/bundle.ts <folder>). The image then holds their dependencies, so a new machine downloads only the sources. Their version is part of the template’s tag, so new dependencies build a new template.",
+      "A folder of Ren’s bundles (bun machine/bundle.ts <folder>). The image then holds every bundle in it, so a machine that runs the same versions downloads nothing. Their versions are part of the template’s tag, so a new bundle builds a new template.",
   }),
 })
 
@@ -36,13 +40,13 @@ const dockerfiles =
 
 const Root = Schema.Struct({ packageManager: Schema.String })
 
-// oxlint-disable-next-line ren/no-comments -- The image holds no Ren code, so the smoke run checks the system it gives: start.sh, start.js, Bun, and the seeded dependencies.
-const smoke = async (tag: string, seeded: Option.Option<string>) => {
+// oxlint-disable-next-line ren/no-comments -- The image holds no Ren code, so the smoke run checks the system it gives: start.sh, start.js, Bun, and the seeded bundles.
+const smoke = async (tag: string, seeded: ReadonlyArray<{ readonly kind: string; readonly tree: string }>) => {
   const sandbox = await Sandbox.create(tag, { metadata: { owner, smoke: "true" }, timeoutMs: 300_000 })
-  const ready = Option.match(seeded, {
-    onNone: () => "",
-    onSome: (tree) => ` && test -e /home/user/.ren/code/dependencies/${tree}/.ready`,
-  })
+  const ready = [
+    ...seeded.map((each) => ` && test -e /home/user/.ren/code/${each.kind}/${each.tree}/.ready`),
+    ...(seeded.some((each) => each.kind === "brain") ? [" && test -e /home/user/.ren/brain.go.waiting"] : []),
+  ].join("")
   const checked = await sandbox.commands
     .run(`test -x /opt/ren/start.sh && test -s /opt/ren/start.js && bun --version${ready}`, { timeoutMs: 60_000 })
     .then(
@@ -77,25 +81,32 @@ if (import.meta.main) {
     "",
   )
   const seed = options.E2B_TEMPLATE_SEED
-  const dependencies =
+  const bundles =
     seed === undefined
-      ? Option.none()
-      : Option.map(
-          Option.fromNullishOr(
-            Schema.decodeUnknownSync(Bundle.Manifest)(
-              await Bun.file(join(seed, Bundle.manifestKey)).json(),
-            ).bundles.find((bundle) => bundle.kind === "dependencies"),
-          ),
-          (bundle) => ({ file: join(seed, Bundle.keyOf(bundle)), tree: Bundle.treeOf([bundle], "dependencies") }),
+      ? []
+      : Schema.decodeUnknownSync(Bundle.Manifest)(await Bun.file(join(seed, Bundle.manifestKey)).json()).bundles
+  // oxlint-disable-next-line ren/no-comments -- The template seeds every bundle the folder holds, so a machine that runs the same versions downloads nothing. A source bundle needs the dependencies beside it, because its tree is a copy of them.
+  const found =
+    seed === undefined
+      ? []
+      : await Promise.all(
+          bundles.map(async (bundle) => {
+            const file = join(seed, Bundle.keyOf(bundle))
+            return { bundle, file, isThere: await Bun.file(file).exists() }
+          }),
         )
+  const present = found.filter((each) => each.isThere)
+  const seeded = present
+    .filter((each) => each.bundle.kind === "dependencies" || present.some((one) => one.bundle.kind === "dependencies"))
+    .map((each) => ({ kind: each.bundle.kind, file: each.file, tree: Bundle.treeOf(bundles, each.bundle.kind) }))
+  const egressCa =
+    options.E2B_TEMPLATE_EGRESS_CA === undefined ? undefined : await Bun.file(options.E2B_TEMPLATE_EGRESS_CA).bytes()
   const version = BundleBuild.hash([
     ...entries,
+    ...(egressCa ? [{ path: "egress-ca", content: egressCa }] : []),
     { path: "bun", content: new TextEncoder().encode(bun) },
     { path: "size", content: new TextEncoder().encode(`${size.cpuCount}/${size.memoryMB}`) },
-    ...Option.match(dependencies, {
-      onNone: () => [],
-      onSome: (found) => [{ path: "seed", content: new TextEncoder().encode(found.tree) }],
-    }),
+    ...seeded.map((each) => ({ path: `seed/${each.kind}`, content: new TextEncoder().encode(each.tree) })),
   ])
   const tag = `${name}:${version}`
   const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
@@ -108,33 +119,41 @@ if (import.meta.main) {
   await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../machine/start.sh")))
   await Bun.write(join(context, "start.js"), start)
   const parts = await Promise.all(dockerfiles.map((file) => Bun.file(join(import.meta.dir, file)).text()))
-  const seeded = Option.match(dependencies, {
-    onNone: () => [],
-    onSome: (found) => {
-      const target = `/home/user/.ren/code/dependencies/${found.tree}`
-      return [
-        "COPY dependencies.tar.gz /tmp/dependencies.tar.gz",
-        `RUN mkdir -p ${target} && tar -xzf /tmp/dependencies.tar.gz -C ${target} && touch ${target}/.ready && rm /tmp/dependencies.tar.gz && chown -R user:user /home/user/.ren`,
+  // oxlint-disable-next-line ren/no-comments -- The dependencies unpack first, because each source bundle unpacks onto a hard-linked copy of them, as a machine's own unpack does. One copy of node_modules in the image, not three.
+  const ordered = seeded.toSorted(
+    (left, right) => Number(right.kind === "dependencies") - Number(left.kind === "dependencies"),
+  )
+  const dependenciesTree = Bundle.treeOf(bundles, "dependencies")
+  const seededLines = [
+    ...ordered.map((each) => `COPY ${each.kind}.tar.gz /tmp/${each.kind}.tar.gz`),
+    ...ordered.map((each) => {
+      const target = `/home/user/.ren/code/${each.kind}/${each.tree}`
+      const base =
+        each.kind === "dependencies"
+          ? `mkdir -p ${target}`
+          : `mkdir -p /home/user/.ren/code/${each.kind} && cp -al /home/user/.ren/code/dependencies/${dependenciesTree} ${target}`
+      return `RUN ${base} && tar -xzf /tmp/${each.kind}.tar.gz -C ${target} && touch ${target}/.ready`
+    }),
+    ...(ordered.length > 0 ? ["RUN rm -f /tmp/*.tar.gz && chown -R user:user /home/user/.ren"] : []),
+  ]
+  await Promise.all(seeded.map((each) => Bun.write(join(context, `${each.kind}.tar.gz`), Bun.file(each.file))))
+  if (egressCa) await Bun.write(join(context, "egress-ca.pem"), egressCa)
+  const egressLines = egressCa
+    ? [
+        "COPY egress-ca.pem /usr/local/share/ca-certificates/ren-egress.crt",
+        "RUN chmod 644 /usr/local/share/ca-certificates/ren-egress.crt && update-ca-certificates",
       ]
-    },
-  })
-  if (Option.isSome(dependencies))
-    await Bun.write(join(context, "dependencies.tar.gz"), Bun.file(dependencies.value.file))
-  const dockerfile = `${[`FROM oven/bun:${bun}`, ...parts, ...seeded].join("\n")}\n`
+    : []
+  const dockerfile = `${[`FROM oven/bun:${bun}`, ...parts, ...egressLines, ...seededLines].join("\n")}\n`
   await Template.build(
     Template({ fileContextPath: context })
       .fromDockerfile(dockerfile)
-      .setStartCmd("/opt/ren/start.sh", "pgrep -f /opt/ren/start.sh"),
+      .setStartCmd("/opt/ren/start.sh", "test -e /home/user/.ren/start.ready"),
     tag,
     { ...size, onBuildLogs: defaultBuildLogger() },
   )
   await rm(context, { recursive: true, force: true })
-  if (
-    !(await smoke(
-      tag,
-      Option.map(dependencies, (found) => found.tree),
-    ))
-  ) {
+  if (!(await smoke(tag, seeded))) {
     process.stderr.write(`The smoke sandbox of ${tag} did not have start.sh, start.js and Bun; do not use this tag\n`)
     process.exit(1)
   }

@@ -63,29 +63,6 @@ export const OpenCodeInboxRow = Schema.Struct({
 })
 export interface OpenCodeInboxRow extends Schema.Schema.Type<typeof OpenCodeInboxRow> {}
 
-export const RestoredChat = Schema.Struct({
-  id: Session.ID,
-  harness: Session.Harness,
-  harnessVersion: Schema.NullOr(Schema.String).annotate({ description: "The harness version of the last upload." }),
-  parentId: Schema.NullOr(Session.ID),
-  revertMessageId: Schema.NullOr(Schema.String).annotate({
-    description: "The first message that a staged revert hides, or null.",
-  }),
-  session: Schema.NullOr(OpenCodeSessionRow).annotate({ description: "Null when the chat has no transcript in Ren." }),
-  start: Schema.optionalKey(Session.StartInput).annotate({
-    description: "Present when the chat has no transcript: the start input, with the first message.",
-  }),
-  inbox: Schema.Array(OpenCodeInboxRow).annotate({ description: "The chat’s queued messages, in order." }),
-  directory: Schema.optionalKey(Schema.String).annotate({
-    description:
-      "The top chat’s folder on the hand its brain applied. With `start`, as a start from Ren would give it; with `session`, the workspace the chat gets back, also when it had none before.",
-  }),
-}).annotate({
-  identifier: "Sync.RestoredChat",
-  description: "One chat of a restored group. Its messages are read page by page with `sync.messages`.",
-})
-export interface RestoredChat extends Schema.Schema.Type<typeof RestoredChat> {}
-
 export const OpenCodeMessageRow = Schema.Struct({
   id: Schema.String,
   session_id: Session.ID,
@@ -101,13 +78,45 @@ export const OpenCodeMessageRow = Schema.Struct({
 })
 export interface OpenCodeMessageRow extends Schema.Schema.Type<typeof OpenCodeMessageRow> {}
 
-export const maxBodyBytes = 32 * 1024 * 1024
-
 export interface Cursor extends Schema.Schema.Type<typeof Cursor> {}
 export const Cursor = Schema.Struct({ seq: Schema.Int, id: Schema.String }).annotate({
   identifier: "Sync.Cursor",
   description: "The last message of a page. The next page starts after it in `(seq, id)` order.",
 })
+
+export const MessagePage = Schema.Struct({
+  messages: Schema.Array(OpenCodeMessageRow),
+  next: Schema.NullOr(Cursor),
+}).annotate({ identifier: "Sync.MessagePage" })
+export interface MessagePage extends Schema.Schema.Type<typeof MessagePage> {}
+
+export const RestoredChat = Schema.Struct({
+  id: Session.ID,
+  harness: Session.Harness,
+  harnessVersion: Schema.NullOr(Schema.String).annotate({ description: "The harness version of the last upload." }),
+  parentId: Schema.NullOr(Session.ID),
+  revertMessageId: Schema.NullOr(Schema.String).annotate({
+    description: "The first message that a staged revert hides, or null.",
+  }),
+  session: Schema.NullOr(OpenCodeSessionRow).annotate({ description: "Null when the chat has no transcript in Ren." }),
+  firstPage: Schema.optionalKey(MessagePage).annotate({
+    description: "The first page of the transcript. When absent, fetch it with sync.messages.",
+  }),
+  start: Schema.optionalKey(Session.StartInput).annotate({
+    description: "Present when the chat has no transcript: the start input, with the first message.",
+  }),
+  inbox: Schema.Array(OpenCodeInboxRow).annotate({ description: "The chat’s queued messages, in order." }),
+  directory: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The top chat’s folder on the hand its brain applied. With `start`, as a start from Ren would give it; with `session`, the workspace the chat gets back, also when it had none before.",
+  }),
+}).annotate({
+  identifier: "Sync.RestoredChat",
+  description: "One chat of a restored group. Its messages are read page by page with `sync.messages`.",
+})
+export interface RestoredChat extends Schema.Schema.Type<typeof RestoredChat> {}
+
+export const maxBodyBytes = 32 * 1024 * 1024
 
 export interface Checkpoint extends Schema.Schema.Type<typeof Checkpoint> {}
 export const Checkpoint = Schema.Struct({

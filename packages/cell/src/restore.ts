@@ -2,7 +2,7 @@ export * as Restore from "./restore.js"
 
 import { BrainRejectedError } from "@ren/host-api/errors"
 import type { Session } from "@ren/schema/session"
-import { Context, Effect, Layer, Schema } from "effect"
+import { Cache, Context, Duration, Effect, Layer, Schema } from "effect"
 import { Cell } from "./cell.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Harness } from "./harness/harness.js"
@@ -27,37 +27,41 @@ export const layer = Layer.effect(
     const sync = yield* Sync.Service
     const settings = yield* ChatSettings.Service
     const hotReload = yield* HotReload.Service
-    const isKnown = (chat: Session.ID) =>
-      settings.chats.pipe(Effect.map((chats) => chats.some((each) => each.id === chat)))
     const settled = Effect.fnUntraced(function* (chat: Session.ID) {
-      if (yield* isKnown(chat)) return
+      if ((yield* settings.source(chat)) !== "missing") return
       yield* hotReload.pull
-      if (!(yield* isKnown(chat))) return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
+      if ((yield* settings.source(chat)) === "missing")
+        return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
     })
     const context = yield* Effect.context<Cell.Info | Cell.Activity | Harness.Service>()
+    const restore = (chat: Session.ID, options: { readonly isStarting?: boolean } = {}) =>
+      Effect.gen(function* () {
+        const harness = yield* Cell.acquire
+        yield* sync.restore({
+          sessionId: chat,
+          exists: harness.transcript.has,
+          start: (input) =>
+            options.isStarting && input.sessionId === chat
+              ? Effect.void
+              : settled(input.sessionId).pipe(Effect.andThen(harness.transcript.start(input))),
+          import: (data) =>
+            (data.chat.parentId ? Effect.void : settled(data.chat.id)).pipe(
+              Effect.andThen(harness.transcript.restore(data)),
+            ),
+        })
+      }).pipe(Effect.scoped, Effect.provide(context))
+    // oxlint-disable-next-line ren/no-comments -- Share the lease and import only while in flight. After completion the transcript is authoritative, even after a drop or reopen.
+    const pending = yield* Cache.make({
+      lookup: (chat: Session.ID) => restore(chat),
+      capacity: 1024,
+      timeToLive: Duration.zero,
+    })
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
         options: { readonly isStarting?: boolean } = {},
       ) {
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const harness = yield* Cell.acquire
-            yield* sync.restore({
-              sessionId: chat,
-              exists: harness.transcript.has,
-              start: (input) =>
-                options.isStarting && input.sessionId === chat
-                  ? Effect.void
-                  : settled(input.sessionId).pipe(Effect.andThen(harness.transcript.start(input))),
-              import: (data) =>
-                (data.chat.parentId ? Effect.void : settled(data.chat.id)).pipe(
-                  Effect.andThen(harness.transcript.restore(data)),
-                ),
-            })
-          }),
-        ).pipe(
-          Effect.provide(context),
+        yield* (options.isStarting ? restore(chat, options) : Cache.get(pending, chat)).pipe(
           Effect.catchTag("OpenCodeSync.SyncError", (error): Effect.Effect<never, Unavailable | BrainRejectedError> =>
             error.reason === "incompatible"
               ? Effect.fail(

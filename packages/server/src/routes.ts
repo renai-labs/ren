@@ -191,6 +191,21 @@ const Compression = HttpRouter.middleware(
   }),
 ).layer
 
+// oxlint-disable-next-line ren/no-comments -- Brains read hundreds of KB of JSON over their egress: MCP's tools/list, and the pull with every chat and the app catalog. Gzip only JSON, never the text/event-stream responses MCP also streams.
+const JsonCompression = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const platform = yield* HttpPlatform.HttpPlatform
+    return (httpEffect) =>
+      HttpMiddleware.compression({
+        algorithms: ["gzip"],
+        compressible: (contentType) => {
+          const type = contentType.split(";").at(0)?.trim().toLowerCase() ?? ""
+          return type === "application/json" || type.endsWith("+json")
+        },
+      })(httpEffect).pipe(Effect.provideService(HttpPlatform.HttpPlatform, platform))
+  }),
+).layer
+
 export const layer = Layer.mergeAll(
   Layer.mergeAll(
     HttpApiBuilder.layer(Api, { openapiPath: "/openapi.json" }).pipe(
@@ -326,6 +341,7 @@ export const layer = Layer.mergeAll(
       Layer.provide([HostPullHandler, HostModelsHandler, HostHandsHandler, HostArtifactsHandler, HostTokenHandler]),
       Layer.provide(Brains.hostAuthentication),
       Layer.provide(Artifacts.layer),
+      Layer.provide(JsonCompression),
     ),
     HttpApiBuilder.layer(UsageIngestApi).pipe(
       Layer.provide(UsageHandler),
@@ -335,7 +351,7 @@ export const layer = Layer.mergeAll(
       Layer.provide(Usage.layer),
     ),
     AuthRoute,
-    RenMcp.layer,
+    RenMcp.layer.pipe(Layer.provide(JsonCompression)),
     SlackMcp.layer.pipe(Layer.provide(SlackBot.layer)),
     OAuthRoutes.layer,
     FaviconRoutes.layer.pipe(Layer.provide(Favicon.layer)),
@@ -352,6 +368,7 @@ export const layer = Layer.mergeAll(
   HttpApiBuilder.layer(SyncApi).pipe(
     Layer.provide(SyncHandler),
     Layer.provide([
+      JsonCompression,
       Brains.hostAuthentication,
       // oxlint-disable-next-line ren/no-comments -- At most two of the largest uploads at once, so many brains that sync large messages together do not run the server out of memory.
       bodyLimit(Sync.maxBodyBytes, { inFlightBytes: 2 * Sync.maxBodyBytes }),

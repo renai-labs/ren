@@ -264,6 +264,16 @@ describe("OpenCodeSync", () => {
     }),
   )
 
+  it.live("an initialized brain with no local chats skips the checkpoint request at boot", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      yield* host.driver.remove(host.root)
+      const sync = yield* host.sync()
+      expect(yield* sync.step()).toEqual({ drained: true })
+      expect(host.proxy.requests).toEqual([])
+    }),
+  )
+
   it.live("with no OpenCode tables, the step is drained and sends no request", () =>
     Effect.gen(function* () {
       const host = yield* OpenCodeSyncTest.setup()

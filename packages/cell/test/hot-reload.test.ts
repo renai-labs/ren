@@ -29,6 +29,7 @@ import { Env } from "../src/env.js"
 import { Fence } from "../src/fence.js"
 import { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
+import { OpenCodeRenTools } from "../src/harness/opencode/ren-tools.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { HostToken } from "../src/host-token.js"
 import { HotReload } from "../src/hot-reload.js"
@@ -223,6 +224,7 @@ const open = Effect.fnUntraced(function* (
   )
   const services = yield* Layer.build(
     HotReload.layer.pipe(
+      Layer.provideMerge(OpenCodeRenTools.layer),
       Layer.provideMerge(
         Layer.mergeAll(
           HostToken.layer(server.url.origin),
@@ -305,6 +307,7 @@ const open = Effect.fnUntraced(function* (
     resets,
     activity: Context.get(services, Cell.Activity),
     reload: Context.get(services, HotReload.Service),
+    settings: Context.get(services, ChatSettings.Service),
     harness: Context.get(services, Harness.Service),
     holdNextPull: () => {
       const hold = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }
@@ -330,8 +333,12 @@ const open = Effect.fnUntraced(function* (
 it.live("a pull with the same full state writes nothing and keeps the harness closed (HR9)", () =>
   Effect.gen(function* () {
     const opened = yield* open()
-    opened.answer(catalog, { env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } } })
+    opened.answer(catalog, {
+      renTools: { tools: [], instructions: "Ren" },
+      env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } },
+    })
     yield* opened.reload.pull
+    expect(opened.requests.at(0)?.includeTools).toBe(true)
     expect(yield* opened.saved).toEqual(catalog)
     expect((yield* opened.env.current).placeholders).toEqual({ NOTES_KEY: "ren:NOTES_KEY" })
     const written = opened.writes.length
@@ -343,6 +350,36 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
     expect(yield* opened.saved).toEqual(empty)
     expect((yield* opened.env.current).placeholders).toEqual({})
     expect(yield* opened.harness.state).toEqual({ isOpen: false, holders: 0 })
+  }),
+)
+
+it.live("a carried start need not wait for the first pull", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const chat = { id: Session.ID.create(), agent: null, archived: false }
+    yield* opened.settings.adopt(TestSettings.layers(), chat)
+    opened.answer(undefined, { chats: [chat] })
+    const held = opened.holdNextPull()
+    yield* Effect.addFinalizer(() => Effect.sync(held.release))
+    const turn = yield* Effect.forkChild(opened.reload.forTurn(chat.id))
+    yield* held.entered
+    const done = turn.pollUnsafe()
+    held.release()
+    yield* Fiber.join(turn)
+    expect(done).toBeDefined()
+  }),
+)
+
+it.live("a failed settings write does not signal readiness and the next pull retries the same settings", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    opened.failNextWrite("ren:settings-layers")
+    opened.answer(undefined, { layers: TestSettings.layers({ ren: { instructions: "First." } }) })
+    yield* opened.reload.pull
+    expect(yield* Ref.get(opened.activity.pulledAt)).toEqual(Option.none())
+    yield* opened.reload.pull
+    expect(Option.isSome(yield* Ref.get(opened.activity.pulledAt))).toBe(true)
+    expect((yield* opened.settings.layers).ren.settings?.instructions).toBe("First.")
   }),
 )
 
@@ -394,6 +431,32 @@ it.live("a chat whose files a person asked for stays marked until a pull can nam
       [],
       new Set([sessionId]),
     ])
+  }),
+)
+
+it.live("the first pull after a restart reports saved chats without opening their locations", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const chats = [Session.ID.create(), Session.ID.create()].map((id) => ({ id, agent: null, archived: false }))
+    opened.answer(undefined, { chats })
+    yield* opened.reload.pull
+    yield* Effect.scoped(
+      Effect.flatMap(opened.harness.get, (harness) =>
+        Effect.forEach(chats, (chat) => harness.start({ sessionId: chat.id, harness: "opencode", interactive: true })),
+      ),
+    )
+    yield* opened.harness.close
+    opened.writes.length = 0
+    const harness = yield* opened.harness.get
+    const before = yield* harness.configuration
+    yield* opened.reload.pull
+    expect(opened.requests.at(-1)?.sessions).toEqual(
+      expect.arrayContaining(
+        chats.map((chat) => expect.objectContaining({ id: chat.id, busy: false, background: false })),
+      ),
+    )
+    expect(yield* harness.configuration).toEqual(before)
+    expect(opened.writes.filter((key) => key === "ren:chat-settings").length).toBeLessThanOrEqual(1)
   }),
 )
 
@@ -652,6 +715,7 @@ it.live("a chat that Ren changed while OpenCode did not hold it gets the change 
         inbox: [],
       },
     })
+    yield* harness.configure({})
     const client = yield* OpenCodeServer.client(harness.fetch)
     const sessionID = SessionID.make(session.id)
     const script = Shared.stub().script()

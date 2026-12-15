@@ -27,10 +27,7 @@ export interface Upload {
   readonly upload: number
 }
 
-export interface Page {
-  readonly messages: ReadonlyArray<Sync.OpenCodeMessageRow>
-  readonly next: Sync.Cursor | null
-}
+export type Page = Sync.MessagePage
 
 export interface Remote {
   readonly checkpoints: Effect.Effect<ReadonlyArray<Sync.Checkpoint>, RemoteError>
@@ -150,7 +147,9 @@ const withoutNul = (row: unknown) =>
 
 export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) {
   const remote = options.remote
+  // oxlint-disable-next-line ren/no-comments -- The step and a restore's writes share this lock, so a step never uploads a chat that a restore is writing. A restore's reads from Ren hold only the restore lock, so a long restore does not stop the step.
   const running = yield* Semaphore.make(1)
+  const restores = yield* Semaphore.make(1)
   const refused = new Set<Session.ID>()
   const lastPass = new Map<Session.ID, number>()
 
@@ -285,6 +284,12 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
 
   const step = Effect.fn("OpenCodeSync.step")(function* (input: { readonly deadline?: number } = {}) {
     if (!(yield* hasTables)) return { drained: true }
+    const local = yield* read((query) => [
+      ...query(
+        "select s.id, s.parent_id, s.time_suspended, e.seq from session_v2 s join event_sequence e on e.aggregate_id = s.id order by s.time_created, s.id",
+      ),
+    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Local), rows)))
+    if (!local.length) return { drained: true }
     const restoring = yield* options.restoring
     const checkpoints = new Map(
       (yield* remote.checkpoints.pipe(
@@ -294,11 +299,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         ),
       )).map((checkpoint) => [checkpoint.id, checkpoint]),
     )
-    const local = yield* read((query) => [
-      ...query(
-        "select s.id, s.parent_id, s.time_suspended, e.seq from session_v2 s join event_sequence e on e.aggregate_id = s.id order by s.time_created, s.id",
-      ),
-    ]).pipe(Effect.flatMap((rows) => decode(Schema.Array(Local), rows)))
     const parents = new Map(local.map((session) => [session.id, session.parent_id]))
     const depth = (id: Session.ID): number => {
       const parent = parents.get(id)
@@ -349,11 +349,26 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     return held.length === 0 ? { drained: true } : { drained: false, throttledUntil: Math.min(...held) }
   })
 
+  const fetchMessages = (chat: Sync.RestoredChat) =>
+    Effect.gen(function* () {
+      if (chat.firstPage && !chat.firstPage.next) return chat.firstPage.messages
+      const messages = [...(chat.firstPage?.messages ?? [])]
+      let cursor = chat.firstPage?.next ?? null
+      do {
+        const page: Page = yield* remote
+          .messages(chat.id, cursor, batchRows)
+          .pipe(Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })))
+        messages.push(...page.messages)
+        cursor = page.next
+      } while (cursor)
+      return messages
+    })
+
   const opened: Interface = {
     step: (input) => running.withPermit(step(input)),
     exclusive: (effect) => running.withPermit(effect),
     restore: (input) =>
-      running.withPermit(
+      restores.withPermit(
         Effect.gen(function* () {
           const restoring = yield* options.restoring
           if (!restoring.has(input.sessionId) && (yield* input.exists(input.sessionId))) return
@@ -368,40 +383,47 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
               ),
             )
             const root = group.find((chat) => !chat.parentId)?.id ?? input.sessionId
-            yield* options.mark(root, { isRestoring: true })
-            yield* Effect.forEach(
-              group,
-              (chat) =>
-                Effect.gen(function* () {
-                  if (yield* input.exists(chat.id)) return
-                  if (chat.parentId && !(yield* input.exists(chat.parentId))) {
-                    yield* Effect.logError("A session cannot be restored: its parent is missing").pipe(
-                      Effect.annotateLogs({ "ren.session.id": chat.id, "ren.session.parent_id": chat.parentId }),
-                    )
-                    return
-                  }
-                  if (!chat.session) {
-                    if (chat.start)
-                      yield* input.start({ ...chat.start, ...(chat.directory && { directory: chat.directory }) })
-                    return
-                  }
-                  const messages: Array<Sync.OpenCodeMessageRow> = []
-                  let cursor: Sync.Cursor | null = null
-                  do {
-                    const page: Page = yield* remote
-                      .messages(chat.id, cursor, batchRows)
-                      .pipe(
-                        Effect.mapError((error) => new SyncError({ reason: "unavailable", message: error.message })),
-                      )
-                    messages.push(...page.messages)
-                    cursor = page.next
-                  } while (cursor)
-                  yield* input.import({ chat, session: chat.session, messages })
-                }),
-              { discard: true },
-            )
-            yield* options.mark(root, { isRestoring: false })
-            if (root !== input.sessionId) yield* options.mark(input.sessionId, { isRestoring: false })
+            const parents = new Map(group.map((chat) => [chat.id, chat.parentId]))
+            const depth = (id: Session.ID): number => {
+              const parent = parents.get(id)
+              return parent ? depth(parent) + 1 : 0
+            }
+            const levels = Map.groupBy(group, (chat) => depth(chat.id))
+            yield* running.withPermit(options.mark(root, { isRestoring: true }))
+            yield* Effect.gen(function* () {
+              // oxlint-disable-next-line ren/no-comments -- A child imports after its parent, and chats of one depth import at once: their pages come from Ren while another chat's import writes.
+              yield* Effect.forEach(
+                [...levels.keys()].toSorted((left, right) => left - right),
+                (level) =>
+                  Effect.forEach(
+                    levels.get(level) ?? [],
+                    (chat) =>
+                      Effect.gen(function* () {
+                        if (yield* input.exists(chat.id)) return
+                        if (chat.parentId && !(yield* input.exists(chat.parentId))) {
+                          yield* Effect.logError("A session cannot be restored: its parent is missing").pipe(
+                            Effect.annotateLogs({ "ren.session.id": chat.id, "ren.session.parent_id": chat.parentId }),
+                          )
+                          return
+                        }
+                        if (!chat.session) {
+                          if (chat.start)
+                            yield* running.withPermit(
+                              input.start({ ...chat.start, ...(chat.directory && { directory: chat.directory }) }),
+                            )
+                          return
+                        }
+                        const messages = yield* fetchMessages(chat)
+                        yield* running.withPermit(input.import({ chat, session: chat.session, messages }))
+                      }),
+                    { concurrency: 4, discard: true },
+                  ),
+                { discard: true },
+              )
+            })
+            yield* running.withPermit(options.mark(root, { isRestoring: false }))
+            if (root !== input.sessionId)
+              yield* running.withPermit(options.mark(input.sessionId, { isRestoring: false }))
           }).pipe(Observability.Trace.chatRestore, Effect.annotateSpans("ren.session.id", input.sessionId))
         }),
       ),

@@ -296,7 +296,12 @@ describe("Hands", () => {
           { kind: "executor", version: executor, sha256: "0".repeat(64) },
         ])
       yield* publish("e000000000000001")
-      const subject = yield* environmentsWith({ BRAIN_KEYS: signingKeys, ...bucket.config })
+      // oxlint-disable-next-line ren/no-comments -- The deploy publishes between the two accesses, so the manifest cache must not hide it.
+      const subject = yield* environmentsWith({
+        BRAIN_KEYS: signingKeys,
+        BUNDLE_MANIFEST_TTL: "0 seconds",
+        ...bucket.config,
+      })
       const organizationId = yield* Seed.organization()
       const session = yield* subjectIn(organizationId)
       yield* subject.environments.bind(session, Seed.version(yield* Seed.environmentTemplate(organizationId)))

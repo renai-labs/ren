@@ -4,8 +4,12 @@ import { Auth } from "@ren/schema/auth"
 import type { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
 import { Option, Schema } from "effect"
+import { McpSchema } from "effect/ai"
 
 export const path = "/mcp"
+
+export const Catalog = Schema.Struct({ tools: Schema.Array(McpSchema.Tool), instructions: Schema.String })
+export interface Catalog extends Schema.Schema.Type<typeof Catalog> {}
 
 export const channelServers: Readonly<
   Partial<Record<Channel.Provider, { readonly reply: string; readonly posting: ReadonlyArray<string> }>>

@@ -21,6 +21,7 @@ import {
   CurrentHost,
   HostAuthentication,
   type PullApps,
+  type PullChat,
   type PullReply,
   type PullRequest,
 } from "@ren/host-api/ren-host-api"
@@ -38,6 +39,7 @@ import { AppResolve } from "./app/resolve.js"
 import { BrainClient } from "./brain-client.js"
 import { CredentialEnv } from "./credential-env.js"
 import { BrainHost } from "./brain-host.js"
+import { BrainRegistry } from "./brain-registry.js"
 import { ChannelInstallQueries } from "./channel-install/queries.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
@@ -273,6 +275,31 @@ export const layer = Layer.effect(
       return Effect.succeed<Hands.Applied>(hand.placement === "remote" ? { _tag: "Remote" } : { _tag: "None" })
     }
 
+    // oxlint-disable-next-line ren/no-comments -- Each chat as the brain reads it: at a pull for all its chats, and at a start for the one it starts.
+    const chatEntries = Effect.fnUntraced(function* (
+      owner: { readonly organizationId: Auth.OrganizationID; readonly spaceId: Space.ID },
+      chats: ReadonlyArray<{ readonly id: Session.ID; readonly agent: string | null; readonly archived: boolean }>,
+      hand: Space.AppliedHand,
+      tools: Hands.Applied,
+    ) {
+      const capabilities = yield* environments.capabilities(
+        owner.organizationId,
+        chats.map((chat) => chat.id),
+        tools,
+      )
+      const hasHand = hand.placement !== "none"
+      return chats.map((chat): PullChat => {
+        const capability = capabilities.get(chat.id)
+        return {
+          id: chat.id,
+          agent: chat.agent,
+          archived: chat.archived,
+          hasHand,
+          ...(capability && { directory: capability.directory, drives: drives.availability(owner, capability) }),
+        }
+      })
+    })
+
     const creatorSees = Effect.fnUntraced(function* (sessionId: Session.ID, placement: Placement) {
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
@@ -307,14 +334,41 @@ export const layer = Layer.effect(
         return yield* new BrainRejectedError({
           message: `The creator of ${input.sessionId} can no longer see its space`,
         })
-      const target = yield* brainHost.target(placement.brainId)
-      // oxlint-disable-next-line ren/no-comments -- A chat starts with its brain's applied hand, not the space's newer setting: a brain that is awake keeps one coherent setup until its next wake. A host with no wake of its own applies the space's setting at each start.
-      if (!brainHost.isManaged) yield* compute.applySettings(placement.brainId, { machine: "none" })
-      const hand = (yield* compute.appliedOrApply(placement.brainId)).hand
+      // oxlint-disable-next-line ren/no-comments -- The start carries what the brain would pull for this chat, and whether Ren holds anything of it, so the brain starts it without a round trip to Ren. Settings that cannot be read leave the start to pull them.
+      const [target, pulled, isNew] = yield* Effect.all(
+        [
+          brainHost.isManaged
+            ? brainHost.target(placement.brainId)
+            : Effect.zipWith(
+                brainHost.target(placement.brainId),
+                compute.applySettings(placement.brainId, { machine: "none" }),
+                (target, plan) => ({ ...target, appliedHand: plan._tag === "Apply" ? plan.hand : null }),
+                { concurrent: true },
+              ),
+          settings.pull(placement.brainId).pipe(Effect.option),
+          database.db
+            .select({ id: Database.Schema.agent_session.id })
+            .from(Database.Schema.agent_session)
+            .where(
+              and(
+                eq(Database.Schema.agent_session.id, input.sessionId),
+                isNull(Database.Schema.agent_session.started_at),
+                isNull(Database.Schema.agent_session.sync_seq),
+                // oxlint-disable-next-line ren/no-comments -- Restore clears sync_seq, but never resets the upload counter.
+                eq(Database.Schema.agent_session.sync_upload, 0),
+              ),
+            )
+            .pipe(
+              Effect.orDie,
+              Effect.map((rows) => rows.length > 0),
+            ),
+        ],
+        { concurrency: 3 },
+      )
+      const hand = target.appliedHand ?? (yield* compute.appliedOrApply(placement.brainId)).hand
+      const tools = yield* appliedOf(placement.brainId, hand)
       const colocated =
-        hand.placement === "colocated"
-          ? yield* environments.findDirectory(subject, yield* appliedOf(placement.brainId, hand))
-          : Option.none()
+        hand.placement === "colocated" ? yield* environments.findDirectory(subject, tools) : Option.none()
       const binding =
         hand.placement === "remote"
           ? Option.some(
@@ -323,9 +377,18 @@ export const layer = Layer.effect(
                 .pipe(Effect.mapError((error) => new BrainRejectedError({ message: error.message }))),
             )
           : Option.map(colocated, (directory) => ({ directory, isNew: false }))
+      const settled = yield* Effect.gen(function* () {
+        if (Option.isNone(pulled)) return
+        const found = pulled.value.chats.find((each) => each.id === input.sessionId)
+        if (!found) return
+        const chat = (yield* chatEntries(placement, [found], hand, tools)).at(0)
+        return chat && { layers: pulled.value.layers, chat }
+      }).pipe(Effect.orElseSucceed(() => undefined))
       const payload = {
         ...Struct.omit(input, ["hand"]),
         ...Option.match(binding, { onNone: () => ({}), onSome: (found) => ({ directory: found.directory }) }),
+        ...(settled && { settings: settled }),
+        ...(isNew && { isNew }),
       } satisfies StartBody
       const api = yield* client.brain(target)
       yield* call(api.brain["brain.start"]({ payload })).pipe(
@@ -348,16 +411,6 @@ export const layer = Layer.effect(
         ),
       )
     })
-
-    const spaceBrain = (spaceId: Space.ID) =>
-      database.db
-        .select({ id: Database.Schema.brain.id })
-        .from(Database.Schema.brain)
-        .where(and(eq(Database.Schema.brain.space_id, spaceId), eq(Database.Schema.brain.scope, "space")))
-        .pipe(
-          Effect.orDie,
-          Effect.map((rows) => Option.fromNullishOr(rows.at(0)?.id)),
-        )
 
     const send = Effect.fn("Brains.send")(function* (input: Session.SendInput) {
       yield* validatePrompt(input.prompt)
@@ -512,12 +565,39 @@ export const layer = Layer.effect(
         } satisfies Session.ClientAccess
       }, Observability.Trace.chatOpen),
       prepare: Effect.fn("Brains.prepare")(function* (spaceId: Space.ID) {
-        const brain = yield* spaceBrain(spaceId)
-        if (Option.isNone(brain)) return
+        const spaces = Database.Schema.space
+        const brains = Database.Schema.brain
+        const found = (yield* database.db
+          .select({
+            organizationId: spaces.organization_id,
+            brain: { id: brains.id, phase: brains.phase, keepAliveUntil: brains.keep_alive_until },
+          })
+          .from(spaces)
+          .leftJoin(brains, and(eq(brains.space_id, spaces.id), eq(brains.scope, "space")))
+          .where(
+            and(
+              eq(spaces.id, spaceId),
+              eq(spaces.brain_scope, "space"),
+              isNull(spaces.shutdown_state),
+              isNull(spaces.archived_at),
+            ),
+          )
+          .pipe(Effect.orDie)).at(0)
+        if (!found || (!found.brain && !brainHost.isManaged)) return
+        // oxlint-disable-next-line ren/no-comments -- Get a head start even on the space's first chat. A concurrent send claims the same unique row.
+        const brain =
+          found.brain ??
+          (yield* database.transaction((transaction) =>
+            BrainRegistry.shared(transaction, { spaceId, organizationId: found.organizationId }),
+          ))
+        if (brain.phase === "stopped") return
         const now = yield* Clock.currentTimeMillis
-        if (now - (prepared.get(brain.value) ?? 0) < 5 * 60_000) return
-        prepared.set(brain.value, now)
-        yield* brainHost.ensure(brain.value)
+        const awake = brain.phase === "ready" && (brain.keepAliveUntil?.getTime() ?? 0) > now
+        if (now - (prepared.get(brain.id) ?? 0) < 20_000) return
+        prepared.set(brain.id, now)
+        // oxlint-disable-next-line ren/no-comments -- An awake brain is asked to pull: it opens its connections to Ren and its model endpoints before the message arrives. Any other brain is woken.
+        if (awake) yield* brainHost.notify(brain.id)
+        else yield* brainHost.ensure(brain.id)
       }),
       retry: Effect.fn("Brains.retry")(function* (sessionId: Session.ID) {
         const session = yield* brainOf(sessionId)
@@ -611,23 +691,10 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- Every answer comes from the hand the brain applied at its start or wake, never from a newer space setting: tools, folders and drives change together at the next wake.
         const applied = yield* compute.appliedOrApply(host.brainId)
         const tools = yield* appliedOf(host.brainId, applied.hand)
-        const capabilities = yield* environments.capabilities(
-          host.organizationId,
-          pulled.chats.map((chat) => chat.id),
-          tools,
-        )
+        const chats = yield* chatEntries(host, pulled.chats, applied.hand, tools)
         const channels = yield* database
           .transaction((transaction) => ChannelInstallQueries.servers(transaction, host.organizationId, host.spaceId))
           .pipe(Effect.orDie)
-        const hasHand = applied.hand.placement !== "none"
-        const directories = new Map(
-          yield* Effect.forEach(hasHand ? pulled.chats : [], (chat) =>
-            Effect.map(
-              environments.findDirectory({ sessionId: chat.id, organizationId: host.organizationId }, tools),
-              (directory) => [chat.id, directory] as const,
-            ),
-          ),
-        )
         return {
           publicKeys: client.publicKeys,
           ...Option.match(providers, { onNone: () => ({}), onSome: (found) => ({ providers: found }) }),
@@ -636,16 +703,7 @@ export const layer = Layer.effect(
           layers: pulled.layers,
           memory: yield* Memory.roots(database.db, host).pipe(Effect.orDie),
           computeRevision: applied.revision,
-          chats: pulled.chats.map((chat) => {
-            const capability = capabilities.get(chat.id)
-            const directory = Option.getOrUndefined(directories.get(chat.id) ?? Option.none())
-            const found = { id: chat.id, agent: chat.agent, archived: chat.archived, hasHand }
-            return Object.assign(
-              found,
-              directory && { directory },
-              capability && { drives: drives.availability(host, capability) },
-            )
-          }),
+          chats,
           deleted: roots.filter((id) => !kept.some((row) => row.id === id)),
           env: yield* credentialEnv.of({ kind: "brain", id: host.brainId, generation: host.generation }),
         } satisfies PullReply

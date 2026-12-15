@@ -15,6 +15,7 @@ import { Brains } from "../src/brains.js"
 import { BrainClient } from "../src/brain-client.js"
 import { BrainHost } from "../src/brain-host.js"
 import { BrainLifecycle } from "../src/brain-lifecycle.js"
+import { BrainRegistry } from "../src/brain-registry.js"
 import { E2BSandbox } from "../src/machine-provider/e2b.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { BrainRuns } from "./lib/brain-runs.js"
@@ -49,6 +50,30 @@ beforeAll(() => runs.setup())
 afterAll(() => runs.dispose())
 
 describe("brain runs", () => {
+  test("preparing a space before its first chat boots the same machine that chat gets", async () => {
+    const owner = await runs.database.runPromise(Seed.owner())
+    const current = await runs.ren()
+    await current.runPromise(Brains.Service.use((brains) => brains.prepare(owner.spaceId)))
+    const prepared = await runs.database.runPromise(
+      Database.Service.use((database) =>
+        database.db
+          .select({ id: Database.Schema.brain.id })
+          .from(Database.Schema.brain)
+          .where(eq(Database.Schema.brain.space_id, owner.spaceId)),
+      ),
+    )
+    const id = prepared.at(0)?.id
+    if (!id) throw new Error("The space has no brain before its first chat")
+    await runs.reaches(id, "ready")
+    const assigned = await runs.database.runPromise(
+      BrainRegistry.Service.use((registry) => registry.assign({ ...owner, sessionId: Session.ID.create() })).pipe(
+        Effect.provide(BrainRegistry.layer),
+      ),
+    )
+    expect(assigned).toBe(id)
+    await current.dispose()
+  })
+
   test("cleanup destroys a provider sandbox whose brain row does not exist", async () => {
     const current = await runs.ren()
     const created = await current.runPromise(
