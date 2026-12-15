@@ -4,6 +4,7 @@ import { Schema } from "effect"
 import { Agent } from "./agent.js"
 import { ChannelInstall } from "./channel-install.js"
 import { Space } from "./space.js"
+import { Session } from "./session.js"
 import { Primitive } from "./primitive.js"
 
 export interface Input extends Schema.Schema.Type<typeof Input> {}
@@ -107,5 +108,7 @@ export const Created = Schema.Struct({
 export interface Receipt extends Schema.Schema.Type<typeof Receipt> {}
 export const Receipt = Schema.Struct({
   spaceId: Space.ID,
+  onboardingAgentId: Schema.optionalKey(Agent.ID),
+  onboardingSessionId: Schema.optionalKey(Session.ID),
   created: Schema.Array(Created).annotate({ description: "What the install created, in order." }),
 }).annotate({ identifier: "TemplateInstall.Receipt" })

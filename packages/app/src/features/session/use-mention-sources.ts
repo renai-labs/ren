@@ -141,16 +141,9 @@ export function useRenAgents(spaceId: string | undefined) {
   const agents = useQuery(
     api.agent.list.queryOptions({ page: 1, pageSize: pickerPageSize, isSubagent: false, ...(spaceId && { spaceId }) }),
   )
-  return (agents.data?.items ?? []).map((agent): Entry => ({
-    item: {
-      kind: "ren-agent",
-      id: agent.id,
-      label: agent.name,
-      handle: agent.name,
-      ...(agent.description && { description: agent.description }),
-      sent: `@${agent.name} (agent)`,
-    },
-  }))
+  return (agents.data?.items ?? [])
+    .filter((agent) => agent.organizationId)
+    .map((agent): Entry => ({ item: Mentions.fromRenAgent(agent) }))
 }
 
 function useDrive(input: { readonly enabled: boolean; readonly spaceId: string | undefined; readonly folder: string }) {

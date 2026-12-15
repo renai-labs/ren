@@ -58,12 +58,16 @@ export const make = Effect.fnUntraced(function* (input: {
           // oxlint-disable-next-line ren/no-comments -- An app has one definition, so a content skill is named by its content: an edit gives a new directory.
           const identity = Math.abs(Hash.string(JSON.stringify(declaration))).toString(36)
           const directory = `${root}/${entry.slug}/${identity}`
-          const hasFiles = Object.keys(declaration.files).length > 0
+          const paths = Object.keys(declaration.files).toSorted()
+          // oxlint-disable-next-line ren/no-comments -- The harness lists files before the hand has a copy. Use the declared paths without starting the environment.
+          const manifest = hasWorkspace
+            ? `\n\nBundled files relative to the skill base directory (up to 10): ${JSON.stringify(paths.slice(0, 10))}`
+            : noEnvironment
           return [
             {
               identity,
               directory,
-              files: hasFiles
+              files: paths.length
                 ? Option.some({
                     type: "inline" as const,
                     files: [["SKILL.md", declaration.instructions] as const, ...Object.entries(declaration.files)].map(
@@ -76,7 +80,7 @@ export const make = Effect.fnUntraced(function* (input: {
                 name: Skill.Name.make(entry.slug),
                 description: declaration.description,
                 path: AbsolutePath.make(`${directory}/skill.md`),
-                content: `${declaration.instructions}${hasFiles && !hasWorkspace ? noEnvironment : ""}`,
+                content: paths.length ? declaration.instructions + manifest : declaration.instructions,
               },
             },
           ] satisfies ReadonlyArray<Registration>

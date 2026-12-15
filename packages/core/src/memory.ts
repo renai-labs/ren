@@ -14,6 +14,8 @@ import { MemoryPolicy } from "./memory/policy.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
 
+export const SafePath = Memory.SafePath
+
 export interface Interface {
   readonly list: (
     actor: Actor.Info,

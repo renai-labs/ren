@@ -64,7 +64,7 @@ export const TemplateInstallGroup = HttpApiGroup.make("template-install")
         identifier: "template-install.apply",
         summary: "Apply a template install",
         description:
-          "Preview the install again and write its changes, when the digest matches. Call it only after the person confirms the preview. The receipt lists what Ren created. For each channel that the template declares and the install skipped, call channel_install_request_connect so the person can link it. Then onboard the person: do each onboarding task (kind task) of the receipt in order. Read it with task_get, ask the person its questions, apply each answer, and mark the task done.",
+          "Preview the install again and write its changes when the digest matches. Call only after the person confirms. For skipped channels call channel_install_request_connect. From a chat, Ren opens setup with the first installed onboarding task’s agent. Link to /sessions/<onboardingSessionId> from the receipt. If there are tasks but setup did not open, ask the person to @mention the installed agent in that space. Do not reinstall or run setup twice.",
       }),
     ),
   )

@@ -11,6 +11,8 @@ import { FetchHttpClient } from "effect/http"
 import { Agent } from "../src/agent.js"
 import { AppProfiles } from "../src/app/profiles.js"
 import { AppRegistry } from "../src/app/registry.js"
+import { AppResolve } from "../src/app/resolve.js"
+import { Memory } from "../src/memory.js"
 import { ChannelNotice } from "../src/channel-notice.js"
 import { GitHubApp } from "../src/github-app.js"
 import { PullRequest } from "../src/pull-request.js"
@@ -28,6 +30,7 @@ import { TemplateInstaller } from "../src/template-installer.js"
 import { testEffect } from "./lib/effect.js"
 import { FakeChannelProvider } from "./lib/fake-channel-provider.js"
 import { InfraFixture } from "./lib/infra.js"
+import { ProfilesFixture } from "./lib/profiles.js"
 import { Seed } from "./lib/seed.js"
 
 type Served = { readonly templates: ReadonlyArray<Template.Entry>; readonly unreadable?: ReadonlyArray<unknown> }
@@ -93,6 +96,7 @@ const it = testEffect(
       ),
     ),
     Layer.provideMerge(AppRegistry.layer),
+    Layer.provideMerge(AppResolve.layer),
     Layer.provideMerge(
       InfraFixture.layer(
         ChannelProvider.layer(
@@ -146,7 +150,7 @@ describe("TemplateInstaller", () => {
       const installer = yield* TemplateInstaller.Service
       const spaces = yield* Space.Service
       const o = yield* InfraFixture.org
-      const entry = standalone("review-crew-new")
+      const entry = standalone("review-crew-new", { memory: { "memory.md": "Review notes." } })
       yield* catalog({ templates: [entry] })
 
       const request = input(entry.slug, { kind: "new", name: "Review Space", slug: "review-space" })
@@ -172,6 +176,8 @@ describe("TemplateInstaller", () => {
       expect((yield* spaces.get(o.admin, receipt.spaceId)).slug).toBe("review-space")
       expect((yield* agentsIn(o.admin, receipt.spaceId)).filter((agent) => agent.name === "reviewer")).toHaveLength(1)
 
+      const memory = yield* Memory.Service
+      expect(yield* memory.list(o.admin, { spaceId: receipt.spaceId })).toEqual(["review-crew-new/memory.md"])
       expect((yield* Effect.flip(installer.apply(o.admin, approved)))._tag).toBe("Primitive.Conflict")
       expect(yield* spacesWithSlug(o.admin, "review-space")).toHaveLength(1)
       expect((yield* agentsIn(o.admin, receipt.spaceId)).filter((agent) => agent.name === "reviewer")).toHaveLength(1)
@@ -204,7 +210,7 @@ describe("TemplateInstaller", () => {
           expect.objectContaining({ action: "create", kind: "agent", name: "reviewer" }),
           { action: "skip", kind: "factory", name: "Keep this space’s factory" },
           { action: "skip", kind: "settings", name: "Keep this space’s settings" },
-          { action: "skip", kind: "memory", name: "Keep this space’s memory" },
+          { action: "create", kind: "memory", name: "review-crew-existing/" },
         ]),
       )
 
@@ -224,12 +230,23 @@ describe("TemplateInstaller", () => {
       const catalog = yield* CatalogFixture
       const installer = yield* TemplateInstaller.Service
       const database = yield* Database.Service
+      const memory = yield* Memory.Service
+      const agents = yield* Agent.Service
       const entry = standalone("review-crew-skills", {
+        agents: { reviewer: { settings: { instructions: "Use `review-diff` and `memory.md`." } } },
+        memory: { "memory.md": "Read `notes.md`.", "notes.md": "Fresh" },
         apps: {
           "review-tools": {
             name: "Review Tools",
             description: "Review skills.",
-            skills: { "review-diff": { type: "content", description: "Check a diff.", instructions: "Read it." } },
+            skills: {
+              "review-diff": {
+                type: "content",
+                description: "Check a diff.",
+                instructions: "Read `notes.md`.",
+                files: { "guide.md": "See `review-diff/reference.md`." },
+              },
+            },
           },
         },
       })
@@ -251,7 +268,10 @@ describe("TemplateInstaller", () => {
         receipt.created.find((item) => item.kind === kind)?.name
 
       const o = yield* InfraFixture.org
-      const first = yield* install(o.admin, o.home.id)
+      const spaceId = o.home.id
+      yield* memory.write(o.admin, { spaceId, path: "memory.md", content: "Shared" })
+      const first = yield* install(o.admin, spaceId)
+      yield* memory.write(o.admin, { spaceId, path: "review-crew-skills/notes.md", content: "Configured" })
       expect(first.preview.changes).toContainEqual({
         action: "create",
         kind: "app",
@@ -272,6 +292,18 @@ describe("TemplateInstaller", () => {
       expect(named(again.receipt, "agent")).toBe("reviewer-2")
       expect(named(again.receipt, "app")).not.toBe(named(first.receipt, "app"))
       expect(yield* skillsOf(named(again.receipt, "app"))).toEqual(["review-diff-2"])
+      const live = yield* ProfilesFixture.catalog(o.organizationId, spaceId)
+      expect(live.catalog.skills.find((item) => item.slug === "review-diff-2")?.declaration).toMatchObject({
+        instructions: "Read `review-crew-skills-2/notes.md`.",
+        files: { "guide.md": "See `review-diff-2/reference.md`." },
+      })
+      const agent = yield* agents.get(o.admin, named(again.receipt, "agent") ?? "")
+      expect(agent.settings.instructions).toContain("Use `review-diff-2` and `review-crew-skills-2/memory.md`.")
+      expect((yield* memory.read(o.admin, { spaceId, path: "memory.md" })).content).toBe("Shared")
+      expect((yield* memory.read(o.admin, { spaceId, path: "review-crew-skills/notes.md" })).content).toBe("Configured")
+      expect((yield* memory.read(o.admin, { spaceId, path: "review-crew-skills-2/memory.md" })).content).toBe(
+        "Read `review-crew-skills-2/notes.md`.",
+      )
     }),
   )
 
@@ -282,20 +314,23 @@ describe("TemplateInstaller", () => {
       const tasks = yield* Task.Service
       const o = yield* InfraFixture.org
       const entry = Schema.decodeUnknownSync(Template.Entry)({
-        ...Schema.encodeSync(Template.Entry)(standalone("review-crew-onboarding")),
+        ...Schema.encodeSync(Template.Entry)(
+          standalone("review-crew-onboarding", { agents: { writer: {}, reviewer: {} } }),
+        ),
         onboarding: {
           "review-mode": {
             title: "Choose when to review",
             agent: "reviewer",
             description: "Ask whether to review automatically or on mention, then update the repository binding.",
           },
+          "write-mode": { title: "Choose how to write", description: "Ask about style.", agent: "writer" },
         },
       })
       yield* catalog({ templates: [entry] })
       const request = Schema.decodeUnknownSync(TemplateInstall.Input)({
         slug: entry.slug,
         destination: { kind: "existing", spaceId: o.home.id },
-        agents: ["reviewer"],
+        agents: ["writer", "reviewer"],
         names: { reviewer: "critic" },
       })
 
@@ -308,7 +343,8 @@ describe("TemplateInstaller", () => {
         description: "Onboarding for critic. Ren goes through it with you after the install.",
       })
       const receipt = yield* installer.apply(o.admin, { ...request, digest: preview.digest })
-      const agentId = receipt.created.find((item) => item.kind === "agent")?.id
+      const agentId = receipt.created.find((item) => item.source === "reviewer")?.id
+      expect(agentId).toBe(receipt.onboardingAgentId)
       const taskId = receipt.created.find((item) => item.kind === "task" && item.source === "review-mode")?.id
       if (!taskId) throw new Error("No onboarding task in the receipt")
 

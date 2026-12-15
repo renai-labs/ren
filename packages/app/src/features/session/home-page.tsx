@@ -81,6 +81,7 @@ export function HomePage(props: {
     const trimmed = Composer.message(draft).trim()
     if (!trimmed || !spaceId || waiting) return
     const files = Composer.files(draft)
+    const agentId = mentions.target(trimmed)
     const message = {
       id: Composer.messageID(draft) ?? SessionMessage.ID.create(),
       text: Artifacts.resolveMention(mentions.resolve(trimmed).text, props.artifact),
@@ -90,6 +91,7 @@ export function HomePage(props: {
     const created = (options.alternative ? createInBackground : create).mutateAsync({
       id: sessionId,
       spaceId,
+      agentId,
       message,
       ...(model && { model }),
     })

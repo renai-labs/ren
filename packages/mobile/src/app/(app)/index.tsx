@@ -90,6 +90,7 @@ export default function NewChat() {
     const id = Composer.messageID(draft) ?? SessionMessage.ID.create()
     const chosen = Equal.equals(model, catalog?.default) ? undefined : model
     const text = mentions.resolve(trimmed).text
+    const agentId = mentions.target(trimmed)
     setError("")
     setPreparing(true)
     void mentions
@@ -99,6 +100,7 @@ export default function NewChat() {
           {
             id: sessionId,
             spaceId,
+            ...(agentId && { agentId }),
             message: {
               id,
               text,

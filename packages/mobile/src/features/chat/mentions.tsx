@@ -50,7 +50,12 @@ export function useMentions(input: {
   })
   const accounts = SpaceApps.useAccounts(Api.query, slugOf)
   const appItems = apps.apps.map(Mentions.fromApp)
-  const connectors = [...appItems, ...repositories]
+  const listed = useQuery({
+    ...Api.query.agent.list.queryOptions({ spaceId: input.spaceId ?? "", isSubagent: false, page: 1, pageSize: 100 }),
+    enabled: Boolean(input.spaceId),
+  })
+  const agents = (listed.data?.items ?? []).filter((agent) => agent.organizationId).map(Mentions.fromRenAgent)
+  const connectors = [...appItems, ...repositories, ...agents]
   const tokens = (text: string) => Mentions.scan(text, connectors)
   const mentioned = [
     ...new Map(
@@ -67,7 +72,7 @@ export function useMentions(input: {
   })
   // ast-grep-ignore: no-nullish-comparison, -- an empty query is a bare @, which lists every connector
   const mentioning = query !== undefined
-  const grouped = mentioning ? Mentions.group(query, { apps: appItems, repositories, files: files.items }) : []
+  const grouped = mentioning ? Mentions.group(query, { agents, apps: appItems, repositories, files: files.items }) : []
   const searching = apps.searching || files.searching
   const suggestions: Suggestions = {
     open: !closed && mentioning && (grouped.length > 0 || searching),
@@ -119,6 +124,7 @@ export function useMentions(input: {
       setSelection({ start: inserted.cursor, end: inserted.cursor })
       setClosed(true)
     },
+    target: (text: string) => Mentions.target(text, tokens(text), agents),
     resolve: (text: string) => Mentions.resolve(text, tokens(text)),
     prepare: async () => {
       const from = status.from

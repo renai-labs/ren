@@ -124,7 +124,7 @@ function AddMenu(props: {
           {props.onRepositories ? (
             <DropdownMenuItem onClick={props.onRepositories}>
               <IconGitBranch />
-              Repositories
+              Repositories for this space
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuGroup>

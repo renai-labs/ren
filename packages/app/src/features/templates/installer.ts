@@ -156,7 +156,7 @@ export const chatOf = (
   options: { readonly link: string | undefined; readonly appUrl: string },
 ) => {
   const tasks = result.created.filter((item) => item.kind === "task")
-  const agentId = tasks.length ? undefined : firstAgentOf(result)?.id
+  const agentId = tasks.length ? result.onboardingAgentId : firstAgentOf(result)?.id
   if (!tasks.length && !options.link && (hasFactory(result) || !agentId)) return
   const text =
     tasks.length || options.link ? onboardingText(entry.name, tasks, options) : setupText(entry.name, approved)

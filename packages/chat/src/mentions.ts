@@ -2,7 +2,8 @@ export * as Mentions from "./mentions.js"
 
 import type { FileSystem } from "@ren/schema/file-system"
 import type { SessionCatalog } from "@ren/schema/session/catalog"
-import type { SessionMessage } from "@ren/schema/session/message"
+import { SessionMessage } from "@ren/schema/session/message"
+import { Session } from "@ren/schema/session"
 import { Search } from "@ren/schema/search"
 import { Schema } from "effect"
 
@@ -23,6 +24,50 @@ export interface Token extends Schema.Schema.Type<typeof Token> {}
 export const Token = Schema.Struct({ start: Schema.Number, end: Schema.Number, item: Item })
 
 export const key = (item: Item) => `${item.kind}:${item.id}`
+
+export const fromRenAgent = (agent: {
+  readonly id: string
+  readonly name: string
+  readonly description?: string | null
+}): Item => ({
+  kind: "ren-agent",
+  id: agent.id,
+  label: agent.name,
+  handle: agent.name,
+  ...(agent.description && { description: agent.description }),
+  sent: `@${agent.name} (agent)`,
+})
+
+export const target = (input: string, found: ReadonlyArray<Token>, agents: ReadonlyArray<Item>) => {
+  const picked = found.filter((token) => token.item.kind === "ren-agent").map((token) => token.item.id)
+  const typed = new Set(
+    Array.from(input.matchAll(/(?:^|\s)@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/gu), (match) => match.at(1)),
+  )
+  const ids = new Set([...picked, ...agents.filter((agent) => typed.has(agent.handle)).map((agent) => agent.id)])
+  return ids.size === 1 ? agents.find((agent) => ids.has(agent.id))?.id : undefined
+}
+
+export const handoff = (
+  current: { readonly agentId: string | null | undefined; readonly spaceId: string | undefined },
+  agentId: string | undefined,
+  message: {
+    readonly id?: SessionMessage.ID
+    readonly text: string
+    readonly files?: ReadonlyArray<SessionMessage.DriveFile>
+  },
+) => {
+  if (!agentId || current.agentId === agentId || !current.spaceId) return
+  return {
+    id: Session.ID.create(),
+    spaceId: current.spaceId,
+    agentId,
+    message: {
+      id: message.id ?? SessionMessage.ID.create(),
+      text: message.text,
+      ...(message.files?.length && { files: message.files.map((file) => ({ path: file.path, name: file.name })) }),
+    },
+  }
+}
 
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({
   kind: "agent",
@@ -98,18 +143,20 @@ export const rank = <A>(entries: ReadonlyArray<A>, itemOf: (entry: A) => Item, q
 
 const groupSize = 5
 
-export type Group = "Apps" | "Repositories" | "Files"
+export type Group = "Apps" | "Repositories" | "Files" | "Agents"
 
 export const group = (
   query: string,
   lists: {
     readonly apps: ReadonlyArray<Item>
+    readonly agents?: ReadonlyArray<Item>
     readonly repositories: ReadonlyArray<Item>
     readonly files: ReadonlyArray<Item>
   },
 ): ReadonlyArray<{ readonly item: Item; readonly group: Group }> => {
   const listed = (items: ReadonlyArray<Item>) => items.filter((item) => named(item, query)).slice(0, groupSize)
   return [
+    ...listed(lists.agents ?? []).map((item) => ({ item, group: "Agents" as const })),
     ...listed(lists.apps).map((item) => ({ item, group: "Apps" as const })),
     ...listed(lists.repositories).map((item) => ({ item, group: "Repositories" as const })),
     ...lists.files.slice(0, groupSize).map((item) => ({ item, group: "Files" as const })),
