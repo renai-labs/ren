@@ -25,8 +25,11 @@ const docker = async (args: ReadonlyArray<string>) => {
 
 const image: { build: Promise<string> | undefined } = { build: undefined }
 
+// oxlint-disable-next-line ren/no-comments -- In a Ren sandbox SSL_CERT_FILE holds the egress CA, which the image's build step needs to reach npm.
+const caBundle = process.env.SSL_CERT_FILE ? ["--secret", `id=ca-bundle,src=${process.env.SSL_CERT_FILE}`] : []
+
 const build = () =>
-  (image.build ??= docker(["build", "--quiet", path.join(cell, "docker")]).then((result) => result.stdout))
+  (image.build ??= docker(["build", "--quiet", ...caBundle, path.join(cell, "docker")]).then((result) => result.stdout))
 
 const ready = async (url: string, container: string, deadline: number): Promise<void> => {
   const response = await fetch(url, { signal: AbortSignal.timeout(1_000) }).catch(() => undefined)
