@@ -748,6 +748,7 @@ export type ChannelOriginInfo = {
   handle?: string
   context?: string
   trigger?: string
+  threadless?: true
 }
 
 export type SessionMessageSynthetic = {

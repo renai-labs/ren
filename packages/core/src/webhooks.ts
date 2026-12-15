@@ -61,6 +61,7 @@ const actions = {
   revealSigningSecret: Primitive.action(Webhook.definition, "revealSigningSecret"),
   test: Primitive.action(Webhook.definition, "test"),
   replay: Primitive.action(Webhook.definition, "replay"),
+  requestSetup: Primitive.action(Webhook.definition, "requestSetup"),
   requests: Primitive.action(WebhookRequest.definition, "list"),
   request: Primitive.action(WebhookRequest.definition, "get"),
 }
@@ -758,6 +759,10 @@ export const layer = Layer.effect(
           .limit(input.requestIds?.length ?? testedByDefault)
           .pipe(Effect.orDie)
         return { items: yield* Effect.forEach(found, (each) => tested(parser, secret, each)) }
+      }),
+      requestSetup: Effect.fn("Webhooks.requestSetup")(function* (actor: Actor.Info, id: Webhook.ID) {
+        const row = yield* readable(actor, id, actions.requestSetup)
+        return { id: row.id, spaceId: row.space_id }
       }),
       replay: Effect.fn("Webhooks.replay")(function* (actor: Actor.Info, id: Webhook.ID) {
         const row = yield* database.transaction((transaction) => find(transaction, actor, id, actions.replay))

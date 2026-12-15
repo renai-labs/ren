@@ -30,7 +30,7 @@ export const Trigger = Schema.Struct({
 export const githubTriggers = {
   pullRequestReady: {
     id: "pull_request_ready",
-    title: "Review pull requests when ready",
+    title: "Pull request ready for review",
     description: "When a pull request is opened, or marked ready for review. Not for a draft, and not on each push.",
     defaultPrompt: "Review this pull request.",
   },
@@ -137,7 +137,12 @@ export const Event = Schema.Struct({
     description:
       "Set when nobody mentioned Ren. Only a mapping with this trigger on answers, with its prompt in place of the text.",
   }),
-  triggerContext: Schema.optionalKey(Schema.String),
+  triggerContext: Schema.optionalKey(Schema.String).annotate({
+    description: "The trigger’s event details as JSON, such as a release tag. Ren reads no thread for it.",
+  }),
+  threadless: Schema.optionalKey(Schema.Literal(true)).annotate({
+    description: "Set when the event has no thread at the provider, such as a GitHub release. Ren posts nothing back.",
+  }),
   data: Schema.optionalKey(ThreadData),
 }).annotate({ identifier: "Channel.Event" })
 

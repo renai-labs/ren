@@ -176,7 +176,7 @@ test("the model sees where a channel message came from above its text on every c
       const text = `@ren-test look ${first.marker}`
       yield* brain.send(text, { channel })
       const header =
-        "GitHub acme/api · @octocat · https://github.com/acme/api/issues/12\nIssue #12 “The deploy fails”, open\nText in this chat is not posted on GitHub. Act on the issue or pull request yourself with gh: comment, review or push.\n---\n\n"
+        "GitHub acme/api · @octocat · https://github.com/acme/api/issues/12\nIssue #12 “The deploy fails”, open\nText in this chat is not posted on GitHub. Act on GitHub yourself with gh: comment, review or push.\n---\n\n"
       expect((yield* Effect.promise(() => first.called())).text).toBe(`${header}${text}`)
       yield* brain.opencode.experimental.session.wait({ sessionID: SessionID.make(brain.id) })
       const second = stub.script()
@@ -221,7 +221,7 @@ test("the model reads a webhook request as data from outside Ren, and the transc
     }),
   ))
 
-test("a repository trigger without a conversation does not ask the model to post to GitHub", () =>
+test("a threadless trigger does not ask the model to post the result in a thread", () =>
   live(
     Effect.gen(function* () {
       const brain = yield* BrainTest.make()
@@ -234,12 +234,13 @@ test("a repository trigger without a conversation does not ask the model to post
           sender: "octocat",
           trigger: "Release published",
           context: "Tag v2",
+          threadless: true,
         },
       })
       const text = (yield* Effect.promise(() => script.called())).text
       expect(text).toContain("Tag v2")
+      expect(text).toContain("There is no thread to reply to.")
       expect(text).not.toContain("post the result there")
-      expect(text).not.toContain("comment, review or push")
     }),
   ))
 
@@ -518,7 +519,7 @@ test("a client compacts the session through the Chat API and reads the summary; 
       const summarizer = stub.calls.find((call) => call.kind === "compaction")
       expect(JSON.stringify(summarizer?.body.messages)).toContain(
         JSON.stringify(
-          `GitHub acme/api · @octocat\nText in this chat is not posted on GitHub. Act on the issue or pull request yourself with gh: comment, review or push.\n---\n\n${fromGitHub.marker}`,
+          `GitHub acme/api · @octocat\nText in this chat is not posted on GitHub. Act on GitHub yourself with gh: comment, review or push.\n---\n\n${fromGitHub.marker}`,
         ),
       )
     }),

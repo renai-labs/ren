@@ -295,6 +295,7 @@ export const worker = Effect.fnUntraced(function* (provider: ChannelProvider.Pro
           ...(event.sender.handle && { handle: event.sender.handle }),
           ...(Option.isSome(context) && { context: context.value.text }),
           ...(trigger && { trigger: trigger.title }),
+          ...(event.threadless && { threadless: true }),
         },
       } satisfies Intake.Message
     }),

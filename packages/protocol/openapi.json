@@ -11417,6 +11417,94 @@
         }
       }
     },
+    "/webhooks/{id}/requestSetup": {
+      "post": {
+        "tags": ["webhook"],
+        "operationId": "webhook.requestSetup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Webhook.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A webhook whose setup card the person sees in this chat.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Webhook.SetupRequest"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Show the person a setup card for an existing webhook in this chat. There they copy the URL and Ren’s signing secret, or save the provider’s secret, and see when a request arrives. It changes nothing. `webhook_create` shows the card by itself.",
+        "summary": "requestSetup webhook",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Webhook.NoInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/webhook-requests": {
       "get": {
         "tags": ["webhook-request"],
@@ -19907,6 +19995,11 @@
           "trigger": {
             "type": "string",
             "description": "The title of the trigger that started this message, when nobody mentioned Ren."
+          },
+          "threadless": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "Set when the event has no thread at the provider, such as a GitHub release."
           }
         },
         "required": ["provider", "place", "sender"],
@@ -33644,6 +33737,20 @@
         "type": "string",
         "enum": ["ren", "provider"],
         "description": "`ren`: Ren makes the signing secret when the preset is turned on. `provider`: the person pastes it."
+      },
+      "Webhook.SetupRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Webhook.ID"
+          },
+          "spaceId": {
+            "$ref": "#/components/schemas/Space.ID"
+          }
+        },
+        "required": ["id", "spaceId"],
+        "additionalProperties": false,
+        "description": "A webhook whose setup card the person sees in this chat."
       },
       "Webhook.Signature": {
         "anyOf": [

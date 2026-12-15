@@ -51,51 +51,42 @@ const PullRequestEvent = Schema.Struct({
   }),
 })
 
-const repositoryEvents = {
-  release: {
-    trigger: Channel.githubTriggers.releasePublished,
-    decode: Schema.decodeUnknownOption(
-      Schema.Struct({
-        ...repositoryFields,
-        action: Schema.Literal("published"),
-        release: Schema.Struct({
-          id: Schema.Number,
-          tag_name: Schema.NonEmptyString,
-          draft: Schema.Literal(false),
-          prerelease: Schema.Boolean,
-        }),
-      }),
-    ),
-  },
-  create: {
-    trigger: Channel.githubTriggers.tagCreated,
-    decode: Schema.decodeUnknownOption(
-      Schema.Struct({
-        ...repositoryFields,
-        ref_type: Schema.Literal("tag"),
-        ref: Schema.NonEmptyString,
-      }),
-    ),
-  },
-  deployment_status: {
-    trigger: Channel.githubTriggers.deploymentSucceeded,
-    decode: Schema.decodeUnknownOption(
-      Schema.Struct({
-        ...repositoryFields,
-        action: Schema.Literal("created"),
-        deployment: Schema.Struct({
-          id: Schema.Number,
-          sha: Schema.NonEmptyString,
-          environment: Schema.NonEmptyString,
-        }),
-        deployment_status: Schema.Struct({
-          state: Schema.Literal("success"),
-          environment: Schema.optionalKey(Schema.String),
-        }),
-      }),
-    ),
-  },
-}
+const decodeRelease = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...repositoryFields,
+    action: Schema.Literal("published"),
+    release: Schema.Struct({
+      id: Schema.Number,
+      tag_name: Schema.NonEmptyString,
+      draft: Schema.Literal(false),
+      prerelease: Schema.Boolean,
+    }),
+  }),
+)
+
+const decodeTag = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...repositoryFields,
+    ref_type: Schema.Literal("tag"),
+    ref: Schema.NonEmptyString,
+  }),
+)
+
+const decodeDeployment = Schema.decodeUnknownOption(
+  Schema.Struct({
+    ...repositoryFields,
+    action: Schema.Literal("created"),
+    deployment: Schema.Struct({
+      id: Schema.Number,
+      sha: Schema.NonEmptyString,
+      environment: Schema.NonEmptyString,
+    }),
+    deployment_status: Schema.Struct({
+      state: Schema.Literal("success"),
+      environment: Schema.optionalKey(Schema.String),
+    }),
+  }),
+)
 
 const IssueEvent = Schema.Struct({
   action: Schema.String,
@@ -177,8 +168,27 @@ const repositoryEvent = (
   text: trigger.defaultPrompt,
   trigger: trigger.id,
   triggerContext: JSON.stringify({ repositoryId: body.repository.id, ...details }),
+  threadless: true,
   files: [],
 })
+
+const repositoryEvents: Readonly<Record<string, (delivery: string, body: unknown) => Option.Option<Channel.Event>>> = {
+  release: (delivery, body) =>
+    Option.map(decodeRelease(body), (data) =>
+      repositoryEvent(delivery, data, Channel.githubTriggers.releasePublished, data.release),
+    ),
+  create: (delivery, body) =>
+    Option.map(decodeTag(body), (data) =>
+      repositoryEvent(delivery, data, Channel.githubTriggers.tagCreated, { tag: data.ref }),
+    ),
+  deployment_status: (delivery, body) =>
+    Option.map(decodeDeployment(body), (data) =>
+      repositoryEvent(delivery, data, Channel.githubTriggers.deploymentSucceeded, {
+        ...data.deployment,
+        environment: data.deployment_status.environment ?? data.deployment.environment,
+      }),
+    ),
+}
 
 const subjectOf = (message: string) => {
   const kind = message.slice(0, message.indexOf(":"))
@@ -192,24 +202,8 @@ const malformed = (error: Schema.SchemaError) => new ChannelProvider.Malformed({
 
 const ignore = (reason: string) => ({ _tag: "Ignore", reason }) satisfies Channel.Parsed
 
-const isRepositoryEvent = (event: string): event is keyof typeof repositoryEvents =>
-  Object.hasOwn(repositoryEvents, event)
-
-const fromRepository = (event: keyof typeof repositoryEvents, delivery: string, body: unknown): Channel.Parsed => {
-  const activity = repositoryEvents[event]
-  const parsed = activity.decode(body)
-  if (parsed._tag === "None") return ignore(`GitHub ${event} is not a supported repository event`)
-  const data = parsed.value
-  const start = (details: object) =>
-    ({ _tag: "Event", event: repositoryEvent(delivery, data, activity.trigger, details) }) satisfies Channel.Parsed
-  if ("release" in data) return start(data.release)
-  if ("deployment" in data)
-    return start({ ...data.deployment, environment: data.deployment_status.environment ?? data.deployment.environment })
-  return start({ tag: data.ref })
-}
-
 const supported = (event: string) =>
-  event === "pull_request" || isRepositoryEvent(event) || Object.hasOwn(commentEvents, event)
+  event === "pull_request" || Object.hasOwn(repositoryEvents, event) || Object.hasOwn(commentEvents, event)
 
 export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
   const secret = Redacted.value(app.settings.webhookSecret)
@@ -371,7 +365,12 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
         return ignore(`GitHub ${[event, envelope.action].filter(Boolean).join(".")} is not handled`)
       const delivery = request.headers.get("x-github-delivery")
       if (!delivery) return yield* new ChannelProvider.Malformed({ message: "GitHub sent no X-GitHub-Delivery" })
-      if (isRepositoryEvent(event)) return fromRepository(event, delivery, body)
+      const repository = Object.hasOwn(repositoryEvents, event) ? repositoryEvents[event] : undefined
+      if (repository)
+        return Option.match(repository(delivery, body), {
+          onNone: () => ignore(`GitHub ${event} is not a supported repository event`),
+          onSome: (found) => ({ _tag: "Event", event: found }) satisfies Channel.Parsed,
+        })
       const kind = commentEvents[event]
       if (!kind)
         return yield* decodePullRequest(body).pipe(

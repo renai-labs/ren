@@ -896,6 +896,7 @@ export type ChannelOriginInfo = {
   handle?: string
   context?: string
   trigger?: string
+  threadless?: true
 }
 
 export type SessionLinksThread = { provider: ChannelProvider; url: string; place: string | null }
@@ -1046,6 +1047,8 @@ export type ScheduleRunInfo = {
   error: string | null
   sessionId: SessionID | null
 }
+
+export type WebhookSetupRequest = { id: WebhookID; spaceId: SpaceID }
 
 export type WebhookLastRequest = {
   id: WebhookRequestID
@@ -9678,6 +9681,10 @@ export type WebhookTestOutput = WebhookTestResult
 export type WebhookReplayInput = { readonly id: { readonly id: string }["id"] }
 
 export type WebhookReplayOutput = WebhookReplayed
+
+export type WebhookRequestSetupInput = { readonly id: { readonly id: string }["id"] }
+
+export type WebhookRequestSetupOutput = WebhookSetupRequest
 
 export type WebhookRequestListInput = {
   readonly webhookId: {

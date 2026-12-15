@@ -37,6 +37,12 @@ export const WebhookGroup = Primitive.group(Webhook.definition, "sdk", [
       description: "Send the requests that were recorded in debug mode to their sessions. The webhook must be live.",
     }),
   ),
+  Primitive.action(Webhook.definition, "requestSetup").annotateMerge(
+    OpenApi.annotations({
+      description:
+        "Show the person a setup card for an existing webhook in this chat. There they copy the URL and Ren’s signing secret, or save the provider’s secret, and see when a request arrives. It changes nothing. `webhook_create` shows the card by itself.",
+    }),
+  ),
 ])
 
 export const WebhookRequestGroup = Primitive.group(WebhookRequest.definition, "sdk", [

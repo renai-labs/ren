@@ -18,6 +18,7 @@ export const WebhookHandler = HttpApiBuilder.group(Api, "webhook", (handlers) =>
       .handle("webhook.revealSigningSecret", Primitive.action(webhooks.revealSigningSecret))
       .handle("webhook.test", Primitive.action(webhooks.test))
       .handle("webhook.replay", Primitive.action(webhooks.replay))
+      .handle("webhook.requestSetup", Primitive.action(webhooks.requestSetup))
   }),
 )
 

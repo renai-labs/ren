@@ -75,14 +75,14 @@ describe("transcript blocks", () => {
     const created = blocksFor("ren_webhook_create", raw)
     expect(kinds(created)).toContain("webhook")
     expect(JSON.stringify(created)).not.toContain("private")
-    const requested = blocksFor("execute", { webhookSetup: [hook, hook] }, ["ren.webhook_get"])
+    const requested = blocksFor("execute", [hook, hook], ["ren.webhook_requestSetup"])
     expect(requested).toContainEqual(expect.objectContaining({ kind: "webhook", requests: [hook] }))
     const other = { id: "whk_456", spaceId: "spc_team" }
-    const separate = blocksFor("execute", { webhookSetup: hook }, ["ren.webhook_get"], { webhookSetup: [other, hook] })
+    const separate = blocksFor("execute", hook, ["ren.webhook_requestSetup"], [other, hook])
     expect(separate.filter((block) => block.kind === "webhook")).toEqual([
       expect.objectContaining({ requests: [hook, other] }),
     ])
-    expect(kinds(blocksFor("execute", { webhookSetup: hook }, ["ren.webhook_list"]))).not.toContain("webhook")
+    expect(kinds(blocksFor("execute", hook, ["ren.webhook_list"]))).not.toContain("webhook")
     expect(kinds(blocksFor("ren_webhook_get", raw))).not.toContain("webhook")
     expect(kinds(blocksFor("ren_webhook_create", { error: "forbidden" }))).not.toContain("webhook")
   })

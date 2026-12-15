@@ -1725,6 +1725,11 @@ type WebhookReplayInput = { readonly id: WebhookReplayRequest["params"]["id"] }
 const EndpointWebhookReplay = (raw: RawClient["webhook"]) => (input: WebhookReplayInput) =>
   raw["webhook.replay"]({ params: { id: input["id"] }, payload: {} }).pipe(Effect.mapError(mapClientError))
 
+type WebhookRequestSetupRequest = Parameters<RawClient["webhook"]["webhook.requestSetup"]>[0]
+type WebhookRequestSetupInput = { readonly id: WebhookRequestSetupRequest["params"]["id"] }
+const EndpointWebhookRequestSetup = (raw: RawClient["webhook"]) => (input: WebhookRequestSetupInput) =>
+  raw["webhook.requestSetup"]({ params: { id: input["id"] }, payload: {} }).pipe(Effect.mapError(mapClientError))
+
 const adaptGroupWebhook = (raw: RawClient["webhook"]) => ({
   list: EndpointWebhookList(raw),
   get: EndpointWebhookGet(raw),
@@ -1736,6 +1741,7 @@ const adaptGroupWebhook = (raw: RawClient["webhook"]) => ({
   revealSigningSecret: EndpointWebhookRevealSigningSecret(raw),
   test: EndpointWebhookTest(raw),
   replay: EndpointWebhookReplay(raw),
+  requestSetup: EndpointWebhookRequestSetup(raw),
 })
 
 type WebhookRequestListRequest = Parameters<RawClient["webhook-request"]["webhook-request.list"]>[0]
