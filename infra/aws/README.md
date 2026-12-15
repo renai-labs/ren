@@ -32,6 +32,7 @@ egress ──mTLS server.<name>.internal:4443──▶ server        server ─�
 | `drives.tf`          | Drives bucket, CORS for the app's uploads, the server's access, the `drive-access` role |
 | `deploy.tf`          | The role the deploy workflow assumes with GitHub OIDC                                   |
 | `bastion.tf`         | SSM bastion for database queries, its role and security group, one database rule        |
+| `iam-readonly.tf`    | User `ren-readonly`: read-only inspection, a bastion port forward, database login       |
 
 ## Rules
 
