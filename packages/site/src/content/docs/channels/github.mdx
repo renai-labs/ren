@@ -65,7 +65,9 @@ On a linked repository, select `✎` and turn on **Pull request ready for review
 
 Select `✎` on a linked repository and choose **Pull request merged**, **Release published**, **Tag created** or **Deployment succeeded**. Each event starts a separate chat in the linked space. Ren uses the GitHub app you connected, so you don't need a second webhook.
 
-Published releases include prereleases. Successful deployments include preview environments. Tell your agent which releases and environments count as shipped. If a bot publishes releases, check who [unmatched senders run as](#who-ren-runs-as).
+Published releases include prereleases. Successful deployments include preview environments. Tell your agent which releases and environments count as shipped.
+
+On a public repository, these events start a chat only when the sender is a Ren member, or when **Run unknown senders as** names a person. Deployments and automated releases usually come from a bot, such as `github-actions[bot]`. Without **Run unknown senders as**, they start no chat, and Ren shows no error. See [who Ren runs as](#who-ren-runs-as).
 
 ## Link pull requests to tasks
 
