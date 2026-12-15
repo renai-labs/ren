@@ -48,7 +48,10 @@ services:
         done
 
   celld:
-    build: packages/cell/docker
+    build:
+      context: packages/cell/docker
+      secrets:
+        - ca-bundle
     image: ren-celld
     command: ["dev", "/repo/packages/cell", "--host", "0.0.0.0"]
     ports:
@@ -81,3 +84,8 @@ volumes:
   postgres17:
   rustfs:
   celld:
+
+# A build step trusts the CAs of the machine that builds: in a Ren sandbox, SSL_CERT_FILE adds the egress CA.
+secrets:
+  ca-bundle:
+    file: ${SSL_CERT_FILE:-/dev/null}
