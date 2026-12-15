@@ -59,7 +59,12 @@ export const listedApps = Effect.fnUntraced(function* (
 
 export const appsOf = (database: Database.Interface, slugs: ReadonlyArray<string>) =>
   database
-    .transaction((tx) => listedApps(tx, slugs))
+    .transaction((tx) =>
+      listedApps(
+        tx,
+        slugs.filter((slug) => slug !== "github"),
+      ),
+    )
     .pipe(
       Effect.map((apps) => apps.map((app): Template.UsedApp => Struct.pick(app, ["slug", "name", "icon", "access"]))),
     )

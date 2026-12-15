@@ -92,7 +92,14 @@ const IssueEvent = Schema.Struct({
   action: Schema.String,
   installation: Schema.Struct({ id: Schema.Number }),
   sender: Account,
-  issue: Schema.Struct({ html_url: Schema.String, title: Schema.String, body: Schema.NullOr(Schema.String) }),
+  repository: Schema.optionalKey(repositoryFields.repository),
+  issue: Schema.Struct({
+    id: Schema.optionalKey(Schema.Int),
+    number: Schema.optionalKey(Schema.Int),
+    html_url: Schema.String,
+    title: Schema.String,
+    body: Schema.NullOr(Schema.String),
+  }),
 })
 
 const Issue = Schema.Struct({
@@ -288,7 +295,7 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
     },
     htmlUrl: string,
     parts: ReadonlyArray<string | null | undefined>,
-  ): Channel.Signal | undefined => {
+  ): Extract<Channel.Signal, { kind: "mentioned" }> | undefined => {
     const url = mentionActions.has(body.action) ? webUrl(htmlUrl) : undefined
     const link = url ? TaskLink.classify(url) : undefined
     return url && link && (link.kind === "github_pr" || link.kind === "github_issue")
@@ -302,8 +309,26 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
         }
       : undefined
   }
-  const fromIssue = (body: typeof IssueEvent.Type): Channel.Parsed => {
+  const fromIssue = (delivery: string | null, body: typeof IssueEvent.Type): Channel.Parsed => {
     const mention = mentionIn(body, body.issue.html_url, [body.issue.title, body.issue.body])
+    if (
+      body.action === "opened" &&
+      mention?.link.kind === "github_issue" &&
+      delivery &&
+      body.repository &&
+      body.issue.id &&
+      body.issue.number &&
+      body.sender.type !== "Bot" &&
+      String(body.sender.id) !== app.settings.botUserId
+    )
+      return {
+        _tag: "Event",
+        signal: mention,
+        event: repositoryEvent(delivery, { ...body, repository: body.repository }, Channel.githubTriggers.issueOpened, {
+          issueId: body.issue.id,
+          number: body.issue.number,
+        }),
+      }
     return mention ? { _tag: "Signal", signal: mention } : ignore(`GitHub issues.${body.action} is not handled`)
   }
   const fromPullRequest = (delivery: string, body: typeof PullRequestEvent.Type): Channel.Parsed => {
@@ -356,14 +381,14 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
       if (event === "ping") return { _tag: "Handshake", body: {} } satisfies Channel.Parsed
       if (event === "installation" && envelope.action === "deleted" && envelope.installation)
         return { _tag: "Uninstalled", install: String(envelope.installation.id) } satisfies Channel.Parsed
+      const delivery = request.headers.get("x-github-delivery")
       if (event === "issues")
         return yield* decodeIssue(body).pipe(
-          Effect.map(fromIssue),
+          Effect.map((issue) => fromIssue(delivery, issue)),
           Effect.orElseSucceed(() => ignore("GitHub issues has no installation or issue")),
         )
       if (!supported(event))
         return ignore(`GitHub ${[event, envelope.action].filter(Boolean).join(".")} is not handled`)
-      const delivery = request.headers.get("x-github-delivery")
       if (!delivery) return yield* new ChannelProvider.Malformed({ message: "GitHub sent no X-GitHub-Delivery" })
       const repository = Object.hasOwn(repositoryEvents, event) ? repositoryEvents[event] : undefined
       if (repository)

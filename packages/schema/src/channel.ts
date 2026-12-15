@@ -28,6 +28,12 @@ export const Trigger = Schema.Struct({
 })
 
 export const githubTriggers = {
+  issueOpened: {
+    id: "issue_opened",
+    title: "Issue opened",
+    description: "When someone opens an issue. Excludes bots, edits and reopened issues.",
+    defaultPrompt: "Triage this new issue and summarize the next steps.",
+  },
   pullRequestReady: {
     id: "pull_request_ready",
     title: "Pull request ready for review",

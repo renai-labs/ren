@@ -509,6 +509,12 @@ describe("TemplateInstaller", () => {
             listing: {},
           }),
           Schema.decodeUnknownSync(AppRegistry.Publication)({
+            slug: "github",
+            name: "GitHub",
+            description: "Work with repositories",
+            listing: {},
+          }),
+          Schema.decodeUnknownSync(AppRegistry.Publication)({
             slug: "design-tool",
             name: "Design Tool",
             description: "Edit design files",
@@ -525,7 +531,7 @@ describe("TemplateInstaller", () => {
           }),
         ],
       })
-      expect(yield* TemplateCatalog.appsOf(database, ["design-tool", "unlisted", "credits-search"])).toEqual([
+      expect(yield* TemplateCatalog.appsOf(database, ["design-tool", "github", "unlisted", "credits-search"])).toEqual([
         { slug: "design-tool", name: "Design Tool", icon: null, access: "sign-in" },
         { slug: "credits-search", name: "Credits Search", icon: null, access: "credits" },
       ])
