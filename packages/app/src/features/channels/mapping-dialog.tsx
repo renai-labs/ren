@@ -100,7 +100,12 @@ export function MappingDialog(props: {
                       checked={triggers.some((each) => each.id === trigger.id)}
                       onCheckedChange={(on) =>
                         setTriggers((previous) =>
-                          on ? [...previous, { id: trigger.id }] : previous.filter((each) => each.id !== trigger.id),
+                          on
+                            ? [
+                                ...previous,
+                                defaults.triggers.find((each) => each.id === trigger.id) ?? { id: trigger.id },
+                              ]
+                            : previous.filter((each) => each.id !== trigger.id),
                         )
                       }
                     />

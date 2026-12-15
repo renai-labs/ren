@@ -49,7 +49,12 @@ export type Block =
       readonly connects: ReadonlyArray<{ readonly appId: string; readonly spaceId: string }>
     }
   | { readonly kind: "link"; readonly key: string; readonly requests: ReadonlyArray<ChannelConnect.Request> }
-  | { readonly kind: "webhook"; readonly key: string; readonly requests: ReadonlyArray<WebhookSetup.Reference> }
+  | {
+      readonly kind: "webhook"
+      readonly key: string
+      readonly turn: string
+      readonly requests: ReadonlyArray<WebhookSetup.Reference>
+    }
   | { readonly kind: "row"; readonly key: string; readonly row: TimelineRow.Row }
   | { readonly kind: "empty"; readonly key: string; readonly turn: string }
 
@@ -109,17 +114,17 @@ function partBlock(
       streaming: streaming(message),
       runEnded: answers.has(content),
     }
-  return content?.type === "tool" ? toolBlock(content, TimelineRow.key(row)) : undefined
+  return content?.type === "tool" ? toolBlock(content, TimelineRow.key(row), row.userMessageID) : undefined
 }
 
-function toolBlock(content: SessionMessage.Tool, key: string): Block | undefined {
+function toolBlock(content: SessionMessage.Tool, key: string, turn: string): Block | undefined {
   if (ChannelReply.shown(content)) return { kind: "reply", key, tool: content }
   const connects = AppConnect.of(content)
   if (connects.length > 0) return { kind: "connect", key, connects }
   const requests = ChannelConnect.of(content)
   if (requests.length > 0) return { kind: "link", key, requests }
   const webhooks = WebhookSetup.of(content)
-  if (webhooks.length > 0) return { kind: "webhook", key, requests: webhooks }
+  if (webhooks.length > 0) return { kind: "webhook", key, turn, requests: webhooks }
   const shown = Option.getOrUndefined(ShownFile.of(content))
   return shown && { kind: "file", key, file: shown }
 }
@@ -128,6 +133,13 @@ function pushSteps(blocks: Block[], key: string, turn: string, steps: Step[]) {
   const last = blocks.at(-1)
   if (last?.kind === "steps" && last.turn === turn) last.steps.push(...steps)
   else if (steps.length > 0) blocks.push({ kind: "steps", key, turn, steps })
+}
+
+function pushPart(blocks: Block[], part: Block) {
+  const last = blocks.at(-1)
+  if (part.kind === "webhook" && last?.kind === "webhook" && last.turn === part.turn)
+    blocks[blocks.length - 1] = { ...last, requests: WebhookSetup.unique([...last.requests, ...part.requests]) }
+  else blocks.push(part)
 }
 
 export function blocksOf(rows: ReadonlyArray<TimelineRow.Row>, byId: ReadonlyMap<string, SessionMessage.Info>) {
@@ -141,7 +153,7 @@ export function blocksOf(rows: ReadonlyArray<TimelineRow.Row>, byId: ReadonlyMap
     }
     const part = partBlock(row, byId, answers)
     const steps = part ? undefined : stepsOf(row, byId)
-    if (part) blocks.push(part)
+    if (part) pushPart(blocks, part)
     else if (steps) pushSteps(blocks, TimelineRow.key(row), row.userMessageID, steps)
     else blocks.push({ kind: "row", key: TimelineRow.key(row), row })
     return blocks
