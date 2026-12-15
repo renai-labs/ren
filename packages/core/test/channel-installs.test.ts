@@ -107,6 +107,7 @@ describe("ChannelInstalls.requestConnect", () => {
       })
       const agent = { ...person, agent: { agentId: reviewer, sessionId: Session.ID.create(), spaceId, fence: null } }
       const triggers = [
+        { id: "issue_opened" },
         { id: "pull_request_ready" },
         { id: "pull_request_merged" },
         { id: "release_published" },

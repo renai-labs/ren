@@ -342,19 +342,20 @@ describe("GitHub", () => {
     }),
   )
 
-  app.live("an issue opened or edited names its tasks; other issue actions are ignored", () =>
+  app.live("new issues start a private channel run and preserve task mentions without reposting issue text", () =>
     Effect.gen(function* () {
       const provider = GitHub.make(yield* client)
-      const issue = (action: string) =>
+      const issue = (action: string, sender: object = octocat) =>
         provider.parse(
           request(
             "issues",
             JSON.stringify({
               action,
               installation: { id: 77 },
-              sender: octocat,
+              sender,
               repository: { id: 8812, full_name: "acme/api", private: false },
               issue: {
+                id: 432,
                 number: 12,
                 html_url: "https://github.com/acme/api/issues/12",
                 title: "Deploy fails",
@@ -363,8 +364,16 @@ describe("GitHub", () => {
             }),
           ),
         )
-      expect(yield* issue("opened")).toEqual({
-        _tag: "Signal",
+      const opened = yield* issue("opened")
+      expect(opened).toMatchObject({
+        _tag: "Event",
+        event: {
+          trigger: "issue_opened",
+          threadless: true,
+          eventId: "d-1",
+          place: { id: "8812", name: "acme/api", anyoneCanWrite: true },
+          sender: { accountId: "583231", handle: "octocat" },
+        },
         signal: {
           kind: "mentioned",
           install: "77",
@@ -374,7 +383,14 @@ describe("GitHub", () => {
           text: "Deploy fails",
         },
       })
+      if (opened._tag !== "Event") return yield* Effect.die(new Error("Missing issue event"))
+      expect(Option.getOrThrow(yield* provider.context(opened.event)).text).toBe(
+        JSON.stringify({ repositoryId: 8812, issueId: 432, number: 12 }),
+      )
+      expect(JSON.stringify(opened.event)).not.toContain("Deploy fails")
+      expect((yield* issue("opened", { id: 9001, login: "ren-test[bot]", type: "Bot" }))._tag).toBe("Signal")
       expect((yield* issue("edited"))._tag).toBe("Signal")
+      expect((yield* issue("reopened"))._tag).toBe("Signal")
       expect((yield* issue("closed"))._tag).toBe("Ignore")
     }),
   )

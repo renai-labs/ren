@@ -19,6 +19,15 @@ export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
 }))
   .check(
     Schema.makeFilter((space) => {
+      if (
+        space.uses.apps?.includes("github") ||
+        Object.hasOwn(space.apps, "github") ||
+        Object.values(space.webhooks).some((hook) => "app" in hook && hook.app === "github")
+      )
+        return "Use the GitHub channel for repository access and events."
+      return true
+    }),
+    Schema.makeFilter((space) => {
       if (space.uses.agents.length) return "A template cannot use agents of other spaces."
       const apps = Object.entries(space.apps)
       if (

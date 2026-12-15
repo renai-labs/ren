@@ -36,8 +36,16 @@ describe("template fragments", () => {
         channels: { releases: { kind, purpose: "Track releases", triggers: { [event]: {} } } },
       })
     expect(channel("github", "release_published").channels.releases?.kind).toBe("github")
+    expect(channel("github", "issue_opened").channels.releases?.kind).toBe("github")
     expect(() => channel("slack", "release_published")).toThrow("Unsupported channel trigger")
     expect(() => channel("github", "push")).toThrow("Unsupported channel trigger")
+  })
+
+  test("GitHub belongs to channels, not app dependencies or webhook presets", () => {
+    expect(() => fragment({ uses: { apps: ["github"] } })).toThrow("GitHub channel")
+    expect(() => fragment({ webhooks: { issues: { app: "github", preset: "issue-opened" } } })).toThrow(
+      "GitHub channel",
+    )
   })
 
   test("accepts an agent without requiring a space name or a factory", () => {
