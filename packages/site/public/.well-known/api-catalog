@@ -1,0 +1,25 @@
+{
+  "linkset": [
+    {
+      "anchor": "https://api.useren.ai/",
+      "service-desc": [
+        {
+          "href": "https://api.useren.ai/openapi.json",
+          "type": "application/vnd.oai.openapi+json;version=3.1"
+        }
+      ],
+      "service-doc": [
+        {
+          "href": "https://useren.ai/docs/developers/api/",
+          "type": "text/html"
+        }
+      ],
+      "status": [
+        {
+          "href": "https://api.useren.ai/health",
+          "type": "application/json"
+        }
+      ]
+    }
+  ]
+}

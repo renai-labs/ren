@@ -1,3 +1,4 @@
+import { Schema } from "effect"
 import { HttpApi, OpenApi } from "effect/http-api"
 import { AgentGroup } from "./groups/agent.js"
 import { AppGroup, AppSkillsGroup } from "./groups/app.js"
@@ -48,6 +49,77 @@ import { TaskActivityGroup } from "./groups/task-activity.js"
 import { TaskCommentGroup } from "./groups/task-comment.js"
 import { TemplateCatalogGroup, TemplateInstallGroup } from "./groups/templates.js"
 import { ViewGroup } from "./groups/view.js"
+import { ApiVersion } from "./api-version.js"
+
+const Operation = Schema.Struct({
+  parameters: Schema.Array(Schema.Unknown),
+  security: Schema.Array(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+})
+
+const Document = Schema.Struct({
+  components: Schema.Struct({ securitySchemes: Schema.Record(Schema.String, Schema.Unknown) }),
+  paths: Schema.Record(Schema.String, Schema.Record(Schema.String, Schema.Unknown)),
+})
+
+const versioned = (spec: Record<string, unknown>) => {
+  if (!Schema.is(Document)(spec)) throw new Error("OpenAPI document has no components or paths")
+  return {
+    ...spec,
+    components: {
+      ...spec.components,
+      parameters: {
+        [ApiVersion.header]: {
+          name: ApiVersion.header,
+          in: "header",
+          required: false,
+          description: `The API version the request is written for. Ren serves version ${ApiVersion.current} and answers any other value with 400 and the code \`unsupported_api_version\`. REST operation responses carry this header with the version that served them.`,
+          schema: { type: "string", enum: [ApiVersion.current] },
+        },
+      },
+      securitySchemes: {
+        ...spec.components.securitySchemes,
+        oauth2: {
+          type: "oauth2",
+          description:
+            "OAuth 2.1 with PKCE. Discover the authorization server from /.well-known/oauth-protected-resource, and request the token for the resource /mcp.",
+          flows: {
+            authorizationCode: {
+              authorizationUrl: "/auth/oauth2/authorize",
+              tokenUrl: "/auth/oauth2/token",
+              refreshUrl: "/auth/oauth2/token",
+              scopes: {
+                ren: "Call the Ren API as the person who signed in, in the organization they picked, with the access their role gives.",
+                offline_access: "Get a refresh token, which lasts 30 days.",
+                openid: "Get an ID token for the person who signed in.",
+                profile: "Read the person's name and picture.",
+                email: "Read the person's email address.",
+              },
+            },
+          },
+        },
+      },
+    },
+    paths: Object.fromEntries(
+      Object.entries(spec.paths).map(([path, item]) => [
+        path,
+        Object.fromEntries(
+          Object.entries(item).map(([method, operation]) => [
+            method,
+            Schema.is(Operation)(operation)
+              ? {
+                  ...operation,
+                  parameters: [...operation.parameters, { $ref: `#/components/parameters/${ApiVersion.header}` }],
+                  security: operation.security.flatMap((requirement) =>
+                    "bearer" in requirement ? [requirement, { oauth2: ["ren"] }] : [requirement],
+                  ),
+                }
+              : operation,
+          ]),
+        ),
+      ]),
+    ),
+  }
+}
 
 export const Api = HttpApi.make("server")
   .add(HealthGroup)
@@ -112,7 +184,8 @@ export const Api = HttpApi.make("server")
   .annotateMerge(
     OpenApi.annotations({
       title: "Ren API",
-      version: "0.0.0",
-      description: "Ren HTTP API.",
+      version: ApiVersion.current,
+      description: `Ren HTTP API, version ${ApiVersion.current}. Ren keeps existing operations compatible within a version. The changelog announces deprecations; \`Deprecation\` and \`Sunset\` headers signal deprecation and any scheduled retirement date. Rate limit: each address gets the number of requests in the \`RateLimit-Policy\` response header per 300 seconds; past it, Ren answers 429 with \`Retry-After\`. Docs: https://useren.ai/docs/developers/api/`,
+      transform: versioned,
     }),
   )

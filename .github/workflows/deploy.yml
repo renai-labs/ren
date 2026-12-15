@@ -321,6 +321,7 @@ jobs:
           bucket="$DEPLOY-app-$(aws sts get-caller-identity --query Account --output text)"
           aws s3 sync packages/site/dist/_astro/ "s3://$bucket/_astro/" --cache-control "public, max-age=31536000, immutable" --only-show-errors
           aws s3 sync packages/site/dist/ "s3://$bucket/" --exclude "_astro/*" --exclude "app/*" --exclude "ren/*" --cache-control "no-cache" --delete --only-show-errors
+          aws s3 cp packages/site/dist/.well-known/api-catalog "s3://$bucket/.well-known/api-catalog" --content-type 'application/linkset+json; profile="https://www.rfc-editor.org/info/rfc9727"' --cache-control "no-cache" --only-show-errors
           aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/*" --query Invalidation.Status --output text
 
   egress:

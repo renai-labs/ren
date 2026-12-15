@@ -62,8 +62,8 @@ const DEVELOPERS: Section = {
       title: "Get started",
       items: [
         { slug: "developers", label: "Overview" },
-        "developers/cli",
-        "developers/mcp",
+        { slug: "developers/cli", label: "CLI" },
+        { slug: "developers/mcp", label: "MCP" },
         "developers/import-agent",
         "developers/inference-setup",
         "developers/opencode-plugin",
@@ -89,7 +89,12 @@ const DEVELOPERS: Section = {
     },
     {
       title: "Reference",
-      items: ["developers/cli-commands", "developers/api", "developers/llms-txt", "developers/self-hosting"],
+      items: [
+        "developers/cli-commands",
+        { slug: "developers/api", label: "API reference" },
+        "developers/llms-txt",
+        "developers/self-hosting",
+      ],
     },
   ],
 }
