@@ -125,15 +125,64 @@ export const nameAgents = (resolution: Resolution, input: TemplateInstall.Input,
   return { agents, problems }
 }
 
-export const nameApps = (apps: Template.Fragment["apps"], taken: ReadonlyArray<string>) => {
+export const bind = (source: Template.Fragment, taken: ReadonlyArray<string>, folder: string | undefined) => {
   const used = new Set(taken)
-  return Object.entries(apps).map(([slug, app]) => ({
+  const names = new Map(
+    Object.values(source.apps).flatMap((app) =>
+      Object.keys(app.skills).map((skill) => [skill, free(used, skill)] as const),
+    ),
+  )
+  const text = (value: string) =>
+    value.replaceAll(/`([^`\n]+)`/gu, (original: string, path: string) => {
+      if (folder && Object.hasOwn(source.memory, path)) return `\`${folder}/${path}\``
+      const [skill, ...rest] = path.split("/")
+      const name = skill && names.get(skill)
+      return name ? `\`${[name, ...rest].join("/")}\`` : original
+    })
+  const apps = Object.entries(source.apps).map(([slug, app]) => ({
     slug,
     app: {
       ...app,
       skills: Object.fromEntries(
-        Object.entries(app.skills).map(([skill, content]) => [free(used, skill), content] as const),
+        Object.entries(app.skills).map(
+          ([skill, content]) =>
+            [
+              names.get(skill) ?? skill,
+              content.type === "content"
+                ? {
+                    ...content,
+                    instructions: text(content.instructions),
+                    files: Object.fromEntries(
+                      Object.entries(content.files).map(([path, body]) => [
+                        path,
+                        path.endsWith(".md") ? text(body) : body,
+                      ]),
+                    ),
+                  }
+                : content,
+            ] as const,
+        ),
       ),
     },
   }))
+  const instructions = [
+    ...(folder
+      ? [
+          `Read \`${folder}/memory.md\` first. Use this space’s memory tools with the current spaceId. All template memory paths, including new files, belong under \`${folder}/\`. Keep the space root and other folders separate.`,
+        ]
+      : []),
+    ...(names.size
+      ? [
+          `Installed skill IDs: ${[...names.values()].join(", ")}. Load each needed skill by ID with the skill tool. For skill/file references, load that skill first and resolve the file under its returned base directory.`,
+        ]
+      : []),
+  ]
+  const settings = (value: Template.Fragment["settings"]) => ({
+    ...value,
+    ...(value.instructions && { instructions: text(value.instructions) }),
+    permissions: value.permissions.map((rule) =>
+      rule.action === "skill" ? { ...rule, resource: names.get(rule.resource) ?? rule.resource } : rule,
+    ),
+  })
+  return { apps, text, settings, instructions }
 }

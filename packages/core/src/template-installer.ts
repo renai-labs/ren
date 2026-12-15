@@ -152,12 +152,11 @@ const noteKept = (notes: Notes, scope: Scope) => {
   const kept = new Set(scope.resolved.channels.map((channel) => channel.slug))
   for (const slug of Object.keys(scope.source.channels)) if (!kept.has(slug)) notes.skip("channel", slug)
   if (!scope.existing) return
-  if (Object.keys(scope.source.memory).length) notes.skip("memory", "Keep this space’s memory")
   if (Object.values(scope.source.settings).some((value) => !Array.isArray(value) || value.length > 0))
     notes.skip("settings", "Keep this space’s settings")
 }
 
-const noteApps = (notes: Notes, scope: Scope, apps: ReturnType<typeof TemplateChoices.nameApps>) => {
+const noteApps = (notes: Notes, scope: Scope, apps: ReturnType<typeof TemplateChoices.bind>["apps"]) => {
   for (const item of apps) {
     const skills = `Skills: ${Object.keys(item.app.skills).join(", ")}.`
     notes.add(
@@ -521,7 +520,13 @@ export const layer = Layer.effect(
       const target = yield* targetOf(actor, input.destination)
       const taken = yield* takenNames(actor, source)
       const named = TemplateChoices.nameAgents(resolved, input, taken.agents)
-      const installApps = TemplateChoices.nameApps(source.apps, taken.skills)
+      const paths = Object.keys(source.memory)
+      const files =
+        paths.length && target.kind === "existing" ? yield* memory.list(actor, { spaceId: target.spaceId }) : []
+      const folder = paths.length
+        ? TemplateChoices.free(new Set(files.map((path) => path.split("/").at(0) ?? "")), entry.slug)
+        : undefined
+      const bound = TemplateChoices.bind(source, taken.skills, folder)
       const notes = notesOf([...resolved.problems, ...named.problems])
       const scope: Scope = {
         actor,
@@ -536,7 +541,8 @@ export const layer = Layer.effect(
       noteFactoryAndSchedules(notes, scope)
       noteStartProblems(notes, scope)
       noteKept(notes, scope)
-      noteApps(notes, scope, installApps)
+      if (folder) notes.add("create", "memory", `${folder}/`)
+      noteApps(notes, scope, bound.apps)
       const live = yield* inspect(notes, scope)
       noteWebhooks(notes, scope, live.dependencies)
       const channels = yield* bindChannels(notes, scope)
@@ -552,7 +558,8 @@ export const layer = Layer.effect(
         resolved,
         target,
         installAgents: named.agents,
-        installApps,
+        bound,
+        folder,
         source,
         channels,
         dependencies: live.dependencies,
@@ -575,7 +582,6 @@ export const layer = Layer.effect(
 
     const seedNewSpace = Effect.fnUntraced(function* (
       tx: Database.Transaction,
-      actor: Actor.Info,
       plan: Plan,
       spaceId: SpaceSchema.ID,
       created: Created,
@@ -586,9 +592,7 @@ export const layer = Layer.effect(
         yield* tx
           .insert(table.app_profile_space)
           .values([...plan.grants].map((profileId) => ({ profile_id: profileId, space_id: spaceId })))
-      yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
-      for (const [path, content] of Object.entries(plan.source.memory))
-        yield* memory.write(actor, { spaceId, path, content })
+      yield* SettingsRows.write(tx, { space_id: spaceId }, plan.bound.settings(plan.source.settings))
     })
 
     const addAppAccounts = Effect.fnUntraced(function* (
@@ -625,7 +629,7 @@ export const layer = Layer.effect(
       spaceId: SpaceSchema.ID,
       created: Created,
     ) {
-      for (const item of plan.installApps) {
+      for (const item of plan.bound.apps) {
         const installed = `${item.slug}-${suffix()}`
         const added = yield* apps.create(actor, { ...item.app, slug: installed, ownerSpaceId: spaceId })
         created.push({ kind: "app", id: added.id, name: installed, source: item.slug })
@@ -648,11 +652,13 @@ export const layer = Layer.effect(
       if (global) ids.set("ren", global)
       for (const item of plan.installAgents) {
         const description = item.declaration.description
+        const settings = plan.bound.settings(item.declaration.settings)
+        const instructions = [...plan.bound.instructions, settings.instructions].filter(Boolean).join("\n\n")
         const added = yield* agents.create(actor, {
           ownerSpaceId: spaceId,
           name: item.name,
           isSubagent: item.declaration.isSubagent,
-          settings: item.declaration.settings,
+          settings: { ...settings, ...(instructions && { instructions }) },
           // ast-grep-ignore: no-nullish-comparison, -- an empty description is written as given
           ...(description !== undefined && { description }),
         })
@@ -707,7 +713,7 @@ export const layer = Layer.effect(
           spaceId,
           slug: schedule.slug,
           name: declaration.name ?? schedule.slug,
-          message: declaration.message,
+          message: plan.bound.text(declaration.message),
           when: {
             cron: declaration.cron,
             timeZone: declaration.timeZone,
@@ -725,7 +731,7 @@ export const layer = Layer.effect(
         return Effect.succeed({
           _tag: "custom" as const,
           name: hook.name ?? slug,
-          message: hook.message,
+          message: plan.bound.text(hook.message),
           parser: Struct.pick(hook, [
             "signature",
             "handshake",
@@ -781,7 +787,9 @@ export const layer = Layer.effect(
             installId: channel.installId,
             place: channel.place,
             spaceId,
-            triggers: channel.triggers,
+            triggers: channel.triggers.map((trigger) =>
+              trigger.prompt ? { id: trigger.id, prompt: plan.bound.text(trigger.prompt) } : trigger,
+            ),
             fallback: channel.fallback,
             ...(agentId && { agentId }),
           },
@@ -802,7 +810,7 @@ export const layer = Layer.effect(
         const added = yield* tasks.create(actor, {
           spaceId,
           title: item.task.title,
-          description: item.task.description,
+          description: plan.bound.text(item.task.description),
           agentId: yield* resolveAgent(item.task.agent),
         })
         created.push({ kind: "task", id: added.id, name: `${added.identifier} ${added.title}`, source: item.slug })
@@ -820,7 +828,17 @@ export const layer = Layer.effect(
       )
       const space = yield* destinationSpace(actor, plan)
       const created: Created = []
-      yield* seedNewSpace(tx, actor, plan, space.id, created)
+      yield* seedNewSpace(tx, plan, space.id, created)
+      if (plan.folder) {
+        // oxlint-disable-next-line ren/no-comments -- Only seed the approved catalog files as the installer. An originating chat cannot edit another space's memory.
+        const installer = Struct.omit(actor, ["agent"])
+        for (const [file, content] of Object.entries(plan.source.memory)) {
+          const path = `${plan.folder}/${file}`
+          if (!Schema.is(Memory.SafePath)(path))
+            return yield* new Primitive.Invalid({ message: `Invalid template memory file: ${file}` })
+          yield* memory.write(installer, { spaceId: space.id, path, content: plan.bound.text(content), mode: "create" })
+        }
+      }
       yield* addAppAccounts(tx, actor, plan, space, created)
       yield* addApps(actor, plan, space.id, created)
       const resolveAgent = yield* addAgents(tx, actor, plan, space.id, created)
@@ -829,7 +847,9 @@ export const layer = Layer.effect(
       yield* addWebhooks(actor, plan, input, space.id, resolveAgent, created)
       yield* addChannels(actor, plan, space.id, resolveAgent, created)
       yield* addTasks(actor, plan, space.id, resolveAgent, created)
-      return { spaceId: space.id, created }
+      const owner = plan.resolved.onboarding.find((item) => !plan.source.agents[item.task.agent]?.isSubagent)?.task
+        .agent
+      return { spaceId: space.id, created, ...(owner && { onboardingAgentId: yield* resolveAgent(owner) }) }
     })
 
     return Service.of({

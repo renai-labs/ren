@@ -1,6 +1,6 @@
 import { useKeyboardChatComposerInset } from "@legendapp/list/keyboard"
 import { useAtomRefresh } from "@effect/atom-react"
-import { ChatState, Composer, ModelChoice, SessionLive, SessionTitle } from "@ren/chat"
+import { ChatState, Composer, Mentions, ModelChoice, SessionLive, SessionTitle } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
 import type { SessionCapabilities } from "@ren/schema/session/capabilities"
@@ -9,7 +9,7 @@ import type { SessionModel } from "@ren/schema/session/model"
 import type { SessionInfo } from "@ren/client"
 import { Seed, SessionPages } from "@ren/client/react"
 import { ErrorText } from "@ren/util/error-text"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { AsyncResult } from "effect/reactivity"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Drawer } from "expo-router/drawer"
@@ -131,7 +131,7 @@ interface DraftHandle {
 
 function ChatComposer(props: {
   readonly id: Session.ID
-  readonly spaceId: string | undefined
+  readonly info: SessionInfo | undefined
   readonly running: boolean
   readonly capabilities: SessionCapabilities.Info | undefined
   readonly models: ReturnType<typeof useSessionModel>
@@ -141,11 +141,14 @@ function ChatComposer(props: {
   readonly onStop: () => void
 }) {
   const prompt = ChatReact.usePrompt(props.id)
+  const create = useMutation(Api.query.session.create.mutationOptions())
+  const router = useRouter()
   const [draft, setDraft] = useState<Composer.Draft>(Composer.empty)
-  const attachments = useAttachments({ sessionId: props.id, spaceId: props.spaceId, draft, update: setDraft })
+  const spaceId = props.info?.spaceId
+  const attachments = useAttachments({ sessionId: props.id, spaceId, draft, update: setDraft })
   const mentions = useMentions({
     root: props.id,
-    spaceId: props.spaceId,
+    spaceId,
     draft,
     update: setDraft,
     onError: props.onError,
@@ -169,15 +172,28 @@ function ChatComposer(props: {
     props.onSent()
     void mentions
       .prepare()
-      .then(() =>
-        prompt({
+      .then(async () => {
+        const agentId = mentions.target(text)
+        const files = Composer.files(draft)
+        const resolved = mentions.resolve(text)
+        const next = Mentions.handoff({ agentId: props.info?.agentId, spaceId }, agentId, {
+          id: messageID,
+          text: resolved.text,
+          files,
+        })
+        if (next) {
+          await create.mutateAsync({ ...next, ...models.selection })
+          router.navigate({ pathname: "/chat/[id]", params: { id: next.id } })
+          return
+        }
+        await prompt({
           id: messageID,
           delivery: submission.delivery,
-          files: Composer.files(draft),
-          ...mentions.resolve(text),
+          files,
+          ...resolved,
           ...models.selection,
-        }),
-      )
+        })
+      })
       .catch((cause: unknown) => {
         setDraft((current) => Composer.restore(current, submission.sent, messageID))
         props.onError(ErrorText.of(cause, "Couldn’t send your message. Your draft has been kept."))
@@ -185,7 +201,7 @@ function ChatComposer(props: {
   }
   return (
     <>
-      <MentionedApps spaceId={props.spaceId} apps={mentions.mentioned} />
+      <MentionedApps spaceId={spaceId} apps={mentions.mentioned} />
       <PromptInput
         value={draft.text}
         onChange={mentions.change}
@@ -194,7 +210,7 @@ function ChatComposer(props: {
         running={props.running}
         attachments={attachments}
         suggest={mentions.suggestions}
-        {...(props.spaceId && { space: { id: props.spaceId, onMentionApp: mentions.mention } })}
+        {...(spaceId && { space: { id: spaceId, onMentionApp: mentions.mention } })}
         {...(models.choosable && {
           model: { models: models.models, value: models.model, onChange: models.choose },
         })}
@@ -364,8 +380,8 @@ function Chat(props: { readonly id: Session.ID }) {
           ) : null}
           {blocked ? null : (
             <ChatComposer
+              info={info}
               id={id}
-              spaceId={info?.spaceId}
               running={view.running}
               capabilities={info?.capabilities}
               models={models}

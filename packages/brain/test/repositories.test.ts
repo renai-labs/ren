@@ -98,7 +98,7 @@ it.live("a chat starts while GitHub holds the lookup; ready waits for it and giv
       {
         type: "ready",
         alias: "docs",
-        description: "Docs",
+        description: expect.stringContaining(`https://github.com/acme/docs/blob/${commit}/`),
         path: `github.com/acme/docs/${commit.slice(0, 12)}`,
         copy: {
           type: "archive",

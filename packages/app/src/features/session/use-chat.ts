@@ -12,7 +12,7 @@ import {
   TimelineDetail,
   type ChatSession,
   type Family,
-  type Mentions,
+  Mentions,
 } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
@@ -20,6 +20,7 @@ import { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import type { SessionInfo } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
+import { useNavigate } from "@tanstack/react-router"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { toast } from "@ren/ui/sonner"
@@ -51,6 +52,7 @@ export interface WorkspaceCommands {
 
 function useChatSuggestions(input: {
   root: Session.ID
+  agentId: string | null | undefined
   capabilities: SessionInfo["capabilities"] | undefined
   messages: ReadonlyArray<SessionMessage.Info>
   reverted: boolean
@@ -66,6 +68,9 @@ function useChatSuggestions(input: {
   rename: (title: string) => Promise<unknown>
   apps: () => void
 }) {
+  const { api } = RouterContext.useRouterContext()
+  const create = useMutation(api.session.create.mutationOptions())
+  const navigate = useNavigate()
   const compact = ChatReact.useAction(input.root, (opened, next: SessionModel.Ref | undefined) => opened.compact(next))
   const revert = ChatReact.useAction(input.root, (opened, id: SessionMessage.ID) => opened.revert(id))
   const redo = ChatReact.useAction(input.root, (opened) => opened.redo)
@@ -121,13 +126,20 @@ function useChatSuggestions(input: {
       }
       if (slash) return command({ name: slash.name, ...suggestions.resolve(slash.text), ...selection })
       const presentation = request.presentation
-      const resolved = suggestions.resolve(presentation?.displayText ?? request.text)
+      const display = presentation?.displayText ?? request.text
+      const resolved = suggestions.resolve(display)
+      const text = presentation
+        ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
+        : resolved.text
+      const next = Mentions.handoff(input, suggestions.target(display), { ...request, text })
+      if (next)
+        return create
+          .mutateAsync({ ...next, model: request.model })
+          .then(() => navigate({ to: "/sessions/$sessionId", params: { sessionId: next.id } }))
       return prompt({
         ...request,
         ...resolved,
-        text: presentation
-          ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
-          : resolved.text,
+        text,
         ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
       })
     },
@@ -324,6 +336,7 @@ export function useChat(
     root,
     child,
     title,
+    agentId: stored.data?.agentId,
     spaceId,
     spaceName,
     viewer: viewerOf(me.user),
@@ -519,6 +532,7 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
   const switchTo = Composer.switching(draft, chat.chatModel)
   const suggestions = useChatSuggestions({
     root: chat.root,
+    agentId: chat.agentId,
     capabilities: chat.capabilities,
     messages: chat.messages,
     reverted: chat.reverted,

@@ -280,11 +280,17 @@ const submitShortcut = (event: ReactKeyboardEvent<HTMLFormElement>) => {
   event.currentTarget.requestSubmit()
 }
 
-function useTaskForm(spaceId: string, parentId: string | undefined, titleRef: RefObject<HTMLTextAreaElement | null>) {
+function useTaskForm(
+  spaceId: string,
+  parentId: string | undefined,
+  titleRef: RefObject<HTMLTextAreaElement | null>,
+  agentId = "none",
+) {
   const { api } = RouterContext.useRouterContext()
   const held = useHeldFiles()
   const mutation = useMutation(api.task.create.mutationOptions())
-  const [draft, setDraft] = useState(() => Tasks.draft(spaceId))
+  const initial = (next: string) => ({ ...Tasks.draft(next), agentId: next === spaceId ? agentId : "none" })
+  const [draft, setDraft] = useState(() => initial(spaceId))
   const [missing, setMissing] = useState(false)
   const set = (patch: Partial<Tasks.Draft>) => setDraft((current) => ({ ...current, ...patch }))
   return {
@@ -293,7 +299,7 @@ function useTaskForm(spaceId: string, parentId: string | undefined, titleRef: Re
     held,
     missing,
     pending: mutation.isPending,
-    reset: (next: string) => setDraft(Tasks.draft(next)),
+    reset: (next: string) => setDraft(initial(next)),
     setTitle: (title: string) => {
       set({ title })
       setMissing(false)
@@ -320,6 +326,7 @@ function useTaskForm(spaceId: string, parentId: string | undefined, titleRef: Re
 }
 
 export function NewTaskDialog(props: {
+  agentId?: string | undefined
   trigger?: ReactElement | undefined
   children?: ReactNode
   spaceId?: string | undefined
@@ -334,7 +341,7 @@ export function NewTaskDialog(props: {
   const [createMore, setCreateMore] = useState(false)
   const [created, setCreated] = useState(0)
   const titleRef = useRef<HTMLTextAreaElement>(null)
-  const form = useTaskForm(defaultSpace, props.parent?.id, titleRef)
+  const form = useTaskForm(defaultSpace, props.parent?.id, titleRef, props.agentId)
   const draft = form.draft
   const set = form.set
   const spaceId = draft.spaceId || defaultSpace

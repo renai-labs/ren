@@ -309,9 +309,32 @@ function UsesRow(
   )
 }
 
-function NewSpaceRows(props: { entry: Template.Entry }) {
+function SpaceRows(props: FormProps) {
   const fragment = props.entry.fragment
   const files = Object.keys(fragment.memory)
+  const folder = props.plan?.changes.find((change) => change.kind === "memory" && change.action === "create")?.name
+  const skipped = props.plan?.changes.filter(
+    (change) => change.action === "skip" && (change.kind === "schedule" || change.kind === "webhook"),
+  )
+  return (
+    <>
+      {files.length ? (
+        <GridRow label="Memory">
+          <Item name={folder ?? `${props.entry.slug}/`} meta={files.join(", ")} />
+        </GridRow>
+      ) : null}
+      {skipped?.length ? (
+        <GridRow label="Automations">
+          <Item name="Not added to existing spaces" meta={skipped.map((change) => change.name).join(", ")} />
+        </GridRow>
+      ) : null}
+      {props.draft.destination === "new" ? <SettingsRow entry={props.entry} /> : null}
+    </>
+  )
+}
+
+function SettingsRow(props: { entry: Template.Entry }) {
+  const fragment = props.entry.fragment
   const settings = [
     fragment.settings.instructions ? "Instructions" : undefined,
     fragment.settings.model ? "A model" : undefined,
@@ -322,19 +345,11 @@ function NewSpaceRows(props: { entry: Template.Entry }) {
       ? `${fragment.settings.references.length} ${fragment.settings.references.length === 1 ? "reference" : "references"}`
       : undefined,
   ].filter((part) => part !== undefined)
+  if (!settings.length) return null
   return (
-    <>
-      {files.length ? (
-        <GridRow label="Memory">
-          <Item name={files.join(", ")} meta="Memory for the new space" />
-        </GridRow>
-      ) : null}
-      {settings.length ? (
-        <GridRow label="Settings">
-          <Item name={settings.join(", ")} meta="Copied into the new space" />
-        </GridRow>
-      ) : null}
-    </>
+    <GridRow label="Settings">
+      <Item name={settings.join(", ")} meta="Copied into the new space" />
+    </GridRow>
   )
 }
 
@@ -630,7 +645,7 @@ function InstallRows(
         <AgentsRow {...props} />
         {fresh ? <FactoryRow entry={props.entry} /> : null}
         <UsesRow {...props} />
-        {fresh ? <NewSpaceRows entry={props.entry} /> : null}
+        <SpaceRows {...props} />
         {kinds.map((kind) => (
           <ChannelRow key={kind} {...props} kind={kind} />
         ))}
