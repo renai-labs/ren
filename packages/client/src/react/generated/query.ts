@@ -133,6 +133,7 @@ import type {
   WebhookRevealSigningSecretInput,
   WebhookTestInput,
   WebhookReplayInput,
+  WebhookRequestSetupInput,
   WebhookRequestListInput,
   WebhookRequestGetInput,
   ArtifactListInput,
@@ -1481,6 +1482,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["webhook", "replay"] as const,
             mutationFn: (input: WebhookReplayInput) => client["webhook"]["replay"](input),
+          }),
+      },
+      requestSetup: {
+        mutationKey: () => ["webhook", "requestSetup"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["webhook", "requestSetup"] as const,
+            mutationFn: (input: WebhookRequestSetupInput) => client["webhook"]["requestSetup"](input),
           }),
       },
     },

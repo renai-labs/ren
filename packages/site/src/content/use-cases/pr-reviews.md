@@ -34,7 +34,7 @@ Ren reviews a PR when you open it, or when you mark it ready for review. It read
 ## How it works
 
 1. Connect GitHub, choose the repositories Ren can see, and link each one to a space.
-2. Turn on **Review pull requests when ready** for the repository.
+2. Turn on **Pull request ready for review** for the repository.
 3. Open a PR. Ren reviews it and comments on the lines.
 4. Commit a suggestion, or reply with `@renagent` to ask for a change.
 

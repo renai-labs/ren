@@ -141,7 +141,7 @@ function TriggerLabel(props: { trigger: ChannelTrigger }) {
       htmlFor={`trigger-${trigger.id}`}
       className="min-h-9 cursor-pointer flex-wrap justify-between gap-x-2 gap-y-0 font-normal"
     >
-      {trigger.id === "pull_request_ready" ? "Pull request ready for review" : trigger.title}
+      {trigger.title}
       {trigger.id === "release_published" ? (
         <span aria-hidden className="text-xs text-muted-foreground">
           Includes prereleases

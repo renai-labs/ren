@@ -266,7 +266,7 @@ describe("GitHub", () => {
       const merged = yield* closed({ merged: true })
       expect(merged).toMatchObject({
         ...signal,
-        event: { trigger: "pull_request_merged", sender: { handle: "octocat" } },
+        event: { trigger: "pull_request_merged", sender: { handle: "octocat" }, threadless: true },
       })
       if (merged._tag !== "Event") return yield* Effect.die(new Error("Missing merge event"))
       expect(merged.event.thread.id).not.toBe("8812:41")
@@ -315,7 +315,13 @@ describe("GitHub", () => {
           Effect.gen(function* () {
             if (each.parsed._tag !== "Event") return yield* Effect.die(new Error(`Missing ${each.trigger}`))
             const event = each.parsed.event
-            expect(event).toMatchObject({ trigger: each.trigger, install, place: { id: "42" }, eventId: "d-1" })
+            expect(event).toMatchObject({
+              trigger: each.trigger,
+              install,
+              place: { id: "42" },
+              eventId: "d-1",
+              threadless: true,
+            })
             expect(Option.getOrThrow(yield* provider.context(event)).text).toContain(each.detail)
             expect(JSON.stringify(event)).not.toContain("private release text")
             const target = { install, place: "acme/api", thread: event.thread.id, message: event.message }

@@ -270,6 +270,8 @@ import type {
   WebhookTestOutput,
   WebhookReplayInput,
   WebhookReplayOutput,
+  WebhookRequestSetupInput,
+  WebhookRequestSetupOutput,
   WebhookRequestListInput,
   WebhookRequestListOutput,
   WebhookRequestGetInput,
@@ -2394,6 +2396,18 @@ export function make(options: ClientOptions) {
           {
             method: "POST",
             path: `/webhooks/${encodeURIComponent(input.id)}/replay`,
+            body: {},
+            successStatus: 200,
+            declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      requestSetup: (input: WebhookRequestSetupInput, requestOptions?: RequestOptions) =>
+        request<WebhookRequestSetupOutput>(
+          {
+            method: "POST",
+            path: `/webhooks/${encodeURIComponent(input.id)}/requestSetup`,
             body: {},
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],

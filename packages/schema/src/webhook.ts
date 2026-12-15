@@ -305,6 +305,12 @@ export const Replayed = Schema.Struct({
   }),
 }).annotate({ identifier: "Webhook.Replayed" })
 
+export interface SetupRequest extends Schema.Schema.Type<typeof SetupRequest> {}
+export const SetupRequest = Schema.Struct({ id: ID, spaceId: Space.ID }).annotate({
+  identifier: "Webhook.SetupRequest",
+  description: "A webhook whose setup card the person sees in this chat.",
+})
+
 const agentField = Schema.optionalKey(
   Agent.Name.annotate({ description: "Without it, a new chat gets the space’s default settings." }),
 )
@@ -352,5 +358,6 @@ export const definition = Primitive.define({
     revealSigningSecret: { input: NoInput, result: Secret },
     test: { input: TestInput, result: TestResult },
     replay: { input: NoInput, result: Replayed },
+    requestSetup: { input: NoInput, result: SetupRequest },
   },
 })
