@@ -180,7 +180,10 @@ export const layer = Layer.effect(
           .where(and(eq(states.state, query.state ?? ""), isNull(states.consumed_at)))
           .returning()
           .pipe(Effect.orDie)).at(0)
-        if (!row) return failed("This link request was already used, or Ren did not make it. Start again.")
+        if (!row)
+          return failed(
+            "This link request was already used, ended when you signed out, or Ren did not make it. Start again.",
+          )
         const organizationId = row.organization_id
         if (row.expires_at.getTime() <= now) return failed("This link request expired. Start again.", organizationId)
         if (
