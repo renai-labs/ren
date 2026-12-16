@@ -27,6 +27,7 @@ import {
 import { PersonAvatar } from "../../components/person-avatar.js"
 import { Platform } from "../../platform/platform.js"
 import { canAdministerOptions } from "../../lib/auth.js"
+import { Channels } from "../../lib/channels.js"
 import { errorMessage } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
@@ -65,6 +66,14 @@ const linkErrors: Readonly<Record<string, string>> = {
   unable_to_link_account: "Ren couldn’t link this GitHub account. Check that it has a verified email on GitHub.",
 }
 
+const accountDescription = (state: { readonly linked: boolean; readonly installed: boolean | undefined }) => {
+  if (state.linked)
+    return `Ren recognizes you by this account when you mention ${bot} on GitHub, in every Ren organization you belong to.`
+  if (state.installed === false)
+    return "Your admin connects repositories in the Repositories tab. Link here so Ren knows which GitHub user you are."
+  return `Link GitHub to sign in to Ren, use GitHub in your personal spaces, and be recognized when you mention ${bot}. This applies across your Ren organizations. It does not install Ren on repositories.`
+}
+
 function YourAccount() {
   const { api, auth } = RouterContext.useRouterContext()
   const platform = Platform.usePlatform()
@@ -73,6 +82,10 @@ function YourAccount() {
   const me = useMe()
   const shapeId = useShapeId("github-account")
   const status = useQuery(api["github-account"].get.queryOptions())
+  const installed = useQuery({
+    ...Channels.installsOptions(api),
+    select: (installs) => installs.items.some((install) => install.provider === "github"),
+  })
   const unlink = useMutation(api["github-account"].unlink.mutationOptions())
   const [redirecting, setRedirecting] = useState(false)
   const [confirming, setConfirming] = useState<"link" | "unlink">()
@@ -104,11 +117,7 @@ function YourAccount() {
   return (
     <Section
       title="Your GitHub account"
-      description={
-        found?.linked
-          ? `Ren recognizes you by this account when you mention ${bot} on GitHub, in every Ren organization you belong to.`
-          : `Link GitHub to sign in to Ren, use GitHub in your personal spaces, and be recognized when you mention ${bot}. This applies across your Ren organizations. It does not install Ren on repositories.`
-      }
+      description={accountDescription({ linked: Boolean(found?.linked), installed: installed.data })}
     >
       {search.error ? (
         <Alert variant="destructive" className={appeared}>
