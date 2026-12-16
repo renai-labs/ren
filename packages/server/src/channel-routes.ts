@@ -39,7 +39,8 @@ export const layer = HttpRouter.use((router) =>
           Option.match(provider, { onNone: () => "settings/channels", onSome: (id) => `settings/channels/${id}` }),
           app,
         )
-        if (!outcome.ok) target.searchParams.set("error", outcome.reason)
+        if (!outcome.ok && outcome.choices) target.searchParams.set("choose", JSON.stringify(outcome.choices))
+        else if (!outcome.ok) target.searchParams.set("error", outcome.reason)
         if (outcome.ok && outcome.name) target.searchParams.set("installed", outcome.name)
         return HttpServerResponse.redirect(target.toString(), { status: 302 })
       }),

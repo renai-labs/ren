@@ -213,6 +213,12 @@ const supported = (event: string) =>
   event === "pull_request" || Object.hasOwn(repositoryEvents, event) || Object.hasOwn(commentEvents, event)
 
 export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
+  const ownedBy = (userToken: Redacted.Redacted, userId: number, installation: GitHubApp.Reachable) => {
+    if (installation.targetType === "User") return Effect.succeed(installation.accountId === userId)
+    if (installation.targetType === "Organization" && installation.login)
+      return app.ownsOrganization(userToken, installation.login)
+    return Effect.succeed(false)
+  }
   const secret = Redacted.value(app.settings.webhookSecret)
   const mention = new RegExp(`(?<![\\w-])@${app.settings.slug}(?:\\[bot\\])?(?![\\w-])`, "iu")
   const mentions = (text: string) => mention.test(text)
@@ -496,13 +502,14 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
         Effect.mapError((error) => new ChannelProvider.Unavailable({ message: error.message })),
       ),
     installUrl: app.installUrl,
+    claimUrl: app.authorizeUrl,
     completeInstall: Effect.fnUntraced(function* (query) {
       if (query.setup_action === "request")
         return yield* new ChannelProvider.InstallFailed({
           message: "An owner of the GitHub account has to approve the install. Install again after they approve it.",
         })
-      const installationId = query.installation_id ?? ""
-      if (!/^\d+$/u.test(installationId))
+      const named = query.installation_id
+      if (named && !/^\d+$/u.test(named))
         return yield* new ChannelProvider.InstallFailed({ message: "GitHub sent no installation." })
       if (!query.code)
         return yield* new ChannelProvider.InstallFailed({
@@ -522,22 +529,32 @@ export const make = (app: GitHubApp.Client): ChannelProvider.Provider => {
         { reachable: app.userInstallations(token.accessToken), user: app.user(token.accessToken) },
         { concurrency: 2 },
       ).pipe(Effect.catchTag("GitHubApp.Failed", unavailable))
-      if (!checked.reachable.includes(installationId))
-        return yield* new ChannelProvider.InstallFailed({
-          message: "Your GitHub account cannot reach this installation.",
-        })
-      const installation = yield* app
-        .installation(installationId)
-        .pipe(Effect.catchTag("GitHubApp.Failed", unavailable))
-      return {
-        workspace: installationId,
-        name: installation.account?.login ?? installationId,
-        botUser: app.settings.botUserId,
-        installer: {
-          accountId: String(checked.user.id),
-          credential: GitHubApp.personCredential(app.settings, checked.user, token, yield* Clock.currentTimeMillis),
-        },
-      } satisfies ChannelProvider.Installed
+      const owned = yield* Effect.filter(
+        checked.reachable,
+        (installation) => ownedBy(token.accessToken, checked.user.id, installation),
+        { concurrency: 4 },
+      ).pipe(Effect.catchTag("GitHubApp.Failed", unavailable))
+      const installer = {
+        accountId: String(checked.user.id),
+        credential: GitHubApp.personCredential(app.settings, checked.user, token, yield* Clock.currentTimeMillis),
+      }
+      const installed = owned.map(
+        (installation) =>
+          ({
+            workspace: installation.id,
+            name: installation.login ?? installation.id,
+            botUser: app.settings.botUserId,
+            installer,
+          }) satisfies ChannelProvider.Installed,
+      )
+      if (!named) return { choices: installed } satisfies ChannelProvider.Choices
+      const found = installed.find((each) => each.workspace === named)
+      if (found) return found
+      return yield* new ChannelProvider.InstallFailed({
+        message: checked.reachable.some((each) => each.id === named)
+          ? "Only an owner of this GitHub account can connect it to Ren. If you are one, the GitHub App needs the Members (read) organization permission."
+          : "Your GitHub account cannot reach this installation.",
+      })
     }),
     changedOnProvider: (query) => query.setup_action === "update" && !query.state,
     revoke: (workspace) => app.deleteInstallation(workspace).pipe(Effect.mapError(unavailable)),

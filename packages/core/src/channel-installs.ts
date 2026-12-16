@@ -5,7 +5,7 @@ import { Auth } from "@ren/schema/auth"
 import { Channel } from "@ren/schema/channel"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import type { WriteResult } from "@ren/schema/write-result"
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm"
+import { and, asc, count, desc, eq, inArray, isNull, ne } from "drizzle-orm"
 import { Clock, Context, DateTime, Effect, Layer, Option, Schema } from "effect"
 import { Random } from "@ren/util/random"
 import { Access } from "./access.js"
@@ -22,7 +22,7 @@ import { SpaceQueries } from "./space/queries.js"
 
 export type Outcome =
   | { readonly ok: true; readonly provider: Channel.Provider; readonly name: string | null }
-  | { readonly ok: false; readonly reason: string }
+  | { readonly ok: false; readonly reason: string; readonly choices?: ReadonlyArray<ChannelInstall.Choice> }
 
 export interface Interface extends Primitive.Interface<typeof ChannelInstall.definition> {
   readonly providers: Effect.Effect<typeof ChannelInstall.ProviderInfos.Type>
@@ -262,6 +262,79 @@ export const layer = Layer.effect(
         })
     })
 
+    const freeOf = Effect.fnUntraced(function* (
+      organizationId: Auth.OrganizationID,
+      provider: Channel.Provider,
+      choices: ReadonlyArray<ChannelProvider.Installed>,
+    ) {
+      if (choices.length === 0) return choices
+      const held = yield* database.db
+        .select({ workspace: table.workspace })
+        .from(table)
+        .where(
+          and(
+            eq(table.provider, provider),
+            inArray(
+              table.workspace,
+              choices.map((choice) => choice.workspace),
+            ),
+            ne(table.organization_id, organizationId),
+          ),
+        )
+        .pipe(Effect.orDie)
+      return choices.filter((choice) => !held.some((row) => row.workspace === choice.workspace))
+    })
+
+    const connect = Effect.fnUntraced(function* (
+      row: typeof states.$inferSelect,
+      provider: Channel.Provider,
+      installed: ChannelProvider.Installed,
+      checks: { readonly browser: Option.Option<Auth.UserID>; readonly starterAccounts: ReadonlyArray<string> },
+    ) {
+      const installer = installed.installer
+      if (!vouched(checks.browser, checks.starterAccounts, installer))
+        return failed("Sign in to Ren in this browser, then start the install again.")
+      return yield* database
+        .transaction((transaction) =>
+          Effect.gen(function* () {
+            const outcome = yield* claim(transaction, row.organization_id, row.initiator_user_id, provider, installed)
+            if (outcome.ok && installer) yield* link(transaction, row, provider, installer)
+            return outcome
+          }),
+        )
+        .pipe(
+          Effect.tap(
+            Effect.fnUntraced(function* (outcome) {
+              if (outcome.ok && installer?.credential)
+                yield* people.save(row.organization_id, row.initiator_user_id, installer.credential)
+              const step = outcome.ok ? channelSteps[outcome.provider] : undefined
+              if (step) yield* onboarding.record(row.organization_id, step, { actor: row.initiator_user_id })
+            }),
+          ),
+          Effect.catchTag("ChannelProvider.InstallFailed", (error) => Effect.succeed(failed(error.message))),
+        )
+    })
+
+    const choose = Effect.fnUntraced(function* (
+      row: typeof states.$inferSelect,
+      provider: Channel.Provider,
+      choices: ReadonlyArray<ChannelProvider.Installed>,
+      checks: { readonly browser: Option.Option<Auth.UserID>; readonly starterAccounts: ReadonlyArray<string> },
+    ) {
+      const free = yield* freeOf(row.organization_id, provider, choices)
+      const only = free.length === 1 ? free.at(0) : undefined
+      if (only) return yield* connect(row, provider, only, checks)
+      if (free.length === 0)
+        return failed(
+          `None of the ${Channel.titles[provider]} installations you own is free to connect. Install Ren there, or disconnect it in the Ren organization that has it.`,
+        )
+      return {
+        ok: false,
+        reason: "Pick the installation to connect.",
+        choices: free.map((choice) => ({ workspace: choice.workspace, name: choice.name })),
+      } satisfies Outcome
+    })
+
     return Service.of({
       providers: Effect.succeed({
         items: registry.providers.map((provider) => ({
@@ -344,6 +417,12 @@ export const layer = Layer.effect(
             message: `${title} is not set up on this Ren server.`,
             field: "provider",
           })
+        const claimUrl = provider.value.claimUrl
+        if (input.existing && !claimUrl)
+          return yield* new Primitive.Invalid({
+            message: `${title} cannot connect an existing installation. Connect it from the start.`,
+            field: "existing",
+          })
         const state = Random.token(32)
         const expiresAt = new Date((yield* Clock.currentTimeMillis) + ChannelInstall.stateLifetimeMinutes * 60_000)
         yield* database.db
@@ -352,12 +431,16 @@ export const layer = Layer.effect(
             state,
             organization_id: actor.organizationId,
             provider: input.provider,
+            workspace: input.existing ? (input.workspace ?? null) : null,
             initiator_user_id: actor.userId,
             expires_at: expiresAt,
           })
           .pipe(Effect.orDie)
         return {
-          redirectUrl: provider.value.installUrl(state, yield* accountsOf(actor.userId, input.provider)),
+          redirectUrl:
+            input.existing && claimUrl
+              ? claimUrl(state)
+              : provider.value.installUrl(state, yield* accountsOf(actor.userId, input.provider)),
           expiresAt: DateTime.fromDateUnsafe(expiresAt),
         }
       }),
@@ -392,36 +475,16 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie)
         if (!member) return failed("You are no longer a member of the organization that started this install.")
         const starterAccounts = yield* accountsOf(row.initiator_user_id, provider.value.id)
-        const installed = yield* Effect.result(provider.value.completeInstall(query, starterAccounts))
-        if (installed._tag === "Failure") return failed(installed.failure.message)
-        const installer = installed.success.installer
-        if (!vouched(browser, starterAccounts, installer))
-          return failed("Sign in to Ren in this browser, then start the install again.")
-        return yield* database
-          .transaction((transaction) =>
-            Effect.gen(function* () {
-              const outcome = yield* claim(
-                transaction,
-                row.organization_id,
-                row.initiator_user_id,
-                provider.value.id,
-                installed.success,
-              )
-              if (outcome.ok && installer) yield* link(transaction, row, provider.value.id, installer)
-              return outcome
-            }),
-          )
-          .pipe(
-            Effect.tap(
-              Effect.fnUntraced(function* (outcome) {
-                if (outcome.ok && installer?.credential)
-                  yield* people.save(row.organization_id, row.initiator_user_id, installer.credential)
-                const step = outcome.ok ? channelSteps[outcome.provider] : undefined
-                if (step) yield* onboarding.record(row.organization_id, step, { actor: row.initiator_user_id })
-              }),
-            ),
-            Effect.catchTag("ChannelProvider.InstallFailed", (error) => Effect.succeed(failed(error.message))),
-          )
+        const result = yield* Effect.result(
+          provider.value.completeInstall(
+            row.workspace ? { ...query, installation_id: row.workspace } : query,
+            starterAccounts,
+          ),
+        )
+        if (result._tag === "Failure") return failed(result.failure.message)
+        return yield* "choices" in result.success
+          ? choose(row, provider.value.id, result.success.choices, { browser, starterAccounts })
+          : connect(row, provider.value.id, result.success, { browser, starterAccounts })
       }),
 
       update: Effect.fn("ChannelInstalls.update")(function* (

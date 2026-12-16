@@ -3185,7 +3185,7 @@ export function make(options: ClientOptions) {
             {
               method: "POST",
               path: `/channel-installs/start`,
-              body: { provider: input["provider"] },
+              body: { provider: input["provider"], existing: input["existing"], workspace: input["workspace"] },
               successStatus: 200,
               declaredStatuses: [400, 401, 403, 404, 409],
               empty: false,

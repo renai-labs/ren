@@ -45,10 +45,25 @@ const Installation = Schema.Struct({
   account: Schema.NullOr(Schema.Struct({ login: Schema.String })),
 })
 
+const ReachableInstallation = Schema.Struct({
+  id: Schema.Number,
+  target_type: Schema.String,
+  account: Schema.NullOr(Schema.Struct({ id: Schema.Number, login: Schema.optionalKey(Schema.String) })),
+})
+
+export interface Reachable {
+  readonly id: string
+  readonly targetType: string
+  readonly accountId: number | null
+  readonly login: string | null
+}
+
 const UserInstallations = Schema.Struct({
   total_count: Schema.Number,
-  installations: Schema.Array(Schema.Struct({ id: Schema.Number })),
+  installations: Schema.Array(ReachableInstallation),
 })
+
+const Membership = Schema.Struct({ role: Schema.String, state: Schema.String })
 
 const Exchanged = Schema.Struct({
   access_token: Schema.optionalKey(Schema.String),
@@ -196,8 +211,8 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
   const userInstallationsFrom = (
     userToken: Redacted.Redacted,
     page: number,
-    ids: ReadonlyArray<string>,
-  ): Effect.Effect<ReadonlyArray<string>, Failed> =>
+    found: ReadonlyArray<Reachable>,
+  ): Effect.Effect<ReadonlyArray<Reachable>, Failed> =>
     json(
       UserInstallations,
       withToken(
@@ -207,9 +222,17 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
         userToken,
       ),
     ).pipe(
-      Effect.flatMap((found) => {
-        const all = [...ids, ...found.installations.map((installation) => String(installation.id))]
-        return found.installations.length < 100 || all.length >= found.total_count
+      Effect.flatMap((answer) => {
+        const all = [
+          ...found,
+          ...answer.installations.map((installation) => ({
+            id: String(installation.id),
+            targetType: installation.target_type,
+            accountId: installation.account?.id ?? null,
+            login: installation.account?.login ?? null,
+          })),
+        ]
+        return answer.installations.length < 100 || all.length >= answer.total_count
           ? Effect.succeed(all)
           : userInstallationsFrom(userToken, page + 1, all)
       }),
@@ -220,6 +243,8 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
     jwt,
     installUrl: (state: string) =>
       `${app.web}/apps/${encodeURIComponent(app.slug)}/installations/new?state=${encodeURIComponent(state)}`,
+    authorizeUrl: (state: string) =>
+      `${app.web}/login/oauth/authorize?${new URLSearchParams({ client_id: app.clientId, state }).toString()}`,
     exchangeCode: Effect.fn("GitHubApp.exchangeCode")(function* (code: string) {
       const answer = yield* json(
         Exchanged,
@@ -246,6 +271,18 @@ export const make = Effect.fnUntraced(function* (app: Settings) {
     }),
     userInstallations: Effect.fn("GitHubApp.userInstallations")(function* (userToken: Redacted.Redacted) {
       return yield* userInstallationsFrom(userToken, 1, [])
+    }),
+    ownsOrganization: Effect.fn("GitHubApp.ownsOrganization")(function* (userToken: Redacted.Redacted, login: string) {
+      return yield* json(
+        Membership,
+        withToken(HttpClientRequest.get(`${app.api}/user/memberships/orgs/${encodeURIComponent(login)}`), userToken),
+      ).pipe(
+        Effect.map((membership) => membership.role === "admin" && membership.state === "active"),
+        Effect.catchIf(
+          (error) => error.status === 403 || error.status === 404,
+          () => Effect.succeed(false),
+        ),
+      )
     }),
     installation: Effect.fn("GitHubApp.installation")(function* (id: string) {
       return yield* json(Installation, yield* asApp(HttpClientRequest.get(installationPath(id))))

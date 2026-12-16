@@ -58,6 +58,10 @@ export interface Installed {
   }
 }
 
+export interface Choices {
+  readonly choices: ReadonlyArray<Installed>
+}
+
 export interface Place {
   readonly id: string
   readonly name: string
@@ -93,10 +97,11 @@ export interface Provider {
     sender: Channel.Event["sender"],
   ) => Effect.Effect<Option.Option<string>, Unavailable>
   readonly installUrl: (state: string, accounts: ReadonlyArray<string>) => string
+  readonly claimUrl?: (state: string) => string
   readonly completeInstall: (
     query: Readonly<Record<string, string>>,
     accounts: ReadonlyArray<string>,
-  ) => Effect.Effect<Installed, InstallFailed>
+  ) => Effect.Effect<Installed | Choices, InstallFailed>
   readonly changedOnProvider: (query: Readonly<Record<string, string>>) => boolean
   readonly revoke: (workspace: string) => Effect.Effect<void, Unavailable>
   readonly places: (workspace: string) => Effect.Effect<ReadonlyArray<Place>, Unavailable>

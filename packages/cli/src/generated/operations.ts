@@ -2178,7 +2178,11 @@ export const ChannelPlaceList = (input: Command.Command.Config.Infer<typeof Comm
 export const ChannelInstallStart = (input: Command.Command.Config.Infer<typeof Commands.ChannelInstallStart>) =>
   Operation.run(
     ClientApi.groups["channel-connect"].endpoints["channel-install.start"],
-    { payload: { provider: input["provider"] }, input: input["input"], labels: { provider: "--provider" } },
+    {
+      payload: { provider: input["provider"], existing: input["existing"], workspace: input["workspace"] },
+      input: input["input"],
+      labels: { provider: "--provider", existing: "--existing", workspace: "--workspace" },
+    },
     (client, request) => client["channel-connect"]["channel-install"]["start"]({ ...request.payload }),
   )
 

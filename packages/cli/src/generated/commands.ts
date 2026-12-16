@@ -1019,6 +1019,14 @@ export const ChannelPlaceList = {
 
 export const ChannelInstallStart = {
   provider: Flag.Literals("provider", ["slack", "linear", "github"]).pipe(Flag.optional),
+  existing: Flag.Boolean("existing").pipe(
+    Flag.optional,
+    Flag.withDescription("Connect an installation that already exists on the provider, instead of installing again."),
+  ),
+  workspace: Flag.String("workspace").pipe(
+    Flag.optional,
+    Flag.withDescription("With existing: the installation the person picked from the choices Ren offered."),
+  ),
   input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
 }
 
