@@ -19,13 +19,3 @@ export const github_link_state = pgTable("github_link_state", {
   expires_at: timestamp().notNull(),
   consumed_at: timestamp(),
 })
-
-export const github_login = pgTable("github_login", {
-  user_id: text()
-    .$type<Auth.UserID>()
-    .primaryKey()
-    .references(() => user.id, { onDelete: "cascade" }),
-  account_id: text().notNull(),
-  login: text().notNull(),
-  updated_at: timestamp().defaultNow().notNull(),
-})

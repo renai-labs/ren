@@ -4,7 +4,7 @@ import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
 import { GitHubAccount } from "@ren/schema/github-account"
 import { Random } from "@ren/util/random"
-import { and, asc, count, eq, isNull } from "drizzle-orm"
+import { and, asc, count, eq, isNull, type SQLWrapper } from "drizzle-orm"
 import { Clock, Config, Context, Effect, Layer, Option, Schema } from "effect"
 import { Access } from "./access.js"
 import type { Actor } from "./actor.js"
@@ -80,7 +80,7 @@ export const layer = Layer.effect(
     const base = (yield* Config.String("REN_URL").pipe(Config.withDefault("http://localhost:4000"))).replace(/\/$/u, "")
     const redirectUri = `${base}/channels/github/callback`
     const account = Database.Schema.account
-    const githubLogin = Database.Schema.github_login
+    const credential = Database.Schema.credential
     const states = Database.Schema.github_link_state
     const member = Database.Schema.member
     const user = Database.Schema.user
@@ -89,20 +89,24 @@ export const layer = Layer.effect(
       if (!Auth.isRecentSignIn(caller.authenticatedAt, yield* Clock.currentTimeMillis)) return yield* notRecent
     })
 
+    const personCredentialOf = (userId: SQLWrapper) =>
+      and(
+        eq(credential.user_id, userId),
+        eq(credential.owner, "person"),
+        eq(credential.label, GitHubApp.label),
+        eq(credential.provider_account_id, account.accountId),
+      )
+
     const linkedOf = (userId: Auth.UserID) =>
       database.db
-        .select({ accountId: account.accountId, login: githubLogin.login, loginOf: githubLogin.account_id })
+        .select({ login: credential.name })
         .from(account)
-        .leftJoin(githubLogin, eq(githubLogin.user_id, account.userId))
+        .leftJoin(credential, personCredentialOf(account.userId))
         .where(and(eq(account.userId, userId), eq(account.providerId, "github")))
+        .limit(1)
         .pipe(
           Effect.orDie,
-          Effect.map((rows) =>
-            Option.map(Option.fromNullishOr(rows.at(0)), (row) => ({
-              accountId: row.accountId,
-              login: row.loginOf === row.accountId ? row.login : null,
-            })),
-          ),
+          Effect.map((rows) => Option.map(Option.fromNullishOr(rows.at(0)), (row) => ({ login: row.login }))),
         )
 
     return Service.of({
@@ -213,7 +217,6 @@ export const layer = Layer.effect(
             GitHubAccounts.bind(transaction, {
               userId: row.user_id,
               accountId: String(found.id),
-              login: found.login,
               token: approved.value.token,
             }),
           )
@@ -264,13 +267,15 @@ export const layer = Layer.effect(
             name: user.name,
             image: user.image,
             accountId: account.accountId,
-            login: githubLogin.login,
-            loginOf: githubLogin.account_id,
+            login: credential.name,
           })
           .from(member)
           .innerJoin(user, eq(user.id, member.userId))
           .leftJoin(account, github)
-          .leftJoin(githubLogin, eq(githubLogin.user_id, member.userId))
+          .leftJoin(
+            credential,
+            and(personCredentialOf(member.userId), eq(credential.organization_id, actor.organizationId)),
+          )
           .where(where)
           .orderBy(asc(user.name), asc(user.id))
           .limit(input.pageSize)
@@ -288,7 +293,7 @@ export const layer = Layer.effect(
             name: row.name,
             image: row.image,
             linked: Boolean(row.accountId),
-            login: row.accountId && row.loginOf === row.accountId ? row.login : null,
+            login: row.login,
           })),
           page: input.page,
           pageSize: input.pageSize,

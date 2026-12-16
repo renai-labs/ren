@@ -23,27 +23,10 @@ export const ownerIndex = "account_github_userId_uidx"
 export interface Binding {
   readonly userId: Auth.UserID
   readonly accountId: string
-  readonly login?: string
   readonly token?: GitHubApp.UserToken
 }
 
 const account = Database.Schema.account
-const githubLogin = Database.Schema.github_login
-
-const remember = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
-  userId: Auth.UserID,
-  accountId: string,
-  login: string,
-) {
-  const now = new Date(yield* Clock.currentTimeMillis)
-  yield* transaction
-    .insert(githubLogin)
-    .values({ user_id: userId, account_id: accountId, login, updated_at: now })
-    .onConflictDoUpdate({ target: githubLogin.user_id, set: { account_id: accountId, login, updated_at: now } })
-    .pipe(Effect.orDie)
-})
-
 export const bind = Effect.fnUntraced(function* (transaction: Database.Transaction, binding: Binding) {
   const millis = yield* Clock.currentTimeMillis
   const now = new Date(millis)
@@ -84,7 +67,6 @@ export const bind = Effect.fnUntraced(function* (transaction: Database.Transacti
       })
       .where(eq(account.id, own.id))
       .pipe(Effect.orDie)
-  if (binding.login) yield* remember(transaction, binding.userId, binding.accountId, binding.login)
 })
 
 export interface Interface {
@@ -117,9 +99,7 @@ export const layer = Layer.effect(
           .from(account)
           .where(and(eq(account.userId, userId), eq(account.providerId, "github")))
           .pipe(Effect.orDie)
-        if (left.length > 0) return
-        yield* people.remove(userId, GitHubApp.label)
-        yield* database.db.delete(githubLogin).where(eq(githubLogin.user_id, userId)).pipe(Effect.orDie)
+        if (left.length === 0) yield* people.remove(userId, GitHubApp.label)
       }),
       sync: Effect.fn("GitHubAccounts.sync")(function* (userId: Auth.UserID) {
         if (Option.isNone(github.client)) return
@@ -135,6 +115,7 @@ export const layer = Layer.effect(
           .from(Database.Schema.member)
           .where(eq(Database.Schema.member.userId, userId))
           .pipe(Effect.orDie)
+        if (organizations.length === 0) return
         const now = yield* Clock.currentTimeMillis
         yield* Effect.forEach(
           signedIn,
@@ -142,8 +123,6 @@ export const layer = Layer.effect(
             if (!row.accessToken) return
             const accessToken = Redacted.make(row.accessToken)
             const user = yield* client.user(accessToken)
-            yield* database.transaction((transaction) => remember(transaction, userId, row.accountId, user.login))
-            if (organizations.length === 0) return
             const expiresIn = row.accessTokenExpiresAt && Math.floor((row.accessTokenExpiresAt.getTime() - now) / 1000)
             const credential = GitHubApp.personCredential(
               client.settings,
