@@ -116,10 +116,12 @@ func (l *learned) add(host, reason string) {
 	l.logger.Info("forward: learned a host to copy", slog.String("host", host), slog.String("reason", reason))
 }
 
-// decrypts says whether the forwarder decrypts a TLS connection to host.
+// decrypts says whether the forwarder decrypts a TLS connection to host. It
+// never decrypts its egress's host: a credential request to the forward entry
+// would come back into it without the sandbox's login.
 func (f *Forwarder) decrypts(host string, list List) bool {
 	host = strings.ToLower(host)
-	if f.learned.has(host) {
+	if f.learned.has(host) || host == strings.ToLower(f.cfg.Egress.Hostname()) {
 		return false
 	}
 	match := func(pattern string) bool { return matches(pattern, host) }
