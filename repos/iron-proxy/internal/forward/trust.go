@@ -78,3 +78,28 @@ func (t *transports) CloseIdleConnections() {
 		t.transport.CloseIdleConnections()
 	}
 }
+
+// resumeJump is how far the wall clock must run ahead of the monotonic clock
+// to mark a resume. A pause stops the monotonic clock; the provider sets the
+// wall clock again at the resume.
+const resumeJump = 500 * time.Millisecond
+
+// resumeCheck sees that the sandbox resumed since the last check. The
+// connections the forwarder kept to the egress are gone then: the first
+// request on one would fail.
+type resumeCheck struct {
+	wall func() time.Time
+
+	mu     sync.Mutex
+	wallAt time.Time
+	monoAt time.Time
+}
+
+func (r *resumeCheck) resumed() bool {
+	mono, wall := time.Now(), r.wall()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	jumped := !r.monoAt.IsZero() && wall.Sub(r.wallAt)-mono.Sub(r.monoAt) > resumeJump
+	r.wallAt, r.monoAt = wall, mono
+	return jumped
+}
