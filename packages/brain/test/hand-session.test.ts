@@ -8,6 +8,7 @@ import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
+  ConfigProvider,
   Context,
   DateTime,
   Deferred,
@@ -27,6 +28,7 @@ import { TestClock } from "effect/testing"
 import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Sandbox } from "@ren/executor/sandbox"
 import { HandAccess } from "../src/hand/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandSession } from "../src/hand/session.js"
@@ -770,6 +772,38 @@ it.live("the host's env vars reach every process a session starts; a change appl
     const second = yield* environment.spawner.spawn(ChildProcess.make("sh", ["-c", "echo $STRIPE_API_KEY $LINEAR"]))
     expect(yield* text(second.stdout)).toBe("ren:STRIPE_API_KEY ren:LINEAR\n")
   }),
+)
+
+it.live(
+  "in split mode each command takes the brain's decrypt list to its hand, whose executor writes it before the command runs",
+  () =>
+    Effect.gen(function* () {
+      const home = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-home-")))
+      const executor = Layer.fresh(Sandbox.layer).pipe(
+        Layer.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              EXECUTOR_ENVIRONMENT_ID: environmentId,
+              EXECUTOR_WORKSPACE: workspace,
+              HOME: home,
+              REN_EGRESS_FORWARD: "https://egress.ren.test",
+            }),
+          ),
+        ),
+      )
+      const url = yield* Probe.start({ environmentId, workspace, executor })
+      const environments = yield* environmentsWith(
+        TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { egress: true })]])),
+      )
+      const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
+      const environment = HandSession.make(
+        { ...environments, env: Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {}, forward }) },
+        sessionId,
+        killed,
+      )
+      const run = yield* environment.spawner.spawn(ChildProcess.make("cat", [join(home, ".ren", "forward-hosts.json")]))
+      expect(JSON.parse(yield* text(run.stdout))).toEqual(forward)
+    }),
 )
 
 it.live("a process on an environment without an egress gets the real variables and no placeholders (R19)", () =>
