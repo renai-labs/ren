@@ -1,8 +1,6 @@
 export * as Tasks from "./tasks.js"
 
-import { Search } from "@ren/schema/search"
 import { queryOptions } from "@tanstack/react-query"
-import { Struct } from "effect"
 import type {
   Ren,
   TaskActivityInfo,
@@ -11,6 +9,7 @@ import type {
   TaskListInput,
   TaskUpdateInput,
 } from "../generated/index.js"
+import { Search } from "../search.js"
 
 type Client = ReturnType<typeof Ren.make>
 
@@ -66,8 +65,7 @@ export function listInput(given: Filters | undefined, space?: string): Filter {
   }
 }
 
-export const searchInput = (input: Filter, search: string): Filter =>
-  search ? { ...Struct.omit(input, ["parentId"]), search } : input
+export const searchInput = (input: Filter, search: string): Filter => (search ? { ...treeInput(input), search } : input)
 
 export const filterValues = (task: TaskInfo, userId?: string): Record<string, ReadonlyArray<string>> => ({
   space: [task.spaceId],
@@ -111,7 +109,10 @@ const wordRank = (task: TaskInfo, word: string) => {
   return 4
 }
 
-export const treeInput = (input: Filter): Filter => Struct.omit(input, ["parentId"])
+export const treeInput = (input: Filter): Filter => {
+  const { parentId: _parentId, ...rest } = input
+  return rest
+}
 
 export type Branch = "middle" | "last"
 

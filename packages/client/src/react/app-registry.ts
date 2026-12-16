@@ -1,9 +1,9 @@
 export * as AppRegistryPages from "./app-registry.js"
 
-import { Search } from "@ren/schema/search"
 import { infiniteQueryOptions, useInfiniteQuery, useQuery } from "@tanstack/react-query"
 import { Apps } from "../apps.js"
 import type { Ren } from "../generated/index.js"
+import { Search } from "../search.js"
 import type { RenQuery } from "./generated/index.js"
 import { Debounce } from "./debounce.js"
 
