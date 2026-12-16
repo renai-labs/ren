@@ -26649,6 +26649,21 @@
           "canReconnect": {
             "type": "boolean"
           },
+          "signInBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the seat’s login ends, sent only in its last week. Sign in again before then."
+          },
+          "reportsUsage": {
+            "type": "boolean",
+            "description": "False when the provider never reports the seat’s usage, so `limits` stays empty."
+          },
           "canManage": {
             "type": "boolean",
             "description": "True when the viewer connected it, or is an admin or owner: they can rename, reconnect and remove it."
