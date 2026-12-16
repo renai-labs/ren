@@ -26,6 +26,7 @@ export const layer = Layer.effect(
     return Models.Service.of({
       catalog: () => Effect.map(read, (grants) => Models.catalog(grants.fallback)),
       providers: () => Effect.map(read, (grants) => Models.registrations(Models.catalog(grants.fallback))),
+      closed: () => Effect.succeed({}),
       baseUrls: Effect.map(read, (grants) => grants.fallback.endpoints.map((endpoint) => endpoint.baseUrl)),
       brainAccess,
       brainKeys: (brainId) =>

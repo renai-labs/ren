@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type ReactNode } from "react"
 import { IconCheck, IconChevronDown, IconChevronRight } from "@tabler/icons-react"
 import { ModelChoice } from "@ren/chat"
 import type { SessionModel as ModelSetting } from "@ren/client"
+import type { Provider } from "@ren/schema/provider"
 import type { SessionModel } from "@ren/schema/session/model"
 import {
   DropdownMenu,
@@ -16,13 +17,13 @@ import { Separator } from "@ren/ui/separator"
 import { Loading } from "@ren/ui/loading"
 import { cn } from "cn"
 import { ChatPreferences } from "../lib/chat-preferences.js"
-import { formatPerMillion, modelKey } from "../lib/format.js"
+import { formatPrice, modelKey } from "../lib/format.js"
 import { Preference } from "../lib/preference.js"
 import { PaletteDialog, PaletteEmpty, PaletteHeading } from "./palette.js"
 import { ProviderMark } from "./provider-mark.js"
 import { useProviderLogos } from "../lib/use-provider-logo.js"
 
-type Choice = SessionModel.Choice
+type Choice = SessionModel.Choice & Partial<Pick<Provider.Choice, "payer" | "problem">>
 
 export const modelRef = (model: ModelSetting): SessionModel.Ref => ({
   id: model.modelId,
@@ -45,9 +46,20 @@ const providerLabel = (model: Choice) =>
     ? `${providerOf(model)} (${model.method === "subscription" ? "subscription" : "key"})`
     : providerOf(model)
 
-const priceLabel = (model: Choice) => {
+const unsupported = (model: Choice) => model.problem?.status === "unsupported"
+
+export const payerLabel = (model: Choice) => {
+  if (model.payer === "ren") return "Ren credits"
+  if (model.method === "subscription") return `The ${providerOf(model)} plan`
+  return `Your ${providerOf(model)} account`
+}
+
+export const priceLabel = (model: Choice) => {
   if (model.free) return "Free"
-  return model.price && `${formatPerMillion(model.price.input)} / ${formatPerMillion(model.price.output)}`
+  if (model.method === "subscription") return "In the plan"
+  if (model.price?.image !== undefined) return `${formatPrice(model.price.image)} / image`
+  if (model.price?.second !== undefined) return `${formatPrice(model.price.second)} / second`
+  return model.price && `${formatPrice(model.price.input)} / ${formatPrice(model.price.output)}`
 }
 
 const normalize = (value: string) =>
@@ -138,7 +150,7 @@ function Highlight(props: { text: string; query: string }) {
 }
 
 interface Picker {
-  readonly current: Choice
+  readonly current: Choice | undefined
   readonly listed: boolean
   readonly variant: string | undefined
   readonly isCurrent: (model: Choice) => boolean
@@ -150,24 +162,25 @@ const usePicker = (
   models: ReadonlyArray<Choice>,
   value: SessionModel.Ref | undefined,
   onChange: (model: SessionModel.Ref) => void,
-): Picker | undefined => {
+  options: { readonly remember: boolean },
+): Picker => {
   const recent = Preference.usePreference(ChatPreferences.modelRecent)
   const setPreference = Preference.useSetPreference()
   const shown = ModelChoice.chip(models, value)
-  if (!shown) return undefined
-  const key = modelKey(shown.model)
-  const variant = value?.variant ?? shown.model.variants.at(0)?.id
+  const key = shown && modelKey(shown.model)
+  const variant = value?.variant ?? shown?.model.variants.at(0)?.id
   return {
-    current: shown.model,
-    listed: shown.listed,
+    current: shown?.model,
+    listed: shown?.listed ?? true,
     variant,
     isCurrent: (model) => modelKey(model) === key,
     variantOf: (model) => (modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, undefined)),
     pick: (model, next) => {
-      setPreference(
-        ChatPreferences.modelRecent,
-        [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
-      )
+      if (options.remember)
+        setPreference(
+          ChatPreferences.modelRecent,
+          [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
+        )
       onChange(ModelChoice.choose(model, next ?? (modelKey(model) === key ? variant : undefined)))
     },
   }
@@ -175,40 +188,50 @@ const usePicker = (
 
 const chipClass = "min-w-0 justify-start font-normal text-muted-foreground"
 
-function ModelChip(props: { picker: Picker; disabled?: boolean | undefined; onOpen: () => void }) {
+function ModelChip(props: {
+  picker: Picker
+  placeholder?: string | undefined
+  disabled?: boolean | undefined
+  onOpen: () => void
+}) {
   const current = props.picker.current
   return (
     <InputGroupButton
       size="sm"
       disabled={props.disabled}
-      title={props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`}
-      aria-label={`Choose model, ${props.picker.current.name}${props.picker.listed ? "" : ", not available"}`}
+      title={current && (props.picker.listed ? providerLabel(current) : `${current.name} isn’t available anymore`)}
+      aria-label={`Choose model, ${current?.name ?? props.placeholder ?? "none"}${props.picker.listed ? "" : ", not available"}`}
       aria-haspopup="dialog"
       className={cn(chipClass, "max-w-72 shrink")}
       onMouseDown={(event) => event.preventDefault()}
       onClick={props.onOpen}
     >
-      {/* oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer. */}
-      <span className="flex min-w-0 items-center whitespace-nowrap">
-        <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
-        <span aria-hidden className="mx-1 text-muted-foreground/40">
-          /
+      {current ? (
+        // oxlint-disable-next-line ren/no-comments -- Provider / Model: the provider shrinks first, so the model's name stays whole on a narrow composer.
+        <span className="flex min-w-0 items-center whitespace-nowrap">
+          <bdi className="min-w-0 shrink-2 truncate text-muted-foreground/60">{providerOf(current)}</bdi>
+          <span aria-hidden className="mx-1 text-muted-foreground/40">
+            /
+          </span>
+          <bdi className="min-w-0 truncate text-foreground/90">
+            {current.name}
+            {current.free ? " · Free" : ""}
+          </bdi>
+          {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
         </span>
-        <bdi className="min-w-0 truncate text-foreground/90">
-          {current.name}
-          {current.free ? " · Free" : ""}
-        </bdi>
-        {props.picker.listed ? null : <span className="ml-1 shrink-0 text-destructive">· Not available</span>}
-      </span>
+      ) : (
+        <span className="truncate">{props.placeholder}</span>
+      )}
       <IconChevronDown className="-mr-1 -ml-0.5" />
     </InputGroupButton>
   )
 }
 
 function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
-  const efforts = ModelChoice.efforts(props.picker.current)
+  const current = props.picker.current
+  const efforts = current ? ModelChoice.efforts(current) : []
   const variant = props.picker.variant
-  if (efforts.length === 0) return null
+  if (!current || efforts.length === 0) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -221,7 +244,7 @@ function EffortChip(props: { picker: Picker; disabled?: boolean | undefined }) {
       <DropdownMenuContent side="top" align="start" className="w-auto min-w-36">
         <DropdownMenuRadioGroup
           value={variant ?? ""}
-          onValueChange={(value: string) => props.picker.pick(props.picker.current, value)}
+          onValueChange={(value: string) => props.picker.pick(current, value)}
         >
           {efforts.map((effort) => (
             <DropdownMenuRadioItem key={effort} value={effort} closeOnClick>
@@ -325,6 +348,7 @@ function ModelRow(props: {
   onPick: () => void
 }) {
   const row = props.row
+  const note = row.model.problem?.reason ?? priceLabel(row.model)
   return (
     // oxlint-disable-next-line react/forbid-elements -- a row of the model list, laid out as OpenCode's
     <button
@@ -332,8 +356,9 @@ function ModelRow(props: {
       data-row={row.key}
       data-active={props.active || undefined}
       aria-current={props.selected || undefined}
+      aria-disabled={unsupported(row.model) || undefined}
       tabIndex={-1}
-      className="flex h-7 w-full shrink-0 scroll-mt-8 items-center gap-1.5 rounded-md pr-0.75 pl-1.5 text-left text-sm outline-none focus-visible:bg-foreground/6 data-active:bg-foreground/6"
+      className="flex h-7 w-full shrink-0 scroll-mt-8 items-center gap-1.5 rounded-md pr-0.75 pl-1.5 text-left text-sm outline-none focus-visible:bg-foreground/6 aria-disabled:cursor-not-allowed data-active:bg-foreground/6"
       onMouseMove={(event) => {
         if (event.movementX !== 0 || event.movementY !== 0)
           props.onHover(row, event.currentTarget, { aiming: event.movementX > Math.abs(event.movementY) })
@@ -344,7 +369,7 @@ function ModelRow(props: {
         {props.selected ? <IconCheck className="size-3 text-muted-foreground" /> : null}
       </span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className="min-w-0 truncate">
+        <span className={cn("min-w-0 truncate", { "text-muted-foreground": row.model.problem })}>
           <Highlight text={row.model.name} query={props.query} />
         </span>
         {row.group.section ? (
@@ -353,8 +378,8 @@ function ModelRow(props: {
             <span className="truncate">{providerLabel(row.model)}</span>
           </span>
         ) : null}
-        {priceLabel(row.model) ? (
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{priceLabel(row.model)}</span>
+        {note ? (
+          <span className="max-w-60 shrink-0 truncate text-xs text-muted-foreground tabular-nums">{note}</span>
         ) : null}
       </span>
       {props.active && props.effort ? (
@@ -384,10 +409,15 @@ function MoreModels(props: { count: number; onClick: () => void }) {
 function ModelDialog(props: {
   models: ReadonlyArray<Choice>
   picker: Picker
+  remember: boolean
   open: boolean
   onOpenChange: (open: boolean) => void
+  title?: string | undefined
+  loading?: boolean | undefined
 }) {
-  const recent = Preference.usePreference(ChatPreferences.modelRecent)
+  const remembered = Preference.usePreference(ChatPreferences.modelRecent)
+  const chosen = props.picker.current
+  const recent = props.remember ? remembered : []
   const logos = useProviderLogos()
   const [query, setQuery] = useState("")
   const [navigated, setNavigated] = useState(false)
@@ -402,7 +432,7 @@ function ModelDialog(props: {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const groups = groupsOf(props.models, {
     query,
-    recent: [modelKey(props.picker.current), ...recent.filter((key) => key !== modelKey(props.picker.current))],
+    recent: chosen ? [modelKey(chosen), ...recent.filter((key) => key !== modelKey(chosen))] : recent,
     expanded,
   })
   const rows = groups.flatMap((group) => group.models.map((model): Row => ({ key: modelKey(model), model, group })))
@@ -414,6 +444,7 @@ function ModelDialog(props: {
     setFlyout(undefined)
   }
   const choose = (row: Row, variant?: string) => {
+    if (unsupported(row.model)) return
     close()
     props.picker.pick(row.model, variant ?? effortOf(row.model))
     props.onOpenChange(false)
@@ -496,7 +527,7 @@ function ModelDialog(props: {
         }
         props.onOpenChange(open)
       }}
-      title="Choose model"
+      title={props.title ?? "Choose model"}
       search={{
         value: query,
         label: "Search models or providers",
@@ -522,7 +553,9 @@ function ModelDialog(props: {
           leave()
         }}
       >
-        {rows.length === 0 ? <PaletteEmpty>No models found</PaletteEmpty> : null}
+        {rows.length === 0 ? (
+          <PaletteEmpty>{props.loading ? "Loading models…" : "No models found"}</PaletteEmpty>
+        ) : null}
         {groups.map((group) => (
           <div key={group.key} className="flex flex-col gap-1">
             <PaletteHeading>
@@ -538,6 +571,11 @@ function ModelDialog(props: {
                   />
                   {group.title}
                   <span className="text-xs font-normal text-muted-foreground tabular-nums">{group.models.length}</span>
+                  {group.models[0]?.payer ? (
+                    <span className="text-xs font-normal text-muted-foreground">
+                      · {payerLabel(group.models[0])} pays
+                    </span>
+                  ) : null}
                 </span>
               )}
             </PaletteHeading>
@@ -580,13 +618,16 @@ function ModelDialog(props: {
 export function ModelPicker(props: {
   models: ReadonlyArray<Choice>
   value: SessionModel.Ref | undefined
+  placeholder?: string | undefined
+  remember?: boolean | undefined
   loading?: boolean | undefined
   disabled?: boolean | undefined
   onChange: (model: SessionModel.Ref) => void
   open?: boolean | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
 }) {
-  const picker = usePicker(props.models, props.value, props.onChange)
+  const remember = props.remember ?? true
+  const picker = usePicker(props.models, props.value, props.onChange, { remember })
   const [own, setOwn] = useState(false)
   const open = props.open ?? own
   const setOpen = (next: boolean) => {
@@ -602,12 +643,40 @@ export function ModelPicker(props: {
         </InputGroupButton>
       </Loading>
     )
-  if (!picker) return null
+  if (!picker.current && props.placeholder === undefined) return null
   return (
     <span className="ml-auto flex min-w-0 items-center gap-0.5">
-      <ModelChip picker={picker} disabled={props.disabled} onOpen={() => setOpen(true)} />
+      <ModelChip
+        picker={picker}
+        placeholder={props.placeholder}
+        disabled={props.disabled}
+        onOpen={() => setOpen(true)}
+      />
       <EffortChip picker={picker} disabled={props.disabled} />
-      <ModelDialog models={props.models} picker={picker} open={open} onOpenChange={setOpen} />
+      <ModelDialog models={props.models} picker={picker} remember={remember} open={open} onOpenChange={setOpen} />
     </span>
+  )
+}
+
+export function ModelPalette(props: {
+  title: string
+  models: ReadonlyArray<Choice>
+  value: SessionModel.Ref | undefined
+  loading: boolean
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (model: SessionModel.Ref) => void
+}) {
+  const picker = usePicker(props.models, props.value, props.onChange, { remember: false })
+  return (
+    <ModelDialog
+      title={props.title}
+      models={props.models}
+      picker={picker}
+      remember={false}
+      loading={props.loading}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    />
   )
 }

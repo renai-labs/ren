@@ -27,7 +27,7 @@ export const Choice = Schema.Struct({
 }).annotate({ identifier: "SessionModel.Choice" })
 
 export const listed = (
-  endpoint: Models.CatalogEndpoint,
+  endpoint: Pick<Models.CatalogEndpoint, "name" | "method">,
   model: Models.Info,
 ): Pick<
   Choice,
@@ -42,6 +42,25 @@ export const listed = (
   ...(model.rank && { rank: model.rank }),
   ...(model.featured && { featured: true }),
 })
+
+export const choice = (
+  endpoint: Pick<Models.CatalogEndpoint, "id" | "name" | "method">,
+  model: Models.Info,
+): Choice => ({
+  id: model.id,
+  providerID: endpoint.id,
+  name: model.name ?? model.id,
+  variants: (model.efforts ?? []).map((effort) => ({ id: effort })),
+  ...listed(endpoint, model),
+})
+
+export const choices = (
+  endpoints: ReadonlyArray<Pick<Models.CatalogEndpoint, "id" | "name" | "method" | "models">>,
+  type: Models.Type,
+): ReadonlyArray<Choice> =>
+  endpoints.flatMap((endpoint) =>
+    endpoint.models.filter((model) => model.type === type).map((model) => choice(endpoint, model)),
+  )
 
 export interface Choices extends Schema.Schema.Type<typeof Choices> {}
 export const Choices = Schema.Struct({

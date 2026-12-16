@@ -19,7 +19,7 @@ export interface Snapshot {
 export interface Interface {
   readonly current: Effect.Effect<Option.Option<Models.Catalog>>
   readonly save: (catalog: Models.Catalog) => Effect.Effect<boolean>
-  readonly register: (providers: Models.Providers) => Effect.Effect<boolean>
+  readonly register: (providers: Models.Providers, closed?: Models.Closed) => Effect.Effect<boolean>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/cell/ModelCatalog") {}
@@ -45,15 +45,17 @@ export const layer = Layer.effect(
           }),
         ),
       ),
-      register: Effect.fn("ModelCatalog.register")((providers) =>
+      register: Effect.fn("ModelCatalog.register")((providers, closed) =>
         SynchronizedRef.modifyEffect(state, (current) =>
           Effect.gen(function* () {
-            if (Equal.equals(providers, current.providers)) return [false, current] as const
+            const closedBefore = Option.getOrUndefined(current.catalog)?.closed
+            if (Equal.equals(providers, current.providers) && Equal.equals(closed, closedBefore))
+              return [false, current] as const
             const endpoints = providers.map((provider): Models.CatalogEndpoint => ({
               ...Struct.omit(provider, ["catalog"]),
               ...provider.catalog,
             }))
-            const updated = { providers, catalog: Option.some({ endpoints }) }
+            const updated = { providers, catalog: Option.some({ endpoints, ...(closed && { closed }) }) }
             yield* Effect.promise(() => storage.put(catalogKey, Schema.encodeSync(Stored)(updated)))
             return [true, updated] as const
           }),

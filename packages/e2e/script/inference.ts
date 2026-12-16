@@ -17,6 +17,7 @@ const decodeChange = Schema.decodeUnknownSync(
   Schema.Struct({
     enabled: Schema.optionalKey(Schema.Boolean),
     method: Schema.optionalKey(Schema.Literals(["key", "subscription"])),
+    allowed: Schema.optionalKey(Schema.Array(Schema.Literals(["key", "subscription"]))),
   }),
 )
 const decodeSwitches = Schema.decodeUnknownSync(
@@ -52,6 +53,7 @@ const anthropicSeatModels = anthropicKeyModels.map((model, index) =>
 interface ProviderSettings {
   readonly enabled: boolean
   readonly method?: "key" | "subscription"
+  readonly allowed?: ReadonlyArray<"key" | "subscription">
   readonly off: ReadonlyArray<string>
   readonly key?: { readonly last4: string; readonly savedBy?: string }
 }
@@ -106,7 +108,10 @@ const freeModel: Models.Info = {
   free: true,
 }
 
-const groq = [{ id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" }]
+const groq: ReadonlyArray<Models.Info> = [
+  { id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" },
+  { id: "flux-5", type: "image", name: "Flux 5", protocol: "openai-images", gateway: "groq/flux-5" },
+]
 
 export const start = (
   stub: string,
@@ -211,13 +216,14 @@ export const start = (
           protocol: "openai-chat",
           auth: [{ _tag: "key", fields: [{ name: "apiKey", label: "API key", secret: true }] }],
           models: "shared",
-          modelTypes: { chat: groq.length },
+          modelTypes: { chat: 1, image: 1 },
         },
       ]),
     "GET /v1/providers/:id/models": (input) => {
       const org = input.claims?.org ?? ""
+      const method = new URL(input.request.url).searchParams.get("method") ?? methodOf(org, input.provider)
       if (input.provider === "anthropic") {
-        const listed = methodOf(org, "anthropic") === "subscription" ? anthropicSeatModels : anthropicKeyModels
+        const listed = method === "subscription" ? anthropicSeatModels : anthropicKeyModels
         return Response.json({ revision: Bun.hash(JSON.stringify(listed)).toString(16), models: listed })
       }
       if (input.provider !== "ren" && input.provider !== "groq") return notFound()
@@ -249,7 +255,8 @@ export const start = (
     },
     "PUT /v1/providers/:id": async (input) => {
       const next = decodeChange(await input.request.json())
-      change(input, (current) => ({ ...current, ...next }))
+      const method = next.allowed && methodOf(input.claims?.org ?? "", input.provider)
+      change(input, (current) => ({ ...current, ...(method && { method: current.method ?? method }), ...next }))
       return new Response(null, { status: 204 })
     },
     "PATCH /v1/providers/:id/models": async (input) => {

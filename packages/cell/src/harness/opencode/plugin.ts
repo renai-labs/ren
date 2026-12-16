@@ -96,10 +96,13 @@ const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
 
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
-const mediaTypes: Readonly<Partial<Record<string, ModelTypes.Type>>> = {
-  experimental_image_generate: "image_generation",
-  audio_transcription: "audio_transcription",
-  decisions: "decisions",
+const imageOperation = (input: Record<string, unknown>): ModelTypes.Type =>
+  Array.isArray(input.images) && input.images.length > 0 ? "image_edit" : "image_generation"
+
+const mediaTypes: Readonly<Partial<Record<string, (input: Record<string, unknown>) => ModelTypes.Type>>> = {
+  experimental_image_generate: imageOperation,
+  generate_image: imageOperation,
+  generate_video: () => "video_generation",
 }
 
 export type Chat = BrainSettings.Chat
@@ -683,19 +686,25 @@ export const make = (
                     "</memory>",
                   ].join("\n"),
                 })
-              const subagent = event.tools.subagent
-              if (subagent && Predicate.isObject(subagent.input) && Predicate.isObject(subagent.input.properties))
-                subagent.input = { ...subagent.input, properties: withoutModel(subagent.input.properties) }
+              for (const name of ["subagent", ...Object.keys(mediaTypes)]) {
+                const offered = event.tools[name]
+                if (offered && Predicate.isObject(offered.input) && Predicate.isObject(offered.input.properties))
+                  offered.input = { ...offered.input, properties: withoutModel(offered.input.properties) }
+              }
             }),
           )
           yield* tool.hook("execute.before", (event) =>
-            Effect.sync(() => {
+            Effect.gen(function* () {
               if (event.tool === "subagent") event.input = withoutModel(event.input)
-              const type = mediaTypes[event.tool]
-              if (!type || !Predicate.isObject(event.input)) return
-              const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
-              if (Predicate.isUndefined(event.input.model) && selected)
-                event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
+              const operation = mediaTypes[event.tool]
+              if (!operation || !Predicate.isObject(event.input)) return
+              const type = operation(event.input)
+              const found = yield* OpenCodeModelTools.resolve(
+                Ref.getUnsafe(applied),
+                type,
+                Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type],
+              )
+              event.input = { ...event.input, model: found.ref }
             }),
           )
           yield* context.permission.hook("evaluate", (event) =>

@@ -265,7 +265,14 @@ export type SessionModelVariant = { id: string }
 
 export type ModelsMethod = "key" | "subscription"
 
-export type ModelsPrice = { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+export type ModelsPrice = {
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
+  image?: number
+  second?: number
+}
 
 export type TaskID = string
 
@@ -479,6 +486,18 @@ export type InferenceBackendField = {
 export type ModelsType = "chat" | "image" | "transcription" | "decision" | "speech" | "realtime" | "video"
 
 export type ModelsModality = "text" | "image" | "pdf" | "audio" | "video"
+
+export type ProviderStatus = "limited" | "revoked" | "unconfirmed" | "unsupported" | "gone" | "off"
+
+export type ModelTypesType =
+  | "image_generation"
+  | "image_edit"
+  | "video_generation"
+  | "video_edit"
+  | "audio_speech"
+  | "audio_transcription"
+  | "decisions"
+  | "realtime"
 
 export type LimitsSeat = {
   _tag: "seat"
@@ -718,11 +737,13 @@ export type EnvironmentTemplateNetworking =
 
 export type ModelTypesDefaults = {
   image_generation?: ModelTypesModelRef
+  image_edit?: ModelTypesModelRef
+  video_generation?: ModelTypesModelRef
+  video_edit?: ModelTypesModelRef
+  audio_speech?: ModelTypesModelRef
   audio_transcription?: ModelTypesModelRef
   decisions?: ModelTypesModelRef
-  audio_speech?: ModelTypesModelRef
   realtime?: ModelTypesModelRef
-  video_generation?: ModelTypesModelRef
 }
 
 export type PermissionRule = { action: string; resource: string; effect: PermissionRuleEffect }
@@ -1268,6 +1289,8 @@ export type ProviderModel = {
   enabled: boolean
 }
 
+export type ProviderProblem = { status: ProviderStatus; reason: string }
+
 export type LimitsLimit = LimitsSeat | LimitsFree
 
 export type BillingInvoice = {
@@ -1724,6 +1747,23 @@ export type RenInferenceHarnessPlan = {
 
 export type ProviderModelList = { canManage: boolean; models: Array<ProviderModel> }
 
+export type ProviderChoice = {
+  id: string
+  providerID: string
+  name: string
+  variants: Array<SessionModelVariant>
+  providerName?: string
+  method?: ModelsMethod
+  price?: ModelsPrice
+  free?: boolean
+  description?: string
+  defaultEffort?: string
+  rank?: number
+  featured?: true
+  payer: InferenceBackendPayer
+  problem?: ProviderProblem
+}
+
 export type LimitsInfo = { limits: Array<LimitsLimit>; credit: LimitsCredit | null; renCredit: number | null }
 
 export type BillingInvoicePage = { invoices: Array<BillingInvoice>; nextPage: number | null }
@@ -1958,6 +1998,8 @@ export type ProviderInfo = {
   enabled: boolean
   method?: ModelsMethod
   methods: Array<ModelsMethod>
+  allowed: Array<ModelsMethod>
+  upgraded: boolean
   paste?: string
   signIn?: string
   fields: Array<InferenceBackendField>
@@ -1965,6 +2007,17 @@ export type ProviderInfo = {
   subscriptions: Array<RenInferenceConnection>
   modelTypes: { [x: string]: number }
   canManage: boolean
+}
+
+export type ProviderChoices = { models: Array<ProviderChoice> }
+
+export type ProviderDefault = {
+  operation: ModelTypesType
+  chosen?: ModelTypesModelRef
+  byRen: boolean
+  offered: number
+  choice?: ProviderChoice
+  problem?: ProviderProblem
 }
 
 export type OnboardingChecklist = { steps: Array<OnboardingStepState>; dismissedAt: string | null }
@@ -2099,6 +2152,8 @@ export type TaskActivityInfo =
   | { id: TaskCommentID; type: "comment"; comment: TaskCommentInfo }
 
 export type ProviderPage = { providers: Array<ProviderInfo> }
+
+export type ProviderDefaults = { canManage: boolean; defaults: Array<ProviderDefault> }
 
 export type OnboardingInfo = { organization: OnboardingChecklist; personal: OnboardingChecklist }
 
@@ -2891,11 +2946,13 @@ export type SpaceSettingsUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -2928,11 +2985,13 @@ export type OrganizationSettingsUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3188,11 +3247,13 @@ export type AgentCreateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3219,11 +3280,13 @@ export type AgentCreateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3250,11 +3313,13 @@ export type AgentCreateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3281,11 +3346,13 @@ export type AgentCreateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3312,11 +3379,13 @@ export type AgentCreateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3349,11 +3418,13 @@ export type AgentUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3380,11 +3451,13 @@ export type AgentUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3411,11 +3484,13 @@ export type AgentUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3442,11 +3517,13 @@ export type AgentUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -3473,11 +3550,13 @@ export type AgentUpdateInput = {
       readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
       readonly defaultModels?: {
         readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+        readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
         readonly decisions?: { readonly providerId: string; readonly modelId: string }
-        readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
         readonly realtime?: { readonly providerId: string; readonly modelId: string }
-        readonly video_generation?: { readonly providerId: string; readonly modelId: string }
       }
       readonly steps?: number
       readonly timezone?: string
@@ -7845,11 +7924,13 @@ export type SessionCreateInput = {
     readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
       readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["id"]
@@ -7864,11 +7945,13 @@ export type SessionCreateInput = {
     readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
       readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["spaceId"]
@@ -7883,11 +7966,13 @@ export type SessionCreateInput = {
     readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
       readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["message"]
@@ -7921,11 +8006,13 @@ export type SessionCreateInput = {
     readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
       readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["defaultModels"]
@@ -7940,11 +8027,13 @@ export type SessionCreateInput = {
     readonly agentId?: string | null
     readonly defaultModels?: {
       readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+      readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
       readonly decisions?: { readonly providerId: string; readonly modelId: string }
-      readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
       readonly realtime?: { readonly providerId: string; readonly modelId: string }
-      readonly video_generation?: { readonly providerId: string; readonly modelId: string }
     } | null
     readonly model?: { readonly id: string; readonly providerID: string; readonly variant?: string } | null
   }["model"]
@@ -10380,12 +10469,12 @@ export type ProviderUpdateInput = {
   readonly id: { readonly id: string }["id"]
   readonly enabled?: {
     readonly enabled?: boolean | undefined
-    readonly method?: ("key" | "subscription") | undefined
+    readonly allowed?: ReadonlyArray<"key" | "subscription"> | undefined
   }["enabled"]
-  readonly method?: {
+  readonly allowed?: {
     readonly enabled?: boolean | undefined
-    readonly method?: ("key" | "subscription") | undefined
-  }["method"]
+    readonly allowed?: ReadonlyArray<"key" | "subscription"> | undefined
+  }["allowed"]
 }
 
 export type ProviderUpdateOutput = void
@@ -10404,6 +10493,58 @@ export type ProviderKeyRemoveOutput = void
 export type ProviderModelsListInput = { readonly id: { readonly id: string }["id"] }
 
 export type ProviderModelsListOutput = ProviderModelList
+
+export type ProviderChoicesInput = {
+  readonly operation: {
+    readonly operation:
+      | "image_generation"
+      | "image_edit"
+      | "video_generation"
+      | "video_edit"
+      | "audio_speech"
+      | "audio_transcription"
+      | "decisions"
+      | "realtime"
+  }["operation"]
+}
+
+export type ProviderChoicesOutput = ProviderChoices
+
+export type ProviderDefaultsListOutput = ProviderDefaults
+
+export type ProviderDefaultsSetInput = {
+  readonly operation: {
+    readonly operation:
+      | "image_generation"
+      | "image_edit"
+      | "video_generation"
+      | "video_edit"
+      | "audio_speech"
+      | "audio_transcription"
+      | "decisions"
+      | "realtime"
+  }["operation"]
+  readonly providerId: { readonly providerId: string; readonly modelId: string }["providerId"]
+  readonly modelId: { readonly providerId: string; readonly modelId: string }["modelId"]
+}
+
+export type ProviderDefaultsSetOutput = void
+
+export type ProviderDefaultsClearInput = {
+  readonly operation: {
+    readonly operation:
+      | "image_generation"
+      | "image_edit"
+      | "video_generation"
+      | "video_edit"
+      | "audio_speech"
+      | "audio_transcription"
+      | "decisions"
+      | "realtime"
+  }["operation"]
+}
+
+export type ProviderDefaultsClearOutput = void
 
 export type ProviderModelsUpdateInput = {
   readonly id: { readonly id: string }["id"]
@@ -10623,11 +10764,13 @@ export type InfraPullInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -10677,11 +10820,13 @@ export type InfraPullInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -10706,11 +10851,13 @@ export type InfraPullInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -11039,11 +11186,13 @@ export type InfraPullInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -11093,11 +11242,13 @@ export type InfraPullInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -11122,11 +11273,13 @@ export type InfraPullInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -11455,11 +11608,13 @@ export type InfraPullInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -11509,11 +11664,13 @@ export type InfraPullInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -11538,11 +11695,13 @@ export type InfraPullInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -11876,11 +12035,13 @@ export type InfraPlanInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -11930,11 +12091,13 @@ export type InfraPlanInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -11959,11 +12122,13 @@ export type InfraPlanInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -12292,11 +12457,13 @@ export type InfraPlanInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -12346,11 +12513,13 @@ export type InfraPlanInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -12375,11 +12544,13 @@ export type InfraPlanInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -12708,11 +12879,13 @@ export type InfraPlanInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -12762,11 +12935,13 @@ export type InfraPlanInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -12791,11 +12966,13 @@ export type InfraPlanInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -13129,11 +13306,13 @@ export type InfraApplyInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -13183,11 +13362,13 @@ export type InfraApplyInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -13212,11 +13393,13 @@ export type InfraApplyInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -13547,11 +13730,13 @@ export type InfraApplyInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -13601,11 +13786,13 @@ export type InfraApplyInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -13630,11 +13817,13 @@ export type InfraApplyInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -13965,11 +14154,13 @@ export type InfraApplyInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -14019,11 +14210,13 @@ export type InfraApplyInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -14048,11 +14241,13 @@ export type InfraApplyInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -14383,11 +14578,13 @@ export type InfraApplyInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -14437,11 +14634,13 @@ export type InfraApplyInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -14466,11 +14665,13 @@ export type InfraApplyInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string
@@ -14801,11 +15002,13 @@ export type InfraApplyInput = {
           readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
           readonly defaultModels?: {
             readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+            readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
             readonly decisions?: { readonly providerId: string; readonly modelId: string }
-            readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
             readonly realtime?: { readonly providerId: string; readonly modelId: string }
-            readonly video_generation?: { readonly providerId: string; readonly modelId: string }
           }
           readonly steps?: number
           readonly timezone?: string
@@ -14855,11 +15058,13 @@ export type InfraApplyInput = {
             readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
             readonly defaultModels?: {
               readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+              readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
               readonly decisions?: { readonly providerId: string; readonly modelId: string }
-              readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
               readonly realtime?: { readonly providerId: string; readonly modelId: string }
-              readonly video_generation?: { readonly providerId: string; readonly modelId: string }
             }
             readonly steps?: number
             readonly timezone?: string
@@ -14884,11 +15089,13 @@ export type InfraApplyInput = {
                 readonly model?: { readonly endpointId: string; readonly modelId: string; readonly variant?: string }
                 readonly defaultModels?: {
                   readonly image_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly image_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
+                  readonly video_edit?: { readonly providerId: string; readonly modelId: string }
+                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly audio_transcription?: { readonly providerId: string; readonly modelId: string }
                   readonly decisions?: { readonly providerId: string; readonly modelId: string }
-                  readonly audio_speech?: { readonly providerId: string; readonly modelId: string }
                   readonly realtime?: { readonly providerId: string; readonly modelId: string }
-                  readonly video_generation?: { readonly providerId: string; readonly modelId: string }
                 }
                 readonly steps?: number
                 readonly timezone?: string

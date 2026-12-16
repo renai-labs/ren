@@ -106,22 +106,18 @@ export const resolve = (
   const own = [...shared, primary.settings]
   const find = Models.lookup(catalog)
   const defaultModels = (agent: Settings.Info) => {
-    const candidates = [
+    const choices = [
       chat.defaultModels,
       agent.defaultModels,
-      ...shared.toReversed().map((settings) => settings.defaultModels),
+      layers.space.settings?.defaultModels,
+      layers.organization.settings?.defaultModels,
     ]
     const defaults = Object.fromEntries(
       ModelTypes.Type.literals.flatMap((type) => {
-        const selected = candidates
-          .map((defaults) => {
-            const candidate = defaults?.[type]
-            if (!candidate) return
-            const found = find({ providerID: candidate.providerId, id: candidate.modelId })
-            if (found?.model.type !== ModelTypes.modelType[type]) return
-            return { providerId: found.ref.providerID, modelId: found.ref.id }
-          })
-          .find(Predicate.isNotUndefined)
+        const chosen = choices.map((defaults) => defaults?.[type]).find(Predicate.isNotUndefined)
+        const renDefault = layers.ren.settings?.defaultModels?.[type]
+        const renModel = renDefault && find({ providerID: renDefault.providerId, id: renDefault.modelId })?.model
+        const selected = chosen ?? (renModel && ModelTypes.serves(renModel, type) ? renDefault : undefined)
         return selected ? [[type, selected] as const] : []
       }),
     )

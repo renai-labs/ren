@@ -109,6 +109,7 @@ const models = Layer.succeed(
     catalog: () => Effect.succeed({ endpoints: [] }),
     providers: () => Effect.succeed([]),
     baseUrls: Effect.succeed([]),
+    closed: () => Effect.succeed({}),
     brainAccess: () =>
       Effect.succeed(
         Models.Access.make({

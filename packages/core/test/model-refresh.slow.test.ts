@@ -31,6 +31,7 @@ const models = Layer.succeed(
         (endpoint) => endpoint.baseUrl,
       ),
     ),
+    closed: () => Effect.succeed({}),
     brainAccess: () =>
       Effect.gen(function* () {
         const count = yield* Ref.updateAndGet(granted, (value) => value + 1)

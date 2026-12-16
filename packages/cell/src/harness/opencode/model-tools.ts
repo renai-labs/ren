@@ -30,26 +30,58 @@ export interface Input {
   }) => Effect.Effect<Record<string, string>>
 }
 
-const model = Schema.optionalKey(
-  Schema.NonEmptyString.annotate({
-    description: "A model ID from the configured provider. Omit to use the executing agent’s default.",
-  }),
-)
 const TranscribeInput = Transcription.Parameters.mapFields((fields) => ({
   ...fields,
-  model,
   file: Schema.NonEmptyString.annotate({ description: "Workspace path of the audio file to transcribe." }),
 }))
-const DecideInput = Decisions.Parameters.mapFields((fields) => ({ ...fields, model }))
 
 const available = (snapshot: HarnessConfig.Snapshot, type: ModelTypes.Type) =>
-  snapshot.models.some((endpoint) => endpoint.models.some((model) => model.type === ModelTypes.modelType[type]))
+  snapshot.models.some((endpoint) =>
+    endpoint.models.some((model) => model.type === ModelTypes.modelType[type] && !model.unconfirmed),
+  )
+
+const work: Readonly<Record<ModelTypes.Type, string>> = {
+  image_generation: "making images",
+  image_edit: "editing images",
+  video_generation: "making videos",
+  video_edit: "editing videos",
+  audio_speech: "speech",
+  audio_transcription: "transcription",
+  decisions: "decisions",
+  realtime: "realtime audio",
+}
+
+// oxlint-disable-next-line ren/no-comments -- A media tool runs only the model its settings set; nothing is picked in its place, and a call names none.
+export const resolve = (
+  snapshot: Pick<HarnessConfig.Snapshot, "models" | "closed">,
+  type: ModelTypes.Type,
+  ref: ModelTypes.ModelRef | undefined,
+) => {
+  if (!ref)
+    return Effect.fail(
+      new Tool.Error({
+        message: `No model is set for ${work[type]}. An admin can choose one in Settings › Providers.`,
+      }),
+    )
+  const endpoint = snapshot.models.find((each) => each.id === ref.providerId)
+  const model = endpoint?.models.find((each) => each.id === ref.modelId)
+  const refused = (reason: string) =>
+    Effect.fail(
+      new Tool.Error({
+        message: `The model set for ${work[type]} (${ref.providerId}/${ref.modelId}) can’t run now: ${reason} Ren doesn’t use another model or connection. An admin can choose another in Settings › Providers.`,
+      }),
+    )
+  if (!endpoint || !model)
+    return refused(snapshot.closed[ref.providerId] ?? `${ref.providerId} doesn’t list ${ref.modelId} now.`)
+  if (!ModelTypes.serves(model, type)) return refused(`the model can’t do ${work[type]}.`)
+  if (model.unconfirmed) return refused("Ren can’t confirm that its connection pays for it.")
+  return Effect.succeed({ endpoint, model, ref: `${endpoint.id}/${model.id}` })
+}
 
 const select = Effect.fn("OpenCodeModelTools.select")(function* (
   input: Pick<Input, "current" | "sessionId" | "keyFor">,
   type: ModelTypes.Type,
   agentName: string | undefined,
-  override?: string,
 ) {
   const current = yield* Ref.get(input.current)
   const chat = current.chats.get(input.sessionId)
@@ -58,26 +90,14 @@ const select = Effect.fn("OpenCodeModelTools.select")(function* (
     [chat.resolved.primary, ...chat.resolved.subagents].find(
       (agent) => agent.name === (agentName ?? chat.resolved.primary.name),
     )
-  const selected = agent?.defaultModels?.[type]
   if (!agent) return yield* new Tool.Error({ message: "No executing agent is configured." })
-  const models = current.models.flatMap((endpoint) =>
-    endpoint.models.filter((model) => model.type === ModelTypes.modelType[type]).map((model) => ({ endpoint, model })),
-  )
-  const ref = override ?? (selected && `${selected.providerId}/${selected.modelId}`)
-  const found = ref
-    ? models.find(
-        (item) =>
-          `${item.endpoint.id}/${item.model.id}` === ref ||
-          (item.endpoint.id === selected?.providerId && item.model.id === ref),
-      )
-    : (models.find((item) => item.endpoint.id === agent.model.endpointId) ?? models.at(0))
-  if (!found) return yield* new Tool.Error({ message: `Unknown ${type} model: ${ref ?? "none available"}` })
+  const found = yield* resolve(current, type, agent.defaultModels?.[type])
   return {
     agent: agent.name,
     provider: found.endpoint,
-    model: found.model.id,
+    model: found.model.gateway ?? found.model.id,
     key: ProviderHttp.key(found.endpoint, input.keyFor),
-    ref: `${found.endpoint.id}/${found.model.id}`,
+    ref: found.ref,
   }
 })
 
@@ -90,24 +110,16 @@ export const register = (editor: ToolEditor, input: Input) => {
     }),
     NodeFileSystem.layer,
   )
-  const models = (type: ModelTypes.Type) =>
-    snapshot.models
-      .flatMap((endpoint) =>
-        endpoint.models
-          .filter((model) => model.type === ModelTypes.modelType[type])
-          .map((model) => `${endpoint.id}/${model.id}`),
-      )
-      .join(", ")
   if (available(snapshot, "audio_transcription"))
     editor.add({
       name: "audio_transcription",
-      description: `Transcribe a workspace audio file using the executing agent’s configured transcription model. Available models: ${models("audio_transcription")}.`,
+      description: "Transcribe a workspace audio file with the transcription model set in Settings › Providers.",
       input: TranscribeInput,
       output: Transcription.Output,
       options: { codemode: true },
       execute: (args, context) =>
         Effect.gen(function* () {
-          const selected = yield* select(input, "audio_transcription", context.agent, args.model)
+          const selected = yield* select(input, "audio_transcription", context.agent)
           yield* input.permission.assert({
             action: "audio_transcription",
             resources: [selected.ref],
@@ -118,7 +130,7 @@ export const register = (editor: ToolEditor, input: Input) => {
             output: yield* Effect.gen(function* () {
               const workspace = yield* WorkspaceFiles.Service
               return yield* Transcription.transcribe(selected.provider, selected.key, {
-                ...Struct.omit(args, ["file", "model"]),
+                ...Struct.omit(args, ["file"]),
                 model: selected.model,
                 file: new File([yield* workspace.read(args.file)], basename(args.file)),
                 headers: yield* input.headers(context),
@@ -134,13 +146,14 @@ export const register = (editor: ToolEditor, input: Input) => {
   if (available(snapshot, "decisions"))
     editor.add({
       name: "decisions",
-      description: `Answer named predicate, choice, or score questions about input using the executing agent’s configured decision model. Refusals are returned per question. Available models: ${models("decisions")}.`,
-      input: DecideInput,
+      description:
+        "Answer named predicate, choice, or score questions about input with the decisions model set in Settings › Providers. Refusals are returned per question.",
+      input: Decisions.Parameters,
       output: Decisions.Output,
       options: { codemode: true },
       execute: (args, context) =>
         Effect.gen(function* () {
-          const selected = yield* select(input, "decisions", context.agent, args.model)
+          const selected = yield* select(input, "decisions", context.agent)
           yield* input.permission.assert({
             action: "decisions",
             resources: [selected.ref],

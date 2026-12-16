@@ -602,7 +602,10 @@ export const layer = Layer.effect(
                 .from(Database.Schema.agent_session)
                 .where(inArray(Database.Schema.agent_session.id, [...roots]))
                 .pipe(Effect.orDie)
-        const providers = yield* models.providers(host.organizationId).pipe(
+        const registered = yield* Effect.all({
+          providers: models.providers(host.organizationId),
+          closed: models.closed(host.organizationId),
+        }).pipe(
           Effect.tapError((error) =>
             Effect.logWarning("Provider registration is unavailable for a pull; the brain keeps its providers", error),
           ),
@@ -630,7 +633,7 @@ export const layer = Layer.effect(
         )
         return {
           publicKeys: client.publicKeys,
-          ...Option.match(providers, { onNone: () => ({}), onSome: (found) => ({ providers: found }) }),
+          ...Option.getOrElse(registered, () => ({})),
           ...Option.match(apps, { onNone: () => ({}), onSome: (catalog) => ({ apps: catalog }) }),
           channels,
           layers: pulled.layers,

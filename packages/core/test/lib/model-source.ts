@@ -28,6 +28,7 @@ const models = Layer.succeed(
     catalog: () => Effect.sync(() => Models.catalog(source.access)),
     providers: () => Effect.sync(() => Models.registrations(Models.catalog(source.access))),
     baseUrls: Effect.sync(() => Models.catalog(source.access).endpoints.map((endpoint) => endpoint.baseUrl)),
+    closed: () => Effect.succeed({}),
     brainAccess: () => Effect.sync(() => source.access),
   }),
 )

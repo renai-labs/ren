@@ -132,6 +132,10 @@ export const PullReply = Schema.Struct({
     description:
       "The organization’s model list: one entry per provider that is on and connected, with its models and the inference service’s address, without keys. The brain gets its key from `models.refresh`. Omitted when the list is unavailable; the brain keeps its last providers.",
   }),
+  closed: Schema.optionalKey(Models.Closed).annotate({
+    description:
+      "Why each connection missing from `providers` can’t be used; a tool quotes it when its model is there. Sent with `providers`; omitted by an older Ren.",
+  }),
   apps: Schema.optionalKey(PullApps).annotate({
     description: "The resolved app catalog. Omitted when unsupported or unavailable.",
   }),

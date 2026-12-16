@@ -27,6 +27,7 @@ export class Unavailable extends Schema.TaggedError<Unavailable>()("Models.Unava
 
 export interface Interface {
   readonly providers: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Providers, Unavailable>
+  readonly closed: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Closed, Unavailable>
   readonly catalog: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Catalog, Unavailable>
   readonly baseUrls: Effect.Effect<ReadonlyArray<string>>
   readonly brainAccess: (
@@ -113,7 +114,7 @@ export const layer = Layer.effect(
               baseUrl: backend.baseUrl,
               ...(Object.keys(backend.headers).length > 0 && { headers: backend.headers }),
               ...(backend.keyHeader && { keyHeader: backend.keyHeader }),
-              models: entry.models,
+              models: entry.payer === "ren" ? entry.models : entry.models.map((model) => Struct.omit(model, ["price"])),
             },
           ],
         }),
@@ -130,6 +131,8 @@ export const layer = Layer.effect(
       providers: Effect.fn("Models.providers")(function* (organizationId) {
         return Models.registrations(catalogOf(yield* endpoints(organizationId)))
       }),
+      closed: (organizationId) =>
+        lists.closed(organizationId).pipe(Effect.mapError((cause) => new Unavailable({ cause }))),
       catalog: Effect.fn("Models.catalog")(function* (organizationId) {
         return catalogOf(yield* endpoints(organizationId))
       }),
@@ -169,6 +172,7 @@ export const layerNone = Layer.succeed(
   Service,
   Service.of({
     providers: () => Effect.succeed([]),
+    closed: () => Effect.succeed({}),
     catalog: () => Effect.succeed({ endpoints: [] }),
     baseUrls: Effect.succeed([]),
     brainAccess: () => Effect.succeed(Models.Access.make({ endpoints: [] })),

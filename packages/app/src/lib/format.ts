@@ -34,7 +34,7 @@ export const formatTokens = NumberFormat.tokens
 
 export const formatMicroUsd = NumberFormat.microUsd
 
-export const formatPerMillion = (value: number) => {
+export const formatPrice = (value: number) => {
   if (value > 0 && value < 0.01) return "<$0.01"
   return `$${value < 10 ? value.toFixed(2).replace(/\.?0+$/u, "") : Math.round(value)}`
 }

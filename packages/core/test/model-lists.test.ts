@@ -40,24 +40,79 @@ describe("ModelLists", () => {
     }),
   )
 
-  it.live("a model carries its price only when Ren charges for it", () =>
+  it.live("each allowed connection is its own endpoint; the one chats used before keeps the provider's id", () =>
     Effect.gen(function* () {
-      const priced = { ...TestInferenceBackend.model("vendor/model"), price: { input: 3, output: 15 } }
-      const test = yield* TestInferenceBackend.make({
-        providers: [
-          TestInferenceBackend.provider("ren"),
-          TestInferenceBackend.provider("owned", { payer: "customer" }),
+      const openai = TestInferenceBackend.provider("openai", {
+        payer: "customer",
+        auth: [
+          { _tag: "key", fields: [] },
+          { _tag: "subscription", signIn: "Sign in", paste: "code" },
         ],
+        models: "organization",
       })
-      yield* test.setModels("ren", { revision: "1", models: [priced] })
-      yield* test.setModels("owned", { revision: "1", models: [priced] })
+      const test = yield* TestInferenceBackend.make({ providers: [openai] })
+      const organizationId = yield* Seed.organization()
+      yield* test.setModels(
+        "openai",
+        { revision: "1", models: [TestInferenceBackend.model("gpt-image-2")] },
+        organizationId,
+        "key",
+      )
+      yield* test.setModels(
+        "openai",
+        {
+          revision: "1",
+          models: [{ ...TestInferenceBackend.model("gpt-image-2"), gateway: "seat/openai/gpt-image-2" }],
+        },
+        organizationId,
+        "subscription",
+      )
+      const lists = yield* ModelLists.Service.pipe(Effect.provide(ModelListsTest.layer(test.backend)))
+      const endpoints = Effect.map(lists.list(organizationId), (entries) =>
+        entries.map((entry) => [entry.id, entry.method, entry.models.map(ModelLists.inferenceId)]),
+      )
+      yield* test.setSettings(organizationId, "openai", {
+        enabled: true,
+        method: "subscription",
+        key: { last4: "abcd" },
+        off: [],
+      })
+      expect(yield* endpoints).toEqual([["openai", "subscription", ["seat/openai/gpt-image-2"]]])
+      yield* test.setSettings(organizationId, "openai", {
+        enabled: true,
+        method: "subscription",
+        allowed: ["subscription", "key"],
+        key: { last4: "abcd" },
+        off: [],
+      })
+      expect(yield* endpoints).toEqual([
+        ["openai", "subscription", ["seat/openai/gpt-image-2"]],
+        ["openai:key", "key", ["gpt-image-2"]],
+      ])
+    }),
+  )
+
+  it.live("each connection the organization can't use is closed with the reason the Providers page gives", () =>
+    Effect.gen(function* () {
+      const openai = TestInferenceBackend.provider("openai", {
+        name: "OpenAI",
+        payer: "customer",
+        auth: [
+          { _tag: "key", fields: [] },
+          { _tag: "subscription", signIn: "Sign in", paste: "code" },
+        ],
+        models: "organization",
+      })
+      const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren"), openai] })
       const organizationId = yield* Seed.organization()
       const lists = yield* ModelLists.Service.pipe(Effect.provide(ModelListsTest.layer(test.backend)))
-      const prices = (yield* lists.list(organizationId)).map((entry) => [entry.id, entry.models[0]?.price])
-      expect(prices).toEqual([
-        ["ren", { input: 3, output: 15 }],
-        ["owned", undefined],
-      ])
+      const settings = { enabled: true, method: "subscription" as const, off: [] }
+      yield* test.setSettings(organizationId, "openai", { ...settings, key: { last4: "abcd" } })
+      expect(yield* lists.closed(organizationId)).toEqual({ "openai:key": "OpenAI doesn’t allow its key." })
+      yield* test.setSettings(organizationId, "openai", { ...settings, allowed: ["subscription", "key"] })
+      expect(yield* lists.closed(organizationId)).toEqual({ "openai:key": "OpenAI has no key." })
+      yield* test.setSettings(organizationId, "openai", { ...settings, enabled: false })
+      expect(yield* lists.closed(organizationId)).toEqual({ openai: "OpenAI is off.", "openai:key": "OpenAI is off." })
     }),
   )
 

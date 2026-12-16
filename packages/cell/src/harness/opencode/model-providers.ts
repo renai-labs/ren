@@ -68,7 +68,7 @@ export const apply = (editor: ProviderEditor, endpoints: ReadonlyArray<Models.En
       }
       if (endpoint.headers) provider.headers = { ...provider.headers, ...endpoint.headers }
     })
-    const supported = endpoint.models.filter((model) => supportedTypes.has(model.type))
+    const supported = endpoint.models.filter((model) => supportedTypes.has(model.type) && !model.unconfirmed)
     const listed = new Set(supported.map((model) => model.id))
     for (const id of editor.get(endpoint.id)?.models.keys() ?? [])
       if (!listed.has(id)) editor.models.remove(endpoint.id, id)
