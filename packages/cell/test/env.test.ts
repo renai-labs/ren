@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test"
-import { Effect } from "effect"
+import { Effect, Layer } from "effect"
 import { CredentialEnv } from "../src/credential-env.js"
 import { testEffect } from "@ren/executor/testing"
 
@@ -14,6 +14,25 @@ describe("CredentialEnv (HR18)", () => {
       yield* env.apply({ variables: {}, placeholders: { LINEAR_API_KEY: "ren:LINEAR_API_KEY" } })
       expect(running.placeholders).toEqual({ STRIPE_API_KEY: "ren:STRIPE_API_KEY" })
       expect((yield* env.current).placeholders).toEqual({ LINEAR_API_KEY: "ren:LINEAR_API_KEY" })
+    }),
+  )
+
+  it.effect("a pull's decrypt list reaches the machine's forwarder at once and goes to the hands with the env", () =>
+    Effect.gen(function* () {
+      const written: Array<unknown> = []
+      const env = yield* CredentialEnv.Service.pipe(
+        Effect.provide(
+          Layer.fresh(CredentialEnv.layer).pipe(
+            Layer.provide(
+              Layer.succeed(CredentialEnv.ForwardWriter, (forward) => Effect.sync(() => void written.push(forward))),
+            ),
+          ),
+        ),
+      )
+      const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
+      yield* env.apply({ variables: {}, placeholders: {}, forward })
+      expect(written).toEqual([forward])
+      expect((yield* env.current).forward).toEqual(forward)
     }),
   )
 })

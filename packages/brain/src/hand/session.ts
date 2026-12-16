@@ -59,13 +59,14 @@ export const make = (
     ChildProcessSpawner.make((command) =>
       Effect.all({
         connection: connections.connect(sessionId),
-        env: connections.env ?? Effect.succeed({ variables: {}, placeholders: {} }),
+        env: connections.env ?? Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {} }),
       }).pipe(
         Effect.mapError(HandSpawner.childProcessError("spawn")),
         Effect.flatMap((found) =>
           HandSpawner.make(found.connection, killedBySignal, {
             ...options,
             variables: { ...found.env.variables, ...(found.connection.egress && found.env.placeholders) },
+            ...(found.connection.egress && found.env.forward && { forward: found.env.forward }),
           }).spawn(command),
         ),
       ),

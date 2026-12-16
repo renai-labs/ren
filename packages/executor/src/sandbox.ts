@@ -23,8 +23,8 @@ import {
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { constants } from "node:fs"
-import { access, mkdir, open, realpath } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { access, mkdir, open, realpath, rename } from "node:fs/promises"
+import { homedir, tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import manifest from "../package.json"
 import { Executor } from "./executor.js"
@@ -71,7 +71,22 @@ export const layer = Layer.effect(
       shell: Config.option(Config.String("SHELL")),
       hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
       setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
+      forward: Config.option(Config.String("REN_EGRESS_FORWARD")),
+      home: Config.String("HOME").pipe(Config.withDefault(homedir())),
     })
+    // oxlint-disable-next-line ren/no-comments -- In split mode the machine's forwarder reads its decrypt list from this file at each new connection. Each command brings the brain's latest list; a rename replaces the file whole, and an unchanged list leaves it alone. Another machine writes nothing.
+    const forwardHosts = join(config.home, ".ren", "forward-hosts.json")
+    const writeForward = (forward: HandApi.SpawnInput["forward"]) =>
+      Option.isNone(config.forward) || !forward
+        ? Effect.void
+        : Effect.promise(async () => {
+            const content = JSON.stringify(forward)
+            const file = Bun.file(forwardHosts)
+            if ((await file.exists()) && (await file.text()) === content) return
+            await mkdir(dirname(forwardHosts), { recursive: true })
+            await Bun.write(`${forwardHosts}.next`, content)
+            await rename(`${forwardHosts}.next`, forwardHosts)
+          })
     const hidden = new Set([ExecutorVariables.hidden, ...config.hidden.split(",")])
     const visible = () =>
       Object.fromEntries(
@@ -146,6 +161,7 @@ export const layer = Layer.effect(
     }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkIn(scope))
 
     const spawn = Effect.fnUntraced(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
+      yield* writeForward(input.forward)
       const entryScope = yield* Scope.fork(scope)
       const outputPath = input.outputFile
       const outputFile = outputPath

@@ -1,5 +1,6 @@
 export * as HandApi from "./hand-api.js"
 
+import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
 import { Identifier } from "@ren/schema/identifier"
@@ -58,6 +59,10 @@ export const SpawnInput = Schema.Struct({
   arguments: Schema.Array(Schema.String),
   directory: Schema.optionalKey(Schema.String),
   variables: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+  forward: Schema.optionalKey(Credential.Forward).annotate({
+    description:
+      "Where this machine’s forwarder reads TLS in split mode. The executor writes it to ~/.ren/forward-hosts.json before the process starts.",
+  }),
   shell: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
   hasStdin: Schema.optionalKey(Schema.Boolean),
   outputFile: Schema.optionalKey(

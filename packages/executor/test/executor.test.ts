@@ -2,13 +2,16 @@ import { expect } from "bun:test"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
-import { Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
+import { BunServices } from "@effect/platform-bun"
+import { Hand } from "@ren/schema/hand"
+import { ConfigProvider, Context, Deferred, Duration, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect"
 import { TestClock } from "effect/testing"
 import { existsSync, watch } from "node:fs"
 import { chmod, mkdir, mkdtemp, readdir, rename, rm, stat, symlink, truncate, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { Executor } from "../src/executor.js"
+import { Sandbox } from "../src/sandbox.js"
 import { testEffect } from "./lib/effect.js"
 import { Processes } from "./lib/process.js"
 import { TestSandbox } from "./lib/sandbox.js"
@@ -97,6 +100,31 @@ it.live("runs in the workspace with its environment and the given variables on t
     const output = yield* collect(process.events)
     expect(output.stdout).toBe(`${workspace}\nhi\n`)
     expect(output.exit).toEqual({ type: "exit", exitCode: 0, signal: null })
+  }),
+)
+
+it.live("in split mode a command first writes the decrypt list it brings, for the machine's forwarder", () =>
+  Effect.gen(function* () {
+    const home = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-home-")))
+    const split = Layer.fresh(Sandbox.layer).pipe(
+      Layer.provide(BunServices.layer),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromUnknown({
+            EXECUTOR_ENVIRONMENT_ID: Hand.ID.create(),
+            EXECUTOR_WORKSPACE: workspace,
+            HOME: home,
+            REN_EGRESS_FORWARD: "https://egress.ren.test",
+          }),
+        ),
+      ),
+    )
+    const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
+    const written = yield* run({ command: "cat", arguments: [join(home, ".ren", "forward-hosts.json")], forward }).pipe(
+      Effect.flatMap((process) => collect(process.events)),
+      Effect.provide(split),
+    )
+    expect(JSON.parse(written.stdout)).toEqual(forward)
   }),
 )
 

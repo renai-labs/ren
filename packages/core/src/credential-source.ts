@@ -160,6 +160,7 @@ export const layerMinted = Layer.effect(
     const drives = yield* Drives.Service
     const integrations = yield* Integrations.Service
     const renHost = new URL(brains.renUrl).hostname
+    const renPorts = Credentials.portsOf(new URL(brains.renUrl))
 
     const Key = Schema.fromJsonString(
       Schema.Struct({
@@ -300,6 +301,7 @@ export const layerMinted = Layer.effect(
             label: ren,
             owner: "workload",
             hosts: [renHost],
+            ports: renPorts,
             inject: { op: "replace", in: ["header"] },
             revision: 0,
           },
@@ -313,6 +315,7 @@ export const layerMinted = Layer.effect(
                 label: models,
                 owner: "workload",
                 hosts: [url.hostname],
+                ports: Credentials.portsOf(url),
                 inject: { op: "replace", in: ["header"] },
                 revision: 0,
               },
