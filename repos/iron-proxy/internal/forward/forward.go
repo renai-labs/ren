@@ -49,7 +49,10 @@ type Config struct {
 	// Wait is how long the forwarder waits for a program's first bytes on a
 	// port that it reads (default 60s). A program sends its first request
 	// up to seconds after it connects.
-	Wait   time.Duration
+	Wait time.Duration
+	// Wall reads the wall clock without its monotonic reading (default
+	// time.Now). Tests move it.
+	Wall   func() time.Time
 	Logger *slog.Logger
 }
 
@@ -60,6 +63,7 @@ type Forwarder struct {
 	egress  *transports
 	list    *listFile
 	learned *learned
+	resume  *resumeCheck
 }
 
 // New builds a forwarder.
@@ -67,12 +71,16 @@ func New(cfg Config) *Forwarder {
 	if cfg.Wait == 0 {
 		cfg.Wait = 60 * time.Second
 	}
+	if cfg.Wall == nil {
+		cfg.Wall = func() time.Time { return time.Now().Round(0) }
+	}
 	t := &trust{path: cfg.Bundle}
 	return &Forwarder{
 		cfg:     cfg,
 		trust:   t,
 		list:    &listFile{path: cfg.Hosts, logger: cfg.Logger},
 		learned: &learned{logger: cfg.Logger, hosts: map[string]struct{}{}},
+		resume:  &resumeCheck{wall: cfg.Wall},
 		egress: &transports{trust: t, build: func(pool *x509.CertPool) *http.Transport {
 			return &http.Transport{
 				TLSClientConfig:     &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
@@ -314,7 +322,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 				return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, "tcp", target)
 			},
 			// The transport sets the server name of each request.
-			TLSClientConfig: f.upstreamTLS(pool, "", sni),
+			TLSClientConfig:   f.upstreamTLS(pool, "", sni),
 			ForceAttemptHTTP2: true,
 		}
 	}}
@@ -338,6 +346,10 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 		},
 		Transport: roundTripper(func(req *http.Request) (*http.Response, error) {
 			if req.Header.Get("X-Ren-Target") != "" {
+				if f.resume.resumed() {
+					f.cfg.Logger.Info("forward: the sandbox resumed; new connections to the egress")
+					f.egress.CloseIdleConnections()
+				}
 				return f.egress.RoundTrip(req)
 			}
 			return direct.RoundTrip(req)

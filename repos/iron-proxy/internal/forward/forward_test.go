@@ -44,7 +44,29 @@ type world struct {
 	pool     *x509.CertPool
 	hosts    string
 	logs     *logs
+	clock    *fakeClock
 	dialed   atomic.Value
+	// egressConns counts the connections the egress accepted.
+	egressConns atomic.Int32
+}
+
+// fakeClock moves the wall clock away from the monotonic one, as a resume
+// does.
+type fakeClock struct {
+	mu    sync.Mutex
+	ahead time.Duration
+}
+
+func (c *fakeClock) jump(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ahead += d
+}
+
+func (c *fakeClock) wall() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Now().Round(0).Add(c.ahead)
 }
 
 // logs keeps the forwarder's log lines; the forwarder writes from its own
@@ -105,12 +127,18 @@ func recorder(seen chan *http.Request, answer http.HandlerFunc) http.HandlerFunc
 // target's port.
 func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 	t.Helper()
-	w := &world{toTarget: make(chan *http.Request, 10), toEgress: make(chan *http.Request, 10), logs: &logs{}}
+	w := &world{toTarget: make(chan *http.Request, 10), toEgress: make(chan *http.Request, 10), logs: &logs{}, clock: &fakeClock{}}
 	w.target = httptest.NewUnstartedServer(recorder(w.toTarget, targetAnswer))
 	w.target.EnableHTTP2 = true
 	w.target.StartTLS()
 	t.Cleanup(w.target.Close)
-	w.egress = httptest.NewTLSServer(recorder(w.toEgress, nil))
+	w.egress = httptest.NewUnstartedServer(recorder(w.toEgress, nil))
+	w.egress.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			w.egressConns.Add(1)
+		}
+	}
+	w.egress.StartTLS()
 	t.Cleanup(w.egress.Close)
 	w.dialed.Store(w.target.Listener.Addr().String())
 
@@ -141,6 +169,7 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 		Hosts:  w.hosts,
 		Target: func(net.Conn) (string, error) { return w.dialed.Load().(string), nil },
 		Wait:   time.Second,
+		Wall:   w.clock.wall,
 		Logger: slog.New(slog.NewTextHandler(w.logs, nil)),
 	})
 	go func() { _ = f.Serve(ln) }()
@@ -550,4 +579,25 @@ func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
 	require.False(t, f.decrypts("egress.ren.test", List{AnyHost: true}))
 	require.False(t, f.decrypts("EGRESS.ren.test", List{Hosts: []string{"egress.ren.test"}}))
 	require.True(t, f.decrypts("api.ren.test", List{AnyHost: true}))
+}
+
+// After a resume, the connections to the egress that the forwarder kept are
+// gone at the provider. A wall clock that jumps ahead of the monotonic clock
+// marks the resume, and the next credential request opens a new connection.
+func TestForwarderOpensANewEgressConnectionAfterAResume(t *testing.T) {
+	w := newWorld(t, nil)
+	send := func() {
+		req, err := http.NewRequest("GET", w.url(t, "/v1"), nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", "Bearer ren:GITHUB")
+		resp, _ := w.do(t, req)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		<-w.toEgress
+	}
+	send()
+	send()
+	require.Equal(t, int32(1), w.egressConns.Load(), "requests share one egress connection")
+	w.clock.jump(5 * time.Second)
+	send()
+	require.Equal(t, int32(2), w.egressConns.Load(), "a resume drops the kept connection")
 }
