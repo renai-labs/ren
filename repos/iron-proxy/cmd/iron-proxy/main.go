@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -248,40 +247,36 @@ func main() {
 		logger.Info("ren enabled", slog.String("hook", cfg.Ren.Hook), slog.String("control_listen", cfg.Ren.ControlListen))
 	}
 
-	// Ren: the identity entry for requests that E2B names (fork change 15).
-	var identityAddr string
-	var identityTLS *tls.Config
-	var verifier *ren.Verifier
-	if renClient != nil && cfg.Ren.Identity.Listen != "" {
-		if cfg.Ren.Identity.ACMEHost != "" {
+	// Ren: the forward entry for the credential requests of a sandbox's
+	// forwarder (fork change 15).
+	var forwardTLS *tls.Config
+	if renClient != nil && cfg.Ren.Forward.Listen != "" {
+		if cfg.Ren.Forward.ACMEHost != "" {
 			// Gets the certificate at the first request and renews it 30 days
 			// before it expires, without a restart.
 			manager := &autocert.Manager{
 				Prompt:     autocert.AcceptTOS,
-				HostPolicy: autocert.HostWhitelist(cfg.Ren.Identity.ACMEHost),
-				Cache:      autocert.DirCache(cfg.Ren.Identity.ACMECache),
+				HostPolicy: autocert.HostWhitelist(cfg.Ren.Forward.ACMEHost),
+				Cache:      autocert.DirCache(cfg.Ren.Forward.ACMECache),
 			}
-			identityTLS = manager.TLSConfig()
+			forwardTLS = manager.TLSConfig()
 		} else {
-			identityCert, err := tls.LoadX509KeyPair(cfg.Ren.Identity.Cert, cfg.Ren.Identity.Key)
+			forwardCert, err := tls.LoadX509KeyPair(cfg.Ren.Forward.Cert, cfg.Ren.Forward.Key)
 			if err != nil {
-				logger.Error("ren identity certificate", slog.String("error", err.Error()))
+				logger.Error("ren forward certificate", slog.String("error", err.Error()))
 				os.Exit(1)
 			}
-			identityTLS = &tls.Config{Certificates: []tls.Certificate{identityCert}}
+			forwardTLS = &tls.Config{Certificates: []tls.Certificate{forwardCert}}
 		}
-		identityTLS.MinVersion = tls.VersionTLS12
-		identityAddr = cfg.Ren.Identity.Listen
-		verifier = ren.NewVerifier(cfg.Ren.Identity, &http.Client{Timeout: 5 * time.Second})
-		logger.Info("ren identity entry enabled", slog.String("listen", cfg.Ren.Identity.Listen), slog.String("audience", cfg.Ren.Identity.Audience))
+		forwardTLS.MinVersion = tls.VersionTLS12
+		logger.Info("ren forward entry enabled", slog.String("listen", cfg.Ren.Forward.Listen))
 	}
 
 	// Initialize proxy.
 	p := proxy.New(proxy.Options{
 		Ren:                           renClient,
-		IdentityAddr:                  identityAddr,
-		IdentityTLS:                   identityTLS,
-		Verifier:                      verifier,
+		ForwardAddr:                   cfg.Ren.Forward.Listen,
+		ForwardTLS:                    forwardTLS,
 		HTTPAddr:                      cfg.Proxy.HTTPListen,
 		HTTPSAddr:                     cfg.Proxy.HTTPSListen,
 		TunnelAddr:                    cfg.Proxy.TunnelListen,

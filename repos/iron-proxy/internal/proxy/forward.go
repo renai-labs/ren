@@ -12,31 +12,36 @@ import (
 	"github.com/ironsh/iron-proxy/internal/transform"
 )
 
-// Ren: fork change 15. The identity entry takes the credential requests that
-// a sandbox's forwarder sends with X-Ren-Target. E2B adds X-Ren-Identity
-// outside the sandbox: a token that names the sandbox execution.
+// Ren: fork change 15. The forward entry takes the credential requests that
+// a sandbox's forwarder sends with X-Ren-Target. The sandbox's provider adds
+// X-Ren-Login outside the sandbox: the proxy login of the sandbox.
 const (
-	identityHeader = "X-Ren-Identity"
-	targetHeader   = "X-Ren-Target"
+	loginHeader  = "X-Ren-Login"
+	targetHeader = "X-Ren-Target"
 )
 
-// handleIdentity checks the token, removes both headers before any other
-// step, and serves the request as if it came through a tunnel to its target.
-func (p *Proxy) handleIdentity(w http.ResponseWriter, r *http.Request) {
-	identities := r.Header.Values(identityHeader)
+// handleForward removes both headers before any other step, checks the login
+// as a tunnel's login is checked, and serves the request as if it came
+// through a tunnel of that login to its target.
+func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
+	logins := r.Header.Values(loginHeader)
 	targets := r.Header.Values(targetHeader)
-	r.Header.Del(identityHeader)
+	r.Header.Del(loginHeader)
 	r.Header.Del(targetHeader)
 
-	// E2B replaces a header that the sandbox sends, so two values come only
-	// from a bug or a change at E2B.
-	if len(identities) != 1 || !strings.HasPrefix(identities[0], "Bearer ") {
+	// The provider replaces a header that the sandbox sends, so two values
+	// come only from a bug or a change at the provider.
+	if len(logins) != 1 {
 		p.writeResponse(w, ren.Deny("unknown_workload", ""))
 		return
 	}
-	machineID, err := p.verifier.Verify(r.Context(), strings.TrimPrefix(identities[0], "Bearer "))
-	if err != nil {
-		p.logger.Warn("ren identity refused", slog.String("remote_addr", r.RemoteAddr), slog.String("error", err.Error()))
+	login, password, ok := strings.Cut(logins[0], ":")
+	if !ok || login == "" || password == "" {
+		p.writeResponse(w, ren.Deny("unknown_workload", ""))
+		return
+	}
+	if _, err := p.ren.Authenticate(r.Context(), login, password, r.RemoteAddr); err != nil {
+		p.logger.Info("ren refused a forward login", slog.String("remote_addr", r.RemoteAddr), slog.String("error", err.Error()))
 		p.writeResponse(w, ren.Deny("unknown_workload", ""))
 		return
 	}
@@ -70,8 +75,5 @@ func (p *Proxy) handleIdentity(w http.ResponseWriter, r *http.Request) {
 		p.writeResponse(w, ren.Deny("no_placeholder", ""))
 		return
 	}
-	p.handleHTTP(w, r, &transform.TunnelInfo{
-		Target:    net.JoinHostPort(target.Hostname(), port),
-		MachineID: machineID,
-	})
+	p.handleHTTP(w, r, &transform.TunnelInfo{Target: net.JoinHostPort(target.Hostname(), port), ProxyLogin: login})
 }

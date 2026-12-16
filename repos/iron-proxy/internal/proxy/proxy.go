@@ -6,9 +6,9 @@ package proxy
 
 import (
 	"bytes"
+	"encoding/base64"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -24,9 +24,9 @@ import (
 	"github.com/ironsh/iron-proxy/internal/certcache"
 	"github.com/ironsh/iron-proxy/internal/config"
 	"github.com/ironsh/iron-proxy/internal/dnsguard"
+	"github.com/ironsh/iron-proxy/internal/ren"
 	"github.com/ironsh/iron-proxy/internal/mcp"
 	"github.com/ironsh/iron-proxy/internal/mcpgateway"
-	"github.com/ironsh/iron-proxy/internal/ren"
 	"github.com/ironsh/iron-proxy/internal/responseretry"
 	"github.com/ironsh/iron-proxy/internal/transform"
 	"golang.org/x/net/http2"
@@ -59,8 +59,7 @@ type Proxy struct {
 	// Ren: fork change 12.
 	passthroughHosts map[string]struct{}
 	// Ren: fork change 15.
-	identityServer *http.Server
-	verifier       *ren.Verifier
+	forwardServer *http.Server
 
 	// shutdownCtx is canceled by Shutdown to unblock in-flight TCP-passthrough
 	// connections that would otherwise sit on blocking Reads.
@@ -111,11 +110,10 @@ type Options struct {
 	Ren *ren.Client
 	// Ren: fork change 12.
 	PassthroughHosts []string
-	// Ren: fork change 15. IdentityAddr, when set, serves the identity entry
-	// with IdentityTLS, and Verifier checks its tokens.
-	IdentityAddr string
-	IdentityTLS  *tls.Config
-	Verifier     *ren.Verifier
+	// Ren: fork change 15. ForwardAddr, when set with Ren, serves the forward
+	// entry with ForwardTLS.
+	ForwardAddr string
+	ForwardTLS  *tls.Config
 }
 
 // New creates a new Proxy. In TLSModeMITM, certCache must be non-nil. In
@@ -170,23 +168,21 @@ func New(opts Options) *Proxy {
 	// negotiated conns through the existing handler); zero config never errors.
 	_ = http2.ConfigureServer(p.httpsServer, &http2.Server{})
 
-	if opts.IdentityAddr != "" {
-		p.verifier = opts.Verifier
-		p.identityServer = &http.Server{
-			Addr:              opts.IdentityAddr,
-			Handler:           http.HandlerFunc(p.handleIdentity),
+	if opts.ForwardAddr != "" && opts.Ren != nil {
+		p.forwardServer = &http.Server{
+			Addr:              opts.ForwardAddr,
+			Handler:           http.HandlerFunc(p.handleForward),
 			ReadHeaderTimeout: 10 * time.Second,
-			TLSConfig:         opts.IdentityTLS,
+			TLSConfig:         opts.ForwardTLS,
 		}
-		_ = http2.ConfigureServer(p.identityServer, &http2.Server{}) // zero config never errors
+		_ = http2.ConfigureServer(p.forwardServer, &http2.Server{}) // zero config never errors
 	}
 
 	return p
 }
 
 // ListenAndServe starts the HTTP, HTTPS, and (optionally) tunnel and Ren
-// identity listeners.
-// It blocks until any server has stopped.
+// forward listeners. It blocks until any server has stopped.
 func (p *Proxy) ListenAndServe() error {
 	errc := make(chan error, 4)
 
@@ -214,10 +210,10 @@ func (p *Proxy) ListenAndServe() error {
 		}()
 	}
 
-	if p.identityServer != nil {
+	if p.forwardServer != nil {
 		go func() {
-			p.logger.Info("ren identity entry starting", slog.String("addr", p.identityServer.Addr))
-			errc <- fmt.Errorf("identity: %w", p.identityServer.ListenAndServeTLS("", ""))
+			p.logger.Info("ren forward entry starting", slog.String("addr", p.forwardServer.Addr))
+			errc <- fmt.Errorf("forward: %w", p.forwardServer.ListenAndServeTLS("", ""))
 		}()
 	}
 
@@ -279,8 +275,8 @@ func (p *Proxy) Shutdown(ctx context.Context) error {
 
 	p.CloseTunnelListener()
 
-	if p.identityServer != nil {
-		_ = p.identityServer.Shutdown(ctx) // the HTTP and HTTPS errors are the ones reported
+	if p.forwardServer != nil {
+		_ = p.forwardServer.Shutdown(ctx) // the HTTP and HTTPS errors are the ones reported
 	}
 
 	if errHTTP != nil {
@@ -382,10 +378,10 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 	// Ren: a request inside a tunnel must go to the host the tunnel was opened
 	// for, so the CONNECT target, SNI and Host name one host (fork change 3).
-	// A request from the identity entry has its target as the tunnel target
+	// A request from the forward entry has its target as the tunnel target
 	// (fork change 15).
 	if p.ren != nil {
-		if tunnelInfo == nil || (tunnelInfo.ProxyLogin == "" && tunnelInfo.MachineID == "") {
+		if tunnelInfo == nil || tunnelInfo.ProxyLogin == "" {
 			p.writeResponse(w, ren.Deny("unknown_workload", ""))
 			return
 		}
@@ -468,8 +464,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 	// or a placeholder left after the ops, is never forwarded.
 	var renApplied *ren.Applied
 	if p.ren != nil {
-		caller := ren.Caller{Login: tctx.Tunnel.ProxyLogin, MachineID: tctx.Tunnel.MachineID}
-		denied, applied := p.ren.Handle(r.Context(), r, caller)
+		denied, applied := p.ren.Handle(r.Context(), r, tctx.Tunnel.ProxyLogin)
 		if denied != nil {
 			result.Action = transform.ActionReject
 			result.StatusCode = denied.StatusCode
