@@ -57,6 +57,12 @@ const notFound = new Primitive.NotFound({ message: "Install not found." })
 
 const failed = (reason: string): Outcome => ({ ok: false, reason })
 
+const vouched = (
+  browser: Option.Option<Auth.UserID>,
+  starterAccounts: ReadonlyArray<string>,
+  installer: ChannelProvider.Installed["installer"],
+) => Option.isSome(browser) || starterAccounts.some((accountId) => accountId === installer?.accountId)
+
 const channelSteps: Partial<Record<Channel.Provider, Onboarding.OrganizationStep>> = {
   slack: Onboarding.steps.organization.slackConnected,
   github: Onboarding.steps.organization.githubConnected,
@@ -385,11 +391,12 @@ export const layer = Layer.effect(
           )
           .pipe(Effect.orDie)
         if (!member) return failed("You are no longer a member of the organization that started this install.")
-        const installed = yield* Effect.result(
-          provider.value.completeInstall(query, yield* accountsOf(row.initiator_user_id, provider.value.id)),
-        )
+        const starterAccounts = yield* accountsOf(row.initiator_user_id, provider.value.id)
+        const installed = yield* Effect.result(provider.value.completeInstall(query, starterAccounts))
         if (installed._tag === "Failure") return failed(installed.failure.message)
         const installer = installed.success.installer
+        if (!vouched(browser, starterAccounts, installer))
+          return failed("Sign in to Ren in this browser, then start the install again.")
         return yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {

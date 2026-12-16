@@ -82,10 +82,15 @@ const started = Effect.fnUntraced(function* (actor: Actor.Info) {
   return url.searchParams.get("state") ?? ""
 })
 
-const finish = (state: string, query: Record<string, string>) =>
-  Effect.flatMap(ChannelInstalls.Service, (installs) =>
-    installs.complete("github", { state, setup_action: "install", ...query }, Option.none()),
-  )
+const finish = Effect.fnUntraced(function* (state: string, query: Record<string, string>) {
+  const installs = yield* ChannelInstalls.Service
+  const database = yield* Database.Service
+  const starter = (yield* database.db
+    .select({ userId: Database.Schema.channel_install_state.initiator_user_id })
+    .from(Database.Schema.channel_install_state)
+    .where(eq(Database.Schema.channel_install_state.state, state))).at(0)?.userId
+  return yield* installs.complete("github", { state, setup_action: "install", ...query }, Option.fromNullishOr(starter))
+})
 
 const member = Effect.fnUntraced(function* (role = "member") {
   const organizationId = yield* Seed.organization()
@@ -212,6 +217,53 @@ describe("ChannelInstalls with GitHub", () => {
             .from(Database.Schema.credential)
             .where(eq(Database.Schema.credential.user_id, actor.userId)),
         ).toEqual([])
+      }),
+  )
+
+  it.live(
+    "with no Ren session in the browser, Ren accepts an install only from the GitHub account linked to the person who started it",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const installs = yield* ChannelInstalls.Service
+        const actor = yield* member()
+        const id = installation("acme")
+        const approvedBy = (githubId: number) => {
+          const code = authorized(id)
+          github.profiles.set(code, { id: githubId, login: "approver" })
+          return code
+        }
+        const unsigned = (code: string) =>
+          Effect.flatMap(started(actor), (state) =>
+            installs.complete("github", { state, setup_action: "install", installation_id: id, code }, Option.none()),
+          )
+        expect(yield* unsigned(approvedBy(Math.floor(Math.random() * 1e9)))).toEqual({
+          ok: false,
+          reason: "Sign in to Ren in this browser, then start the install again.",
+        })
+        expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items).toEqual([])
+        expect(
+          yield* database.db
+            .select()
+            .from(Database.Schema.account)
+            .where(eq(Database.Schema.account.userId, actor.userId)),
+        ).toEqual([])
+        expect(
+          yield* database.db
+            .select()
+            .from(Database.Schema.credential)
+            .where(eq(Database.Schema.credential.user_id, actor.userId)),
+        ).toEqual([])
+        const own = Math.floor(Math.random() * 1e9)
+        yield* database.db.insert(Database.Schema.account).values({
+          id: Auth.AccountID.create(),
+          providerId: "github",
+          accountId: String(own),
+          userId: actor.userId,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
+        expect(yield* unsigned(approvedBy(own))).toMatchObject({ ok: true })
       }),
   )
 
@@ -466,7 +518,7 @@ const slackStart = Effect.fnUntraced(function* (actor: Actor.Info) {
 const slackFinish = Effect.fnUntraced(function* (actor: Actor.Info, grant: SlackServer.Grant) {
   const installs = yield* ChannelInstalls.Service
   const state = (yield* slackStart(actor)).searchParams.get("state") ?? ""
-  return yield* installs.complete("slack", { state, code: granted(grant) }, Option.none())
+  return yield* installs.complete("slack", { state, code: granted(grant) }, Option.some(actor.userId))
 })
 
 const slackAccounts = (userId: Auth.UserID) =>
