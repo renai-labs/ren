@@ -539,3 +539,15 @@ func TestForwarderPassesAWebSocketUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "frame", string(got))
 }
+
+// A connection to the egress's own host is never decrypted, also with a
+// credential for any host: a credential request to the forward entry would
+// come back into it without the sandbox's login.
+func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
+	egress, err := url.Parse("https://egress.ren.test")
+	require.NoError(t, err)
+	f := New(Config{Egress: egress, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	require.False(t, f.decrypts("egress.ren.test", List{AnyHost: true}))
+	require.False(t, f.decrypts("EGRESS.ren.test", List{Hosts: []string{"egress.ren.test"}}))
+	require.True(t, f.decrypts("api.ren.test", List{AnyHost: true}))
+}
