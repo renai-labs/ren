@@ -14,7 +14,7 @@ browser ──HTTPS <posthog_proxy.name>.<domain>──▶ PostHog's managed rev
 browser ──HTTPS api.<domain>──▶ load balancer ──▶ ECS service server :4100
 browser ──HTTPS POST (form the server signed)──▶ S3 (drives)
 server ──E2B API──▶ sandbox (brain + hand) ──every connection, egress.<domain>:1080──▶ egress (EC2) ──▶ internet   (egress_mode = proxy)
-sandbox ──credential requests only, HTTPS egress.<domain>:443 (Let's Encrypt certificate)──▶ egress ──▶ internet   (egress_mode = split)
+sandbox ──credential requests only, HTTPS egress.<domain>:443 (Let's Encrypt certificate), E2B adds the login──▶ egress ──▶ internet   (egress_mode = split)
 egress ──mTLS server.<name>.internal:4443──▶ server        server ──mTLS egress.<name>.internal:9443──▶ egress
 ```
 
@@ -63,11 +63,12 @@ The mTLS certificates: one CA signs a server certificate for `server.<name>.inte
 
 ## Egress mode
 
-`e2b_project_id` is required: the egress serves the identity entry on port 443 in both modes. At its first request, the egress gets a certificate for `egress.<domain>` from Let's Encrypt and keeps it in `/var/lib/ren-egress/acme`. To change `egress_mode`:
+The egress serves the proxy port (1080) and the forward entry (443) in both modes. At its first request, the forward entry gets a certificate for `egress.<domain>` from Let's Encrypt and keeps it in `/var/lib/ren-egress/acme`. `egress_mode` decides only for a new sandbox generation; a sandbox keeps its mode for its life. To change it:
 
 1. Set `egress_mode` in `terraform.tfvars`, then apply.
 2. Deploy. The server reads the mode at start.
-3. Destroy every E2B sandbox with the metadata `owner=<E2B_OWNER>`. A sandbox of the other mode fails its credential requests. Ren replaces each sandbox at its next wake.
+
+A running sandbox keeps its mode until it sleeps. Do not destroy sandboxes by hand.
 
 ## Artifacts on Cloudflare
 
