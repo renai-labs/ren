@@ -300,29 +300,32 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     yield* update(row.id, { phase: row.phase }, { phase: "capacity", generation: row.generation })
   })
 
-  const machineOf = (row: R) => ({ workload: definition.workload(row), organizationId: row.organization_id })
-
-  // oxlint-disable-next-line ren/no-comments -- Behind an egress, a machine of a provider that can name it sends only its credential requests to the identity entry in split mode (egress-split.md); any other machine sends all its traffic through the proxy.
-  const egressOf = Effect.fnUntraced(function* (row: R, provider: MachineProvider.Provider) {
-    if (!isBehindEgress(provider)) return { proxy: Option.none<MachineProvider.Proxy>(), identity: Option.none() }
-    const identity = provider.canIdentify ? yield* egress.identityFor(machineOf(row)) : Option.none()
-    if (Option.isSome(identity)) return { proxy: Option.none<MachineProvider.Proxy>(), identity }
-    return { proxy: yield* egress.proxyFor(machineOf(row)), identity }
-  })
+  // oxlint-disable-next-line ren/no-comments -- None: the generation's egress route cannot be served, so the machine is replaced.
+  const routeOf = (row: R, provider: MachineProvider.Provider) =>
+    isBehindEgress(provider)
+      ? egress.routeFor(
+          { workload: definition.workload(row), organizationId: row.organization_id },
+          { canForward: provider.canForward },
+        )
+      : Effect.succeed(Option.some(MachineProvider.direct))
 
   const create = Effect.fnUntraced(function* (row: R) {
     const provider = yield* definition.providerOf(row)
-    const routes = yield* egressOf(row, provider)
-    const hasEgress = Option.isSome(routes.proxy) || Option.isSome(routes.identity)
+    const route = yield* routeOf(row, provider)
+    if (Option.isNone(route)) {
+      yield* Effect.logInfo(`${noun} ${row.id} has an egress route that Ren cannot serve; Ren replaces it`)
+      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
+    }
+    const hasEgress = Option.isSome(route.value.proxy) || Option.isSome(route.value.forward)
     const desired = yield* definition.desiredSetup(row)
     const startup = yield* definition.startup(row)
-    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token. In split mode the machine starts its forwarder for the identity entry.
+    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token. With the forward entry, the machine starts its forwarder.
     const variables = {
       ...startup.variables,
       ...(hasEgress && { REN_EGRESS: "1" }),
-      ...Option.match(routes.identity, {
+      ...Option.match(route.value.forward, {
         onNone: () => ({}),
-        onSome: (identity) => ({ REN_EGRESS_FORWARD: identity.url }),
+        onSome: (forward) => ({ REN_EGRESS_FORWARD: forward.url }),
       }),
     }
     const created = yield* provider
@@ -337,10 +340,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
         config: desired.config,
         image: Option.map(desired.image, (image) => image.name),
         variables: { ...variables, ...ExecutorVariables.hiding(Object.keys(variables)) },
-        network: { ...routes, hosts: desired.hosts },
-        ...(Option.isSome(routes.identity) && {
-          beforeStart: (machineId: string) => egress.bind(machineOf(row), machineId),
-        }),
+        network: { ...route.value, hosts: desired.hosts },
       })
       .pipe(
         Effect.map(Option.some),
@@ -400,15 +400,18 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       )
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    const connected = yield* provider
-      .connect(row.binding, { ...(yield* egressOf(row, provider)), hosts: desired.hosts })
-      .pipe(
-        Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
-        Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
-        Effect.catchTag("MachineProvider.Capacity", (error) =>
-          waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
-        ),
-      )
+    const route = yield* routeOf(row, provider)
+    if (Option.isNone(route)) {
+      yield* Effect.logInfo(`${noun} ${row.id} has an egress route that Ren cannot serve; Ren replaces it`)
+      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
+    }
+    const connected = yield* provider.connect(row.binding, { ...route.value, hosts: desired.hosts }).pipe(
+      Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
+      Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
+      Effect.catchTag("MachineProvider.Capacity", (error) =>
+        waitForCapacity(row, error).pipe(Effect.as({ _tag: "Waited" } as const)),
+      ),
+    )
     if (connected._tag === "Waited") return false
     if (connected._tag === "Gone") {
       yield* report(row, new Replaced({ message: `${noun} ${row.id} is gone at its wake` }))
@@ -682,7 +685,10 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (sameHosts(applied, Option.fromNullishOr(row.network_hosts))) return
     const provider = yield* definition.providerOf(row)
     if (Option.isNone(provider.updateNetwork)) return
-    yield* provider.updateNetwork.value(row.binding, { ...(yield* egressOf(row, provider)), hosts: applied }).pipe(
+    // oxlint-disable-next-line ren/no-comments -- A running machine keeps its route; one that Ren cannot serve keeps its host list until its wake replaces it.
+    const route = yield* routeOf(row, provider)
+    if (Option.isNone(route)) return
+    yield* provider.updateNetwork.value(row.binding, { ...route.value, hosts: applied }).pipe(
       Effect.andThen(update(row.id, { network_hosts: hosts })),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),
       annotate(row),
