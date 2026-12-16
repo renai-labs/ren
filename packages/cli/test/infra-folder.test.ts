@@ -187,7 +187,7 @@ describe("InfraFolder.validate", () => {
     expect(result.problems.map(Output.formatProblem)).toEqual([
       "deploy.yaml: spaces.engineering.chanels: Unknown key. Use channels or profiles.",
       "deploy.yaml: spaces.support.timezone: A space has no time zone. Each schedule has its own.",
-      "org.yaml: settings.permisions: Unknown key. Use instructions, model, defaultModels, steps, permissions or references.",
+      "org.yaml: settings.permisions: Unknown key. Use instructions, model, defaultModels, steps, timezone, permissions or references.",
       "spaces/engineering/agents/build/agent.yaml: descripton: Unknown key. Use description, isSubagent, settings or renamedFrom.",
       "spaces/engineering/apps/notes/app.yaml: renamedFrom: Ren cannot rename an app.",
       "spaces/engineering/apps/notes/mcps.yaml: docs.transport.headers: Unknown key. Use type or url.",
