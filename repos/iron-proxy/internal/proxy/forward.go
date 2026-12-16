@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"crypto/tls"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -42,6 +43,12 @@ func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := p.ren.Authenticate(r.Context(), login, password, r.RemoteAddr); err != nil {
 		p.logger.Info("ren refused a forward login", slog.String("remote_addr", r.RemoteAddr), slog.String("error", err.Error()))
+		// Ren did not answer and the egress keeps no answer for the login:
+		// say so, as a resolve does, not that the login is unknown.
+		if errors.Is(err, ren.ErrUnavailable) {
+			p.writeResponse(w, ren.Deny("unavailable", ""))
+			return
+		}
 		p.writeResponse(w, ren.Deny("unknown_workload", ""))
 		return
 	}

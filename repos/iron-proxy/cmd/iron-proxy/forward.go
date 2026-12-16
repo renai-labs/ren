@@ -22,7 +22,8 @@ func runForward(args []string) {
 	caCert := fs.String("ca-cert", "", "CA certificate that the sandbox's programs trust")
 	caKey := fs.String("ca-key", "", "key of that CA")
 	bundle := fs.String("bundle", "/etc/ssl/certs/ca-certificates.crt", "trust bundle for targets and the egress")
-	hosts := fs.String("hosts", "", "decrypt list file that Ren writes")
+	decryptList := fs.String("decrypt-list", "", "decrypt list file that Ren writes")
+	events := fs.String("events", "", "file where the forwarder appends one line per refusal it learns")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(1)
@@ -43,7 +44,7 @@ func runForward(args []string) {
 		logger.Error("forward: listen", slog.String("error", err.Error()))
 		os.Exit(1)
 	}
-	f := forward.New(forward.Config{Egress: egressURL, Certs: certs, Bundle: *bundle, Hosts: *hosts, Target: forward.OriginalDst, Logger: logger})
+	f := forward.New(forward.Config{Egress: egressURL, Certs: certs, Bundle: *bundle, DecryptList: *decryptList, Events: *events, OriginalTarget: forward.OriginalDst, Logger: logger})
 	// A machine without IPv6 has no IPv6 traffic to redirect.
 	if v6, err := net.Listen("tcp6", net.JoinHostPort("::", strconv.Itoa(*port))); err == nil {
 		go func() {

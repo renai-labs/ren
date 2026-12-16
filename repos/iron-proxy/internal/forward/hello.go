@@ -20,15 +20,15 @@ var errHelloRead = errors.New("client hello read")
 type hello struct {
 	sni    string
 	protos []string
-	// client names the program's TLS stack: the same program sends the same
-	// lists in each ClientHello.
-	client string
+	// fingerprint names the program's TLS stack: the same library with the
+	// same settings sends the same lists in each ClientHello.
+	fingerprint string
 }
 
-// fingerprint hashes the lists of a ClientHello that a TLS library sets:
+// fingerprintOf hashes the lists of a ClientHello that a TLS library sets:
 // cipher suites, curves, signature schemes and versions. GREASE values, which
 // BoringSSL picks at random, are left out.
-func fingerprint(info *tls.ClientHelloInfo) string {
+func fingerprintOf(info *tls.ClientHelloInfo) string {
 	var parts []string
 	add := func(values ...uint16) {
 		var kept []string
@@ -64,7 +64,7 @@ func peekHello(conn net.Conn) (hello, []byte, error) {
 	var called bool
 	server := tls.Server(rec, &tls.Config{
 		GetConfigForClient: func(info *tls.ClientHelloInfo) (*tls.Config, error) {
-			found = hello{sni: info.ServerName, protos: info.SupportedProtos, client: fingerprint(info)}
+			found = hello{sni: info.ServerName, protos: info.SupportedProtos, fingerprint: fingerprintOf(info)}
 			called = true
 			return nil, errHelloRead
 		},

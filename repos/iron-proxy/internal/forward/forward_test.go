@@ -44,7 +44,9 @@ type world struct {
 	program  *http.Client
 	pool     *x509.CertPool
 	hosts    string
+	events   string
 	logs     *logs
+	f        *Forwarder
 	clock    *fakeClock
 	dialed   atomic.Value
 	// egressConns counts the connections the egress accepted.
@@ -151,8 +153,9 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 		return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
 	}
 	require.NoError(t, os.WriteFile(bundle, append(pemOf(w.target), pemOf(w.egress)...), 0o600))
-	w.hosts = filepath.Join(dir, "forward-hosts.json")
-	w.list(t, List{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
+	w.hosts = filepath.Join(dir, "decrypt-list.json")
+	w.events = filepath.Join(dir, "events.jsonl")
+	w.list(t, DecryptList{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
 
 	caCert, caKey := newCA(t)
 	certs, err := certcache.NewFromCA(caCert, caKey, 100, time.Hour)
@@ -163,17 +166,18 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = ln.Close() })
 	w.addr = ln.Addr().String()
-	f := New(Config{
-		Egress: egressURL,
-		Certs:  certs,
-		Bundle: bundle,
-		Hosts:  w.hosts,
-		Target: func(net.Conn) (string, error) { return w.dialed.Load().(string), nil },
-		Wait:   time.Second,
-		Wall:   w.clock.wall,
-		Logger: slog.New(slog.NewTextHandler(w.logs, nil)),
+	w.f = New(Config{
+		Egress:         egressURL,
+		Certs:          certs,
+		Bundle:         bundle,
+		DecryptList:    w.hosts,
+		Events:         w.events,
+		OriginalTarget: func(net.Conn) (string, error) { return w.dialed.Load().(string), nil },
+		FirstBytesWait: time.Second,
+		Wall:           w.clock.wall,
+		Logger:         slog.New(slog.NewTextHandler(w.logs, nil)),
 	})
-	go func() { _ = f.Serve(ln) }()
+	go func() { _ = w.f.Serve(ln) }()
 
 	w.pool = x509.NewCertPool()
 	w.pool.AddCert(caCert)
@@ -188,7 +192,7 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 
 // list writes the decrypt list. The forwarder reads it at the next
 // connection; a new size marks the change.
-func (w *world) list(t *testing.T, list List) {
+func (w *world) list(t *testing.T, list DecryptList) {
 	t.Helper()
 	data, err := json.Marshal(list)
 	require.NoError(t, err)
@@ -372,7 +376,7 @@ func TestForwarderCopiesBytesThatAreNotHTTPOnAPortItReads(t *testing.T) {
 			w.dialed.Store(addr)
 			_, port, _ := net.SplitHostPort(addr)
 			named, _ := strconv.Atoi(port)
-			w.list(t, List{Ports: []int{named}})
+			w.list(t, DecryptList{Ports: []int{named}})
 			conn, err := net.Dial("tcp", w.addr)
 			require.NoError(t, err)
 			defer conn.Close()
@@ -394,7 +398,7 @@ func TestForwarderCopiesAServerThatSpeaksFirstAfterTheWait(t *testing.T) {
 	w.dialed.Store(addr)
 	_, port, _ := net.SplitHostPort(addr)
 	named, _ := strconv.Atoi(port)
-	w.list(t, List{Ports: []int{named}})
+	w.list(t, DecryptList{Ports: []int{named}})
 	conn, err := net.Dial("tcp", w.addr)
 	require.NoError(t, err)
 	defer conn.Close()
@@ -430,18 +434,18 @@ func TestForwarderDecryptsOnlyTheDecryptSet(t *testing.T) {
 	forwarder := "CN=sandbox forwarder ca"
 	steps := []struct {
 		name   string
-		list   List
+		list   DecryptList
 		sni    string
 		protos []string
 		issuer string
 	}{
-		{"a listed host", List{Hosts: []string{"example.com"}}, "example.com", nil, forwarder},
-		{"a host under a listed wildcard", List{Hosts: []string{"*.example.com"}}, "api.example.com", nil, forwarder},
-		{"the apex of a listed wildcard", List{Hosts: []string{"*.example.com"}}, "example.com", nil, target},
-		{"a host that is not listed", List{Hosts: []string{"api.example.com"}}, "example.com", nil, target},
-		{"any host", List{AnyHost: true}, "example.com", nil, forwarder},
-		{"any host, a host that breaks when decrypted", List{AnyHost: true}, "registry.npmjs.org", nil, target},
-		{"any host, the same host named by a credential", List{AnyHost: true, Hosts: []string{"registry.npmjs.org"}}, "registry.npmjs.org", nil, forwarder},
+		{"a listed host", DecryptList{Hosts: []string{"example.com"}}, "example.com", nil, forwarder},
+		{"a host under a listed wildcard", DecryptList{Hosts: []string{"*.example.com"}}, "api.example.com", nil, forwarder},
+		{"the apex of a listed wildcard", DecryptList{Hosts: []string{"*.example.com"}}, "example.com", nil, target},
+		{"a host that is not listed", DecryptList{Hosts: []string{"api.example.com"}}, "example.com", nil, target},
+		{"any host", DecryptList{IncludesAnyHost: true}, "example.com", nil, forwarder},
+		{"any host, a host that breaks when decrypted", DecryptList{IncludesAnyHost: true}, "registry.npmjs.org", nil, target},
+		{"any host, the same host named by a credential", DecryptList{IncludesAnyHost: true, Hosts: []string{"registry.npmjs.org"}}, "registry.npmjs.org", nil, forwarder},
 	}
 	for _, step := range steps {
 		step.list.Ports = []int{w.port(t)}
@@ -466,7 +470,7 @@ func TestForwarderCopiesTLSThatOffersAnotherProtocol(t *testing.T) {
 		_ = conn.(*tls.Conn).Handshake() // the program reports a failed handshake
 	}()
 	w.dialed.Store(ln.Addr().String())
-	w.list(t, List{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
+	w.list(t, DecryptList{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
 	conn, err := tls.Dial("tcp", w.addr, &tls.Config{ServerName: "example.com", InsecureSkipVerify: true, NextProtos: []string{"postgresql"}})
 	require.NoError(t, err)
 	defer conn.Close()
@@ -491,7 +495,7 @@ func TestForwarderSendsDecryptedBytesThatAreNotHTTPOverTLS(t *testing.T) {
 		echo(conn)
 	}()
 	w.dialed.Store(ln.Addr().String())
-	w.list(t, List{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
+	w.list(t, DecryptList{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
 	conn, err := tls.Dial("tcp", w.addr, &tls.Config{RootCAs: w.pool, ServerName: "example.com"})
 	require.NoError(t, err)
 	defer conn.Close()
@@ -507,7 +511,7 @@ func TestForwarderLearnsAHostThatRefusesItsCertificate(t *testing.T) {
 	w := newWorld(t, nil)
 	_, err := tls.Dial("tcp", w.addr, &tls.Config{ServerName: "example.com"})
 	require.Error(t, err, "a program with its own trust store refuses the forwarder's certificate")
-	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, time.Second, 10*time.Millisecond)
 	require.Equal(t, w.target.Certificate().Issuer.String(), w.issuer(t, "example.com"), "the next connection is copied")
 }
 
@@ -518,7 +522,7 @@ func TestForwarderLearnsAHostThatAsksForAClientCertificate(t *testing.T) {
 	mtls.StartTLS()
 	defer mtls.Close()
 	w.dialed.Store(mtls.Listener.Addr().String())
-	w.list(t, List{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
+	w.list(t, DecryptList{Hosts: []string{"example.com"}, Ports: []int{w.port(t)}})
 	req, err := http.NewRequest("GET", w.url(t, "/"), nil)
 	require.NoError(t, err)
 	resp, _ := w.do(t, req)
@@ -577,9 +581,9 @@ func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
 	egress, err := url.Parse("https://egress.ren.test")
 	require.NoError(t, err)
 	f := New(Config{Egress: egress, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	require.False(t, f.decrypts("egress.ren.test", "client", List{AnyHost: true}))
-	require.False(t, f.decrypts("EGRESS.ren.test", "client", List{Hosts: []string{"egress.ren.test"}}))
-	require.True(t, f.decrypts("api.ren.test", "client", List{AnyHost: true}))
+	require.False(t, f.decrypts("egress.ren.test", "client", fromMachine, DecryptList{IncludesAnyHost: true}))
+	require.False(t, f.decrypts("EGRESS.ren.test", "client", fromMachine, DecryptList{Hosts: []string{"egress.ren.test"}}))
+	require.True(t, f.decrypts("api.ren.test", "client", fromMachine, DecryptList{IncludesAnyHost: true}))
 }
 
 // After a resume, the connections to the egress that the forwarder kept are
@@ -618,7 +622,7 @@ func TestForwarderLearnsAHostThatOpenSSLRefuses(t *testing.T) {
 	refused := exec.Command(openssl, "s_client", "-connect", w.addr, "-servername", "example.com", "-CAfile", trusted, "-verify_return_error")
 	refused.Stdin = strings.NewReader("")
 	_ = refused.Run() // the refusal is the point: s_client exits with an error
-	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, 2*time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, 2*time.Second, 10*time.Millisecond)
 	shown := exec.Command("sh", "-c", openssl+" s_client -connect "+w.addr+" -servername example.com </dev/null 2>/dev/null | "+openssl+" x509 -noout -issuer")
 	issuer, err := shown.Output()
 	require.NoError(t, err)
@@ -633,7 +637,7 @@ func TestForwarderLearnsARefusalOnlyForTheProgramThatRefused(t *testing.T) {
 	other := &tls.Config{ServerName: "example.com", MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384}}
 	_, err := tls.Dial("tcp", w.addr, other)
 	require.Error(t, err, "a program with its own trust store refuses the forwarder's certificate")
-	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, time.Second, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, time.Second, 10*time.Millisecond)
 
 	copied := other.Clone()
 	copied.InsecureSkipVerify = true
@@ -642,4 +646,99 @@ func TestForwarderLearnsARefusalOnlyForTheProgramThatRefused(t *testing.T) {
 	require.Equal(t, w.target.Certificate().Issuer.String(), conn.ConnectionState().PeerCertificates[0].Issuer.String(), "the program that refused is copied")
 	_ = conn.Close() // only the certificate mattered
 	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "another program is still decrypted")
+}
+
+// A program stopped during its handshake closes it once. That is not a
+// refusal; a second close within a minute from the same TLS stack is.
+func TestForwarderLearnsAClosedHandshakeOnlyTheSecondTime(t *testing.T) {
+	w := newWorld(t, nil)
+	hello := func() {
+		conn, err := net.Dial("tcp", w.addr)
+		require.NoError(t, err)
+		client := tls.Client(conn, &tls.Config{ServerName: "example.com", InsecureSkipVerify: true})
+		go func() { _ = client.Handshake() }() // the test closes the connection mid-handshake
+		reader := bufio.NewReader(conn)
+		_, _ = reader.Peek(1) // the forwarder's ServerHello: the handshake is under way
+		_ = conn.Close()
+	}
+	hello()
+	require.Never(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, 300*time.Millisecond, 20*time.Millisecond)
+	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "one close does not stop the decryption")
+	hello()
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, time.Second, 10*time.Millisecond)
+}
+
+// A refusal lasts an hour, and is written to the events file that Ren relays.
+func TestForwarderCopiesARefusedHostForAnHourAndWritesAnEvent(t *testing.T) {
+	w := newWorld(t, nil)
+	start := time.Now()
+	now := start
+	var mu sync.Mutex
+	w.f.refusals.now = func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	_, err := tls.Dial("tcp", w.addr, &tls.Config{ServerName: "example.com"})
+	require.Error(t, err, "a program with its own trust store refuses the forwarder's certificate")
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, time.Second, 10*time.Millisecond)
+	require.Equal(t, w.target.Certificate().Issuer.String(), w.issuer(t, "example.com"))
+
+	data, err := os.ReadFile(w.events)
+	require.NoError(t, err)
+	var event map[string]string
+	require.NoError(t, json.Unmarshal(data, &event))
+	require.Equal(t, "example.com", event["host"])
+	require.Equal(t, fromMachine, event["source"])
+	require.Equal(t, "the program refused the forwarder's certificate", event["reason"])
+
+	mu.Lock()
+	now = start.Add(refusalLasts + time.Second)
+	mu.Unlock()
+	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "after an hour the host is decrypted again")
+}
+
+// A container has its own trust store. Its refusal does not stop the
+// decryption for a program on the machine with the same TLS stack, and a
+// target that asks for a client certificate is copied for every source.
+func TestForwarderKeepsARefusalToItsSource(t *testing.T) {
+	r := &refusals{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), now: time.Now, until: map[string]time.Time{}, doubtful: map[string]time.Time{}}
+	r.add("example.com", "stack", fromContainer, "refused", false)
+	require.True(t, r.has("example.com", "stack", fromContainer))
+	require.False(t, r.has("example.com", "stack", fromMachine))
+	r.add("mtls.example.com", everyone, everyone, "client certificate", false)
+	require.True(t, r.has("mtls.example.com", "stack", fromMachine))
+	require.True(t, r.has("mtls.example.com", "other", fromContainer))
+}
+
+// WebDAV and CalDAV servers take credentials: their methods are HTTP.
+func TestForwarderReadsAWebDAVRequest(t *testing.T) {
+	w := newWorld(t, nil)
+	req, err := http.NewRequest("PROPFIND", w.url(t, "/remote.php/dav/"), nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer ren:NEXTCLOUD")
+	resp, _ := w.do(t, req)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "PROPFIND", (<-w.toEgress).Method)
+}
+
+// An HTTP/1.0 request without Host goes to the address the program dialed.
+func TestForwarderSendsARequestWithoutHostToTheAddressDialed(t *testing.T) {
+	w := newWorld(t, nil)
+	plain := httptest.NewServer(recorder(w.toTarget, nil))
+	defer plain.Close()
+	w.dialed.Store(plain.Listener.Addr().String())
+	_, port, _ := net.SplitHostPort(plain.Listener.Addr().String())
+	named, _ := strconv.Atoi(port)
+	w.list(t, DecryptList{Ports: []int{named}})
+	conn, err := net.Dial("tcp", w.addr)
+	require.NoError(t, err)
+	defer conn.Close()
+	_, err = conn.Write([]byte("GET /old HTTP/1.0\r\n\r\n"))
+	require.NoError(t, err)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	require.NoError(t, err)
+	_ = resp.Body.Close() // only the status matters
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "/old", (<-w.toTarget).URL.Path)
 }

@@ -43,9 +43,9 @@ func (t *trust) current() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// transports keeps one transport for the current bundle, and builds a new
-// one when the bundle changes.
-type transports struct {
+// trustedTransport keeps one transport for the current bundle, and builds a
+// new one when the bundle changes.
+type trustedTransport struct {
 	trust *trust
 	build func(*x509.CertPool) *http.Transport
 
@@ -54,7 +54,7 @@ type transports struct {
 	transport *http.Transport
 }
 
-func (t *transports) RoundTrip(req *http.Request) (*http.Response, error) {
+func (t *trustedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	pool, err := t.trust.current()
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (t *transports) RoundTrip(req *http.Request) (*http.Response, error) {
 	return transport.RoundTrip(req)
 }
 
-func (t *transports) CloseIdleConnections() {
+func (t *trustedTransport) CloseIdleConnections() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.transport != nil {

@@ -41,15 +41,19 @@ type Config struct {
 	// Bundle is the trust bundle for targets and the egress. The provider can
 	// add its own CA to it at a start and at each resume.
 	Bundle string
-	// Hosts is the decrypt list file. Ren writes it; the forwarder reads it
-	// again when it changes.
-	Hosts string
-	// Target says where a redirected connection was going (SO_ORIGINAL_DST).
-	Target func(net.Conn) (string, error)
-	// Wait is how long the forwarder waits for a program's first bytes on a
-	// port that it reads (default 60s). A program sends its first request
-	// up to seconds after it connects.
-	Wait time.Duration
+	// DecryptList is the decrypt list file. Ren writes it; the forwarder
+	// reads it again when it changes.
+	DecryptList string
+	// Events is the file where the forwarder appends one line per refusal it
+	// learns. The brain or the executor relays it to Ren's telemetry.
+	Events string
+	// OriginalTarget says where a redirected connection was going
+	// (SO_ORIGINAL_DST).
+	OriginalTarget func(net.Conn) (string, error)
+	// FirstBytesWait is how long the forwarder waits for a program's first
+	// bytes on a port that it reads (default 60s). A program sends its first
+	// request up to seconds after it connects.
+	FirstBytesWait time.Duration
 	// Wall reads the wall clock without its monotonic reading (default
 	// time.Now). Tests move it.
 	Wall   func() time.Time
@@ -58,30 +62,30 @@ type Config struct {
 
 // Forwarder decides per connection, then per request, where it goes.
 type Forwarder struct {
-	cfg     Config
-	trust   *trust
-	egress  *transports
-	list    *listFile
-	learned *learned
-	resume  *resumeCheck
+	cfg      Config
+	trust    *trust
+	toEgress *trustedTransport
+	list     *listFile
+	refusals *refusals
+	resume   *resumeCheck
 }
 
 // New builds a forwarder.
 func New(cfg Config) *Forwarder {
-	if cfg.Wait == 0 {
-		cfg.Wait = 60 * time.Second
+	if cfg.FirstBytesWait == 0 {
+		cfg.FirstBytesWait = 60 * time.Second
 	}
 	if cfg.Wall == nil {
 		cfg.Wall = func() time.Time { return time.Now().Round(0) }
 	}
 	t := &trust{path: cfg.Bundle}
 	return &Forwarder{
-		cfg:     cfg,
-		trust:   t,
-		list:    &listFile{path: cfg.Hosts, logger: cfg.Logger},
-		learned: &learned{logger: cfg.Logger, hosts: map[string]struct{}{}},
-		resume:  &resumeCheck{wall: cfg.Wall},
-		egress: &transports{trust: t, build: func(pool *x509.CertPool) *http.Transport {
+		cfg:      cfg,
+		trust:    t,
+		list:     &listFile{path: cfg.DecryptList, logger: cfg.Logger},
+		refusals: &refusals{logger: cfg.Logger, events: cfg.Events, now: time.Now, until: map[string]time.Time{}, doubtful: map[string]time.Time{}},
+		resume:   &resumeCheck{wall: cfg.Wall},
+		toEgress: &trustedTransport{trust: t, build: func(pool *x509.CertPool) *http.Transport {
 			return &http.Transport{
 				TLSClientConfig:     &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
 				ForceAttemptHTTP2:   true,
@@ -103,16 +107,20 @@ func (f *Forwarder) Serve(ln net.Listener) error {
 	}
 }
 
-// methods are the HTTP methods that the forwarder reads as HTTP, each with
-// the space that follows it.
-var methods = []string{"GET ", "POST ", "PUT ", "HEAD ", "DELETE ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE "}
+// methods are the methods that the forwarder reads as HTTP, each with
+// the space that follows it: the methods of HTTP, and those of WebDAV and
+// CalDAV, whose servers take credentials too.
+var methods = []string{
+	"GET ", "POST ", "PUT ", "HEAD ", "DELETE ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE ",
+	"PROPFIND ", "PROPPATCH ", "MKCOL ", "COPY ", "MOVE ", "LOCK ", "UNLOCK ", "REPORT ", "SEARCH ", "MKCALENDAR ", "QUERY ",
+}
 
 // handle decides by the destination port first. It reads only ports 80, 443
 // and the ports that the decrypt list names, and copies every other port at
 // once without reading.
 func (f *Forwarder) handle(conn net.Conn) {
 	defer conn.Close()
-	target, err := f.cfg.Target(conn)
+	target, err := f.cfg.OriginalTarget(conn)
 	// A connection to the forwarder's own address was not redirected: a
 	// program, or a caller from outside the sandbox, dialed it.
 	if err != nil || target == conn.LocalAddr().String() {
@@ -122,18 +130,18 @@ func (f *Forwarder) handle(conn net.Conn) {
 	port, _ := strconv.Atoi(portText)
 	list := f.list.current()
 	if port != 80 && port != 443 && !slices.Contains(list.Ports, port) {
-		f.pipe(conn, target)
+		f.copyUnread(conn, target)
 		return
 	}
 
 	reader := bufio.NewReader(conn)
-	_ = conn.SetReadDeadline(time.Now().Add(f.cfg.Wait)) // a failed deadline only makes the reads wait longer
+	_ = conn.SetReadDeadline(time.Now().Add(f.cfg.FirstBytesWait)) // a failed deadline only makes the reads wait longer
 	first, err := reader.Peek(1)
 	if err != nil {
 		_ = conn.SetReadDeadline(time.Time{}) // as above
 		// The program sent nothing in time: the server may speak first.
 		if isTimeout(err) {
-			f.pipe(conn, target)
+			f.copyUnread(conn, target)
 		}
 		return
 	}
@@ -151,22 +159,23 @@ func (f *Forwarder) handle(conn net.Conn) {
 			f.serveHTTP(peeked, "http", target, "")
 			return
 		}
-		f.pipe(peeked, target)
+		f.copyUnread(peeked, target)
 	default:
 		_ = conn.SetReadDeadline(time.Time{})
-		f.pipe(peeked, target)
+		f.copyUnread(peeked, target)
 	}
 }
 
 // serveTLS decrypts a TLS connection only when its host is in the decrypt
 // set and the program offers HTTP; it copies every other one.
-func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target string, list List) {
+func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target string, list DecryptList) {
 	hello, raw, err := peekHello(conn)
 	_ = conn.SetReadDeadline(time.Time{}) // a failed deadline only makes the reads wait longer
 	replay := &peekedConn{Conn: conn.Conn, r: io.MultiReader(bytes.NewReader(raw), reader)}
 	offersHTTP := len(hello.protos) == 0 || slices.Contains(hello.protos, "h2") || slices.Contains(hello.protos, "http/1.1")
-	if err != nil || hello.sni == "" || !offersHTTP || !f.decrypts(hello.sni, hello.client, list) {
-		f.pipe(replay, target)
+	source := sourceOf(conn)
+	if err != nil || hello.sni == "" || !offersHTTP || !f.decrypts(hello.sni, hello.fingerprint, source, list) {
+		f.copyUnread(replay, target)
 		return
 	}
 	cert, err := f.cfg.Certs.GetOrCreate(hello.sni)
@@ -175,11 +184,11 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 		return
 	}
 	plain := tls.Server(replay, &tls.Config{Certificates: []tls.Certificate{*cert}, NextProtos: []string{"h2", "http/1.1"}})
-	ctx, cancel := context.WithTimeout(context.Background(), f.cfg.Wait)
+	ctx, cancel := context.WithTimeout(context.Background(), f.cfg.FirstBytesWait)
 	defer cancel()
 	if err := plain.HandshakeContext(ctx); err != nil {
-		if refused(err) {
-			f.learned.add(strings.ToLower(hello.sni), hello.client, "the program refused the forwarder's certificate")
+		if found := refusalOf(err); found != notRefused {
+			f.refusals.add(strings.ToLower(hello.sni), hello.fingerprint, source, "the program refused the forwarder's certificate", found == maybeRefused)
 		}
 		return
 	}
@@ -188,7 +197,7 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 		return
 	}
 	inner := bufio.NewReader(plain)
-	_ = plain.SetReadDeadline(time.Now().Add(f.cfg.Wait)) // as above
+	_ = plain.SetReadDeadline(time.Now().Add(f.cfg.FirstBytesWait)) // as above
 	speaksHTTP, err := isHTTP(inner)
 	_ = plain.SetReadDeadline(time.Time{})
 	if err != nil && !isTimeout(err) {
@@ -199,7 +208,7 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 		f.serveHTTP(opened, "https", target, hello.sni)
 		return
 	}
-	f.pipeTLS(opened, target, hello.sni, plain.ConnectionState().NegotiatedProtocol)
+	f.copyOverTLS(opened, target, hello.sni, plain.ConnectionState().NegotiatedProtocol)
 }
 
 // isHTTP reads the fewest bytes that say whether the stream starts with an
@@ -225,31 +234,46 @@ func isHTTP(r *bufio.Reader) (bool, error) {
 	}
 }
 
-// refused says whether a handshake failed because the program does not trust
-// the forwarder's certificate: an alert that says so, a close during the
-// handshake, or a record the forwarder cannot read. OpenSSL sends its alert
-// before it encrypts its records, so the forwarder sees a bad record MAC.
-func refused(err error) bool {
+// refusal says whether a handshake failure means that the program does not
+// trust the forwarder's certificate.
+type refusal int
+
+const (
+	notRefused refusal = iota
+	// maybeRefused: the connection closed or was reset during the handshake.
+	// A program that refuses without an alert does so, and so does a program
+	// that is stopped mid-handshake.
+	maybeRefused
+	// refused: an alert that says so, or a record the forwarder cannot read.
+	// OpenSSL sends its alert before it encrypts its records, so the
+	// forwarder sees a bad record MAC.
+	refused
+)
+
+func refusalOf(err error) refusal {
 	var opErr *net.OpError
 	if errors.As(err, &opErr) && opErr.Op == "remote error" {
 		switch opErr.Err.Error() {
 		case "tls: unknown certificate authority", "tls: bad certificate", "tls: unknown certificate":
-			return true
+			return refused
 		}
-		return false
+		return notRefused
 	}
-	if errors.As(err, &opErr) && opErr.Op == "local error" {
-		return opErr.Err.Error() == "tls: bad record MAC"
+	if errors.As(err, &opErr) && opErr.Op == "local error" && opErr.Err.Error() == "tls: bad record MAC" {
+		return refused
 	}
-	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) {
+		return maybeRefused
+	}
+	return notRefused
 }
 
 func isTimeout(err error) bool {
 	return errors.Is(err, os.ErrDeadlineExceeded)
 }
 
-// pipe copies bytes both ways between conn and its target.
-func (f *Forwarder) pipe(conn net.Conn, target string) {
+// copyUnread copies bytes both ways between conn and its target.
+func (f *Forwarder) copyUnread(conn net.Conn, target string) {
 	upstream, err := net.DialTimeout("tcp", target, 30*time.Second)
 	if err != nil {
 		return
@@ -257,9 +281,9 @@ func (f *Forwarder) pipe(conn net.Conn, target string) {
 	copyBoth(conn, upstream)
 }
 
-// pipeTLS opens TLS to the target for a decrypted connection that does not
-// speak HTTP, and copies the plain bytes both ways.
-func (f *Forwarder) pipeTLS(conn net.Conn, target, sni, proto string) {
+// copyOverTLS opens TLS to the target for a decrypted connection that does
+// not speak HTTP, and copies the plain bytes both ways.
+func (f *Forwarder) copyOverTLS(conn net.Conn, target, sni, proto string) {
 	pool, err := f.trust.current()
 	if err != nil {
 		f.cfg.Logger.Warn("forward: trust bundle", slog.String("error", err.Error()))
@@ -285,7 +309,7 @@ func (f *Forwarder) upstreamTLS(pool *x509.CertPool, serverName, sni string) *tl
 		ServerName: serverName,
 		MinVersion: tls.VersionTLS12,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			f.learned.add(strings.ToLower(sni), anyClient, "the target asked for a client certificate")
+			f.refusals.add(strings.ToLower(sni), everyone, everyone, "the target asked for a client certificate", false)
 			return &tls.Certificate{}, nil
 		},
 	}
@@ -320,7 +344,7 @@ func closeWrite(conn net.Conn) {
 // asks for a client certificate.
 func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 	_, port, _ := net.SplitHostPort(target) // target comes from SO_ORIGINAL_DST, always host:port
-	direct := &transports{trust: f.trust, build: func(pool *x509.CertPool) *http.Transport {
+	toTarget := &trustedTransport{trust: f.trust, build: func(pool *x509.CertPool) *http.Transport {
 		return &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: 30 * time.Second}).DialContext(ctx, "tcp", target)
@@ -330,7 +354,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 			ForceAttemptHTTP2: true,
 		}
 	}}
-	defer direct.CloseIdleConnections()
+	defer toTarget.CloseIdleConnections()
 	handler := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			for name := range pr.Out.Header {
@@ -338,7 +362,16 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 					pr.Out.Header.Del(name)
 				}
 			}
-			destination := &url.URL{Scheme: scheme, Host: withPort(pr.In.Host, scheme, port), Path: pr.In.URL.Path, RawPath: pr.In.URL.RawPath, RawQuery: pr.In.URL.RawQuery}
+			// A request without Host (HTTP/1.0) names its host by the TLS
+			// server name, or by the address the program dialed.
+			host := pr.In.Host
+			if host == "" {
+				host = sni
+			}
+			if host == "" {
+				host, _, _ = net.SplitHostPort(target) // target comes from SO_ORIGINAL_DST, always host:port
+			}
+			destination := &url.URL{Scheme: scheme, Host: withPort(host, scheme, port), Path: pr.In.URL.Path, RawPath: pr.In.URL.RawPath, RawQuery: pr.In.URL.RawQuery}
 			if ren.HasPlaceholder(pr.In) {
 				pr.Out.Header.Set("X-Ren-Target", destination.String())
 				pr.Out.URL = &url.URL{Scheme: f.cfg.Egress.Scheme, Host: f.cfg.Egress.Host, Path: "/"}
@@ -352,11 +385,11 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 			if req.Header.Get("X-Ren-Target") != "" {
 				if f.resume.resumed() {
 					f.cfg.Logger.Info("forward: the sandbox resumed; new connections to the egress")
-					f.egress.CloseIdleConnections()
+					f.toEgress.CloseIdleConnections()
 				}
-				return f.egress.RoundTrip(req)
+				return f.toEgress.RoundTrip(req)
 			}
-			return direct.RoundTrip(req)
+			return toTarget.RoundTrip(req)
 		}),
 		FlushInterval: -1,
 		ErrorLog:      slog.NewLogLogger(f.cfg.Logger.Handler(), slog.LevelWarn),
@@ -370,7 +403,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 			defer active.Done()
 			handler.ServeHTTP(w, r)
 		}),
-		ReadHeaderTimeout: f.cfg.Wait,
+		ReadHeaderTimeout: f.cfg.FirstBytesWait,
 	}
 	_ = http2.ConfigureServer(server, &http2.Server{}) // zero config never errors
 	closed := make(chan struct{})
