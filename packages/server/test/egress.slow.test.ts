@@ -60,6 +60,7 @@ const seen: Array<{
   readonly authorization: string | null
   readonly chat: ReadonlyArray<string | null>
   readonly body: string
+  readonly renHeaders: ReadonlyArray<string>
 }> = []
 
 const holding = Promise.withResolvers<void>()
@@ -76,6 +77,7 @@ const upstream = Bun.serve({
       authorization: request.headers.get("authorization"),
       chat: [request.headers.get(HostMcp.sessionHeader), request.headers.get(HostMcp.userHeader)],
       body: await request.text(),
+      renHeaders: [...request.headers.keys()].filter((name) => name.toLowerCase().startsWith("x-ren-")),
     })
     if (url.pathname === "/mcp" && request.headers.get("authorization") === "Bearer tok_old")
       return new Response(null, { status: 401, headers: { "www-authenticate": 'Bearer error="invalid_token"' } })
@@ -216,6 +218,7 @@ const egress = async () => {
       binary: state.binary,
       certificates: certificates(),
       hook: `https://localhost:${state.renPort}`,
+      forwardPort: EgressHarness.freePort(),
     })
   }
   return state.egress
@@ -259,6 +262,17 @@ const http = (login: string, password: string) =>
   `--proxy http://${login}:${password}@127.0.0.1:${state.egress?.tunnel ?? 0}`
 
 const at = (path: string, host = "api.stripe.test") => `'http://${host}:${upstream.port}${path}'`
+
+// oxlint-disable-next-line ren/no-comments -- A request to the forward entry as E2B sends it for a sandbox's forwarder: the login in X-Ren-Login, the real target in X-Ren-Target.
+const viaForward = (headers: ReadonlyArray<string>, path = "/v1/charges") =>
+  EgressHarness.curl([
+    "--cacert",
+    certificates().ca,
+    ...headers.flatMap((header) => ["-H", `'${header}'`]),
+    "-H",
+    `'X-Ren-Target: http://api.stripe.test:${upstream.port}${path}'`,
+    `https://localhost:${state.egress?.forward ?? 0}/`,
+  ])
 
 // oxlint-disable-next-line ren/no-comments -- Two profiles of one app that a space reaches, each with its own sign-in, and one profile the space does not reach.
 const profiles = Effect.fnUntraced(function* (found: Effect.Success<ReturnType<typeof setup>>) {
@@ -466,6 +480,76 @@ describe("egress (iron-proxy fork) with Ren", () => {
       expect((yield* call()).status).toBe(200)
       expect(seen.findLast((request) => request.path === "/mcp")?.authorization).toBe("Bearer tok_new")
     }),
+  )
+
+  it.live(
+    "through the forward entry, a credential request with the sandbox's login gets its value; the login and the target never reach the upstream",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* setup()
+        const sent = yield* Effect.promise(() =>
+          viaForward(
+            [`X-Ren-Login: ${found.login}:${found.password}`, "Authorization: Bearer ren:STRIPE_API_KEY"],
+            "/v1/forwarded?page=2",
+          ),
+        )
+        expect(sent.status).toBe(200)
+        expect(seen.findLast((request) => request.path === "/v1/forwarded")).toMatchObject({
+          host: `api.stripe.test:${upstream.port}`,
+          query: "?page=2",
+          authorization: "Bearer sk_live_real",
+          renHeaders: [],
+        })
+        expect(sent.body).not.toContain("sk_live_real")
+      }),
+  )
+
+  it.live(
+    "the forward entry refuses a request without one valid login of a current generation, or without a placeholder, or with a bad target; nothing reaches the upstream",
+    () =>
+      Effect.gen(function* () {
+        const found = yield* setup()
+        const callers = yield* CredentialCallers.Service
+        const login = `X-Ren-Login: ${found.login}:${found.password}`
+        const placeholder = "Authorization: Bearer ren:STRIPE_API_KEY"
+        const before = seen.length
+        const refusedAs = Effect.fnUntraced(function* (headers: ReadonlyArray<string>) {
+          const answer = yield* Effect.promise(() => viaForward([placeholder, ...headers]))
+          return { status: answer.status, reason: /x-ren-egress: (\S+)/iu.exec(answer.head)?.[1] }
+        })
+        const unknown = { status: 403, reason: "unknown_workload" }
+        expect(yield* refusedAs([])).toEqual(unknown)
+        expect(yield* refusedAs([`X-Ren-Login: ${found.login}:wrong`])).toEqual(unknown)
+        expect(yield* refusedAs([`X-Ren-Login: ${found.login}`])).toEqual(unknown)
+        expect(yield* refusedAs([login, login])).toEqual(unknown)
+        const withoutPlaceholder = yield* Effect.promise(() => viaForward([login]))
+        expect(withoutPlaceholder.status).toBe(403)
+        expect(withoutPlaceholder.head.toLowerCase()).toContain("x-ren-egress: no_placeholder")
+        const badTarget = yield* Effect.promise(() =>
+          EgressHarness.curl([
+            "--cacert",
+            certificates().ca,
+            "-H",
+            `'${login}'`,
+            "-H",
+            `'${placeholder}'`,
+            "-H",
+            "'X-Ren-Target: ftp://api.stripe.test/file'",
+            `https://localhost:${state.egress?.forward ?? 0}/`,
+          ]),
+        )
+        expect(badTarget.status).toBe(400)
+        const replaced = yield* setup()
+        yield* callers.issue(
+          {
+            workload: { kind: "brain", id: replaced.brainId, generation: 2 },
+            organizationId: replaced.organizationId,
+          },
+          "ProxyLogin",
+        )
+        expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual(unknown)
+        expect(seen.length).toBe(before)
+      }),
   )
 
   it.live("a wrong proxy login gets no tunnel", () =>
@@ -734,15 +818,14 @@ describe("GitHub through the egress", () => {
   )
 })
 
-// oxlint-disable-next-line ren/no-comments -- egress-split.md phase 3: one sandbox at E2B in split mode, made by the E2B provider from the template of this branch. It runs only with E2B_API_KEY, E2B_PROJECT_ID, E2B_SPLIT_TEMPLATE and E2B_OWNER, and kills its sandbox at the end.
+// oxlint-disable-next-line ren/no-comments -- One sandbox at E2B in split mode, made by the E2B provider from a template with the forwarder. It runs only with E2B_API_KEY, E2B_SPLIT_TEMPLATE and E2B_OWNER, and kills its sandbox at the end.
 const split = {
   key: process.env.E2B_API_KEY ?? "",
-  project: process.env.E2B_PROJECT_ID ?? "",
   template: process.env.E2B_SPLIT_TEMPLATE ?? "",
   owner: process.env.E2B_OWNER ?? "",
 }
 
-// oxlint-disable-next-line ren/no-comments -- E2B reaches the identity entry at a public HTTPS name on port 443: a Cloudflare quick tunnel. The probe resolves through DNS over HTTPS, so a lookup before Cloudflare publishes the name leaves no negative entry in this machine's cache.
+// oxlint-disable-next-line ren/no-comments -- E2B reaches the forward entry at a public HTTPS name on port 443: a Cloudflare quick tunnel. The probe resolves through DNS over HTTPS, so a lookup before Cloudflare publishes the name leaves no negative entry in this machine's cache.
 const quickTunnel = async (port: number) => {
   const child = Bun.spawn(
     ["cloudflared", "tunnel", "--no-autoupdate", "--url", `https://localhost:${port}`, "--no-tls-verify"],
@@ -793,18 +876,12 @@ const e2bProvider = BrainProvider.layer([E2BSandbox.provider]).pipe(
   ),
 )
 
-describe.skipIf(Object.values(split).some((value) => !value))("egress split on E2B (egress-split.md phase 3)", () => {
+describe.skipIf(Object.values(split).some((value) => !value))("egress split on E2B", () => {
   it.live(
-    "in a sandbox, a credential request gets its value through the identity entry, and a plain request does not reach the egress",
+    "in a sandbox, a credential request gets its value through the forward entry with the sandbox's login, and a plain request does not reach the egress",
     () =>
       Effect.gen(function* () {
         const found = yield* setup()
-        const callers = yield* CredentialCallers.Service
-        const caller = {
-          workload: { kind: "brain" as const, id: found.brainId, generation: 1 },
-          organizationId: found.organizationId,
-        }
-        yield* callers.issue(caller, "MachineIdentity")
         const port = EgressHarness.freePort()
         const tunnel = yield* Effect.acquireRelease(
           Effect.promise(() => quickTunnel(port)),
@@ -818,7 +895,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
               binary,
               certificates: certificates(),
               hook: `https://localhost:${state.renPort}`,
-              identity: { port, audience: tunnel.url, project: split.project },
+              forwardPort: port,
             }),
           ),
           (started) => Effect.promise(started.stop),
@@ -832,8 +909,15 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
               config: {},
               image: Option.none(),
               variables: { REN_EGRESS_FORWARD: tunnel.url, REN_BUNDLES: "[]", REN_HAND: "1" },
-              network: { proxy: Option.none(), identity: Option.some({ url: tunnel.url }), hosts: Option.none() },
-              beforeStart: (machineId) => callers.bind(caller, machineId),
+              network: {
+                proxy: Option.none(),
+                forward: Option.some({
+                  url: tunnel.url,
+                  username: found.login,
+                  password: Redacted.make(found.password),
+                }),
+                hosts: Option.none(),
+              },
             })
             .pipe(live, Effect.orDie),
           (made) => provider.destroy(made.binding).pipe(live, Effect.ignore),
@@ -853,7 +937,9 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
             ),
           )
         const ready = (deadline: number): Effect.Effect<string> =>
-          run("sudo -n nft list table ip ren_forward | grep -c redirect; test -s ~/.ren/egress-ca.pem && echo ca").pipe(
+          run(
+            "sudo -n nft list table inet ren_forward | grep -c redirect; test -s ~/.ren/egress-ca.pem && echo ca",
+          ).pipe(
             Effect.flatMap((said) =>
               said.includes("ca") || Date.now() > deadline
                 ? Effect.succeed(said)
@@ -861,6 +947,10 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
             ),
           )
         expect(yield* ready(Date.now() + 120_000)).toContain("ca")
+        // oxlint-disable-next-line ren/no-comments -- No brain pulls here, so the test writes the decrypt list a pull would: the upstream's host, on its port.
+        yield* run(
+          `echo '${JSON.stringify({ hosts: ["api.stripe.test"], ports: [upstream.port], anyHost: false })}' > ~/.ren/forward-hosts.json`,
+        )
 
         const credential = yield* run(
           `curl -s -o /dev/null -w '%{http_code}' -m 30 -H 'Authorization: Bearer ren:STRIPE_API_KEY' --resolve api.stripe.test:${upstream.port}:1.1.1.1 http://api.stripe.test:${upstream.port}/v1/charges`,
@@ -868,7 +958,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
         // oxlint-disable-next-line ren/no-comments -- A failure at E2B leaves no sandbox to look at, so the test shows the forwarder's side and the egress's side first.
         if (credential !== "200")
           process.stderr.write(
-            `${yield* run(`tail -20 ~/.ren/forwarder.log; sudo -n nft list table ip ren_forward; curl -sv -m 20 -H 'Authorization: Bearer ren:STRIPE_API_KEY' --resolve api.stripe.test:${upstream.port}:1.1.1.1 http://api.stripe.test:${upstream.port}/v1/charges 2>&1 | tail -25`)}\n${entry.logs().slice(-4000)}\n`,
+            `${yield* run(`tail -20 ~/.ren/forwarder.log; sudo -n nft list table inet ren_forward; curl -sv -m 20 -H 'Authorization: Bearer ren:STRIPE_API_KEY' --resolve api.stripe.test:${upstream.port}:1.1.1.1 http://api.stripe.test:${upstream.port}/v1/charges 2>&1 | tail -25`)}\n${entry.logs().slice(-4000)}\n`,
           )
         expect(credential).toBe("200")
         expect(seen.at(-1)).toMatchObject({ path: "/v1/charges", authorization: "Bearer sk_live_real" })

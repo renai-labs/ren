@@ -49,7 +49,7 @@ export const build = async () => {
 export interface Instance {
   readonly tunnel: number
   readonly control: number
-  readonly identity?: number
+  readonly forward?: number
   readonly logs: () => string
   readonly stop: () => Promise<void>
 }
@@ -79,8 +79,8 @@ export const start = async (input: {
   readonly drain?: string
   readonly tunnelPort?: number
   readonly upstreamResolver?: string
-  // oxlint-disable-next-line ren/no-comments -- The identity entry for E2B workload identity tokens (fork change 15), with the server certificate for localhost.
-  readonly identity?: { readonly port: number; readonly audience: string; readonly project: string }
+  // oxlint-disable-next-line ren/no-comments -- The forward entry for a forwarder's credential requests (fork change 15), with the server certificate for localhost.
+  readonly forwardPort?: number
 }): Promise<Instance> => {
   const ports = {
     tunnel: input.tunnelPort ?? freePort(),
@@ -117,14 +117,12 @@ export const start = async (input: {
       `  key: "${input.certificates.clientKey}"`,
       `  control_listen: "127.0.0.1:${ports.control}"`,
       `  drain: "${input.drain ?? "2s"}"`,
-      ...(input.identity
+      ...(input.forwardPort
         ? [
-            "  identity:",
-            `    listen: "127.0.0.1:${input.identity.port}"`,
+            "  forward:",
+            `    listen: "127.0.0.1:${input.forwardPort}"`,
             `    cert: "${input.certificates.serverCert}"`,
             `    key: "${input.certificates.serverKey}"`,
-            `    audience: "${input.identity.audience}"`,
-            `    project: "${input.identity.project}"`,
           ]
         : []),
       "",
@@ -140,11 +138,11 @@ export const start = async (input: {
   const logs = () => output.join("")
   await waitForPort(ports.tunnel, process, logs)
   await waitForPort(ports.control, process, logs)
-  if (input.identity) await waitForPort(input.identity.port, process, logs)
+  if (input.forwardPort) await waitForPort(input.forwardPort, process, logs)
   return {
     tunnel: ports.tunnel,
     control: ports.control,
-    ...(input.identity && { identity: input.identity.port }),
+    ...(input.forwardPort && { forward: input.forwardPort }),
     logs,
     stop: async () => {
       process.kill("SIGKILL")
