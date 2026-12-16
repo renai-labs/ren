@@ -16,7 +16,6 @@ export const github_link_state = pgTable("github_link_state", {
     .notNull()
     .references(() => organization.id, { onDelete: "cascade" }),
   code_verifier: text().notNull(),
-  created_at: timestamp().defaultNow().notNull(),
   expires_at: timestamp().notNull(),
   consumed_at: timestamp(),
 })

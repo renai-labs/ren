@@ -11,7 +11,6 @@ CREATE TABLE "github_link_state" (
 	"session_id" text NOT NULL,
 	"organization_id" text NOT NULL,
 	"code_verifier" text NOT NULL,
-	"created_at" timestamp DEFAULT now() NOT NULL,
 	"expires_at" timestamp NOT NULL,
 	"consumed_at" timestamp
 );
