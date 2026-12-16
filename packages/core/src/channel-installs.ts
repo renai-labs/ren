@@ -218,7 +218,6 @@ export const layer = Layer.effect(
         return yield* GitHubAccounts.bind(transaction, {
           userId: row.initiator_user_id,
           accountId: installer.accountId,
-          ...(installer.credential && { login: installer.credential.account.name }),
         }).pipe(
           Effect.catchTag("GitHubAccounts.Conflict", (conflict) =>
             Effect.fail(
