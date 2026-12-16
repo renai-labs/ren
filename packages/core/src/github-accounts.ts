@@ -44,7 +44,6 @@ const remember = Effect.fnUntraced(function* (
     .pipe(Effect.orDie)
 })
 
-// oxlint-disable-next-line ren/no-comments -- Every writer of a GitHub binding (personal link, install) goes through here, so one Ren user has one GitHub ID and one GitHub ID has one Ren user. The insert skips on either unique index, then the rows that are there decide; a concurrent writer is serialized by the index.
 export const bind = Effect.fnUntraced(function* (transaction: Database.Transaction, binding: Binding) {
   const millis = yield* Clock.currentTimeMillis
   const now = new Date(millis)

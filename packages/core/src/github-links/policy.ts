@@ -9,7 +9,6 @@ export const actions = {
   list: `${resource}.list`,
 } as const
 
-// oxlint-disable-next-line ren/no-comments -- Who in the organization linked GitHub is for admins and owners; each person sees only their own link.
 export const documents = [
   {
     resource,
