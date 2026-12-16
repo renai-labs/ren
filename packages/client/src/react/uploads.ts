@@ -1,6 +1,5 @@
 export * as Uploads from "./uploads.js"
 
-import { Struct } from "effect"
 import { useState } from "react"
 import type { Ren, WriteResultUpload } from "../generated/index.js"
 
@@ -87,7 +86,8 @@ export function useQueue<File>(options: {
       for (const upload of added.filter((each) => !each.error)) run(upload)
     },
     retry: (upload: Upload<File>) => {
-      const next = { ...Struct.omit(upload, ["error"]), progress: 0, controller: new AbortController() }
+      const { error: _error, ...rest } = upload
+      const next = { ...rest, progress: 0, controller: new AbortController() }
       replace(next)
       run(next)
     },
