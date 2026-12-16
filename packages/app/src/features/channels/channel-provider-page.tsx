@@ -97,6 +97,11 @@ function InstallPage() {
   const error = search.error
   const connecting = start.isPending
   const identity = useIdentityCheck(params.provider)
+  const linkedLogin = useQuery({
+    ...api["github-account"].get.queryOptions(),
+    enabled: params.provider === "github",
+    select: (status) => status.linked?.login,
+  }).data
   const connect = () =>
     start.mutate(
       { provider: provider.id },
@@ -124,7 +129,11 @@ function InstallPage() {
   return (
     <Page
       title={provider.title}
-      description={install ? `${install.name} · Connected` : undefined}
+      description={
+        install
+          ? `${install.name} · Connected${linkedLogin ? ` · Your GitHub account @${linkedLogin} is linked too.` : ""}`
+          : undefined
+      }
       back={backToChannels}
       media={<ChannelMark provider={provider.id} className="size-8" />}
       tabs={params.provider === "github" ? <GitHubTabs tab="repositories" /> : undefined}
@@ -214,9 +223,7 @@ function NotInstalled(props: {
       }
     >
       Connect {props.provider.title} so people can mention @Ren in its {props.provider.plural}.
-      {props.provider.id === "github"
-        ? " Connecting also links the GitHub account you install with to your Ren account, so Ren recognizes your mentions."
-        : null}
+      {props.provider.id === "github" ? " This also links your GitHub account." : null}
     </EmptyState>
   )
 }
