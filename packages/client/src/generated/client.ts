@@ -384,7 +384,6 @@ import type {
   ChannelConnectChannelPlaceListInput,
   ChannelConnectChannelPlaceListOutput,
   GithubAccountGetOutput,
-  GithubAccountLinkOutput,
   GithubAccountUnlinkOutput,
   GithubMemberListInput,
   GithubMemberListOutput,
@@ -3225,17 +3224,6 @@ export function make(options: ClientOptions) {
       get: (requestOptions?: RequestOptions) =>
         request<GithubAccountGetOutput>(
           { method: "GET", path: `/me/github`, successStatus: 200, declaredStatuses: [401], empty: false },
-          requestOptions,
-        ),
-      link: (requestOptions?: RequestOptions) =>
-        request<GithubAccountLinkOutput>(
-          {
-            method: "POST",
-            path: `/me/github/link`,
-            successStatus: 200,
-            declaredStatuses: [400, 401, 403, 409],
-            empty: false,
-          },
           requestOptions,
         ),
       unlink: (requestOptions?: RequestOptions) =>

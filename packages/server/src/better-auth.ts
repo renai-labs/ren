@@ -160,13 +160,15 @@ const signInChangePaths = new Set(["/link-social", "/unlink-account", "/oauth2/l
 
 const guardSignInChanges = async (ctx: GenericEndpointContext, body: unknown) => {
   if (!signInChangePaths.has(ctx.path)) return
-  if (ctx.path === "/link-social" && Schema.is(LinkSocial)(body) && body.provider === "github")
-    throw new APIError("BAD_REQUEST", { message: "Link GitHub in Settings → Channels → GitHub → Accounts." })
   const session = await getSessionFromCtx(ctx)
-  if (session && Auth.isRecentSignIn(session.session.createdAt.getTime(), Date.now())) return
-  throw new APIError("FORBIDDEN", {
-    message: `Confirm it’s you: sign in again, then change your sign-in methods within ${Auth.recentSignInMinutes} minutes.`,
-  })
+  if (!session || !Auth.isRecentSignIn(session.session.createdAt.getTime(), Date.now()))
+    throw new APIError("FORBIDDEN", {
+      message: `Confirm it’s you: sign in again, then change your sign-in methods within ${Auth.recentSignInMinutes} minutes.`,
+    })
+  if (ctx.path !== "/link-social" || !Schema.is(LinkSocial)(body) || body.provider !== "github") return
+  const accounts = await ctx.context.internalAdapter.findAccounts(session.user.id)
+  if (accounts.some((account) => account.providerId === "github"))
+    throw new APIError("BAD_REQUEST", { message: GitHubAccounts.conflicts.other })
 }
 
 const generateId = (options: { model: string }) => {
@@ -496,7 +498,7 @@ export const make = (input: Input) => {
       }),
     },
     account: {
-      accountLinking: { enabled: true, trustedProviders: ["google"] },
+      accountLinking: { enabled: true, trustedProviders: ["google"], allowDifferentEmails: true },
     },
     databaseHooks: {
       user: {

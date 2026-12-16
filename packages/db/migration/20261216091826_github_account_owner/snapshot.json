@@ -1,10 +1,10 @@
 {
-  "version": "8",
-  "dialect": "postgres",
-  "id": "78edba16-db9a-4753-b512-067b2386e64e",
+  "id": "da14a256-9f7a-49cb-a1e4-f9687d54803f",
   "prevIds": [
     "951b41a2-4688-4fa3-b7e4-f79e3c3c3888"
   ],
+  "version": "8",
+  "dialect": "postgres",
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -243,12 +243,6 @@
     {
       "isRlsEnabled": false,
       "name": "session_environment",
-      "entityType": "tables",
-      "schema": "public"
-    },
-    {
-      "isRlsEnabled": false,
-      "name": "github_link_state",
       "entityType": "tables",
       "schema": "public"
     },
@@ -6399,97 +6393,6 @@
       "entityType": "columns",
       "schema": "public",
       "table": "session_environment"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "state",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "user_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "session_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "organization_id",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "text",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "code_verifier",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": true,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "expires_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "type": "timestamp",
-      "typeSchema": null,
-      "notNull": false,
-      "dimensions": 0,
-      "default": null,
-      "generated": null,
-      "identity": null,
-      "name": "consumed_at",
-      "entityType": "columns",
-      "schema": "public",
-      "table": "github_link_state"
     },
     {
       "type": "text",
@@ -14754,57 +14657,6 @@
     {
       "nameExplicit": false,
       "columns": [
-        "user_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "user",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "github_link_state_user_id_user_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "session_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "session",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "github_link_state_session_id_session_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
-        "organization_id"
-      ],
-      "schemaTo": "public",
-      "tableTo": "organization",
-      "columnsTo": [
-        "id"
-      ],
-      "onUpdate": "NO ACTION",
-      "onDelete": "CASCADE",
-      "name": "github_link_state_organization_id_organization_id_fkey",
-      "entityType": "fks",
-      "schema": "public",
-      "table": "github_link_state"
-    },
-    {
-      "nameExplicit": false,
-      "columns": [
         "organization_id"
       ],
       "schemaTo": "public",
@@ -16503,16 +16355,6 @@
       "name": "session_environment_pkey",
       "schema": "public",
       "table": "session_environment",
-      "entityType": "pks"
-    },
-    {
-      "columns": [
-        "state"
-      ],
-      "nameExplicit": false,
-      "name": "github_link_state_pkey",
-      "schema": "public",
-      "table": "github_link_state",
       "entityType": "pks"
     },
     {

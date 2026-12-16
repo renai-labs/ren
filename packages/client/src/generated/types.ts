@@ -556,8 +556,6 @@ export type ChannelTriggerID = string
 
 export type GitHubAccountSignInMethod = "password" | "google" | "github" | "slack" | "email"
 
-export type GitHubAccountLinkStart = { redirectUrl: string }
-
 export type GitHostKind = "github"
 
 export type AuthSignInProvider = "google" | "github" | "slack"
@@ -10638,8 +10636,6 @@ export type ChannelConnectChannelPlaceListInput = {
 export type ChannelConnectChannelPlaceListOutput = ChannelPlacePage
 
 export type GithubAccountGetOutput = GitHubAccountStatus
-
-export type GithubAccountLinkOutput = GitHubAccountLinkStart
 
 export type GithubAccountUnlinkOutput = void
 

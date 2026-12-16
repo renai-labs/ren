@@ -1,7 +1,7 @@
 import { Auth } from "@ren/schema/auth"
 import { GitHubAccount } from "@ren/schema/github-account"
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema, OpenApi } from "effect/http-api"
-import { ConflictError, ForbiddenError, InvalidRequestError, UnauthorizedError } from "../errors.js"
+import { ConflictError, ForbiddenError, UnauthorizedError } from "../errors.js"
 import { Exposure } from "../exposure.js"
 import { Mcp } from "../mcp.js"
 import { ActiveOrganization } from "../middleware/active-organization.js"
@@ -22,20 +22,6 @@ export const GitHubAccountGroup = HttpApiGroup.make("github-account")
           "Return the GitHub account linked to the signed-in Ren account. Ren recognizes GitHub mentions by this account’s numeric ID, in every organization the person belongs to.",
       }),
     ),
-  )
-  .add(
-    HttpApiEndpoint.post("github-account.link", "/me/github/link", {
-      success: GitHubAccount.LinkStart,
-      error: [UnauthorizedError, ForbiddenError, ConflictError, InvalidRequestError],
-    })
-      .annotate(Mcp.Hidden, signInMethod)
-      .annotateMerge(
-        OpenApi.annotations({
-          identifier: "github-account.link",
-          summary: "Start linking GitHub",
-          description: `Return the address of GitHub’s approval page. GitHub sends the person back to Ren, which links the GitHub account they approved. Requires a sign-in within ${Auth.recentSignInMinutes} minutes. Fails with a conflict when the Ren account already has a GitHub account. Linking does not install Ren on repositories.`,
-        }),
-      ),
   )
   .add(
     HttpApiEndpoint.delete("github-account.unlink", "/me/github", {

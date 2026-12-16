@@ -8,7 +8,6 @@ export class CurrentUser extends Context.Service<CurrentUser, Auth.User>()("@ren
 export interface AuthenticatedSession {
   readonly user: Auth.User
   readonly session: {
-    readonly id?: string
     readonly activeOrganizationId?: string | null
     readonly fixedOrganization?: boolean
     readonly authenticatedAt?: number

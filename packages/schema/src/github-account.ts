@@ -4,8 +4,6 @@ import { Schema } from "effect"
 import { Auth } from "./auth.js"
 import { Pagination } from "./pagination.js"
 
-export const linkLifetimeMinutes = 10
-
 export const SignInMethod = Schema.Literals(["password", "google", "github", "slack", "email"]).annotate({
   identifier: "GitHubAccount.SignInMethod",
 })
@@ -49,8 +47,3 @@ export const MemberPage = Schema.Struct({
   ...Pagination.Page(Member).fields,
   linked: Schema.Int.annotate({ description: "How many members of the organization have linked GitHub." }),
 }).annotate({ identifier: "GitHubAccount.MemberPage" })
-
-export interface LinkStart extends Schema.Schema.Type<typeof LinkStart> {}
-export const LinkStart = Schema.Struct({ redirectUrl: Schema.String }).annotate({
-  identifier: "GitHubAccount.LinkStart",
-})

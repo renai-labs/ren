@@ -216,7 +216,6 @@ export const layer = Layer.effect(
         return Option.some({
           user: yield* Schema.decodeEffect(Auth.User)(user).pipe(Effect.orDie),
           session: {
-            id: session.session.id,
             activeOrganizationId: session.session.activeOrganizationId ?? null,
             authenticatedAt: session.session.createdAt.getTime(),
           },

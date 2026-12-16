@@ -1,6 +1,6 @@
 export * as GitHubServer from "./github-server.js"
 
-import { createHash, generateKeyPairSync, verify } from "node:crypto"
+import { generateKeyPairSync, verify } from "node:crypto"
 import { Schema } from "effect"
 
 const keys = generateKeyPairSync("rsa", { modulusLength: 2048 })
@@ -25,13 +25,7 @@ export const config = (url: string, overrides: Record<string, string> = {}) => (
 const Claims = Schema.fromJsonString(Schema.Struct({ iat: Schema.Number, exp: Schema.Number, iss: Schema.String }))
 
 const Exchange = Schema.fromJsonString(
-  Schema.Struct({
-    client_id: Schema.String,
-    client_secret: Schema.String,
-    code: Schema.String,
-    code_verifier: Schema.optionalKey(Schema.String),
-    redirect_uri: Schema.optionalKey(Schema.String),
-  }),
+  Schema.Struct({ client_id: Schema.String, client_secret: Schema.String, code: Schema.String }),
 )
 
 export const claimsOf = (jwt: string) =>
@@ -56,8 +50,6 @@ export interface Instance {
   readonly installations: Map<string, string>
   readonly users: Map<string, ReadonlyArray<string>>
   readonly profiles: Map<string, { readonly id: number; readonly login: string }>
-  readonly challenges: Map<string, string>
-  readonly exchanges: Array<{ readonly code: string; readonly verifier?: string; readonly redirectUri?: string }>
   readonly deleted: Array<string>
   readonly minted: Array<string>
   readonly resources: Map<string, unknown>
@@ -92,19 +84,8 @@ const issueComments = /^\/repos\/[^/]+\/[^/]+\/issues\/\d+\/comments$/u
 
 const exchange = async (state: State, request: Request) => {
   const body = Schema.decodeUnknownSync(Exchange)(await request.text())
-  state.exchanges.push({
-    code: body.code,
-    ...(body.code_verifier && { verifier: body.code_verifier }),
-    ...(body.redirect_uri && { redirectUri: body.redirect_uri }),
-  })
-  const challenge = state.challenges.get(body.code)
-  const proven =
-    challenge === undefined ||
-    createHash("sha256")
-      .update(body.code_verifier ?? "")
-      .digest("base64url") === challenge
   const answer =
-    proven && state.users.has(body.code) && body.client_secret === "client-secret"
+    state.users.has(body.code) && body.client_secret === "client-secret"
       ? {
           access_token: `user:${body.code}`,
           token_type: "bearer",
@@ -229,8 +210,6 @@ export const start = (): Instance => {
     installations: new Map(),
     users: new Map(),
     profiles: new Map(),
-    challenges: new Map(),
-    exchanges: [],
     deleted: [],
     minted: [],
     resources: new Map(),
