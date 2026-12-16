@@ -3,6 +3,7 @@ import { Artifact } from "@ren/schema/artifact"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Channel } from "@ren/schema/channel"
+import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
 import { Hand } from "@ren/schema/hand"
 import { Memory } from "@ren/schema/memory"
@@ -152,6 +153,10 @@ export const PullReply = Schema.Struct({
     description: "Root chats of the request that Ren no longer has. The brain drops them (E109, HR22).",
   }),
   env: PullEnv,
+  forward: Schema.optionalKey(Credential.Forward).annotate({
+    description:
+      "Where the forwarder of a sandbox in split mode reads TLS. The brain writes it to ~/.ren/forward-hosts.json and sends it to its hands with each command. Omitted by an older Ren.",
+  }),
 }).annotate({ identifier: "Host.PullReply" })
 
 const SessionParams = { id: Session.ID }

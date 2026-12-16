@@ -19,7 +19,7 @@ import {
   Stream,
 } from "effect"
 import { mkdirSync } from "node:fs"
-import { rm } from "node:fs/promises"
+import { rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 import { OtlpExporter } from "effect/observability"
 import manifest from "../package.json"
@@ -29,6 +29,7 @@ import { BrainKeys } from "./brain-keys.js"
 import { BrainStorage } from "./brain-storage.js"
 import { Cell } from "./cell.js"
 import { Chat } from "./chat.js"
+import { CredentialEnv } from "./credential-env.js"
 import { ChatSettings } from "./chat-settings.js"
 import { Restore } from "./restore.js"
 import { SandboxHealth } from "./sandbox-health.js"
@@ -107,9 +108,24 @@ const info = Layer.succeed(
   }),
 )
 
+// oxlint-disable-next-line ren/no-comments -- In split mode the machine's forwarder reads its decrypt list from this file at each new connection. A rename replaces it whole, and an unchanged list leaves it alone.
+const forwardHosts = join(state, "forward-hosts.json")
+const forwardWriter = Layer.succeed(CredentialEnv.ForwardWriter, (forward) =>
+  process.env.REN_EGRESS_FORWARD
+    ? Effect.promise(async () => {
+        const content = JSON.stringify(forward)
+        const file = Bun.file(forwardHosts)
+        if ((await file.exists()) && (await file.text()) === content) return
+        await Bun.write(`${forwardHosts}.next`, content)
+        await rename(`${forwardHosts}.next`, forwardHosts)
+      })
+    : Effect.void,
+)
+
 const base = Layer.mergeAll(Cell.activityLayer, Cell.hostLayer).pipe(
   Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
   Layer.provideMerge(info),
+  Layer.provide(forwardWriter),
 )
 
 const runtime = ManagedRuntime.make(

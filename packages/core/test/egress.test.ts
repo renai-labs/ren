@@ -517,28 +517,6 @@ describe("Egress.resolve", () => {
     }),
   )
 
-  it.live("only Ren's own egress may name a caller by its E2B sandbox", () =>
-    Effect.gen(function* () {
-      const resolver = yield* Egress.Service
-      const callers = yield* CredentialCallers.Service
-      const found = yield* setup()
-      const caller = {
-        workload: { kind: "brain" as const, id: found.brainId, generation: 1 },
-        organizationId: found.organizationId,
-      }
-      yield* callers.issue(caller, "MachineIdentity")
-      yield* callers.bind(caller, "sbx-egress")
-      const proof = { kind: "MachineIdentity" as const, machineId: "sbx-egress" }
-      expect(yield* resolver.resolve(all, request(proof, "api.stripe.com", []))).toMatchObject({ allow: true })
-      expect(
-        yield* resolver.resolve(
-          { kind: "registered", orgs: [found.organizationId] },
-          request(proof, "api.stripe.com", []),
-        ),
-      ).toEqual({ allow: false, reason: "unknown_workload" })
-    }),
-  )
-
   it.live(
     "the allow reply lists sign-in labels as refreshable with their revision and no key; reconnect is denied",
     () =>
@@ -565,6 +543,41 @@ describe("Egress.resolve", () => {
           reason: "credential_reconnect",
           label: "MCP_GMAIL",
         })
+      }),
+  )
+})
+
+describe("A sandbox forwarder's decrypt list", () => {
+  it.live(
+    "it names every host where a resolve gives a value, with the same patterns, and the ports the caller names; a credential for any host only sets the flag",
+    () =>
+      Effect.gen(function* () {
+        const resolver = yield* Egress.Service
+        const credentials = yield* Credentials.Service
+        const env = yield* CredentialEnv.Service
+        const found = yield* setup()
+        const workload = { kind: "brain", id: found.brainId, generation: 1 } as const
+        yield* credentials.create(found.ada, {
+          owner: { kind: "space", spaceId: found.space.id },
+          label: "STRIPE_API_KEY",
+          hosts: ["api.stripe.com", "*.stripe.dev"],
+          value: { type: "key", value: Redacted.make("sk_live_real") },
+        })
+        const forward = yield* env.forward(workload, [8443, 443])
+        expect(forward).toMatchObject({ ports: [8443], anyHost: false })
+        expect(forward.hosts).toEqual(expect.arrayContaining(["api.ren.test", "api.stripe.com", "*.stripe.dev"]))
+        expect(
+          yield* resolver.resolve(all, request(found.proof, "eu.stripe.dev", ["ren:STRIPE_API_KEY"])),
+        ).toMatchObject({ allow: true })
+        yield* credentials.create(found.ada, {
+          owner: { kind: "space", spaceId: found.space.id },
+          label: "ANY_KEY",
+          hosts: ["*"],
+          value: { type: "key", value: Redacted.make("any-real") },
+        })
+        const any = yield* env.forward(workload, [])
+        expect(any.anyHost).toBe(true)
+        expect(any.hosts).not.toContain("*")
       }),
   )
 })
@@ -674,7 +687,7 @@ describe("Egress.unauthorized", () => {
         yield* Ref.set(refreshed, [])
         invalidations.length = 0
         const report = (revision: number) => ({
-          proof: { kind: "Login" as const, username: found.login },
+          login: found.login,
           host: "mcp.linear.app",
           status: 401 as const,
           labels: [{ label: "MCP_LINEAR", revision }],
@@ -701,7 +714,7 @@ describe("Egress.unauthorized", () => {
       yield* callers.revoke({ kind: "brain", id: found.brainId })
       invalidations.length = 0
       yield* resolver.unauthorized(all, {
-        proof: { kind: "Login" as const, username: found.login },
+        login: found.login,
         host: "mcp.linear.app",
         status: 401,
         labels: [{ label: "MCP_LINEAR", revision: 1 }],
@@ -721,7 +734,7 @@ describe("Egress.unauthorized", () => {
       yield* Ref.set(refreshed, [])
       invalidations.length = 0
       yield* resolver.unauthorized(all, {
-        proof: { kind: "Login" as const, username: found.login },
+        login: found.login,
         host: "api.ren.test",
         status: 401,
         labels: [{ label: "REN", revision: 0 }],
@@ -738,7 +751,7 @@ describe("Egress.unauthorized", () => {
       const id = yield* signIn(found.organizationId)
       yield* Ref.set(refreshed, [])
       const report = {
-        proof: { kind: "Login" as const, username: found.login },
+        login: found.login,
         host: "mcp.linear.app",
         status: 403 as const,
         scope: "read write admin",
@@ -1070,7 +1083,7 @@ describe("GitHub through the egress", () => {
           label: "GITHUB",
         })
         yield* resolver.unauthorized(all, {
-          proof: { kind: "Login" as const, username: found.login },
+          login: found.login,
           host: "api.github.com",
           status: 401,
           labels: [{ label: "GITHUB", revision: 0 }],

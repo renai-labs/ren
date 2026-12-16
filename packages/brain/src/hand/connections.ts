@@ -2,6 +2,7 @@ export * as HandConnections from "./connections.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
+import type { Credential } from "@ren/schema/credential"
 import type { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import {
@@ -56,10 +57,11 @@ export interface Connection {
   readonly egress: Hand.Access["egress"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work.
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work. `forward` is where a machine's forwarder reads TLS in split mode; each command takes it to its hand.
 export interface Env {
   readonly variables: Readonly<Record<string, string>>
   readonly placeholders: Readonly<Record<string, string>>
+  readonly forward?: Credential.Forward
 }
 
 export interface Interface {

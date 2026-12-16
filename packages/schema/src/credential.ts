@@ -209,6 +209,21 @@ export const matchesHost = (pattern: string, host: string) => {
   return pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : pattern === host
 }
 
+export interface Forward extends Schema.Schema.Type<typeof Forward> {}
+export const Forward = Schema.Struct({
+  hosts: Schema.Array(Schema.String).annotate({
+    description: "Every host, or `*.<domain>` pattern, where a credential of the workload can go.",
+  }),
+  ports: Schema.Array(Schema.Int).annotate({
+    description: "The ports other than 80 and 443 that a credential’s or an MCP server’s address names.",
+  }),
+  anyHost: Schema.Boolean.annotate({ description: "Whether a credential of the workload goes to any host." }),
+}).annotate({
+  identifier: "Credential.Forward",
+  description:
+    "Where a sandbox’s forwarder reads TLS, so that a request with a placeholder goes to the egress. It decides nothing about values: Ren and the egress do.",
+})
+
 export const Hosts = Schema.Array(Host)
   .check(Schema.isMinLength(1, { message: "Add at least one host." }), Schema.isMaxLength(maximumHosts))
   .annotate({ identifier: "Credential.Hosts" })

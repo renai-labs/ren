@@ -67,6 +67,8 @@ export interface Candidate {
   readonly type?: Credential.Type
   readonly revision?: number | null
   readonly status?: Credential.Status
+  // oxlint-disable-next-line ren/no-comments -- The ports other than 80 and 443 of the address the credential is for, when Ren knows it.
+  readonly ports?: ReadonlyArray<number>
 }
 
 export const refreshableTypes: ReadonlyArray<Credential.Type> = ["oauth", "client_credentials", "route"]
@@ -125,6 +127,21 @@ export const match = (candidates: ReadonlyArray<Candidate>, request: Request): M
   }
   return { ok: true, matches }
 }
+
+// oxlint-disable-next-line ren/no-comments -- A sandbox's forwarder reads TLS for every host that `match` can give a credential, with the same patterns. `*` is the any-host flag, so a forwarder still leaves the hosts that break when read.
+export const forwardOf = (candidates: ReadonlyArray<Candidate>, ports: ReadonlyArray<number>): Credential.Forward => {
+  const hosts = candidates.flatMap((candidate) => candidate.hosts)
+  return {
+    hosts: [...new Set(hosts.filter((host) => host !== Credential.anyHost))].toSorted(),
+    ports: [...new Set([...candidates.flatMap((candidate) => candidate.ports ?? []), ...ports])]
+      .filter((port) => port !== 80 && port !== 443)
+      .toSorted((left, right) => left - right),
+    anyHost: hosts.includes(Credential.anyHost),
+  }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The port of an address when it is not its scheme's default.
+export const portsOf = (url: URL): ReadonlyArray<number> => (url.port === "" ? [] : [Number(url.port)])
 
 const Token = Schema.RedactedFromValue(Schema.String)
 
