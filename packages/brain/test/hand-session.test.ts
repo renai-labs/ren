@@ -8,7 +8,6 @@ import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
-  ConfigProvider,
   Context,
   DateTime,
   Deferred,
@@ -28,6 +27,7 @@ import { TestClock } from "effect/testing"
 import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Executor } from "@ren/executor/executor"
 import { Sandbox } from "@ren/executor/sandbox"
 import { HandAccess } from "../src/hand/access.js"
 import { HandConnections } from "../src/hand/connections.js"
@@ -774,36 +774,34 @@ it.live("the host's env vars reach every process a session starts; a change appl
   }),
 )
 
-it.live(
-  "in split mode each command takes the brain's decrypt list to its hand, whose executor writes it before the command runs",
-  () =>
-    Effect.gen(function* () {
-      const home = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-home-")))
-      const executor = Layer.fresh(Sandbox.layer).pipe(
-        Layer.provide(
-          ConfigProvider.layer(
-            ConfigProvider.fromUnknown({
-              EXECUTOR_ENVIRONMENT_ID: environmentId,
-              EXECUTOR_WORKSPACE: workspace,
-              HOME: home,
-              REN_EGRESS_FORWARD: "https://egress.ren.test",
-            }),
-          ),
-        ),
-      )
-      const url = yield* Probe.start({ environmentId, workspace, executor })
-      const environments = yield* environmentsWith(
-        TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { egress: true })]])),
-      )
-      const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
-      const environment = HandSession.make(
-        { ...environments, env: Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {}, forward }) },
-        sessionId,
-        killed,
-      )
-      const run = yield* environment.spawner.spawn(ChildProcess.make("cat", [join(home, ".ren", "forward-hosts.json")]))
-      expect(JSON.parse(yield* text(run.stdout))).toEqual(forward)
-    }),
+it.live("in split mode each command takes the brain's decrypt list to its hand", () =>
+  Effect.gen(function* () {
+    const received: Array<HandApi.SpawnInput> = []
+    const recording = Layer.effect(
+      Executor.Service,
+      Effect.gen(function* () {
+        const executor = yield* Executor.Service
+        return Executor.Service.of({
+          ...executor,
+          spawn: (brain, input) =>
+            Effect.sync(() => received.push(input)).pipe(Effect.andThen(executor.spawn(brain, input))),
+        })
+      }),
+    ).pipe(Layer.provide(Layer.fresh(Sandbox.layer)))
+    const url = yield* Probe.start({ environmentId, workspace, executor: recording })
+    const environments = yield* environmentsWith(
+      TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { egress: true })]])),
+    )
+    const decryptList = { hosts: ["api.github.com"], ports: [8443], includesAnyHost: false }
+    const environment = HandSession.make(
+      { ...environments, env: Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {}, decryptList }) },
+      sessionId,
+      killed,
+    )
+    const run = yield* environment.spawner.spawn(ChildProcess.make("true", []))
+    yield* run.exitCode
+    expect(received.map((input) => input.decryptList)).toEqual([decryptList])
+  }),
 )
 
 it.live("a process on an environment without an egress gets the real variables and no placeholders (R19)", () =>

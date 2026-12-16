@@ -300,33 +300,45 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     yield* update(row.id, { phase: row.phase }, { phase: "capacity", generation: row.generation })
   })
 
-  // oxlint-disable-next-line ren/no-comments -- None: the generation's egress route cannot be served, so the machine is replaced.
-  const routeOf = (row: R, provider: MachineProvider.Provider) =>
-    isBehindEgress(provider)
-      ? egress.routeFor(
-          { workload: definition.workload(row), organizationId: row.organization_id },
-          { canForward: provider.canForward },
-        )
-      : Effect.succeed(Option.some(MachineProvider.direct))
+  // oxlint-disable-next-line ren/no-comments -- Only Ren's current system image, or a template image built on it, has the forwarder that split mode starts. `system` is the system image the machine is built on.
+  const trafficOf = (row: R, provider: MachineProvider.Provider, system: string | null) =>
+    egress.trafficFor(
+      { workload: definition.workload(row), organizationId: row.organization_id },
+      {
+        egress: isBehindEgress(provider),
+        forward: provider.canForward && Boolean(system) && system === provider.systemImage,
+      },
+    )
+
+  const builtOn = (row: R) => (row.image_template ? row.image_template.system : row.image)
+
+  const toReplacing = (row: R, reason: string) =>
+    Effect.logInfo(`${noun} ${row.id} ${reason}; Ren replaces it`).pipe(
+      Effect.andThen(update(row.id, { phase: "replacing" })),
+      Effect.as(false),
+    )
 
   const create = Effect.fnUntraced(function* (row: R) {
     const provider = yield* definition.providerOf(row)
-    const route = yield* routeOf(row, provider)
-    if (Option.isNone(route)) {
-      yield* Effect.logInfo(`${noun} ${row.id} has an egress route that Ren cannot serve; Ren replaces it`)
-      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    const hasEgress = Option.isSome(route.value.proxy) || Option.isSome(route.value.forward)
     const desired = yield* definition.desiredSetup(row)
+    const traffic = yield* trafficOf(
+      row,
+      provider,
+      Option.match(desired.image, { onNone: () => provider.systemImage, onSome: (image) => image.template.system }),
+    ).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("SandboxEgress.ForwardUnavailable", (error) =>
+        toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
+      ),
+    )
+    if (Option.isNone(traffic)) return false
+    const hasEgress = traffic.value._tag !== "None"
     const startup = yield* definition.startup(row)
     // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token. With the forward entry, the machine starts its forwarder.
     const variables = {
       ...startup.variables,
       ...(hasEgress && { REN_EGRESS: "1" }),
-      ...Option.match(route.value.forward, {
-        onNone: () => ({}),
-        onSome: (forward) => ({ REN_EGRESS_FORWARD: forward.url }),
-      }),
+      ...(traffic.value._tag === "CredentialRequests" && { REN_EGRESS_FORWARD: traffic.value.entry.url }),
     }
     const created = yield* provider
       .create({
@@ -340,7 +352,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
         config: desired.config,
         image: Option.map(desired.image, (image) => image.name),
         variables: { ...variables, ...ExecutorVariables.hiding(Object.keys(variables)) },
-        network: { ...route.value, hosts: desired.hosts },
+        network: { egressTraffic: traffic.value, hosts: desired.hosts },
       })
       .pipe(
         Effect.map(Option.some),
@@ -400,12 +412,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       )
       return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
     }
-    const route = yield* routeOf(row, provider)
-    if (Option.isNone(route)) {
-      yield* Effect.logInfo(`${noun} ${row.id} has an egress route that Ren cannot serve; Ren replaces it`)
-      return yield* update(row.id, { phase: "replacing" }).pipe(Effect.as(false))
-    }
-    const connected = yield* provider.connect(row.binding, { ...route.value, hosts: desired.hosts }).pipe(
+    const traffic = yield* trafficOf(row, provider, builtOn(row)).pipe(
+      Effect.map(Option.some),
+      Effect.catchTag("SandboxEgress.ForwardUnavailable", (error) =>
+        toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
+      ),
+    )
+    if (Option.isNone(traffic)) return false
+    const connected = yield* provider.connect(row.binding, { egressTraffic: traffic.value, hosts: desired.hosts }).pipe(
       Effect.map((found) => ({ _tag: "Connected", url: found.url }) as const),
       Effect.catchTag("MachineProvider.Gone", () => Effect.succeed({ _tag: "Gone" } as const)),
       Effect.catchTag("MachineProvider.Capacity", (error) =>
@@ -685,11 +699,13 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (sameHosts(applied, Option.fromNullishOr(row.network_hosts))) return
     const provider = yield* definition.providerOf(row)
     if (Option.isNone(provider.updateNetwork)) return
-    // oxlint-disable-next-line ren/no-comments -- A running machine keeps its route; one that Ren cannot serve keeps its host list until its wake replaces it.
-    const route = yield* routeOf(row, provider)
-    if (Option.isNone(route)) return
-    yield* provider.updateNetwork.value(row.binding, { ...route.value, hosts: applied }).pipe(
+    const binding = row.binding
+    const updateNetwork = provider.updateNetwork.value
+    yield* trafficOf(row, provider, builtOn(row)).pipe(
+      Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
       Effect.andThen(update(row.id, { network_hosts: hosts })),
+      // oxlint-disable-next-line ren/no-comments -- A running machine keeps its egress traffic; one that Ren cannot serve keeps its host list until its wake replaces it.
+      Effect.catchTag("SandboxEgress.ForwardUnavailable", () => Effect.void),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),
       annotate(row),
     )

@@ -79,6 +79,7 @@ export const unauthorizedEvery = Duration.minutes(5)
 
 export interface Request {
   readonly host: string
+  readonly port?: number
   readonly placeholders: ReadonlyArray<string>
 }
 
@@ -102,7 +103,7 @@ const parse = (text: string) => {
 }
 
 const allowsHost = (candidate: Candidate, request: Request) =>
-  candidate.hosts.some((pattern) => Credential.matchesHost(pattern, request.host))
+  candidate.hosts.some((pattern) => Credential.matchesHost(pattern, request.host, request.port))
 
 const byOrder = (candidates: ReadonlyArray<Candidate>) =>
   candidates.toSorted((left, right) => lookupOrder.indexOf(left.owner) - lookupOrder.indexOf(right.owner))
@@ -128,15 +129,25 @@ export const match = (candidates: ReadonlyArray<Candidate>, request: Request): M
   return { ok: true, matches }
 }
 
-// oxlint-disable-next-line ren/no-comments -- A sandbox's forwarder reads TLS for every host that `match` can give a credential, with the same patterns. `*` is the any-host flag, so a forwarder still leaves the hosts that break when read.
-export const forwardOf = (candidates: ReadonlyArray<Candidate>, ports: ReadonlyArray<number>): Credential.Forward => {
-  const hosts = candidates.flatMap((candidate) => candidate.hosts)
+// oxlint-disable-next-line ren/no-comments -- A sandbox's forwarder reads TLS for every host that `match` can give a credential, with the same patterns, and the ports those hosts name. `*` is `includesAnyHost`, so a forwarder still leaves the hosts that break when read.
+export const decryptListOf = (
+  candidates: ReadonlyArray<Candidate>,
+  ports: ReadonlyArray<number>,
+): Credential.DecryptList => {
+  const patterns = candidates.flatMap((candidate) => candidate.hosts)
+  const named = patterns.filter((pattern) => pattern !== Credential.anyHost).map(Credential.hostParts)
   return {
-    hosts: [...new Set(hosts.filter((host) => host !== Credential.anyHost))].toSorted(),
-    ports: [...new Set([...candidates.flatMap((candidate) => candidate.ports ?? []), ...ports])]
+    hosts: [...new Set(named.map((parts) => parts.name))].toSorted(),
+    ports: [
+      ...new Set([
+        ...named.flatMap((parts) => (parts.port ? [parts.port] : [])),
+        ...candidates.flatMap((candidate) => candidate.ports ?? []),
+        ...ports,
+      ]),
+    ]
       .filter((port) => port !== 80 && port !== 443)
       .toSorted((left, right) => left - right),
-    anyHost: hosts.includes(Credential.anyHost),
+    includesAnyHost: patterns.includes(Credential.anyHost),
   }
 }
 

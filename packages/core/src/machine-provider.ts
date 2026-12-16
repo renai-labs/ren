@@ -37,23 +37,27 @@ export interface Labels {
   readonly spaceId: Space.ID
 }
 
-// oxlint-disable-next-line ren/no-comments -- Where a machine's traffic may go: all of it through the egress with a proxy login, or only its credential requests to the egress's forward entry with that login; and to these hosts only (none: to any host). A provider without updateNetwork gets no hosts.
-export interface Network extends Route {
+// oxlint-disable-next-line ren/no-comments -- Which of a machine's traffic goes through the egress, with the proxy login of its generation: none, all of it through the proxy, or only its credential requests through the forward entry.
+export type EgressTraffic =
+  | { readonly _tag: "None" }
+  | { readonly _tag: "All"; readonly proxy: Proxy }
+  | { readonly _tag: "CredentialRequests"; readonly entry: ForwardEntry }
+
+export const noEgressTraffic: EgressTraffic = { _tag: "None" }
+
+export const proxyOf = (traffic: EgressTraffic) =>
+  traffic._tag === "All" ? Option.some(traffic.proxy) : Option.none<Proxy>()
+
+// oxlint-disable-next-line ren/no-comments -- Where a machine's traffic may go: its egress traffic, and these hosts only (none: to any host). A provider without updateNetwork gets no hosts.
+export interface Network {
+  readonly egressTraffic: EgressTraffic
   readonly hosts: Option.Option<ReadonlyArray<string>>
 }
 
-// oxlint-disable-next-line ren/no-comments -- How a machine reaches the egress: at most one of the two is set.
-export interface Route {
-  readonly proxy: Option.Option<Proxy>
-  readonly forward: Option.Option<Forward>
-}
-
-export const direct: Route = { proxy: Option.none(), forward: Option.none() }
-
-export const unrestricted: Network = { ...direct, hosts: Option.none() }
+export const unrestricted: Network = { egressTraffic: noEgressTraffic, hosts: Option.none() }
 
 // oxlint-disable-next-line ren/no-comments -- The egress's forward entry. The provider adds the login to each request to its host, outside the machine.
-export interface Forward {
+export interface ForwardEntry {
   readonly url: string
   readonly username: string
   readonly password: Redacted.Redacted

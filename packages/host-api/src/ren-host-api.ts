@@ -153,9 +153,9 @@ export const PullReply = Schema.Struct({
     description: "Root chats of the request that Ren no longer has. The brain drops them (E109, HR22).",
   }),
   env: PullEnv,
-  forward: Schema.optionalKey(Credential.Forward).annotate({
+  decryptList: Schema.optionalKey(Credential.DecryptList).annotate({
     description:
-      "Where the forwarder of a sandbox in split mode reads TLS. The brain writes it to ~/.ren/forward-hosts.json and sends it to its hands with each command. Omitted by an older Ren.",
+      "Where the forwarder of a sandbox in split mode reads TLS. The brain writes it for its machine’s forwarder and sends it to its hands with each command. Omitted by an older Ren.",
   }),
 }).annotate({ identifier: "Host.PullReply" })
 

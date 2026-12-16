@@ -130,7 +130,7 @@ export const provider = (options: {
         })
         const port = yield* freePort
         const handPort = yield* freePort
-        const ca = Option.flatMap(input.network.proxy, (proxy) => proxy.ca)
+        const ca = Option.flatMap(MachineProvider.proxyOf(input.network.egressTraffic), (proxy) => proxy.ca)
         if (Option.isSome(ca)) yield* Effect.promise(() => Bun.write(join(state, "egress-ca.pem"), ca.value))
         const own = {
           REN_HOME: home,
@@ -157,7 +157,7 @@ export const provider = (options: {
               PATH: process.env.PATH,
               HOME: home,
               ...own,
-              ...Option.match(input.network.proxy, {
+              ...Option.match(MachineProvider.proxyOf(input.network.egressTraffic), {
                 onNone: () => ({}),
                 onSome: (proxy) => MachineProvider.proxyEnv(proxy, join(state, "egress-ca.pem")),
               }),

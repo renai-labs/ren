@@ -30,6 +30,7 @@ import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { MachineNetwork } from "../src/machine-network.js"
+import { MachineProvider } from "../src/machine-provider.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { testEffect } from "./lib/effect.js"
@@ -199,7 +200,7 @@ describe("Hands", () => {
           const access = yield* subject.environments.access(session, { _tag: "Remote" })
           const proxy = Option.flatMap(
             Option.fromNullishOr((yield* Ref.get(subject.probe.networks)).at(0)),
-            (network) => network.proxy,
+            (network) => MachineProvider.proxyOf(network.egressTraffic),
           )
           const verified = Option.isSome(proxy)
             ? yield* subject.callers.verify({

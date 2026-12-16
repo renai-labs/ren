@@ -647,21 +647,10 @@ export const layer = Layer.effect(
             )
           }),
           deleted: roots.filter((id) => !kept.some((row) => row.id === id)),
-          env: yield* credentialEnv.of({ kind: "brain", id: host.brainId, generation: host.generation }),
-          // oxlint-disable-next-line ren/no-comments -- A credential keeps only its host, so the ports come from the addresses of the MCP servers that have one.
-          forward: yield* credentialEnv.forward(
+          ...(yield* credentialEnv.of(
             { kind: "brain", id: host.brainId, generation: host.generation },
-            Option.match(apps, {
-              onNone: () => [],
-              onSome: (catalog) =>
-                catalog.catalog.mcps.flatMap((mcp) => {
-                  const address =
-                    mcp.url ?? (mcp.declaration.transport.type === "remote" ? mcp.declaration.transport.url : "")
-                  const url = mcp.label ? URL.parse(address) : null
-                  return url ? Credentials.portsOf(url) : []
-                }),
-            }),
-          ),
+            Option.match(apps, { onNone: () => [], onSome: (catalog) => catalog.catalog.mcps }),
+          )),
         } satisfies PullReply
       }),
       refreshModels: Effect.fn("Brains.refreshModels")(function* (host: CurrentHost["Service"]) {

@@ -65,8 +65,8 @@ The mTLS certificates: one CA signs a server certificate for `server.<name>.inte
 
 The egress serves the proxy port (1080) and the forward entry (443) in both modes. At its first request, the forward entry gets a certificate for `egress.<domain>` from Let's Encrypt and keeps it in `/var/lib/ren-egress/acme`. `egress_mode` decides only for a new sandbox generation; a sandbox keeps its mode for its life. To change it:
 
-1. Set `egress_mode` in `terraform.tfvars`, then apply.
-2. Deploy. The server reads the mode at start.
+1. Set `egress_mode` in `terraform.tfvars`, then apply. The apply starts the server again with the new mode: the ECS service takes the new task definition.
+2. Deploy, if the release also changes code.
 
 A running sandbox keeps its mode until it sleeps. Do not destroy sandboxes by hand.
 

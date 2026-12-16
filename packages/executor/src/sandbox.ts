@@ -2,6 +2,7 @@ export * as Sandbox from "./sandbox.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { Forwarder } from "@ren/hand-api/forwarder"
 import { Signal } from "@ren/hand-api/signal"
 import { Brain } from "@ren/schema/brain"
 import { Hand } from "@ren/schema/hand"
@@ -23,8 +24,8 @@ import {
 } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { constants } from "node:fs"
-import { access, mkdir, open, realpath, rename } from "node:fs/promises"
-import { homedir, tmpdir } from "node:os"
+import { access, mkdir, open, realpath } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import manifest from "../package.json"
 import { Executor } from "./executor.js"
@@ -39,6 +40,8 @@ const exitedLimitBytes = 64 * 1024 * 1024
 const exitedKeptFor = Duration.seconds(45)
 
 const sweepEvery = Duration.seconds(1)
+
+const relayEvery = Duration.seconds(30)
 
 const stdinCapacity = 16
 
@@ -71,22 +74,13 @@ export const layer = Layer.effect(
       shell: Config.option(Config.String("SHELL")),
       hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
       setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
-      forward: Config.option(Config.String("REN_EGRESS_FORWARD")),
-      home: Config.String("HOME").pipe(Config.withDefault(homedir())),
+      forwarderFolder: Config.option(Config.String("REN_FORWARD_DIR")),
     })
-    // oxlint-disable-next-line ren/no-comments -- In split mode the machine's forwarder reads its decrypt list from this file at each new connection. Each command brings the brain's latest list; a rename replaces the file whole, and an unchanged list leaves it alone. Another machine writes nothing.
-    const forwardHosts = join(config.home, ".ren", "forward-hosts.json")
-    const writeForward = (forward: HandApi.SpawnInput["forward"]) =>
-      Option.isNone(config.forward) || !forward
-        ? Effect.void
-        : Effect.promise(async () => {
-            const content = JSON.stringify(forward)
-            const file = Bun.file(forwardHosts)
-            if ((await file.exists()) && (await file.text()) === content) return
-            await mkdir(dirname(forwardHosts), { recursive: true })
-            await Bun.write(`${forwardHosts}.next`, content)
-            await rename(`${forwardHosts}.next`, forwardHosts)
-          })
+    // oxlint-disable-next-line ren/no-comments -- In split mode each command brings the brain's latest decrypt list for the machine's forwarder, so a remote hand's list changes at its next command. A machine without a forwarder writes nothing.
+    const writeDecryptList = (list: HandApi.SpawnInput["decryptList"]) =>
+      Option.isSome(config.forwarderFolder) && list
+        ? Forwarder.writeDecryptList(config.forwarderFolder.value, list)
+        : Effect.void
     const hidden = new Set([ExecutorVariables.hidden, ...config.hidden.split(",")])
     const visible = () =>
       Object.fromEntries(
@@ -160,8 +154,15 @@ export const layer = Layer.effect(
       yield* Effect.forEach(orphans, release, { discard: true })
     }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkIn(scope))
 
+    if (Option.isSome(config.forwarderFolder))
+      yield* Forwarder.relayEvents(config.forwarderFolder.value).pipe(
+        Effect.repeat(Schedule.spaced(relayEvery)),
+        Effect.withErrorReporting,
+        Effect.forkIn(scope),
+      )
+
     const spawn = Effect.fnUntraced(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
-      yield* writeForward(input.forward)
+      yield* writeDecryptList(input.decryptList)
       const entryScope = yield* Scope.fork(scope)
       const outputPath = input.outputFile
       const outputFile = outputPath

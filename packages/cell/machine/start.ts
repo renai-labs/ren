@@ -1,10 +1,12 @@
 export * as MachineStart from "./start.js"
 
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
+import { Forwarder } from "@ren/hand-api/forwarder"
 import { Bundle } from "@ren/schema/bundle"
 import { Schema } from "effect"
 import { closeSync, openSync } from "node:fs"
 import { mkdir, rename, rm } from "node:fs/promises"
+import { userInfo } from "node:os"
 import { dirname, join } from "node:path"
 import { Entrypoints } from "./entrypoints.js"
 
@@ -216,11 +218,11 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
   return Object.fromEntries(caVariables.map((name) => [name, bundle]))
 }
 
-// oxlint-disable-next-line ren/no-comments -- In split mode (REN_EGRESS_FORWARD) the machine's forwarder takes all its outbound TCP and sends only credential requests to the egress. It runs as ren-forward, whose own traffic the rules let through. Its CA is made once and goes where Ren puts the egress CA in proxy mode, so trustEgress trusts it. When the forwarder cannot start, start.js stops: the machine does not boot, and Ren replaces it.
-const forward = { port: "15001", user: "ren-forward", dir: "/etc/ren-forward" }
+// oxlint-disable-next-line ren/no-comments -- In split mode (REN_EGRESS_FORWARD) the machine's forwarder takes all its outbound TCP and sends only credential requests to the egress. It runs as ren-forward, whose own traffic the rules let through. Its CA is made once in `keys`, which only ren-forward reads, and goes where Ren puts the egress CA in proxy mode, so trustEgress trusts it. `folder` holds the decrypt list, which the brain and the executor write, and the events the forwarder writes; the user owns it and ren-forward's group may write in it. When the forwarder cannot start, start.js stops: the machine does not boot, and Ren replaces it.
+const forwarder = { port: "15001", user: "ren-forward", keys: "/etc/ren-forward", folder: "/var/lib/ren-forward" }
 
-// oxlint-disable-next-line ren/no-comments -- One nf_tables table of family inet, for IPv4 and IPv6, loaded at once by `nft -f`: the redirect is in only with its exceptions. E2B's kernel has no xt_owner, so the forwarder's user is matched natively (meta skuid). UDP to port 443 (HTTP/3) is refused, so a client uses TCP at once and its placeholders reach the forwarder; other UDP is not changed. Declaring and deleting the table first makes a second start replace it.
-const forwardRules = `
+// oxlint-disable-next-line ren/no-comments -- One nf_tables table of family inet, for IPv4 and IPv6, loaded at once by `nft -f`: the redirect is in only with its exceptions. E2B's kernel has no xt_owner, so the forwarder's user is matched natively (meta skuid). Containers come in on docker0 (docker run, docker build) or on a br-<id> bridge (a docker compose network). UDP to port 443 (HTTP/3) is refused, so a client uses TCP at once and its placeholders reach the forwarder; other UDP is not changed. Declaring and deleting the table first makes a second start replace it.
+const redirectRules = `
 table inet ren_forward
 delete table inet ren_forward
 table inet ren_forward {
@@ -228,12 +230,13 @@ table inet ren_forward {
     type nat hook output priority -100; policy accept;
     ip daddr 127.0.0.0/8 return
     ip6 daddr ::1 return
-    meta skuid "${forward.user}" return
-    meta l4proto tcp redirect to :${forward.port}
+    meta skuid "${forwarder.user}" return
+    meta l4proto tcp redirect to :${forwarder.port}
   }
   chain prerouting {
     type nat hook prerouting priority -100; policy accept;
-    iifname "docker0" meta l4proto tcp redirect to :${forward.port}
+    iifname "docker0" meta l4proto tcp redirect to :${forwarder.port}
+    iifname "br-*" meta l4proto tcp redirect to :${forwarder.port}
   }
   chain http3 {
     type filter hook output priority 0; policy accept;
@@ -242,17 +245,19 @@ table inet ren_forward {
   chain http3_containers {
     type filter hook forward priority 0; policy accept;
     iifname "docker0" udp dport 443 reject
+    iifname "br-*" udp dport 443 reject
   }
 }
 `
 
-const forwardCA = `
-if [ ! -s ${forward.dir}/ca.crt ]; then
-  rm -rf ${forward.dir} && mkdir -p ${forward.dir}
-  /opt/ren/iron-proxy generate-ca --outdir ${forward.dir} --name "Ren sandbox forwarder" --alg rsa4096 >/dev/null
-  chown -R ${forward.user} ${forward.dir} && chmod 0700 ${forward.dir} && chmod 0644 ${forward.dir}/ca.crt
+const makeForwarderCA = (user: string) => `
+if [ ! -s ${forwarder.keys}/ca.crt ]; then
+  rm -rf ${forwarder.keys} && mkdir -p ${forwarder.keys}
+  /opt/ren/iron-proxy generate-ca --outdir ${forwarder.keys} --name "Ren sandbox forwarder" --alg rsa4096 >/dev/null
+  chown -R ${forwarder.user} ${forwarder.keys} && chmod 0700 ${forwarder.keys} && chmod 0644 ${forwarder.keys}/ca.crt
 fi
-cat ${forward.dir}/ca.crt
+mkdir -p ${forwarder.folder} && chown ${user}:${forwarder.user} ${forwarder.folder} && chmod 0770 ${forwarder.folder}
+cat ${forwarder.keys}/ca.crt
 `
 
 const isListening = (port: string) =>
@@ -271,52 +276,54 @@ const waitForPort = async (port: string, tries: number): Promise<boolean> => {
   return waitForPort(port, tries - 1)
 }
 
-// oxlint-disable-next-line ren/no-comments -- The brain writes the decrypt list at each pull; until its first pull the list names Ren, so that pull gets its host token. ren-forward reads the file through the home folders, which it may pass but not list.
-const seedForwardHosts = async (home: string, renUrl: string | undefined) => {
-  const file = join(home, ".ren", "forward-hosts.json")
-  await Bun.$`chmod o+x ${home} ${join(home, ".ren")}`.nothrow().quiet()
-  if ((await exists(file)) || !renUrl) return file
+// oxlint-disable-next-line ren/no-comments -- The brain writes the decrypt list at each pull; until its first pull the list names Ren, so that pull gets its host token.
+const seedDecryptList = async (renUrl: string | undefined) => {
+  const file = Forwarder.decryptListIn(forwarder.folder)
+  if ((await exists(file)) || !renUrl) return
   const url = new URL(renUrl)
   await writeAtomic(
     file,
-    JSON.stringify({ hosts: [url.hostname], ports: url.port === "" ? [] : [Number(url.port)], anyHost: false }),
+    JSON.stringify({ hosts: [url.hostname], ports: url.port === "" ? [] : [Number(url.port)], includesAnyHost: false }),
   )
-  return file
 }
 
+// oxlint-disable-next-line ren/no-comments -- Returns the forwarder's folder, which the brain and the executor get as REN_FORWARD_DIR.
 const startForwarder = async (home: string, egress: string, renUrl: string | undefined) => {
   if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode !== 0)
     throw new Error("Split mode needs sudo for the forwarder")
-  const ca = await Bun.$`sudo -n sh -c ${forwardCA}`.nothrow().quiet()
+  const ca = await Bun.$`sudo -n sh -c ${makeForwarderCA(userInfo().username)}`.nothrow().quiet()
   if (ca.exitCode !== 0) throw new Error(`Making the forwarder's CA failed: ${ca.stderr.toString()}`)
   await Bun.write(join(home, ".ren", "egress-ca.pem"), ca.stdout)
-  const hosts = await seedForwardHosts(home, renUrl)
+  await seedDecryptList(renUrl)
   const command = [
     "sudo",
     "-n",
     "-u",
-    forward.user,
+    forwarder.user,
     "/opt/ren/iron-proxy",
     "forward",
     "--port",
-    forward.port,
-    "--hosts",
-    hosts,
+    forwarder.port,
+    "--decrypt-list",
+    Forwarder.decryptListIn(forwarder.folder),
+    "--events",
+    Forwarder.eventsIn(forwarder.folder),
     "--egress",
     egress,
     "--ca-cert",
-    `${forward.dir}/ca.crt`,
+    `${forwarder.keys}/ca.crt`,
     "--ca-key",
-    `${forward.dir}/ca.key`,
+    `${forwarder.keys}/ca.key`,
   ]
   void supervise(
     "forwarder",
     async () => spawnLogged(command, { log: join(home, ".ren", "forwarder.log"), env: { PATH: process.env.PATH } }),
     home,
   )
-  if (!(await waitForPort(forward.port, 100))) throw new Error("The forwarder did not listen within 10 s")
-  const rules = await Bun.$`sudo -n nft -f - < ${new Response(forwardRules)}`.nothrow().quiet()
+  if (!(await waitForPort(forwarder.port, 100))) throw new Error("The forwarder did not listen within 10 s")
+  const rules = await Bun.$`sudo -n nft -f - < ${new Response(redirectRules)}`.nothrow().quiet()
   if (rules.exitCode !== 0) throw new Error(`Sending outbound TCP to the forwarder failed: ${rules.stderr.toString()}`)
+  return forwarder.folder
 }
 
 // oxlint-disable-next-line ren/no-comments -- The executor runs in the ren-tools slice when the machine has systemd, so the tools' memory has its own limit (75%) and the brain survives a tool that fills memory. OOMPolicy=continue: an out-of-memory kill stops one process, not the whole scope. setpriv gives the user's groups (docker); systemd-run --uid gives root's.
@@ -400,7 +407,9 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
   await mkdir(ren, { recursive: true })
-  if (env.REN_EGRESS_FORWARD) await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL)
+  const forwarderFolder = env.REN_EGRESS_FORWARD
+    ? await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL)
+    : undefined
   const trusted = await trustEgress(home)
   await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES))
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
@@ -414,6 +423,7 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
       PORT: env.EXECUTOR_PORT ?? "4100",
       EXECUTOR_HOST: mode === "hand" ? "0.0.0.0" : "127.0.0.1",
       EXECUTOR_WORKSPACE: join(home, "workspace"),
+      ...(forwarderFolder && { REN_FORWARD_DIR: forwarderFolder }),
     }
     const child = spawnLogged([...tools.prefix, "bun", join(ren, "code", "executor", tree, Entrypoints.executor)], {
       log: join(ren, "executor.log"),
@@ -432,7 +442,13 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
     const child = spawnLogged(["bun", join(ren, "code", "brain", tree, Entrypoints.brain)], {
       log: join(ren, "brain.log"),
       cwd: join(home, "workspace"),
-      env: { ...base, REN_HOME: home, PORT: port, REN_BRAIN_VERSION: tree },
+      env: {
+        ...base,
+        REN_HOME: home,
+        PORT: port,
+        REN_BRAIN_VERSION: tree,
+        ...(forwarderFolder && { REN_FORWARD_DIR: forwarderFolder }),
+      },
     })
     void watch(child, port, home)
     return child

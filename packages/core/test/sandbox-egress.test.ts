@@ -7,6 +7,7 @@ import { FetchHttpClient } from "effect/http"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Envelope } from "../src/envelope.js"
+import { MachineProvider } from "../src/machine-provider.js"
 import { SandboxEgress } from "../src/sandbox-egress.js"
 import { Signer } from "../src/signer.js"
 import { testEffect } from "./lib/effect.js"
@@ -69,11 +70,11 @@ describe("SandboxEgress", () => {
       const owner = yield* Seed.owner()
       const brainId = Brain.ID.create()
       yield* Seed.session({ ...owner, brainId })
-      const route = yield* sandboxEgress.routeFor(
+      const traffic = yield* sandboxEgress.trafficFor(
         { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId: owner.organizationId },
-        { canForward: true },
+        { egress: true, forward: true },
       )
-      const proxy = Option.flatMap(route, (found) => found.proxy)
+      const proxy = MachineProvider.proxyOf(traffic)
       if (Option.isNone(proxy)) return yield* Effect.die(new Error("expected a proxy"))
       invalidations.length = 0
       yield* sandboxEgress.retire({ kind: "brain", id: brainId })
@@ -110,40 +111,32 @@ describe("SandboxEgress", () => {
           workload: { kind: "brain" as const, id: brainId, generation },
           organizationId: owner.organizationId,
         })
-        const kinds = (
-          route: Option.Option<{ readonly proxy: Option.Option<unknown>; readonly forward: Option.Option<unknown> }>,
-        ) =>
-          Option.map(route, (found) => ({ proxy: Option.isSome(found.proxy), forward: Option.isSome(found.forward) }))
-        const loginOf = (
-          route: Option.Option<{
-            readonly forward: Option.Option<{ readonly username: string; readonly url: string }>
-          }>,
-        ) => Option.getOrThrow(Option.flatMap(route, (found) => found.forward))
+        const can = { egress: true, forward: true }
+        const entryOf = (traffic: MachineProvider.EgressTraffic) => {
+          if (traffic._tag !== "CredentialRequests") throw new Error(`expected the forward entry, got ${traffic._tag}`)
+          return traffic.entry
+        }
 
-        const first = yield* split.routeFor(machine(1), { canForward: true })
-        expect(kinds(first)).toEqual(Option.some({ proxy: false, forward: true }))
-        expect(loginOf(first).url).toBe(forwardUrl)
-        const switched = yield* proxy.routeFor(machine(1), { canForward: true })
-        expect(loginOf(switched).username).toBe(loginOf(first).username)
-        expect(yield* withoutUrl.routeFor(machine(1), { canForward: true })).toEqual(Option.none())
-
-        const second = yield* proxy.routeFor(machine(2), { canForward: true })
-        expect(kinds(second)).toEqual(Option.some({ proxy: true, forward: false }))
-        expect(kinds(yield* split.routeFor(machine(2), { canForward: true }))).toEqual(
-          Option.some({ proxy: true, forward: false }),
+        const first = yield* split.trafficFor(machine(1), can)
+        expect(entryOf(first).url).toBe(forwardUrl)
+        const switched = yield* proxy.trafficFor(machine(1), can)
+        expect(entryOf(switched).username).toBe(entryOf(first).username)
+        expect((yield* Effect.flip(withoutUrl.trafficFor(machine(1), can)))._tag).toBe(
+          "SandboxEgress.ForwardUnavailable",
         )
-        const retired = loginOf(first)
+
+        expect((yield* proxy.trafficFor(machine(2), can))._tag).toBe("All")
+        expect((yield* split.trafficFor(machine(2), can))._tag).toBe("All")
         expect(
           yield* callers.verify({
             kind: "ProxyLogin",
-            username: retired.username,
-            password: Option.getOrThrow(Option.flatMap(first, (found) => found.forward)).password,
+            username: entryOf(first).username,
+            password: entryOf(first).password,
           }),
         ).toEqual({ ok: false, reason: "generation_retired" })
 
-        expect(kinds(yield* split.routeFor(machine(3), { canForward: false }))).toEqual(
-          Option.some({ proxy: true, forward: false }),
-        )
+        expect((yield* split.trafficFor(machine(3), { egress: true, forward: false }))._tag).toBe("All")
+        expect((yield* split.trafficFor(machine(4), { egress: false, forward: true }))._tag).toBe("None")
       }),
   )
 })

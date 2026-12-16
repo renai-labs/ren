@@ -228,7 +228,7 @@ export const credential_caller = pgTable(
     password_hash: text(),
     password_sealed: jsonb().$type<Envelope.Sealed>(),
     address: text(),
-    egress_mode: text().$type<"proxy" | "split">(),
+    egress_mode: text().$type<"proxy" | "split">().notNull().default("proxy"),
     revoked_at: timestamp(),
     created_at: timestamp().defaultNow().notNull(),
   },

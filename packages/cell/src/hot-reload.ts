@@ -127,7 +127,7 @@ export const layer = Layer.effect(
       if (Option.isSome(previous) && Option.isSome(revision) && previous.value !== revision.value)
         yield* Option.match(connections, { onNone: () => Effect.void, onSome: (found) => found.reset })
       yield* keys.save(reply.publicKeys)
-      yield* credentialEnv.apply({ ...reply.env, ...(reply.forward && { forward: reply.forward }) })
+      yield* credentialEnv.apply({ ...reply.env, ...(reply.decryptList && { decryptList: reply.decryptList }) })
       if (reply.providers) yield* catalog.register(reply.providers)
       yield* settings.save(reply.layers, reply.chats)
       yield* Effect.scoped(

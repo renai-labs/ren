@@ -66,7 +66,7 @@ export const make = (
           HandSpawner.make(found.connection, killedBySignal, {
             ...options,
             variables: { ...found.env.variables, ...(found.connection.egress && found.env.placeholders) },
-            ...(found.connection.egress && found.env.forward && { forward: found.env.forward }),
+            ...(found.connection.egress && found.env.decryptList && { decryptList: found.env.decryptList }),
           }).spawn(command),
         ),
       ),

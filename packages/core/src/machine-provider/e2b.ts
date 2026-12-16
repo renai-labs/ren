@@ -23,44 +23,43 @@ const loginHeader = "X-Ren-Login"
 
 // oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. With the forward entry and no host list the machine reaches any host directly. An update replaces the whole config, so each one repeats the proxy or the header rule. None: E2B's default, any host.
 const networkOf = (network: MachineProvider.Network) => {
-  if (Option.isNone(network.proxy) && Option.isNone(network.forward) && Option.isNone(network.hosts))
-    return Option.none()
-  const egressHost = Option.map(network.forward, (forward) => new URL(forward.url).host)
+  const traffic = network.egressTraffic
+  if (traffic._tag === "None" && Option.isNone(network.hosts)) return Option.none()
+  const egressHost = traffic._tag === "CredentialRequests" ? [new URL(traffic.entry.url).hostname] : []
   const lists = Option.match(network.hosts, {
-    onNone: () => (Option.isSome(network.forward) ? {} : { allowOut: ["*"], denyOut: ["0.0.0.0/0"] }),
+    onNone: () => (traffic._tag === "CredentialRequests" ? {} : { allowOut: ["*"], denyOut: ["0.0.0.0/0"] }),
     onSome: (hosts) => ({
       allowOut: [
         ...new Set([
           ...hosts.flatMap((host) => (host.startsWith("*.") ? [host, host.slice(2)] : [host])),
-          ...Option.toArray(egressHost),
+          ...egressHost,
         ]),
       ],
       denyOut: ["0.0.0.0/0"],
     }),
   })
+  if (traffic._tag === "All")
+    return Option.some({
+      ...lists,
+      egressProxy: {
+        address: traffic.proxy.address,
+        username: traffic.proxy.username,
+        password: Redacted.value(traffic.proxy.password),
+      },
+    })
+  if (traffic._tag === "None") return Option.some(lists)
   return Option.some({
     ...lists,
     // oxlint-disable-next-line ren/no-comments -- E2B adds the login to each request to the egress host outside the sandbox, and replaces a header of this name that the sandbox sends.
-    ...Option.match(network.forward, {
-      onNone: () => ({}),
-      onSome: (forward) => ({
-        rules: {
-          [new URL(forward.url).host]: [
-            {
-              transform: {
-                headers: { [loginHeader]: `${forward.username}:${Redacted.value(forward.password)}` },
-              },
-            },
-          ],
+    rules: {
+      [new URL(traffic.entry.url).hostname]: [
+        {
+          transform: {
+            headers: { [loginHeader]: `${traffic.entry.username}:${Redacted.value(traffic.entry.password)}` },
+          },
         },
-      }),
-    }),
-    ...Option.match(network.proxy, {
-      onNone: () => ({}),
-      onSome: (proxy) => ({
-        egressProxy: { address: proxy.address, username: proxy.username, password: Redacted.value(proxy.password) },
-      }),
-    }),
+      ],
+    },
   })
 }
 
@@ -378,7 +377,12 @@ export const provider = Effect.gen(function* () {
         ),
       )
       const binding = { sandboxId: created.sandboxID, domain: created.domain ?? config.domain, port }
-      yield* configure(binding, Option.fromNullishOr(created.envdAccessToken), input.variables, input.network.proxy)
+      yield* configure(
+        binding,
+        Option.fromNullishOr(created.envdAccessToken),
+        input.variables,
+        MachineProvider.proxyOf(input.network.egressTraffic),
+      )
       return { binding, url: urlOf(binding) }
     }),
     connect: Effect.fn("E2BSandbox.connect")(function* (binding, network) {

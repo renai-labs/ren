@@ -243,9 +243,8 @@ const setup = Effect.fnUntraced(function* () {
   })
   const placement = yield* callers.issue(
     { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId },
-    "ProxyLogin",
+    { egressMode: "proxy" },
   )
-  if (placement.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
   return {
     brainId,
     organizationId,
@@ -545,7 +544,7 @@ describe("egress (iron-proxy fork) with Ren", () => {
             workload: { kind: "brain", id: replaced.brainId, generation: 2 },
             organizationId: replaced.organizationId,
           },
-          "ProxyLogin",
+          { egressMode: "proxy" },
         )
         expect(yield* refusedAs([`X-Ren-Login: ${replaced.login}:${replaced.password}`])).toEqual(unknown)
         expect(seen.length).toBe(before)
@@ -910,12 +909,10 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
               image: Option.none(),
               variables: { REN_EGRESS_FORWARD: tunnel.url, REN_BUNDLES: "[]", REN_HAND: "1" },
               network: {
-                proxy: Option.none(),
-                forward: Option.some({
-                  url: tunnel.url,
-                  username: found.login,
-                  password: Redacted.make(found.password),
-                }),
+                egressTraffic: {
+                  _tag: "CredentialRequests",
+                  entry: { url: tunnel.url, username: found.login, password: Redacted.make(found.password) },
+                },
                 hosts: Option.none(),
               },
             })
@@ -949,7 +946,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
         expect(yield* ready(Date.now() + 120_000)).toContain("ca")
         // oxlint-disable-next-line ren/no-comments -- No brain pulls here, so the test writes the decrypt list a pull would: the upstream's host, on its port.
         yield* run(
-          `echo '${JSON.stringify({ hosts: ["api.stripe.test"], ports: [upstream.port], anyHost: false })}' > ~/.ren/forward-hosts.json`,
+          `echo '${JSON.stringify({ hosts: ["api.stripe.test"], ports: [upstream.port], includesAnyHost: false })}' > /var/lib/ren-forward/decrypt-list.json`,
         )
 
         const credential = yield* run(

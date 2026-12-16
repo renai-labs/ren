@@ -2,18 +2,29 @@ export * as SandboxEgress from "./sandbox-egress.js"
 
 import { Auth } from "@ren/schema/auth"
 import type { Workload } from "@ren/schema/workload"
-import { Config, Context, Effect, Layer, Option, Redacted } from "effect"
+import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { CredentialCallers } from "./credential-callers.js"
 import { EgressControl } from "./egress-control.js"
 import { Envelope } from "./envelope.js"
 import { MachineProvider } from "./machine-provider.js"
 
+// oxlint-disable-next-line ren/no-comments -- The generation's login is for the forward entry, but Ren has no EGRESS_FORWARD_URL or the machine cannot forward: Ren replaces the machine.
+export class ForwardUnavailable extends Schema.TaggedError<ForwardUnavailable>()("SandboxEgress.ForwardUnavailable", {
+  message: Schema.String,
+}) {}
+
+// oxlint-disable-next-line ren/no-comments -- What a machine can do with the egress: send its traffic through the proxy (its provider), and send only its credential requests to the forward entry (its provider, and an image with the forwarder).
+export interface MachineCan {
+  readonly egress: boolean
+  readonly forward: boolean
+}
+
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- The route of a machine's generation, with its proxy login. None: the generation's mode cannot be served (split without EGRESS_FORWARD_URL, or a provider that cannot forward), so Ren replaces the machine.
-  readonly routeFor: (
+  // oxlint-disable-next-line ren/no-comments -- Which traffic of a machine's generation goes through the egress, with its proxy login.
+  readonly trafficFor: (
     machine: { readonly workload: Workload.Info; readonly organizationId: Auth.OrganizationID },
-    options: { readonly canForward: boolean },
-  ) => Effect.Effect<Option.Option<MachineProvider.Route>>
+    machineCan: MachineCan,
+  ) => Effect.Effect<MachineProvider.EgressTraffic, ForwardUnavailable>
   readonly retire: (workload: Pick<Workload.Info, "kind" | "id">) => Effect.Effect<void>
   readonly enabled: boolean
 }
@@ -23,7 +34,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Sa
 export const layerNone = Layer.succeed(
   Service,
   Service.of({
-    routeFor: () => Effect.succeed(Option.some(MachineProvider.direct)),
+    trafficFor: () => Effect.succeed(MachineProvider.noEgressTraffic),
     retire: () => Effect.void,
     enabled: false,
   }),
@@ -71,18 +82,27 @@ export const layer = Layer.effect(
     return Service.of({
       enabled: true,
       retire,
-      routeFor: Effect.fn("SandboxEgress.routeFor")(function* (machine, options) {
+      trafficFor: Effect.fn("SandboxEgress.trafficFor")(function* (machine, machineCan) {
+        if (!machineCan.egress) return MachineProvider.noEgressTraffic
         const kept = yield* callers.placement(machine)
-        const egressMode = mode === "split" && options.canForward ? "split" : "proxy"
         const placement = Option.isSome(kept)
           ? kept.value
-          : yield* retire(machine.workload).pipe(Effect.andThen(callers.issue(machine, "ProxyLogin", { egressMode })))
-        if (placement.kind !== "ProxyLogin") return Option.none()
+          : yield* retire(machine.workload).pipe(
+              Effect.andThen(
+                callers.issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" }),
+              ),
+            )
         const login = { username: placement.username, password: placement.password }
         if (placement.egressMode === "proxy")
-          return Option.some({ proxy: Option.some({ address, ...login, ca }), forward: Option.none() })
-        if (!options.canForward || Option.isNone(forwardUrl)) return Option.none()
-        return Option.some({ proxy: Option.none(), forward: Option.some({ url: forwardUrl.value.origin, ...login }) })
+          return { _tag: "All", proxy: { address, ...login, ca } } satisfies MachineProvider.EgressTraffic
+        if (!machineCan.forward || Option.isNone(forwardUrl))
+          return yield* new ForwardUnavailable({
+            message: "reaches the egress by its forward entry, which Ren or this machine cannot serve",
+          })
+        return {
+          _tag: "CredentialRequests",
+          entry: { url: forwardUrl.value.origin, ...login },
+        } satisfies MachineProvider.EgressTraffic
       }),
     })
   }),

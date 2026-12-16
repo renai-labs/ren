@@ -24,15 +24,15 @@ describe("CredentialEnv (HR18)", () => {
         Effect.provide(
           Layer.fresh(CredentialEnv.layer).pipe(
             Layer.provide(
-              Layer.succeed(CredentialEnv.ForwardWriter, (forward) => Effect.sync(() => void written.push(forward))),
+              Layer.succeed(CredentialEnv.DecryptListWriter, (list) => Effect.sync(() => void written.push(list))),
             ),
           ),
         ),
       )
-      const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
-      yield* env.apply({ variables: {}, placeholders: {}, forward })
-      expect(written).toEqual([forward])
-      expect((yield* env.current).forward).toEqual(forward)
+      const decryptList = { hosts: ["api.github.com"], ports: [8443], includesAnyHost: false }
+      yield* env.apply({ variables: {}, placeholders: {}, decryptList })
+      expect(written).toEqual([decryptList])
+      expect((yield* env.current).decryptList).toEqual(decryptList)
     }),
   )
 })

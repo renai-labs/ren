@@ -57,11 +57,11 @@ export interface Connection {
   readonly egress: Hand.Access["egress"]
 }
 
-// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work. `forward` is where a machine's forwarder reads TLS in split mode; each command takes it to its hand.
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull: real values, and ren:<LABEL> placeholders that only an egress makes work. `decryptList` is where a machine's forwarder reads TLS in split mode; each command takes it to its hand.
 export interface Env {
   readonly variables: Readonly<Record<string, string>>
   readonly placeholders: Readonly<Record<string, string>>
-  readonly forward?: Credential.Forward
+  readonly decryptList?: Credential.DecryptList
 }
 
 export interface Interface {

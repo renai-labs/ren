@@ -1,28 +1,21 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
-import { Signature } from "@ren/schema/signature"
-import { ConfigProvider, Effect, Layer, Option, Redacted, Schema } from "effect"
+import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { Envelope } from "../src/envelope.js"
-import { Signer } from "../src/signer.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 
-const key = await Effect.runPromise(Signature.generate("brain"))
-
 const it = testEffect(
   CredentialCallers.layer.pipe(
-    Layer.provideMerge(Layer.mergeAll(Signer.layerLocal, Envelope.layerLocal)),
+    Layer.provideMerge(Envelope.layerLocal),
     Layer.provideMerge(Testing.layer),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           ENVELOPE_KEYS: JSON.stringify([
             { id: "local:test", key: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url") },
-          ]),
-          BRAIN_KEYS: JSON.stringify([
-            { id: key.privateKey.id, key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(key.privateKey.key) },
           ]),
         }),
       ),
@@ -43,8 +36,10 @@ describe("CredentialCallers", () => {
       const callers = yield* CredentialCallers.Service
       const seeded = yield* brain()
       const workload = { kind: "brain" as const, id: seeded.brainId, generation: 1 }
-      const placement = yield* callers.issue({ workload, organizationId: seeded.organizationId }, "ProxyLogin")
-      if (placement.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
+      const placement = yield* callers.issue(
+        { workload, organizationId: seeded.organizationId },
+        { egressMode: "proxy" },
+      )
       const verified = yield* callers.verify({
         kind: "ProxyLogin",
         username: placement.username,
@@ -72,30 +67,6 @@ describe("CredentialCallers", () => {
     }),
   )
 
-  it.live("a token verifies as its workload, and a token of another key does not", () =>
-    Effect.gen(function* () {
-      const callers = yield* CredentialCallers.Service
-      const seeded = yield* brain()
-      const workload = { kind: "brain" as const, id: seeded.brainId, generation: 1 }
-      const placement = yield* callers.issue({ workload, organizationId: seeded.organizationId }, "Token")
-      if (placement.kind !== "Token") return yield* Effect.die(new Error("expected a token"))
-      expect(yield* callers.verify({ kind: "Token", token: Redacted.value(placement.token) })).toEqual({
-        ok: true,
-        caller: { workload, organizationId: seeded.organizationId },
-      })
-      const other = yield* Signature.generate("brain")
-      const forged = yield* Signature.sign(other.privateKey, {
-        scope: "caller",
-        kind: "brain",
-        id: seeded.brainId,
-        gen: 1,
-        org: seeded.organizationId,
-        exp: Math.floor(Date.now() / 1000) + 60,
-      })
-      expect(yield* callers.verify({ kind: "Token", token: forged })).toEqual({ ok: false, reason: "unknown_workload" })
-    }),
-  )
-
   it.live("after a replace, the old generation's proofs get generation_retired", () =>
     Effect.gen(function* () {
       const callers = yield* CredentialCallers.Service
@@ -104,22 +75,9 @@ describe("CredentialCallers", () => {
         workload: { kind: "brain" as const, id: seeded.brainId, generation },
         organizationId: seeded.organizationId,
       })
-      const other = yield* brain()
-      const tokenCaller = (generation: number) => ({
-        workload: { kind: "brain" as const, id: other.brainId, generation },
-        organizationId: other.organizationId,
-      })
-      const old = yield* callers.issue(caller(1), "ProxyLogin")
-      const oldToken = yield* callers.issue(tokenCaller(1), "Token")
-      const current = yield* callers.issue(caller(2), "ProxyLogin")
-      yield* callers.issue(tokenCaller(2), "Token")
-      if (old.kind !== "ProxyLogin" || current.kind !== "ProxyLogin" || oldToken.kind !== "Token")
-        return yield* Effect.die(new Error("expected placements"))
+      const old = yield* callers.issue(caller(1), { egressMode: "proxy" })
+      const current = yield* callers.issue(caller(2), { egressMode: "proxy" })
       expect(yield* callers.verify({ kind: "ProxyLogin", username: old.username, password: old.password })).toEqual({
-        ok: false,
-        reason: "generation_retired",
-      })
-      expect(yield* callers.verify({ kind: "Token", token: Redacted.value(oldToken.token) })).toEqual({
         ok: false,
         reason: "generation_retired",
       })
@@ -143,15 +101,15 @@ describe("CredentialCallers", () => {
         organizationId: seeded.organizationId,
       })
       expect(yield* callers.placement(caller(1))).toEqual(Option.none())
-      const issued = yield* callers.issue(caller(1), "ProxyLogin")
+      const issued = yield* callers.issue(caller(1), { egressMode: "split" })
       const again = yield* callers.placement(caller(1))
-      if (issued.kind !== "ProxyLogin" || Option.isNone(again) || again.value.kind !== "ProxyLogin")
-        return yield* Effect.die(new Error("expected proxy logins"))
+      if (Option.isNone(again)) return yield* Effect.die(new Error("expected a proxy login"))
+      expect(again.value.egressMode).toBe("split")
       expect([again.value.username, Redacted.value(again.value.password)]).toEqual([
         issued.username,
         Redacted.value(issued.password),
       ])
-      yield* callers.issue(caller(2), "ProxyLogin")
+      yield* callers.issue(caller(2), { egressMode: "proxy" })
       expect(yield* callers.placement(caller(1))).toEqual(Option.none())
     }),
   )

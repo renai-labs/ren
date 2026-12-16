@@ -123,7 +123,7 @@ export const provider = Effect.gen(function* () {
         Option.getOrElse(input.image, () => config.image),
       ])
       const binding = { containerId, name }
-      yield* configure(binding, input.variables, input.network.proxy)
+      yield* configure(binding, input.variables, MachineProvider.proxyOf(input.network.egressTraffic))
       return { binding, url: yield* urlOf(binding) }
     }),
     connect: Effect.fn("SelfHostDocker.connect")(function* (binding) {
