@@ -92,6 +92,30 @@ describe("ModelLists", () => {
     }),
   )
 
+  it.live("each connection the organization can't use is closed with the reason the Providers page gives", () =>
+    Effect.gen(function* () {
+      const openai = TestInferenceBackend.provider("openai", {
+        name: "OpenAI",
+        payer: "customer",
+        auth: [
+          { _tag: "key", fields: [] },
+          { _tag: "subscription", signIn: "Sign in", paste: "code" },
+        ],
+        models: "organization",
+      })
+      const test = yield* TestInferenceBackend.make({ providers: [TestInferenceBackend.provider("ren"), openai] })
+      const organizationId = yield* Seed.organization()
+      const lists = yield* ModelLists.Service.pipe(Effect.provide(ModelListsTest.layer(test.backend)))
+      const settings = { enabled: true, method: "subscription" as const, off: [] }
+      yield* test.setSettings(organizationId, "openai", { ...settings, key: { last4: "abcd" } })
+      expect(yield* lists.closed(organizationId)).toEqual({ "openai:key": "OpenAI doesn’t allow its key." })
+      yield* test.setSettings(organizationId, "openai", { ...settings, allowed: ["subscription", "key"] })
+      expect(yield* lists.closed(organizationId)).toEqual({ "openai:key": "OpenAI has no key." })
+      yield* test.setSettings(organizationId, "openai", { ...settings, enabled: false })
+      expect(yield* lists.closed(organizationId)).toEqual({ openai: "OpenAI is off.", "openai:key": "OpenAI is off." })
+    }),
+  )
+
   it.live(
     "a Ren-paid provider lists only the paid models the plan allows and every free model; another provider lists all",
     () =>

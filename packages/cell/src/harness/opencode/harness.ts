@@ -583,7 +583,8 @@ export const layerProcess = (database: string, confinement: RenPlugin.Confinemen
 
 const encodeAccess = Schema.encodeSync(Models.Access)
 
-const encodeModels = (endpoints: ReadonlyArray<Models.Endpoint>) => JSON.stringify(encodeAccess({ endpoints }))
+const encodeModels = (endpoints: ReadonlyArray<Models.Endpoint>, closed: Models.Closed = {}) =>
+  JSON.stringify([encodeAccess({ endpoints }), closed])
 
 export const make = Effect.fn("OpenCodeHarness.make")(function* (
   server: OpenCodeServer.Instance,
@@ -599,7 +600,8 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
   const state: {
     firstAskedAt: Map<string, number>
     models: ReadonlyArray<Models.Endpoint>
-  } = { firstAskedAt: new Map(), models: endpoints }
+    closed: Models.Closed
+  } = { firstAskedAt: new Map(), models: endpoints, closed: {} }
   const mutations = yield* Semaphore.make(1)
   const modelsChanged = yield* PubSub.unbounded<void>()
   const restate = new Set<string>()
@@ -682,13 +684,16 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     update: HarnessConfig.Update,
   ): Effect.fn.Return<void> {
     const models = update.models ?? state.models
+    const closed = update.closed ?? state.closed
     const chatsUpdated = yield* resolveChats(update, models)
-    const brainWide = [update.models, update.apps, update.channels, update.memory].some(Boolean)
+    const brainWide = [update.models, update.closed, update.apps, update.channels, update.memory].some(Boolean)
     if (!chatsUpdated && !brainWide) return
     const modelListChanged = encodeModels(models) !== encodeModels(state.models)
     state.models = models
+    state.closed = closed
     yield* server.configure({
       models,
+      closed,
       ...(update.memory && { memory: update.memory }),
       ...(update.apps && { apps: update.apps }),
       ...(update.channels && { channels: update.channels }),
@@ -697,11 +702,17 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     if (modelListChanged) yield* PubSub.publish(modelsChanged, undefined)
   })
   // oxlint-disable-next-line ren/no-comments -- A pull while the harness was closed saved new layers and memory; an opening resolves each chat from them, not from what the chat had before.
+  const closedOf = Option.match(models, {
+    onNone: () => Effect.succeed<Models.Closed>({}),
+    onSome: (found) => Effect.map(found.catalog.current, (catalog) => Option.getOrUndefined(catalog)?.closed ?? {}),
+  })
+  const initialClosed = yield* closedOf
   yield* configure({
     models: endpoints,
+    closed: initialClosed,
     ...(Option.isSome(memory) && { memory }),
   })
-  const appliedModels = { value: encodeModels(endpoints) }
+  const appliedModels = { value: encodeModels(endpoints, initialClosed) }
   const refreshModels = Option.match(models, {
     onNone: () => Effect.void,
     onSome: (found) =>
@@ -710,9 +721,10 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           const catalog = yield* found.catalog.current
           if (Option.isNone(catalog)) return
           const next = yield* ModelCatalog.endpoints(catalog.value, found.refreshKey)
-          const encoded = encodeModels(next)
+          const closed = catalog.value.closed ?? {}
+          const encoded = encodeModels(next, closed)
           if (encoded === appliedModels.value) return
-          yield* configure({ models: next })
+          yield* configure({ models: next, closed })
           appliedModels.value = encoded
         }),
       ),

@@ -346,7 +346,7 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
   }),
 )
 
-it.live("a pull saves registered providers, and a pull without them keeps the last ones", () =>
+it.live("a pull saves registered providers and closed connections, and a pull without them keeps the last ones", () =>
   Effect.gen(function* () {
     const opened = yield* open()
     const endpoints = (ids: ReadonlyArray<string>): Models.Catalog => ({
@@ -369,6 +369,12 @@ it.live("a pull saves registered providers, and a pull without them keeps the la
     opened.answer(undefined, { providers: Models.registrations(endpoints(["first", "second"])) })
     yield* opened.reload.pull
     expect(yield* opened.catalog.current).toEqual(Option.some(endpoints(["first", "second"])))
+    const closed = { "openai:subscription": "OpenAI doesn’t allow its subscriptions." }
+    opened.answer(undefined, { providers: Models.registrations(endpoints(["first", "second"])), closed })
+    yield* opened.reload.pull
+    expect(yield* opened.catalog.current).toEqual(
+      Option.some({ endpoints: endpoints(["first", "second"]).endpoints, closed }),
+    )
   }),
 )
 

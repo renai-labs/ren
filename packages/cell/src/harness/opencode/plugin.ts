@@ -103,8 +103,6 @@ const mediaTypes: Readonly<Partial<Record<string, (input: Record<string, unknown
   experimental_image_generate: imageOperation,
   generate_image: imageOperation,
   generate_video: () => "video_generation",
-  audio_transcription: () => "audio_transcription",
-  decisions: () => "decisions",
 }
 
 export type Chat = BrainSettings.Chat
@@ -688,9 +686,11 @@ export const make = (
                     "</memory>",
                   ].join("\n"),
                 })
-              const subagent = event.tools.subagent
-              if (subagent && Predicate.isObject(subagent.input) && Predicate.isObject(subagent.input.properties))
-                subagent.input = { ...subagent.input, properties: withoutModel(subagent.input.properties) }
+              for (const name of ["subagent", ...Object.keys(mediaTypes)]) {
+                const offered = event.tools[name]
+                if (offered && Predicate.isObject(offered.input) && Predicate.isObject(offered.input.properties))
+                  offered.input = { ...offered.input, properties: withoutModel(offered.input.properties) }
+              }
             }),
           )
           yield* tool.hook("execute.before", (event) =>
@@ -699,15 +699,12 @@ export const make = (
               const operation = mediaTypes[event.tool]
               if (!operation || !Predicate.isObject(event.input)) return
               const type = operation(event.input)
-              if (Predicate.isString(event.input.model)) {
-                const named = OpenCodeModelTools.refOf(event.input.model)
-                yield* OpenCodeModelTools.requireAvailable(Ref.getUnsafe(models), type, named, "call")
-                return
-              }
-              const selected = Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type]
-              if (!selected) return
-              yield* OpenCodeModelTools.requireAvailable(Ref.getUnsafe(models), type, selected)
-              event.input = { ...event.input, model: `${selected.providerId}/${selected.modelId}` }
+              const found = yield* OpenCodeModelTools.resolve(
+                Ref.getUnsafe(applied),
+                type,
+                Option.getOrUndefined(agentOf(event.agent))?.defaultModels?.[type],
+              )
+              event.input = { ...event.input, model: found.ref }
             }),
           )
           yield* context.permission.hook("evaluate", (event) =>

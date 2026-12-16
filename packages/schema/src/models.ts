@@ -163,9 +163,17 @@ export const CatalogEndpoint = Endpoint.mapFields(Struct.omit(["apiKey"])).annot
   description: "An endpoint without its key.",
 })
 
+export const Closed = Schema.Record(Schema.String, Schema.String).annotate({
+  identifier: "Models.Closed",
+  description:
+    "The connections the organization can’t use now, by endpoint ID, with the reason, such as `OpenAI doesn’t allow its subscriptions.`",
+})
+export type Closed = typeof Closed.Type
+
 export interface Catalog extends Schema.Schema.Type<typeof Catalog> {}
 export const Catalog = Schema.Struct({
   endpoints: Schema.Array(CatalogEndpoint).check(uniqueIds),
+  closed: Schema.optionalKey(Closed),
 }).annotate({ identifier: "Models.Catalog" })
 
 export const catalog = (access: Access): Catalog => ({

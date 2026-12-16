@@ -109,8 +109,6 @@ const problemOf = (
   return health
 }
 
-const connectionWord: Readonly<Record<Models.Method, string>> = { key: "key", subscription: "subscriptions" }
-
 const missingProblem = (
   ref: ModelTypes.ModelRef,
   owned: ReadonlyArray<InferenceBackend.Owned>,
@@ -120,14 +118,10 @@ const missingProblem = (
   const found = owned.find((each) => each.provider.id === connection.providerId)
   if (!found) return { status: "gone", reason: `Ren no longer offers ${connection.providerId}.` }
   const state = stateOf(found.provider)
-  const name = found.provider.name
-  if (!state.enabled) return { status: "off", reason: `${name} is off.` }
-  const method = connection.method ?? state.method
-  if (method && !state.allowed.includes(method))
-    return { status: "off", reason: `${name} doesn’t allow its ${connectionWord[method]}.` }
-  if (method && !state.usable.includes(method))
-    return { status: "off", reason: `${name} has no ${method === "key" ? "key" : "subscription"}.` }
-  return { status: "gone", reason: `${name} doesn’t list ${ref.modelId} now, or it is off.` }
+  const method = ModelLists.builtIn(found.provider) ? undefined : (connection.method ?? state.method)
+  const reason = ModelLists.closedReason(found.provider, state, method)
+  if (reason) return { status: "off", reason }
+  return { status: "gone", reason: `${found.provider.name} doesn’t list ${ref.modelId} now, or it is off.` }
 }
 
 const defaultOf = (

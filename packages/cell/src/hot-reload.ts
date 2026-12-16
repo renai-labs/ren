@@ -128,7 +128,7 @@ export const layer = Layer.effect(
         yield* Option.match(connections, { onNone: () => Effect.void, onSome: (found) => found.reset })
       yield* keys.save(reply.publicKeys)
       yield* credentialEnv.apply(reply.env)
-      if (reply.providers) yield* catalog.register(reply.providers)
+      if (reply.providers) yield* catalog.register(reply.providers, reply.closed)
       yield* settings.save(reply.layers, reply.chats)
       yield* Effect.scoped(
         Effect.gen(function* () {

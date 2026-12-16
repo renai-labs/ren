@@ -66,6 +66,15 @@ export const stateOf = (
   }
 }
 
+const connectionWord: Readonly<Record<Models.Method, string>> = { key: "key", subscription: "subscriptions" }
+
+export const closedReason = (provider: InferenceBackend.Provider, state: State, method: Models.Method | undefined) => {
+  if (!state.enabled) return `${provider.name} is off.`
+  if (method && !state.allowed.includes(method)) return `${provider.name} doesn’t allow its ${connectionWord[method]}.`
+  if (!state.usable.includes(method)) return `${provider.name} has no ${method === "key" ? "key" : "subscription"}.`
+  return
+}
+
 const usableOf = (
   provider: InferenceBackend.Provider,
   state: { readonly enabled: boolean; readonly connected: ReadonlyArray<Models.Method> },
@@ -79,6 +88,7 @@ export interface Interface {
   readonly list: (
     organizationId: Auth.OrganizationID,
   ) => Effect.Effect<ReadonlyArray<Entry>, InferenceBackend.Unavailable>
+  readonly closed: (organizationId: Auth.OrganizationID) => Effect.Effect<Models.Closed, InferenceBackend.Unavailable>
   readonly settings: (
     organizationId: Auth.OrganizationID,
   ) => Effect.Effect<InferenceBackend.OrganizationSettings, InferenceBackend.Unavailable>
@@ -133,6 +143,20 @@ export const layer = Layer.effect(
       providers,
       settings,
       models,
+      closed: Effect.fn("ModelLists.closed")(function* (organizationId) {
+        const owned = yield* providers
+        const found = yield* settings(organizationId)
+        return Object.fromEntries(
+          owned.flatMap((each) => {
+            const state = stateOf(each.provider, found[each.provider.id])
+            const methods = builtIn(each.provider) ? [undefined] : methodsOf(each.provider)
+            return methods.flatMap((method) => {
+              const reason = closedReason(each.provider, state, method)
+              return reason ? [[endpointId(each.provider.id, method, state.method), reason] as const] : []
+            })
+          }),
+        )
+      }),
       notifyBrains: (organizationId) =>
         pg
           .notify(Postgres.brainsChannel, `org:${organizationId}`)

@@ -281,54 +281,67 @@ describe("settings in the cell", () => {
       ])
     }),
   )
-  it.live("a decisions model Ren can't confirm the payer of is never called, named or picked automatically", () =>
-    Effect.gen(function* () {
-      const calls: Array<string | undefined> = []
-      const gateway = yield* Effect.acquireRelease(
-        Effect.sync(() =>
-          Bun.serve({
-            port: 0,
-            hostname: "127.0.0.1",
-            fetch: async (request) => {
-              calls.push(/"model":"([^"]+)"/u.exec(await request.text())?.[1])
-              return Response.json({ answers: [] })
-            },
-          }),
-        ),
-        (server) => Effect.promise(() => server.stop(true)),
-      )
-      const layers = TestSettings.layers()
-      const opened = yield* open(layers)
-      yield* opened.pull(layers, {
-        models: [
+  it.live(
+    "a media tool runs only the model the settings set: no call names one, nothing is picked, and an unpaid one is refused",
+    () =>
+      Effect.gen(function* () {
+        const calls: Array<string | undefined> = []
+        const gateway = yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            Bun.serve({
+              port: 0,
+              hostname: "127.0.0.1",
+              fetch: async (request) => {
+                calls.push(/"model":"([^"]+)"/u.exec(await request.text())?.[1])
+                return Response.json({ answers: [] })
+              },
+            }),
+          ),
+          (server) => Effect.promise(() => server.stop(true)),
+        )
+        const unset = TestSettings.layers()
+        const opened = yield* open(unset)
+        const models = [
           ...opened.access.endpoints,
           {
             id: "seat",
-            protocol: "openai-chat",
+            protocol: "openai-chat" as const,
             baseUrl: `${gateway.url.origin}/v1`,
             apiKey: { key: Redacted.make("seat-key") },
             models: [
-              { id: "unpaid", type: "decision", protocol: "openai-decisions", unconfirmed: true },
-              { id: "paid", type: "decision", protocol: "openai-decisions" },
+              {
+                id: "unpaid",
+                type: "decision" as const,
+                protocol: "openai-decisions" as const,
+                unconfirmed: true as const,
+              },
+              { id: "paid", type: "decision" as const, protocol: "openai-decisions" as const },
             ],
           },
-        ],
-      })
-      const script = stub.script({
-        tools: [
-          {
-            name: "execute",
-            input: { code: 'return await tools.decisions({ input: "A", questions: [], model: "seat/unpaid" })' },
-          },
-          { name: "execute", input: { code: 'return await tools.decisions({ input: "B", questions: [] })' } },
-        ],
-      })
-      yield* opened.turn(script)
-      expect(JSON.stringify(script.calls.at(-1)?.body.messages ?? [])).toContain(
-        "The model seat/unpaid can’t do decisions now: Ren can’t confirm that its connection pays for it",
-      )
-      expect(calls).toEqual(["paid"])
-    }),
+        ]
+        yield* opened.pull(unset, { models })
+        const decide = (input: string) => ({
+          name: "execute",
+          input: { code: `return await tools.decisions({ input: "${input}", questions: [], model: "seat/paid" })` },
+        })
+        const toolText = (script: ReturnType<typeof stub.script>) =>
+          JSON.stringify(script.calls.at(-1)?.body.messages ?? [])
+        const nothingSet = stub.script({ tool: decide("A") })
+        yield* opened.turn(nothingSet)
+        expect(toolText(nothingSet)).toContain(
+          "No model is set for decisions. An admin can choose one in Settings › Providers.",
+        )
+        const unpaid = TestSettings.layers({
+          organization: { defaultModels: { decisions: { providerId: "seat", modelId: "unpaid" } } },
+        })
+        yield* opened.pull(unpaid, { models })
+        const refused = stub.script({ tool: decide("B") })
+        yield* opened.turn(refused)
+        expect(toolText(refused)).toContain(
+          "The model set for decisions (seat/unpaid) can’t run now: Ren can’t confirm that its connection pays for it.",
+        )
+        expect(calls).toEqual([])
+      }),
   )
   it.live("web search honors explicit OpenCode disablement over Ren's random default", () =>
     Effect.gen(function* () {
@@ -392,6 +405,9 @@ describe("settings in the cell", () => {
         const calls: Array<string | null> = []
         const renewals: Array<string> = []
         const state = { reject: false }
+        const layers = TestSettings.layers({
+          ren: { defaultModels: { image_generation: { providerId: "image", modelId: "painter" } } },
+        })
         const gateway = yield* Effect.acquireRelease(
           Effect.sync(() =>
             Bun.serve({
@@ -408,7 +424,6 @@ describe("settings in the cell", () => {
           ),
           (server) => Effect.promise(() => server.stop(true)),
         )
-        const layers = TestSettings.layers()
         const opened = yield* open(layers, {
           refreshKey: (id) =>
             Effect.sync(() => {
@@ -456,7 +471,7 @@ describe("settings in the cell", () => {
       }),
   )
   it.live(
-    "an image model the organization chose that is gone fails the image tool with the reason, and no other model is called",
+    "an image model on a connection Ren closed fails the image tool with Ren's reason, and no other model is called",
     () =>
       Effect.gen(function* () {
         const calls: Array<string> = []
@@ -474,7 +489,9 @@ describe("settings in the cell", () => {
           (server) => Effect.promise(() => server.stop(true)),
         )
         const layers = TestSettings.layers({
-          organization: { defaultModels: { image_generation: { providerId: "image", modelId: "gone" } } },
+          organization: {
+            defaultModels: { image_generation: { providerId: "image:subscription", modelId: "painter" } },
+          },
         })
         const opened = yield* open(layers)
         yield* opened.pull(layers, {
@@ -488,6 +505,7 @@ describe("settings in the cell", () => {
               models: [{ id: "painter", type: "image", protocol: "openai-images" }],
             },
           ],
+          closed: { "image:subscription": "OpenAI doesn’t allow its subscriptions." },
         })
         const script = stub.script({
           tool: { name: "experimental_image_generate", input: { prompt: "A logo", path: "logo.png" } },
@@ -498,7 +516,9 @@ describe("settings in the cell", () => {
             .filter((message) => message.role === "tool")
             .map((message) => JSON.stringify(message.content))
             .join("\n"),
-        ).toContain("The organization’s model for making images (image/gone) can’t run now")
+        ).toContain(
+          "The model set for making images (image:subscription/painter) can’t run now: OpenAI doesn’t allow its subscriptions.",
+        )
         expect(calls).toEqual([])
       }),
   )
@@ -557,7 +577,7 @@ describe("settings in the cell", () => {
             .map((message) => JSON.stringify(message.content))
             .join("\n"),
         ).toContain(
-          "The organization’s model for editing images (image/painter) can’t run now: the model can’t do editing images",
+          "The model set for editing images (image/painter) can’t run now: the model can’t do editing images.",
         )
         expect(calls).toEqual([])
       }),
@@ -590,15 +610,16 @@ describe("settings in the cell", () => {
       expect(script.calls.at(0)?.body.model).toBe("stub-model")
     }),
   )
-  it.live("a card with an image model offers the image tool; a card with chat models only does not", () =>
+  it.live("a card with an image model offers the image tool, without a model to choose; chat models only do not", () =>
     Effect.gen(function* () {
       const layers = TestSettings.layers()
       const opened = yield* open(layers)
-      const offered = Effect.gen(function* () {
+      const turn = Effect.gen(function* () {
         const script = stub.script()
         yield* opened.turn(script)
-        return script.calls.find((call) => call.kind === "turn")?.tools ?? []
+        return script.calls.find((call) => call.kind === "turn")
       })
+      const offered = Effect.map(turn, (call) => call?.tools ?? [])
       expect(yield* offered).not.toContain("experimental_image_generate")
       yield* opened.pull(layers, {
         models: opened.access.endpoints.map((endpoint) =>
@@ -610,7 +631,9 @@ describe("settings in the cell", () => {
           }),
         ),
       })
-      expect(yield* offered).toContain("experimental_image_generate")
+      const image = (yield* turn)?.body.tools?.find((tool) => tool.function.name === "experimental_image_generate")
+      expect(image?.function.parameters).toMatchObject({ properties: { prompt: {} } })
+      expect(JSON.stringify(image?.function.parameters)).not.toContain('"model"')
     }),
   )
   it.live("a pull during a step reaches the next step: the child and the queued message use the new config", () =>

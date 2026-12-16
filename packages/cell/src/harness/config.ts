@@ -9,6 +9,7 @@ import type { Effect, Option } from "effect"
 
 export interface Update {
   readonly models?: ReadonlyArray<Models.Endpoint>
+  readonly closed?: Models.Closed
   readonly apps?: Option.Option<AppCatalog.Info>
   readonly channels?: ReadonlyArray<Channel.Provider>
   readonly memory?: Option.Option<PullMemory>
@@ -21,6 +22,7 @@ export interface Update {
 export interface Snapshot {
   readonly revision: number
   readonly models: ReadonlyArray<Models.Endpoint>
+  readonly closed: Models.Closed
   readonly apps: Option.Option<AppCatalog.Info>
   readonly channels: ReadonlyArray<Channel.Provider>
   readonly memory: Option.Option<PullMemory>
