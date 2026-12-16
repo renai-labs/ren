@@ -22,6 +22,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Spinner } from "@ren/ui/spinner"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
+import { ConfirmIdentityDialog, useIdentityCheck } from "../../components/confirm-identity-dialog.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ToolbarSearch } from "../../components/toolbar-search.js"
 import { Page, PageTabsList, PageTabsTrigger, SkeletonRows, TableSample, useShapeId } from "../../components/page.js"
@@ -95,6 +96,7 @@ function InstallPage() {
   const provider = Channels.byId[params.provider]
   const error = search.error
   const connecting = start.isPending
+  const identity = useIdentityCheck(params.provider)
   const connect = () =>
     start.mutate(
       { provider: provider.id },
@@ -146,8 +148,22 @@ function InstallPage() {
         <MappingList key={install.id} install={install} provider={provider} triggers={offered?.triggers ?? []} />
       ) : null}
       {install ? null : (
-        <NotInstalled provider={provider} offered={offered !== undefined} connecting={connecting} onConnect={connect} />
+        <NotInstalled
+          provider={provider}
+          offered={offered !== undefined}
+          connecting={connecting}
+          onConnect={() => (identity.required ? identity.setAsking(true) : connect())}
+        />
       )}
+      <ConfirmIdentityDialog
+        open={identity.asking}
+        onOpenChange={identity.setAsking}
+        returnTo={identity.returnTo}
+        onConfirmed={() => {
+          identity.setAsking(false)
+          connect()
+        }}
+      />
       {install ? (
         <ConfirmDialog
           open={disconnecting}

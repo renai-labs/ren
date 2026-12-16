@@ -14,7 +14,9 @@ export const Status = Schema.Struct({
   configured: Schema.Boolean.annotate({ description: "This Ren server can link GitHub accounts." }),
   linked: Schema.NullOr(
     Schema.Struct({
-      login: Schema.NullOr(Schema.String).annotate({ description: "The GitHub login, when Ren has seen it." }),
+      login: Schema.NullOr(Schema.String).annotate({
+        description: "The GitHub login from the person’s GitHub credential, or null when Ren has none.",
+      }),
     }),
   ).annotate({ description: "The GitHub account linked to the signed-in Ren account, or null." }),
   recentSignIn: Schema.Boolean.annotate({

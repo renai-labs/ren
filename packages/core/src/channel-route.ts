@@ -2,7 +2,7 @@ export * as ChannelRoute from "./channel-route.js"
 
 import { Database } from "@ren/db/database"
 import type { Agent } from "@ren/schema/agent"
-import type { Auth } from "@ren/schema/auth"
+import { Auth } from "@ren/schema/auth"
 import type { Channel } from "@ren/schema/channel"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
@@ -20,7 +20,7 @@ import { TaskQueries } from "./task/queries.js"
 
 export class Refused extends Schema.TaggedError<Refused>()("ChannelRoute.Refused", {
   reason: Schema.Literals(["unlinked", "not_member", "fallback_gone", "no_private_space"]),
-  organizationId: Schema.optionalKey(Schema.String),
+  organizationId: Schema.optionalKey(Auth.OrganizationID),
 }) {}
 
 export class Unroutable extends Schema.TaggedError<Unroutable>()("ChannelRoute.Unroutable", {

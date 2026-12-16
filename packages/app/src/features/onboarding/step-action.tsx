@@ -6,6 +6,7 @@ import { toast } from "@ren/ui/sonner"
 import { Item, ItemMedia } from "@ren/ui/item"
 import { Spinner } from "@ren/ui/spinner"
 import { CustomAppDialog } from "../../components/custom-app-dialog.js"
+import { ConfirmIdentityDialog, useIdentityCheck } from "../../components/confirm-identity-dialog.js"
 import { InviteMembersDialog } from "../../components/invite-members-dialog.js"
 import { ProfileDialog } from "../../components/profile-dialog.js"
 import { AppRegistryLists } from "../../lib/app-registry.js"
@@ -104,25 +105,37 @@ function ChannelAction(props: { provider: ChannelProvider; row: Row }) {
   const context = RouterContext.useRouterContext()
   const api = context.api
   const start = useMutation(api["channel-connect"]["channel-install"].start.mutationOptions())
+  const identity = useIdentityCheck(props.provider)
   const title = Channels.byId[props.provider].title
+  const connect = () =>
+    start.mutate(
+      { provider: props.provider },
+      {
+        onSuccess: (result) => {
+          RewardToasts.remember(context)
+          context.platform.redirect?.(result.redirectUrl)
+        },
+        onError: (error) =>
+          toast.error(`Couldn’t connect ${title}`, { description: errorMessage(error), duration: Infinity }),
+      },
+    )
   return (
-    <RowButton
-      row={props.row}
-      pending={start.isPending}
-      onClick={() =>
-        start.mutate(
-          { provider: props.provider },
-          {
-            onSuccess: (result) => {
-              RewardToasts.remember(context)
-              context.platform.redirect?.(result.redirectUrl)
-            },
-            onError: (error) =>
-              toast.error(`Couldn’t connect ${title}`, { description: errorMessage(error), duration: Infinity }),
-          },
-        )
-      }
-    />
+    <>
+      <RowButton
+        row={props.row}
+        pending={start.isPending}
+        onClick={() => (identity.required ? identity.setAsking(true) : connect())}
+      />
+      <ConfirmIdentityDialog
+        open={identity.asking}
+        onOpenChange={identity.setAsking}
+        returnTo={identity.returnTo}
+        onConfirmed={() => {
+          identity.setAsking(false)
+          connect()
+        }}
+      />
+    </>
   )
 }
 

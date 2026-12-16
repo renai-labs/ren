@@ -1,28 +1,18 @@
 import { useState } from "react"
-import type { GitHubAccountMember, GitHubAccountSignInMethod, GitHubAccountStatus } from "@ren/client"
+import type { GitHubAccountMember, GitHubAccountStatus } from "@ren/client"
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
 import { IconAlertCircle, IconCircleCheck, IconLock } from "@tabler/icons-react"
 import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
 import { Badge } from "@ren/ui/badge"
 import { Button } from "@ren/ui/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@ren/ui/dialog"
-import { Field, FieldDescription, FieldError, FieldLabel } from "@ren/ui/field"
-import { Input } from "@ren/ui/input"
 import { Loading } from "@ren/ui/loading"
 import { toast } from "@ren/ui/sonner"
 import { Spinner } from "@ren/ui/spinner"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
+import { ConfirmIdentityDialog } from "../../components/confirm-identity-dialog.js"
 import { LoadMore } from "../../components/load-more.js"
 import {
   Row,
@@ -166,9 +156,7 @@ function YourAccount() {
           onOpenChange={(open) => {
             if (!open) setConfirming(undefined)
           }}
-          methods={found.signInMethods}
-          email={me.user.email}
-          organizationId={me.organization.id}
+          returnTo={accountsUrl(platform.appUrl, me.organization.id)}
           onConfirmed={() => {
             const next = confirming
             setConfirming(undefined)
@@ -247,147 +235,6 @@ function AccountRow(props: {
         </Row>,
       ]}
     </Rows>
-  )
-}
-
-const socialTitles: Readonly<Partial<Record<GitHubAccountSignInMethod, string>>> = {
-  google: "Google",
-  github: "GitHub",
-  slack: "Slack",
-}
-
-function ConfirmIdentityDialog(props: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  methods: ReadonlyArray<GitHubAccountSignInMethod>
-  email: string
-  organizationId: string
-  onConfirmed: () => void
-}) {
-  const { api, auth, queryClient } = RouterContext.useRouterContext()
-  const platform = Platform.usePlatform()
-  const [password, setPassword] = useState("")
-  const [code, setCode] = useState("")
-  const [sent, setSent] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [failed, setFailed] = useState<string>()
-  const back = accountsUrl(platform.appUrl, props.organizationId)
-  const confirmed = async (result: { readonly error: { readonly message?: string | undefined } | null }) => {
-    if (result.error) {
-      setFailed(result.error.message ?? "That didn’t work. Try again.")
-      return
-    }
-    await auth.organization.setActive({ organizationId: props.organizationId })
-    // ast-grep-ignore: no-manual-invalidation -- signing in again goes through Better Auth
-    await queryClient.invalidateQueries({ queryKey: api["github-account"].get.queryKey() })
-    setPassword("")
-    setCode("")
-    setSent(false)
-    props.onConfirmed()
-  }
-  const attempt = (work: () => Promise<{ readonly error: { readonly message?: string | undefined } | null }>) => {
-    setBusy(true)
-    setFailed(undefined)
-    void work()
-      .then(confirmed)
-      .catch((error: unknown) => setFailed(errorMessage(error)))
-      .finally(() => setBusy(false))
-  }
-  const socials = props.methods.flatMap((method) => {
-    const title = socialTitles[method]
-    return title && (method === "google" || method === "github" || method === "slack") ? [{ method, title }] : []
-  })
-  return (
-    <Dialog open={props.open} onOpenChange={(open) => (busy ? undefined : props.onOpenChange(open))}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Confirm it’s you</DialogTitle>
-          <DialogDescription>
-            Sign in again before you change how you sign in to Ren. You’ll come back to this page.
-          </DialogDescription>
-        </DialogHeader>
-        {socials.map((social) => (
-          <Button
-            key={social.method}
-            variant="secondary"
-            disabled={busy}
-            onClick={() =>
-              void auth.signIn.social({ provider: social.method, callbackURL: back, errorCallbackURL: back })
-            }
-          >
-            {social.method === "google" ? null : <ChannelMark provider={social.method} data-icon="inline-start" />}
-            Continue with {social.title}
-          </Button>
-        ))}
-        {props.methods.includes("password") ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              attempt(() => auth.signIn.email({ email: props.email, password }))
-            }}
-          >
-            <Field>
-              <FieldLabel htmlFor="confirm-password">Password</FieldLabel>
-              <Input
-                id="confirm-password"
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                disabled={busy}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </Field>
-            <Button type="submit" disabled={busy || password.length === 0}>
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              Confirm with password
-            </Button>
-          </form>
-        ) : null}
-        {props.methods.includes("email") ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (sent) return attempt(() => auth.signIn.emailOtp({ email: props.email, otp: code }))
-              setBusy(true)
-              setFailed(undefined)
-              void auth.emailOtp
-                .sendVerificationOtp({ email: props.email, type: "sign-in" })
-                .then((result) =>
-                  result.error ? setFailed(result.error.message ?? "Couldn’t send a code. Try again.") : setSent(true),
-                )
-                .finally(() => setBusy(false))
-            }}
-          >
-            {sent ? (
-              <Field>
-                <FieldLabel htmlFor="confirm-code">Code</FieldLabel>
-                <Input
-                  id="confirm-code"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  value={code}
-                  disabled={busy}
-                  onChange={(event) => setCode(event.target.value)}
-                />
-                <FieldDescription>We sent a code to {props.email}.</FieldDescription>
-              </Field>
-            ) : null}
-            <Button type="submit" variant={sent ? "default" : "outline"} disabled={busy || (sent && code.length === 0)}>
-              {busy ? <Spinner data-icon="inline-start" /> : null}
-              {sent ? "Confirm with code" : "Email me a code"}
-            </Button>
-          </form>
-        ) : null}
-        {failed ? <FieldError>{failed}</FieldError> : null}
-        <DialogFooter>
-          <DialogClose render={<Button variant="outline" />} disabled={busy}>
-            Cancel
-          </DialogClose>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   )
 }
 
