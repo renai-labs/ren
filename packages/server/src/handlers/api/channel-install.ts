@@ -38,7 +38,6 @@ export const ChannelConnectHandler = HttpApiBuilder.group(Api, "channel-connect"
       .handle("channel-provider.list", () => installs.providers)
       .handle("channel-install.start", (request) =>
         Effect.gen(function* () {
-          // oxlint-disable-next-line ren/no-comments -- A GitHub install links the installer's GitHub account to their Ren account, so a person with no link must have signed in recently, like an explicit link.
           if (request.payload.provider === "github") {
             const session = yield* CurrentSession
             const caller = {
