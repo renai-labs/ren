@@ -28,7 +28,7 @@ export interface Binding {
 }
 
 const account = Database.Schema.account
-const handle = Database.Schema.github_handle
+const githubLogin = Database.Schema.github_login
 
 const remember = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
@@ -38,9 +38,9 @@ const remember = Effect.fnUntraced(function* (
 ) {
   const now = new Date(yield* Clock.currentTimeMillis)
   yield* transaction
-    .insert(handle)
+    .insert(githubLogin)
     .values({ user_id: userId, account_id: accountId, login, updated_at: now })
-    .onConflictDoUpdate({ target: handle.user_id, set: { account_id: accountId, login, updated_at: now } })
+    .onConflictDoUpdate({ target: githubLogin.user_id, set: { account_id: accountId, login, updated_at: now } })
     .pipe(Effect.orDie)
 })
 
@@ -119,7 +119,7 @@ export const layer = Layer.effect(
           .pipe(Effect.orDie)
         if (left.length > 0) return
         yield* people.remove(userId, GitHubApp.label)
-        yield* database.db.delete(handle).where(eq(handle.user_id, userId)).pipe(Effect.orDie)
+        yield* database.db.delete(githubLogin).where(eq(githubLogin.user_id, userId)).pipe(Effect.orDie)
       }),
       sync: Effect.fn("GitHubAccounts.sync")(function* (userId: Auth.UserID) {
         if (Option.isNone(github.client)) return

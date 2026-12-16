@@ -80,7 +80,7 @@ export const layer = Layer.effect(
     const base = (yield* Config.String("REN_URL").pipe(Config.withDefault("http://localhost:4000"))).replace(/\/$/u, "")
     const redirectUri = `${base}/channels/github/callback`
     const account = Database.Schema.account
-    const handle = Database.Schema.github_handle
+    const githubLogin = Database.Schema.github_login
     const states = Database.Schema.github_link_state
     const member = Database.Schema.member
     const user = Database.Schema.user
@@ -91,16 +91,16 @@ export const layer = Layer.effect(
 
     const linkedOf = (userId: Auth.UserID) =>
       database.db
-        .select({ accountId: account.accountId, login: handle.login, handleOf: handle.account_id })
+        .select({ accountId: account.accountId, login: githubLogin.login, loginOf: githubLogin.account_id })
         .from(account)
-        .leftJoin(handle, eq(handle.user_id, account.userId))
+        .leftJoin(githubLogin, eq(githubLogin.user_id, account.userId))
         .where(and(eq(account.userId, userId), eq(account.providerId, "github")))
         .pipe(
           Effect.orDie,
           Effect.map((rows) =>
             Option.map(Option.fromNullishOr(rows.at(0)), (row) => ({
               accountId: row.accountId,
-              login: row.handleOf === row.accountId ? row.login : null,
+              login: row.loginOf === row.accountId ? row.login : null,
             })),
           ),
         )
@@ -264,13 +264,13 @@ export const layer = Layer.effect(
             name: user.name,
             image: user.image,
             accountId: account.accountId,
-            login: handle.login,
-            handleOf: handle.account_id,
+            login: githubLogin.login,
+            loginOf: githubLogin.account_id,
           })
           .from(member)
           .innerJoin(user, eq(user.id, member.userId))
           .leftJoin(account, github)
-          .leftJoin(handle, eq(handle.user_id, member.userId))
+          .leftJoin(githubLogin, eq(githubLogin.user_id, member.userId))
           .where(where)
           .orderBy(asc(user.name), asc(user.id))
           .limit(input.pageSize)
@@ -288,7 +288,7 @@ export const layer = Layer.effect(
             name: row.name,
             image: row.image,
             linked: Boolean(row.accountId),
-            login: row.accountId && row.handleOf === row.accountId ? row.login : null,
+            login: row.accountId && row.loginOf === row.accountId ? row.login : null,
           })),
           page: input.page,
           pageSize: input.pageSize,
