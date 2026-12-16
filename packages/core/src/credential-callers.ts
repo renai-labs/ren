@@ -10,33 +10,41 @@ import { Random } from "@ren/util/random"
 import { Envelope } from "./envelope.js"
 import { Signer } from "./signer.js"
 
-export type ProofKind = "ProxyLogin" | "Token" | "MachineIdentity"
+export type ProofKind = "ProxyLogin" | "Token"
+
+// oxlint-disable-next-line ren/no-comments -- How a machine's credential requests reach the egress with its proxy login: all its traffic through the proxy, or only its credential requests through the forward entry. A generation keeps its mode; a row from before the modes is a proxy row.
+export type EgressMode = "proxy" | "split"
 
 export interface Caller {
   readonly workload: Workload.Info
   readonly organizationId: Auth.OrganizationID
 }
 
-// oxlint-disable-next-line ren/no-comments -- A machine named by its provider gets nothing: the provider names it to the egress outside the machine, and Ren binds its machine id with `bind` (egress-split.md §3.4).
 export type Placement =
-  | { readonly kind: "ProxyLogin"; readonly username: string; readonly password: Redacted.Redacted }
+  | {
+      readonly kind: "ProxyLogin"
+      readonly username: string
+      readonly password: Redacted.Redacted
+      readonly egressMode: EgressMode
+    }
   | { readonly kind: "Token"; readonly token: Redacted.Redacted; readonly exp: number }
-  | { readonly kind: "MachineIdentity" }
 
-// oxlint-disable-next-line ren/no-comments -- `Login` is a proxy login that the egress already checked with `ProxyLogin` when the connection opened; the password is not sent again (iron-proxy fork change 2). `MachineIdentity` is a machine whose provider-signed identity the egress verified (fork change 15). Only Ren's own egress may send either.
+// oxlint-disable-next-line ren/no-comments -- `Login` is a proxy login that the egress already checked with `ProxyLogin` when the connection opened; the password is not sent again (iron-proxy fork change 2). Only Ren's own egress may send it.
 export type Proof =
   | { readonly kind: "ProxyLogin"; readonly username: string; readonly password: Redacted.Redacted }
   | { readonly kind: "Login"; readonly username: string }
   | { readonly kind: "Token"; readonly token: string }
-  | { readonly kind: "MachineIdentity"; readonly machineId: string }
 
 export type Verified =
   | { readonly ok: true; readonly caller: Caller }
   | { readonly ok: false; readonly reason: "unknown_workload" | "generation_retired" }
 
 export interface Interface {
-  readonly issue: (caller: Caller, kind: ProofKind) => Effect.Effect<Placement>
-  readonly bind: (caller: Caller, machineId: string) => Effect.Effect<void>
+  readonly issue: (
+    caller: Caller,
+    kind: ProofKind,
+    options?: { readonly egressMode: EgressMode },
+  ) => Effect.Effect<Placement>
   readonly verify: (proof: Proof) => Effect.Effect<Verified>
   readonly placement: (caller: Caller) => Effect.Effect<Option.Option<Placement>>
   readonly revoke: (workload: {
@@ -93,9 +101,14 @@ export const layer = Layer.effect(
     })
 
     return Service.of({
-      issue: Effect.fn("CredentialCallers.issue")(function* (caller: Caller, kind: ProofKind) {
+      issue: Effect.fn("CredentialCallers.issue")(function* (
+        caller: Caller,
+        kind: ProofKind,
+        options?: { readonly egressMode: EgressMode },
+      ) {
         const login =
           kind === "ProxyLogin" ? { username: `ren-${Random.token(12)}`, password: Random.token(32) } : undefined
+        const egressMode = options?.egressMode ?? "proxy"
         const passwordHash = login ? yield* hash(login.password) : null
         // oxlint-disable-next-line ren/no-comments -- The provider needs the login again on every resume and network update; Ren keeps it sealed, and checks proofs against the hash.
         const passwordSealed = login
@@ -125,6 +138,7 @@ export const layer = Layer.effect(
                 username: login?.username ?? null,
                 password_hash: passwordHash,
                 password_sealed: passwordSealed,
+                egress_mode: login ? egressMode : null,
               })
               .onConflictDoUpdate({
                 target: [table.workload_kind, table.workload_id, table.generation],
@@ -133,13 +147,19 @@ export const layer = Layer.effect(
                   username: login?.username ?? null,
                   password_hash: passwordHash,
                   password_sealed: passwordSealed,
+                  egress_mode: login ? egressMode : null,
                   revoked_at: null,
                 },
               })
           }),
         )
-        if (login) return { kind: "ProxyLogin", username: login.username, password: Redacted.make(login.password) }
-        if (kind === "MachineIdentity") return { kind: "MachineIdentity" }
+        if (login)
+          return {
+            kind: "ProxyLogin",
+            username: login.username,
+            password: Redacted.make(login.password),
+            egressMode,
+          }
         const exp = Math.floor((yield* Clock.currentTimeMillis) / 1000) + tokenLifetimeSeconds
         const token = yield* signer
           .sign("brain", {
@@ -152,22 +172,6 @@ export const layer = Layer.effect(
           })
           .pipe(Effect.orDie)
         return { kind: "Token", token: Redacted.make(token), exp }
-      }),
-
-      // oxlint-disable-next-line ren/no-comments -- The provider binds the machine id after its create and before the machine starts, so the machine's first request finds it (egress-split.md §3.4).
-      bind: Effect.fn("CredentialCallers.bind")(function* (caller: Caller, machineId: string) {
-        yield* database.db
-          .update(table)
-          .set({ machine_id: machineId })
-          .where(
-            and(
-              eq(table.workload_kind, caller.workload.kind),
-              eq(table.workload_id, caller.workload.id),
-              eq(table.generation, caller.workload.generation),
-              isNull(table.revoked_at),
-            ),
-          )
-          .pipe(Effect.orDie)
       }),
 
       verify: Effect.fn("CredentialCallers.verify")(function* (proof: Proof) {
@@ -185,17 +189,10 @@ export const layer = Layer.effect(
           if (yield* retired(workload.value)) return { ok: false, reason: "generation_retired" } as const
           return { ok: true, caller: { workload: workload.value, organizationId: claims.value.org } } as const
         }
-        // oxlint-disable-next-line ren/no-comments -- A replace revokes the old generation and keeps its machine id, so its machine gets generation_retired; a retire clears the machine id.
         const rows = yield* database.db
           .select()
           .from(table)
-          .where(
-            proof.kind === "MachineIdentity"
-              ? eq(table.machine_id, proof.machineId)
-              : eq(table.username, proof.username),
-          )
-          .orderBy(desc(table.generation))
-          .limit(1)
+          .where(eq(table.username, proof.username))
           .pipe(Effect.orDie)
         const row = rows.at(0)
         if (!row) return unknown
@@ -221,16 +218,20 @@ export const layer = Layer.effect(
           )
           .pipe(Effect.orDie)
         const row = rows.at(0)
-        if (row?.proof_kind === "MachineIdentity") return Option.some({ kind: "MachineIdentity" } satisfies Placement)
         if (!row?.username || !row.password_sealed) return Option.none()
         const password = yield* envelope.open(row.password_sealed, contextOf(caller)).pipe(Effect.orDie)
-        return Option.some({ kind: "ProxyLogin", username: row.username, password } satisfies Placement)
+        return Option.some({
+          kind: "ProxyLogin",
+          username: row.username,
+          password,
+          egressMode: row.egress_mode ?? "proxy",
+        } satisfies Placement)
       }),
 
       revoke: Effect.fn("CredentialCallers.revoke")(function* (workload) {
         const rows = yield* database.db
           .update(table)
-          .set({ revoked_at: sql`now()`, machine_id: null })
+          .set({ revoked_at: sql`now()`, address: null })
           .where(
             and(eq(table.workload_kind, workload.kind), eq(table.workload_id, workload.id), isNull(table.revoked_at)),
           )

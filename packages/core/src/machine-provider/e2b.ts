@@ -19,18 +19,15 @@ const envFile = "/home/user/.ren/brain.env"
 
 export const caFile = "/home/user/.ren/egress-ca.pem"
 
-const identityHeader = "X-Ren-Identity"
+const loginHeader = "X-Ren-Login"
 
-const identityTokenName = "ren"
-
-// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. An update replaces the whole config, so each one repeats the proxy and the rule. None: E2B's default, any host.
+// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. With the forward entry and no host list the machine reaches any host directly. An update replaces the whole config, so each one repeats the proxy or the header rule. None: E2B's default, any host.
 const networkOf = (network: MachineProvider.Network) => {
-  if (Option.isNone(network.proxy) && Option.isNone(network.identity) && Option.isNone(network.hosts))
+  if (Option.isNone(network.proxy) && Option.isNone(network.forward) && Option.isNone(network.hosts))
     return Option.none()
-  const egressHost = Option.map(network.identity, (identity) => new URL(identity.url).host)
-  // oxlint-disable-next-line ren/no-comments -- With the identity entry and no host list, the machine reaches any host on any port (egress-split.md §3.2 item 5).
+  const egressHost = Option.map(network.forward, (forward) => new URL(forward.url).host)
   const lists = Option.match(network.hosts, {
-    onNone: () => (Option.isSome(network.identity) ? {} : { allowOut: ["*"], denyOut: ["0.0.0.0/0"] }),
+    onNone: () => (Option.isSome(network.forward) ? {} : { allowOut: ["*"], denyOut: ["0.0.0.0/0"] }),
     onSome: (hosts) => ({
       allowOut: [
         ...new Set([
@@ -43,21 +40,25 @@ const networkOf = (network: MachineProvider.Network) => {
   })
   return Option.some({
     ...lists,
+    // oxlint-disable-next-line ren/no-comments -- E2B adds the login to each request to the egress host outside the sandbox, and replaces a header of this name that the sandbox sends.
+    ...Option.match(network.forward, {
+      onNone: () => ({}),
+      onSome: (forward) => ({
+        rules: {
+          [new URL(forward.url).host]: [
+            {
+              transform: {
+                headers: { [loginHeader]: `${forward.username}:${Redacted.value(forward.password)}` },
+              },
+            },
+          ],
+        },
+      }),
+    }),
     ...Option.match(network.proxy, {
       onNone: () => ({}),
       onSome: (proxy) => ({
         egressProxy: { address: proxy.address, username: proxy.username, password: Redacted.value(proxy.password) },
-      }),
-    }),
-    ...Option.match(egressHost, {
-      onNone: () => ({}),
-      // oxlint-disable-next-line ren/no-comments -- E2B fills the token outside the sandbox and replaces a header of this name that the sandbox sent (egress-split.md, phase 0).
-      onSome: (host) => ({
-        rules: {
-          [host]: [
-            { transform: { headers: { [identityHeader]: `Bearer \${e2b.identity.tokens.${identityTokenName}}` } } },
-          ],
-        },
       }),
     }),
   })
@@ -326,7 +327,7 @@ export const provider = Effect.gen(function* () {
     title: "E2B",
     description: "A sandbox at E2B.",
     canEgress: true,
-    canIdentify: true,
+    canForward: true,
     canMount: true,
     machineHosts: [`*.${config.domain}`],
     systemImage: config.template,
@@ -342,7 +343,6 @@ export const provider = Effect.gen(function* () {
       const existing = (yield* list(metadata, "running,paused")).at(0)
       if (existing) {
         const binding = { sandboxId: existing.sandboxID, domain: config.domain, port }
-        if (input.beforeStart) yield* input.beforeStart(binding.sandboxId)
         // oxlint-disable-next-line ren/no-comments -- E2B refuses a network update of a paused sandbox, so a sandbox that paused after an earlier create resumes first.
         if (existing.state === "paused")
           yield* body(
@@ -369,12 +369,6 @@ export const provider = Effect.gen(function* () {
             secure: true,
             metadata: { owner, ...metadata, organization: input.labels.organizationId, space: input.labels.spaceId },
             ...Option.match(networkOf(input.network), { onNone: () => ({}), onSome: (network) => ({ network }) }),
-            ...Option.match(input.network.identity, {
-              onNone: () => ({}),
-              onSome: (identity) => ({
-                iam: { tokens: { [identityTokenName]: { audience: identity.url, tokenType: "JWT-SVID" } } },
-              }),
-            }),
           }),
         ),
       )
@@ -384,7 +378,6 @@ export const provider = Effect.gen(function* () {
         ),
       )
       const binding = { sandboxId: created.sandboxID, domain: created.domain ?? config.domain, port }
-      if (input.beforeStart) yield* input.beforeStart(binding.sandboxId)
       yield* configure(binding, Option.fromNullishOr(created.envdAccessToken), input.variables, input.network.proxy)
       return { binding, url: urlOf(binding) }
     }),

@@ -1,9 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "c33695a7-5e13-4742-b701-1de9fcddb6f3",
+  "id": "f7176eca-693b-426f-901f-4cc46cf3bcce",
   "prevIds": [
-    "951b41a2-4688-4fa3-b7e4-f79e3c3c3888"
+    "54e97407-790e-4177-8b8c-c01cf3f30627"
   ],
   "ddl": [
     {
@@ -4317,6 +4317,19 @@
     {
       "type": "text",
       "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "channel_install_state"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
       "notNull": true,
       "dimensions": 0,
       "default": null,
@@ -5076,7 +5089,20 @@
       "default": null,
       "generated": null,
       "identity": null,
-      "name": "machine_id",
+      "name": "address",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "credential_caller"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "egress_mode",
       "entityType": "columns",
       "schema": "public",
       "table": "credential_caller"
@@ -11647,7 +11673,7 @@
       "nameExplicit": true,
       "columns": [
         {
-          "value": "machine_id",
+          "value": "address",
           "isExpression": false,
           "asc": true,
           "nullsFirst": false,
@@ -11659,7 +11685,7 @@
       "with": "",
       "method": "btree",
       "concurrently": false,
-      "name": "credential_caller_machine_id_uidx",
+      "name": "credential_caller_address_uidx",
       "entityType": "indexes",
       "schema": "public",
       "table": "credential_caller"
@@ -16975,8 +17001,5 @@
       "table": "webhook_request"
     }
   ],
-  "renames": [
-    "public.credential_caller.address->public.credential_caller.machine_id",
-    "public.credential_caller.credential_caller_address_uidx->public.credential_caller.credential_caller_machine_id_uidx"
-  ]
+  "renames": []
 }
