@@ -1,6 +1,7 @@
 export * as ChannelIntake from "./channel-intake.js"
 
 import { Database } from "@ren/db/database"
+import type { Auth } from "@ren/schema/auth"
 import { Channel } from "@ren/schema/channel"
 import { Drive } from "@ren/schema/drive"
 import { Session } from "@ren/schema/session"
@@ -232,7 +233,10 @@ export const worker = Effect.fnUntraced(function* (provider: ChannelProvider.Pro
   const failed = (
     event: Channel.Event,
     reason: Channel.FailureReason,
-    about: { readonly sessionId?: Session.ID | undefined; readonly organizationId?: string | undefined } = {},
+    about: {
+      readonly sessionId?: Session.ID | undefined
+      readonly organizationId?: Auth.OrganizationID | undefined
+    } = {},
   ) =>
     Effect.all(
       [
@@ -315,15 +319,16 @@ export const worker = Effect.fnUntraced(function* (provider: ChannelProvider.Pro
         if (reason._tag === "ChannelRoute.Refused")
           return yield* event.trigger
             ? Effect.logInfo(`A ${event.trigger} trigger was refused: ${reason.reason}`)
-            : failed(event, reason.reason, reason)
+            : failed(event, reason.reason, { organizationId: reason.organizationId })
         if (reason._tag === "ChannelRoute.NotTriggered")
           return yield* Effect.logDebug(`A channel trigger is off: ${reason.message}`)
         return yield* Effect.logWarning(`A channel event has no route: ${reason.message}`)
       }
       const task = outcome.route.task
       if (outcome._tag === "failed") {
-        if (outcome.reason === "brain_failed") return yield* failed(event, "brain_failed", outcome)
-        return yield* task ? failed(event, "task_handoff") : failed(event, "unknown", outcome)
+        if (outcome.reason === "brain_failed")
+          return yield* failed(event, "brain_failed", { sessionId: outcome.sessionId })
+        return yield* task ? failed(event, "task_handoff") : failed(event, "unknown", { sessionId: outcome.sessionId })
       }
       if (!task || task.sessionId) return
       const sessionId = outcome.sessionId

@@ -490,7 +490,6 @@ const elsewhere = new Map([
   ["health.get", "ren health"],
   ["me.get", "ren whoami"],
   ["me.requestDeletion", "A person deletes their account from Settings in the app, after a confirmation."],
-  ["github-account.link", "A person links GitHub in a browser: GitHub’s approval page returns to Ren."],
   [
     "github-account.unlink",
     "A person unlinks GitHub from Settings in the app, after a confirmation and a recent sign-in.",

@@ -40,7 +40,7 @@ const exceptions = new Map([
   ["me", "The signed-in user and their active organization."],
   [
     "github-account",
-    "The signed-in person’s GitHub link, one per Ren account: a link start that returns a redirect and an unlink that changes how they sign in, which no primitive operation is.",
+    "The signed-in person’s GitHub link, one per Ren account: its status and an unlink that changes how they sign in, which no primitive operation is.",
   ],
   [
     "github-member",

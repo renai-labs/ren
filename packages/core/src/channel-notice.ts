@@ -15,7 +15,7 @@ export interface Notice {
   readonly target: ChannelProvider.Target
   readonly reason: Channel.FailureReason
   readonly sessionId?: Session.ID
-  readonly organizationId?: string
+  readonly organizationId?: Auth.OrganizationID
 }
 
 export const accountsUrl = (app: string, organizationId: string) => {

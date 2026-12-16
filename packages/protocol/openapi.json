@@ -22060,7 +22060,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "The GitHub login, when Ren has seen it."
+                    "description": "The GitHub login from the person’s GitHub credential, or null when Ren has none."
                   }
                 },
                 "required": ["login"],
