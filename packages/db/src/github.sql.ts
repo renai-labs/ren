@@ -20,7 +20,7 @@ export const github_link_state = pgTable("github_link_state", {
   consumed_at: timestamp(),
 })
 
-export const github_handle = pgTable("github_handle", {
+export const github_login = pgTable("github_login", {
   user_id: text()
     .$type<Auth.UserID>()
     .primaryKey()
