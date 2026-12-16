@@ -38,7 +38,7 @@ RUN version=v0.38.1 arch="$(dpkg --print-architecture)" \
 RUN echo '[Slice]' >/etc/systemd/system/ren-tools.slice \
   && echo 'MemoryMax=75%' >>/etc/systemd/system/ren-tools.slice
 
-# The forwarder of split mode runs as its own user, whose traffic the nf_tables rules let through (egress-split.md §3.1).
+# The forwarder of split mode runs as its own user, whose traffic the nf_tables rules let through.
 RUN useradd --system --no-create-home --shell /usr/sbin/nologin ren-forward
 
 COPY start.sh /opt/ren/

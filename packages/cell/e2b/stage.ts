@@ -53,7 +53,7 @@ const smoke = async (tag: string, seeded: Option.Option<string>) => {
   return checked
 }
 
-// oxlint-disable-next-line ren/no-comments -- The egress fork's binary, for the forwarder of split mode (egress-split.md §3.1). E2B runs amd64 machines. Without VCS stamps the same code gives the same bytes, so the tag changes only with the code.
+// oxlint-disable-next-line ren/no-comments -- The egress fork's binary, for the forwarder of split mode. E2B runs amd64 machines. Without VCS stamps the same code gives the same bytes, so the tag changes only with the code.
 export const forwarderProgram = async (out: string) => {
   await Bun.$`bun script/go.ts build -trimpath -buildvcs=false -o ${out} ./cmd/iron-proxy`
     .cwd(join(root, "repos", "iron-proxy"))
