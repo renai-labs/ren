@@ -2,6 +2,7 @@ export * as HandSpawner from "./spawner.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
+import type { Credential } from "@ren/schema/credential"
 import {
   Cause,
   Clock,
@@ -61,6 +62,7 @@ export type KilledBySignal = (signal: Signal.Name) => unknown
 export interface SpawnOptions {
   readonly outputFile?: string
   readonly variables?: Readonly<Record<string, string>>
+  readonly forward?: Credential.Forward
   readonly window?: HandApi.OutputWindow
   readonly onSkip?: (skipped: { readonly length: number; readonly newlines: number }) => void
 }
@@ -93,7 +95,7 @@ export const make = (
         variables: { ...options.variables, ...Record.filter(command.options.env ?? {}, Predicate.isString) },
         ...(command.options.cwd && { directory: command.options.cwd }),
         ...(Predicate.isNotUndefined(command.options.shell) && { shell: command.options.shell }),
-        ...Struct.pick(options, ["outputFile"]),
+        ...Struct.pick(options, ["outputFile", "forward"]),
       }).pipe(Effect.mapError(childProcessError("spawn")))
       const writeStdin = (bytes: Uint8Array, options: { readonly end: boolean }) =>
         executor["process.write"]({ id: remoteProcess.id, data: bytes, end: options.end }).pipe(
