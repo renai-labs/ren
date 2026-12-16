@@ -10602,7 +10602,21 @@ export type ChannelMappingRemoveOutput = ChannelMappingInfo
 export type ChannelConnectChannelProviderListOutput = ChannelInstallProviderInfos
 
 export type ChannelConnectChannelInstallStartInput = {
-  readonly provider: { readonly provider: "slack" | "linear" | "github" }["provider"]
+  readonly provider: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly existing?: boolean | undefined
+    readonly workspace?: string | undefined
+  }["provider"]
+  readonly existing?: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly existing?: boolean | undefined
+    readonly workspace?: string | undefined
+  }["existing"]
+  readonly workspace?: {
+    readonly provider: "slack" | "linear" | "github"
+    readonly existing?: boolean | undefined
+    readonly workspace?: string | undefined
+  }["workspace"]
 }
 
 export type ChannelConnectChannelInstallStartOutput = WriteResultRedirect

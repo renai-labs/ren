@@ -50,6 +50,8 @@ export interface Instance {
   readonly installations: Map<string, string>
   readonly users: Map<string, ReadonlyArray<string>>
   readonly profiles: Map<string, { readonly id: number; readonly login: string }>
+  readonly personal: Map<string, number>
+  readonly roles: Map<string, string>
   readonly deleted: Array<string>
   readonly minted: Array<string>
   readonly resources: Map<string, unknown>
@@ -123,8 +125,26 @@ const userInstallations = (state: State, request: Request, url: URL) => {
   const perPage = Number(url.searchParams.get("per_page") ?? "30")
   return Response.json({
     total_count: reachable.length,
-    installations: reachable.slice((page - 1) * perPage, page * perPage).map((id) => ({ id: Number(id) })),
+    installations: reachable.slice((page - 1) * perPage, page * perPage).map((id) => ({
+      id: Number(id),
+      target_type: state.personal.has(id) ? "User" : "Organization",
+      account: { id: state.personal.get(id) ?? 9000, login: state.installations.get(id) ?? `account-${id}` },
+    })),
   })
+}
+
+const membership = (state: State, request: Request, org: string) => {
+  const code = request.headers.get("authorization")?.replace(/^Bearer user:/u, "") ?? ""
+  if (!state.users.has(code)) return new Response(null, { status: 401 })
+  return Response.json({ role: state.roles.get(`${code} ${org}`) ?? "admin", state: "active" })
+}
+
+const userRoute = (state: State, request: Request, url: URL) => {
+  if (url.pathname === "/user") return userOf(state, request)
+  if (url.pathname === "/user/installations") return userInstallations(state, request, url)
+  const org = /^\/user\/memberships\/orgs\/([^/]+)$/u.exec(url.pathname)?.[1]
+  if (org) return membership(state, request, decodeURIComponent(org))
+  return new Response(null, { status: 404 })
 }
 
 const appInstallation = (state: State, request: Request, id: string, options: { readonly tokens: boolean }) => {
@@ -210,6 +230,8 @@ export const start = (): Instance => {
     installations: new Map(),
     users: new Map(),
     profiles: new Map(),
+    personal: new Map(),
+    roles: new Map(),
     deleted: [],
     minted: [],
     resources: new Map(),
@@ -234,9 +256,7 @@ export const start = (): Instance => {
       const url = new URL(request.url)
       if (state.options.unavailable) return new Response("unavailable", { status: 503 })
       if (request.method === "POST" && url.pathname === "/login/oauth/access_token") return exchange(state, request)
-      if (request.method === "GET" && url.pathname === "/user") return userOf(state, request)
-      if (request.method === "GET" && url.pathname === "/user/installations")
-        return userInstallations(state, request, url)
+      if (request.method === "GET" && /^\/user(?:\/|$)/u.test(url.pathname)) return userRoute(state, request, url)
       if (/^\/(?:repos|users|repositories|installation)\//u.test(url.pathname)) return api(state, request, url)
       const match = /^\/app\/installations\/(\d+)(\/access_tokens)?$/u.exec(url.pathname)
       if (!match?.[1]) return new Response(null, { status: 404 })

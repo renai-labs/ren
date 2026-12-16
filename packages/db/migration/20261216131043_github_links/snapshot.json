@@ -1,10 +1,10 @@
 {
-  "id": "da14a256-9f7a-49cb-a1e4-f9687d54803f",
+  "version": "8",
+  "dialect": "postgres",
+  "id": "54e97407-790e-4177-8b8c-c01cf3f30627",
   "prevIds": [
     "951b41a2-4688-4fa3-b7e4-f79e3c3c3888"
   ],
-  "version": "8",
-  "dialect": "postgres",
   "ddl": [
     {
       "isRlsEnabled": false,
@@ -4310,6 +4310,19 @@
       "generated": null,
       "identity": null,
       "name": "provider",
+      "entityType": "columns",
+      "schema": "public",
+      "table": "channel_install_state"
+    },
+    {
+      "type": "text",
+      "typeSchema": null,
+      "notNull": false,
+      "dimensions": 0,
+      "default": null,
+      "generated": null,
+      "identity": null,
+      "name": "workspace",
       "entityType": "columns",
       "schema": "public",
       "table": "channel_install_state"

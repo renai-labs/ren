@@ -1,3 +1,5 @@
+ALTER TABLE "channel_install_state" ADD COLUMN "workspace" text;
+--> statement-breakpoint
 DO $$
 DECLARE
   owners integer;

@@ -83,6 +83,7 @@ export const channel_install_state = pgTable("channel_install_state", {
     .notNull()
     .references(() => organization.id, { onDelete: "cascade" }),
   provider: text().$type<Channel.Provider>().notNull(),
+  workspace: text(),
   initiator_user_id: text()
     .$type<Auth.UserID>()
     .notNull()

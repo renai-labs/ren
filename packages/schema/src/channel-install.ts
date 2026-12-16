@@ -52,8 +52,22 @@ export interface RemoveInput extends Schema.Schema.Type<typeof RemoveInput> {}
 export const RemoveInput = Schema.Struct({}).annotate({ identifier: "ChannelInstall.RemoveInput" })
 
 export interface StartInput extends Schema.Schema.Type<typeof StartInput> {}
-export const StartInput = Schema.Struct({ provider: Channel.Provider }).annotate({
+export const StartInput = Schema.Struct({
+  provider: Channel.Provider,
+  existing: Schema.optional(Schema.Boolean).annotate({
+    description:
+      "Connect an installation that already exists on the provider, instead of installing again. Only GitHub supports it.",
+  }),
+  workspace: Schema.optional(Schema.String).annotate({
+    description: "With existing: the installation the person picked from the choices Ren offered.",
+  }),
+}).annotate({
   identifier: "ChannelInstall.StartInput",
+})
+
+export interface Choice extends Schema.Schema.Type<typeof Choice> {}
+export const Choice = Schema.Struct({ workspace: Schema.String, name: Schema.String }).annotate({
+  identifier: "ChannelInstall.Choice",
 })
 
 export interface RequestConnectInput extends Schema.Schema.Type<typeof RequestConnectInput> {}

@@ -2,6 +2,7 @@ import { afterAll, describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { AgentMembership } from "@ren/schema/agent-membership"
 import { Auth } from "@ren/schema/auth"
+import { ChannelInstall } from "@ren/schema/channel-install"
 import { Session } from "@ren/schema/session"
 import { Testing } from "@ren/db/testing"
 import { and, eq } from "drizzle-orm"
@@ -90,6 +91,18 @@ const finish = Effect.fnUntraced(function* (state: string, query: Record<string,
     .from(Database.Schema.channel_install_state)
     .where(eq(Database.Schema.channel_install_state.state, state))).at(0)?.userId
   return yield* installs.complete("github", { state, setup_action: "install", ...query }, Option.fromNullishOr(starter))
+})
+
+const startedExisting = Effect.fnUntraced(function* (actor: Actor.Info, workspace?: string) {
+  const installs = yield* ChannelInstalls.Service
+  const redirect = yield* installs.start(actor, {
+    provider: "github",
+    existing: true,
+    ...(workspace && { workspace }),
+  })
+  const url = new URL(redirect.redirectUrl)
+  expect(`${url.origin}${url.pathname}`).toBe(`${github.url}/login/oauth/authorize`)
+  return url.searchParams.get("state") ?? ""
 })
 
 const member = Effect.fnUntraced(function* (role = "member") {
@@ -217,6 +230,104 @@ describe("ChannelInstalls with GitHub", () => {
             .from(Database.Schema.credential)
             .where(eq(Database.Schema.credential.user_id, actor.userId)),
         ).toEqual([])
+      }),
+  )
+
+  it.live(
+    "connecting an existing installation offers only installations the person owns that no other Ren organization holds, and connects the only one",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* Database.Service
+        const installs = yield* ChannelInstalls.Service
+        const actor = yield* member()
+        const other = yield* member()
+        const owned = installation("acme")
+        const notOwned = installation("other-org")
+        const someoneElses = installation("someone")
+        const taken = installation("taken")
+        github.personal.set(someoneElses, 1)
+        yield* database.db.insert(Database.Schema.channel_install).values({
+          id: ChannelInstall.ID.create(),
+          organization_id: other.organizationId,
+          provider: "github",
+          workspace: taken,
+          name: "taken",
+          installed_by: other.userId,
+        })
+        const code = authorized(owned, notOwned, someoneElses, taken)
+        github.roles.set(`${code} other-org`, "member")
+        expect(yield* finish(yield* startedExisting(actor), { code })).toEqual({
+          ok: true,
+          provider: "github",
+          name: "acme",
+        })
+        expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items.map((item) => item.workspace)).toEqual([
+          owned,
+        ])
+        expect(
+          yield* database.db
+            .select({ providerId: Database.Schema.account.providerId })
+            .from(Database.Schema.account)
+            .where(eq(Database.Schema.account.userId, actor.userId)),
+        ).toEqual([{ providerId: "github" }])
+      }),
+  )
+
+  it.live("with several free installations Ren asks which one to connect, and connects the one the person picks", () =>
+    Effect.gen(function* () {
+      const installs = yield* ChannelInstalls.Service
+      const actor = yield* member()
+      const organization = installation("acme")
+      const personal = installation("ana")
+      const reach = () => {
+        const code = authorized(organization, personal)
+        github.profiles.set(code, { id: 4242, login: "ana" })
+        return code
+      }
+      github.personal.set(personal, 4242)
+      expect(yield* finish(yield* startedExisting(actor), { code: reach() })).toEqual({
+        ok: false,
+        reason: "Pick the installation to connect.",
+        choices: [
+          { workspace: organization, name: "acme" },
+          { workspace: personal, name: "ana" },
+        ],
+      })
+      expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items).toEqual([])
+      expect(yield* finish(yield* startedExisting(actor, personal), { code: reach() })).toEqual({
+        ok: true,
+        provider: "github",
+        name: "ana",
+      })
+      expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items.map((item) => item.workspace)).toEqual([
+        personal,
+      ])
+    }),
+  )
+
+  it.live(
+    "a member who can reach an organization's installation but does not own it cannot connect it, even by naming it in the callback",
+    () =>
+      Effect.gen(function* () {
+        const installs = yield* ChannelInstalls.Service
+        const actor = yield* member()
+        const id = installation("acme")
+        const asMember = () => {
+          const code = authorized(id)
+          github.roles.set(`${code} acme`, "member")
+          return code
+        }
+        expect(yield* finish(yield* started(actor), { installation_id: id, code: asMember() })).toEqual({
+          ok: false,
+          reason:
+            "Only an owner of this GitHub account can connect it to Ren. If you are one, the GitHub App needs the Members (read) organization permission.",
+        })
+        expect(yield* finish(yield* startedExisting(actor), { code: asMember() })).toEqual({
+          ok: false,
+          reason:
+            "None of the GitHub installations you own is free to connect. Install Ren there, or disconnect it in the Ren organization that has it.",
+        })
+        expect((yield* installs.list(actor, { page: 1, pageSize: 50 })).items).toEqual([])
       }),
   )
 

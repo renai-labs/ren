@@ -2335,10 +2335,14 @@ const EndpointChannelConnectChannelProviderList = (raw: RawClient["channel-conne
 type ChannelConnectChannelInstallStartRequest = Parameters<RawClient["channel-connect"]["channel-install.start"]>[0]
 type ChannelConnectChannelInstallStartInput = {
   readonly provider: ChannelConnectChannelInstallStartRequest["payload"]["provider"]
+  readonly existing?: ChannelConnectChannelInstallStartRequest["payload"]["existing"]
+  readonly workspace?: ChannelConnectChannelInstallStartRequest["payload"]["workspace"]
 }
 const EndpointChannelConnectChannelInstallStart =
   (raw: RawClient["channel-connect"]) => (input: ChannelConnectChannelInstallStartInput) =>
-    raw["channel-install.start"]({ payload: { provider: input["provider"] } }).pipe(Effect.mapError(mapClientError))
+    raw["channel-install.start"]({
+      payload: { provider: input["provider"], existing: input["existing"], workspace: input["workspace"] },
+    }).pipe(Effect.mapError(mapClientError))
 
 type ChannelConnectChannelInstallRequestConnectRequest = Parameters<
   RawClient["channel-connect"]["channel-install.request-connect"]

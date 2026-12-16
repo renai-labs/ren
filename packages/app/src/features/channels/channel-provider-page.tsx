@@ -102,9 +102,13 @@ function InstallPage() {
     enabled: params.provider === "github",
     select: (status) => status.linked?.login,
   }).data
-  const connect = () =>
+  const [next, setNext] = useState<Existing>()
+  const connect = (existing?: Existing) =>
     start.mutate(
-      { provider: provider.id },
+      {
+        provider: provider.id,
+        ...(existing && { existing: true, ...(existing.workspace && { workspace: existing.workspace }) }),
+      },
       {
         onSuccess: (result) => {
           RewardToasts.remember(context)
@@ -157,12 +161,24 @@ function InstallPage() {
         <MappingList key={install.id} install={install} provider={provider} triggers={offered?.triggers ?? []} />
       ) : null}
       {install ? null : (
-        <NotInstalled
-          provider={provider}
-          offered={offered !== undefined}
-          connecting={connecting}
-          onConnect={() => (identity.required ? identity.setAsking(true) : connect())}
-        />
+        <>
+          <NotInstalled
+            provider={provider}
+            offered={offered !== undefined}
+            connecting={connecting}
+            onConnect={() => {
+              if (!identity.required) return connect()
+              setNext(undefined)
+              identity.setAsking(true)
+            }}
+            onConnectExisting={() => {
+              if (!identity.required) return connect({})
+              setNext({})
+              identity.setAsking(true)
+            }}
+          />
+          <ChooseInstallation connecting={connecting} onPick={(workspace) => connect({ workspace })} />
+        </>
       )}
       <ConfirmIdentityDialog
         open={identity.asking}
@@ -170,7 +186,7 @@ function InstallPage() {
         returnTo={identity.returnTo}
         onConfirmed={() => {
           identity.setAsking(false)
-          connect()
+          connect(next)
         }}
       />
       {install ? (
@@ -206,25 +222,77 @@ function GitHubTabs(props: { tab: "repositories" | "accounts" }) {
   )
 }
 
+interface Existing {
+  readonly workspace?: string
+}
+
 function NotInstalled(props: {
   provider: Channels.Info
   offered: boolean
   connecting: boolean
   onConnect: () => void
+  onConnectExisting: () => void
 }) {
   if (!props.offered) return <EmptyState>{props.provider.title} is not set up on this server.</EmptyState>
   return (
     <EmptyState
       action={
-        <Button disabled={props.connecting} onClick={props.onConnect}>
-          {props.connecting ? <Spinner data-icon="inline-start" /> : <ChannelMark provider={props.provider.id} />}
-          Connect {props.provider.title}
-        </Button>
+        <div className="flex flex-col items-center gap-2">
+          <Button disabled={props.connecting} onClick={props.onConnect}>
+            {props.connecting ? <Spinner data-icon="inline-start" /> : <ChannelMark provider={props.provider.id} />}
+            Connect {props.provider.title}
+          </Button>
+          {props.provider.id === "github" ? (
+            <Button variant="ghost" size="sm" disabled={props.connecting} onClick={props.onConnectExisting}>
+              Connect an existing installation
+            </Button>
+          ) : null}
+        </div>
       }
     >
       Connect {props.provider.title} so people can mention @Ren in its {props.provider.plural}.
       {props.provider.id === "github" ? " This also links your GitHub account." : null}
     </EmptyState>
+  )
+}
+
+function ChooseInstallation(props: { connecting: boolean; onPick: (workspace: string) => void }) {
+  const search = route.useSearch()
+  const navigate = route.useNavigate()
+  const choices = search.choose ?? []
+  return (
+    <Dialog
+      open={choices.length > 0}
+      onOpenChange={(open) => {
+        if (!open) void navigate({ search: (previous) => ({ ...previous, choose: undefined }), replace: true })
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Pick the installation to connect</DialogTitle>
+          <DialogDescription>
+            Ren is installed on more than one GitHub account you own. Pick the one this organization uses.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-2">
+          {choices.map((choice) => (
+            <Button
+              key={choice.workspace}
+              variant="outline"
+              className="justify-start"
+              disabled={props.connecting}
+              onClick={() => props.onPick(choice.workspace)}
+            >
+              <ChannelMark provider="github" data-icon="inline-start" />
+              {choice.name}
+            </Button>
+          ))}
+        </div>
+        <DialogFooter>
+          <DialogClose render={<Button variant="outline" />}>Cancel</DialogClose>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

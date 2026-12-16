@@ -19895,6 +19895,28 @@
         "properties": {
           "provider": {
             "$ref": "#/components/schemas/Channel.Provider"
+          },
+          "existing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Connect an installation that already exists on the provider, instead of installing again. Only GitHub supports it."
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With existing: the installation the person picked from the choices Ren offered."
           }
         },
         "required": ["provider"],
