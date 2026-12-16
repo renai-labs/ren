@@ -2378,15 +2378,11 @@ const adaptGroupChannelConnect = (raw: RawClient["channel-connect"]) => ({
 const EndpointGithubAccountGet = (raw: RawClient["github-account"]) => () =>
   raw["github-account.get"]({}).pipe(Effect.mapError(mapClientError))
 
-const EndpointGithubAccountLink = (raw: RawClient["github-account"]) => () =>
-  raw["github-account.link"]({}).pipe(Effect.mapError(mapClientError))
-
 const EndpointGithubAccountUnlink = (raw: RawClient["github-account"]) => () =>
   raw["github-account.unlink"]({}).pipe(Effect.mapError(mapClientError))
 
 const adaptGroupGithubAccount = (raw: RawClient["github-account"]) => ({
   get: EndpointGithubAccountGet(raw),
-  link: EndpointGithubAccountLink(raw),
   unlink: EndpointGithubAccountUnlink(raw),
 })
 

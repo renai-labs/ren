@@ -66,26 +66,39 @@ export function GitHubAccounts() {
   )
 }
 
+const accountsUrl = (appUrl: string, organizationId: string) =>
+  `${appUrl}/settings/channels/github?tab=accounts&org=${encodeURIComponent(organizationId)}`
+
+const linkErrors: Readonly<Record<string, string>> = {
+  access_denied: "You cancelled on GitHub. Your GitHub link didn’t change.",
+  account_already_linked_to_different_user: "This GitHub account is linked to another Ren account.",
+  unable_to_link_account: "Ren couldn’t link this GitHub account. Check that it has a verified email on GitHub.",
+}
+
 function YourAccount() {
-  const { api } = RouterContext.useRouterContext()
+  const { api, auth } = RouterContext.useRouterContext()
   const platform = Platform.usePlatform()
   const search = route.useSearch()
   const navigate = route.useNavigate()
   const me = useMe()
   const shapeId = useShapeId("github-account")
   const status = useQuery(api["github-account"].get.queryOptions())
-  const link = useMutation(api["github-account"].link.mutationOptions())
   const unlink = useMutation(api["github-account"].unlink.mutationOptions())
   const [redirecting, setRedirecting] = useState(false)
   const [confirming, setConfirming] = useState<"link" | "unlink">()
   const [unlinking, setUnlinking] = useState(false)
-  const connecting = link.isPending || redirecting
+  const [failed, setFailed] = useState<string>()
   const go = () => {
+    const back = accountsUrl(platform.appUrl, me.organization.id)
     setRedirecting(true)
-    link.mutate(undefined, {
-      onSuccess: (result) => platform.redirect?.(result.redirectUrl),
-      onError: () => setRedirecting(false),
-    })
+    setFailed(undefined)
+    void auth
+      .linkSocial({ provider: "github", callbackURL: `${back}&linked=true`, errorCallbackURL: back })
+      .then((result) => {
+        if (!result.error) return
+        setRedirecting(false)
+        setFailed(result.error.message ?? "Couldn’t start linking. Try again.")
+      })
   }
   const start = (recent: boolean) => (recent ? go() : setConfirming("link"))
   const remove = () =>
@@ -111,7 +124,7 @@ function YourAccount() {
         <Alert variant="destructive" className={appeared}>
           <IconAlertCircle />
           <AlertTitle>Couldn’t link GitHub</AlertTitle>
-          <AlertDescription>{search.error}</AlertDescription>
+          <AlertDescription>{linkErrors[search.error] ?? "Ren couldn’t link GitHub. Try again."}</AlertDescription>
         </Alert>
       ) : null}
       {search.linked && found?.linked ? (
@@ -121,18 +134,18 @@ function YourAccount() {
           <AlertDescription>Try mentioning {bot} again on GitHub.</AlertDescription>
         </Alert>
       ) : null}
-      {link.isError ? (
+      {failed ? (
         <Alert variant="destructive">
           <IconAlertCircle />
           <AlertTitle>Couldn’t start linking</AlertTitle>
-          <AlertDescription>{errorMessage(link.error)}</AlertDescription>
+          <AlertDescription>{failed}</AlertDescription>
         </Alert>
       ) : null}
       <Loading id={shapeId} loading={status.isPending} label="Loading your GitHub account">
         {found ? (
           <AccountRow
             status={found}
-            connecting={connecting}
+            connecting={redirecting}
             onLink={() => start(found.recentSignIn)}
             onUnlink={() => (found.recentSignIn ? setUnlinking(true) : setConfirming("unlink"))}
           />
@@ -258,7 +271,7 @@ function ConfirmIdentityDialog(props: {
   const [sent, setSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState<string>()
-  const back = `${platform.appUrl}/settings/channels/github?tab=accounts&org=${encodeURIComponent(props.organizationId)}`
+  const back = accountsUrl(platform.appUrl, props.organizationId)
   const confirmed = async (result: { readonly error: { readonly message?: string | undefined } | null }) => {
     if (result.error) {
       setFailed(result.error.message ?? "That didn’t work. Try again.")

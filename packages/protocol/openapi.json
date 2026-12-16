@@ -16860,75 +16860,6 @@
         "summary": "Unlink GitHub"
       }
     },
-    "/me/github/link": {
-      "post": {
-        "tags": ["github-account"],
-        "operationId": "github-account.link",
-        "parameters": [],
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "cookie": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "GitHubAccount.LinkStart",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GitHubAccount.LinkStart"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "InvalidRequestError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "UnauthorizedError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "ForbiddenError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "ConflictError",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictErrorEncoded"
-                }
-              }
-            }
-          }
-        },
-        "description": "Return the address of GitHub’s approval page. GitHub sends the person back to Ren, which links the GitHub account they approved. Requires a sign-in within 10 minutes. Fails with a conflict when the Ren account already has a GitHub account. Linking does not install Ren on repositories.",
-        "summary": "Start linking GitHub"
-      }
-    },
     "/github/members": {
       "get": {
         "tags": ["github-member"],
@@ -22032,16 +21963,6 @@
           }
         },
         "required": ["kind", "url", "name"],
-        "additionalProperties": false
-      },
-      "GitHubAccount.LinkStart": {
-        "type": "object",
-        "properties": {
-          "redirectUrl": {
-            "type": "string"
-          }
-        },
-        "required": ["redirectUrl"],
         "additionalProperties": false
       },
       "GitHubAccount.Member": {

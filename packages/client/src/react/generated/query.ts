@@ -2069,14 +2069,6 @@ export function make(client: ReturnType<typeof Ren.make>) {
             queryFn: (context) => client["github-account"]["get"]({ signal: context.signal }),
           }),
       },
-      link: {
-        mutationKey: () => ["github-account", "link"] as const,
-        mutationOptions: () =>
-          mutationOptions({
-            mutationKey: ["github-account", "link"] as const,
-            mutationFn: () => client["github-account"]["link"](),
-          }),
-      },
       unlink: {
         mutationKey: () => ["github-account", "unlink"] as const,
         mutationOptions: () =>

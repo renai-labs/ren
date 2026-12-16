@@ -28,7 +28,7 @@ export const Route = createFileRoute("/_authed/_shell/settings/channels/$provide
       spaces: Schema.optional(Schema.Array(Schema.String)),
       tab: Schema.optional(Schema.Literals(["repositories", "accounts"])),
       org: Schema.optional(Schema.String),
-      linked: Schema.optional(Schema.String),
+      linked: Schema.optional(Schema.Boolean),
       denied: Schema.optional(Schema.Boolean),
     }),
   ),
