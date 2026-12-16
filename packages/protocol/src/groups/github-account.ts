@@ -47,7 +47,7 @@ export const GitHubAccountGroup = HttpApiGroup.make("github-account")
         OpenApi.annotations({
           identifier: "github-account.unlink",
           summary: "Unlink GitHub",
-          description: `Remove GitHub sign-in and personal GitHub access from the signed-in Ren account, in every organization. Ren stops recognizing GitHub mentions as this person. Repository installations do not change. Requires a sign-in within ${Auth.recentSignInMinutes} minutes, and fails with a conflict when GitHub is the account’s only way to sign in.`,
+          description: `Remove GitHub sign-in and personal GitHub access from the signed-in Ren account, in every organization. Ren then matches this person’s GitHub mentions only by their public GitHub email. Repository installations do not change. Requires a sign-in within ${Auth.recentSignInMinutes} minutes, and fails with a conflict when GitHub is the account’s only way to sign in.`,
         }),
       ),
   )

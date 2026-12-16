@@ -169,7 +169,7 @@ function YourAccount() {
         onOpenChange={setUnlinking}
         confirmation={{
           title: "Unlink GitHub?",
-          description: `Remove GitHub sign-in and personal GitHub access across your Ren organizations? Ren will no longer recognize GitHub mentions as you. Repository installations won’t change.`,
+          description: `Remove GitHub sign-in and personal GitHub access across your Ren organizations? Ren will match your GitHub mentions only by your public GitHub email. Repository installations won’t change.`,
           action: "Unlink GitHub",
           working: "Unlinking…",
         }}
@@ -225,7 +225,7 @@ function AccountRow(props: {
           key="account"
           media={mark}
           title="Not linked"
-          description={`Ren can’t recognize your ${bot} mentions yet.`}
+          description={`Ren recognizes your ${bot} mentions only when your public GitHub email is your Ren email.`}
         >
           <Button size="sm" disabled={props.connecting} onClick={props.onLink}>
             {props.connecting ? <Spinner data-icon="inline-start" /> : null}

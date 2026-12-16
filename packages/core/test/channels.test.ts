@@ -650,32 +650,24 @@ describe("ChannelIdentity", () => {
       }),
   )
 
-  it.live(
-    "a GitHub sender matches only by linked ID, never by email, and a link grants no membership in another organization",
-    () =>
-      Effect.gen(function* () {
-        const subject = yield* ChannelFixture.routed
-        const identity = yield* ChannelIdentity.Service
-        const outbox = yield* ChannelFixture.Outbox
-        const workspace = yield* githubInstall(subject.owner)
-        const ana = yield* person(subject.owner.organizationId)
-        const outsider = yield* person(yield* Seed.organization())
-        const mention = (accountId: string, handle: string) =>
-          identity.find(subject.owner.organizationId, {
-            provider: "github",
-            install: workspace,
-            sender: { accountId, name: handle, handle },
-          })
-        outbox.emails.set("583231", ana.email)
-        expect(yield* mention("583231", "ana")).toEqual(Option.none())
-        yield* linkGitHub(ana.id, "583231")
-        yield* linkGitHub(outsider.id, "900")
-        outbox.emails.set("777", ana.email)
-        expect(yield* mention("583231", "ana-renamed")).toEqual(Option.some(ana.id))
-        expect(yield* mention("777", "ana-impostor")).toEqual(Option.none())
-        expect(yield* mention("900", "outsider")).toEqual(Option.none())
-        expect(outbox.lookups).toEqual([])
-      }),
+  it.live("a GitHub link matches its sender only in an organization the person belongs to", () =>
+    Effect.gen(function* () {
+      const subject = yield* ChannelFixture.routed
+      const identity = yield* ChannelIdentity.Service
+      const workspace = yield* githubInstall(subject.owner)
+      const ana = yield* person(subject.owner.organizationId)
+      const outsider = yield* person(yield* Seed.organization())
+      const mention = (accountId: string, handle: string) =>
+        identity.find(subject.owner.organizationId, {
+          provider: "github",
+          install: workspace,
+          sender: { accountId, name: handle, handle },
+        })
+      yield* linkGitHub(ana.id, "583231")
+      yield* linkGitHub(outsider.id, "900")
+      expect(yield* mention("583231", "ana")).toEqual(Option.some(ana.id))
+      expect(yield* mention("900", "outsider")).toEqual(Option.none())
+    }),
   )
 })
 
