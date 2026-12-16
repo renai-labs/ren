@@ -165,7 +165,7 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 	_ = conn.SetReadDeadline(time.Time{}) // a failed deadline only makes the reads wait longer
 	replay := &peekedConn{Conn: conn.Conn, r: io.MultiReader(bytes.NewReader(raw), reader)}
 	offersHTTP := len(hello.protos) == 0 || slices.Contains(hello.protos, "h2") || slices.Contains(hello.protos, "http/1.1")
-	if err != nil || hello.sni == "" || !offersHTTP || !f.decrypts(hello.sni, list) {
+	if err != nil || hello.sni == "" || !offersHTTP || !f.decrypts(hello.sni, hello.client, list) {
 		f.pipe(replay, target)
 		return
 	}
@@ -179,7 +179,7 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 	defer cancel()
 	if err := plain.HandshakeContext(ctx); err != nil {
 		if refused(err) {
-			f.learned.add(strings.ToLower(hello.sni), "the program refused the forwarder's certificate")
+			f.learned.add(strings.ToLower(hello.sni), hello.client, "the program refused the forwarder's certificate")
 		}
 		return
 	}
@@ -285,7 +285,7 @@ func (f *Forwarder) upstreamTLS(pool *x509.CertPool, serverName, sni string) *tl
 		ServerName: serverName,
 		MinVersion: tls.VersionTLS12,
 		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
-			f.learned.add(strings.ToLower(sni), "the target asked for a client certificate")
+			f.learned.add(strings.ToLower(sni), anyClient, "the target asked for a client certificate")
 			return &tls.Certificate{}, nil
 		},
 	}

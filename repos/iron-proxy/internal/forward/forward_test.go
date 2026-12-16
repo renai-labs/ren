@@ -577,9 +577,9 @@ func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
 	egress, err := url.Parse("https://egress.ren.test")
 	require.NoError(t, err)
 	f := New(Config{Egress: egress, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-	require.False(t, f.decrypts("egress.ren.test", List{AnyHost: true}))
-	require.False(t, f.decrypts("EGRESS.ren.test", List{Hosts: []string{"egress.ren.test"}}))
-	require.True(t, f.decrypts("api.ren.test", List{AnyHost: true}))
+	require.False(t, f.decrypts("egress.ren.test", "client", List{AnyHost: true}))
+	require.False(t, f.decrypts("EGRESS.ren.test", "client", List{Hosts: []string{"egress.ren.test"}}))
+	require.True(t, f.decrypts("api.ren.test", "client", List{AnyHost: true}))
 }
 
 // After a resume, the connections to the egress that the forwarder kept are
@@ -619,5 +619,27 @@ func TestForwarderLearnsAHostThatOpenSSLRefuses(t *testing.T) {
 	refused.Stdin = strings.NewReader("")
 	_ = refused.Run() // the refusal is the point: s_client exits with an error
 	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, 2*time.Second, 10*time.Millisecond)
-	require.Equal(t, w.target.Certificate().Issuer.String(), w.issuer(t, "example.com"), "the next connection is copied")
+	shown := exec.Command("sh", "-c", openssl+" s_client -connect "+w.addr+" -servername example.com </dev/null 2>/dev/null | "+openssl+" x509 -noout -issuer")
+	issuer, err := shown.Output()
+	require.NoError(t, err)
+	require.Contains(t, string(issuer), "Acme Co", "the next OpenSSL connection is copied")
+	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "a Go program is still decrypted")
+}
+
+// A host that one TLS stack refuses is copied only for that stack: another
+// program on the same host keeps its credentials.
+func TestForwarderLearnsARefusalOnlyForTheProgramThatRefused(t *testing.T) {
+	w := newWorld(t, nil)
+	other := &tls.Config{ServerName: "example.com", MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384}}
+	_, err := tls.Dial("tcp", w.addr, other)
+	require.Error(t, err, "a program with its own trust store refuses the forwarder's certificate")
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, time.Second, 10*time.Millisecond)
+
+	copied := other.Clone()
+	copied.InsecureSkipVerify = true
+	conn, err := tls.Dial("tcp", w.addr, copied)
+	require.NoError(t, err)
+	require.Equal(t, w.target.Certificate().Issuer.String(), conn.ConnectionState().PeerCertificates[0].Issuer.String(), "the program that refused is copied")
+	_ = conn.Close() // only the certificate mattered
+	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "another program is still decrypted")
 }
