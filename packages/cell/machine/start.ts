@@ -175,7 +175,7 @@ const attempt = async (description: string, command: Promise<{ readonly exitCode
   if ((await command).exitCode !== 0) process.stderr.write(`${description} failed; the machine goes on without it\n`)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store and Chromium only its NSS store; the full template has both.
+// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env; in split mode the forwarder's CA takes its place. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store, Chromium only its NSS store and Java only its keystore; the full template has the first two, a user's template may have Java.
 const trustEgress = async (home: string): Promise<Readonly<Record<string, string>>> => {
   const ca = join(home, ".ren", "egress-ca.pem")
   if (!(await exists(ca))) return {}
@@ -205,26 +205,43 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
       Bun.$`certutil -d sql:${nssdb} -A -t C,, -n ren-egress -i ${ca}`.nothrow().quiet(),
     )
   }
+  if (Bun.which("keytool")) {
+    const keytool = ["keytool", "-cacerts", "-storepass", "changeit", "-noprompt", "-alias", "ren-egress"]
+    await Bun.$`sudo -n ${keytool} -delete`.nothrow().quiet()
+    await attempt(
+      "Adding the egress CA to Java's keystore",
+      Bun.$`sudo -n ${keytool} -importcert -file ${ca}`.nothrow().quiet(),
+    )
+  }
   return Object.fromEntries(caVariables.map((name) => [name, bundle]))
 }
 
-// oxlint-disable-next-line ren/no-comments -- In split mode (REN_EGRESS_FORWARD) the machine's forwarder takes all its outbound TCP and sends only credential requests to the egress (egress-split.md §3.1). It runs as ren-forward, whose own traffic the rules let through. Its CA is made once and goes where Ren puts the egress CA in proxy mode, so trustEgress trusts it. When the forwarder cannot start, start.js stops: the machine does not boot, and Ren replaces it.
+// oxlint-disable-next-line ren/no-comments -- In split mode (REN_EGRESS_FORWARD) the machine's forwarder takes all its outbound TCP and sends only credential requests to the egress. It runs as ren-forward, whose own traffic the rules let through. Its CA is made once and goes where Ren puts the egress CA in proxy mode, so trustEgress trusts it. When the forwarder cannot start, start.js stops: the machine does not boot, and Ren replaces it.
 const forward = { port: "15001", user: "ren-forward", dir: "/etc/ren-forward" }
 
-// oxlint-disable-next-line ren/no-comments -- One nf_tables table, loaded at once by `nft -f`: the redirect is in only with its exceptions. E2B's kernel has no xt_owner, so the forwarder's user is matched natively (meta skuid). Declaring and deleting the table first makes a second start replace it.
+// oxlint-disable-next-line ren/no-comments -- One nf_tables table of family inet, for IPv4 and IPv6, loaded at once by `nft -f`: the redirect is in only with its exceptions. E2B's kernel has no xt_owner, so the forwarder's user is matched natively (meta skuid). UDP to port 443 (HTTP/3) is refused, so a client uses TCP at once and its placeholders reach the forwarder; other UDP is not changed. Declaring and deleting the table first makes a second start replace it.
 const forwardRules = `
-table ip ren_forward
-delete table ip ren_forward
-table ip ren_forward {
+table inet ren_forward
+delete table inet ren_forward
+table inet ren_forward {
   chain output {
     type nat hook output priority -100; policy accept;
     ip daddr 127.0.0.0/8 return
+    ip6 daddr ::1 return
     meta skuid "${forward.user}" return
     meta l4proto tcp redirect to :${forward.port}
   }
   chain prerouting {
     type nat hook prerouting priority -100; policy accept;
     iifname "docker0" meta l4proto tcp redirect to :${forward.port}
+  }
+  chain http3 {
+    type filter hook output priority 0; policy accept;
+    udp dport 443 reject
+  }
+  chain http3_containers {
+    type filter hook forward priority 0; policy accept;
+    iifname "docker0" udp dport 443 reject
   }
 }
 `
@@ -254,12 +271,26 @@ const waitForPort = async (port: string, tries: number): Promise<boolean> => {
   return waitForPort(port, tries - 1)
 }
 
-const startForwarder = async (home: string, egress: string) => {
+// oxlint-disable-next-line ren/no-comments -- The brain writes the decrypt list at each pull; until its first pull the list names Ren, so that pull gets its host token. ren-forward reads the file through the home folders, which it may pass but not list.
+const seedForwardHosts = async (home: string, renUrl: string | undefined) => {
+  const file = join(home, ".ren", "forward-hosts.json")
+  await Bun.$`chmod o+x ${home} ${join(home, ".ren")}`.nothrow().quiet()
+  if ((await exists(file)) || !renUrl) return file
+  const url = new URL(renUrl)
+  await writeAtomic(
+    file,
+    JSON.stringify({ hosts: [url.hostname], ports: url.port === "" ? [] : [Number(url.port)], anyHost: false }),
+  )
+  return file
+}
+
+const startForwarder = async (home: string, egress: string, renUrl: string | undefined) => {
   if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode !== 0)
     throw new Error("Split mode needs sudo for the forwarder")
   const ca = await Bun.$`sudo -n sh -c ${forwardCA}`.nothrow().quiet()
   if (ca.exitCode !== 0) throw new Error(`Making the forwarder's CA failed: ${ca.stderr.toString()}`)
   await Bun.write(join(home, ".ren", "egress-ca.pem"), ca.stdout)
+  const hosts = await seedForwardHosts(home, renUrl)
   const command = [
     "sudo",
     "-n",
@@ -267,8 +298,10 @@ const startForwarder = async (home: string, egress: string) => {
     forward.user,
     "/opt/ren/iron-proxy",
     "forward",
-    "--listen",
-    `0.0.0.0:${forward.port}`,
+    "--port",
+    forward.port,
+    "--hosts",
+    hosts,
     "--egress",
     egress,
     "--ca-cert",
@@ -366,7 +399,8 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
   const home = env.HOME ?? "/home/user"
   const ren = join(home, ".ren")
   await mkdir(join(home, "workspace"), { recursive: true })
-  if (env.REN_EGRESS_FORWARD) await startForwarder(home, env.REN_EGRESS_FORWARD)
+  await mkdir(ren, { recursive: true })
+  if (env.REN_EGRESS_FORWARD) await startForwarder(home, env.REN_EGRESS_FORWARD, env.REN_URL)
   const trusted = await trustEgress(home)
   await prepareUntilReady(home, Schema.decodeUnknownSync(Bundle.Downloads)(env.REN_BUNDLES))
   // oxlint-disable-next-line ren/no-comments -- The download links are for this start only. An update brings its own, so the brain, the executor and the agent's commands do not get them.
