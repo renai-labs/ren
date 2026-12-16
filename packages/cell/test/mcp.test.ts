@@ -405,6 +405,21 @@ it.live(
     }),
 )
 
+it.live("a tool call whose reply stream closes and cannot be resumed fails at once and is not sent again", () =>
+  Effect.gen(function* () {
+    const peer = yield* McpPeer.make({ loseReply: true })
+    const test = yield* observed()
+    yield* test.brain.configureApps(
+      McpPeer.catalog("first", [{ slug: "docs", url: peer.url, timeouts: { execution: 2_000 } }]),
+    )
+    const script = McpPeer.execute("docs.marker")
+    yield* test.prompt(`${script.marker} read the marker`)
+    yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
+    expect(McpPeer.result(script)).toContain("Response stream ended before the response arrived")
+    expect((yield* Queue.clear(peer.requests)).filter((request) => request.method === "tools/call")).toHaveLength(1)
+  }),
+)
+
 it.live(
   "a slow server added by a pull does not hold the pull: settings that come with it apply before it connects (HR19)",
   () =>

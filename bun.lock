@@ -627,6 +627,9 @@
     "@ast-grep/cli",
     "esbuild",
   ],
+  "patchedDependencies": {
+    "@modelcontextprotocol/client@2.4.0": "patches/@modelcontextprotocol%2Fclient@2.4.0.patch",
+  },
   "overrides": {
     "@types/bun": "catalog:",
     "effect": "catalog:",

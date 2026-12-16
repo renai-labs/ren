@@ -76,6 +76,7 @@ export const make = Effect.fnUntraced(function* (
     readonly hold?: boolean
     readonly holdInitialization?: boolean
     readonly tools?: ReadonlyArray<string>
+    readonly loseReply?: boolean
   } = {},
 ) {
   const requests = yield* Queue.unbounded<typeof RequestBody.Type>()
@@ -147,12 +148,16 @@ export const make = Effect.fnUntraced(function* (
         fetch: async (request) => {
           if (state.status !== 200) return refused()
           if (request.method === "DELETE") return new Response(null, { status: 200 })
+          if (request.method === "GET" && options.loseReply && request.headers.has("last-event-id"))
+            return new Response(null, { status: 404 })
           if (request.method === "GET") return stream(request)
           headers.push(request.headers)
           paths.push(new URL(request.url).pathname)
           const body = Schema.decodeUnknownSync(RequestBody)(await request.json())
           Queue.offerUnsafe(requests, body)
           if (body.id === undefined) return new Response(null, { status: 202 })
+          if (options.loseReply && body.method === "tools/call")
+            return new Response("retry: 1\nid: p1\ndata:\n\n", { headers: { "content-type": "text/event-stream" } })
           const reply = (result: unknown) =>
             Response.json(
               { jsonrpc: "2.0", id: body.id, result },
