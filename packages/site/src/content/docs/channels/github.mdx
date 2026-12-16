@@ -48,7 +48,7 @@ When Ren creates a task in a chat that started on an issue or a pull request, it
 
 ## Who Ren runs as
 
-Ren matches the sender only by the GitHub account linked to their Ren account, by its numeric ID. Ren never matches a GitHub sender by email, so renaming a GitHub account changes nothing, and a public profile email cannot act as anyone. A link does not make someone a member of an organization or a space. When Ren cannot match the sender, it uses the [fallback user](/docs/channels/#who-ren-runs-as):
+Ren matches the sender by the GitHub account linked to their Ren account, by its numeric ID. When the sender has no link, Ren matches the public email on their GitHub profile. Both match only members of the organization that connected the repository. A link does not make someone a member of an organization or a space. When Ren cannot match the sender, it uses the [fallback user](/docs/channels/#who-ren-runs-as):
 
 | Message from                              | Fallback user                                                                               |
 | ----------------------------------------- | ------------------------------------------------------------------------------------------- |
