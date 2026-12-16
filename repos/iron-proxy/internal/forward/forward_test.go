@@ -20,6 +20,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -600,4 +601,23 @@ func TestForwarderOpensANewEgressConnectionAfterAResume(t *testing.T) {
 	w.clock.jump(5 * time.Second)
 	send()
 	require.Equal(t, int32(2), w.egressConns.Load(), "a resume drops the kept connection")
+}
+
+// OpenSSL, which curl, apk and Python use, sends its alert for a certificate
+// it does not trust before it encrypts its records. The forwarder cannot
+// read that alert, and learns the host all the same.
+func TestForwarderLearnsAHostThatOpenSSLRefuses(t *testing.T) {
+	openssl, err := exec.LookPath("openssl")
+	if err != nil {
+		t.Skip("no openssl on this machine")
+	}
+	w := newWorld(t, nil)
+	other, _ := newCA(t)
+	trusted := filepath.Join(t.TempDir(), "other.pem")
+	require.NoError(t, os.WriteFile(trusted, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: other.Raw}), 0o600))
+	refused := exec.Command(openssl, "s_client", "-connect", w.addr, "-servername", "example.com", "-CAfile", trusted, "-verify_return_error")
+	refused.Stdin = strings.NewReader("")
+	_ = refused.Run() // the refusal is the point: s_client exits with an error
+	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "learned a host") }, 2*time.Second, 10*time.Millisecond)
+	require.Equal(t, w.target.Certificate().Issuer.String(), w.issuer(t, "example.com"), "the next connection is copied")
 }

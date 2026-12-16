@@ -226,8 +226,9 @@ func isHTTP(r *bufio.Reader) (bool, error) {
 }
 
 // refused says whether a handshake failed because the program does not trust
-// the forwarder's certificate: an alert that says so, or a close during the
-// handshake.
+// the forwarder's certificate: an alert that says so, a close during the
+// handshake, or a record the forwarder cannot read. OpenSSL sends its alert
+// before it encrypts its records, so the forwarder sees a bad record MAC.
 func refused(err error) bool {
 	var opErr *net.OpError
 	if errors.As(err, &opErr) && opErr.Op == "remote error" {
@@ -236,6 +237,9 @@ func refused(err error) bool {
 			return true
 		}
 		return false
+	}
+	if errors.As(err, &opErr) && opErr.Op == "local error" {
+		return opErr.Err.Error() == "tls: bad record MAC"
 	}
 	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET)
 }
