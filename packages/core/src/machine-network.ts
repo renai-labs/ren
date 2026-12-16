@@ -36,6 +36,15 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ma
 
 const hostOf = (url: string) => Option.fromNullishOr(URL.parse(url)?.hostname)
 
+// oxlint-disable-next-line ren/no-comments -- Whether a machine's host list lets it reach a host, as its provider reads the list: `*.x.com` covers the subdomains of x.com and x.com itself.
+export const allows = (hosts: ReadonlyArray<string>, host: string) => {
+  const name = host.toLowerCase()
+  return hosts.some(
+    (pattern) =>
+      pattern === name || (pattern.startsWith("*.") && (name === pattern.slice(2) || name.endsWith(pattern.slice(1)))),
+  )
+}
+
 const ofTemplate = (networking: Extract<MachineTemplate.Networking, { readonly type: "limited" }>) => [
   ...networking.allowedHosts,
   ...(networking.allowPackageManagers ? packageManagerHosts : []),
@@ -96,10 +105,11 @@ export const layer = Layer.effect(
             Effect.catchTag("Primitive.NotFound", () => Effect.succeed([])),
           )
         : []
-      // oxlint-disable-next-line ren/no-comments -- A credential for any host would undo the limit, so only named hosts count.
+      // oxlint-disable-next-line ren/no-comments -- A credential for any host would undo the limit, so only named hosts count, without their ports: the provider keeps a list of names.
       const credentialHosts = candidates
         .flatMap((candidate) => candidate.hosts)
         .filter((host) => host !== Credential.anyHost)
+        .map((host) => Credential.hostParts(host).name)
       return [...mcps, ...credentialHosts]
     })
     return Service.of({

@@ -185,41 +185,58 @@ const privateSuffixes = [".localhost", ".local", ".internal", ".lan", ".localdom
 
 export const anyHost = "*"
 
+// oxlint-disable-next-line ren/no-comments -- A host pattern and the port it names, if any: `internal.example.com:8443` is the host on port 8443 only.
+export const hostParts = (pattern: string) => {
+  const found = /^(.*):([0-9]+)$/u.exec(pattern)
+  const name = found?.at(1)
+  const port = found?.at(2)
+  return name && port ? { name, port: Number(port) } : { name: pattern, port: undefined }
+}
+
 const NamedHost = Schema.String.check(
-  Schema.isMaxLength(253),
-  Schema.isPattern(new RegExp(`^(?:\\*\\.)?(?:${hostLabel}\\.)+[a-z][a-z0-9-]*[a-z0-9]$`, "u"), {
-    message: "Use a host name such as api.example.com, or *.example.com.",
+  Schema.isMaxLength(253 + ":65535".length),
+  Schema.isPattern(new RegExp(`^(?:\\*\\.)?(?:${hostLabel}\\.)+[a-z][a-z0-9-]*[a-z0-9](?::[1-9][0-9]{0,4})?$`, "u"), {
+    message: "Use a host name such as api.example.com or *.example.com, with a port if it is not 443.",
   }),
+  Schema.makeFilter((host) => hostParts(host).name.length <= 253 || "A host name has at most 253 characters."),
+  Schema.makeFilter((host) => (hostParts(host).port ?? 0) <= 65_535 || "A port is at most 65535."),
   Schema.makeFilter(
-    (host) => host.replace(/^\*\./u, "").includes(".") || "A wildcard covers the subdomains of one domain.",
+    (host) =>
+      hostParts(host).name.replace(/^\*\./u, "").includes(".") || "A wildcard covers the subdomains of one domain.",
   ),
   Schema.makeFilter(
     (host) =>
-      !privateSuffixes.some((suffix) => `.${host}`.endsWith(suffix)) || "Private host names cannot get credentials.",
+      !privateSuffixes.some((suffix) => `.${hostParts(host).name}`.endsWith(suffix)) ||
+      "Private host names cannot get credentials.",
   ),
 )
 
 export const Host = Schema.Union([Schema.Literal(anyHost), NamedHost]).annotate({
   identifier: "Credential.Host",
-  description: "A host that may get the credential: a name, `*.<domain>` for its subdomains, or `*` for any host.",
+  description:
+    "A host that may get the credential: a name, `*.<domain>` for its subdomains, or `*` for any host. A name with `:<port>` gets it on that port only.",
 })
 
-export const matchesHost = (pattern: string, host: string) => {
+// oxlint-disable-next-line ren/no-comments -- A pattern without a port matches every port. Without a request port, as in an upstream's 401 report, the pattern's port is not checked. A port is never 0.
+export const matchesHost = (pattern: string, host: string, port?: number) => {
   if (pattern === anyHost) return true
-  return pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : pattern === host
+  const parts = hostParts(pattern)
+  if (parts.port && port && parts.port !== port) return false
+  return parts.name.startsWith("*.") ? host.endsWith(parts.name.slice(1)) : parts.name === host
 }
 
-export interface Forward extends Schema.Schema.Type<typeof Forward> {}
-export const Forward = Schema.Struct({
+export interface DecryptList extends Schema.Schema.Type<typeof DecryptList> {}
+export const DecryptList = Schema.Struct({
   hosts: Schema.Array(Schema.String).annotate({
-    description: "Every host, or `*.<domain>` pattern, where a credential of the workload can go.",
+    description:
+      "Every host, or `*.<domain>` pattern, where a credential of the workload can go, except `*`, which is `includesAnyHost`.",
   }),
   ports: Schema.Array(Schema.Int).annotate({
-    description: "The ports other than 80 and 443 that a credential’s or an MCP server’s address names.",
+    description: "The ports other than 80 and 443 that a credential’s host or an MCP server’s address names.",
   }),
-  anyHost: Schema.Boolean.annotate({ description: "Whether a credential of the workload goes to any host." }),
+  includesAnyHost: Schema.Boolean.annotate({ description: "Whether a credential of the workload goes to any host." }),
 }).annotate({
-  identifier: "Credential.Forward",
+  identifier: "Credential.DecryptList",
   description:
     "Where a sandbox’s forwarder reads TLS, so that a request with a placeholder goes to the egress. It decides nothing about values: Ren and the egress do.",
 })
@@ -242,7 +259,9 @@ const isHost = Schema.is(Host)
 export const HostsText = Schema.String.check(
   Schema.makeFilter((text) => splitHosts(text).length > 0 || "Add at least one host, such as api.stripe.com."),
   Schema.makeFilter(
-    (text) => splitHosts(text).every(isHost) || "Use host names such as api.stripe.com or *.stripe.com; no IP address.",
+    (text) =>
+      splitHosts(text).every(isHost) ||
+      "Use host names such as api.stripe.com, *.stripe.com or internal.example.com:8443; no IP address.",
   ),
 ).annotate({
   identifier: "Credential.HostsText",

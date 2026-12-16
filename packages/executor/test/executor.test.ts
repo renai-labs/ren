@@ -103,28 +103,53 @@ it.live("runs in the workspace with its environment and the given variables on t
   }),
 )
 
-it.live("in split mode a command first writes the decrypt list it brings, for the machine's forwarder", () =>
-  Effect.gen(function* () {
-    const home = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-home-")))
-    const split = Layer.fresh(Sandbox.layer).pipe(
-      Layer.provide(BunServices.layer),
-      Layer.provide(
-        ConfigProvider.layer(
-          ConfigProvider.fromUnknown({
-            EXECUTOR_ENVIRONMENT_ID: Hand.ID.create(),
-            EXECUTOR_WORKSPACE: workspace,
-            HOME: home,
-            REN_EGRESS_FORWARD: "https://egress.ren.test",
-          }),
-        ),
+const withForwarderFolder = (folder: string) =>
+  Layer.fresh(Sandbox.layer).pipe(
+    Layer.provide(BunServices.layer),
+    Layer.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          EXECUTOR_ENVIRONMENT_ID: Hand.ID.create(),
+          EXECUTOR_WORKSPACE: workspace,
+          REN_FORWARD_DIR: folder,
+        }),
       ),
-    )
-    const forward = { hosts: ["api.github.com"], ports: [8443], anyHost: false }
-    const written = yield* run({ command: "cat", arguments: [join(home, ".ren", "forward-hosts.json")], forward }).pipe(
+    ),
+  )
+
+it.live(
+  "in split mode commands write the decrypt list they bring for the forwarder, also when they start together",
+  () =>
+    Effect.gen(function* () {
+      const folder = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-forward-")))
+      const decryptList = { hosts: ["api.github.com"], ports: [8443], includesAnyHost: false }
+      const exits = yield* Effect.forEach(
+        [1, 2, 3],
+        () =>
+          run({ command: "true", arguments: [], decryptList }).pipe(
+            Effect.flatMap((process) => collect(process.events)),
+            Effect.map((output) => output.exit),
+          ),
+        { concurrency: "unbounded" },
+      ).pipe(Effect.provide(withForwarderFolder(folder)))
+      expect(exits).toEqual([1, 2, 3].map(() => ({ type: "exit", exitCode: 0, signal: null })))
+      expect(yield* Effect.promise(() => Bun.file(join(folder, "decrypt-list.json")).json())).toEqual(decryptList)
+      expect(yield* Effect.promise(() => readdir(folder))).toEqual(["decrypt-list.json"])
+    }),
+)
+
+it.live("a decrypt list that cannot be written does not stop the command", () =>
+  Effect.gen(function* () {
+    const missing = join(tmpdir(), crypto.randomUUID(), "gone")
+    const output = yield* run({
+      command: "echo",
+      arguments: ["ran"],
+      decryptList: { hosts: [], ports: [], includesAnyHost: false },
+    }).pipe(
       Effect.flatMap((process) => collect(process.events)),
-      Effect.provide(split),
+      Effect.provide(withForwarderFolder(missing)),
     )
-    expect(JSON.parse(written.stdout)).toEqual(forward)
+    expect(output).toMatchObject({ stdout: "ran\n", exit: { type: "exit", exitCode: 0, signal: null } })
   }),
 )
 

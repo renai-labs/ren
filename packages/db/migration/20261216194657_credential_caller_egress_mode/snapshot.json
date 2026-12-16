@@ -1,7 +1,7 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "f7176eca-693b-426f-901f-4cc46cf3bcce",
+  "id": "5cd3032c-0e0f-4e28-b3e2-a91001fc3f9a",
   "prevIds": [
     "54e97407-790e-4177-8b8c-c01cf3f30627"
   ],
@@ -5097,9 +5097,9 @@
     {
       "type": "text",
       "typeSchema": null,
-      "notNull": false,
+      "notNull": true,
       "dimensions": 0,
-      "default": null,
+      "default": "'proxy'",
       "generated": null,
       "identity": null,
       "name": "egress_mode",

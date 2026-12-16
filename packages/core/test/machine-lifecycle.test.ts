@@ -8,6 +8,7 @@ import { Clock, DateTime, Deferred, Duration, Effect, ErrorReporter, Fiber, Opti
 import { TestClock } from "effect/testing"
 import { MachineLifecycle } from "../src/machine-lifecycle.js"
 import { MachineProvider } from "../src/machine-provider.js"
+import { SandboxEgress } from "../src/sandbox-egress.js"
 import { testEffect } from "./lib/effect.js"
 
 const reports: Array<string> = []
@@ -48,12 +49,13 @@ const kindWith = (options: {
       system: "system",
       sample: Option.none<MachineProvider.Sample>(),
       held: Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
-      route: (_generation: number) => Option.some<MachineProvider.Route>(MachineProvider.direct),
+      traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
     const running = new Set<Hand.ID>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
-    const routes: Array<MachineProvider.Route> = []
+    const traffics: Array<MachineProvider.EgressTraffic> = []
+    const machineCans: Array<SandboxEgress.MachineCan> = []
     const variables: Array<Readonly<Record<string, string>>> = []
     const steps: Array<ReadonlyArray<string>> = []
     const updated: Array<string> = []
@@ -83,7 +85,7 @@ const kindWith = (options: {
       create: (input) => {
         images.push(input.image)
         networks.push(input.network.hosts)
-        routes.push({ proxy: input.network.proxy, forward: input.network.forward })
+        traffics.push(input.network.egressTraffic)
         variables.push(input.variables)
         if (switches.capacity || switches.full) {
           switches.capacity = false
@@ -124,7 +126,14 @@ const kindWith = (options: {
       kind: "hand",
       egress: {
         enabled: Boolean(options.egress),
-        routeFor: (machine) => Effect.sync(() => switches.route(machine.workload.generation)),
+        trafficFor: (machine, machineCan) =>
+          Effect.suspend(() => {
+            machineCans.push(machineCan)
+            return Option.match(switches.traffic(machine.workload.generation), {
+              onNone: () => Effect.fail(new SandboxEgress.ForwardUnavailable({ message: "cannot forward" })),
+              onSome: Effect.succeed,
+            })
+          }),
         retire: () => Effect.void,
       },
       workload: (row) => ({ kind: "hand", id: row.id, generation: row.generation }),
@@ -221,7 +230,21 @@ const kindWith = (options: {
       })
       return id
     }
-    return { machines, switches, destroyed, updated, read, update, add, images, networks, routes, variables, steps }
+    return {
+      machines,
+      switches,
+      destroyed,
+      updated,
+      read,
+      update,
+      add,
+      images,
+      networks,
+      traffics,
+      machineCans,
+      variables,
+      steps,
+    }
   })
 
 const kind = kindWith({ canUpdateInPlace: true })
@@ -242,22 +265,49 @@ describe("MachineLifecycle", () => {
     }),
   )
 
-  it.effect("a machine with the forward route starts its forwarder for the egress's forward entry", () =>
+  it.effect("a machine whose credential requests go to the forward entry starts its forwarder for it", () =>
     Effect.gen(function* () {
       const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
       memory.switches.boots = true
-      const forward = { url: "https://egress.ren.test", username: "ren-a", password: Redacted.make("secret") }
-      memory.switches.route = () => Option.some({ proxy: Option.none(), forward: Option.some(forward) })
+      const entry = { url: "https://egress.ren.test", username: "ren-a", password: Redacted.make("secret") }
+      const traffic = { _tag: "CredentialRequests", entry } as const
+      memory.switches.traffic = () => Option.some(traffic)
       const id = memory.add()
       yield* memory.machines.access(id)
       expect(memory.variables[0]).toMatchObject({ REN_EGRESS: "1", REN_EGRESS_FORWARD: "https://egress.ren.test" })
-      expect(memory.routes).toEqual([{ proxy: Option.none(), forward: Option.some(forward) }])
+      expect(memory.traffics).toEqual([traffic])
       expect(yield* memory.read(id)).toMatchObject({ phase: "ready", egress: true })
     }),
   )
 
+  it.effect("only a machine on the current system image, or a template image built on it, can forward", () =>
+    Effect.gen(function* () {
+      const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
+      memory.switches.boots = true
+      const template = (system: string) =>
+        ({
+          config: {},
+          image: Option.some({
+            name: `template-on-${system}`,
+            template: { environmentTemplateId: templateId, config: {}, system },
+          }),
+          hosts: Option.none(),
+        }) satisfies MachineLifecycle.DesiredSetup
+      yield* memory.machines.access(memory.add())
+      memory.switches.wanted = template("system")
+      yield* memory.machines.access(memory.add())
+      memory.switches.wanted = template("older")
+      yield* memory.machines.access(memory.add())
+      expect(memory.machineCans).toEqual([
+        { egress: true, forward: true },
+        { egress: true, forward: true },
+        { egress: true, forward: false },
+      ])
+    }),
+  )
+
   it.effect(
-    "a machine whose egress route Ren cannot serve is replaced at its wake; the next generation gets a route",
+    "a machine whose egress traffic Ren cannot serve is replaced at its wake; the next generation gets its traffic",
     () =>
       Effect.gen(function* () {
         const memory = yield* kindWith({ canUpdateInPlace: true, egress: true })
@@ -268,12 +318,12 @@ describe("MachineLifecycle", () => {
           password: Redacted.make("secret"),
           ca: Option.none(),
         }
-        const proxied = Option.some<MachineProvider.Route>({ proxy: Option.some(proxy), forward: Option.none() })
-        memory.switches.route = () => proxied
+        const proxied = Option.some<MachineProvider.EgressTraffic>({ _tag: "All", proxy })
+        memory.switches.traffic = () => proxied
         const id = memory.add()
         yield* memory.machines.access(id)
         yield* TestClock.adjust(Duration.minutes(11))
-        memory.switches.route = (generation) => (generation === 1 ? Option.none() : proxied)
+        memory.switches.traffic = (generation) => (generation === 1 ? Option.none() : proxied)
         yield* memory.machines.access(id)
         expect(yield* memory.read(id)).toMatchObject({ generation: 2, phase: "ready", egress: true })
         expect(memory.destroyed).toEqual([1])

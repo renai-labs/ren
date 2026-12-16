@@ -59,9 +59,9 @@ export const SpawnInput = Schema.Struct({
   arguments: Schema.Array(Schema.String),
   directory: Schema.optionalKey(Schema.String),
   variables: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
-  forward: Schema.optionalKey(Credential.Forward).annotate({
+  decryptList: Schema.optionalKey(Credential.DecryptList).annotate({
     description:
-      "Where this machine’s forwarder reads TLS in split mode. The executor writes it to ~/.ren/forward-hosts.json before the process starts.",
+      "Where this machine’s forwarder reads TLS in split mode. The executor writes it for the forwarder before the process starts.",
   }),
   shell: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.String])),
   hasStdin: Schema.optionalKey(Schema.Boolean),

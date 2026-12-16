@@ -223,9 +223,8 @@ const setup = Effect.fnUntraced(function* () {
   yield* Seed.session({ organizationId, spaceId: space.id, createdBy: ada.userId, brainId })
   const placement = yield* callers.issue(
     { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId },
-    "ProxyLogin",
+    { egressMode: "proxy" },
   )
-  if (placement.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
   const proof: CredentialCallers.Proof = {
     kind: "ProxyLogin",
     username: placement.username,
@@ -319,6 +318,30 @@ describe("Egress.resolve", () => {
     }),
   )
 
+  it.live("a credential for any host goes only to the hosts on the machine's host list, as its provider reads it", () =>
+    Effect.gen(function* () {
+      const resolver = yield* Egress.Service
+      const credentials = yield* Credentials.Service
+      const database = yield* Database.Service
+      const found = yield* setup()
+      yield* credentials.create(found.ada, {
+        owner: { kind: "space", spaceId: found.space.id },
+        label: "ANY_KEY",
+        hosts: [Credential.anyHost],
+        value: { type: "key", value: Redacted.make("sk_any") },
+      })
+      yield* database.db
+        .update(Database.Schema.brain)
+        .set({ network_hosts: ["api.linear.app", "*.stripe.com"] })
+        .where(eq(Database.Schema.brain.id, found.brainId))
+      const resolve = (host: string) => resolver.resolve(all, request(found.proof, host, ["ren:ANY_KEY"]))
+      expect(yield* resolve("evil.example.com")).toEqual({ allow: false, reason: "host_not_allowed" })
+      expect(yield* resolve("api.linear.app")).toMatchObject({ allow: true })
+      expect(yield* resolve("stripe.com")).toMatchObject({ allow: true })
+      expect(yield* resolve("api.stripe.com")).toMatchObject({ allow: true })
+    }),
+  )
+
   it.live("a remote hand's placeholder becomes the key of its space, as its brain's does", () =>
     Effect.gen(function* () {
       const resolver = yield* Egress.Service
@@ -342,9 +365,8 @@ describe("Egress.resolve", () => {
       })
       const hand = yield* callers.issue(
         { workload: { kind: "hand", id: environmentId, generation: 1 }, organizationId: found.organizationId },
-        "ProxyLogin",
+        { egressMode: "proxy" },
       )
-      if (hand.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
       const reply = yield* resolver.resolve(
         all,
         request({ kind: "ProxyLogin", username: hand.username, password: hand.password }, "api.stripe.com", [
@@ -549,7 +571,7 @@ describe("Egress.resolve", () => {
 
 describe("A sandbox forwarder's decrypt list", () => {
   it.live(
-    "it names every host where a resolve gives a value, with the same patterns, and the ports the caller names; a credential for any host only sets the flag",
+    "it names every host where a resolve gives a value, with the same patterns, and the ports they name; a credential for any host only sets the flag",
     () =>
       Effect.gen(function* () {
         const resolver = yield* Egress.Service
@@ -560,23 +582,29 @@ describe("A sandbox forwarder's decrypt list", () => {
         yield* credentials.create(found.ada, {
           owner: { kind: "space", spaceId: found.space.id },
           label: "STRIPE_API_KEY",
-          hosts: ["api.stripe.com", "*.stripe.dev"],
+          hosts: ["api.stripe.com", "*.stripe.dev", "internal.stripe.com:8443"],
           value: { type: "key", value: Redacted.make("sk_live_real") },
         })
-        const forward = yield* env.forward(workload, [8443, 443])
-        expect(forward).toMatchObject({ ports: [8443], anyHost: false })
-        expect(forward.hosts).toEqual(expect.arrayContaining(["api.ren.test", "api.stripe.com", "*.stripe.dev"]))
+        const list = (yield* env.of(workload, [])).decryptList
+        expect(list).toMatchObject({ ports: [8443], includesAnyHost: false })
+        expect(list.hosts).toEqual(
+          expect.arrayContaining(["api.ren.test", "api.stripe.com", "*.stripe.dev", "internal.stripe.com"]),
+        )
         expect(
           yield* resolver.resolve(all, request(found.proof, "eu.stripe.dev", ["ren:STRIPE_API_KEY"])),
         ).toMatchObject({ allow: true })
+        const onPort = (port: number) =>
+          resolver.resolve(all, { ...request(found.proof, "internal.stripe.com", ["ren:STRIPE_API_KEY"]), port })
+        expect(yield* onPort(8443)).toMatchObject({ allow: true })
+        expect(yield* onPort(443)).toMatchObject({ allow: false, reason: "host_not_allowed" })
         yield* credentials.create(found.ada, {
           owner: { kind: "space", spaceId: found.space.id },
           label: "ANY_KEY",
           hosts: ["*"],
           value: { type: "key", value: Redacted.make("any-real") },
         })
-        const any = yield* env.forward(workload, [])
-        expect(any.anyHost).toBe(true)
+        const any = (yield* env.of(workload, [])).decryptList
+        expect(any.includesAnyHost).toBe(true)
         expect(any.hosts).not.toContain("*")
       }),
   )
@@ -894,9 +922,8 @@ describe("Egress.unauthorized", () => {
               : Brain.ofSession(yield* Seed.session(owner))
           const placement = yield* callers.issue(
             { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId: found.organizationId },
-            "ProxyLogin",
+            { egressMode: "proxy" },
           )
-          if (placement.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
           const proof: CredentialCallers.Proof = {
             kind: "ProxyLogin",
             username: placement.username,
@@ -1066,9 +1093,8 @@ describe("GitHub through the egress", () => {
             workload: { kind: "hand", id: Hand.ID.make(`env_${found.brainId.slice(4)}`), generation: 1 },
             organizationId: found.organizationId,
           },
-          "ProxyLogin",
+          { egressMode: "proxy" },
         )
-        if (hand.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
         const fromHand = yield* resolver.resolve(
           all,
           request({ kind: "ProxyLogin", username: hand.username, password: hand.password }, "github.com", [
@@ -1128,8 +1154,10 @@ describe("GitHub through the egress", () => {
             createdBy: found.ada.userId,
           })
           const workload = { kind: "brain", id: Brain.ofSession(sessionId), generation: 1 } as const
-          const placement = yield* callers.issue({ workload, organizationId: found.organizationId }, "ProxyLogin")
-          if (placement.kind !== "ProxyLogin") return yield* Effect.die(new Error("expected a proxy login"))
+          const placement = yield* callers.issue(
+            { workload, organizationId: found.organizationId },
+            { egressMode: "proxy" },
+          )
           return {
             workload,
             proof: { kind: "ProxyLogin" as const, username: placement.username, password: placement.password },
@@ -1139,7 +1167,7 @@ describe("GitHub through the egress", () => {
         expect(values(yield* resolver.resolve(all, request(mine.proof, "api.github.com", ["ren:GITHUB"])))).toEqual([
           { op: "replace", placeholder: "ren:GITHUB", value: "ghu_ada", in: ["header"] },
         ])
-        expect(yield* env.of(mine.workload)).toMatchObject({
+        expect((yield* env.of(mine.workload, [])).env).toMatchObject({
           variables: { GIT_AUTHOR_NAME: "ada-gh", GIT_AUTHOR_EMAIL: "42+ada-gh@users.noreply.github.com" },
           placeholders: { GITHUB_TOKEN: "ren:GITHUB" },
         })
@@ -1147,7 +1175,9 @@ describe("GitHub through the egress", () => {
         expect(values(yield* resolver.resolve(all, request(shared.proof, "api.github.com", ["ren:GITHUB"])))).toEqual([
           { op: "replace", placeholder: "ren:GITHUB", value: expect.stringMatching(/^ghs_/u), in: ["header"] },
         ])
-        expect(yield* env.of(shared.workload)).toMatchObject({ variables: { GIT_AUTHOR_NAME: "ren-test[bot]" } })
+        expect((yield* env.of(shared.workload, [])).env).toMatchObject({
+          variables: { GIT_AUTHOR_NAME: "ren-test[bot]" },
+        })
       }),
   )
 
@@ -1169,9 +1199,9 @@ describe("GitHub through the egress", () => {
         const env = yield* CredentialEnv.Service
         const found = yield* setup()
         const workload = { kind: "brain", id: found.brainId, generation: 1 } as const
-        expect(yield* env.of(workload)).toEqual({ variables: {}, placeholders: {} })
+        expect((yield* env.of(workload, [])).env).toEqual({ variables: {}, placeholders: {} })
         yield* installGitHub(found.organizationId)
-        expect(yield* env.of(workload)).toEqual({
+        expect((yield* env.of(workload, [])).env).toEqual({
           variables: {
             GITHUB_URL: "https://github.com",
             GITHUB_API_URL: expect.stringMatching(/^http:\/\/127\.0\.0\.1:\d+$/u),

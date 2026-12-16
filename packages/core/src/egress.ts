@@ -1,9 +1,13 @@
 export * as Egress from "./egress.js"
 
+import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
+import { Brain } from "@ren/schema/brain"
 import { Credential } from "@ren/schema/credential"
+import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
 import { Workload } from "@ren/schema/workload"
+import { eq } from "drizzle-orm"
 import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect"
 import { AppProfiles } from "./app/profiles.js"
 import { CredentialCallers } from "./credential-callers.js"
@@ -12,6 +16,7 @@ import { CredentialSource } from "./credential-source.js"
 import { Credentials } from "./credentials.js"
 import { EgressControl } from "./egress-control.js"
 import { Injection } from "./injection.js"
+import { MachineNetwork } from "./machine-network.js"
 
 // oxlint-disable-next-line ren/no-comments -- Ren's own egress authenticates with mTLS and may name a connection by the login it checked (`Login` proof). Another proxy is limited to its orgs.
 export interface Principal {
@@ -69,6 +74,7 @@ export const layer = Layer.effect(
     const refresh = yield* CredentialRefresh.Service
     const control = yield* EgressControl.Service
     const profiles = yield* AppProfiles.Service
+    const database = yield* Database.Service
 
     // oxlint-disable-next-line ren/no-comments -- Reach decides which profiles' credentials are candidates; Credentials never reads reach.
     const candidatesOf = Effect.fnUntraced(function* (scope: Credentials.Scope) {
@@ -77,6 +83,23 @@ export const layer = Layer.effect(
         scope,
         reached.map((profile) => profile.id),
       )
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- The host list the machine's provider last got; none for any host. A machine whose credential requests go to the forward entry reaches any target through it, so Ren keeps the list there.
+    const hostListOf = Effect.fnUntraced(function* (workload: Workload.Info) {
+      const rows =
+        workload.kind === "brain"
+          ? yield* database.db
+              .select({ hosts: Database.Schema.brain.network_hosts })
+              .from(Database.Schema.brain)
+              .where(eq(Database.Schema.brain.id, Brain.ID.make(workload.id)))
+              .pipe(Effect.orDie)
+          : yield* database.db
+              .select({ hosts: Database.Schema.environment.network_hosts })
+              .from(Database.Schema.environment)
+              .where(eq(Database.Schema.environment.id, Hand.ID.make(workload.id)))
+              .pipe(Effect.orDie)
+      return Option.fromNullishOr(rows.at(0)?.hosts)
     })
 
     const caller = Effect.fnUntraced(function* (principal: Principal, proof: CredentialCallers.Proof) {
@@ -159,6 +182,13 @@ export const layer = Layer.effect(
         const scope = yield* credentials.scopeOf(found.success.workload)
         if (Option.isNone(scope)) return deny("unknown_workload")
         const workload = Workload.key(found.success.workload)
+        const hostList = yield* hostListOf(found.success.workload)
+        if (Option.isSome(hostList) && !MachineNetwork.allows(hostList.value, request.host)) {
+          yield* Effect.logInfo("Egress denied a request outside the machine's host list").pipe(
+            Effect.annotateLogs({ workload, host: request.host }),
+          )
+          return deny("host_not_allowed")
+        }
         const matched = Credentials.match(yield* candidatesOf(scope.value), request)
         if (!matched.ok) {
           yield* Effect.logInfo("Egress denied a request").pipe(

@@ -1,1 +1,0 @@
-ALTER TABLE "credential_caller" ADD COLUMN "egress_mode" text;

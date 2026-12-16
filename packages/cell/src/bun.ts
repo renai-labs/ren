@@ -3,6 +3,7 @@ import { BunServices } from "@effect/platform-bun"
 import type { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { Observability } from "@ren/schema/observability"
 import { Session } from "@ren/schema/session"
+import { Forwarder } from "@ren/hand-api/forwarder"
 import { PostHog } from "@ren/telemetry/posthog"
 import {
   Deferred,
@@ -14,12 +15,13 @@ import {
   Metric,
   Option,
   Ref,
+  Schedule,
   Schema,
   Scope,
   Stream,
 } from "effect"
 import { mkdirSync } from "node:fs"
-import { rename, rm } from "node:fs/promises"
+import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { OtlpExporter } from "effect/observability"
 import manifest from "../package.json"
@@ -108,24 +110,25 @@ const info = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- In split mode the machine's forwarder reads its decrypt list from this file at each new connection. A rename replaces it whole, and an unchanged list leaves it alone.
-const forwardHosts = join(state, "forward-hosts.json")
-const forwardWriter = Layer.succeed(CredentialEnv.ForwardWriter, (forward) =>
-  process.env.REN_EGRESS_FORWARD
-    ? Effect.promise(async () => {
-        const content = JSON.stringify(forward)
-        const file = Bun.file(forwardHosts)
-        if ((await file.exists()) && (await file.text()) === content) return
-        await Bun.write(`${forwardHosts}.next`, content)
-        await rename(`${forwardHosts}.next`, forwardHosts)
-      })
-    : Effect.void,
+// oxlint-disable-next-line ren/no-comments -- In split mode start.js gives the brain the folder of the machine's forwarder: the brain writes its decrypt list there at each pull, and relays the forwarder's events to its logs.
+const forwarderFolder = process.env.REN_FORWARD_DIR
+const decryptListWriter = Layer.succeed(CredentialEnv.DecryptListWriter, (list) =>
+  forwarderFolder ? Forwarder.writeDecryptList(forwarderFolder, list) : Effect.void,
 )
+const forwarderEvents = forwarderFolder
+  ? Layer.effectDiscard(
+      Forwarder.relayEvents(forwarderFolder).pipe(
+        Effect.repeat(Schedule.spaced("30 seconds")),
+        Effect.withErrorReporting,
+        Effect.forkScoped,
+      ),
+    )
+  : Layer.empty
 
-const base = Layer.mergeAll(Cell.activityLayer, Cell.hostLayer).pipe(
+const base = Layer.mergeAll(Cell.activityLayer, Cell.hostLayer, forwarderEvents).pipe(
   Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
   Layer.provideMerge(info),
-  Layer.provide(forwardWriter),
+  Layer.provide(decryptListWriter),
 )
 
 const runtime = ManagedRuntime.make(

@@ -1,0 +1,1 @@
+ALTER TABLE "credential_caller" ADD COLUMN "egress_mode" text DEFAULT 'proxy' NOT NULL;

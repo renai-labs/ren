@@ -12,7 +12,6 @@ export const Proof = Schema.Union([
     password: Schema.RedactedFromValue(Schema.String),
   }),
   Schema.Struct({ kind: Schema.Literal("Login"), username: Schema.String }),
-  Schema.Struct({ kind: Schema.Literal("Token"), token: Schema.String }),
 ]).annotate({
   identifier: "Egress.Proof",
   description:

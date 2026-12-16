@@ -12,8 +12,8 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@ren/cell/CredentialEnv") {}
 
 // oxlint-disable-next-line ren/no-comments -- Writes the decrypt list of the machine's forwarder. Only a brain in a sandbox with a forwarder has one.
-export class ForwardWriter extends Context.Reference<(forward: Credential.Forward) => Effect.Effect<void>>(
-  "@ren/cell/CredentialEnv/ForwardWriter",
+export class DecryptListWriter extends Context.Reference<(list: Credential.DecryptList) => Effect.Effect<void>>(
+  "@ren/cell/CredentialEnv/DecryptListWriter",
   { defaultValue: () => () => Effect.void },
 ) {}
 
@@ -22,10 +22,10 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const state = yield* Ref.make<HandConnections.Env>({ variables: {}, placeholders: {} })
-    const write = yield* ForwardWriter
+    const write = yield* DecryptListWriter
     return Service.of({
       current: Ref.get(state),
-      apply: (env) => Ref.set(state, env).pipe(Effect.andThen(env.forward ? write(env.forward) : Effect.void)),
+      apply: (env) => Ref.set(state, env).pipe(Effect.andThen(env.decryptList ? write(env.decryptList) : Effect.void)),
     })
   }),
 )

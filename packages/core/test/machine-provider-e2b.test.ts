@@ -193,7 +193,7 @@ describe("E2BSandbox with an egress", () => {
         config: {},
         variables: { REN_BRAIN_ID: "brn_01" },
         image: Option.none(),
-        network: { proxy: Option.some(proxy), forward: Option.none(), hosts: Option.none() },
+        network: { egressTraffic: { _tag: "All", proxy }, hosts: Option.none() },
       })
       const create = seen.find((request) => request.path === "/sandboxes" && request.method === "POST")
       expect(JSON.parse(create?.body ?? "{}")).toMatchObject({ network })
@@ -203,8 +203,7 @@ describe("E2BSandbox with an egress", () => {
 
       seen.length = 0
       yield* provider.connect(created.binding, {
-        proxy: Option.some(proxy),
-        forward: Option.none(),
+        egressTraffic: { _tag: "All", proxy },
         hosts: Option.none(),
       })
       const update = seen.find((request) => request.path === "/sandboxes/sbx_1/network")
@@ -251,7 +250,7 @@ describe("E2BSandbox with an egress", () => {
         config: {},
         variables: {},
         image: Option.none(),
-        network: { proxy: Option.some(proxy), forward: Option.none(), hosts: Option.none() },
+        network: { egressTraffic: { _tag: "All", proxy }, hosts: Option.none() },
       })
       expect(
         seen
@@ -362,7 +361,7 @@ describe("E2BSandbox with the forward entry", () => {
           config: {},
           variables: { REN_BRAIN_ID: "brn_split" },
           image: Option.none(),
-          network: { proxy: Option.none(), forward: Option.some(forward), hosts: Option.none() },
+          network: { egressTraffic: { _tag: "CredentialRequests", entry: forward }, hosts: Option.none() },
         })
         const rules = { "egress.ren.dev": [{ transform: { headers: { "X-Ren-Login": "ren-login:secret" } } }] }
         const create = JSON.parse(
@@ -373,8 +372,7 @@ describe("E2BSandbox with the forward entry", () => {
 
         seen.length = 0
         yield* provider.connect(created.binding, {
-          proxy: Option.none(),
-          forward: Option.some(forward),
+          egressTraffic: { _tag: "CredentialRequests", entry: forward },
           hosts: Option.some(["api.example.com"]),
         })
         const update = seen.find((request) => request.path === "/sandboxes/sbx_1/network")
@@ -398,8 +396,7 @@ describe("E2BSandbox templates on a machine", () => {
         image: Option.some("ren-template-x:abc"),
         variables: {},
         network: {
-          proxy: Option.some(proxy),
-          forward: Option.none(),
+          egressTraffic: { _tag: "All", proxy },
           hosts: Option.some(["api.example.com", "*.example.org"]),
         },
       })
@@ -410,8 +407,7 @@ describe("E2BSandbox templates on a machine", () => {
       expect(create).toMatchObject({ templateID: "ren-template-x:abc", network: limited })
       seen.length = 0
       yield* provider.connect(created.binding, {
-        proxy: Option.some(proxy),
-        forward: Option.none(),
+        egressTraffic: { _tag: "All", proxy },
         hosts: Option.some(["api.example.com"]),
       })
       const update = seen.find((request) => request.path === "/sandboxes/sbx_1/network")
