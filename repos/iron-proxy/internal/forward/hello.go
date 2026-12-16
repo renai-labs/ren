@@ -2,7 +2,9 @@ package forward
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +20,39 @@ var errHelloRead = errors.New("client hello read")
 type hello struct {
 	sni    string
 	protos []string
+	// client names the program's TLS stack: the same program sends the same
+	// lists in each ClientHello.
+	client string
+}
+
+// fingerprint hashes the lists of a ClientHello that a TLS library sets:
+// cipher suites, curves, signature schemes and versions. GREASE values, which
+// BoringSSL picks at random, are left out.
+func fingerprint(info *tls.ClientHelloInfo) string {
+	var parts []string
+	add := func(values ...uint16) {
+		var kept []string
+		for _, value := range values {
+			if value&0x0f0f != 0x0a0a {
+				kept = append(kept, fmt.Sprint(value))
+			}
+		}
+		parts = append(parts, fmt.Sprint(kept))
+	}
+	add(info.CipherSuites...)
+	curves := make([]uint16, len(info.SupportedCurves))
+	for i, curve := range info.SupportedCurves {
+		curves[i] = uint16(curve)
+	}
+	add(curves...)
+	schemes := make([]uint16, len(info.SignatureSchemes))
+	for i, scheme := range info.SignatureSchemes {
+		schemes[i] = uint16(scheme)
+	}
+	add(schemes...)
+	add(info.SupportedVersions...)
+	sum := sha256.Sum256([]byte(fmt.Sprint(parts)))
+	return hex.EncodeToString(sum[:8])
 }
 
 // peekHello reads a TLS ClientHello from conn with crypto/tls, and returns
@@ -29,7 +64,7 @@ func peekHello(conn net.Conn) (hello, []byte, error) {
 	var called bool
 	server := tls.Server(rec, &tls.Config{
 		GetConfigForClient: func(info *tls.ClientHelloInfo) (*tls.Config, error) {
-			found = hello{sni: info.ServerName, protos: info.SupportedProtos}
+			found = hello{sni: info.ServerName, protos: info.SupportedProtos, client: fingerprint(info)}
 			called = true
 			return nil, errHelloRead
 		},

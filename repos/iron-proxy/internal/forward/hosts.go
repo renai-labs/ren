@@ -90,38 +90,45 @@ func matches(pattern, host string) bool {
 	return pattern == host
 }
 
-// learned holds the hosts that this forwarder stopped decrypting, because a
-// program refused its certificate or the target asked for a client
-// certificate.
+// anyClient marks a host that the forwarder copies for every program: its
+// target asks for a client certificate, which only the program has.
+const anyClient = "*"
+
+// learned holds the hosts that this forwarder stopped decrypting: per
+// program's TLS stack when the program refused its certificate, so another
+// program keeps its credentials there; for every program when the target
+// asked for a client certificate.
 type learned struct {
 	logger *slog.Logger
 	mu     sync.Mutex
 	hosts  map[string]struct{}
 }
 
-func (l *learned) has(host string) bool {
+func (l *learned) has(host, client string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	_, ok := l.hosts[host]
-	return ok
+	_, forClient := l.hosts[host+"|"+client]
+	_, forAll := l.hosts[host+"|"+anyClient]
+	return forClient || forAll
 }
 
-func (l *learned) add(host, reason string) {
+func (l *learned) add(host, client, reason string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if _, ok := l.hosts[host]; ok {
+	if _, ok := l.hosts[host+"|"+client]; ok {
 		return
 	}
-	l.hosts[host] = struct{}{}
-	l.logger.Info("forward: learned a host to copy", slog.String("host", host), slog.String("reason", reason))
+	l.hosts[host+"|"+client] = struct{}{}
+	l.logger.Info("forward: learned a host to copy", slog.String("host", host), slog.String("client", client), slog.String("reason", reason))
 }
 
-// decrypts says whether the forwarder decrypts a TLS connection to host. It
-// never decrypts its egress's host: a credential request to the forward entry
-// would come back into it without the sandbox's login.
-func (f *Forwarder) decrypts(host string, list List) bool {
+// decrypts says whether the forwarder decrypts a TLS connection of a client
+// (a ClientHello fingerprint) to host. It never decrypts its egress's host: a
+// credential request to the forward entry would come back into it without
+// the sandbox's login.
+func (f *Forwarder) decrypts(host, client string, list List) bool {
 	host = strings.ToLower(host)
-	if f.learned.has(host) || host == strings.ToLower(f.cfg.Egress.Hostname()) {
+	if f.learned.has(host, client) || host == strings.ToLower(f.cfg.Egress.Hostname()) {
 		return false
 	}
 	match := func(pattern string) bool { return matches(pattern, host) }
