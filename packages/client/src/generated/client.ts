@@ -165,6 +165,8 @@ import type {
   SessionCreateOutput,
   SessionArchiveInput,
   SessionArchiveOutput,
+  SessionAssignInput,
+  SessionAssignOutput,
   ChatAccessInput,
   ChatAccessOutput,
   ChatMessagesInput,
@@ -1649,6 +1651,18 @@ export function make(options: ClientOptions) {
             path: `/sessions/${encodeURIComponent(input.id)}`,
             successStatus: 200,
             declaredStatuses: [401, 403, 404, 409],
+            empty: false,
+          },
+          requestOptions,
+        ),
+      assign: (input: SessionAssignInput, requestOptions?: RequestOptions) =>
+        request<SessionAssignOutput>(
+          {
+            method: "POST",
+            path: `/sessions/${encodeURIComponent(input.id)}/assign`,
+            body: { agentId: input["agentId"] },
+            successStatus: 200,
+            declaredStatuses: [400, 401, 403, 404, 409],
             empty: false,
           },
           requestOptions,

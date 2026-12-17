@@ -2,8 +2,7 @@ export * as Mentions from "./mentions.js"
 
 import type { FileSystem } from "@ren/schema/file-system"
 import type { SessionCatalog } from "@ren/schema/session/catalog"
-import { SessionMessage } from "@ren/schema/session/message"
-import { Session } from "@ren/schema/session"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { Search } from "@ren/schema/search"
 import { Schema } from "effect"
 
@@ -47,27 +46,9 @@ export const target = (input: string, found: ReadonlyArray<Token>, agents: Reado
   return ids.size === 1 ? agents.find((agent) => ids.has(agent.id))?.id : undefined
 }
 
-export const handoff = (
-  current: { readonly agentId: string | null | undefined; readonly spaceId: string | undefined },
-  agentId: string | undefined,
-  message: {
-    readonly id?: SessionMessage.ID
-    readonly text: string
-    readonly files?: ReadonlyArray<SessionMessage.DriveFile>
-  },
-) => {
-  if (!agentId || current.agentId === agentId || !current.spaceId) return
-  return {
-    id: Session.ID.create(),
-    spaceId: current.spaceId,
-    agentId,
-    message: {
-      id: message.id ?? SessionMessage.ID.create(),
-      text: message.text,
-      ...(message.files?.length && { files: message.files.map((file) => ({ path: file.path, name: file.name })) }),
-    },
-  }
-}
+// oxlint-disable-next-line ren/no-comments -- The agent a message hands its chat to: the one it mentions, unless that one answers already.
+export const handover = (current: string | null | undefined, mentioned: string | undefined) =>
+  mentioned && mentioned !== current ? mentioned : undefined
 
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({
   kind: "agent",

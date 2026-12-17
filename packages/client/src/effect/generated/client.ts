@@ -1042,11 +1042,22 @@ type SessionArchiveInput = { readonly id: SessionArchiveRequest["params"]["id"] 
 const EndpointSessionArchive = (raw: RawClient["session"]) => (input: SessionArchiveInput) =>
   raw["session.archive"]({ params: { id: input["id"] } }).pipe(Effect.mapError(mapClientError))
 
+type SessionAssignRequest = Parameters<RawClient["session"]["session.assign"]>[0]
+type SessionAssignInput = {
+  readonly id: SessionAssignRequest["params"]["id"]
+  readonly agentId: SessionAssignRequest["payload"]["agentId"]
+}
+const EndpointSessionAssign = (raw: RawClient["session"]) => (input: SessionAssignInput) =>
+  raw["session.assign"]({ params: { id: input["id"] }, payload: { agentId: input["agentId"] } }).pipe(
+    Effect.mapError(mapClientError),
+  )
+
 const adaptGroupSession = (raw: RawClient["session"]) => ({
   list: EndpointSessionList(raw),
   get: EndpointSessionGet(raw),
   create: EndpointSessionCreate(raw),
   archive: EndpointSessionArchive(raw),
+  assign: EndpointSessionAssign(raw),
 })
 
 type ChatAccessRequest = Parameters<RawClient["chat"]["chat.access"]>[0]

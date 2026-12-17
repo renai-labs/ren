@@ -20,7 +20,6 @@ import { SessionMessage } from "@ren/schema/session/message"
 import type { SessionModel } from "@ren/schema/session/model"
 import type { SessionInfo } from "@ren/client"
 import { useMutation, useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
 import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { toast } from "@ren/ui/sonner"
@@ -69,8 +68,7 @@ function useChatSuggestions(input: {
   apps: () => void
 }) {
   const { api } = RouterContext.useRouterContext()
-  const create = useMutation(api.session.create.mutationOptions())
-  const navigate = useNavigate()
+  const assign = useMutation(api.session.assign.mutationOptions())
   const compact = ChatReact.useAction(input.root, (opened, next: SessionModel.Ref | undefined) => opened.compact(next))
   const revert = ChatReact.useAction(input.root, (opened, id: SessionMessage.ID) => opened.revert(id))
   const redo = ChatReact.useAction(input.root, (opened) => opened.redo)
@@ -131,24 +129,15 @@ function useChatSuggestions(input: {
       const text = presentation
         ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
         : resolved.text
-      const next = Mentions.handoff(input, suggestions.target(display), { ...request, text })
-      if (next)
-        return create.mutateAsync({ ...next, model: request.model }).then(() => {
-          void navigate({ to: "/sessions/$sessionId", params: { sessionId: next.id } })
-          toast.success(`Started a new chat with ${suggestions.agent(next.agentId)?.label}`, {
-            description: "It has this message, not the earlier conversation.",
-            action: {
-              label: "Back",
-              onClick: () => void navigate({ to: "/sessions/$sessionId", params: { sessionId: input.root } }),
-            },
-          })
+      const send = () =>
+        prompt({
+          ...request,
+          ...resolved,
+          text,
+          ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
         })
-      return prompt({
-        ...request,
-        ...resolved,
-        text,
-        ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
-      })
+      const agentId = Mentions.handover(input.agentId, suggestions.target(display))
+      return agentId ? assign.mutateAsync({ id: input.root, agentId }).then(send) : send()
     },
   }
 }

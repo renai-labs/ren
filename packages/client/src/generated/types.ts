@@ -7960,6 +7960,13 @@ export type SessionArchiveInput = { readonly id: { readonly id: string }["id"] }
 
 export type SessionArchiveOutput = SessionInfo
 
+export type SessionAssignInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly agentId: { readonly agentId: string | null }["agentId"]
+}
+
+export type SessionAssignOutput = SessionInfo
+
 export type ChatAccessInput = {
   readonly id: { readonly id: string }["id"]
   readonly unreachable?: { readonly unreachable?: "true" | "false" | undefined }["unreachable"]

@@ -683,6 +683,23 @@ export const SessionArchive = (input: Command.Command.Config.Infer<typeof Comman
     (client, request) => client["session"]["archive"]({ ...request.params }),
   )
 
+export const SessionAssign = (input: Command.Command.Config.Infer<typeof Commands.SessionAssign>) =>
+  Operation.run(
+    ClientApi.groups["session"].endpoints["session.assign"],
+    {
+      params: { id: input["id"] },
+      payload: { agentId: input["agentId"] },
+      input: input["input"],
+      labels: { id: "<session>", agentId: "--agent" },
+      lookups: {
+        id: (client, value) => client["session"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+        agentId: (client, value) =>
+          client["agent"]["get"]({ idOrSlug: value }).pipe(Effect.map((found) => found["id"])),
+      },
+    },
+    (client, request) => client["session"]["assign"]({ ...request.params, ...request.payload }),
+  )
+
 export const TaskList = (input: Command.Command.Config.Infer<typeof Commands.TaskList>) =>
   Operation.run(
     ClientApi.groups["task"].endpoints["task.list"],

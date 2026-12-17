@@ -141,8 +141,7 @@ function ChatComposer(props: {
   readonly onStop: () => void
 }) {
   const prompt = ChatReact.usePrompt(props.id)
-  const create = useMutation(Api.query.session.create.mutationOptions())
-  const router = useRouter()
+  const assign = useMutation(Api.query.session.assign.mutationOptions())
   const [draft, setDraft] = useState<Composer.Draft>(Composer.empty)
   const spaceId = props.info?.spaceId
   const attachments = useAttachments({ sessionId: props.id, spaceId, draft, update: setDraft })
@@ -173,24 +172,13 @@ function ChatComposer(props: {
     void mentions
       .prepare()
       .then(async () => {
-        const agentId = mentions.target(text)
-        const files = Composer.files(draft)
-        const resolved = mentions.resolve(text)
-        const next = Mentions.handoff({ agentId: props.info?.agentId, spaceId }, agentId, {
-          id: messageID,
-          text: resolved.text,
-          files,
-        })
-        if (next) {
-          await create.mutateAsync({ ...next, ...models.selection })
-          router.navigate({ pathname: "/chat/[id]", params: { id: next.id } })
-          return
-        }
+        const agentId = Mentions.handover(props.info?.agentId, mentions.target(text))
+        if (agentId) await assign.mutateAsync({ id: props.id, agentId })
         await prompt({
           id: messageID,
           delivery: submission.delivery,
-          files,
-          ...resolved,
+          files: Composer.files(draft),
+          ...mentions.resolve(text),
           ...models.selection,
         })
       })

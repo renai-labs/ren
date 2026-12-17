@@ -81,6 +81,7 @@ import type {
   SessionGetInput,
   SessionCreateInput,
   SessionArchiveInput,
+  SessionAssignInput,
   ChatAccessInput,
   ChatMessagesInput,
   ChatRetryInput,
@@ -1005,6 +1006,14 @@ export function make(client: ReturnType<typeof Ren.make>) {
           mutationOptions({
             mutationKey: ["session", "archive"] as const,
             mutationFn: (input: SessionArchiveInput) => client["session"]["archive"](input),
+          }),
+      },
+      assign: {
+        mutationKey: () => ["session", "assign"] as const,
+        mutationOptions: () =>
+          mutationOptions({
+            mutationKey: ["session", "assign"] as const,
+            mutationFn: (input: SessionAssignInput) => client["session"]["assign"](input),
           }),
       },
     },

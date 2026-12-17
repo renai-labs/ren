@@ -6836,6 +6836,104 @@
         "summary": "Archive session"
       }
     },
+    "/sessions/{id}/assign": {
+      "post": {
+        "tags": ["session"],
+        "operationId": "session.assign",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "schema": {
+              "$ref": "#/components/schemas/Session.ID"
+            },
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session.Info",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session.Info"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "InvalidRequestError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvalidRequestErrorEncoded"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "UnauthorizedError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnauthorizedErrorEncoded"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ForbiddenError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForbiddenErrorEncoded"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "NotFoundError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotFoundErrorEncoded"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ConflictError",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictErrorEncoded"
+                }
+              }
+            }
+          }
+        },
+        "description": "Run the assign action on one session.",
+        "summary": "assign session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Session.AssignInput"
+              }
+            }
+          },
+          "required": true
+        }
+      }
+    },
     "/sessions/{id}/chat": {
       "post": {
         "tags": ["chat"],
@@ -27823,6 +27921,24 @@
         "type": "string",
         "enum": ["timed", "manual"],
         "description": "`timed`: its time came. `manual`: a person or an agent ran it now."
+      },
+      "Session.AssignInput": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Agent.ID"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The main agent of the chat’s space that answers from the next message on, in this chat and with its history. Null or a global agent: Ren."
+          }
+        },
+        "required": ["agentId"],
+        "additionalProperties": false
       },
       "Session.ClientAccess": {
         "anyOf": [
