@@ -838,6 +838,7 @@ export const layerRefresher = Layer.effect(
             refresh_token: Redacted.value(refresh.refreshToken),
             resource: refresh.resource,
           },
+          refresh.requestFormat,
         ).pipe(Effect.mapError((error) => new CredentialRefresh.Transient({ message: error.message })))
         if (Result.isFailure(answered)) {
           const failure = answered.failure

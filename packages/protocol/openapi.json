@@ -21259,6 +21259,59 @@
             "required": ["type", "clientId", "clientSecret", "tokenEndpoint"],
             "additionalProperties": false,
             "description": "An app’s client id and secret. Ren exchanges them for an access token, and again before it expires."
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": ["oauth"]
+              },
+              "accessToken": {
+                "type": "string",
+                "minLength": 1
+              },
+              "refreshToken": {
+                "type": "string",
+                "minLength": 1
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "tokenEndpoint": {
+                "$ref": "#/components/schemas/Primitive.HttpsUrl"
+              },
+              "clientId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestFormat": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["form", "json"]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How Ren encodes the refresh request. `form` unless the token endpoint takes only JSON."
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Primitive.HttpsUrl"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The resource Ren names in each refresh request, when the token endpoint asks for one."
+              }
+            },
+            "required": ["type", "accessToken", "refreshToken", "expiresAt", "tokenEndpoint", "clientId"],
+            "additionalProperties": false,
+            "description": "A sign-in made elsewhere with a public client. Ren refreshes the access token with the refresh token before it expires."
           }
         ],
         "description": "A value a person gives. Ren never returns it."

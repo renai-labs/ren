@@ -374,6 +374,23 @@ export const Value = Schema.Union([
   }).annotate({
     description: "An app’s client id and secret. Ren exchanges them for an access token, and again before it expires.",
   }),
+  Schema.Struct({
+    type: Schema.Literal("oauth"),
+    accessToken: SecretValue,
+    refreshToken: SecretValue,
+    expiresAt: Schema.DateTimeUtc,
+    tokenEndpoint: Primitive.HttpsUrl,
+    clientId: Schema.NonEmptyString,
+    requestFormat: Schema.optional(Schema.Literals(["form", "json"])).annotate({
+      description: "How Ren encodes the refresh request. `form` unless the token endpoint takes only JSON.",
+    }),
+    resource: Schema.optional(Primitive.HttpsUrl).annotate({
+      description: "The resource Ren names in each refresh request, when the token endpoint asks for one.",
+    }),
+  }).annotate({
+    description:
+      "A sign-in made elsewhere with a public client. Ren refreshes the access token with the refresh token before it expires.",
+  }),
 ]).annotate({ identifier: "Credential.Value", description: "A value a person gives. Ren never returns it." })
 export type Value = typeof Value.Type
 

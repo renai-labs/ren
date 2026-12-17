@@ -110,27 +110,35 @@ export const isFatal = (error: TokenError, codes: ReadonlyArray<string>) =>
   (error.status === 400 || error.status === 401 || (error.status === 200 && error.code === "bad_refresh_token")) &&
   codes.includes(error.code)
 
-// oxlint-disable-next-line ren/no-comments -- One token request for sign-in and refresh. Every request carries `client_id`; the secret goes only to this endpoint, in the way the client was registered.
+export const RequestFormat = Schema.Literals(["form", "json"])
+export type RequestFormat = typeof RequestFormat.Type
+
+// oxlint-disable-next-line ren/no-comments -- One token request for sign-in and refresh. Every request carries `client_id`; the secret goes only to this endpoint, in the way the client was registered. `json` is for an endpoint that refuses a form.
 export const post = (
   fetch: OAuthFetch.Fetch,
   endpoint: string,
   client: Client,
   form: Readonly<Record<string, string | undefined>>,
+  format: RequestFormat = "form",
 ) =>
   Effect.tryPromise({
     try: async () => {
-      const body = new URLSearchParams(
+      const fields = new URLSearchParams(
         Object.entries(form).flatMap(([key, value]): Array<[string, string]> => (value ? [[key, value]] : [])),
       )
-      body.set("client_id", client.clientId)
+      fields.set("client_id", client.clientId)
       const secret = client.clientSecret && Redacted.value(client.clientSecret)
-      const headers = new Headers({ "content-type": "application/x-www-form-urlencoded", accept: "application/json" })
-      if (secret && client.tokenEndpointAuth === "client_secret_post") body.set("client_secret", secret)
+      const headers = new Headers({
+        "content-type": format === "json" ? "application/json" : "application/x-www-form-urlencoded",
+        accept: "application/json",
+      })
+      if (secret && client.tokenEndpointAuth === "client_secret_post") fields.set("client_secret", secret)
       if (secret && client.tokenEndpointAuth === "client_secret_basic")
         headers.set(
           "authorization",
           `Basic ${Buffer.from(`${encodeURIComponent(client.clientId)}:${encodeURIComponent(secret)}`).toString("base64")}`,
         )
+      const body = format === "json" ? JSON.stringify(Object.fromEntries(fields)) : fields
       const response = await fetch(endpoint, { method: "POST", headers, body })
       const answer: unknown = await response.json().catch(() => null)
       return readToken(response.status, answer)
