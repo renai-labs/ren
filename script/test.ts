@@ -29,6 +29,11 @@ const admitted = performance.now()
 const home = await Homes.create(Budget.directory)
 const temporary = path.join(home, "tmp")
 await fs.mkdir(temporary)
+// oxlint-disable-next-line ren/no-comments -- Only Docker's CLI plugins, not its registry credentials: buildx gives BuildKit, which the cell image's secret mounts need.
+const dockerConfig = path.join(home, ".docker")
+await fs.mkdir(dockerConfig)
+const dockerPlugins = path.join(process.env.DOCKER_CONFIG ?? path.join(os.homedir(), ".docker"), "cli-plugins")
+if (await fs.exists(dockerPlugins)) await fs.symlink(dockerPlugins, path.join(dockerConfig, "cli-plugins"))
 const timings = path.join(process.cwd(), ".cache", "test-timings.json")
 await fs.mkdir(path.dirname(timings), { recursive: true })
 
@@ -51,6 +56,7 @@ const environment = {
   XDG_CACHE_HOME: path.join(home, ".cache"),
   XDG_STATE_HOME: path.join(home, ".local", "state"),
   TMPDIR: temporary,
+  DOCKER_CONFIG: dockerConfig,
   REN_TEST_HOME_ROOT: home,
 }
 
