@@ -99,18 +99,11 @@ describe("Mentions tokens", () => {
     ])
   })
 
-  test("keeps the current specialist chat or hands only the new request and its attachments to another", () => {
-    const current = { spaceId: "spc_1", agentId: "agt_1" }
-    const message = {
-      text: "Check this",
-      files: [{ path: "docs/test.txt", name: "test.txt", size: 10, mime: "text/plain" }],
-    }
-    expect(Mentions.handoff(current, "agt_1", message)).toBeUndefined()
-    expect(Mentions.handoff(current, "agt_2", message)).toMatchObject({
-      agentId: "agt_2",
-      spaceId: "spc_1",
-      message: { text: message.text, files: [{ path: "docs/test.txt", name: "test.txt" }] },
-    })
+  test("a message hands its chat to the agent it mentions, unless that agent answers already", () => {
+    expect(Mentions.handover("agt_1", "agt_2")).toBe("agt_2")
+    expect(Mentions.handover(null, "agt_2")).toBe("agt_2")
+    expect(Mentions.handover("agt_2", "agt_2")).toBeUndefined()
+    expect(Mentions.handover("agt_1", undefined)).toBeUndefined()
   })
 
   test("keeps each picked mention's item through edits, so two chats with one title stay apart", () => {

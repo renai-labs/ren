@@ -241,6 +241,43 @@ describe("Session", () => {
     }),
   )
 
+  it.live(
+    "a chat hands over to another main agent of its space and back to Ren, and a task's chat keeps its agent",
+    () =>
+      Effect.gen(function* () {
+        const sessions = yield* Session.Service
+        const owner = yield* Seed.owner()
+        const actor = actorOf(owner)
+        const expert = yield* Seed.agent(owner, "expert", { isSubagent: false })
+        const helper = yield* Seed.agent(owner, "helper", { isSubagent: true })
+        const outsider = yield* Seed.agent(
+          { organizationId: owner.organizationId, spaceId: yield* Seed.space(owner.organizationId) },
+          "outsider",
+          { isSubagent: false },
+        )
+        const global = yield* Seed.globalAgent(`main-${crypto.randomUUID().slice(0, 8)}`, { isSubagent: false })
+        const id = Session.ID.create()
+        yield* sessions.create(actor, { id, spaceId: owner.spaceId })
+
+        expect((yield* sessions.assign(actor, id, { agentId: expert })).agentId).toBe(expert)
+        for (const agentId of [helper, outsider])
+          expect(yield* Effect.flip(sessions.assign(actor, id, { agentId }))).toMatchObject({
+            _tag: "Primitive.NotFound",
+          })
+        expect((yield* sessions.get(actor, id)).agentId).toBe(expert)
+        expect((yield* sessions.assign(actor, id, { agentId: global })).agentId).toBeNull()
+        const started = yield* sessions.create(actor, {
+          id: Session.ID.create(),
+          spaceId: owner.spaceId,
+          agentId: global,
+        })
+        expect(started.agentId).toBeNull()
+
+        const task = yield* chat(owner, "2026-01-01", { origin: "task", agent_id: expert })
+        expect((yield* Effect.flip(sessions.assign(actor, task, { agentId: null })))._tag).toBe("Primitive.Conflict")
+      }),
+  )
+
   it.live("a chat started with an agent of its space runs that agent, and an agent of another space is not found", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

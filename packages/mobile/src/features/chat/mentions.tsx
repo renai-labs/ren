@@ -54,7 +54,7 @@ export function useMentions(input: {
     ...Api.query.agent.list.queryOptions({ spaceId: input.spaceId ?? "", isSubagent: false, page: 1, pageSize: 100 }),
     enabled: Boolean(input.spaceId),
   })
-  const agents = (listed.data?.items ?? []).filter((agent) => agent.organizationId).map(Mentions.fromRenAgent)
+  const agents = (listed.data?.items ?? []).map(Mentions.fromRenAgent)
   const connectors = [...appItems, ...repositories, ...agents]
   const tokens = (text: string) => Mentions.scan(text, connectors)
   const mentioned = [

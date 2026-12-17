@@ -6,4 +6,5 @@ export const SessionGroup = Primitive.group(Session.definition, "sdk", [
   Primitive.get(Session.definition),
   Primitive.create(Session.definition),
   Primitive.archive(Session.definition),
+  Primitive.action(Session.definition, "assign", { invalid: true }),
 ])
