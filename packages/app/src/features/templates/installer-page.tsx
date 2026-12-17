@@ -327,7 +327,10 @@ function SpaceRows(props: FormProps) {
       ) : null}
       {skipped?.length ? (
         <GridRow label="Automations">
-          <Item name="Not added to existing spaces" meta={skipped.map((change) => change.name).join(", ")} />
+          <Item
+            name="The agent offers to add them during setup"
+            meta={skipped.map((change) => change.name).join(", ")}
+          />
         </GridRow>
       ) : null}
       {props.draft.destination === "new" ? <SettingsRow entry={props.entry} /> : null}
