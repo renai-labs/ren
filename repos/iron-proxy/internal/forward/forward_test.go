@@ -421,8 +421,9 @@ func TestForwarderDecryptsOnlyTheDecryptSet(t *testing.T) {
 		{"the apex of a listed wildcard", DecryptList{Hosts: []string{"*.example.com"}}, "example.com", nil, target},
 		{"a host that is not listed", DecryptList{Hosts: []string{"api.example.com"}}, "example.com", nil, target},
 		{"any host", DecryptList{IncludesAnyHost: true}, "example.com", nil, forwarder},
-		{"any host, a host that breaks when decrypted", DecryptList{IncludesAnyHost: true}, "registry.npmjs.org", nil, target},
-		{"any host, the same host named by a credential", DecryptList{IncludesAnyHost: true, Hosts: []string{"registry.npmjs.org"}}, "registry.npmjs.org", nil, forwarder},
+		{"any host, a public download", DecryptList{IncludesAnyHost: true}, "files.pythonhosted.org", nil, target},
+		{"any host, the same host named by a credential", DecryptList{IncludesAnyHost: true, Hosts: []string{"files.pythonhosted.org"}}, "files.pythonhosted.org", nil, forwarder},
+		{"any host, a host that takes users' keys", DecryptList{IncludesAnyHost: true}, "api.stripe.com", nil, forwarder},
 	}
 	for _, step := range steps {
 		step.list.Ports = []int{w.port(t)}

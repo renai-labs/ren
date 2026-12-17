@@ -57,22 +57,16 @@ func (l *listFile) current() DecryptList {
 }
 
 // neverDecrypt applies only with includesAnyHost; a host a credential names is still decrypted.
+// Only public downloads that take no user's API key or OAuth token, so a key for any host works everywhere else.
 var neverDecrypt = []string{
-	"registry.npmjs.org", "registry.yarnpkg.com",
+	"registry.yarnpkg.com",
 	"pypi.org", "files.pythonhosted.org",
 	"proxy.golang.org", "sum.golang.org",
 	"index.crates.io", "static.crates.io",
 	"repo.maven.apache.org", "repo1.maven.org",
-	"rubygems.org", "index.rubygems.org",
-	"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "*.alpinelinux.org",
-	"*.docker.io", "*.docker.com",
-	"github.com", "*.githubusercontent.com", "ghcr.io",
-	"*.amazonaws.com",
-	"*.google.com", "*.googleapis.com", "*.gstatic.com",
-	"*.microsoft.com", "*.windowsupdate.com",
-	"*.apple.com", "*.icloud.com", "*.mzstatic.com",
-	"*.mozilla.org", "*.mozilla.net",
-	"*.slack.com", "*.notion.so", "*.stripe.com", "*.okta.com", "*.duosecurity.com", "*.dropbox.com",
+	"index.rubygems.org",
+	"deb.debian.org", "security.debian.org", "archive.ubuntu.com", "security.ubuntu.com", "dl-cdn.alpinelinux.org",
+	"*.gstatic.com", "*.mzstatic.com", "*.windowsupdate.com",
 }
 
 // matches reads `*.<domain>` as Ren reads a credential's hosts.
