@@ -6,7 +6,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Credential } from "@ren/schema/credential"
 import { eq } from "drizzle-orm"
-import { ConfigProvider, Effect, Exit, Layer, Option, Redacted } from "effect"
+import { ConfigProvider, DateTime, Effect, Exit, Layer, Option, Redacted } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
@@ -38,12 +38,15 @@ const egress = Bun.serve({
 afterAll(() => egress.stop(true))
 
 const exchanges: Array<URLSearchParams> = []
+const requests: Array<{ readonly type: string | null; readonly body: string }> = []
 const tokenAnswer: { status: number; body: unknown } = { status: 200, body: {} }
 const tokens = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
   fetch: async (request) => {
-    exchanges.push(new URLSearchParams(await request.text()))
+    const body = await request.text()
+    requests.push({ type: request.headers.get("content-type"), body })
+    exchanges.push(new URLSearchParams(body))
     return Response.json(tokenAnswer.body, { status: tokenAnswer.status })
   },
 })
@@ -420,6 +423,115 @@ describe("Credentials: client credentials", () => {
           }),
         )
         expect(failure(refused)).toContain("invalid_client")
+      }),
+  )
+})
+
+describe("Credentials: imported sign-ins", () => {
+  it.live(
+    "an import keeps its expiry and is never delivered; the sweep refreshes it in its stored format and keeps the refresh token; a fatal refresh needs a reconnect; a rotate fixes it",
+    () =>
+      Effect.gen(function* () {
+        const credentials = yield* Credentials.Service
+        const refresh = yield* CredentialRefresh.Service
+        const setup = yield* team()
+        const owner = { kind: "space" as const, spaceId: setup.space.id }
+        const value = (refreshToken: string, format?: "json") => ({
+          type: "oauth" as const,
+          accessToken: Redacted.make("access-1"),
+          refreshToken: Redacted.make(refreshToken),
+          expiresAt: DateTime.makeUnsafe(Date.now() + 10 * 60_000),
+          tokenEndpoint: `http://127.0.0.1:${tokens.port}/oauth/token`,
+          clientId: "public-client",
+          ...(format && { requestFormat: format, resource: "https://api.example.com/v1" }),
+        })
+        requests.length = 0
+        const delivered = yield* Effect.exit(
+          credentials.create(setup.ada, {
+            owner,
+            label: "SIGN_IN_JSON",
+            hosts: ["api.example.com"],
+            delivery: "delivered",
+            value: value("refresh-1", "json"),
+          }),
+        )
+        expect(failure(delivered)).toContain("Primitive.Invalid")
+        const json = yield* credentials.create(setup.ada, {
+          owner,
+          label: "SIGN_IN_JSON",
+          hosts: ["api.example.com"],
+          value: value("refresh-1", "json"),
+        })
+        const form = yield* credentials.create(setup.ada, {
+          owner,
+          label: "SIGN_IN_FORM",
+          hosts: ["api.example.com"],
+          value: value("refresh-2"),
+        })
+        expect(json).toMatchObject({ type: "oauth", delivery: "egress", status: "ok" })
+        expect(json.expiresAt).not.toBeNull()
+        expect(requests).toEqual([])
+        expect(
+          failure(yield* Effect.exit(credentials.update(setup.ada, json.id, { delivery: "delivered" }))),
+        ).toContain("Primitive.Invalid")
+        tokenAnswer.status = 200
+        tokenAnswer.body = { access_token: "access-2", token_type: "Bearer", expires_in: 3600 }
+        yield* refresh.sweep
+        expect(
+          requests.map((request) => [
+            request.type,
+            request.type === "application/json"
+              ? JSON.parse(request.body)
+              : Object.fromEntries(new URLSearchParams(request.body)),
+          ]),
+        ).toEqual(
+          expect.arrayContaining([
+            [
+              "application/json",
+              {
+                grant_type: "refresh_token",
+                refresh_token: "refresh-1",
+                client_id: "public-client",
+                resource: "https://api.example.com/v1",
+              },
+            ],
+            [
+              "application/x-www-form-urlencoded",
+              { grant_type: "refresh_token", refresh_token: "refresh-2", client_id: "public-client" },
+            ],
+          ]),
+        )
+        expect(requests.length).toBe(2)
+        const opened = yield* credentials.open(json.id)
+        expect(
+          Option.map(opened, (found) =>
+            found.value.type === "oauth" && found.value.refresh
+              ? [Redacted.value(found.value.accessToken), Redacted.value(found.value.refresh.refreshToken)]
+              : [],
+          ),
+        ).toEqual(Option.some(["access-2", "refresh-1"]))
+        expect(
+          Option.exists(opened, (found) => (found.expiresAt?.epochMilliseconds ?? 0) > Date.now() + 50 * 60_000),
+        ).toBe(true)
+        tokenAnswer.status = 400
+        tokenAnswer.body = { error: "invalid_grant" }
+        yield* refresh.refresh(json.id, {})
+        expect((yield* credentials.get(setup.ada, json.id)).status).toBe("reconnect")
+        const rotated = yield* credentials.rotate(setup.ada, json.id, { value: value("refresh-3", "json") })
+        expect(rotated.status).toBe("ok")
+        expect(rotated.expiresAt).not.toBeNull()
+        tokenAnswer.status = 200
+        tokenAnswer.body = { access_token: "access-3", refresh_token: "refresh-4", expires_in: 3600 }
+        yield* refresh.refresh(json.id, {})
+        expect(JSON.parse(requests.at(-1)?.body ?? "{}")).toMatchObject({ refresh_token: "refresh-3" })
+        expect(
+          Option.map(
+            yield* credentials.open(json.id),
+            (found) =>
+              found.value.type === "oauth" && found.value.refresh && Redacted.value(found.value.refresh.refreshToken),
+          ),
+        ).toEqual(Option.some("refresh-4"))
+        expect((yield* credentials.get(setup.ada, form.id)).status).toBe("ok")
       }),
   )
 })

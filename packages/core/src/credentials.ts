@@ -171,6 +171,7 @@ export const Sealed = Schema.Union([
         tokenEndpointAuth: Schema.Literals(["none", "client_secret_basic", "client_secret_post"]),
         resource: Schema.optional(Schema.String),
         scope: Schema.optional(Schema.String),
+        requestFormat: Schema.optional(OAuthToken.RequestFormat),
       }),
     ),
   }),
@@ -290,17 +291,41 @@ const ValueJson = Schema.fromJsonString(Sealed)
 const encodeValue = Schema.encodeSync(ValueJson)
 const decodeValue = Schema.decodeUnknownOption(ValueJson)
 
-const sealedOf = (value: Credential.Value): Sealed =>
-  value.type === "client_credentials"
-    ? {
-        type: "client_credentials",
+const sealedOf = (value: Credential.Value): Sealed => {
+  if (value.type === "client_credentials")
+    return {
+      type: "client_credentials",
+      clientId: value.clientId,
+      clientSecret: value.clientSecret,
+      tokenEndpoint: value.tokenEndpoint,
+      tokenEndpointAuth: value.tokenEndpointAuth ?? "client_secret_post",
+      ...(value.scopes && { scope: value.scopes.join(" ") }),
+    }
+  if (value.type === "oauth")
+    return {
+      type: "oauth",
+      accessToken: value.accessToken,
+      refresh: {
+        refreshToken: value.refreshToken,
         clientId: value.clientId,
-        clientSecret: value.clientSecret,
         tokenEndpoint: value.tokenEndpoint,
-        tokenEndpointAuth: value.tokenEndpointAuth ?? "client_secret_post",
-        ...(value.scopes && { scope: value.scopes.join(" ") }),
-      }
-    : value
+        tokenEndpointAuth: "none",
+        ...(value.resource && { resource: value.resource }),
+        ...(value.requestFormat && { requestFormat: value.requestFormat }),
+      },
+    }
+  return value
+}
+
+const checkDeliverable = (type: Credential.Type, delivery: Credential.Delivery | undefined) =>
+  type === "oauth" && delivery === "delivered"
+    ? Effect.fail(
+        new Primitive.Invalid({
+          message: "Ren puts only keys into a workload. A sign-in goes through the egress; choose egress delivery.",
+          field: "delivery",
+        }),
+      )
+    : Effect.void
 
 const previewOf = (value: Sealed) => {
   if (value.type === "key") return Redacted.value(value.value).slice(-4)
@@ -350,7 +375,9 @@ export const layer = Layer.effect(
     const http = yield* OAuthFetch.Service
 
     // oxlint-disable-next-line ren/no-comments -- Ren exchanges once before it saves; a failed exchange fails the write with the provider's code.
-    const exchange = Effect.fnUntraced(function* (value: Sealed) {
+    const exchange = Effect.fnUntraced(function* (input: Credential.Value) {
+      const value = sealedOf(input)
+      if (input.type === "oauth") return { value, expiresAt: DateTime.toDateUtc(input.expiresAt) }
       if (value.type !== "client_credentials") return { value, expiresAt: null }
       const answered = yield* OAuthToken.exchangeClientCredentials(http.fetch, value).pipe(
         Effect.mapError(
@@ -835,7 +862,7 @@ export const layer = Layer.effect(
               ? { op: "replace", in: ["query"] }
               : Credential.defaultInject(input.value.type)
           yield* checkAnyHost(owner, input.hosts, inject)
-          const exchanged = yield* exchange(sealedOf(input.value))
+          const exchanged = yield* exchange(input.value)
           const created = yield* insert(actor, owner, {
             label,
             name: item.name,
@@ -852,6 +879,7 @@ export const layer = Layer.effect(
           return created
         }
         yield* checkTarget(actor, input.owner, "create")
+        yield* checkDeliverable(input.value.type, input.delivery)
         yield* checkDelivery(actor, input.owner, input.delivery)
         yield* checkAnyHost(input.owner, input.hosts, input.inject ?? Credential.defaultInject(input.value.type))
         if (input.value.type === "client_credentials" && input.owner.kind === "person")
@@ -859,7 +887,7 @@ export const layer = Layer.effect(
             message: "Client credentials reach an app’s own account; save them for a space or the org.",
             field: "owner",
           })
-        const exchanged = yield* exchange(sealedOf(input.value))
+        const exchanged = yield* exchange(input.value)
         return yield* insert(actor, input.owner, {
           label: input.label,
           name: input.name ?? null,
@@ -881,6 +909,7 @@ export const layer = Layer.effect(
         const found = yield* find(actor, id, actions.update)
         const owner = ownerOf(found.row)
         if (!owner) return yield* notFound
+        yield* checkDeliverable(found.row.type, input.delivery)
         yield* checkDelivery(actor, owner, input.delivery)
         if (input.hosts) yield* checkAnyHost(owner, input.hosts, found.row.inject)
         yield* database.db
@@ -908,7 +937,7 @@ export const layer = Layer.effect(
             message: `This credential holds a ${found.row.type} value. To change its type, delete it and create a new one (TypeChange).`,
             field: "value",
           })
-        const exchanged = yield* exchange(sealedOf(input.value))
+        const exchanged = yield* exchange(input.value)
         const sealed = yield* envelope
           .seal(Redacted.make(encodeValue(exchanged.value)), contextOf(found.row.organization_id, id))
           .pipe(Effect.orDie)

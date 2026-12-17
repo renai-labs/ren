@@ -9923,6 +9923,16 @@ export type CredentialCreateInput = {
               readonly tokenEndpointAuth?: "client_secret_post" | "client_secret_basic" | null
               readonly scopes?: ReadonlyArray<string> | null
             }
+          | {
+              readonly type: "oauth"
+              readonly accessToken: string
+              readonly refreshToken: string
+              readonly expiresAt: string
+              readonly tokenEndpoint: string
+              readonly clientId: string
+              readonly requestFormat?: "form" | "json" | null
+              readonly resource?: string | null
+            }
       }
     | {
         readonly owner: { readonly kind: "profile"; readonly profileId: string }
@@ -9939,6 +9949,16 @@ export type CredentialCreateInput = {
               readonly tokenEndpoint: string
               readonly tokenEndpointAuth?: "client_secret_post" | "client_secret_basic" | null
               readonly scopes?: ReadonlyArray<string> | null
+            }
+          | {
+              readonly type: "oauth"
+              readonly accessToken: string
+              readonly refreshToken: string
+              readonly expiresAt: string
+              readonly tokenEndpoint: string
+              readonly clientId: string
+              readonly requestFormat?: "form" | "json" | null
+              readonly resource?: string | null
             }
       }
 }
@@ -9980,6 +10000,16 @@ export type CredentialRotateInput = {
           readonly tokenEndpoint: string
           readonly tokenEndpointAuth?: "client_secret_post" | "client_secret_basic" | null
           readonly scopes?: ReadonlyArray<string> | null
+        }
+      | {
+          readonly type: "oauth"
+          readonly accessToken: string
+          readonly refreshToken: string
+          readonly expiresAt: string
+          readonly tokenEndpoint: string
+          readonly clientId: string
+          readonly requestFormat?: "form" | "json" | null
+          readonly resource?: string | null
         }
   }["value"]
 }
