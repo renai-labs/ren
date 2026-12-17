@@ -24,7 +24,6 @@ import { OpenCode, type OpenCodeClient } from "@opencode/client/effect"
 import type { Models } from "@ren/schema/models"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
-// ast-grep-ignore: no-import-alias -- OpenCode's Session service is imported by that name above
 import {
   Context,
   Deferred,

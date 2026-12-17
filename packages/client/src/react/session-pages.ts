@@ -55,7 +55,6 @@ export const useLive = (
   const status = live.status
   useEffect(() => {
     if (status === "idle")
-      // ast-grep-ignore: no-manual-invalidation -- a chat's turn ends in the brain, not in a generated mutation
       void queryClient.invalidateQueries({ queryKey: api.link.session.usage.queryKey({ id: sessionID }) })
     if (!title && !status) return
     patch(queryClient, api, sessionID, { ...(title && { title }), ...(status && { status }) })
