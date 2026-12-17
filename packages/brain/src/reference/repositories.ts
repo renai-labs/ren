@@ -93,12 +93,7 @@ export const make = Effect.fnUntraced(function* (
           Effect.map((lookup): References.Prepared => ({
             type: "ready",
             alias: info.alias,
-            description: [
-              info.description,
-              `Cite this snapshot with HTTPS links: https://${lookup.repository.host}/${GitHosts.nameOf(lookup.repository)}/blob/${lookup.commit}/<path>#L<start>-L<end>.`,
-            ]
-              .filter(Boolean)
-              .join(" "),
+            description: info.description,
             path: `${lookup.repository.host}/${GitHosts.nameOf(lookup.repository)}/${lookup.commit.slice(0, 12)}`,
             copy: {
               type: "archive",

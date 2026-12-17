@@ -14,8 +14,6 @@ import { MemoryPolicy } from "./memory/policy.js"
 import { Primitive } from "./primitive.js"
 import { SpaceQueries } from "./space/queries.js"
 
-export const SafePath = Memory.SafePath
-
 export interface Interface {
   readonly list: (
     actor: Actor.Info,
@@ -77,6 +75,36 @@ export const roots = Effect.fnUntraced(function* (
       : null
   }
   return { spaceId: owner.spaceId, organization: root(owner.organizationId), space: root(owner.spaceId) }
+})
+
+// oxlint-disable-next-line ren/no-comments -- The paths that a new file cannot take: one that exists, or one that a file or folder of the memory is in the way of.
+export const taken = (files: Memory.Files, path: string) =>
+  Object.keys(files).some((each) => each === path || each.startsWith(`${path}/`) || path.startsWith(`${each}/`))
+
+// oxlint-disable-next-line ren/no-comments -- A caller that already checked the space writes files that do not exist yet, in its own transaction, and keeps every file that is there.
+export const seed = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  spaceId: Space.ID,
+  files: Memory.Files,
+) {
+  yield* transaction
+    .insert(Database.Schema.memory)
+    .values({ space_id: spaceId })
+    .onConflictDoNothing({ target: Database.Schema.memory.space_id })
+  const where = eq(Database.Schema.memory.space_id, spaceId)
+  const current =
+    (yield* transaction
+      .select({ files: Database.Schema.memory.files })
+      .from(Database.Schema.memory)
+      .where(where)
+      .for("update")).at(0)?.files ?? {}
+  const added = Object.entries(files).filter(([path]) => !taken(current, path))
+  if (added.length)
+    yield* transaction
+      .update(Database.Schema.memory)
+      .set({ files: { ...current, ...Object.fromEntries(added) }, updated_at: sql`now()` })
+      .where(where)
+  return added.map(([path]) => path)
 })
 
 export const layer = Layer.effect(

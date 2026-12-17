@@ -369,6 +369,7 @@ function useSuggestions(input: {
   return {
     suggest,
     target: (text: string) => Mentions.target(text, tokens(text), sources.agents.map(itemOf)),
+    agent: (id: string | undefined) => sources.agents.map(itemOf).find((agent) => agent.id === id),
     resolve: (text: string) => Mentions.resolve(text, tokens(text)),
   }
 }

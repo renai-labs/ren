@@ -5,6 +5,7 @@ import { Agent } from "./agent.js"
 import { AppListing } from "./app-listing.js"
 import { Channel } from "./channel.js"
 import { Infra } from "./infra.js"
+import { Memory } from "./memory.js"
 import { Primitive } from "./primitive.js"
 import { Task } from "./task.js"
 
@@ -16,6 +17,12 @@ export interface Fragment extends Schema.Schema.Type<typeof Fragment> {}
 export const Fragment = Infra.SpaceDeclaration.mapFields((fields) => ({
   ...Struct.omit(fields, ["renamedFrom", "brainScope", "brain", "hand"]),
   name: Schema.optionalKey(fields.name),
+  memory: Schema.Record(Memory.SafePath, Schema.String)
+    .annotate({
+      description:
+        "Files the install adds to the space’s memory, also in a space that has memory. Ren keeps a file that is there. Put them in a folder, such as <template>/memory.md, so they never meet another template’s files.",
+    })
+    .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
 }))
   .check(
     Schema.makeFilter((space) => {

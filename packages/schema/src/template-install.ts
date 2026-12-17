@@ -108,7 +108,10 @@ export const Created = Schema.Struct({
 export interface Receipt extends Schema.Schema.Type<typeof Receipt> {}
 export const Receipt = Schema.Struct({
   spaceId: Space.ID,
-  onboardingAgentId: Schema.optionalKey(Agent.ID),
-  onboardingSessionId: Schema.optionalKey(Session.ID),
+  onboardingSessionId: Schema.optionalKey(
+    Session.ID.annotate({
+      description: "The chat where the installed agent onboards the person, when Ren started one.",
+    }),
+  ),
   created: Schema.Array(Created).annotate({ description: "What the install created, in order." }),
 }).annotate({ identifier: "TemplateInstall.Receipt" })

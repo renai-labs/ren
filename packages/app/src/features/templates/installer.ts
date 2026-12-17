@@ -1,11 +1,6 @@
 export * as TemplateInstaller from "./installer.js"
 
-import type {
-  ChannelInstallInfo,
-  TemplateInstallPreview,
-  TemplateInstallPreviewInput,
-  TemplateInstallReceipt,
-} from "@ren/client"
+import type { ChannelInstallInfo, TemplateInstallPreviewInput, TemplateInstallReceipt } from "@ren/client"
 import { Primitive } from "@ren/schema/primitive"
 import type { Template } from "@ren/schema/template"
 import { Slug } from "@ren/util/slug"
@@ -116,49 +111,3 @@ export const invalidOf = (entry: Template.Entry, draft: Draft) =>
 export const firstAgentOf = (result: TemplateInstallReceipt) => result.created.find((item) => item.kind === "agent")
 
 export const hasFactory = (result: TemplateInstallReceipt) => result.created.some((item) => item.kind === "factory")
-
-export const linkOf = (entry: Template.Entry, draft: Draft) => {
-  const channel = Object.values(entry.fragment.channels).at(0)
-  if (!channel || linkingOf(entry, draft)) return
-  const info = Channels.byId[channel.kind]
-  return `${info.title} ${info.noun}`
-}
-
-const onboardingText = (
-  name: string,
-  tasks: ReadonlyArray<TemplateInstallReceipt["created"][number]>,
-  options: { readonly link: string | undefined; readonly appUrl: string },
-) =>
-  [
-    ...(options.link ? [`First, help me link a ${options.link} for the ${name} template.`] : []),
-    ...(options.link && tasks.length ? [""] : []),
-    ...(tasks.length
-      ? [
-          `Onboard me to the ${name} template with these tasks:`,
-          "",
-          ...tasks.map(
-            (task) => `- [${task.name.replaceAll(/[[\]\\]/gu, "\\$&")}](${options.appUrl}/tasks/${task.id})`,
-          ),
-        ]
-      : []),
-  ].join("\n")
-
-const setupText = (name: string, approved: TemplateInstallPreview) => {
-  const places = approved.changes.filter((change) => change.kind === "channel" && change.action !== "skip")
-  if (!places.length) return `Set up ${name}.`
-  return `Set up ${name} for ${places.map((change) => change.name).join(", ")}.`
-}
-
-export const chatOf = (
-  entry: Template.Entry,
-  result: TemplateInstallReceipt,
-  approved: TemplateInstallPreview,
-  options: { readonly link: string | undefined; readonly appUrl: string },
-) => {
-  const tasks = result.created.filter((item) => item.kind === "task")
-  const agentId = tasks.length ? result.onboardingAgentId : firstAgentOf(result)?.id
-  if (!tasks.length && !options.link && (hasFactory(result) || !agentId)) return
-  const text =
-    tasks.length || options.link ? onboardingText(entry.name, tasks, options) : setupText(entry.name, approved)
-  return { text, ...(agentId && { agentId }) }
-}

@@ -133,9 +133,16 @@ function useChatSuggestions(input: {
         : resolved.text
       const next = Mentions.handoff(input, suggestions.target(display), { ...request, text })
       if (next)
-        return create
-          .mutateAsync({ ...next, model: request.model })
-          .then(() => navigate({ to: "/sessions/$sessionId", params: { sessionId: next.id } }))
+        return create.mutateAsync({ ...next, model: request.model }).then(() => {
+          void navigate({ to: "/sessions/$sessionId", params: { sessionId: next.id } })
+          toast.success(`Started a new chat with ${suggestions.agent(next.agentId)?.label}`, {
+            description: "It has this message, not the earlier conversation.",
+            action: {
+              label: "Back",
+              onClick: () => void navigate({ to: "/sessions/$sessionId", params: { sessionId: input.root } }),
+            },
+          })
+        })
       return prompt({
         ...request,
         ...resolved,

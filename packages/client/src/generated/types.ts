@@ -1003,7 +1003,6 @@ export type TemplateInstallProblem = { code: TemplateInstallProblemCode; message
 
 export type TemplateInstallReceipt = {
   spaceId: SpaceID
-  onboardingAgentId?: AgentID
   onboardingSessionId?: SessionID
   created: Array<TemplateInstallCreated>
 }
