@@ -476,7 +476,11 @@ export const cellLayer = onCell(
   Layer.mergeAll(
     intakeOf(channelOrigins, PersistedQueue.layerStoreSql()),
     ChannelTurns.layer.pipe(
-      Layer.provide(TranscriptCodec.layer({ opencode: { messages: OpenCodeTranscript.messages } })),
+      Layer.provide(
+        TranscriptCodec.layer({
+          opencode: { messages: OpenCodeTranscript.messages, imported: OpenCodeTranscript.imported },
+        }),
+      ),
     ),
   ),
   DurableRunner.layerMemory,
