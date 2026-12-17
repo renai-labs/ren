@@ -11,7 +11,7 @@ import (
 	"net"
 )
 
-// maxHelloBytes caps the bytes kept while the forwarder reads a ClientHello.
+// maxHelloBytes caps the bytes kept while reading a ClientHello.
 const maxHelloBytes = 16 * 1024
 
 var errHelloRead = errors.New("client hello read")
@@ -20,14 +20,11 @@ var errHelloRead = errors.New("client hello read")
 type hello struct {
 	sni    string
 	protos []string
-	// fingerprint names the program's TLS stack: the same library with the
-	// same settings sends the same lists in each ClientHello.
+	// fingerprint names the TLS library and its settings.
 	fingerprint string
 }
 
-// fingerprintOf hashes the lists of a ClientHello that a TLS library sets:
-// cipher suites, curves, signature schemes and versions. GREASE values, which
-// BoringSSL picks at random, are left out.
+// fingerprintOf hashes cipher suites, curves, signature schemes and versions, without GREASE values.
 func fingerprintOf(info *tls.ClientHelloInfo) string {
 	var parts []string
 	add := func(values ...uint16) {
@@ -55,9 +52,7 @@ func fingerprintOf(info *tls.ClientHelloInfo) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// peekHello reads a TLS ClientHello from conn with crypto/tls, and returns
-// its host name, its ALPN protocols and the bytes it read, so the caller can
-// replay them. It writes nothing to conn. The caller sets the read deadline.
+// peekHello reads a ClientHello and returns the bytes read for a replay. It writes nothing.
 func peekHello(conn net.Conn) (hello, []byte, error) {
 	rec := &recordingConn{Conn: conn}
 	var found hello
@@ -76,8 +71,7 @@ func peekHello(conn net.Conn) (hello, []byte, error) {
 	return found, rec.buf.Bytes(), nil
 }
 
-// recordingConn keeps every byte read from conn for a replay and discards
-// every write, so the aborted handshake sends no alert to the program.
+// recordingConn keeps the bytes read and drops writes, so the program gets no alert.
 type recordingConn struct {
 	net.Conn
 	buf bytes.Buffer

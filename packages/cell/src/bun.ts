@@ -110,7 +110,7 @@ const info = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- In split mode start.js gives the brain the folder of the machine's forwarder: the brain writes its decrypt list there at each pull, and relays the forwarder's events to its logs.
+// oxlint-disable-next-line ren/no-comments -- Set by start.js in split mode.
 const forwarderFolder = process.env.REN_FORWARD_DIR
 const decryptListWriter = Layer.succeed(CredentialEnv.DecryptListWriter, (list) =>
   forwarderFolder ? Forwarder.writeDecryptList(forwarderFolder, list) : Effect.void,

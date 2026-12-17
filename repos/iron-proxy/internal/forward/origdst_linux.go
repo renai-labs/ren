@@ -10,12 +10,10 @@ import (
 	"syscall"
 )
 
-// soOriginalDst is SO_ORIGINAL_DST (linux/netfilter_ipv4.h) and
-// IP6T_SO_ORIGINAL_DST (linux/netfilter_ipv6/ip6_tables.h).
+// soOriginalDst is SO_ORIGINAL_DST, and IP6T_SO_ORIGINAL_DST for IPv6.
 const soOriginalDst = 80
 
-// OriginalDst says where a connection that nf_tables redirected was going.
-// It reads the address that netfilter kept for the connection.
+// OriginalDst returns where a redirected connection was going.
 func OriginalDst(conn net.Conn) (string, error) {
 	tcp, ok := conn.(*net.TCPConn)
 	if !ok {
@@ -30,8 +28,7 @@ func OriginalDst(conn net.Conn) (string, error) {
 	var sockErr error
 	if err := raw.Control(func(fd uintptr) {
 		if local.IP.To4() != nil {
-			// The kernel writes a sockaddr_in (16 bytes); IPv6Mreq is a
-			// 20-byte buffer that holds it: port at 2..3, address at 4..7.
+			// A sockaddr_in in a 20-byte buffer: port at 2..3, address at 4..7.
 			var addr *syscall.IPv6Mreq
 			addr, sockErr = syscall.GetsockoptIPv6Mreq(int(fd), syscall.IPPROTO_IP, soOriginalDst)
 			if sockErr == nil {
@@ -40,8 +37,7 @@ func OriginalDst(conn net.Conn) (string, error) {
 			}
 			return
 		}
-		// The kernel writes a sockaddr_in6 (28 bytes); IPv6MTUInfo starts
-		// with one.
+		// IPv6MTUInfo starts with a sockaddr_in6.
 		var info *syscall.IPv6MTUInfo
 		info, sockErr = syscall.GetsockoptIPv6MTUInfo(int(fd), syscall.IPPROTO_IPV6, soOriginalDst)
 		if sockErr == nil {

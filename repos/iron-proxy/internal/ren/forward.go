@@ -5,19 +5,14 @@ import (
 	"strings"
 )
 
-// ForwardConfig is the `ren.forward` block: the HTTPS entry for the
-// credential requests of a sandbox's forwarder (fork change 15).
+// ForwardConfig is the `ren.forward` block (fork change 15).
 type ForwardConfig struct {
 	// Listen is the address of the entry, for example 0.0.0.0:443.
 	Listen string `yaml:"listen"`
-	// Cert and Key are the entry's server certificate. The sandbox's provider
-	// checks it, so it is a public certificate for the egress host name.
+	// Cert and Key: a public certificate for the egress host, which E2B checks.
 	Cert string `yaml:"cert"`
 	Key  string `yaml:"key"`
-	// ACMEHost, when set, replaces Cert and Key: the entry gets a certificate
-	// for this host from Let's Encrypt, renews it, and keeps it in ACMECache.
-	// Let's Encrypt checks the host on this entry (TLS-ALPN-01), so Listen
-	// is port 443.
+	// ACMEHost replaces Cert and Key with a Let's Encrypt certificate (TLS-ALPN-01, so Listen is :443).
 	ACMEHost  string `yaml:"acme_host"`
 	ACMECache string `yaml:"acme_cache"`
 }

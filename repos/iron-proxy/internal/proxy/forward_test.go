@@ -21,9 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Ren: when Ren does not answer and the egress keeps no answer for the login,
-// the forward entry says that Ren is unavailable, as a resolve does, not that
-// the login is unknown (fork change 15).
+// Ren: fork change 15.
 func TestForwardEntry_RenUnavailable(t *testing.T) {
 	dir := t.TempDir()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

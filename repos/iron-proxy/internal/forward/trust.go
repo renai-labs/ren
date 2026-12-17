@@ -9,9 +9,7 @@ import (
 	"time"
 )
 
-// trust reads the trust bundle again when the file changes: a provider can
-// write a new CA into the system bundle when a sandbox resumes (E2B does, on
-// another node), and Go reads its system roots only once.
+// trust reads the bundle again when it changes: E2B can write a new CA at a resume.
 type trust struct {
 	path string
 
@@ -43,8 +41,7 @@ func (t *trust) current() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// trustedTransport keeps one transport for the current bundle, and builds a
-// new one when the bundle changes.
+// trustedTransport builds a new transport when the bundle changes.
 type trustedTransport struct {
 	trust *trust
 	build func(*x509.CertPool) *http.Transport
@@ -79,14 +76,10 @@ func (t *trustedTransport) CloseIdleConnections() {
 	}
 }
 
-// resumeJump is how far the wall clock must run ahead of the monotonic clock
-// to mark a resume. A pause stops the monotonic clock; the provider sets the
-// wall clock again at the resume.
+// resumeJump: a pause stops the monotonic clock, and the provider resets the wall clock at the resume.
 const resumeJump = 500 * time.Millisecond
 
-// resumeCheck sees that the sandbox resumed since the last check. The
-// connections the forwarder kept to the egress are gone then: the first
-// request on one would fail.
+// resumeCheck reports a resume, after which kept egress connections are dead.
 type resumeCheck struct {
 	wall func() time.Time
 

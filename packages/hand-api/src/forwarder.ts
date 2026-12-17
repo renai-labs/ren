@@ -5,12 +5,12 @@ import { Effect, Option, Schema } from "effect"
 import { rename, rm } from "node:fs/promises"
 import { join } from "node:path"
 
-// oxlint-disable-next-line ren/no-comments -- The folder that start.js makes for the forwarder of a sandbox in split mode, and gives the brain and the executor as REN_FORWARD_DIR. They write the decrypt list there; the forwarder writes its events.
+// oxlint-disable-next-line ren/no-comments -- start.js sets REN_FORWARD_DIR to this folder in split mode.
 export const decryptListIn = (folder: string) => join(folder, "decrypt-list.json")
 
 export const eventsIn = (folder: string) => join(folder, "events.jsonl")
 
-// oxlint-disable-next-line ren/no-comments -- The forwarder reads the list at each new connection. Each writer renames a file of its own over the list, so two writers never collide and the forwarder never reads half a list; an unchanged list leaves the file alone. A failed write only logs: the forwarder keeps its last list.
+// oxlint-disable-next-line ren/no-comments -- Renaming a file of its own: writers never collide and the forwarder never reads half a list. A failed write only logs.
 export const writeDecryptList = (folder: string, list: Credential.DecryptList) => {
   const file = decryptListIn(folder)
   const content = JSON.stringify(list)
@@ -26,7 +26,6 @@ export const writeDecryptList = (folder: string, list: Credential.DecryptList) =
   }).pipe(Effect.catch((error) => Effect.logWarning("The forwarder's decrypt list was not written", error)))
 }
 
-// oxlint-disable-next-line ren/no-comments -- The forwarder stopped decrypting a host for one TLS stack (a ClientHello fingerprint) from a container or from the machine, so for an hour that stack's credential requests to the host go out unread.
 const Event = Schema.Struct({
   host: Schema.String,
   fingerprint: Schema.String,
@@ -36,7 +35,7 @@ const Event = Schema.Struct({
 
 const decodeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(Event))
 
-// oxlint-disable-next-line ren/no-comments -- Takes the forwarder's events and logs each as a warning, which the process's telemetry exports. The rename makes this the only reader of those lines, also when the brain and the executor of one machine both relay; the forwarder starts a new file at its next event.
+// oxlint-disable-next-line ren/no-comments -- The rename makes one process the only reader of these lines.
 export const relayEvents = (folder: string) => {
   const file = eventsIn(folder)
   return Effect.tryPromise(async () => {

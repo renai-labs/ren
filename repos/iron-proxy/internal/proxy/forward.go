@@ -13,25 +13,20 @@ import (
 	"github.com/ironsh/iron-proxy/internal/transform"
 )
 
-// Ren: fork change 15. The forward entry takes the credential requests that
-// a sandbox's forwarder sends with X-Ren-Target. The sandbox's provider adds
-// X-Ren-Login outside the sandbox: the proxy login of the sandbox.
+// Ren: fork change 15. E2B adds X-Ren-Login outside the sandbox; the forwarder sets X-Ren-Target.
 const (
 	loginHeader  = "X-Ren-Login"
 	targetHeader = "X-Ren-Target"
 )
 
-// handleForward removes both headers before any other step, checks the login
-// as a tunnel's login is checked, and serves the request as if it came
-// through a tunnel of that login to its target.
+// handleForward serves a request as a tunnelled request of the login to X-Ren-Target.
 func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
 	logins := r.Header.Values(loginHeader)
 	targets := r.Header.Values(targetHeader)
 	r.Header.Del(loginHeader)
 	r.Header.Del(targetHeader)
 
-	// The provider replaces a header that the sandbox sends, so two values
-	// come only from a bug or a change at the provider.
+	// The provider replaces the sandbox's header, so two values mean a provider bug.
 	if len(logins) != 1 {
 		p.writeResponse(w, ren.Deny("unknown_workload", ""))
 		return
@@ -43,8 +38,7 @@ func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := p.ren.Authenticate(r.Context(), login, password, r.RemoteAddr); err != nil {
 		p.logger.Info("ren refused a forward login", slog.String("remote_addr", r.RemoteAddr), slog.String("error", err.Error()))
-		// Ren did not answer and the egress keeps no answer for the login:
-		// say so, as a resolve does, not that the login is unknown.
+		// Say that Ren is down, as a resolve does.
 		if errors.Is(err, ren.ErrUnavailable) {
 			p.writeResponse(w, ren.Deny("unavailable", ""))
 			return
@@ -69,15 +63,12 @@ func (p *Proxy) handleForward(w http.ResponseWriter, r *http.Request) {
 
 	r.Host = target.Host
 	r.URL = &url.URL{Path: target.Path, RawPath: target.RawPath, RawQuery: target.RawQuery}
-	// handleHTTP takes the scheme and the SNI from the TLS state: here they
-	// are the target's, not the entry's.
+	// handleHTTP takes the scheme and SNI from the TLS state: the target's here.
 	r.TLS = nil
 	if target.Scheme == "https" {
 		r.TLS = &tls.ConnectionState{ServerName: target.Hostname()}
 	}
-	// Only credential requests use the egress. The forwarder sends the other
-	// requests to their targets, so one here comes from a program that called
-	// the entry itself.
+	// The forwarder sends other requests to their targets; this one called the entry itself.
 	if !ren.HasPlaceholder(r) {
 		p.writeResponse(w, ren.Deny("no_placeholder", ""))
 		return

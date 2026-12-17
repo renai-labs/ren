@@ -85,7 +85,7 @@ export const layer = Layer.effect(
       )
     })
 
-    // oxlint-disable-next-line ren/no-comments -- The host list the machine's provider last got; none for any host. A machine whose credential requests go to the forward entry reaches any target through it, so Ren keeps the list there.
+    // oxlint-disable-next-line ren/no-comments -- The forward entry reaches any target, so Ren keeps the machine's host list here.
     const hostListOf = Effect.fnUntraced(function* (workload: Workload.Info) {
       const rows =
         workload.kind === "brain"

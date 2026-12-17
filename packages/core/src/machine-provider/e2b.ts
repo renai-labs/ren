@@ -21,7 +21,7 @@ export const caFile = "/home/user/.ren/egress-ca.pem"
 
 const loginHeader = "X-Ren-Login"
 
-// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. With the forward entry and no host list the machine reaches any host directly. An update replaces the whole config, so each one repeats the proxy or the header rule. None: E2B's default, any host.
+// oxlint-disable-next-line ren/no-comments -- E2B sends host names to the proxy only when a domain entry allows the connection; `*` with a deny of all IP ranges sends every connection to the proxy by name. A host list allows only its hosts, and `*.x.com` also allows `x.com`. An update replaces the whole config, so each one repeats the proxy or the header rule. None: E2B's default, any host.
 const networkOf = (network: MachineProvider.Network) => {
   const traffic = network.egressTraffic
   if (traffic._tag === "None" && Option.isNone(network.hosts)) return Option.none()
@@ -50,7 +50,7 @@ const networkOf = (network: MachineProvider.Network) => {
   if (traffic._tag === "None") return Option.some(lists)
   return Option.some({
     ...lists,
-    // oxlint-disable-next-line ren/no-comments -- E2B adds the login to each request to the egress host outside the sandbox, and replaces a header of this name that the sandbox sends.
+    // oxlint-disable-next-line ren/no-comments -- E2B sets this header outside the sandbox and replaces one the sandbox sends.
     rules: {
       [new URL(traffic.entry.url).hostname]: [
         {

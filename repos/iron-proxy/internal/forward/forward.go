@@ -1,7 +1,4 @@
-// Package forward is the forwarder that runs in a sandbox (Ren fork
-// change 16). nf_tables sends the sandbox's outbound TCP to it. It sends each
-// credential request (one with a ren: placeholder) to the egress's forward
-// entry, and every other request and connection to its target.
+// Package forward is the sandbox forwarder of split mode (Ren fork change 16).
 package forward
 
 import (
@@ -32,30 +29,21 @@ import (
 
 // Config configures a forwarder.
 type Config struct {
-	// Egress is the URL of the egress's forward entry. The sandbox's
-	// provider adds the sandbox's login to the requests to its host.
+	// Egress is the URL of the egress's forward entry.
 	Egress *url.URL
-	// Certs signs the certificates the forwarder shows to programs, with a CA
-	// that only this sandbox trusts.
+	// Certs signs the certificates shown to programs.
 	Certs *certcache.Cache
-	// Bundle is the trust bundle for targets and the egress. The provider can
-	// add its own CA to it at a start and at each resume.
+	// Bundle is the trust bundle, read again when it changes.
 	Bundle string
-	// DecryptList is the decrypt list file. Ren writes it; the forwarder
-	// reads it again when it changes.
+	// DecryptList is the file Ren writes, read again when it changes.
 	DecryptList string
-	// Events is the file where the forwarder appends one line per refusal it
-	// learns. The brain or the executor relays it to Ren's telemetry.
+	// Events gets one line per learned refusal.
 	Events string
-	// OriginalTarget says where a redirected connection was going
-	// (SO_ORIGINAL_DST).
+	// OriginalTarget returns where a redirected connection was going.
 	OriginalTarget func(net.Conn) (string, error)
-	// FirstBytesWait is how long the forwarder waits for a program's first
-	// bytes on a port that it reads (default 60s). A program sends its first
-	// request up to seconds after it connects.
+	// FirstBytesWait bounds the wait for a program's first bytes (default 60s).
 	FirstBytesWait time.Duration
-	// Wall reads the wall clock without its monotonic reading (default
-	// time.Now). Tests move it.
+	// Wall reads the wall clock (default time.Now); tests move it.
 	Wall   func() time.Time
 	Logger *slog.Logger
 }
@@ -107,22 +95,17 @@ func (f *Forwarder) Serve(ln net.Listener) error {
 	}
 }
 
-// methods are the methods that the forwarder reads as HTTP, each with
-// the space that follows it: the methods of HTTP, and those of WebDAV and
-// CalDAV, whose servers take credentials too.
+// methods are read as HTTP, each with its space: HTTP, WebDAV and CalDAV.
 var methods = []string{
 	"GET ", "POST ", "PUT ", "HEAD ", "DELETE ", "OPTIONS ", "PATCH ", "CONNECT ", "TRACE ",
 	"PROPFIND ", "PROPPATCH ", "MKCOL ", "COPY ", "MOVE ", "LOCK ", "UNLOCK ", "REPORT ", "SEARCH ", "MKCALENDAR ", "QUERY ",
 }
 
-// handle decides by the destination port first. It reads only ports 80, 443
-// and the ports that the decrypt list names, and copies every other port at
-// once without reading.
+// handle reads only ports 80, 443 and the listed ports, and copies the rest at once.
 func (f *Forwarder) handle(conn net.Conn) {
 	defer conn.Close()
 	target, err := f.cfg.OriginalTarget(conn)
-	// A connection to the forwarder's own address was not redirected: a
-	// program, or a caller from outside the sandbox, dialed it.
+	// Not redirected: something dialed the forwarder itself.
 	if err != nil || target == conn.LocalAddr().String() {
 		return
 	}
@@ -166,8 +149,7 @@ func (f *Forwarder) handle(conn net.Conn) {
 	}
 }
 
-// serveTLS decrypts a TLS connection only when its host is in the decrypt
-// set and the program offers HTTP; it copies every other one.
+// serveTLS decrypts only a host in the decrypt set whose program offers HTTP.
 func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target string, list DecryptList) {
 	hello, raw, err := peekHello(conn)
 	_ = conn.SetReadDeadline(time.Time{}) // a failed deadline only makes the reads wait longer
@@ -211,9 +193,7 @@ func (f *Forwarder) serveTLS(conn *peekedConn, reader *bufio.Reader, target stri
 	f.copyOverTLS(opened, target, hello.sni, plain.ConnectionState().NegotiatedProtocol)
 }
 
-// isHTTP reads the fewest bytes that say whether the stream starts with an
-// HTTP method and a space. It stops when no method can match. After a
-// timeout the bytes read so far are not HTTP.
+// isHTTP reads only as many bytes as it takes to match a method and a space.
 func isHTTP(r *bufio.Reader) (bool, error) {
 	for n := 1; ; n++ {
 		peeked, err := r.Peek(n)
@@ -234,19 +214,14 @@ func isHTTP(r *bufio.Reader) (bool, error) {
 	}
 }
 
-// refusal says whether a handshake failure means that the program does not
-// trust the forwarder's certificate.
+// refusal says whether a failed handshake means the program refused the certificate.
 type refusal int
 
 const (
 	notRefused refusal = iota
-	// maybeRefused: the connection closed or was reset during the handshake.
-	// A program that refuses without an alert does so, and so does a program
-	// that is stopped mid-handshake.
+	// maybeRefused: a close or a reset, which a stopped program also causes.
 	maybeRefused
-	// refused: an alert that says so, or a record the forwarder cannot read.
-	// OpenSSL sends its alert before it encrypts its records, so the
-	// forwarder sees a bad record MAC.
+	// refused: an alert, or OpenSSL's alert seen as a bad record MAC.
 	refused
 )
 
@@ -281,8 +256,7 @@ func (f *Forwarder) copyUnread(conn net.Conn, target string) {
 	copyBoth(conn, upstream)
 }
 
-// copyOverTLS opens TLS to the target for a decrypted connection that does
-// not speak HTTP, and copies the plain bytes both ways.
+// copyOverTLS sends decrypted bytes that are not HTTP to the target over TLS.
 func (f *Forwarder) copyOverTLS(conn net.Conn, target, sni, proto string) {
 	pool, err := f.trust.current()
 	if err != nil {
@@ -300,9 +274,7 @@ func (f *Forwarder) copyOverTLS(conn net.Conn, target, sni, proto string) {
 	copyBoth(conn, upstream)
 }
 
-// upstreamTLS is the TLS config for a target. A target that asks for a
-// client certificate gets none, and the forwarder stops decrypting sni: only
-// the program has the certificate.
+// upstreamTLS sends no client certificate; a target that asks for one is copied from then on.
 func (f *Forwarder) upstreamTLS(pool *x509.CertPool, serverName, sni string) *tls.Config {
 	return &tls.Config{
 		RootCAs:    pool,
@@ -338,10 +310,7 @@ func closeWrite(conn net.Conn) {
 	}
 }
 
-// serveHTTP serves the requests of one connection. A plain request goes to
-// the connection's target address; a credential request goes to the egress.
-// sni names the host that the forwarder stops decrypting when the target
-// asks for a client certificate.
+// serveHTTP sends each credential request to the egress and every other request to its target.
 func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 	_, port, _ := net.SplitHostPort(target) // target comes from SO_ORIGINAL_DST, always host:port
 	toTarget := &trustedTransport{trust: f.trust, build: func(pool *x509.CertPool) *http.Transport {
@@ -362,8 +331,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 					pr.Out.Header.Del(name)
 				}
 			}
-			// A request without Host (HTTP/1.0) names its host by the TLS
-			// server name, or by the address the program dialed.
+			// Without Host (HTTP/1.0): the TLS server name, else the address dialed.
 			host := pr.In.Host
 			if host == "" {
 				host = sni
@@ -394,8 +362,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 		FlushInterval: -1,
 		ErrorLog:      slog.NewLogLogger(f.cfg.Logger.Handler(), slog.LevelWarn),
 	}
-	// A hijacked connection (a WebSocket) belongs to its handler until the
-	// handler returns.
+	// A hijacked connection (a WebSocket) belongs to its handler until it returns.
 	var active sync.WaitGroup
 	server := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -425,8 +392,7 @@ func (f *Forwarder) serveHTTP(conn net.Conn, scheme, target, sni string) {
 	_ = ln.Close()
 }
 
-// withPort keeps the Host header's host and adds the connection's port when
-// the header has none and the port is not the scheme's default.
+// withPort adds the connection's port when Host has none and it is not the default.
 func withPort(host, scheme, port string) string {
 	if _, _, err := net.SplitHostPort(host); err == nil {
 		return host
@@ -449,8 +415,7 @@ type peekedConn struct {
 
 func (c *peekedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-// CloseWrite ends the write side of the connection underneath, so a copy
-// can tell the program that the target is done.
+// CloseWrite half-closes the connection underneath.
 func (c *peekedConn) CloseWrite() error {
 	if half, ok := c.Conn.(interface{ CloseWrite() error }); ok {
 		return half.CloseWrite()
@@ -458,8 +423,7 @@ func (c *peekedConn) CloseWrite() error {
 	return nil
 }
 
-// oneConnListener gives one connection to http.Server.Serve, then blocks
-// until it is closed.
+// oneConnListener hands one connection to http.Server.Serve.
 type oneConnListener struct {
 	conn net.Conn
 	once sync.Once

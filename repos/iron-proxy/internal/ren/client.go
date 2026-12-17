@@ -43,8 +43,7 @@ type Config struct {
 	Stale Duration `yaml:"stale"`
 	// Drain is how long a stopping egress keeps open connections (default 15m).
 	Drain Duration `yaml:"drain"`
-	// Forward is the HTTPS entry for a forwarder's credential requests (fork
-	// change 15).
+	// Forward is the forward entry (fork change 15).
 	Forward ForwardConfig `yaml:"forward"`
 }
 
