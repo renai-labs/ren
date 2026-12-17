@@ -76,7 +76,7 @@ export const layer = Layer.effect(
       setupDirectory: Config.String("EXECUTOR_SETUP_DIRECTORY").pipe(Config.withDefault(join(tmpdir(), "ren-setup"))),
       forwarderFolder: Config.option(Config.String("REN_FORWARD_DIR")),
     })
-    // oxlint-disable-next-line ren/no-comments -- In split mode each command brings the brain's latest decrypt list for the machine's forwarder, so a remote hand's list changes at its next command. A machine without a forwarder writes nothing.
+    // oxlint-disable-next-line ren/no-comments -- A remote hand's list changes at its next command.
     const writeDecryptList = (list: HandApi.SpawnInput["decryptList"]) =>
       Option.isSome(config.forwarderFolder) && list
         ? Forwarder.writeDecryptList(config.forwarderFolder.value, list)

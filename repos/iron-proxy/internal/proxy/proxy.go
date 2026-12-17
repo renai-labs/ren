@@ -6,9 +6,9 @@ package proxy
 
 import (
 	"bytes"
-	"encoding/base64"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -24,9 +24,9 @@ import (
 	"github.com/ironsh/iron-proxy/internal/certcache"
 	"github.com/ironsh/iron-proxy/internal/config"
 	"github.com/ironsh/iron-proxy/internal/dnsguard"
-	"github.com/ironsh/iron-proxy/internal/ren"
 	"github.com/ironsh/iron-proxy/internal/mcp"
 	"github.com/ironsh/iron-proxy/internal/mcpgateway"
+	"github.com/ironsh/iron-proxy/internal/ren"
 	"github.com/ironsh/iron-proxy/internal/responseretry"
 	"github.com/ironsh/iron-proxy/internal/transform"
 	"golang.org/x/net/http2"
@@ -110,8 +110,7 @@ type Options struct {
 	Ren *ren.Client
 	// Ren: fork change 12.
 	PassthroughHosts []string
-	// Ren: fork change 15. ForwardAddr, when set with Ren, serves the forward
-	// entry with ForwardTLS.
+	// Ren: fork change 15. With Ren, ForwardAddr serves the forward entry.
 	ForwardAddr string
 	ForwardTLS  *tls.Config
 }
@@ -378,8 +377,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 	// Ren: a request inside a tunnel must go to the host the tunnel was opened
 	// for, so the CONNECT target, SNI and Host name one host (fork change 3).
-	// A request from the forward entry has its target as the tunnel target
-	// (fork change 15).
+	// The forward entry sets the tunnel target (fork change 15).
 	if p.ren != nil {
 		if tunnelInfo == nil || tunnelInfo.ProxyLogin == "" {
 			p.writeResponse(w, ren.Deny("unknown_workload", ""))

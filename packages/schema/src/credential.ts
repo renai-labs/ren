@@ -185,7 +185,6 @@ const privateSuffixes = [".localhost", ".local", ".internal", ".lan", ".localdom
 
 export const anyHost = "*"
 
-// oxlint-disable-next-line ren/no-comments -- A host pattern and the port it names, if any: `internal.example.com:8443` is the host on port 8443 only.
 export const hostParts = (pattern: string) => {
   const found = /^(.*):([0-9]+)$/u.exec(pattern)
   const name = found?.at(1)
@@ -217,7 +216,7 @@ export const Host = Schema.Union([Schema.Literal(anyHost), NamedHost]).annotate(
     "A host that may get the credential: a name, `*.<domain>` for its subdomains, or `*` for any host. A name with `:<port>` gets it on that port only.",
 })
 
-// oxlint-disable-next-line ren/no-comments -- A pattern without a port matches every port. Without a request port, as in an upstream's 401 report, the pattern's port is not checked. A port is never 0.
+// oxlint-disable-next-line ren/no-comments -- A pattern without a port matches every port; without a request port, the pattern's port is not checked.
 export const matchesHost = (pattern: string, host: string, port?: number) => {
   if (pattern === anyHost) return true
   const parts = hostParts(pattern)

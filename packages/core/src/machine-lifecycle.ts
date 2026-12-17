@@ -300,7 +300,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     yield* update(row.id, { phase: row.phase }, { phase: "capacity", generation: row.generation })
   })
 
-  // oxlint-disable-next-line ren/no-comments -- Only Ren's current system image, or a template image built on it, has the forwarder that split mode starts. `system` is the system image the machine is built on.
+  // oxlint-disable-next-line ren/no-comments -- Only the current system image, or a template image built on it, has the forwarder.
   const trafficOf = (row: R, provider: MachineProvider.Provider, system: string | null) =>
     egress.trafficFor(
       { workload: definition.workload(row), organizationId: row.organization_id },
@@ -334,7 +334,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (Option.isNone(traffic)) return false
     const hasEgress = traffic.value._tag !== "None"
     const startup = yield* definition.startup(row)
-    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token. With the forward entry, the machine starts its forwarder.
+    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token.
     const variables = {
       ...startup.variables,
       ...(hasEgress && { REN_EGRESS: "1" }),
@@ -704,7 +704,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     yield* trafficOf(row, provider, builtOn(row)).pipe(
       Effect.flatMap((traffic) => updateNetwork(binding, { egressTraffic: traffic, hosts: applied })),
       Effect.andThen(update(row.id, { network_hosts: hosts })),
-      // oxlint-disable-next-line ren/no-comments -- A running machine keeps its egress traffic; one that Ren cannot serve keeps its host list until its wake replaces it.
+      // oxlint-disable-next-line ren/no-comments -- Kept until its wake replaces the machine.
       Effect.catchTag("SandboxEgress.ForwardUnavailable", () => Effect.void),
       Effect.catch((error) => Effect.logWarning(`${noun} ${row.id} did not get its new host list`, error)),
       annotate(row),

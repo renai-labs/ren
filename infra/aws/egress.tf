@@ -60,9 +60,7 @@ resource "aws_vpc_security_group_ingress_rule" "egress_tunnel" {
   description       = "Sandbox tunnels"
 }
 
-# The forward entry. E2B sends the credential requests of a sandbox in split mode here, with the
-# sandbox's proxy login, and Let's Encrypt checks the host here. Open in both modes: sandboxes of
-# the other mode can still exist.
+# The forward entry, which Let's Encrypt also checks. Open in both modes.
 resource "aws_vpc_security_group_ingress_rule" "egress_forward" {
   security_group_id = aws_security_group.egress.id
   cidr_ipv4         = "0.0.0.0/0"

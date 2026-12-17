@@ -96,9 +96,7 @@ func findPlaceholders(req *http.Request) []string {
 	return found
 }
 
-// HasPlaceholder says whether a request is a credential request: one with a
-// placeholder in its headers, path or query. The forwarder and the forward
-// entry use it, so they decide as the egress does (fork change 15).
+// HasPlaceholder is the egress's own test, shared by the forwarder and the entry.
 func HasPlaceholder(req *http.Request) bool {
 	return len(findPlaceholders(req)) > 0
 }

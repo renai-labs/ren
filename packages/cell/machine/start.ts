@@ -177,7 +177,7 @@ const attempt = async (description: string, command: Promise<{ readonly exitCode
   if ((await command).exitCode !== 0) process.stderr.write(`${description} failed; the machine goes on without it\n`)
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env; in split mode the forwarder's CA takes its place. Every client trusts the system store plus that CA, from a bundle in the user's home, so no root is needed. Docker reads only the system store, Chromium only its NSS store and Java only its keystore; the full template has the first two, a user's template may have Java.
+// oxlint-disable-next-line ren/no-comments -- Ren uploads the egress CA before brain.env; in split mode it is the forwarder's CA. Every client trusts the system store plus that CA, from a bundle in the user's home. Docker, Chromium and Java read only their own stores.
 const trustEgress = async (home: string): Promise<Readonly<Record<string, string>>> => {
   const ca = join(home, ".ren", "egress-ca.pem")
   if (!(await exists(ca))) return {}
@@ -218,10 +218,10 @@ const trustEgress = async (home: string): Promise<Readonly<Record<string, string
   return Object.fromEntries(caVariables.map((name) => [name, bundle]))
 }
 
-// oxlint-disable-next-line ren/no-comments -- In split mode (REN_EGRESS_FORWARD) the machine's forwarder takes all its outbound TCP and sends only credential requests to the egress. It runs as ren-forward, whose own traffic the rules let through. Its CA is made once in `keys`, which only ren-forward reads, and goes where Ren puts the egress CA in proxy mode, so trustEgress trusts it. `folder` holds the decrypt list, which the brain and the executor write, and the events the forwarder writes; the user owns it and ren-forward's group may write in it. When the forwarder cannot start, start.js stops: the machine does not boot, and Ren replaces it.
+// oxlint-disable-next-line ren/no-comments -- Split mode: the forwarder takes all outbound TCP and sends credential requests to the egress. When it cannot start, the boot stops and Ren replaces the machine.
 const forwarder = { port: "15001", user: "ren-forward", keys: "/etc/ren-forward", folder: "/var/lib/ren-forward" }
 
-// oxlint-disable-next-line ren/no-comments -- One nf_tables table of family inet, for IPv4 and IPv6, loaded at once by `nft -f`: the redirect is in only with its exceptions. E2B's kernel has no xt_owner, so the forwarder's user is matched natively (meta skuid). Containers come in on docker0 (docker run, docker build) or on a br-<id> bridge (a docker compose network). UDP to port 443 (HTTP/3) is refused, so a client uses TCP at once and its placeholders reach the forwarder; other UDP is not changed. Declaring and deleting the table first makes a second start replace it.
+// oxlint-disable-next-line ren/no-comments -- Loaded at once, so the redirect never runs without its exceptions. UDP 443 is refused, so clients fall back to TCP.
 const redirectRules = `
 table inet ren_forward
 delete table inet ren_forward
@@ -276,7 +276,7 @@ const waitForPort = async (port: string, tries: number): Promise<boolean> => {
   return waitForPort(port, tries - 1)
 }
 
-// oxlint-disable-next-line ren/no-comments -- The brain writes the decrypt list at each pull; until its first pull the list names Ren, so that pull gets its host token.
+// oxlint-disable-next-line ren/no-comments -- Until the brain's first pull, the list names Ren.
 const seedDecryptList = async (renUrl: string | undefined) => {
   const file = Forwarder.decryptListIn(forwarder.folder)
   if ((await exists(file)) || !renUrl) return
@@ -287,7 +287,6 @@ const seedDecryptList = async (renUrl: string | undefined) => {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- Returns the forwarder's folder, which the brain and the executor get as REN_FORWARD_DIR.
 const startForwarder = async (home: string, egress: string, renUrl: string | undefined) => {
   if ((await Bun.$`sudo -n true`.nothrow().quiet()).exitCode !== 0)
     throw new Error("Split mode needs sudo for the forwarder")

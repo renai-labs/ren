@@ -8,19 +8,16 @@ import { EgressControl } from "./egress-control.js"
 import { Envelope } from "./envelope.js"
 import { MachineProvider } from "./machine-provider.js"
 
-// oxlint-disable-next-line ren/no-comments -- The generation's login is for the forward entry, but Ren has no EGRESS_FORWARD_URL or the machine cannot forward: Ren replaces the machine.
 export class ForwardUnavailable extends Schema.TaggedError<ForwardUnavailable>()("SandboxEgress.ForwardUnavailable", {
   message: Schema.String,
 }) {}
 
-// oxlint-disable-next-line ren/no-comments -- What a machine can do with the egress: send its traffic through the proxy (its provider), and send only its credential requests to the forward entry (its provider, and an image with the forwarder).
 export interface MachineCan {
   readonly egress: boolean
   readonly forward: boolean
 }
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- Which traffic of a machine's generation goes through the egress, with its proxy login.
   readonly trafficFor: (
     machine: { readonly workload: Workload.Info; readonly organizationId: Auth.OrganizationID },
     machineCan: MachineCan,
@@ -40,7 +37,7 @@ export const layerNone = Layer.succeed(
   }),
 )
 
-// oxlint-disable-next-line ren/no-comments -- A machine, a brain's or a remote hand's, reaches the egress with a proxy login of its generation: all its traffic through the proxy, or in split mode only its credential requests through the forward entry. EGRESS_MODE decides only for a generation without a login; a generation keeps its mode for its life, so a switch never breaks a running or sleeping machine. A resume reuses the login; a replace retires it at once, so a sandbox whose destroy failed gets nothing while the next one waits.
+// oxlint-disable-next-line ren/no-comments -- A machine reaches the egress with a proxy login of its generation. EGRESS_MODE decides only for a generation without one, so a switch never breaks a running or sleeping machine. A replace retires the login at once.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {

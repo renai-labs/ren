@@ -37,7 +37,6 @@ export interface Labels {
   readonly spaceId: Space.ID
 }
 
-// oxlint-disable-next-line ren/no-comments -- Which of a machine's traffic goes through the egress, with the proxy login of its generation: none, all of it through the proxy, or only its credential requests through the forward entry.
 export type EgressTraffic =
   | { readonly _tag: "None" }
   | { readonly _tag: "All"; readonly proxy: Proxy }
@@ -48,7 +47,7 @@ export const noEgressTraffic: EgressTraffic = { _tag: "None" }
 export const proxyOf = (traffic: EgressTraffic) =>
   traffic._tag === "All" ? Option.some(traffic.proxy) : Option.none<Proxy>()
 
-// oxlint-disable-next-line ren/no-comments -- Where a machine's traffic may go: its egress traffic, and these hosts only (none: to any host). A provider without updateNetwork gets no hosts.
+// oxlint-disable-next-line ren/no-comments -- Where a machine's traffic may go: through the egress, and to these hosts only (none: to any host). A provider without updateNetwork gets no hosts.
 export interface Network {
   readonly egressTraffic: EgressTraffic
   readonly hosts: Option.Option<ReadonlyArray<string>>
@@ -56,7 +55,7 @@ export interface Network {
 
 export const unrestricted: Network = { egressTraffic: noEgressTraffic, hosts: Option.none() }
 
-// oxlint-disable-next-line ren/no-comments -- The egress's forward entry. The provider adds the login to each request to its host, outside the machine.
+// oxlint-disable-next-line ren/no-comments -- The provider adds the login to each request to this host, outside the machine.
 export interface ForwardEntry {
   readonly url: string
   readonly username: string
@@ -140,7 +139,7 @@ interface Definition<Config, Binding> {
   readonly description: string
   // oxlint-disable-next-line ren/no-comments -- Whether this provider can send a machine's traffic through the egress with a proxy login (E2B BYOP, HTTPS_PROXY locally), which replaces ren:<LABEL> placeholders.
   readonly canEgress: boolean
-  // oxlint-disable-next-line ren/no-comments -- Whether this provider can add a machine's login to its requests to the egress's forward entry, so the machine sends only its credential requests through the egress.
+  // oxlint-disable-next-line ren/no-comments -- Whether the provider can add a machine's login to its requests to the forward entry.
   readonly canForward?: boolean
   readonly canMount: boolean
   // oxlint-disable-next-line ren/no-comments -- The hosts its machines answer on, such as `*.e2b.app`: a brain with a host list reaches its remote hands there.

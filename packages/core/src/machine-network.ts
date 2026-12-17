@@ -36,7 +36,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ma
 
 const hostOf = (url: string) => Option.fromNullishOr(URL.parse(url)?.hostname)
 
-// oxlint-disable-next-line ren/no-comments -- Whether a machine's host list lets it reach a host, as its provider reads the list: `*.x.com` covers the subdomains of x.com and x.com itself.
+// oxlint-disable-next-line ren/no-comments -- As E2B reads a host list: `*.x.com` also covers x.com.
 export const allows = (hosts: ReadonlyArray<string>, host: string) => {
   const name = host.toLowerCase()
   return hosts.some(
@@ -105,7 +105,7 @@ export const layer = Layer.effect(
             Effect.catchTag("Primitive.NotFound", () => Effect.succeed([])),
           )
         : []
-      // oxlint-disable-next-line ren/no-comments -- A credential for any host would undo the limit, so only named hosts count, without their ports: the provider keeps a list of names.
+      // oxlint-disable-next-line ren/no-comments -- A credential for any host would undo the limit, so only named hosts count.
       const credentialHosts = candidates
         .flatMap((candidate) => candidate.hosts)
         .filter((host) => host !== Credential.anyHost)

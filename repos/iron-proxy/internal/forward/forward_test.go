@@ -33,28 +33,25 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// world is a forwarder between a program and two servers: the target the
-// program dials and the egress's forward entry.
+// world is a forwarder between a program, its target and the egress's forward entry.
 type world struct {
-	addr     string
-	target   *httptest.Server
-	egress   *httptest.Server
-	toTarget chan *http.Request
-	toEgress chan *http.Request
-	program  *http.Client
-	pool     *x509.CertPool
-	hosts    string
-	events   string
-	logs     *logs
-	f        *Forwarder
-	clock    *fakeClock
-	dialed   atomic.Value
-	// egressConns counts the connections the egress accepted.
+	addr        string
+	target      *httptest.Server
+	egress      *httptest.Server
+	toTarget    chan *http.Request
+	toEgress    chan *http.Request
+	program     *http.Client
+	pool        *x509.CertPool
+	hosts       string
+	events      string
+	logs        *logs
+	f           *Forwarder
+	clock       *fakeClock
+	dialed      atomic.Value
 	egressConns atomic.Int32
 }
 
-// fakeClock moves the wall clock away from the monotonic one, as a resume
-// does.
+// fakeClock moves the wall clock ahead, as a resume does.
 type fakeClock struct {
 	mu    sync.Mutex
 	ahead time.Duration
@@ -72,8 +69,7 @@ func (c *fakeClock) wall() time.Time {
 	return time.Now().Round(0).Add(c.ahead)
 }
 
-// logs keeps the forwarder's log lines; the forwarder writes from its own
-// goroutines.
+// logs keeps the forwarder's log lines across goroutines.
 type logs struct {
 	mu  sync.Mutex
 	buf strings.Builder
@@ -124,10 +120,7 @@ func recorder(seen chan *http.Request, answer http.HandlerFunc) http.HandlerFunc
 	}
 }
 
-// newWorld starts the servers and the forwarder. Each connection to the
-// forwarder was going to dialed, as SO_ORIGINAL_DST would say. The decrypt
-// list names example.com, the name in httptest's certificate, and the
-// target's port.
+// newWorld lists example.com (httptest's certificate name) and the target's port.
 func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 	t.Helper()
 	w := &world{toTarget: make(chan *http.Request, 10), toEgress: make(chan *http.Request, 10), logs: &logs{}, clock: &fakeClock{}}
@@ -145,8 +138,6 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 	t.Cleanup(w.egress.Close)
 	w.dialed.Store(w.target.Listener.Addr().String())
 
-	// The trust bundle holds the CA of both test servers, as the sandbox's
-	// system bundle holds the public CAs and E2B's CA.
 	dir := t.TempDir()
 	bundle := filepath.Join(dir, "ca-certificates.crt")
 	pemOf := func(s *httptest.Server) []byte {
@@ -190,8 +181,7 @@ func newWorld(t *testing.T, targetAnswer http.HandlerFunc) *world {
 	return w
 }
 
-// list writes the decrypt list. The forwarder reads it at the next
-// connection; a new size marks the change.
+// list writes the decrypt list; its new size marks the change.
 func (w *world) list(t *testing.T, list DecryptList) {
 	t.Helper()
 	data, err := json.Marshal(list)
@@ -222,8 +212,7 @@ func (w *world) do(t *testing.T, req *http.Request) (*http.Response, string) {
 	return resp, string(body)
 }
 
-// issuer dials the forwarder with TLS for sni and says who signed the
-// certificate the program sees: the forwarder's CA or the target's own.
+// issuer says who signed the certificate a program sees for sni.
 func (w *world) issuer(t *testing.T, sni string, protos ...string) string {
 	t.Helper()
 	conn, err := tls.Dial("tcp", w.addr, &tls.Config{ServerName: sni, InsecureSkipVerify: true, NextProtos: protos})
@@ -232,7 +221,7 @@ func (w *world) issuer(t *testing.T, sni string, protos ...string) string {
 	return conn.ConnectionState().PeerCertificates[0].Issuer.String()
 }
 
-// listen starts a TCP server on a port that the decrypt list does not name.
+// listen starts a TCP server on a port the list does not name.
 func listen(t *testing.T, serve func(net.Conn)) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -341,9 +330,6 @@ func TestForwarderStreamsTheAnswer(t *testing.T) {
 	}
 }
 
-// A port that the forwarder does not read is copied at once: a server that
-// speaks first (SSH, SMTP, MySQL) reaches the program, and bytes that look
-// like HTTP stay as they are.
 func TestForwarderCopiesAnotherPortWithoutReading(t *testing.T) {
 	w := newWorld(t, nil)
 	w.dialed.Store(listen(t, func(conn net.Conn) {
@@ -365,8 +351,6 @@ func TestForwarderCopiesAnotherPortWithoutReading(t *testing.T) {
 	require.Equal(t, "SSH-2.0-OpenSSH_9.6\r\n", string(got))
 }
 
-// On a port that it reads, the forwarder takes only a method and a space as
-// HTTP. It stops at the first byte that no method can start with.
 func TestForwarderCopiesBytesThatAreNotHTTPOnAPortItReads(t *testing.T) {
 	cases := []string{"\x00\x01binary", "SSH-2.0-OpenSSH_9.6\r\n", "GETX / HTTP/1.1\r\n", "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"}
 	for _, sent := range cases {
@@ -390,8 +374,6 @@ func TestForwarderCopiesBytesThatAreNotHTTPOnAPortItReads(t *testing.T) {
 	}
 }
 
-// A server that speaks first on a port that the forwarder reads waits until
-// the forwarder stops waiting for the program, then works.
 func TestForwarderCopiesAServerThatSpeaksFirstAfterTheWait(t *testing.T) {
 	w := newWorld(t, nil)
 	addr := listen(t, func(conn net.Conn) { _, _ = conn.Write([]byte("220 ready\r\n")) }) // the test reads the greeting
@@ -408,8 +390,6 @@ func TestForwarderCopiesAServerThatSpeaksFirstAfterTheWait(t *testing.T) {
 	require.Equal(t, "220 ready\r\n", greeting)
 }
 
-// A program that sends its first request seconds after the TLS handshake
-// still gets its placeholder sent to the egress.
 func TestForwarderWaitsForTheFirstRequest(t *testing.T) {
 	w := newWorld(t, nil)
 	conn, err := tls.Dial("tcp", w.addr, &tls.Config{RootCAs: w.pool, ServerName: "example.com", NextProtos: []string{"http/1.1"}})
@@ -425,9 +405,6 @@ func TestForwarderWaitsForTheFirstRequest(t *testing.T) {
 	require.Equal(t, "/late", (<-w.toEgress).Header.Get("X-Ren-Target")[len(w.url(t, "")):])
 }
 
-// The decrypt set: the listed hosts, and with a credential for any host
-// every host but those that break when decrypted. The target's port is
-// named in every step.
 func TestForwarderDecryptsOnlyTheDecryptSet(t *testing.T) {
 	w := newWorld(t, nil)
 	target := w.target.Certificate().Issuer.String()
@@ -454,8 +431,6 @@ func TestForwarderDecryptsOnlyTheDecryptSet(t *testing.T) {
 	}
 }
 
-// A listed host whose program offers only a protocol that is not HTTP is
-// copied: the program finishes its handshake with the target.
 func TestForwarderCopiesTLSThatOffersAnotherProtocol(t *testing.T) {
 	w := newWorld(t, nil)
 	ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: w.target.TLS.Certificates, NextProtos: []string{"postgresql"}})
@@ -478,8 +453,6 @@ func TestForwarderCopiesTLSThatOffersAnotherProtocol(t *testing.T) {
 	require.Equal(t, w.target.Certificate().Issuer.String(), conn.ConnectionState().PeerCertificates[0].Issuer.String())
 }
 
-// Inside a decrypted connection, bytes that are not HTTP go to the target
-// over TLS.
 func TestForwarderSendsDecryptedBytesThatAreNotHTTPOverTLS(t *testing.T) {
 	w := newWorld(t, nil)
 	cert := w.target.TLS.Certificates[0]
@@ -574,9 +547,6 @@ func TestForwarderPassesAWebSocketUpgrade(t *testing.T) {
 	require.Equal(t, "frame", string(got))
 }
 
-// A connection to the egress's own host is never decrypted, also with a
-// credential for any host: a credential request to the forward entry would
-// come back into it without the sandbox's login.
 func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
 	egress, err := url.Parse("https://egress.ren.test")
 	require.NoError(t, err)
@@ -586,9 +556,6 @@ func TestForwarderNeverDecryptsItsEgress(t *testing.T) {
 	require.True(t, f.decrypts("api.ren.test", "client", fromMachine, DecryptList{IncludesAnyHost: true}))
 }
 
-// After a resume, the connections to the egress that the forwarder kept are
-// gone at the provider. A wall clock that jumps ahead of the monotonic clock
-// marks the resume, and the next credential request opens a new connection.
 func TestForwarderOpensANewEgressConnectionAfterAResume(t *testing.T) {
 	w := newWorld(t, nil)
 	send := func() {
@@ -607,9 +574,7 @@ func TestForwarderOpensANewEgressConnectionAfterAResume(t *testing.T) {
 	require.Equal(t, int32(2), w.egressConns.Load(), "a resume drops the kept connection")
 }
 
-// OpenSSL, which curl, apk and Python use, sends its alert for a certificate
-// it does not trust before it encrypts its records. The forwarder cannot
-// read that alert, and learns the host all the same.
+// OpenSSL encrypts its refusal alert, so the forwarder sees a bad record MAC.
 func TestForwarderLearnsAHostThatOpenSSLRefuses(t *testing.T) {
 	openssl, err := exec.LookPath("openssl")
 	if err != nil {
@@ -630,8 +595,6 @@ func TestForwarderLearnsAHostThatOpenSSLRefuses(t *testing.T) {
 	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "a Go program is still decrypted")
 }
 
-// A host that one TLS stack refuses is copied only for that stack: another
-// program on the same host keeps its credentials.
 func TestForwarderLearnsARefusalOnlyForTheProgramThatRefused(t *testing.T) {
 	w := newWorld(t, nil)
 	other := &tls.Config{ServerName: "example.com", MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384}}
@@ -648,8 +611,6 @@ func TestForwarderLearnsARefusalOnlyForTheProgramThatRefused(t *testing.T) {
 	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "another program is still decrypted")
 }
 
-// A program stopped during its handshake closes it once. That is not a
-// refusal; a second close within a minute from the same TLS stack is.
 func TestForwarderLearnsAClosedHandshakeOnlyTheSecondTime(t *testing.T) {
 	w := newWorld(t, nil)
 	hello := func() {
@@ -668,7 +629,6 @@ func TestForwarderLearnsAClosedHandshakeOnlyTheSecondTime(t *testing.T) {
 	require.Eventually(t, func() bool { return strings.Contains(w.logs.String(), "copying a host unread") }, time.Second, 10*time.Millisecond)
 }
 
-// A refusal lasts an hour, and is written to the events file that Ren relays.
 func TestForwarderCopiesARefusedHostForAnHourAndWritesAnEvent(t *testing.T) {
 	w := newWorld(t, nil)
 	start := time.Now()
@@ -698,9 +658,6 @@ func TestForwarderCopiesARefusedHostForAnHourAndWritesAnEvent(t *testing.T) {
 	require.Equal(t, "CN=sandbox forwarder ca", w.issuer(t, "example.com"), "after an hour the host is decrypted again")
 }
 
-// A container has its own trust store. Its refusal does not stop the
-// decryption for a program on the machine with the same TLS stack, and a
-// target that asks for a client certificate is copied for every source.
 func TestForwarderKeepsARefusalToItsSource(t *testing.T) {
 	r := &refusals{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), now: time.Now, until: map[string]time.Time{}, doubtful: map[string]time.Time{}}
 	r.add("example.com", "stack", fromContainer, "refused", false)
@@ -711,7 +668,6 @@ func TestForwarderKeepsARefusalToItsSource(t *testing.T) {
 	require.True(t, r.has("mtls.example.com", "other", fromContainer))
 }
 
-// WebDAV and CalDAV servers take credentials: their methods are HTTP.
 func TestForwarderReadsAWebDAVRequest(t *testing.T) {
 	w := newWorld(t, nil)
 	req, err := http.NewRequest("PROPFIND", w.url(t, "/remote.php/dav/"), nil)
@@ -722,7 +678,6 @@ func TestForwarderReadsAWebDAVRequest(t *testing.T) {
 	require.Equal(t, "PROPFIND", (<-w.toEgress).Method)
 }
 
-// An HTTP/1.0 request without Host goes to the address the program dialed.
 func TestForwarderSendsARequestWithoutHostToTheAddressDialed(t *testing.T) {
 	w := newWorld(t, nil)
 	plain := httptest.NewServer(recorder(w.toTarget, nil))

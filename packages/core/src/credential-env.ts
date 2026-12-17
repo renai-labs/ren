@@ -11,14 +11,13 @@ import { Credentials } from "./credentials.js"
 import { GitHubApp } from "./github-app.js"
 import { PersonCredentials } from "./person-credentials.js"
 
-// oxlint-disable-next-line ren/no-comments -- What each pull gives a workload: its env vars, and the decrypt list of its forwarder.
 export interface Pulled {
   readonly env: PullEnv
   readonly decryptList: Credential.DecryptList
 }
 
 export interface Interface {
-  // oxlint-disable-next-line ren/no-comments -- `mcps` are the MCP servers of the workload's catalog: a credential keeps only its host, so the ports of their addresses go on the decrypt list.
+  // oxlint-disable-next-line ren/no-comments -- A credential keeps only its host, so the ports come from the MCP servers' addresses.
   readonly of: (workload: Workload.Info, mcps: ReadonlyArray<AppCatalog.McpEntry>) => Effect.Effect<Pulled>
 }
 
@@ -26,7 +25,6 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Cr
 
 const none: PullEnv = { variables: {}, placeholders: {} }
 
-// oxlint-disable-next-line ren/no-comments -- The ports of the addresses of the MCP servers that have a credential.
 const portsOf = (mcps: ReadonlyArray<AppCatalog.McpEntry>) =>
   mcps.flatMap((mcp) => {
     const address = mcp.url ?? (mcp.declaration.transport.type === "remote" ? mcp.declaration.transport.url : "")

@@ -262,7 +262,6 @@ const http = (login: string, password: string) =>
 
 const at = (path: string, host = "api.stripe.test") => `'http://${host}:${upstream.port}${path}'`
 
-// oxlint-disable-next-line ren/no-comments -- A request to the forward entry as E2B sends it for a sandbox's forwarder: the login in X-Ren-Login, the real target in X-Ren-Target.
 const viaForward = (headers: ReadonlyArray<string>, path = "/v1/charges") =>
   EgressHarness.curl([
     "--cacert",
@@ -817,14 +816,14 @@ describe("GitHub through the egress", () => {
   )
 })
 
-// oxlint-disable-next-line ren/no-comments -- One sandbox at E2B in split mode, made by the E2B provider from a template with the forwarder. It runs only with E2B_API_KEY, E2B_SPLIT_TEMPLATE and E2B_OWNER, and kills its sandbox at the end.
+// oxlint-disable-next-line ren/no-comments -- Runs only with E2B_API_KEY, E2B_SPLIT_TEMPLATE and E2B_OWNER.
 const split = {
   key: process.env.E2B_API_KEY ?? "",
   template: process.env.E2B_SPLIT_TEMPLATE ?? "",
   owner: process.env.E2B_OWNER ?? "",
 }
 
-// oxlint-disable-next-line ren/no-comments -- E2B reaches the forward entry at a public HTTPS name on port 443: a Cloudflare quick tunnel. The probe resolves through DNS over HTTPS, so a lookup before Cloudflare publishes the name leaves no negative entry in this machine's cache.
+// oxlint-disable-next-line ren/no-comments -- E2B needs a public HTTPS name on port 443: a quick tunnel.
 const quickTunnel = async (port: number) => {
   const child = Bun.spawn(
     ["cloudflared", "tunnel", "--no-autoupdate", "--url", `https://localhost:${port}`, "--no-tls-verify"],
@@ -944,7 +943,7 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
             ),
           )
         expect(yield* ready(Date.now() + 120_000)).toContain("ca")
-        // oxlint-disable-next-line ren/no-comments -- No brain pulls here, so the test writes the decrypt list a pull would: the upstream's host, on its port.
+        // oxlint-disable-next-line ren/no-comments -- No brain pulls here, so the test writes the list.
         yield* run(
           `echo '${JSON.stringify({ hosts: ["api.stripe.test"], ports: [upstream.port], includesAnyHost: false })}' > /var/lib/ren-forward/decrypt-list.json`,
         )
@@ -952,7 +951,6 @@ describe.skipIf(Object.values(split).some((value) => !value))("egress split on E
         const credential = yield* run(
           `curl -s -o /dev/null -w '%{http_code}' -m 30 -H 'Authorization: Bearer ren:STRIPE_API_KEY' --resolve api.stripe.test:${upstream.port}:1.1.1.1 http://api.stripe.test:${upstream.port}/v1/charges`,
         )
-        // oxlint-disable-next-line ren/no-comments -- A failure at E2B leaves no sandbox to look at, so the test shows the forwarder's side and the egress's side first.
         if (credential !== "200")
           process.stderr.write(
             `${yield* run(`tail -20 ~/.ren/forwarder.log; sudo -n nft list table inet ren_forward; curl -sv -m 20 -H 'Authorization: Bearer ren:STRIPE_API_KEY' --resolve api.stripe.test:${upstream.port}:1.1.1.1 http://api.stripe.test:${upstream.port}/v1/charges 2>&1 | tail -25`)}\n${entry.logs().slice(-4000)}\n`,

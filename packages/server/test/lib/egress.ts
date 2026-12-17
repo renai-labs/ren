@@ -79,7 +79,7 @@ export const start = async (input: {
   readonly drain?: string
   readonly tunnelPort?: number
   readonly upstreamResolver?: string
-  // oxlint-disable-next-line ren/no-comments -- The forward entry for a forwarder's credential requests (fork change 15), with the server certificate for localhost.
+  // oxlint-disable-next-line ren/no-comments -- The forward entry (fork change 15).
   readonly forwardPort?: number
 }): Promise<Instance> => {
   const ports = {

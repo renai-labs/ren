@@ -247,13 +247,11 @@ func main() {
 		logger.Info("ren enabled", slog.String("hook", cfg.Ren.Hook), slog.String("control_listen", cfg.Ren.ControlListen))
 	}
 
-	// Ren: the forward entry for the credential requests of a sandbox's
-	// forwarder (fork change 15).
+	// Ren: the forward entry (fork change 15).
 	var forwardTLS *tls.Config
 	if renClient != nil && cfg.Ren.Forward.Listen != "" {
 		if cfg.Ren.Forward.ACMEHost != "" {
-			// Gets the certificate at the first request and renews it 30 days
-			// before it expires, without a restart.
+			// Gets the certificate at the first request; renews it without a restart.
 			manager := &autocert.Manager{
 				Prompt:     autocert.AcceptTOS,
 				HostPolicy: autocert.HostWhitelist(cfg.Ren.Forward.ACMEHost),

@@ -8,7 +8,7 @@ import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { Random } from "@ren/util/random"
 import { Envelope } from "./envelope.js"
 
-// oxlint-disable-next-line ren/no-comments -- How a machine's credential requests reach the egress with its proxy login: all its traffic through the proxy, or only its credential requests through the forward entry. A generation keeps its mode; a row from before the modes is a proxy row.
+// oxlint-disable-next-line ren/no-comments -- A generation keeps the mode it got first.
 export type EgressMode = "proxy" | "split"
 
 export interface Caller {
@@ -16,7 +16,6 @@ export interface Caller {
   readonly organizationId: Auth.OrganizationID
 }
 
-// oxlint-disable-next-line ren/no-comments -- The proxy login of a machine's generation, and how it reaches the egress with it.
 export interface Placement {
   readonly username: string
   readonly password: Redacted.Redacted

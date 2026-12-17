@@ -13,17 +13,14 @@ import (
 	"time"
 )
 
-// DecryptList is the list that Ren writes for a sandbox: the hosts where a
-// credential can go, the ports other than 80 and 443 that a credential names,
-// and whether a credential goes to any host.
+// DecryptList is the list Ren writes for a sandbox.
 type DecryptList struct {
 	Hosts           []string `json:"hosts"`
 	Ports           []int    `json:"ports"`
 	IncludesAnyHost bool     `json:"includesAnyHost"`
 }
 
-// listFile reads the decrypt list again when the file changes. A missing
-// file is an empty list.
+// listFile reads the list again when the file changes; a missing file is an empty list.
 type listFile struct {
 	path   string
 	logger *slog.Logger
@@ -51,7 +48,7 @@ func (l *listFile) current() DecryptList {
 		err = json.Unmarshal(data, &list)
 	}
 	if err != nil {
-		// A file that is being written reads again at the next connection.
+		// A file being written is read again at the next connection.
 		l.logger.Warn("forward: read the decrypt list", slog.String("error", err.Error()))
 		return l.list
 	}
@@ -59,10 +56,7 @@ func (l *listFile) current() DecryptList {
 	return l.list
 }
 
-// neverDecrypt holds hosts that break when they are decrypted: package
-// registries whose clients have their own trust stores, and apps that pin
-// their certificates. It applies only when a credential goes to any host; a
-// credential that names one of these hosts still decrypts it.
+// neverDecrypt applies only with includesAnyHost; a host a credential names is still decrypted.
 var neverDecrypt = []string{
 	"registry.npmjs.org", "registry.yarnpkg.com",
 	"pypi.org", "files.pythonhosted.org",
@@ -81,8 +75,7 @@ var neverDecrypt = []string{
 	"*.slack.com", "*.notion.so", "*.stripe.com", "*.okta.com", "*.duosecurity.com", "*.dropbox.com",
 }
 
-// matches says whether a host is a pattern's host: a name, or `*.<domain>`
-// for the subdomains of one domain, as Ren matches a credential's hosts.
+// matches reads `*.<domain>` as Ren reads a credential's hosts.
 func matches(pattern, host string) bool {
 	pattern = strings.ToLower(pattern)
 	if rest, ok := strings.CutPrefix(pattern, "*"); ok && strings.HasPrefix(rest, ".") {
@@ -91,21 +84,16 @@ func matches(pattern, host string) bool {
 	return pattern == host
 }
 
-// everyone marks a refusal that holds for every TLS stack and source: the
-// target asks for a client certificate, which only the program has.
+// everyone marks a refusal for every TLS stack and source: a target that asks for a client certificate.
 const everyone = "*"
 
-// Where a connection comes from: a program on this machine, or one in a
-// container on it. A container has its own trust store, so its refusal says
-// nothing about the machine's programs with the same TLS stack.
+// A container has its own trust store, so its refusal is kept apart from the machine's.
 const (
 	fromMachine   = "machine"
 	fromContainer = "container"
 )
 
-// sourceOf says where a connection comes from. A program on the machine
-// connects from one of the machine's own addresses; a container from its own
-// address on a bridge network.
+// sourceOf: a program on the machine connects from one of the machine's own addresses.
 func sourceOf(conn net.Conn) string {
 	addr, ok := conn.RemoteAddr().(*net.TCPAddr)
 	if !ok || addr.IP.IsLoopback() {
@@ -123,20 +111,13 @@ func sourceOf(conn net.Conn) string {
 	return fromContainer
 }
 
-// refusalLasts is how long the forwarder copies a refused host for a TLS
-// stack. After it, the forwarder decrypts again: a refusal it misread heals,
-// and a program that really refuses costs one failed connection an hour.
+// refusalLasts lets a misread refusal heal; a program that really refuses fails once an hour.
 const refusalLasts = time.Hour
 
-// doubtWithin is how soon a second doubtful refusal must follow the first. A
-// program stopped during its handshake closes it once; a program that refuses
-// without an alert closes every handshake.
+// doubtWithin: a stopped program closes one handshake; a refusing one closes every one.
 const doubtWithin = time.Minute
 
-// refusals holds the hosts that this forwarder copies instead of decrypting,
-// per host, TLS stack (a ClientHello fingerprint) and source. A refusal is
-// written as one line to the events file, which the brain or the executor
-// relays to Ren's telemetry.
+// refusals holds the hosts copied instead of decrypted, per host, TLS stack and source.
 type refusals struct {
 	logger *slog.Logger
 	events string
@@ -165,8 +146,7 @@ func (r *refusals) has(host, fingerprint, source string) bool {
 	return false
 }
 
-// add records a refusal. A doubtful one (a close or a reset during the
-// handshake) counts only when a second one follows within doubtWithin.
+// add counts a doubtful refusal only when a second follows within doubtWithin.
 func (r *refusals) add(host, fingerprint, source, reason string, isDoubtful bool) {
 	key := refusalKey(host, fingerprint, source)
 	r.mu.Lock()
@@ -188,8 +168,7 @@ func (r *refusals) add(host, fingerprint, source, reason string, isDoubtful bool
 	r.write(map[string]string{"host": host, "fingerprint": fingerprint, "source": source, "reason": reason})
 }
 
-// write appends one event. A failed write only logs: the refusal holds all
-// the same.
+// write appends one event; a failed write only logs.
 func (r *refusals) write(event map[string]string) {
 	if r.events == "" {
 		return
@@ -205,10 +184,7 @@ func (r *refusals) write(event map[string]string) {
 	}
 }
 
-// decrypts says whether the forwarder decrypts a TLS connection of a TLS
-// stack (a ClientHello fingerprint) from a source to host. It never decrypts
-// its egress's host: a credential request to the forward entry would come
-// back into it without the sandbox's login.
+// decrypts never decrypts the egress's own host, which would loop without the login.
 func (f *Forwarder) decrypts(host, fingerprint, source string, list DecryptList) bool {
 	host = strings.ToLower(host)
 	if f.refusals.has(host, fingerprint, source) || host == strings.ToLower(f.cfg.Egress.Hostname()) {

@@ -11,13 +11,12 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/cell/CredentialEnv") {}
 
-// oxlint-disable-next-line ren/no-comments -- Writes the decrypt list of the machine's forwarder. Only a brain in a sandbox with a forwarder has one.
 export class DecryptListWriter extends Context.Reference<(list: Credential.DecryptList) => Effect.Effect<void>>(
   "@ren/cell/CredentialEnv/DecryptListWriter",
   { defaultValue: () => () => Effect.void },
 ) {}
 
-// oxlint-disable-next-line ren/no-comments -- The env vars of each pull apply at once, a removal too. A process reads them when it starts, so a running one keeps its copy. The decrypt list applies to the brain's own machine at once.
+// oxlint-disable-next-line ren/no-comments -- The env vars of each pull apply at once, a removal too. A process reads them when it starts, so a running one keeps its copy.
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
