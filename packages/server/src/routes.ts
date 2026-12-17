@@ -284,6 +284,7 @@ export const layer = Layer.mergeAll(
             schedules,
             webhooks,
             Task.layer.pipe(Layer.provide(SessionRunner.layer), Layer.provide(BrainRegistry.layer)),
+            SessionRunner.layer.pipe(Layer.provide(BrainRegistry.layer)),
           ]),
         ),
         InfraSpecs.layer.pipe(

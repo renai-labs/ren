@@ -2,16 +2,20 @@ export * as TemplateInstaller from "./template-installer.js"
 
 import { Database } from "@ren/db/database"
 import type { Agent as AgentSchema } from "@ren/schema/agent"
+import { AgentIdentity } from "@ren/schema/agent/identity"
+import type { App as AppSchema } from "@ren/schema/app"
 import { AppProfile } from "@ren/schema/app-profile"
 import { Channel } from "@ren/schema/channel"
 import type { ChannelInstall } from "@ren/schema/channel-install"
+import type { Memory as MemorySchema } from "@ren/schema/memory"
+import { Session } from "@ren/schema/session"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { Template } from "@ren/schema/template"
 import type { TemplateInstall } from "@ren/schema/template-install"
 import { Slug } from "@ren/util/slug"
 import { and, eq, isNull, or, sql } from "drizzle-orm"
-import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
-import type { Actor } from "./actor.js"
+import { Config, Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import { Actor } from "./actor.js"
 import { Agent } from "./agent.js"
 import { App } from "./app.js"
 import { AppProfiles } from "./app/profiles.js"
@@ -22,6 +26,7 @@ import { InfraVersions } from "./infra-specs/versions.js"
 import { Memory } from "./memory.js"
 import { Primitive } from "./primitive.js"
 import { Schedules } from "./schedules.js"
+import { SessionRunner } from "./session/runner.js"
 import { SettingsRows } from "./settings/rows.js"
 import { Space } from "./space.js"
 import { Task } from "./task.js"
@@ -64,6 +69,14 @@ type Existing = Effect.Success<ReturnType<Space.Interface["get"]>>
 type Channel = TemplateChoices.Resolution["channels"][number]
 type Mapping = typeof table.channel_mapping.$inferSelect
 type ReachableProfile = { readonly id: AppProfile.ID; readonly appId: string; readonly allSpaces?: boolean }
+
+interface Reused {
+  readonly slug: string
+  readonly appId: AppSchema.ID
+  readonly name: string
+  readonly skills: ReadonlyArray<string>
+  readonly reached: boolean
+}
 
 interface Dependency {
   readonly app: ListedApp
@@ -115,7 +128,7 @@ const noteAgentsAndTasks = (
         "create",
         "task",
         task.title,
-        `Onboarding for ${agentName}. Ren goes through it with you after the install.`,
+        `Onboarding for ${agentName}. ${agentName} goes through it with you after the install.`,
       )
     else notes.skip("task", slug)
   }
@@ -156,7 +169,25 @@ const noteKept = (notes: Notes, scope: Scope) => {
     notes.skip("settings", "Keep this space’s settings")
 }
 
-const noteApps = (notes: Notes, scope: Scope, apps: ReturnType<typeof TemplateChoices.bind>["apps"]) => {
+const noteMemory = (notes: Notes, scope: Scope, files: MemorySchema.Files) => {
+  for (const path of Object.keys(scope.source.memory))
+    if (Memory.taken(files, path)) notes.skip("memory", path)
+    else notes.add("create", "memory", path)
+}
+
+const noteApps = (
+  notes: Notes,
+  scope: Scope,
+  apps: ReturnType<typeof TemplateChoices.nameApps>,
+  reused: ReadonlyArray<Reused>,
+) => {
+  for (const item of reused)
+    notes.add(
+      "reuse",
+      "app",
+      item.name,
+      `Skills: ${item.skills.join(", ")}. Another space has this app; Ren gives this space access to it.`,
+    )
   for (const item of apps) {
     const skills = `Skills: ${Object.keys(item.app.skills).join(", ")}.`
     notes.add(
@@ -325,6 +356,62 @@ const digestOf = (
     problems: notes.problems,
   })
 
+interface Planned {
+  readonly entry: Template.Entry
+  readonly source: Source
+  readonly resolved: TemplateChoices.Resolution
+  readonly installAgents: ReadonlyArray<{ readonly source: string }>
+  readonly preview: { readonly changes: ReadonlyArray<TemplateInstall.Change> }
+}
+
+const ownerOf = (
+  plan: Planned,
+  created: ReadonlyArray<TemplateInstall.Created>,
+  options: { readonly hasTasks: boolean },
+) => {
+  const primary = (source: string) => !plan.source.agents[source]?.isSubagent
+  const sources = options.hasTasks
+    ? plan.resolved.onboarding.map((item) => item.task.agent)
+    : plan.installAgents.map((agent) => agent.source)
+  const owner = sources.find(primary)
+  return created.find((item) => item.kind === "agent" && item.source === owner)?.id
+}
+
+const linkOf = (plan: Planned, input: TemplateInstall.Input) => {
+  const channel = Object.values(plan.source.channels).at(0)
+  const bound = Object.values(input.bindings ?? {}).some((binding) => binding.places.length)
+  return channel && !input.chatOnly && !bound ? Channel.titles[channel.kind] : undefined
+}
+
+const taskLine = (task: TemplateInstall.Created, app: Option.Option<string>) =>
+  Option.match(app, {
+    onNone: () => `- ${task.name}`,
+    onSome: (url) => `- [${task.name.replaceAll(/[[\]\\]/gu, "\\$&")}](${url}/tasks/${task.id})`,
+  })
+
+// oxlint-disable-next-line ren/no-comments -- The agent and first message of the install's onboarding chat, or none when the install has nothing to go through.
+const onboardingOf = (plan: Planned, input: TemplateInstall.Input, created: ReadonlyArray<TemplateInstall.Created>) => {
+  const tasks = created.filter((item) => item.kind === "task")
+  const agentId = ownerOf(plan, created, { hasTasks: tasks.length > 0 })
+  const link = linkOf(plan, input)
+  const name = plan.entry.name
+  if (!tasks.length && !link && (created.some((item) => item.kind === "factory") || !agentId)) return Option.none()
+  const places = plan.preview.changes.filter((change) => change.kind === "channel" && change.action !== "skip")
+  const setup = `Set up ${name}${places.length ? ` for ${places.map((change) => change.name).join(", ")}` : ""}.`
+  return Option.some({
+    agentId,
+    text: (app: Option.Option<string>) =>
+      tasks.length || link
+        ? [
+            ...(link ? [`First, help me link ${link} for the ${name} template.`] : []),
+            ...(link && tasks.length ? [""] : []),
+            ...(tasks.length ? [`Onboard me to the ${name} template with these tasks:`, ""] : []),
+            ...tasks.map((task) => taskLine(task, app)),
+          ].join("\n")
+        : setup,
+  })
+}
+
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -337,7 +424,7 @@ export const layer = Layer.effect(
     const providers = yield* ChannelProvider.Registry
     const schedules = yield* Schedules.Service
     const webhooks = yield* Webhooks.Service
-    const memory = yield* Memory.Service
+    const runner = yield* SessionRunner.Service
     const tasks = yield* Task.Service
     const appProfiles = yield* AppProfiles.Service
 
@@ -352,19 +439,46 @@ export const layer = Layer.effect(
       return { ...destination, space }
     })
 
-    const takenNames = (actor: Actor.Info, source: Source) =>
+    // oxlint-disable-next-line ren/no-comments -- What is in the organization already: agent names, claimed skill names, the space's memory, and each template app that an earlier install made with the same content, which this install shares instead of copying under new skill names.
+    const existingOf = (actor: Actor.Info, source: Source, spaceId: SpaceSchema.ID | undefined) =>
       database.transaction((tx) =>
         Effect.gen(function* () {
           const names = yield* tx
             .select({ name: table.agent.name })
             .from(table.agent)
             .where(and(eq(table.agent.organization_id, actor.organizationId), isNull(table.agent.archived_at)))
-          const claims = Object.keys(source.apps).length
-            ? [...(yield* AppValidation.claims(tx, actor.organizationId)).members.values()].flatMap((member) =>
-                Object.keys(member.row.skills),
+          const templateApps = Object.entries(source.apps)
+          const claims = templateApps.length ? yield* AppValidation.claims(tx, actor.organizationId) : undefined
+          const reached = spaceId
+            ? new Set(
+                (yield* AppProfiles.reachable(tx, {
+                  organizationId: actor.organizationId,
+                  spaceId: Option.some(spaceId),
+                })).map((profile) => profile.appId),
               )
-            : []
-          return { agents: names.map((row) => row.name), skills: claims }
+            : new Set<string>()
+          const rows = claims ? [...claims.members.values()].map((member) => member.row) : []
+          const signature = (app: { readonly name: string; readonly description: string; readonly skills: unknown }) =>
+            AppValidation.canonical({ name: app.name, description: app.description, skills: app.skills })
+          const bySignature = new Map(rows.map((row) => [signature(row), row]))
+          const reused = templateApps.flatMap(([slug, app]): ReadonlyArray<Reused> => {
+            const row = bySignature.get(signature(app))
+            return row
+              ? [{ slug, appId: row.id, name: app.name, skills: Object.keys(app.skills), reached: reached.has(row.id) }]
+              : []
+          })
+          const memory = spaceId
+            ? ((yield* tx
+                .select({ files: table.memory.files })
+                .from(table.memory)
+                .where(eq(table.memory.space_id, spaceId))).at(0)?.files ?? {})
+            : {}
+          return {
+            agents: names.map((row) => row.name),
+            skills: rows.flatMap((row) => Object.keys(row.skills)),
+            reused,
+            memory,
+          }
         }),
       )
 
@@ -518,15 +632,13 @@ export const layer = Layer.effect(
       const resolved = TemplateChoices.resolve(entry, input)
       const source: Source = entry.fragment
       const target = yield* targetOf(actor, input.destination)
-      const taken = yield* takenNames(actor, source)
+      const taken = yield* existingOf(actor, source, target.kind === "existing" ? target.space.id : undefined)
       const named = TemplateChoices.nameAgents(resolved, input, taken.agents)
-      const paths = Object.keys(source.memory)
-      const files =
-        paths.length && target.kind === "existing" ? yield* memory.list(actor, { spaceId: target.spaceId }) : []
-      const folder = paths.length
-        ? TemplateChoices.free(new Set(files.map((path) => path.split("/").at(0) ?? "")), entry.slug)
-        : undefined
-      const bound = TemplateChoices.bind(source, taken.skills, folder)
+      const shared = new Set(taken.reused.map((item) => item.slug))
+      const installApps = TemplateChoices.nameApps(
+        Object.fromEntries(Object.entries(source.apps).filter(([slug]) => !shared.has(slug))),
+        taken.skills,
+      )
       const notes = notesOf([...resolved.problems, ...named.problems])
       const scope: Scope = {
         actor,
@@ -541,8 +653,8 @@ export const layer = Layer.effect(
       noteFactoryAndSchedules(notes, scope)
       noteStartProblems(notes, scope)
       noteKept(notes, scope)
-      if (folder) notes.add("create", "memory", `${folder}/`)
-      noteApps(notes, scope, bound.apps)
+      noteMemory(notes, scope, taken.memory)
+      noteApps(notes, scope, installApps, taken.reused)
       const live = yield* inspect(notes, scope)
       noteWebhooks(notes, scope, live.dependencies)
       const channels = yield* bindChannels(notes, scope)
@@ -558,8 +670,8 @@ export const layer = Layer.effect(
         resolved,
         target,
         installAgents: named.agents,
-        bound,
-        folder,
+        installApps,
+        reused: taken.reused,
         source,
         channels,
         dependencies: live.dependencies,
@@ -592,7 +704,37 @@ export const layer = Layer.effect(
         yield* tx
           .insert(table.app_profile_space)
           .values([...plan.grants].map((profileId) => ({ profile_id: profileId, space_id: spaceId })))
-      yield* SettingsRows.write(tx, { space_id: spaceId }, plan.bound.settings(plan.source.settings))
+      yield* SettingsRows.write(tx, { space_id: spaceId }, plan.source.settings)
+    })
+
+    // oxlint-disable-next-line ren/no-comments -- A shared app of an earlier install reaches this space through a profile of its own, so the other space's profile stays as it is.
+    const shareApps = Effect.fnUntraced(function* (
+      tx: Database.Transaction,
+      actor: Actor.Info,
+      plan: Plan,
+      space: Installed,
+    ) {
+      for (const item of plan.reused.filter((each) => !each.reached)) {
+        const taken = new Set(
+          (yield* tx
+            .select({ slug: table.app_profile.slug })
+            .from(table.app_profile)
+            .where(eq(table.app_profile.app_id, item.appId))).map((row) => row.slug),
+        )
+        const id = AppProfile.ID.create()
+        const isPrivate = space.kind === "private"
+        yield* tx.insert(table.app_profile).values({
+          id,
+          organization_id: actor.organizationId,
+          app_id: item.appId,
+          slug: Slug.free(Slug.of(space.slug, AppProfile.maximumSlugLength), taken, AppProfile.maximumSlugLength),
+          name: space.name,
+          kind: isPrivate ? "private" : "shared",
+          user_id: isPrivate ? actor.userId : null,
+          created_by_user_id: actor.userId,
+        })
+        if (!isPrivate) yield* tx.insert(table.app_profile_space).values({ profile_id: id, space_id: space.id })
+      }
     })
 
     const addAppAccounts = Effect.fnUntraced(function* (
@@ -629,7 +771,7 @@ export const layer = Layer.effect(
       spaceId: SpaceSchema.ID,
       created: Created,
     ) {
-      for (const item of plan.bound.apps) {
+      for (const item of plan.installApps) {
         const installed = `${item.slug}-${suffix()}`
         const added = yield* apps.create(actor, { ...item.app, slug: installed, ownerSpaceId: spaceId })
         created.push({ kind: "app", id: added.id, name: installed, source: item.slug })
@@ -652,13 +794,11 @@ export const layer = Layer.effect(
       if (global) ids.set("ren", global)
       for (const item of plan.installAgents) {
         const description = item.declaration.description
-        const settings = plan.bound.settings(item.declaration.settings)
-        const instructions = [...plan.bound.instructions, settings.instructions].filter(Boolean).join("\n\n")
         const added = yield* agents.create(actor, {
           ownerSpaceId: spaceId,
           name: item.name,
           isSubagent: item.declaration.isSubagent,
-          settings: { ...settings, ...(instructions && { instructions }) },
+          settings: item.declaration.settings,
           // ast-grep-ignore: no-nullish-comparison, -- an empty description is written as given
           ...(description !== undefined && { description }),
         })
@@ -713,7 +853,7 @@ export const layer = Layer.effect(
           spaceId,
           slug: schedule.slug,
           name: declaration.name ?? schedule.slug,
-          message: plan.bound.text(declaration.message),
+          message: declaration.message,
           when: {
             cron: declaration.cron,
             timeZone: declaration.timeZone,
@@ -731,7 +871,7 @@ export const layer = Layer.effect(
         return Effect.succeed({
           _tag: "custom" as const,
           name: hook.name ?? slug,
-          message: plan.bound.text(hook.message),
+          message: hook.message,
           parser: Struct.pick(hook, [
             "signature",
             "handshake",
@@ -787,9 +927,7 @@ export const layer = Layer.effect(
             installId: channel.installId,
             place: channel.place,
             spaceId,
-            triggers: channel.triggers.map((trigger) =>
-              trigger.prompt ? { id: trigger.id, prompt: plan.bound.text(trigger.prompt) } : trigger,
-            ),
+            triggers: channel.triggers,
             fallback: channel.fallback,
             ...(agentId && { agentId }),
           },
@@ -810,7 +948,7 @@ export const layer = Layer.effect(
         const added = yield* tasks.create(actor, {
           spaceId,
           title: item.task.title,
-          description: plan.bound.text(item.task.description),
+          description: item.task.description,
           agentId: yield* resolveAgent(item.task.agent),
         })
         created.push({ kind: "task", id: added.id, name: `${added.identifier} ${added.title}`, source: item.slug })
@@ -829,16 +967,8 @@ export const layer = Layer.effect(
       const space = yield* destinationSpace(actor, plan)
       const created: Created = []
       yield* seedNewSpace(tx, plan, space.id, created)
-      if (plan.folder) {
-        // oxlint-disable-next-line ren/no-comments -- Only seed the approved catalog files as the installer. An originating chat cannot edit another space's memory.
-        const installer = Struct.omit(actor, ["agent"])
-        for (const [file, content] of Object.entries(plan.source.memory)) {
-          const path = `${plan.folder}/${file}`
-          if (!Schema.is(Memory.SafePath)(path))
-            return yield* new Primitive.Invalid({ message: `Invalid template memory file: ${file}` })
-          yield* memory.write(installer, { spaceId: space.id, path, content: plan.bound.text(content), mode: "create" })
-        }
-      }
+      yield* Memory.seed(tx, space.id, plan.source.memory)
+      yield* shareApps(tx, actor, plan, space)
       yield* addAppAccounts(tx, actor, plan, space, created)
       yield* addApps(actor, plan, space.id, created)
       const resolveAgent = yield* addAgents(tx, actor, plan, space.id, created)
@@ -847,10 +977,41 @@ export const layer = Layer.effect(
       yield* addWebhooks(actor, plan, input, space.id, resolveAgent, created)
       yield* addChannels(actor, plan, space.id, resolveAgent, created)
       yield* addTasks(actor, plan, space.id, resolveAgent, created)
-      const owner = plan.resolved.onboarding.find((item) => !plan.source.agents[item.task.agent]?.isSubagent)?.task
-        .agent
-      return { spaceId: space.id, created, ...(owner && { onboardingAgentId: yield* resolveAgent(owner) }) }
+      return { spaceId: space.id, created }
     })
+
+    // oxlint-disable-next-line ren/no-comments -- The install's first chat, for the website and for a chat that installs alike: the agent of the first onboarding task runs it. The install has committed, so a chat that does not start only leaves the receipt without one.
+    const startOnboarding = (
+      actor: Actor.Info,
+      input: TemplateInstall.Input,
+      plan: Plan,
+      receipt: { readonly spaceId: SpaceSchema.ID; readonly created: Created },
+    ) =>
+      Effect.gen(function* () {
+        const found = onboardingOf(plan, input, receipt.created)
+        if (Option.isNone(found)) return Option.none()
+        const app = Option.map(yield* Config.option(Config.String("APP_URL")), (url) => url.replace(/\/$/u, ""))
+        const sessionId = Session.ID.create()
+        yield* runner.create(
+          { organizationId: actor.organizationId, spaceId: receipt.spaceId, createdBy: actor.userId, origin: "chat" },
+          {
+            sessionId,
+            harness: "opencode",
+            interactive: true,
+            initialMessage: {
+              messageId: Session.MessageID.create(),
+              prompt: { text: found.value.text(app) },
+              sender: { userId: actor.userId, memberId: yield* Actor.memberOf(database.db, actor) },
+            },
+          },
+          found.value.agentId ? { agentId: AgentIdentity.ID.make(found.value.agentId) } : {},
+        )
+        return Option.some(sessionId)
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("The template's onboarding chat did not start", cause).pipe(Effect.as(Option.none())),
+        ),
+      )
 
     return Service.of({
       preview: Effect.fn("TemplateInstaller.preview")(function* (actor, input) {
@@ -860,7 +1021,12 @@ export const layer = Layer.effect(
         const input = Struct.omit(approval, ["digest"])
         const plan = yield* prepare(actor, input, yield* catalog.get(input.slug))
         if (plan.preview.digest !== approval.digest || plan.preview.problems.length) return yield* conflict
-        return yield* database.transaction((tx) => write(tx, actor, input, plan))
+        const receipt = yield* database.transaction((tx) => write(tx, actor, input, plan))
+        const onboarding = yield* startOnboarding(actor, input, plan, receipt)
+        return Option.match(onboarding, {
+          onNone: () => receipt,
+          onSome: (sessionId) => ({ ...receipt, onboardingSessionId: sessionId }),
+        })
       }),
     })
   }),
