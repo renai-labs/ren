@@ -81,8 +81,9 @@ A trigger runs the agent without a mention. Choose the GitHub events for each li
 | `release_published`    | A release or prerelease is published.                         |
 | `tag_created`          | A Git tag is created.                                         |
 | `deployment_succeeded` | A deployment succeeds in any environment.                     |
+| `workflow_failed`      | A GitHub Actions workflow run fails or times out.             |
 
-The last four events start separate chats in Ren. They have no GitHub conversation to reply to. For a self-hosted deployment, subscribe your GitHub App to **Pull request**, **Release**, **Create** and **Deployment status** for the events you use.
+The last five events start separate chats in Ren. They have no GitHub conversation to reply to. For a self-hosted deployment, subscribe your GitHub App to **Pull request**, **Release**, **Create**, **Deployment status** and **Workflow runs** for the events you use.
 
 ```yaml title="spaces/engineering/channels.yaml"
 example-app:

@@ -64,6 +64,13 @@ export const githubTriggers = {
     description: "When GitHub reports a successful deployment to any environment.",
     defaultPrompt: "Check the deployment environment and summarize the deployed revision.",
   },
+  workflowFailed: {
+    id: "workflow_failed",
+    title: "Workflow run failed",
+    description:
+      "When a GitHub Actions workflow run completes as failed, timed out or unable to start. Not for cancelled or skipped runs.",
+    defaultPrompt: "Find why this workflow run failed and what would fix it.",
+  },
 } satisfies Record<string, Trigger>
 
 export interface TriggerSetting extends Schema.Schema.Type<typeof TriggerSetting> {}
