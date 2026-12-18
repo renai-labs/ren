@@ -325,7 +325,7 @@ const startForwarder = async (home: string, egress: string, renUrl: string | und
   return forwarder.folder
 }
 
-// oxlint-disable-next-line ren/no-comments -- The executor runs in the ren-tools slice when the machine has systemd, so the tools' memory has its own limit (75%) and the brain survives a tool that fills memory. OOMPolicy=continue: an out-of-memory kill stops one process, not the whole scope. setpriv gives the user's groups (docker); systemd-run --uid gives root's.
+// oxlint-disable-next-line ren/no-comments -- The executor, and each chat's `claude` through the brain's REN_TOOLS_PREFIX, run in the ren-tools slice when the machine has systemd, so the tools' memory has its own limit (75%) and the brain survives a tool or a chat that fills memory. OOMPolicy=continue: an out-of-memory kill stops one process, not the whole scope. setpriv gives the user's groups (docker); systemd-run --uid gives root's.
 const toolsOf = async (home: string) => {
   const slice = ["systemd-run", "--quiet", "--scope", "--slice=ren-tools.slice", "-p", "OOMPolicy=continue"]
   if ((await Bun.$`sudo -n ${slice} true`.nothrow().quiet()).exitCode !== 0) return { prefix: [], env: {} }
@@ -443,6 +443,8 @@ const main = async (env: Readonly<Record<string, string | undefined>>) => {
       cwd: join(home, "workspace"),
       env: {
         ...base,
+        ...tools.env,
+        ...(tools.prefix.length > 0 && { REN_TOOLS_PREFIX: JSON.stringify(tools.prefix) }),
         REN_HOME: home,
         PORT: port,
         REN_BRAIN_VERSION: tree,
