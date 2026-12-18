@@ -86,6 +86,37 @@ resource "aws_route53_record" "posthog_proxy" {
   records = [var.posthog_proxy.target]
 }
 
+# One private zone per name that the internal load balancer serves (private-route.tf). Inside the
+# VPC a private zone answers for its whole name and hides the public record of the same name, so
+# api., llm., inference. and mcp. resolve to the internal load balancer there, and everywhere else
+# to the public one. A zone per name leaves every other name of the domain on the public zone. The
+# switch is `private_route_enabled`: the first apply builds the internal load balancer and moves no
+# traffic; turn it on once the internal load balancer answers every name (mcp. needs its rule from
+# the integrations stack first).
+resource "aws_route53_zone" "private" {
+  for_each = var.private_route_enabled ? toset(["api", "llm", "inference", "mcp"]) : toset([])
+
+  name = "${each.value}.${var.domain}"
+
+  vpc {
+    vpc_id = var.vpc_id
+  }
+}
+
+resource "aws_route53_record" "private" {
+  for_each = aws_route53_zone.private
+
+  zone_id = each.value.zone_id
+  name    = each.value.name
+  type    = "A"
+
+  alias {
+    name                   = aws_lb.internal.dns_name
+    zone_id                = aws_lb.internal.zone_id
+    evaluate_target_health = false
+  }
+}
+
 # Names only the VPC resolves: the server's egress hook, and each egress copy's control address.
 resource "aws_service_discovery_private_dns_namespace" "this" {
   name = "${var.name}.internal"

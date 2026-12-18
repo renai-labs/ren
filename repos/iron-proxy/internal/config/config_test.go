@@ -598,3 +598,42 @@ tls:
 		require.Contains(t, err.Error(), "control_plane.poll_interval must be positive")
 	})
 }
+
+func TestLoad_UpstreamAllowCIDRs(t *testing.T) {
+	load := func(allow string) (*Config, error) {
+		return Load(strings.NewReader(`
+dns:
+  proxy_ip: "10.0.0.1"
+proxy:
+  upstream_deny_cidrs:
+    - "10.0.0.0/8"
+  upstream_allow_cidrs:
+` + allow + `
+tls:
+  ca_cert: "/tmp/ca.crt"
+  ca_key: "/tmp/ca.key"
+`))
+	}
+
+	t.Run("unset is empty", func(t *testing.T) {
+		cfg, err := Load(strings.NewReader(validYAML()))
+		require.NoError(t, err)
+		require.Empty(t, cfg.Proxy.UpstreamAllowCIDRs)
+	})
+
+	t.Run("list is kept", func(t *testing.T) {
+		cfg, err := load(`    - "10.1.0.0/27"`)
+		require.NoError(t, err)
+		require.Equal(t, []string{"10.1.0.0/27"}, cfg.Proxy.UpstreamAllowCIDRs)
+	})
+
+	t.Run("bare IP rejected", func(t *testing.T) {
+		_, err := load(`    - "10.1.0.5"`)
+		require.ErrorContains(t, err, "proxy.upstream_allow_cidrs")
+	})
+
+	t.Run("metadata address rejected", func(t *testing.T) {
+		_, err := load(`    - "169.254.0.0/16"`)
+		require.ErrorContains(t, err, "proxy.upstream_allow_cidrs")
+	})
+}
