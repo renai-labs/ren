@@ -24,6 +24,32 @@ export const Token = Schema.Struct({ start: Schema.Number, end: Schema.Number, i
 
 export const key = (item: Item) => `${item.kind}:${item.id}`
 
+export const fromRenAgent = (agent: {
+  readonly id: string
+  readonly name: string
+  readonly description?: string | null
+}): Item => ({
+  kind: "ren-agent",
+  id: agent.id,
+  label: agent.name,
+  handle: agent.name,
+  ...(agent.description && { description: agent.description }),
+  sent: `@${agent.name} (agent)`,
+})
+
+export const target = (input: string, found: ReadonlyArray<Token>, agents: ReadonlyArray<Item>) => {
+  const picked = found.filter((token) => token.item.kind === "ren-agent").map((token) => token.item.id)
+  const typed = new Set(
+    Array.from(input.matchAll(/(?:^|\s)@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/gu), (match) => match.at(1)),
+  )
+  const ids = new Set([...picked, ...agents.filter((agent) => typed.has(agent.handle)).map((agent) => agent.id)])
+  return ids.size === 1 ? agents.find((agent) => ids.has(agent.id))?.id : undefined
+}
+
+// oxlint-disable-next-line ren/no-comments -- The agent a message hands its chat to: the one it mentions, unless that one answers already.
+export const handover = (current: string | null | undefined, mentioned: string | undefined) =>
+  mentioned && mentioned !== current ? mentioned : undefined
+
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({
   kind: "agent",
   id: agent.id,
@@ -98,18 +124,20 @@ export const rank = <A>(entries: ReadonlyArray<A>, itemOf: (entry: A) => Item, q
 
 const groupSize = 5
 
-export type Group = "Apps" | "Repositories" | "Files"
+export type Group = "Apps" | "Repositories" | "Files" | "Agents"
 
 export const group = (
   query: string,
   lists: {
     readonly apps: ReadonlyArray<Item>
+    readonly agents?: ReadonlyArray<Item>
     readonly repositories: ReadonlyArray<Item>
     readonly files: ReadonlyArray<Item>
   },
 ): ReadonlyArray<{ readonly item: Item; readonly group: Group }> => {
   const listed = (items: ReadonlyArray<Item>) => items.filter((item) => named(item, query)).slice(0, groupSize)
   return [
+    ...listed(lists.agents ?? []).map((item) => ({ item, group: "Agents" as const })),
     ...listed(lists.apps).map((item) => ({ item, group: "Apps" as const })),
     ...listed(lists.repositories).map((item) => ({ item, group: "Repositories" as const })),
     ...lists.files.slice(0, groupSize).map((item) => ({ item, group: "Files" as const })),

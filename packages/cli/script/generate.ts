@@ -134,6 +134,7 @@ const resources: ReadonlyArray<Resource> = [
     name: "session",
     one: "a session",
     many: "sessions",
+    descriptions: { assign: "Change the agent that answers in a chat" },
   },
   {
     group: "task",

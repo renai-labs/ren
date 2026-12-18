@@ -288,6 +288,14 @@ export const CreateInput = Schema.Struct({
   }),
 }).annotate({ identifier: "Session.CreateInput" })
 
+export interface AssignInput extends Schema.Schema.Type<typeof AssignInput> {}
+export const AssignInput = Schema.Struct({
+  agentId: Schema.NullOr(AgentIdentity.ID).annotate({
+    description:
+      "The main agent of the chat’s space that answers from the next message on, in this chat and with its history. Null or a global agent: Ren.",
+  }),
+}).annotate({ identifier: "Session.AssignInput" })
+
 export const definition = Primitive.define({
   name: "session",
   plural: "sessions",
@@ -297,4 +305,5 @@ export const definition = Primitive.define({
   get: "id",
   create: { input: CreateInput, result: Info },
   archive: true,
+  actions: { assign: { input: AssignInput, result: Info } },
 })

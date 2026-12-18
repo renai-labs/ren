@@ -65,6 +65,18 @@ describe("Mentions tokens", () => {
     expect(Mentions.resolve(text, Mentions.tokens(text, [chat]))).toEqual({ text: "Read ses_1 first" })
   })
 
+  test("routes picked and typed space agents without routing other mentions or handle prefixes", () => {
+    const agent = Mentions.fromRenAgent({ name: "reviewer", id: "agt_1" })
+    const other = Mentions.fromRenAgent({ name: "reviewer-2", id: "agt_2" })
+    const target = (text: string) =>
+      Mentions.target(text, Mentions.tokens(text, [agent, other, general]), [agent, other])
+    expect(target("Ask @  reviewer for help")).toBe("agt_1")
+    expect(target("@reviewer-2, check this")).toBe("agt_2")
+    expect(target("@reviewer-3 or me@reviewer or @  General")).toBeUndefined()
+    expect(target("@reviewer and @reviewer-2")).toBeUndefined()
+    expect(Mentions.target("@  reviewer", Mentions.tokens("@  reviewer", [agent]), [other])).toBeUndefined()
+  })
+
   test("finds the mentions in a sent message by the text the composer sent for each", () => {
     const reviewer = {
       kind: "ren-agent" as const,
@@ -85,6 +97,13 @@ describe("Mentions tokens", () => {
       ["@Reviewer (agent)", "ren-agent"],
       ["@web", "repository"],
     ])
+  })
+
+  test("a message hands its chat to the agent it mentions, unless that agent answers already", () => {
+    expect(Mentions.handover("agt_1", "agt_2")).toBe("agt_2")
+    expect(Mentions.handover(null, "agt_2")).toBe("agt_2")
+    expect(Mentions.handover("agt_2", "agt_2")).toBeUndefined()
+    expect(Mentions.handover("agt_1", undefined)).toBeUndefined()
   })
 
   test("keeps each picked mention's item through edits, so two chats with one title stay apart", () => {

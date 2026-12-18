@@ -117,6 +117,7 @@ type TaskGroup = {
   readonly label: string
   readonly icon: ComponentType<{ className?: string }>
   readonly spaceId: string | undefined
+  readonly agentId: string | undefined
   readonly tasks: ReadonlyArray<Task>
   readonly branches?: ReadonlyMap<string, Tasks.Branch> | undefined
 }
@@ -177,6 +178,7 @@ function TaskGroups(props: {
             action={
               <NewTaskDialog
                 spaceId={group.spaceId}
+                agentId={group.agentId}
                 trigger={
                   <Button
                     variant="ghost"
@@ -354,11 +356,16 @@ export function TasksPage(props: {
   const groups = grouping
     .map((group) => {
       const rows = rowsOf(listed, group.has, shape)
+      const agent = groupBy === "agent" ? agents.agent(group.id) : undefined
       return {
         id: group.id,
         label: group.label,
         icon: group.icon,
-        spaceId: group.spaceId ?? spaceId,
+        spaceId:
+          group.spaceId ??
+          spaceId ??
+          (agent ? (rows.tasks.at(0)?.spaceId ?? agent.ownerSpaceId ?? undefined) : undefined),
+        agentId: agent?.id,
         tasks: rows.tasks,
         branches: rows.branches,
       }

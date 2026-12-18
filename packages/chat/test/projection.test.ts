@@ -489,6 +489,13 @@ describe("current session timeline rows", () => {
         assistant("msg_assistant", [tool("tool_read", "read", "completed")]),
         modelSwitched("msg_model", 4),
         {
+          id: SessionMessage.ID.make("msg_agent"),
+          type: "agent-switched",
+          agent: "expert",
+          previous: "ren",
+          time: { created: at(4) },
+        },
+        {
           id: SessionMessage.ID.make("msg_skill"),
           type: "skill",
           skill: "review",
@@ -506,6 +513,7 @@ describe("current session timeline rows", () => {
       "user-message:msg_user",
       "assistant-part:context:context:msg_assistant:tool_read",
       "notice:msg_model",
+      "notice:msg_agent",
       "assistant-part:context:message:msg_skill",
     ])
   })

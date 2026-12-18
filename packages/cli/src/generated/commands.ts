@@ -332,6 +332,12 @@ export const SessionGet = { idOrSlug: Argument.String("session").pipe(Argument.w
 
 export const SessionArchive = { id: Argument.String("session").pipe(Argument.withDescription("Session ID")) }
 
+export const SessionAssign = {
+  id: Argument.String("session").pipe(Argument.withDescription("Session ID")),
+  agentId: Flag.String("agent").pipe(Flag.optional, Flag.withDescription("Agent slug or ID")),
+  input: Flag.String("input").pipe(Flag.optional, Flag.withDescription("JSON input, @file or @- for stdin")),
+}
+
 export const TaskList = {
   spaceId: Flag.String("space").pipe(Flag.optional, Flag.withDescription("Space slug or ID")),
   status: Flag.Literals("status", ["backlog", "todo", "in_progress", "done", "dismissed"]).pipe(
@@ -1481,6 +1487,12 @@ export const commands = [
         Command.withDescription("Archive a session"),
         Command.withHandler((input) =>
           Effect.flatMap(Effect.promise(operations), (module) => module.SessionArchive(input)),
+        ),
+      ),
+      Command.make("assign", SessionAssign).pipe(
+        Command.withDescription("Change the agent that answers in a chat"),
+        Command.withHandler((input) =>
+          Effect.flatMap(Effect.promise(operations), (module) => module.SessionAssign(input)),
         ),
       ),
       Command.make("profiles", SessionProfiles).pipe(

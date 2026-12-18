@@ -1001,7 +1001,11 @@ export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName>
 
 export type TemplateInstallProblem = { code: TemplateInstallProblemCode; message: string; subject?: string }
 
-export type TemplateInstallReceipt = { spaceId: SpaceID; created: Array<TemplateInstallCreated> }
+export type TemplateInstallReceipt = {
+  spaceId: SpaceID
+  onboardingSessionId?: SessionID
+  created: Array<TemplateInstallCreated>
+}
 
 export type TaskEventStarted = { _tag: "started"; agentId: AgentID; sessionId: SessionID; mode: TaskStartMode }
 
@@ -7980,6 +7984,13 @@ export type SessionCreateOutput = SessionInfo
 export type SessionArchiveInput = { readonly id: { readonly id: string }["id"] }
 
 export type SessionArchiveOutput = SessionInfo
+
+export type SessionAssignInput = {
+  readonly id: { readonly id: string }["id"]
+  readonly agentId: { readonly agentId: string | null }["agentId"]
+}
+
+export type SessionAssignOutput = SessionInfo
 
 export type ChatAccessInput = {
   readonly id: { readonly id: string }["id"]

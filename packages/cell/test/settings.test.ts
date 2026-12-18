@@ -651,6 +651,31 @@ describe("settings in the cell", () => {
     }),
   )
 
+  it.live("a chat that Ren hands to another main agent answers with that agent's rules and keeps its history", () =>
+    Effect.gen(function* () {
+      const both = TestSettings.layers({
+        agents: [
+          TestSettings.agent("ren", { instructions: "Answer as Ren." }, { isSubagent: false }),
+          TestSettings.agent("expert", { instructions: "Answer as the expert." }, { isSubagent: false }),
+          TestSettings.agent("general"),
+        ],
+      })
+      const opened = yield* open(both)
+      const first = stub.script()
+      yield* opened.turn(first)
+      expect(first.calls[0]?.system).toContain("Answer as Ren.")
+      yield* opened.pull(both, {}, { agent: "expert" })
+      const second = stub.script()
+      yield* opened.turn(second)
+      expect(second.calls[0]?.system).toContain("Answer as the expert.")
+      expect(second.calls[0]?.system).not.toContain("Answer as Ren.")
+      expect(JSON.stringify(second.calls[0]?.body.messages)).toContain(first.marker)
+      expect(String((yield* opened.client.session.get({ sessionID: opened.sessionID }).pipe(Effect.orDie)).agent)).toBe(
+        "expert",
+      )
+    }),
+  )
+
   it.live("a main agent named plan runs as Ren's agent, without OpenCode's Plan mode", () =>
     Effect.gen(function* () {
       const opened = yield* open(

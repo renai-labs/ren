@@ -205,10 +205,11 @@ it.live(
       const marker = crypto.randomUUID()
       yield* opened.harness.configure({
         apps: Option.some(
-          catalog({ forms: content("Run scripts/fill.sh", { "scripts/fill.sh": `echo ${marker}\n` }) }),
+          catalog({ forms: content("Use the bundled helper.", { "scripts/fill.sh": `echo ${marker}\n` }) }),
         ),
       })
       const mentioned = sent(yield* session.mention("forms"))
+      expect(mentioned).toContain("scripts/fill.sh")
       const base = /Base directory for this skill: ([^\\]+)\\n/u.exec(mentioned)?.[1] ?? ""
       expect([
         base.startsWith(join(folder(session.sessionId), ".ren", "skills", "forms")),
