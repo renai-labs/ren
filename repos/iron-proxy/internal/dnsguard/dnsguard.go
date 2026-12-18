@@ -65,21 +65,76 @@ func IsDenyError(err error) bool {
 // The zero value is a valid empty guard whose DialControl is a no-op.
 type Guard struct {
 	prefixes []netip.Prefix
+	// allow holds prefixes that are dialed even when a deny prefix covers
+	// them. It never holds a metadata address (NewWithAllow refuses one).
+	allow []netip.Prefix
 }
 
 // New compiles a Guard from CIDR strings. CIDR notation is required: bare IPs
 // like "1.2.3.4" are rejected, forcing operators to be explicit about scope.
 // A nil or empty list yields an empty guard whose checks always pass.
 func New(cidrs []string) (*Guard, error) {
-	prefixes := make([]netip.Prefix, 0, len(cidrs))
-	for _, raw := range cidrs {
+	return NewWithAllow(cidrs, nil)
+}
+
+// NewWithAllow is New with allow prefixes: an address inside one is dialed
+// even when a deny prefix covers it. An allow prefix that contains a metadata
+// address is an error, so the metadata addresses stay denied whatever the
+// allow list says.
+func NewWithAllow(denyCIDRs []string, allowCIDRs []string) (*Guard, error) {
+	prefixes := make([]netip.Prefix, 0, len(denyCIDRs))
+	for _, raw := range denyCIDRs {
 		p, err := parsePrefix(raw)
 		if err != nil {
 			return nil, err
 		}
 		prefixes = append(prefixes, p)
 	}
-	return &Guard{prefixes: prefixes}, nil
+	allow, err := parseAllowPrefixes(allowCIDRs)
+	if err != nil {
+		return nil, err
+	}
+	return &Guard{prefixes: prefixes, allow: allow}, nil
+}
+
+// ValidateAllowCIDRs reports whether every entry in cidrs is a valid allow
+// prefix: CIDR notation, and no metadata address inside.
+func ValidateAllowCIDRs(cidrs []string) error {
+	_, err := parseAllowPrefixes(cidrs)
+	return err
+}
+
+func parseAllowPrefixes(cidrs []string) ([]netip.Prefix, error) {
+	prefixes := make([]netip.Prefix, 0, len(cidrs))
+	for _, raw := range cidrs {
+		p, err := parsePrefix(raw)
+		if err != nil {
+			return nil, err
+		}
+		if ContainsMetadataAddress(p) {
+			return nil, fmt.Errorf("CIDR %q includes a metadata address", raw)
+		}
+		prefixes = append(prefixes, p)
+	}
+	return prefixes, nil
+}
+
+// denyingPrefix returns the deny prefix that refuses ip, if any. An address in
+// an allow prefix is not refused.
+func (g *Guard) denyingPrefix(ip netip.Addr) (netip.Prefix, bool) {
+	ip = ip.Unmap()
+	for _, p := range g.prefixes {
+		if !p.Contains(ip) {
+			continue
+		}
+		for _, a := range g.allow {
+			if a.Contains(ip) {
+				return netip.Prefix{}, false
+			}
+		}
+		return p, true
+	}
+	return netip.Prefix{}, false
 }
 
 // ValidateCIDRs reports whether every entry in cidrs is a valid CIDR string
@@ -115,13 +170,8 @@ func (g *Guard) IsDenied(ip netip.Addr) bool {
 	if g == nil || len(g.prefixes) == 0 {
 		return false
 	}
-	ip = ip.Unmap()
-	for _, p := range g.prefixes {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
+	_, denied := g.denyingPrefix(ip)
+	return denied
 }
 
 // DialControl is the net.Dialer.Control hook. Go invokes it after DNS
@@ -141,11 +191,8 @@ func (g *Guard) DialControl(_ string, address string, _ syscall.RawConn) error {
 	if err != nil {
 		return nil
 	}
-	addr = addr.Unmap()
-	for _, p := range g.prefixes {
-		if p.Contains(addr) {
-			return &DenyError{Address: host, Prefix: p}
-		}
+	if p, denied := g.denyingPrefix(addr); denied {
+		return &DenyError{Address: host, Prefix: p}
 	}
 	return nil
 }

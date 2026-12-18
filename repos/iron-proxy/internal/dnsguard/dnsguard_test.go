@@ -182,3 +182,61 @@ func TestDialControl_NilGuardNoop(t *testing.T) {
 	var g *Guard
 	require.NoError(t, g.DialControl("tcp", "127.0.0.1:443", nil))
 }
+
+func TestNewWithAllow_AllowedPrefixOverridesDeny(t *testing.T) {
+	g, err := NewWithAllow(
+		[]string{"169.254.169.254/32", "10.0.0.0/8", "172.16.0.0/12"},
+		[]string{"172.31.100.0/27", "172.31.100.32/27"},
+	)
+	require.NoError(t, err)
+
+	for _, address := range []string{"172.31.100.5", "172.31.100.63"} {
+		t.Run("allowed/"+address, func(t *testing.T) {
+			require.False(t, g.IsDenied(netip.MustParseAddr(address)))
+			require.NoError(t, g.DialControl("tcp", address+":443", nil))
+		})
+	}
+
+	for _, address := range []string{"172.31.100.64", "172.31.0.1", "10.1.2.3", "169.254.169.254"} {
+		t.Run("denied/"+address, func(t *testing.T) {
+			require.True(t, g.IsDenied(netip.MustParseAddr(address)))
+			require.True(t, IsDenyError(g.DialControl("tcp", address+":443", nil)))
+		})
+	}
+
+	t.Run("4-in-6 mapped allowed", func(t *testing.T) {
+		require.NoError(t, g.DialControl("tcp", "[::ffff:172.31.100.5]:443", nil))
+	})
+}
+
+func TestNewWithAllow_MetadataStaysDenied(t *testing.T) {
+	g, err := NewWithAllow(
+		[]string{"169.254.169.254/32", "fd00:ec2::254/128", "169.254.0.0/16"},
+		[]string{"169.254.0.0/16"},
+	)
+	require.Error(t, err, "an allow prefix that holds a metadata address is refused at build time")
+	require.Nil(t, g)
+
+	g, err = NewWithAllow(
+		[]string{"169.254.169.254/32", "fd00:ec2::254/128", "fd00::/8"},
+		[]string{"fd00:ec2::/64"},
+	)
+	require.Error(t, err)
+	require.Nil(t, g)
+}
+
+func TestNewWithAllow_RejectsBadAllow(t *testing.T) {
+	for _, in := range []string{"172.31.100.5", "nope/24", " "} {
+		t.Run(in, func(t *testing.T) {
+			_, err := NewWithAllow(nil, []string{in})
+			require.Error(t, err)
+		})
+	}
+}
+
+func TestValidateAllowCIDRs(t *testing.T) {
+	require.NoError(t, ValidateAllowCIDRs([]string{"172.31.100.0/27"}))
+	require.Error(t, ValidateAllowCIDRs([]string{"172.31.100.5"}))
+	require.Error(t, ValidateAllowCIDRs([]string{"169.254.0.0/16"}))
+	require.Error(t, ValidateAllowCIDRs([]string{"::/0"}))
+}
