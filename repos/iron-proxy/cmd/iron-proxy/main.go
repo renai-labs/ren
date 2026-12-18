@@ -209,7 +209,7 @@ func main() {
 
 	// Build the upstream-dial deny guard. config.Validate has already
 	// confirmed the entries parse, so this should not fail.
-	guard, err := dnsguard.New(cfg.Proxy.UpstreamDenyCIDRs.Values)
+	guard, err := dnsguard.NewWithAllow(cfg.Proxy.UpstreamDenyCIDRs.Values, cfg.Proxy.UpstreamAllowCIDRs)
 	if err != nil {
 		logger.Error("initializing upstream deny guard", slog.String("error", err.Error()))
 		os.Exit(1)
@@ -217,6 +217,7 @@ func main() {
 	if len(cfg.Proxy.UpstreamDenyCIDRs.Values) > 0 {
 		logger.Info("upstream deny list active",
 			slog.Any("cidrs", cfg.Proxy.UpstreamDenyCIDRs.Values),
+			slog.Any("allow_cidrs", cfg.Proxy.UpstreamAllowCIDRs),
 		)
 	}
 
