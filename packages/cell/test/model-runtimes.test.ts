@@ -159,6 +159,24 @@ it.live(
     }),
 )
 
+it.live("a Claude chat starts `claude` through the tools' prefix, so it shares the tools' memory cap", () =>
+  Effect.gen(function* () {
+    const marker = join(yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-prefix-"))), "started")
+    yield* Effect.acquireRelease(
+      Effect.sync(() => {
+        process.env.REN_TOOLS_PREFIX = JSON.stringify(["sh", "-c", `echo started >> '${marker}'; exec "$@"`, "sh"])
+      }),
+      () => Effect.sync(() => delete process.env.REN_TOOLS_PREFIX),
+    )
+    const chat = yield* chatOn("anthropic", "stub-claude")
+    const script = stub.script({ reply: "hello through the prefix" })
+    yield* chat.send(script.marker)
+    yield* Effect.promise(() => script.called())
+    yield* chat.idle
+    expect(yield* Effect.promise(() => Bun.file(marker).text())).toContain("started")
+  }),
+)
+
 it.live("a Claude model on an Anthropic endpoint gets OpenCode's instructions, so it knows its Code Mode tools", () =>
   Effect.gen(function* () {
     const chat = yield* chatOn("anthropic", "stub-claude")

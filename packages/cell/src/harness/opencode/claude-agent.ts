@@ -1,5 +1,6 @@
 export * as ClaudeAgent from "./claude-agent.js"
 
+import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -19,7 +20,7 @@ import { Plugin } from "@opencode/plugin/effect"
 import type { ModelHooks } from "@opencode/plugin/effect/registration"
 import { Models } from "@ren/schema/models"
 import { Usage } from "@ren/schema/usage"
-import { Effect, Predicate, Stream } from "effect"
+import { Effect, Predicate, Schema, Stream } from "effect"
 
 export const runtime = { package: Provider.aisdk(ClaudeProvider.PACKAGE), canonical: ClaudeProvider.ID }
 
@@ -39,7 +40,27 @@ const executable = () => {
     .find((path) => existsSync(path))
 }
 
-const io: ClaudeIO.Interface = { ...ClaudeIO.real, which: () => process.env.OPENCODE_CLAUDE_PATH || executable() }
+const ToolsPrefix = Schema.optional(Schema.fromJsonString(Schema.Array(Schema.String)))
+
+// oxlint-disable-next-line ren/no-comments -- On a machine with the tools' memory cap, `claude` starts under the same prefix as the executor, so a chat's `claude` and its helpers count against the cap and the brain survives when they fill memory.
+const io: ClaudeIO.Interface = {
+  ...ClaudeIO.real,
+  which: () => process.env.OPENCODE_CLAUDE_PATH || executable(),
+  spawn: (options) => {
+    const command = [
+      ...(Schema.decodeUnknownSync(ToolsPrefix)(process.env.REN_TOOLS_PREFIX) ?? []),
+      options.command,
+      ...options.args,
+    ]
+    return spawn(command.at(0) ?? options.command, command.slice(1), {
+      ...(options.cwd && { cwd: options.cwd }),
+      env: options.env,
+      signal: options.signal,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    })
+  },
+}
 
 interface Listed {
   readonly providerID: string
