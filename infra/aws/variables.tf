@@ -28,6 +28,12 @@ variable "domain" {
   description = "The deployment's domain, an existing public zone, for example example.com. The app serves on it; api., llm., inference. and egress. are under it."
 }
 
+variable "private_route_enabled" {
+  type        = bool
+  default     = false
+  description = "Whether api., llm., inference. and mcp. resolve to the internal load balancer inside the VPC (dns.tf). Off, the first apply builds the internal load balancer and moves no traffic."
+}
+
 variable "previous_domain" {
   type        = string
   default     = null

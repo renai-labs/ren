@@ -318,8 +318,9 @@ resource "aws_ecs_service" "inference" {
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 300
 
+  # One zone, the database's, as the server (server.tf).
   network_configuration {
-    subnets          = var.public_subnet_ids
+    subnets          = [var.public_subnet_ids[0]]
     security_groups  = [aws_security_group.inference.id]
     assign_public_ip = true
   }
@@ -332,6 +333,18 @@ resource "aws_ecs_service" "inference" {
 
   load_balancer {
     target_group_arn = aws_lb_target_group.litellm.arn
+    container_name   = "litellm"
+    container_port   = 4000
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.internal_inference.arn
+    container_name   = "inference"
+    container_port   = 4097
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.internal_litellm.arn
     container_name   = "litellm"
     container_port   = 4000
   }
@@ -352,7 +365,15 @@ resource "aws_ecs_service" "inference" {
     ignore_changes = [task_definition]
   }
 
-  depends_on = [aws_lb_listener_rule.inference, aws_lb_listener_rule.gateway_api, aws_lb_listener_rule.litellm]
+  depends_on = [
+    aws_lb_listener_rule.inference,
+    aws_lb_listener_rule.gateway_api,
+    aws_lb_listener_rule.litellm,
+    aws_lb_listener_rule.internal_inference,
+    aws_lb_listener_rule.internal_gateway_api,
+    aws_lb_listener_rule.internal_litellm,
+    aws_vpc_security_group_ingress_rule.inference_from_internal_load_balancer,
+  ]
 }
 
 # The role renai-labs/inference's deploy workflow assumes through GitHub's OIDC token: only jobs in

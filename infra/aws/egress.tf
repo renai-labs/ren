@@ -31,7 +31,17 @@ resource "aws_s3_object" "egress_install" {
     hook   = "https://server.${aws_service_discovery_private_dns_namespace.this.name}:4443"
     drain  = var.egress_drain
     domain = var.domain
+    # The only private addresses the egress dials: the internal load balancer's (private-route.tf).
+    allow_cidrs = [for subnet in aws_subnet.internal_load_balancer : subnet.cidr_block]
   })
+
+  lifecycle {
+    # A load balancer outside these subnets would be refused by the egress: every model call would fail.
+    precondition {
+      condition     = toset(aws_lb.internal.subnets) == toset([for subnet in aws_subnet.internal_load_balancer : subnet.id])
+      error_message = "The internal load balancer must use exactly the subnets the egress allows (aws_subnet.internal_load_balancer)."
+    }
+  }
 }
 
 # Values are set by hand (README.md): the egress certificates and the sandbox CA.

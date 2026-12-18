@@ -193,14 +193,21 @@ resource "aws_ecs_service" "server" {
   launch_type                       = "FARGATE"
   health_check_grace_period_seconds = 120
 
+  # One zone, the database's: traffic between zones is charged, and the server reads hundreds of GB a day.
   network_configuration {
-    subnets          = var.public_subnet_ids
+    subnets          = [var.public_subnet_ids[0]]
     security_groups  = [aws_security_group.server.id]
     assign_public_ip = true
   }
 
   load_balancer {
     target_group_arn = aws_lb_target_group.server.arn
+    container_name   = "server"
+    container_port   = 4100
+  }
+
+  load_balancer {
+    target_group_arn = aws_lb_target_group.internal_server.arn
     container_name   = "server"
     container_port   = 4100
   }
@@ -221,5 +228,10 @@ resource "aws_ecs_service" "server" {
     ignore_changes = [task_definition]
   }
 
-  depends_on = [aws_lb_listener_rule.server]
+  # The internal load balancer reaches new tasks before they register, so their health checks pass at once.
+  depends_on = [
+    aws_lb_listener_rule.server,
+    aws_lb_listener_rule.internal_server,
+    aws_vpc_security_group_ingress_rule.server_from_internal_load_balancer,
+  ]
 }
