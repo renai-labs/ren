@@ -319,7 +319,8 @@ resource "aws_ecs_service" "inference" {
   health_check_grace_period_seconds = 300
 
   network_configuration {
-    subnets          = var.public_subnet_ids
+    # The zone of the server: traffic between zones is billed per GB.
+    subnets          = [var.public_subnet_ids[0]]
     security_groups  = [aws_security_group.inference.id]
     assign_public_ip = true
   }
