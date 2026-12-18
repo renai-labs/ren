@@ -25,6 +25,15 @@ output "load_balancer_security_group_id" {
   value = aws_security_group.load_balancer.id
 }
 
+output "internal_load_balancer_security_group_id" {
+  description = "The internal load balancer's group. Stacks that call through it add an ingress rule for their tasks."
+  value       = aws_security_group.internal_load_balancer.id
+}
+
+output "internal_https_listener_arn" {
+  value = aws_lb_listener.internal_https.arn
+}
+
 output "https_listener_arn" {
   value = aws_lb_listener.https.arn
 }

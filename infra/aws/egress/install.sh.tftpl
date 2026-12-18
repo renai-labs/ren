@@ -59,6 +59,8 @@ proxy:
     - "100.64.0.0/10"
     - "fc00::/7"
     - "169.254.0.0/16"
+  # Not denied: the internal load balancer's subnets (the metadata addresses stay denied).
+  upstream_allow_cidrs: ${jsonencode(allow_cidrs)}
 tls:
   ca_cert: "/etc/ren-egress/certs/mitm_ca_cert.pem"
   ca_key: "/etc/ren-egress/certs/mitm_ca_key.pem"
