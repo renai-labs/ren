@@ -33,6 +33,9 @@ func TestAudit_AllowedRequest(t *testing.T) {
 		Duration:   142500 * time.Microsecond,
 		Action:     ActionContinue,
 		StatusCode: 200,
+		// Ren: fork change 18.
+		RequestBytes:  512,
+		ResponseBytes: 2048,
 		RequestTransforms: []TransformTrace{
 			{Name: "allowlist", Action: ActionContinue, Duration: 20 * time.Microsecond},
 			{Name: "secrets", Action: ActionContinue, Duration: 80 * time.Microsecond,
@@ -52,6 +55,8 @@ func TestAudit_AllowedRequest(t *testing.T) {
 	require.Equal(t, "allow", audit["action"])
 	require.Equal(t, float64(200), audit["status_code"])
 	require.Greater(t, audit["duration_ms"].(float64), float64(0))
+	require.Equal(t, float64(512), audit["request_bytes"])
+	require.Equal(t, float64(2048), audit["response_bytes"])
 
 	// Should have transform traces
 	require.Contains(t, raw, "allowlist")

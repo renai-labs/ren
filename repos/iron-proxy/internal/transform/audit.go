@@ -37,6 +37,9 @@ func NewAuditLogger(logger *slog.Logger) AuditFunc {
 				slog.String("action", action),
 				slog.Int("status_code", result.StatusCode),
 				slog.Float64("duration_ms", float64(result.Duration.Microseconds())/1000.0),
+				// Ren: fork change 18.
+				slog.Int64("request_bytes", result.RequestBytes),
+				slog.Int64("response_bytes", result.ResponseBytes),
 			),
 		}
 		if result.Tunnel != nil {

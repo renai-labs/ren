@@ -136,14 +136,15 @@ func (p *Proxy) serveSNIPassthrough(clientConn net.Conn) error {
 	result.StatusCode = http.StatusOK
 
 	// Proxy bidirectionally until either side closes or the proxy shuts down.
-	proxyBidi(p.shutdownCtx, clientConn, upstream, p.logger, "sni passthrough")
+	result.RequestBytes, result.ResponseBytes = proxyBidi(p.shutdownCtx, clientConn, upstream, p.logger, "sni passthrough")
 	return nil
 }
 
 // proxyBidi copies bytes between two connections in both directions. When
 // either direction ends (EOF, error, or ctx cancellation), both connections
 // are closed so the other direction unblocks. label names the relay in logs.
-func proxyBidi(ctx context.Context, a, b net.Conn, logger *slog.Logger, label string) {
+// Ren: it returns the bytes copied each way, a to b and b to a (fork change 18).
+func proxyBidi(ctx context.Context, a, b net.Conn, logger *slog.Logger, label string) (aToB, bToA int64) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -166,17 +167,20 @@ func proxyBidi(ctx context.Context, a, b net.Conn, logger *slog.Logger, label st
 
 	go func() {
 		defer wg.Done()
-		_, err := io.Copy(b, a)
+		n, err := io.Copy(b, a)
+		aToB = n
 		logCopyErr("a->b", err)
 		cancel()
 	}()
 
 	go func() {
 		defer wg.Done()
-		_, err := io.Copy(a, b)
+		n, err := io.Copy(a, b)
+		bToA = n
 		logCopyErr("b->a", err)
 		cancel()
 	}()
 
 	wg.Wait()
+	return aToB, bToA
 }
