@@ -1169,6 +1169,8 @@ export type RenInferenceConnection = {
   availableAt: string | null
   plan?: string
   canReconnect: boolean
+  signInBy?: string | null
+  reportsUsage?: boolean
   canManage: boolean
   limits: Array<InferenceBackendWindow>
 }

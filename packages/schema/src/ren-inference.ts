@@ -29,6 +29,12 @@ export const Connection = Schema.Struct({
   availableAt: Schema.NullOr(Schema.String),
   plan: Schema.optionalKey(Schema.String),
   canReconnect: Schema.Boolean,
+  signInBy: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: "When the seat’s login ends, sent only in its last week. Sign in again before then.",
+  }),
+  reportsUsage: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "False when the provider never reports the seat’s usage, so `limits` stays empty.",
+  }),
   canManage: Schema.Boolean.annotate({
     description:
       "True when the viewer connected it, or is an admin or owner: they can rename, reconnect and remove it.",
