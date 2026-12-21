@@ -167,6 +167,11 @@ type PipelineResult struct {
 	// ClientCanceled distinguishes client-initiated disconnect from a real
 	// failure so audit dashboards don't see phantom upstream errors.
 	ClientCanceled bool
+
+	// Ren: the body bytes the workload sent and received; a relay (WebSocket,
+	// SNI passthrough) counts every byte after the handshake (fork change 18).
+	RequestBytes  int64
+	ResponseBytes int64
 }
 
 // MCPAudit is the read-only view of the MCP interceptor's per-request audit

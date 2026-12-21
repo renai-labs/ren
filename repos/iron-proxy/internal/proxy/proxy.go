@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ironsh/iron-proxy/internal/certcache"
@@ -431,8 +432,13 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 	}
 
 	bodyLimits := pl.BodyLimits()
+	// Ren: count the body bytes the workload sends (fork change 18). The
+	// transport reads the body on its own goroutine, so the count is atomic;
+	// this defer runs before finish emits the audit.
+	sent := &countingBody{ReadCloser: r.Body}
+	defer func() { result.RequestBytes += sent.n.Load() }()
 	// Wrap request body for lazy buffering by transforms.
-	r.Body = transform.NewBufferedBody(r.Body, bodyLimits.MaxRequestBodyBytes)
+	r.Body = transform.NewBufferedBody(sent, bodyLimits.MaxRequestBodyBytes)
 
 	// Run request transforms
 	rejectResp, err := pl.ProcessRequest(r.Context(), tctx, r, &result.RequestTransforms)
@@ -512,7 +518,7 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 	if isWebSocketUpgrade(r) {
 		result.Action = transform.ActionContinue
 		result.StatusCode = http.StatusSwitchingProtocols
-		p.handleWebSocket(w, r, scheme, host)
+		p.handleWebSocket(w, r, scheme, host, result)
 		return
 	}
 
@@ -725,11 +731,11 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 	// SSE: stream with flushing
 	if isSSE(finalResp) {
-		abortOnBodyBreak(r, p.streamSSE(w, finalResp), result)
+		abortOnBodyBreak(r, p.streamSSE(w, finalResp, &result.ResponseBytes), result)
 		return
 	}
 
-	abortOnBodyBreak(r, p.writeResponse(w, finalResp), result)
+	abortOnBodyBreak(r, p.writeResponseCounted(w, finalResp, &result.ResponseBytes), result)
 }
 
 // Ren: a broken upstream body aborts the response (fork change 14).
@@ -857,7 +863,7 @@ func sanitizeUpstreamHeaders(h http.Header) {
 
 // handleWebSocket hijacks the client connection and proxies raw bytes
 // bidirectionally to the upstream WebSocket server.
-func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, scheme, host string) {
+func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, scheme, host string, result *transform.PipelineResult) {
 	// Dial the upstream
 	upstreamScheme := "ws"
 	if scheme == "https" {
@@ -933,7 +939,7 @@ func (p *Proxy) handleWebSocket(w http.ResponseWriter, r *http.Request, scheme, 
 	// Relay until either side closes or the proxy shuts down. The hijacked
 	// bufio.Reader may hold bytes already read from the client, so wrap the
 	// conn to drain it first.
-	proxyBidi(p.shutdownCtx, newPeekedConn(clientConn, clientBuf.Reader), upstreamConn, p.logger, "websocket")
+	result.RequestBytes, result.ResponseBytes = proxyBidi(p.shutdownCtx, newPeekedConn(clientConn, clientBuf.Reader), upstreamConn, p.logger, "websocket")
 
 	p.logger.Debug("websocket connection closed", slog.String("host", host))
 }
@@ -945,11 +951,11 @@ func isSSE(resp *http.Response) bool {
 }
 
 // streamSSE writes an SSE response with per-chunk flushing.
-func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response) error {
+func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response, written *int64) error {
 	copyHeaders(w.Header(), resp.Header)
 	w.WriteHeader(resp.StatusCode)
 
-	reader := &bodyReader{Reader: transform.RequireBufferedBody(resp.Body).StreamingReader()}
+	reader := &bodyReader{Reader: transform.RequireBufferedBody(resp.Body).StreamingReader(), written: written}
 
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -979,14 +985,18 @@ func (p *Proxy) streamSSE(w http.ResponseWriter, resp *http.Response) error {
 	return reader.err
 }
 
-// Ren: fork change 14.
+// Ren: fork change 14. It also counts what it reads into written, when set (fork change 18).
 type bodyReader struct {
 	io.Reader
-	err error
+	err     error
+	written *int64
 }
 
 func (b *bodyReader) Read(p []byte) (int, error) {
 	n, err := b.Reader.Read(p)
+	if b.written != nil {
+		*b.written += int64(n)
+	}
 	if err != nil && err != io.EOF && b.err == nil {
 		b.err = err
 	}
@@ -994,6 +1004,11 @@ func (b *bodyReader) Read(p []byte) (int, error) {
 }
 
 func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) error {
+	return p.writeResponseCounted(w, resp, nil)
+}
+
+// Ren: writeResponse that counts the body bytes it relays into written (fork change 18).
+func (p *Proxy) writeResponseCounted(w http.ResponseWriter, resp *http.Response, written *int64) error {
 	copyHeaders(w.Header(), resp.Header)
 	// Forward upstream trailers (e.g. gRPC status) after the body.
 	defer writeTrailers(w, resp)
@@ -1013,7 +1028,7 @@ func (p *Proxy) writeResponse(w http.ResponseWriter, resp *http.Response) error 
 		if flusher, ok := w.(http.Flusher); ok && buf.Len() < 0 && resp.ContentLength == -1 {
 			out = flushWriter{w, flusher}
 		}
-		reader := &bodyReader{Reader: buf.StreamingReader()}
+		reader := &bodyReader{Reader: buf.StreamingReader(), written: written}
 		if _, err := io.Copy(out, reader); err != nil {
 			p.logger.Warn("response body copy error", slog.String("error", err.Error()))
 		}
@@ -1166,4 +1181,16 @@ func (p *Proxy) CloseTunnelListener() {
 			_ = p.tunnelListener.Close() // the accept loop sees tunnelDone
 		}
 	})
+}
+
+// Ren: countingBody counts the bytes read from a request body (fork change 18).
+type countingBody struct {
+	io.ReadCloser
+	n atomic.Int64
+}
+
+func (c *countingBody) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	c.n.Add(int64(n))
+	return n, err
 }

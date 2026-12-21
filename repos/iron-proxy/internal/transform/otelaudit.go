@@ -51,6 +51,9 @@ func NewOTELAuditFunc(provider *sdklog.LoggerProvider) AuditFunc {
 			log.String("action", action),
 			log.Int("status_code", result.StatusCode),
 			log.Float64("duration_ms", float64(result.Duration.Microseconds())/1000.0),
+			// Ren: fork change 18.
+			log.Int64("request_bytes", result.RequestBytes),
+			log.Int64("response_bytes", result.ResponseBytes),
 		}
 
 		if result.Action == ActionReject {
