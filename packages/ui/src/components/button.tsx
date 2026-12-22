@@ -1,9 +1,10 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
+import type { ComponentProps, ComponentType } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
+import { variantPart } from "../lib/part.js"
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale] ease-out outline-none select-none active:not-aria-[haspopup]:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border bg-clip-padding text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,box-shadow,scale] ease-out outline-none select-none focus-visible:ui-focus-ring active:not-aria-[haspopup]:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -16,9 +17,9 @@ const buttonVariants = cva(
       },
       size: {
         default: "h-8 gap-1.5 px-3 has-data-[icon=inline-end]:pr-2.5 has-data-[icon=inline-start]:pl-2.5",
-        sm: "h-6.5 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
+        sm: "h-6.5 gap-1 px-2 text-xs has-data-[icon=inline-end]:pr-1.5 has-data-[icon=inline-start]:pl-1.5 [&_svg:not([class*='size-'])]:size-3.5",
         icon: "size-8",
-        "icon-sm": "size-6.5 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg",
+        "icon-sm": "size-6.5",
       },
     },
     defaultVariants: {
@@ -28,21 +29,25 @@ const buttonVariants = cva(
   },
 )
 
-function Button({
-  className,
-  variant = "default",
-  size = "default",
-  ...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+const Button = variantPart<typeof ButtonPrimitive, VariantProps<typeof buttonVariants>>(
+  ButtonPrimitive,
+  "button",
+  { variant: "default", size: "default" },
+  buttonVariants,
+)
+
+type IconButtonProps = Omit<ComponentProps<typeof Button>, "children" | "size" | "variant"> & {
+  "aria-label": string
+  icon: ComponentType
+  size?: "icon-sm" | "icon"
+}
+
+function IconButton({ icon: Icon, size = "icon-sm", ...props }: IconButtonProps) {
   return (
-    <ButtonPrimitive
-      data-slot="button"
-      data-variant={variant}
-      data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
+    <Button variant="ghost" size={size} {...props}>
+      <Icon />
+    </Button>
   )
 }
 
-export { Button, buttonVariants }
+export { Button, IconButton, buttonVariants }

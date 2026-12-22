@@ -1,8 +1,19 @@
 export * as FileDrop from "./file-drop.js"
 
-import { useEffect, useEffectEvent, useState } from "react"
+import { useEffect, useEffectEvent, useState, type ChangeEvent } from "react"
 
-const hasFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true
+export const input = (onFiles: (files: File[]) => void) => ({
+  type: "file",
+  multiple: true,
+  hidden: true,
+  onChange: (event: ChangeEvent<HTMLInputElement>) => {
+    onFiles([...(event.target.files ?? [])])
+    event.target.value = ""
+  },
+})
+
+const hasFiles = (event: DragEvent): event is DragEvent & { dataTransfer: DataTransfer } =>
+  event.dataTransfer?.types.includes("Files") === true
 
 export interface Entry {
   readonly name: string
@@ -14,43 +25,23 @@ const isFolderEntry = (entry: FileSystemEntry): entry is FileSystemDirectoryEntr
 
 const isFileEntry = (entry: FileSystemEntry): entry is FileSystemFileEntry => entry.isFile
 
-const fileOf = (entry: FileSystemFileEntry) =>
-  new Promise<File>((resolve, reject) => {
-    entry.file(resolve, reject)
-  })
-
-const batchOf = (reader: FileSystemDirectoryReader) =>
-  new Promise<ReadonlyArray<FileSystemEntry>>((resolve, reject) => {
-    reader.readEntries(resolve, reject)
-  })
-
-const childrenOf = async (folder: FileSystemDirectoryEntry): Promise<ReadonlyArray<FileSystemEntry>> => {
-  const reader = folder.createReader()
-  const read = async (found: ReadonlyArray<FileSystemEntry>): Promise<ReadonlyArray<FileSystemEntry>> => {
-    const batch = await batchOf(reader)
-    return batch.length === 0 ? found : read([...found, ...batch])
+async function filesOf(entry: FileSystemEntry, prefix?: string): Promise<Entry["files"]> {
+  if (isFileEntry(entry)) {
+    const file = await new Promise<File>((resolve, reject) => entry.file(resolve, reject))
+    return [{ path: `${prefix ?? ""}${entry.name}`, file }]
   }
-  return read([])
-}
-
-const filesOf = async (
-  entry: FileSystemEntry,
-  prefix: string,
-): Promise<ReadonlyArray<{ readonly path: string; readonly file: File }>> => {
-  if (isFileEntry(entry)) return [{ path: `${prefix}${entry.name}`, file: await fileOf(entry) }]
   if (!isFolderEntry(entry)) return []
-  const children = await childrenOf(entry)
-  return (await Promise.all(children.map((child) => filesOf(child, `${prefix}${entry.name}/`)))).flat()
-}
-
-const entryOf = async (entry: FileSystemEntry): Promise<Entry> => {
-  if (!isFolderEntry(entry)) return { name: entry.name, isFolder: false, files: await filesOf(entry, "") }
-  const children = await childrenOf(entry)
-  return {
-    name: entry.name,
-    isFolder: true,
-    files: (await Promise.all(children.map((child) => filesOf(child, "")))).flat(),
+  const reader = entry.createReader()
+  const children: FileSystemEntry[] = []
+  const read = async (): Promise<void> => {
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject))
+    if (batch.length === 0) return
+    for (const child of batch) children.push(child)
+    return read()
   }
+  await read()
+  const path = prefix === undefined ? "" : `${prefix}${entry.name}/`
+  return (await Promise.all(children.map((child) => filesOf(child, path)))).flat()
 }
 
 export const fromInput = (files: ReadonlyArray<File>): ReadonlyArray<Entry> => {
@@ -63,79 +54,42 @@ export const fromInput = (files: ReadonlyArray<File>): ReadonlyArray<Entry> => {
 }
 
 export function useEntries(onEntries: (entries: Promise<ReadonlyArray<Entry>>) => void) {
-  const [dragging, setDragging] = useState(false)
-  const dropped = useEffectEvent(onEntries)
-  useEffect(() => {
-    const depth = { current: 0 }
-    const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth.current += 1
-      setDragging(true)
-    }
-    const over = (event: DragEvent) => {
-      if (hasFiles(event)) event.preventDefault()
-    }
-    const leave = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth.current = Math.max(0, depth.current - 1)
-      if (depth.current === 0) setDragging(false)
-    }
-    const drop = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      event.preventDefault()
-      depth.current = 0
-      setDragging(false)
-      const entries = [...(event.dataTransfer?.items ?? [])].flatMap((item) => item.webkitGetAsEntry() ?? [])
-      dropped(Promise.all(entries.map(entryOf)))
-    }
-    window.addEventListener("dragenter", enter)
-    window.addEventListener("dragover", over)
-    window.addEventListener("dragleave", leave)
-    window.addEventListener("drop", drop)
-    return () => {
-      window.removeEventListener("dragenter", enter)
-      window.removeEventListener("dragover", over)
-      window.removeEventListener("dragleave", leave)
-      window.removeEventListener("drop", drop)
-    }
-  }, [])
-  return dragging
+  return useDrop((transfer) => {
+    const entries = [...transfer.items].flatMap((item) => item.webkitGetAsEntry() ?? [])
+    const read = async (entry: FileSystemEntry) => ({
+      name: entry.name,
+      isFolder: entry.isDirectory,
+      files: await filesOf(entry),
+    })
+    onEntries(Promise.all(entries.map(read)))
+  })
 }
 
 export function use(onFiles: (files: ReadonlyArray<File>) => void) {
+  return useDrop((transfer) => onFiles([...transfer.files]))
+}
+
+function useDrop(onDrop: (transfer: DataTransfer) => void) {
   const [dragging, setDragging] = useState(false)
+  const dropped = useEffectEvent(onDrop)
   useEffect(() => {
-    const depth = { current: 0 }
-    const enter = (event: DragEvent) => {
+    let depth = 0
+    const drag = (event: DragEvent) => {
       if (!hasFiles(event)) return
-      depth.current += 1
-      setDragging(true)
-    }
-    const over = (event: DragEvent) => {
-      if (hasFiles(event)) event.preventDefault()
-    }
-    const leave = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth.current = Math.max(0, depth.current - 1)
-      if (depth.current === 0) setDragging(false)
-    }
-    const drop = (event: DragEvent) => {
-      if (!hasFiles(event)) return
+      if (event.type === "dragenter" || event.type === "dragleave") {
+        depth = event.type === "dragenter" ? depth + 1 : Math.max(0, depth - 1)
+        return setDragging(depth > 0)
+      }
       event.preventDefault()
-      depth.current = 0
+      if (event.type === "dragover") return
+      depth = 0
       setDragging(false)
-      onFiles([...(event.dataTransfer?.files ?? [])])
+      dropped(event.dataTransfer)
     }
-    window.addEventListener("dragenter", enter)
-    window.addEventListener("dragover", over)
-    window.addEventListener("dragleave", leave)
-    window.addEventListener("drop", drop)
-    return () => {
-      window.removeEventListener("dragenter", enter)
-      window.removeEventListener("dragover", over)
-      window.removeEventListener("dragleave", leave)
-      window.removeEventListener("drop", drop)
-    }
-  }, [onFiles])
+    const controller = new AbortController()
+    for (const type of ["dragenter", "dragover", "dragleave", "drop"] as const)
+      window.addEventListener(type, drag, { signal: controller.signal })
+    return () => controller.abort()
+  }, [])
   return dragging
 }

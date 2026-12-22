@@ -1,178 +1,122 @@
 import type { ReactNode } from "react"
 import { IconArrowUpRight, IconPlug, IconPlus, IconUserPlus } from "@tabler/icons-react"
-import { Button } from "@ren/ui/button"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
 import { AppIcon } from "./app-icon.js"
-import { TableCard, TableEmpty } from "./page.js"
+import { catalogRow, ResourceLabel } from "./app-list.js"
+import { actionsColumn, ResourceTable, RowName, textColumn } from "./resource-table.js"
 import { RowMenu, type RowMenuItem } from "./row-menu.js"
-import { StatusBadge } from "./status-badge.js"
-import type { StatusTone } from "./status-badge.js"
-import { listNames, statusLabel, statusOf } from "../lib/apps.js"
+import { StatusBadge, type StatusTone } from "./status-badge.js"
+import type { CatalogApp } from "../lib/apps.js"
+import { Platform } from "../platform/platform.js"
 import { plural } from "../lib/format.js"
-import type { AppProfileInfo } from "@ren/client"
-import type { CatalogApp, Status } from "../lib/apps.js"
+import { Apps, type AppProfileInfo } from "@ren/client"
 
-type App = CatalogApp
-type AppProfile = AppProfileInfo
-
-const tones: Record<Status, StatusTone> = { expired: "warn", connected: "ok", credits: "ok", missing: "warn" }
-
-type Bundle = { total: number; signIn: ReadonlyArray<App> }
-
-const captionOf = (row: {
-  profiles: ReadonlyArray<AppProfile>
-  bundle?: Bundle | undefined
+export type AppsTableRow = {
+  app: CatalogApp
+  profiles: ReadonlyArray<AppProfileInfo>
+  usedIn: string
+  needs?: ReadonlyArray<CatalogApp>
+  bundle?: { total: number; signIn: ReadonlyArray<CatalogApp> } | undefined
   partOf?: ReadonlyArray<string>
-}) => {
-  if (row.bundle) return plural(row.bundle.total, "app")
-  const partOf = row.partOf ?? []
-  if (partOf.length > 1) return `via ${partOf.length} bundles`
-  return partOf.length === 1 ? `via ${partOf.join("")}` : plural(row.profiles.length, "account")
 }
 
-function AppName(props: { app: App; caption: string; title?: string | undefined; onOpen: () => void }) {
+function AppName(props: AppsTableRow) {
   return (
     <span className="flex min-w-0 items-center gap-3">
-      <AppIcon name={props.app.name} description={props.app.description} icon={props.app.icon} />
-      <span className="flex min-w-0 flex-col">
-        <Button
-          variant="link"
-          className="block h-auto max-w-full truncate rounded-sm p-0 text-left font-normal text-foreground hover:no-underline focus-visible:underline"
-          onClick={(event) => {
-            event.stopPropagation()
-            props.onOpen()
-          }}
-        >
-          {props.app.name}
-        </Button>
-        <span className="truncate text-xs text-muted-foreground" title={props.title}>
-          {props.caption}
-        </span>
-      </span>
+      <AppIcon {...props.app} />
+      <ResourceLabel name={<RowName name={props.app.name} />} className="flex-initial">
+        {plural(props.profiles.length, "account")}
+      </ResourceLabel>
     </span>
   )
 }
 
-type AppRow = {
-  app: App
-  profiles: ReadonlyArray<AppProfile>
-  usedIn: string
-  needs?: ReadonlyArray<App>
-  bundle?: Bundle | undefined
-  partOf?: ReadonlyArray<string>
-}
-
-export type AppsTableRow = AppRow
-
 export type Badge = { tone: StatusTone; label: string; title?: string }
 
-const badgeOf = (row: AppRow, status: Status, expired: number): Badge => {
-  const needs = row.needs ?? []
-  if (needs.length > 0 && (row.bundle || status === "connected")) {
-    const names = `Needs ${listNames(needs.map((each) => each.name))}`
-    return { tone: "warn", label: needs.length === 1 ? names : `Needs ${needs.length} apps`, title: names }
+const rowBadge = ({ app, profiles, bundle, needs = [] }: AppsTableRow): Badge => {
+  const status = Apps.statusOf(app, profiles)
+  const names = (apps: readonly CatalogApp[]) => Apps.listNames(apps.map((each) => each.name))
+  if (needs.length > 0 && (bundle || status === "connected")) {
+    const title = `Needs ${names(needs)}`
+    return { tone: "warn", label: needs.length === 1 ? title : `Needs ${needs.length} apps`, title }
   }
-  if (row.bundle) {
-    const waiting = row.bundle.signIn.length
+  if (bundle) {
+    const waiting = bundle.signIn.length
     if (waiting === 0) return { tone: "ok", label: "Ready" }
-    const names = listNames(row.bundle.signIn.map((each) => each.name))
-    const verb = waiting === 1 ? "needs" : "need"
-    return { tone: "warn", label: `${waiting} ${verb} sign-in`, title: `${names} ${verb} sign-in` }
+    const verb = waiting === 1 ? "needs sign-in" : "need sign-in"
+    return { tone: "warn", label: `${waiting} ${verb}`, title: `${names(bundle.signIn)} ${verb}` }
   }
-  if (status === "expired" && row.profiles.length > 1)
-    return { tone: tones[status], label: `${expired} of ${row.profiles.length} need sign-in` }
-  return { tone: tones[status], label: statusLabel[status] }
+  if (status === "expired" && profiles.length > 1) {
+    const expired = profiles.filter((profile) => Apps.statusOf(app, [profile]) === "expired").length
+    return { tone: "warn", label: `${expired} of ${profiles.length} need sign-in` }
+  }
+  return { tone: Apps.isReady(status) ? "ok" : "warn", label: Apps.statusLabel[status] }
 }
 
-export const rowBadge = (row: AppRow): Badge =>
-  badgeOf(
-    row,
-    statusOf(row.app, row.profiles),
-    row.profiles.filter((profile) => statusOf(row.app, [profile]) === "expired").length,
-  )
+type Actions = {
+  onOpen: (appId: string) => void
+  onNew: (appId: string) => void
+  onAdd?: ((appId: string) => void) | undefined
+  remove?: ((row: AppsTableRow) => RowMenuItem | undefined) | undefined
+}
 
-export const rowMenuItems = (
-  row: AppRow,
-  props: {
-    onOpen: (appId: string) => void
-    onNew: (appId: string) => void
-    onAdd?: ((appId: string) => void) | undefined
-    remove?: ((row: AppRow) => RowMenuItem | undefined) | undefined
-  },
-): ReadonlyArray<RowMenuItem> => {
-  const add = props.onAdd
+const rowMenuItems = (row: AppsTableRow, props: Actions): ReadonlyArray<RowMenuItem> => {
+  const related = (apps: readonly CatalogApp[] = [], verb: string, icon: RowMenuItem["icon"]) => {
+    const add = props.onAdd
+    return add ? apps.map((app) => ({ label: `${verb} ${app.name}`, icon, onSelect: () => add(app.id) })) : []
+  }
+  const remove = props.remove?.(row)
   return [
     { label: "Open", icon: IconArrowUpRight, onSelect: () => props.onOpen(row.app.id) },
     ...(row.bundle ? [] : [{ label: "New account", icon: IconUserPlus, onSelect: () => props.onNew(row.app.id) }]),
-    ...(add
-      ? [
-          ...(row.needs ?? []).map((each) => ({
-            label: `Add ${each.name}`,
-            icon: IconPlus,
-            onSelect: () => add(each.id),
-          })),
-          ...(row.bundle?.signIn ?? []).map((each) => ({
-            label: `Connect ${each.name}`,
-            icon: IconPlug,
-            onSelect: () => add(each.id),
-          })),
-        ]
-      : []),
-    ...[props.remove?.(row)].filter((item) => item !== undefined),
+    ...related(row.needs, "Add", IconPlus),
+    ...related(row.bundle?.signIn, "Connect", IconPlug),
+    ...(remove ? [remove] : []),
   ]
 }
 
-export function AppsTable(props: {
-  rows: AppRow[]
-  empty: ReactNode
-  onOpen: (appId: string) => void
-  onNew: (appId: string) => void
-  onAdd?: (appId: string) => void
-  remove?: (row: AppRow) => RowMenuItem | undefined
-}) {
+export function appRowActions(row: AppsTableRow, actions: Actions) {
+  const badge = rowBadge(row)
+  return {
+    ...catalogRow(row.app, (app) => actions.onOpen(app.id)),
+    action: <RowMenu label={`${row.app.name} actions`} items={rowMenuItems(row, actions)} />,
+    attention: badge.tone !== "ok",
+    attentionLabel: badge.title ?? badge.label,
+    badge,
+  }
+}
+
+export function AppsTable(props: Actions & { rows: AppsTableRow[]; empty: ReactNode }) {
+  const platform = Platform.usePlatform()
+  const rows = props.rows.map((row) => ({ id: row.app.id, row, ...appRowActions(row, props) }))
+  type Row = (typeof rows)[number]
   return (
-    <TableCard>
-      <Table className="table-fixed">
-        <TableHeader>
-          <TableRow>
-            <TableHead>App</TableHead>
-            <TableHead className="w-1/3">Used in</TableHead>
-            <TableHead className="w-1/4">Status</TableHead>
-            <TableHead className="w-15" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {props.rows.length === 0 ? <TableEmpty columns={5}>{props.empty}</TableEmpty> : null}
-          {props.rows.map((row) => {
-            const app = row.app
-            const usedIn = row.usedIn
-            const badge = rowBadge(row)
-            return (
-              <TableRow key={app.id} className="cursor-pointer" onClick={() => props.onOpen(app.id)}>
-                <TableCell>
-                  <AppName
-                    app={app}
-                    caption={captionOf(row)}
-                    title={row.partOf && row.partOf.length > 1 ? `via ${listNames(row.partOf)}` : undefined}
-                    onOpen={() => props.onOpen(app.id)}
-                  />
-                </TableCell>
-                <TableCell className="truncate text-muted-foreground" title={usedIn}>
-                  {usedIn}
-                </TableCell>
-                <TableCell title={badge.title ?? badge.label}>
-                  <StatusBadge tone={badge.tone} className="max-w-full justify-start">
-                    <span className="truncate">{badge.label}</span>
-                  </StatusBadge>
-                </TableCell>
-                <TableCell onClick={(event) => event.stopPropagation()}>
-                  <RowMenu label={`${app.name} actions`} items={rowMenuItems(row, props)} />
-                </TableCell>
-              </TableRow>
-            )
-          })}
-        </TableBody>
-      </Table>
-    </TableCard>
+    <ResourceTable
+      fixed
+      empty={props.empty}
+      rows={rows}
+      selection={{
+        label: "apps",
+        name: (item) => item.row.app.name,
+        copy: {
+          "Copy links": (item) => `${platform.appUrl}/apps/${item.id}`,
+          "Copy names": (item) => item.row.app.name,
+        },
+      }}
+      onOpen={(item) => item.onOpen()}
+      columns={{
+        App: ({ row }) => <AppName {...row} />,
+        "Used in": textColumn<Row>(({ row }) => row.usedIn, "w-1/3"),
+        Status: {
+          width: "w-1/4",
+          title: (row) => row.attentionLabel,
+          cell: ({ badge }) => (
+            <StatusBadge tone={badge.tone} className="max-w-full justify-start">
+              <span className="truncate">{badge.label}</span>
+            </StatusBadge>
+          ),
+        },
+        "": actionsColumn<Row>((row) => row.action),
+      }}
+    />
   )
 }

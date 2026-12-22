@@ -1,32 +1,64 @@
-import { FileDiff, InlineCodeKind, PatchFiles } from "@ren/chat"
+import { FileDiff, InlineCodeKind, PatchFiles, ToolDisplay } from "@ren/chat"
 import type { SessionMessage } from "@ren/schema/session/message"
+import { Function } from "effect"
+import { assistantContent } from "./chat-view.js"
 
-export interface Change {
-  readonly path: string
-  readonly status: "added" | "deleted" | "modified"
-  readonly additions: number
-  readonly deletions: number
-  readonly views: ReadonlyArray<FileDiff.View>
-}
+export type Change = Omit<PatchFiles.Group, "type"> & { readonly status: FileDiff.Status }
 
 export const workspacePath = InlineCodeKind.relativePath
 
-const editedTools = (messages: ReadonlyArray<SessionMessage.Info>) =>
+export const diffProps = (view: FileDiff.View) => ({
+  additions: view.additions,
+  deletions: view.deletions,
+  source: view.diff.partial
+    ? { kind: "patch" as const, patch: view.diff.patch ?? "" }
+    : {
+        kind: "contents" as const,
+        before: FileDiff.text(view, "deletions"),
+        after: FileDiff.text(view, "additions"),
+        cacheKey: view.diff.cacheKey,
+      },
+})
+
+export const completedTools = Function.memoize((messages: ReadonlyArray<SessionMessage.Info>) =>
   messages
-    .flatMap((message) => (message.type === "assistant" ? message.content : []))
+    .flatMap(assistantContent)
     .filter(
-      (content): content is SessionMessage.Tool =>
-        content.type === "tool" && PatchFiles.isFileChange(content) && content.state.status === "completed",
-    )
+      (content): content is SessionMessage.Tool & { state: SessionMessage.ToolCompleted } =>
+        content.type === "tool" && content.state.status === "completed",
+    ),
+)
 
-export const editedPaths = (messages: ReadonlyArray<SessionMessage.Info>) =>
-  editedTools(messages).flatMap(PatchFiles.toolPaths).map(workspacePath)
+export const toolChanges = (tool: SessionMessage.Tool) =>
+  PatchFiles.isFileChange(tool) && ToolDisplay.status(tool) === "completed"
+    ? PatchFiles.patchFiles(PatchFiles.toolFiles(tool))
+    : []
 
-export const editsOf = (messages: ReadonlyArray<SessionMessage.Info>): ReadonlyArray<Change> =>
-  PatchFiles.groups(editedTools(messages), { path: workspacePath }).map((group) => ({
-    path: group.path,
-    status: FileDiff.mergedStatus(group.views),
-    additions: group.additions,
-    deletions: group.deletions,
-    views: group.views,
-  }))
+export function totals(files: ReadonlyArray<Pick<Change, "additions" | "deletions">>) {
+  return {
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+  }
+}
+
+export function changeSummary(files: ReadonlyArray<Pick<Change, "additions" | "deletions">>) {
+  const { additions, deletions } = totals(files)
+  return `+${additions} −${deletions}`
+}
+
+export const editsOf = Function.memoize((messages: readonly SessionMessage.Info[]) => {
+  const tools = completedTools(messages)
+  const edits = tools.filter(PatchFiles.isFileChange)
+  return {
+    version: tools.length,
+    paths: edits.flatMap(PatchFiles.toolPaths).map(workspacePath),
+    changes: () =>
+      PatchFiles.groups(edits, { path: workspacePath }).map(({ path, views, additions, deletions }) => ({
+        path,
+        views,
+        additions,
+        deletions,
+        status: FileDiff.mergedStatus(views),
+      })),
+  }
+})

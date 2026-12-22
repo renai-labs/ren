@@ -1,189 +1,126 @@
 import { useState } from "react"
-import type { FileSystemAction, FileSystemEntry } from "@ren/client"
+import type { FileSystemAction } from "@ren/client"
 import { Memory } from "@ren/schema/memory"
-import { Badge } from "@ren/ui/badge"
+import { Button } from "@ren/ui/button"
+import { Dialog, DialogTrigger } from "@ren/ui/dialog"
+import { FieldError } from "@ren/ui/field"
 import { FileIcon } from "@ren/ui/file-icon"
-import { Loading } from "@ren/ui/loading"
+import { formatCount } from "@ren/ui/format"
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@ren/ui/sheet"
-import { toast } from "@ren/ui/sonner"
-import { FileName } from "@ren/util/file-name"
-import { IconFile, IconFolder, IconTrash } from "@tabler/icons-react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { IconPlus } from "@tabler/icons-react"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { errorMessage } from "../lib/errors.js"
-import { formatBytes } from "../lib/format.js"
-import { QueryResult } from "../lib/query-result.js"
+import { errorMessage, errorStatus, reportFailure } from "../lib/errors.js"
+import { FolderSearch } from "../lib/folder-search.js"
 import { RouterContext } from "../lib/router-context.js"
-import { Search } from "@ren/schema/search"
-import { ancestorsOf } from "../lib/use-workspace-files.js"
+import { InputField } from "./action-form.js"
 import { Breadcrumb } from "./breadcrumb.js"
-import { FileRow, FileTable, FileTableSample, rowLink } from "./file-table.js"
-import { MemoryFile, NewMemoryFile, type Scope } from "./memory-file.js"
-import { PageActions, TableEmpty, useShapeId } from "./page.js"
-import { RowMenu } from "./row-menu.js"
-import { ToolbarSearch } from "./toolbar-search.js"
-import { WorkspacePending } from "./workspace-pending.js"
+import { FilePending, useFolder, type Scope } from "./file-table.js"
+import { FormDialogContent } from "./form-dialog-content.js"
+import { InstructionsField } from "./instructions-field.js"
+import { PageActions } from "./page.js"
 
-const columns = [{ label: "File size", className: "w-32" }]
+type MemoryProps = { scope: Scope; actions: readonly FileSystemAction[] }
+const saveError = { onError: reportFailure("Couldn’t save the file") }
 
-function Crumbs(props: { folder: string }) {
-  const parts = props.folder.split("/").filter(Boolean)
-  if (parts.length === 0) return null
-  const ancestors = [
-    { key: "", label: "Memory" },
-    ...parts.slice(0, -1).map((part, index) => ({ key: `${parts.slice(0, index + 1).join("/")}/`, label: part })),
-  ]
+function MemoryFile({ scope, path, actions }: MemoryProps & { path: string }) {
+  const query = RouterContext.useRead((api) => api.files.read, { ...scope, path })
+  const write = RouterContext.useAction((api) => api.memory.write)
+  if (!query.data) return <FilePending result={query} title="Could not open the file" />
   return (
-    <Breadcrumb.Root
-      ancestors={ancestors.map((crumb) => ({
-        key: crumb.key,
-        content: (
-          <Link to="." search={{ folder: crumb.key || undefined }} className="transition-colors hover:text-foreground">
-            {crumb.label}
-          </Link>
-        ),
-      }))}
-    >
-      <span className="font-medium">{parts.at(-1)}</span>
-    </Breadcrumb.Root>
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4">
+      {path === Memory.root ? (
+        <p className="text-sm text-muted-foreground">
+          In every chat: each chat starts with the first {formatCount(Memory.injectedLength)} characters of this file.
+        </p>
+      ) : null}
+      <InstructionsField
+        label={path}
+        value={query.data.content}
+        placeholder="- One short fact per line"
+        empty="This file is empty."
+        readOnly={!actions.includes("write")}
+        saving={write.isPending}
+        onSave={(content) => write.mutateAsync({ spaceId: scope.spaceId, path, content }, saveError)}
+      />
+    </div>
   )
 }
 
-function EntryRow(props: {
-  scope: Scope
-  entry: FileSystemEntry
-  folder: string
-  actions: ReadonlyArray<FileSystemAction>
-}) {
-  const { api } = RouterContext.useRouterContext()
-  const remove = useMutation(api.files.delete.mutationOptions())
-  const entry = props.entry
-  const name = FileName.base(entry.path)
-  if (entry.type === "directory")
-    return (
-      <FileRow
-        media={<IconFolder />}
-        name={
-          <Link to="." search={{ folder: entry.path }} className={rowLink}>
-            {name}
-          </Link>
-        }
-        cells={["—"]}
-      />
-    )
+function NewMemoryFile(props: MemoryProps & { onOpen: (path: string) => void }) {
+  const write = RouterContext.useAction((api) => api.memory.write)
+  const [open, setOpen] = useState(false)
+  if (!props.actions.includes("write")) return null
+  const existing = write.isError && errorStatus(write.error) === 409 ? write.variables.path : undefined
+  const clear = () => write.isError && write.reset()
+  const show = (path: string) => {
+    setOpen(false)
+    props.onOpen(path)
+  }
   return (
-    <FileRow
-      media={<FileIcon name={name} mime={entry.mime} />}
-      name={
-        <Link to="." search={{ folder: props.folder || undefined, file: entry.path }} className={rowLink}>
-          {name}
-        </Link>
-      }
-      badge={
-        entry.path === Memory.root ? (
-          <Badge variant="secondary" className="shrink-0">
-            In every chat
-          </Badge>
-        ) : null
-      }
-      cells={[entry.size === undefined ? "—" : formatBytes(entry.size)]}
-      menu={
-        props.actions.includes("remove") ? (
-          <RowMenu
-            label={`${name} actions`}
-            className="flex text-muted-foreground"
-            items={[
-              {
-                label: "Delete",
-                icon: IconTrash,
-                onSelect: () =>
-                  remove.mutateAsync({ ...props.scope, path: entry.path }).then(
-                    () => toast.success(`${name} deleted`),
-                    (error: unknown) => toast.error("Could not delete the file", { description: errorMessage(error) }),
-                  ),
-                confirm: {
-                  title: `Delete ${name}?`,
-                  description: "Agents stop remembering what it says, and you can’t undo this.",
-                  action: "Delete",
-                },
-              },
-            ]}
-          />
-        ) : null
-      }
-    />
-  )
-}
-
-function Listing(props: { scope: Scope; folder: string; query: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const listed = useQuery(
-    api.files.list.queryOptions({ ...props.scope, ...(props.folder && { folder: props.folder }) }),
-  )
-  const shapeId = useShapeId("memory-files")
-  const data = listed.data
-  const shown = (data?.entries ?? [])
-    .filter((entry) => Search.matches(props.query, FileName.base(entry.path)))
-    .toSorted((a, b) => Number(b.path === Memory.root) - Number(a.path === Memory.root))
-  if (listed.error && !data)
-    return (
-      <WorkspacePending
-        result={QueryResult.of(listed)}
-        icon={<IconFile />}
-        title="Could not open this folder"
-        onRetry={() => void listed.refetch()}
-      />
-    )
-  return (
-    <Loading id={shapeId} loading={!data} label="Loading memory">
-      {data ? (
-        <FileTable columns={columns}>
-          {shown.length === 0 ? (
-            <TableEmpty columns={columns.length + 2}>
-              {Search.empty(props.query, props.folder ? "This folder is empty." : "Nothing remembered yet.")}
-            </TableEmpty>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <PageActions>
+        <DialogTrigger render={<Button className="[--button-open:var(--button-bg)]" />} onClick={clear}>
+          <IconPlus data-icon="inline-start" />
+          New file
+        </DialogTrigger>
+      </PageActions>
+      <FormDialogContent
+        title="New memory file"
+        description="Agents read and keep these files. Use one file per topic."
+        submit="Create file"
+        pending={write.isPending}
+        onSubmit={(_, read) => {
+          const path = read("path")
+          write.mutate(
+            { spaceId: props.scope.spaceId, path, content: "", mode: "create" },
+            { onSuccess: () => show(path) },
+          )
+        }}
+      >
+        <InputField
+          label="Path"
+          id="memory-path"
+          name="path"
+          required
+          placeholder="people/ana.md"
+          aria-invalid={write.isError}
+          onValueChange={clear}
+        >
+          {write.isError ? (
+            <FieldError className="flex items-center gap-2">
+              {errorMessage(write.error)}
+              {existing ? (
+                <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => show(existing)}>
+                  Open it
+                </Button>
+              ) : null}
+            </FieldError>
           ) : null}
-          {shown.map((entry) => (
-            <EntryRow key={entry.path} scope={props.scope} entry={entry} folder={props.folder} actions={data.actions} />
-          ))}
-        </FileTable>
-      ) : (
-        <FileTableSample columns={columns} count={4} />
-      )}
-    </Loading>
+        </InputField>
+      </FormDialogContent>
+    </Dialog>
   )
 }
 
 export function MemoryFiles(props: { spaceId?: string | undefined; folder: string; file: string | undefined }) {
-  const { api } = RouterContext.useRouterContext()
   const navigate = useNavigate()
   const scope: Scope = { source: "memory", ...(props.spaceId && { spaceId: props.spaceId }) }
-  const listed = useQuery(api.files.list.queryOptions({ ...scope, ...(props.folder && { folder: props.folder }) }))
-  const [query, setQuery] = useState("")
-  const actions = listed.data?.actions ?? []
+  const { toolbar, files, listed } = useFolder({ scope, folder: props.folder })
+  const memory = { scope, actions: listed.data?.actions ?? [] }
+  const show = (file: string | undefined, folder?: string) =>
+    void navigate({ to: ".", search: FolderSearch.at(file, folder) })
   return (
     <>
-      <PageActions>
-        <ToolbarSearch
-          label={props.folder ? "Search this folder" : "Search memory"}
-          value={query}
-          onChange={setQuery}
-        />
-      </PageActions>
-      <NewMemoryFile
-        scope={scope}
-        actions={actions}
-        onOpen={(path) => void navigate({ to: ".", search: { folder: ancestorsOf(path).at(-1), file: path } })}
+      {toolbar}
+      <NewMemoryFile {...memory} onOpen={show} />
+      <Breadcrumb.Path
+        root="Memory"
+        folder={props.folder}
+        link={(search, anchor) => <Link to="." search={{ folder: search.folder }} {...anchor} />}
       />
-      <Crumbs folder={props.folder} />
-      <Listing scope={scope} folder={props.folder} query={query} />
+      {files}
       {props.file ? (
-        <Sheet
-          open
-          onOpenChange={(open) =>
-            open ? undefined : void navigate({ to: ".", search: { folder: props.folder || undefined } })
-          }
-        >
+        <Sheet open onOpenChange={(open) => !open && show(undefined, props.folder)}>
           <SheetContent className="data-[side=right]:sm:max-w-3xl">
             <SheetHeader>
               <SheetTitle className="flex min-w-0 items-center gap-2 pr-8">
@@ -192,7 +129,7 @@ export function MemoryFiles(props: { spaceId?: string | undefined; folder: strin
               </SheetTitle>
               <SheetDescription className="sr-only">Read and edit {props.file}</SheetDescription>
             </SheetHeader>
-            <MemoryFile scope={scope} path={props.file} actions={actions} />
+            <MemoryFile {...memory} path={props.file} />
           </SheetContent>
         </Sheet>
       ) : null}

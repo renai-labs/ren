@@ -1,269 +1,169 @@
 export * as Automations from "./automations.js"
 
-import type { ScheduleInfo, ScheduleRunStatus, ScheduleWhen, WebhookInfo, WebhookRequestOutcome } from "@ren/client"
+import type { ScheduleInfo, ScheduleRunStatus, WebhookInfo } from "@ren/client"
 import { Primitive } from "@ren/schema/primitive"
 import { Session } from "@ren/schema/session"
 import { Slug } from "@ren/util/slug"
-import { Cron, DateTime, Equal, Option, Result, Schema } from "effect"
-import { cadenceOf, dateKey, describe, whenOf, type Cadence, type Frequency } from "./schedules.js"
+import { Equal, Struct } from "effect"
+import { Routing } from "./routing.js"
+import { cadenceOf, scheduleOf, type Cadence } from "./schedules.js"
 import { Webhooks } from "./webhooks.js"
 
-const SearchSchema = Schema.Struct({
-  kind: Schema.optional(Schema.Literals(["schedules", "webhooks"])),
-  schedule: Schema.optional(Schema.String),
+import { startCadence } from "./schedules.js"
+export { startCadence }
+
+export const Search = Routing.search({ kind: Routing.choice("schedules", "webhooks"), schedule: Routing.text })
+export type Search = typeof Search.Type
+
+export const EditorSearch = Routing.search({
+  trigger: Routing.choice("schedule", "webhook"),
+  tab: Routing.choice("settings", "runs"),
+  space: Routing.text,
+  session: Routing.text,
+  request: Routing.text,
+  outcome: Routing.text,
 })
-
-export type Search = typeof SearchSchema.Type
-
-export const Search = Schema.toStandardSchemaV1(SearchSchema)
-
-const EditorSearchSchema = Schema.Struct({
-  tab: Schema.optional(Schema.Literals(["settings", "runs"])),
-  space: Schema.optional(Schema.String),
-  session: Schema.optional(Schema.String),
-  trigger: Schema.optional(Schema.Literals(["schedule", "webhook"])),
-})
-
-export type EditorSearch = typeof EditorSearchSchema.Type
-
-export const EditorSearch = Schema.toStandardSchemaV1(EditorSearchSchema)
+export type EditorSearch = typeof EditorSearch.Type
 
 export const newSlug = "new"
 
-export const listSize = 100
-
-export const kinds = [
-  { value: "schedules", label: "Schedules" },
-  { value: "webhooks", label: "Webhooks" },
-] as const
-
-export type ListKind = (typeof kinds)[number]["value"]
-
-const runOrigins: ReadonlySet<Session.Origin> = new Set(["schedule", "webhook"])
+export type ListKind = NonNullable<Search["kind"]>
 
 // oxlint-disable-next-line ren/no-comments -- The chats that people start. Runs of schedules and webhooks show in each automation's run history; search leaves them out, and the chat list shows them only when its filter asks for them.
 export const chatOrigins: ReadonlyArray<Session.Origin> = Session.Origin.literals.filter(
-  (origin) => !runOrigins.has(origin),
+  (origin) => origin !== "schedule" && origin !== "webhook",
 )
 
 // oxlint-disable-next-line ren/no-comments -- An automation is one schedule or one webhook of a space: a name, the instructions for the agent and its one trigger.
-export interface Automation {
-  readonly key: string
-  readonly handle: string
-  readonly spaceId: string
-  readonly slug: string
-  readonly name: string
-  readonly message: string
-  readonly agentId: string | null
-  readonly ownerId: string
-  readonly updatedAt: string
-  readonly schedule: ScheduleInfo | undefined
-  readonly webhook: WebhookInfo | undefined
-}
+export type Automation = ReturnType<typeof ofTrigger>
 
-const webhookName = (webhook: WebhookInfo) =>
-  webhook.preset ? `${webhook.preset.appName} · ${webhook.name}` : webhook.name
+export const presetLabel = (preset: { appName: string; name: string }) => `${preset.appName} · ${preset.name}`
 
-export const ofSchedule = (schedule: ScheduleInfo): Automation => ({
-  key: schedule.id,
-  handle: schedule.slug,
-  spaceId: schedule.spaceId,
-  slug: schedule.slug,
-  name: schedule.name,
-  message: schedule.message,
-  agentId: schedule.agentId,
-  ownerId: schedule.ownerId,
-  updatedAt: schedule.updatedAt,
-  schedule,
-  webhook: undefined,
-})
+export type Source = ScheduleInfo | WebhookInfo
 
-export const ofWebhook = (webhook: WebhookInfo): Automation => ({
-  key: webhook.id,
-  handle: webhook.slug,
-  spaceId: webhook.spaceId,
-  slug: webhook.slug,
-  name: webhookName(webhook),
-  message: webhook.message ?? "",
-  agentId: webhook.agentId,
-  ownerId: webhook.ownerId,
-  updatedAt: webhook.updatedAt,
-  schedule: undefined,
-  webhook,
-})
+export const ofTrigger = (source: Source) =>
+  "preset" in source
+    ? {
+        source,
+        name: source.preset ? presetLabel({ appName: source.preset.appName, name: source.name }) : source.name,
+        active: source.mode === "live",
+        webhook: source,
+        schedule: undefined,
+      }
+    : { source, name: source.name, active: source.status === "active", schedule: source, webhook: undefined }
 
-export const isActive = (automation: Automation) =>
-  automation.schedule?.status === "active" || automation.webhook?.mode === "live"
-
-const pausedBySystem = (schedule: ScheduleInfo | undefined) => {
-  const reason = schedule?.pausedReason ?? "user"
-  return reason !== "user"
-}
-
-const needsAttention = (automation: Automation) =>
-  pausedBySystem(automation.schedule) || Boolean(automation.webhook?.modeReason)
+export const canSwitch = ({ active, schedule, webhook }: Automation) =>
+  active || (webhook ? Webhooks.canGoLive(webhook) : schedule.status === "paused")
 
 export const statusOf = (automation: Automation) => {
-  if (needsAttention(automation)) return { label: "Needs attention", tone: "attention" as const }
-  if (isActive(automation)) return { label: "Active", tone: "active" as const }
+  if ((automation.schedule?.pausedReason ?? "user") !== "user" || automation.webhook?.modeReason)
+    return { label: "Needs attention", tone: "attention" as const }
+  if (automation.active) return { label: "Active", tone: "active" as const }
   return { label: "Off", tone: "off" as const }
 }
 
-const webhookLabel = (webhook: WebhookInfo) => webhook.preset?.appName ?? "Webhook"
+type PresetRef = Readonly<Pick<NonNullable<WebhookInfo["preset"]>, "appId" | "preset">>
 
-export const triggerSummary = (automation: Automation, zone: string) =>
-  [
-    ...(automation.schedule ? [describe(automation.schedule.when, zone)] : []),
-    ...(automation.webhook ? [webhookLabel(automation.webhook)] : []),
-  ].join(" · ")
-
-export const nextRunOf = (automation: Automation) =>
-  automation.schedule?.status === "active" ? (automation.schedule.nextRunAt ?? undefined) : undefined
-
-export interface PresetRef {
-  readonly appId: string
-  readonly preset: string
-}
-
-type Trigger =
-  | { readonly kind: "schedule"; readonly cadence: Cadence }
-  | { readonly kind: "webhook"; readonly preset: PresetRef | null }
-
-type Target = ScheduleInfo["target"]
+export type Trigger =
+  | { readonly kind: "schedule"; readonly cadence: Cadence; readonly preset?: never }
+  | { readonly kind: "webhook"; readonly preset: PresetRef | null; readonly cadence?: never }
 
 export interface Draft {
-  readonly spaceId: string
   readonly name: string
   readonly message: string
   readonly agent: string
+  readonly spaceId: string
   readonly active: boolean
   readonly trigger: Trigger | undefined
-  readonly target: Target
+  readonly target: ScheduleInfo["target"]
   readonly fallback: string | null
+  readonly runAsMe: boolean
+  readonly parser: Webhooks.ParserDraft | undefined
 }
-
-const presetOf = (webhook: WebhookInfo | undefined): PresetRef | null =>
-  webhook?.preset ? { appId: webhook.preset.appId, preset: webhook.preset.preset } : null
-
-const triggerOf = (automation: Automation, zone: string): Trigger =>
-  automation.schedule
-    ? { kind: "schedule", cadence: cadenceOf(automation.schedule.when, zone) }
-    : { kind: "webhook", preset: presetOf(automation.webhook) }
 
 export const presetKey = (preset: PresetRef) => `${preset.appId}/${preset.preset}`
 
-export const presetOfDraft = (draft: Draft) => (draft.trigger?.kind === "webhook" ? draft.trigger.preset : null)
+export const scheduleTrigger = (cadence: Cadence): Trigger => ({ kind: "schedule", cadence })
+
+export const webhookTrigger = (preset?: PresetRef | null): Trigger => ({
+  kind: "webhook",
+  preset: preset ? Struct.pick(preset, ["appId", "preset"]) : null,
+})
+
+const blank = {
+  name: "",
+  message: "",
+  agent: Webhooks.defaultAgent,
+  active: true,
+  trigger: undefined,
+  target: "new-chat",
+  fallback: null,
+  runAsMe: false,
+  parser: undefined,
+} as const
 
 export const draftOf = (
   automation: Automation | undefined,
-  spaceId: string,
+  defaultSpace: string,
   zone: string,
-  trigger?: "schedule" | "webhook",
+  trigger?: EditorSearch["trigger"],
 ): Draft => {
   if (!automation)
     return {
-      spaceId,
-      name: "",
-      message: "",
-      agent: Webhooks.defaultAgent,
-      active: true,
+      ...blank,
+      spaceId: defaultSpace,
       trigger:
-        trigger === "webhook"
-          ? { kind: "webhook", preset: null }
-          : trigger && { kind: "schedule", cadence: startCadence("daily", zone, undefined) },
-      target: "new-chat",
-      fallback: null,
+        trigger === "webhook" ? webhookTrigger() : trigger && scheduleTrigger(startCadence("daily", zone, undefined)),
     }
-  return {
-    spaceId: automation.spaceId,
+  const { source, schedule, webhook } = automation
+  const draft = {
+    ...blank,
     name: automation.name,
-    message: automation.message,
-    agent: Webhooks.agentValueOf(automation.agentId),
-    active: isActive(automation),
-    trigger: triggerOf(automation, zone),
-    target: automation.schedule?.target ?? "new-chat",
-    fallback: automation.webhook?.fallbackUserId ?? null,
+    message: source.message ?? "",
+    agent: source.agentId ?? blank.agent,
+    spaceId: source.spaceId,
+    active: automation.active,
   }
+  if (schedule) return { ...draft, trigger: scheduleTrigger(cadenceOf(schedule.when, zone)), target: schedule.target }
+  const parser = Webhooks.parserDraft(webhook)
+  return { ...draft, trigger: webhookTrigger(webhook.preset), fallback: webhook.fallbackUserId, parser }
 }
-
-export const cadenceOfDraft = (draft: Draft) => (draft.trigger?.kind === "schedule" ? draft.trigger.cadence : undefined)
-
-export const startCadence = (frequency: Frequency, zone: string, current: Cadence | undefined): Cadence => {
-  const base = current ?? cadenceOf(undefined, zone)
-  if (frequency === "once")
-    return { ...base, frequency, date: base.date || dateKey(new Date(Date.now() + 24 * 60 * 60 * 1000)) }
-  if (frequency !== "custom") return { ...base, frequency }
-  const when = current ? Option.getOrUndefined(whenOf(current)) : undefined
-  return { ...base, frequency, cron: when && "cron" in when ? when.cron : base.cron }
-}
-
-const sameWhen = (cadence: Cadence, when: ScheduleWhen) =>
-  Option.match(whenOf(cadence), {
-    onNone: () => false,
-    onSome: (next) => Equal.equals(next, when),
-  })
-
-export const problemOf = (draft: Draft) => {
-  const cadence = cadenceOfDraft(draft)
-  return [
-    { failed: draft.spaceId === "", message: "Choose a space." },
-    { failed: draft.trigger === undefined, message: "Add a trigger." },
-    {
-      failed: cadence !== undefined && Option.isNone(whenOf(cadence)),
-      message: cadence?.frequency === "once" ? "Pick a date and a time." : "Fix the schedule.",
-    },
-    {
-      failed: cadence?.frequency === "once" && nextRuns(cadence, 1, Date.now()).length === 0,
-      message: "Pick a time in the future.",
-    },
-    { failed: draft.message.trim() === "", message: "Write the instructions for the agent." },
-  ].find((check) => check.failed)?.message
-}
-
-const agentChange = (agentId: string | undefined, current: string | null) =>
-  (agentId ?? null) === current ? {} : { agentId: agentId ?? null }
-
-// oxlint-disable-next-line ren/no-comments -- The fields of a schedule that a draft changes, so that saving an unchanged schedule does not make you its owner.
-export const scheduleChanges = (draft: Draft, current: ScheduleInfo, when: ScheduleWhen) => {
-  const name = nameOrDefault(draft.name)
-  const message = draft.message.trim()
-  return {
-    ...(name === current.name ? {} : { name }),
-    ...(message === current.message ? {} : { message }),
-    ...(draft.trigger?.kind === "schedule" && sameWhen(draft.trigger.cadence, current.when) ? {} : { when }),
-    ...agentChange(Webhooks.agentIdOf(draft.agent), current.agentId),
-    ...(Equal.equals(draft.target, current.target) ? {} : { target: draft.target }),
-  }
-}
-
-export const webhookChanges = (draft: Draft, current: WebhookInfo) => {
-  const name = nameOrDefault(draft.name)
-  const message = draft.message.trim()
-  const custom = current.preset === null
-  return {
-    ...(custom && name !== current.name ? { name } : {}),
-    ...(custom && message !== current.message ? { message } : {}),
-    ...agentChange(Webhooks.agentIdOf(draft.agent), current.agentId),
-    ...(draft.fallback === current.fallbackUserId ? {} : { fallbackUserId: draft.fallback }),
-  }
-}
-
-export const scheduleUndo = (changed: ReturnType<typeof scheduleChanges>, current: ScheduleInfo) => ({
-  ...("name" in changed && { name: current.name }),
-  ...("message" in changed && { message: current.message }),
-  ...("when" in changed && { when: current.when }),
-  ...("agentId" in changed && { agentId: current.agentId }),
-  ...("target" in changed && { target: current.target }),
-})
-
-export const webhookUndo = (changed: ReturnType<typeof webhookChanges>, current: WebhookInfo) => ({
-  ...("name" in changed && { name: current.name }),
-  ...("message" in changed && current.message !== null && { message: current.message }),
-  ...("agentId" in changed && { agentId: current.agentId }),
-  ...("fallbackUserId" in changed && { fallbackUserId: current.fallbackUserId }),
-})
 
 export const nameOrDefault = (name: string) => name.trim() || "Untitled"
+
+export const prepare = (draft: Draft, automation?: Automation) => ({
+  name: nameOrDefault(draft.name),
+  message: draft.message.trim(),
+  agentId: draft.agent === Webhooks.defaultAgent ? null : draft.agent,
+  draft,
+  automation,
+  when: scheduleOf(draft.trigger?.cadence),
+})
+
+export const webhookUpdate = (webhook: WebhookInfo, { draft, name, message, agentId }: ReturnType<typeof prepare>) => {
+  const parser = draft.parser && !webhook.preset ? Webhooks.parserOf(draft.parser) : undefined
+  return {
+    agentId,
+    fallbackUserId: draft.fallback,
+    ...(!webhook.preset && { name, message }),
+    ...(parser && !Equal.equals(parser, Webhooks.parserOf(Webhooks.parserDraft(webhook))) && { parser }),
+  }
+}
+
+export const problemOf = ({ draft, when, message }: ReturnType<typeof prepare>): string | undefined => {
+  if (!draft.spaceId) return "Choose a space."
+  if (!draft.trigger) return "Add a trigger."
+  if (draft.trigger.cadence && !when)
+    return draft.trigger.cadence.frequency === "once" ? "Pick a date and a time." : "Fix the schedule."
+  if (when && "at" in when && Date.parse(when.at) <= Date.now()) return "Pick a time in the future."
+  return message ? undefined : "Write the instructions for the agent."
+}
+
+export function changedFields<T extends object>(base: NoInfer<Partial<Record<keyof T, unknown>>>, next: T): Partial<T> {
+  const patch: Partial<T> = {}
+  for (const key of Struct.keys(next)) if (!Equal.equals(next[key], base[key])) patch[key] = next[key]
+  return patch
+}
 
 // oxlint-disable-next-line ren/no-comments -- A slug that no schedule and no webhook of the space has, so a new automation never takes the address of another.
 export const freeSlug = (name: string, taken: ReadonlySet<string>) =>
@@ -273,63 +173,14 @@ export const freeSlug = (name: string, taken: ReadonlySet<string>) =>
     Primitive.maximumSlugLength,
   )
 
-export const authHeader = "x-ren-secret"
-
-export const json = (automation: Automation) =>
-  JSON.stringify(
-    {
-      name: automation.name,
-      instructions: automation.message,
-      agentId: automation.agentId,
-      schedule: automation.schedule?.when ?? null,
-      webhook: automation.webhook ? { url: automation.webhook.url, mode: automation.webhook.mode } : null,
-    },
-    null,
-    2,
-  )
-
-// oxlint-disable-next-line ren/no-comments -- The next times a schedule runs, for the trigger row and the cron editor.
-export const nextRuns = (cadence: Cadence, count: number, now: number): ReadonlyArray<string> => {
-  const when = Option.getOrUndefined(whenOf(cadence))
-  if (!when) return []
-  if ("at" in when) return Date.parse(when.at) > now ? [when.at] : []
-  const parsed = Cron.parse(when.cron, when.timeZone)
-  if (Result.isFailure(parsed)) return []
-  const next = Option.liftThrowable(Cron.next)
-  const runs: Array<string> = []
-  let from: DateTime.DateTime.Input = now
-  while (runs.length < count) {
-    const found = next(parsed.success, from)
-    if (Option.isNone(found)) break
-    if (when.until && found.value.getTime() > Date.parse(when.until)) break
-    runs.push(found.value.toISOString())
-    from = DateTime.addDuration(DateTime.fromDateUnsafe(found.value), "1 second")
-  }
-  return runs
+export const json = ({ name, source: { message, agentId }, schedule, webhook }: Automation) => {
+  const trigger = { schedule: schedule?.when ?? null, webhook: webhook ? Struct.pick(webhook, ["url", "mode"]) : null }
+  return JSON.stringify({ name, instructions: message ?? "", agentId, ...trigger }, null, 2)
 }
 
-export type Tone = "done" | "working" | "failed" | "waiting" | "quiet"
-
-const outcomeTones: Readonly<Record<WebhookRequestOutcome, Tone>> = {
-  queued: "waiting",
-  started: "done",
-  continued: "done",
-  answered: "done",
-  failed: "failed",
-  rejected: "failed",
-  recorded: "quiet",
-  throttled: "quiet",
-  ignored: "quiet",
-  duplicate: "quiet",
-}
-
-export const outcomeTone = (outcome: WebhookRequestOutcome) => outcomeTones[outcome]
-
-const runTones: Readonly<Record<ScheduleRunStatus, Tone>> = {
-  pending: "waiting",
-  started: "done",
-  skipped: "quiet",
-  failed: "failed",
-}
-
-export const runTone = (status: ScheduleRunStatus) => runTones[status]
+export const scheduleStatus = {
+  pending: { label: "Waiting", tone: "waiting" },
+  started: Webhooks.outcomes.started,
+  skipped: { label: "Skipped", tone: "quiet" },
+  failed: Webhooks.outcomes.failed,
+} as const satisfies Record<ScheduleRunStatus, { label: string; tone: Webhooks.Tone }>

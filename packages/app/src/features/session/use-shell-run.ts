@@ -2,7 +2,6 @@ import { ShellOutput, TimelineText } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
 import { Shell } from "@ren/schema/shell"
-import { Option } from "effect"
 import { AsyncResult } from "effect/reactivity"
 
 const tailLines = 14
@@ -25,7 +24,7 @@ export function useShellRun(
   }
   const info = ChatReact.useShell(view)
   const live = ChatReact.useShellRunning(root, view.shellID)
-  const shell = Option.getOrUndefined(AsyncResult.value(info))
+  const shell = AsyncResult.getOrElse(info, () => undefined)
   const missing = AsyncResult.isFailure(info)
   const running = !missing && (live || !shell || shell.status === "running")
   const output = AsyncResult.getOrElse(ChatReact.useShellOutput({ ...view, running }), () => "")

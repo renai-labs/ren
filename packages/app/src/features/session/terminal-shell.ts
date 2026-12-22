@@ -5,29 +5,27 @@ import type { Shell } from "@ren/schema/shell"
 export interface Io {
   readonly write: (data: string) => void
   readonly start: (command: string) => Promise<Shell.Info>
-  readonly exited: (shellID: Shell.ID) => { readonly done: Promise<void>; readonly cancel: () => void }
+  readonly exited: (shellID: Shell.ID, done: () => void) => () => void
   readonly output: (shellID: Shell.ID, cursor: number) => Promise<Shell.Output>
   readonly stop: (shellID: Shell.ID) => Promise<unknown>
   readonly started: (command: string, shellID: Shell.ID | undefined) => void
 }
 
-const marker = "\u001eREN_CWD:"
-
 const end = "\u001e"
-
-const field = "\u001f"
+const marker = `${end}REN_CWD:`
+const completed = new RegExp(`\\n?${marker}([^${end}]*)${end}`, "gu")
 
 const poll = 250
 
 const reset = "\u001b[0m"
 
-const frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+const clear = "\u001b[2J\u001b[3J\u001b[H"
+
+const frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 const dim = (text: string) => `\u001b[2m${text}${reset}`
 
 const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`
-
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const crlf = (text: string) => text.replaceAll(/\r?\n/gu, "\r\n")
 
@@ -52,322 +50,245 @@ const wrapped = (command: string, cwd: string | undefined) =>
     .filter(Boolean)
     .join("\n")
 
-export function make(input: { readonly folder: string | undefined; readonly io: () => Io }) {
-  const state = {
-    line: "",
-    cursor: 0,
-    history: [] as Array<string>,
-    browsing: -1,
-    draft: "",
-    cwd: input.folder,
-    home: undefined as string | undefined,
-    failed: false,
-    closed: false,
-    running: undefined as Shell.ID | undefined,
-    busy: false,
-    stopping: false,
-    ahead: "",
-  }
+export function make(folder: string | undefined, io: Io) {
+  const history: string[] = []
+  let line = ""
+  let cursor = 0
+  let browsing = -1
+  let draft = ""
+  let cwd = folder
+  let home: string | undefined
+  let failed = false
+  let active: { ahead: string; interrupt: () => void; close: () => void } | undefined
+  let frame = 0
 
   const prompt = () =>
-    `\u001b[1;32mren${reset}:\u001b[1;34m${shown(state.cwd, state.home)}${reset}${state.failed ? "\u001b[1;31m" : ""}$${reset} `
+    `\u001b[1;32mren${reset}:\u001b[1;34m${shown(cwd, home)}${reset}${failed ? "\u001b[1;31m" : ""}$${reset} `
 
-  const redraw = () => {
-    const io = input.io()
-    io.write(`\r\u001b[K${prompt()}${state.line}`)
-    const back = state.line.length - state.cursor
+  const redraw = (text: string, position = text.length) => {
+    line = text
+    cursor = position
+    io.write(`\r\u001b[K${prompt()}${line}`)
+    const back = line.length - cursor
     if (back > 0) io.write(`\u001b[${back}D`)
   }
 
-  const set = (line: string, cursor = line.length) => {
-    state.line = line
-    state.cursor = cursor
-    redraw()
-  }
-
-  const live = {
-    timer: undefined as ReturnType<typeof setInterval> | undefined,
-    shown: false,
-    frame: 0,
-    since: 0,
-    read: undefined as { held: string; last: string } | undefined,
-  }
-
-  const hide = () => {
-    if (!live.shown) return
-    input.io().write("\r\u001b[K")
-    live.shown = false
-  }
-
-  const phase = () => {
-    if (state.stopping) return "Stopping"
-    return state.running ? "Running" : "Starting"
-  }
-
-  const tick = () => {
-    const read = live.read
-    if (read?.held === "\n") {
-      input.io().write("\r\n")
-      read.held = ""
-      read.last = "\n"
+  const run = async (command: string) => {
+    const since = Date.now()
+    let held = ""
+    let last = "\n"
+    let spinning = false
+    let started: Shell.Info | null = null
+    let status: number | undefined
+    let stopping = false
+    let unsubscribe: () => void = () => undefined
+    let scheduled: ReturnType<typeof setTimeout> | undefined
+    const hide = () => {
+      if (spinning) io.write("\r\u001b[K")
+      spinning = false
     }
-    if (read && (read.held !== "" || read.last !== "\n")) return
-    const seconds = Math.floor((Date.now() - live.since) / 1000)
-    const frame = frames[live.frame % frames.length]
-    live.frame += 1
-    input.io().write(`\r\u001b[K${dim(`${frame} ${phase()} ${seconds}s · Ctrl+C to stop`)}`)
-    live.shown = true
-  }
-
-  const spin = () => {
-    live.since = Date.now()
-    live.read = undefined
-    input.io().write("\u001b[?25l")
-    tick()
-    live.timer = setInterval(tick, 100)
-  }
-
-  const settle = () => {
-    clearInterval(live.timer)
-    live.timer = undefined
-    live.read = undefined
-    hide()
-    input.io().write("\u001b[?25h")
-  }
-
-  const stream = async (shellID: Shell.ID) => {
-    const io = input.io()
-    const read = { cursor: 0, held: "", last: "\n", status: undefined as number | undefined, failures: 0 }
-    live.read = read
-    const exit = io.exited(shellID)
-    const gone = { value: false }
-    void exit.done.then(() => {
-      gone.value = true
-    })
     const show = (text: string) => {
       if (!text) return
       hide()
       io.write(crlf(text))
-      read.last = text.at(-1) ?? read.last
+      last = text.at(-1) ?? last
     }
-    const flush = (text: string): string => {
-      const at = text.indexOf(end)
-      const visible = at < 0 ? text : text.slice(0, at)
-      const rest = at < 0 ? "" : text.slice(at)
-      const trailing = visible.endsWith("\n") ? "\n" : ""
-      show(trailing ? visible.slice(0, -1) : visible)
-      if (!rest) return trailing
-      if (!marker.startsWith(rest.slice(0, marker.length)) && !rest.startsWith(marker)) {
-        show(trailing + rest.slice(0, 1))
-        return flush(rest.slice(1))
+    const tick = () => {
+      if (held === "\n") {
+        io.write("\r\n")
+        held = ""
+        last = "\n"
       }
-      const closing = rest.indexOf(end, 1)
-      if (!rest.startsWith(marker) || closing < 0) return trailing + rest
-      const fields = rest.slice(marker.length, closing).split(field)
-      read.status = Number(fields[0])
-      state.home = fields[1] || state.home
-      state.cwd = fields[2] || state.cwd
-      return flush(rest.slice(closing + 1))
+      if (held || last !== "\n") return
+      const seconds = Math.floor((Date.now() - since) / 1000)
+      const progress = started ? "Running" : "Starting"
+      const phase = stopping ? "Stopping" : progress
+      io.write(`\r\u001b[K${dim(`${frames[frame % frames.length]} ${phase} ${seconds}s · Ctrl+C to stop`)}`)
+      frame += 1
+      spinning = true
     }
-    const page = async () => {
-      const got = await io.output(shellID, read.cursor).catch(() => undefined)
-      if (!got) {
-        read.failures += 1
-        return false
-      }
-      read.failures = 0
-      const advanced = got.cursor > read.cursor
-      read.cursor = Math.max(read.cursor, got.cursor)
-      read.held = flush(read.held + got.output)
-      return advanced && got.cursor < got.size
-    }
-    const follow = async (): Promise<void> => {
-      if (state.closed) return
-      const ended = gone.value
-      const more = await page()
-      if (read.status !== undefined) return
-      if (more) return follow()
-      if (ended || read.failures >= 4) return
-      await Promise.race([wait(poll), exit.done])
-      return follow()
-    }
-    await follow()
-    exit.cancel()
-    if (read.status === undefined && !read.held.includes(end)) show(read.held)
-    return { status: read.status, last: read.last }
-  }
-
-  const run = async (command: string) => {
-    const io = input.io()
-    state.busy = true
-    spin()
-    const sent = wrapped(command, state.cwd)
-    const started = await io.start(sent).then(
-      (info) => {
-        io.started(sent, info.id)
-        return info
-      },
-      (error: unknown) => {
-        io.started(sent, undefined)
+    const timer = setInterval(tick, 100)
+    const job = {
+      ahead: "",
+      interrupt: () => {
+        job.ahead = ""
+        if (!started || stopping) return
+        stopping = true
         hide()
-        io.write(`\u001b[31m${error instanceof Error ? error.message : "The command did not start"}${reset}\r\n`)
+        io.write("^C\r\n")
+        void io.stop(started.id).catch(() => undefined)
       },
-    )
-    if (started) {
-      state.running = started.id
-      const done = await stream(started.id)
-      settle()
-      state.failed = done.status !== 0
-      if (!state.stopping && done.last !== "\n") io.write("\r\n")
+      close: () => {
+        active = undefined
+        clearInterval(timer)
+        clearTimeout(scheduled)
+        unsubscribe()
+      },
     }
-    settle()
-    state.running = undefined
-    state.busy = false
-    state.stopping = false
-    io.write(prompt())
-    const ahead = state.ahead
-    state.ahead = ""
-    if (ahead) handle(ahead)
+    active = job
+    io.write("\u001b[?25l")
+    tick()
+    const sent = wrapped(command, cwd)
+    started = await io.start(sent).catch((error: unknown) => {
+      if (active === job)
+        show(`\u001b[31m${error instanceof Error ? error.message : "The command did not start"}${reset}\r\n`)
+      return null
+    })
+    const id = started?.id
+    io.started(sent, id)
+    if (active !== job) return
+    const finish = () => {
+      if (id) {
+        if (status === undefined && !held.includes(end)) show(held)
+        failed = status !== 0
+      }
+      job.close()
+      hide()
+      io.write("\u001b[?25h")
+      if (!stopping && last !== "\n") io.write("\r\n")
+      io.write(prompt())
+      if (job.ahead) handle(job.ahead)
+    }
+    if (!id) return finish()
+    const flush = (chunk: string) => {
+      const text = (held + chunk).replaceAll(completed, (_, report: string) => {
+        const fields = report.split("\u001f")
+        status = Number(fields[0])
+        home = fields[1] || home
+        cwd = fields[2] || cwd
+        return ""
+      })
+      const at = text.lastIndexOf(end)
+      const incomplete = at >= 0 && (marker.startsWith(text.slice(at)) || text.startsWith(marker, at))
+      const cut = incomplete ? at : text.length
+      const keep = status === undefined && text[cut - 1] === "\n" ? cut - 1 : cut
+      show(text.slice(0, keep))
+      held = text.slice(keep)
+    }
+    let exited = false
+    let offset = 0
+    let misses = 0
+    const read = () => {
+      clearTimeout(scheduled)
+      scheduled = undefined
+      const ended = exited
+      void io
+        .output(id, offset)
+        .catch(() => undefined)
+        .then((got) => {
+          if (active !== job) return
+          misses = got ? 0 : misses + 1
+          if (got) {
+            flush(got.output)
+            if (status !== undefined) return finish()
+            const more = got.cursor > offset && got.cursor < got.size
+            offset = Math.max(offset, got.cursor)
+            if (more) return read()
+          }
+          if (ended || misses >= 4) return finish()
+          if (exited) return read()
+          scheduled = setTimeout(read, poll)
+        })
+    }
+    unsubscribe = io.exited(id, () => {
+      exited = true
+      if (active === job && scheduled !== undefined) read()
+    })
+    read()
   }
 
-  const submit = () => {
-    const io = input.io()
-    const command = state.line
+  const submit = (text = line.trim()) => {
     io.write("\r\n")
-    state.line = ""
-    state.cursor = 0
-    state.browsing = -1
-    const text = command.trim()
+    line = ""
+    cursor = 0
+    browsing = -1
     if (!text) return io.write(prompt())
-    if (state.history.at(-1) !== text) state.history.push(text)
-    if (text === "clear") return io.write(`\u001b[2J\u001b[3J\u001b[H${prompt()}`)
+    if (history.at(-1) !== text) history.push(text)
+    if (text === "clear") return io.write(clear + prompt())
     void run(text)
   }
 
   const browse = (step: -1 | 1) => {
-    if (state.history.length === 0) return
-    if (state.browsing < 0) {
-      if (step > 0) return
-      state.draft = state.line
-      state.browsing = state.history.length
-    }
-    const next = state.browsing + step
-    if (next < 0) return
-    if (next >= state.history.length) {
-      state.browsing = -1
-      return set(state.draft)
-    }
-    state.browsing = next
-    set(state.history[next] ?? "")
+    const length = history.length
+    const next = (browsing < 0 ? length : browsing) + step
+    if (next < 0 || next > length) return
+    if (browsing < 0) draft = line
+    browsing = next === length ? -1 : next
+    redraw(history[next] ?? draft)
   }
 
-  const insert = (text: string) => {
-    state.line = state.line.slice(0, state.cursor) + text + state.line.slice(state.cursor)
-    state.cursor += text.length
-    redraw()
-  }
+  const replace = (from: number, to: number, text = "") =>
+    redraw(line.slice(0, from) + text + line.slice(to), from + text.length)
 
-  const word = () => {
-    const before = state.line.slice(0, state.cursor).replace(/\S+\s*$/u, "")
-    state.line = before + state.line.slice(state.cursor)
-    state.cursor = before.length
-    redraw()
+  const word = () => replace(line.slice(0, cursor).replace(/\S+\s*$/u, "").length, cursor)
+
+  const move = (step: -1 | 1) => {
+    if (cursor + step < 0 || cursor + step > line.length) return
+    cursor += step
+    io.write(step < 0 ? "\u001b[D" : "\u001b[C")
   }
 
   const keys: Record<string, () => void> = {
     "\r": submit,
     "\u007f": () => {
-      if (state.cursor === 0) return
-      state.line = state.line.slice(0, state.cursor - 1) + state.line.slice(state.cursor)
-      state.cursor -= 1
-      redraw()
+      if (cursor > 0) replace(cursor - 1, cursor)
     },
     "\u001b[3~": () => {
-      if (state.cursor >= state.line.length) return
-      state.line = state.line.slice(0, state.cursor) + state.line.slice(state.cursor + 1)
-      redraw()
+      if (cursor < line.length) replace(cursor, cursor + 1)
     },
-    "\u001b[D": () => {
-      if (state.cursor === 0) return
-      state.cursor -= 1
-      input.io().write("\u001b[D")
-    },
-    "\u001b[C": () => {
-      if (state.cursor >= state.line.length) return
-      state.cursor += 1
-      input.io().write("\u001b[C")
-    },
+    "\u001b[D": () => move(-1),
+    "\u001b[C": () => move(1),
     "\u001b[A": () => browse(-1),
     "\u001b[B": () => browse(1),
-    "\u001b[H": () => set(state.line, 0),
-    "\u001b[F": () => set(state.line),
-    "\u0001": () => set(state.line, 0),
-    "\u0005": () => set(state.line),
-    "\u0015": () => set(state.line.slice(state.cursor), 0),
-    "\u000b": () => set(state.line.slice(0, state.cursor)),
+    "\u001b[H": () => redraw(line, 0),
+    "\u001b[F": () => redraw(line),
+    "\u0001": () => redraw(line, 0),
+    "\u0005": () => redraw(line),
+    "\u0015": () => replace(0, cursor),
+    "\u000b": () => replace(cursor, line.length),
     "\u0017": word,
     "\u001b\u007f": word,
     "\u000c": () => {
-      input.io().write("\u001b[2J\u001b[3J\u001b[H")
-      redraw()
+      io.write(clear)
+      redraw(line, cursor)
     },
     "\u0003": () => {
-      input.io().write("^C\r\n")
-      state.line = ""
-      state.cursor = 0
-      state.browsing = -1
-      input.io().write(prompt())
+      io.write("^C")
+      submit("")
     },
     "\t": () => undefined,
   }
 
   const handle = (data: string): void => {
-    const io = input.io()
-    if (state.busy) {
-      if (data !== "\u0003") {
-        state.ahead += data
-        return
-      }
-      state.ahead = ""
-      if (!state.running || state.stopping) return
-      state.stopping = true
-      hide()
-      io.write("^C\r\n")
-      void io.stop(state.running).catch(() => undefined)
+    if (active) {
+      if (data === "\u0003") return active.interrupt()
+      active.ahead += data
       return
     }
-    const key = keys[data]
+    const key = Object.hasOwn(keys, data) && keys[data]
     if (key) return key()
     if (data.startsWith("\u001b")) return
-    const lines = data.replaceAll("\r\n", "\r").replaceAll("\n", "\r").split("\r")
-    lines.some((line, index) => {
-      const text = line.replaceAll(/\p{Cc}/gu, "")
-      if (text) insert(text)
+    const lines = data.split(/\r\n?|\n/u)
+    lines.some((part, index) => {
+      const text = part.replaceAll(/\p{Cc}/gu, "")
+      if (text) replace(cursor, cursor, text)
       if (index === lines.length - 1) return true
       submit()
-      if (state.busy) state.ahead += lines.slice(index + 1).join("\r")
-      return state.busy
+      if (!active) return false
+      active.ahead += lines.slice(index + 1).join("\r")
+      return true
     })
   }
 
+  io.write(prompt())
   return {
-    attach: () => {
-      const io = input.io()
-      io.write(prompt())
-    },
-    input: (data: string) => handle(data),
+    input: handle,
     moveTo: (folder: string) => {
-      if (folder === state.cwd) return
-      state.cwd = folder
-      if (!state.busy) redraw()
+      if (folder === cwd) return
+      cwd = folder
+      if (!active) redraw(line, cursor)
     },
-    open: () => {
-      state.closed = false
-      return () => {
-        state.closed = true
-        clearInterval(live.timer)
-      }
-    },
+    open: () => () => active?.close(),
   }
 }
 

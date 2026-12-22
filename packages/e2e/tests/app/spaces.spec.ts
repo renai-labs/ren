@@ -9,16 +9,56 @@ import {
   uniqueEmail,
 } from "../lib/servers.js"
 
+test("select a range of spaces, pin them together and clear the selection", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  await createSpace(page.request, "Research")
+  await createSpace(page.request, "Design")
+  await page.goto("/spaces?tab=all")
+  const rows = page.getByRole("table")
+  const bar = page.getByRole("region", { name: "Selected spaces" })
+  const boxes = rows.getByRole("checkbox", { name: /Select (Research|Design)/ })
+  await boxes.first().click()
+  const name = rows
+    .getByRole("row")
+    .filter({ has: page.getByRole("checkbox", { checked: true }) })
+    .first()
+    .getByRole("cell")
+    .first()
+  const color = await name.evaluate((cell) => cell.ownerDocument.defaultView.getComputedStyle(cell).backgroundColor)
+  await boxes.last().click({ modifiers: ["Shift"] })
+  await expect(bar).toContainText("2 selected")
+  await expect(name).toHaveCSS("background-color", color)
+  expect(await page.evaluate<string>('getSelection()?.toString() ?? ""')).toBe("")
+  await bar.getByRole("button", { name: "Actions" }).click()
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click()
+  await expect(bar).toBeHidden()
+  await expect(rows.getByLabel("Pinned")).toHaveCount(2)
+  await boxes.first().focus()
+  await page.keyboard.press("ControlOrMeta+a")
+  await expect(bar).toContainText("3 selected")
+  await page.keyboard.press("Escape")
+  await expect(rows.getByRole("checkbox", { checked: true })).toHaveCount(0)
+  await boxes.last().hover()
+  await page.keyboard.press("x")
+  await expect(boxes.last()).toBeChecked()
+  await expect(boxes.first()).not.toBeChecked()
+})
+
 test("space placeholders stay inaccessible until the real list arrives", async ({ page }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
-  await page.addInitScript(() => localStorage.setItem("theme.v1", JSON.stringify("light")))
-  await page.goto("/")
-  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible()
+  await page.addInitScript(() => localStorage.setItem("ren.theme.v1", JSON.stringify("light")))
+  await page.route(/\/spaces\?.*pageSize=100/, (route) => {
+    const url = new URL(route.request().url())
+    url.searchParams.set("pageSize", "1")
+    return route.continue({ url: url.href })
+  })
   const held = Promise.withResolvers<void>()
   await page.route(/\/spaces\?.*pageSize=25/, async (route) => {
     await held.promise
     await route.continue()
   })
+  await page.goto("/")
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeVisible()
   try {
     await page.getByRole("link", { name: "All spaces", exact: true }).click()
     await expect(page.getByRole("status", { name: "Loading spaces" })).toBeVisible()
@@ -33,15 +73,28 @@ test("space placeholders stay inaccessible until the real list arrives", async (
 
 test("a new organization starts with a protected shared space and a personal space", async ({ page }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
-  await page.goto("/")
-  await page.getByRole("link", { name: "Spaces" }).click()
-  await expect(page.getByRole("heading", { level: 1, name: "Spaces" })).toBeVisible()
+  const held = Promise.withResolvers<void>()
+  await page.route(/\/spaces\?.*pageSize=25/, async (route) => {
+    await held.promise
+    await route.continue()
+  })
   const spaces = page.getByRole("table")
-  await expect(spaces.getByRole("link", { name: "General Space", exact: true })).toBeVisible()
-  await expect(spaces.getByRole("link", { name: "Grace Hopper's Personal Space", exact: true })).toBeVisible()
+  try {
+    await page.goto("/")
+    await page.getByRole("link", { name: "All spaces" }).click()
+    await expect(page.getByRole("heading", { level: 1, name: "Spaces" })).toBeVisible()
+    await expect(spaces.getByRole("link", { name: "General Space", exact: true })).toBeVisible()
+    await expect(spaces.getByRole("link", { name: "Grace Hopper's Personal Space", exact: true })).toBeVisible()
+  } finally {
+    held.resolve()
+  }
 
   await spaces.getByRole("link", { name: "General Space", exact: true }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Inbox" })).toBeVisible()
+  const chat = page.getByRole("region", { name: "Inbox", exact: true }).getByRole("link", { name: "New chat" })
+  await expect(chat).toHaveText("New chat")
+  await chat.click()
+  await expect(page).toHaveURL(/\?spaceId=spc_/)
 })
 
 test("a member creates a space, manages its people and archives it", async ({ page, request }) => {
@@ -119,6 +172,13 @@ test("a member browses shared spaces they are not in, and an admin joins one", a
   await ada.getByRole("tab", { name: "All spaces" }).click()
   await expect(ada).toHaveURL(/tab=all/)
   const row = ada.getByRole("row").filter({ hasText: "Cryptography" })
+  await ada.getByRole("button", { name: "Filter spaces" }).click()
+  await ada.getByRole("menuitem", { name: "Membership" }).hover()
+  await ada.getByRole("menuitemradio", { name: "Joined", exact: true }).click()
+  await expect(row).toHaveCount(0)
+  await ada.getByRole("menuitemradio", { name: "Not joined" }).click()
+  await ada.keyboard.press("Escape")
+  await ada.keyboard.press("Escape")
   await expect(row).toContainText("Ciphers and codes")
   await expect(row).toContainText("1 member")
   await expect(row.getByRole("button", { name: "Join", exact: true })).toHaveCount(0)

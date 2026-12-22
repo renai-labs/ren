@@ -4,12 +4,6 @@ import { Loader } from "../../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId")({
   head: () => ({ meta: [{ title: "Space · Ren" }] }),
-  loader: (options) => {
-    Loader.start(
-      options.context.queryClient.query(
-        options.context.api.space.get.queryOptions({ idOrSlug: options.params.spaceId }),
-      ),
-    )
-  },
+  loader: Loader.byParam("spaceId", (api, idOrSlug) => api.space.get.queryOptions({ idOrSlug })),
   component: SpaceLayout,
 })

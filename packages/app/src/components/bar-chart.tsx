@@ -1,6 +1,8 @@
 import { cn } from "cn"
+import { Number } from "effect"
 import { useState, type KeyboardEvent } from "react"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
+import { Keyboard } from "../platform/keyboard.js"
 
 export type BarSeries = { readonly label: string; readonly fill: string; readonly swatch: string }
 
@@ -11,8 +13,6 @@ export type Bar = {
   readonly partial?: boolean | undefined
 }
 
-const sum = (values: ReadonlyArray<number>) => values.reduce((total, value) => total + value, 0)
-
 const niceSteps = [1, 2, 2.5, 5, 10]
 
 function niceMax(max: number) {
@@ -21,89 +21,78 @@ function niceMax(max: number) {
   return (niceSteps.find((step) => step * scale >= max) ?? 10) * scale
 }
 
-function Column(props: { bar: Bar; series: ReadonlyArray<BarSeries>; top: number }) {
-  const tops = props.bar.values.map((_, index) => sum(props.bar.values.slice(0, index + 1)))
-  return (
-    <svg
-      viewBox="0 0 1 100"
-      preserveAspectRatio="none"
-      aria-hidden
-      className={cn("size-full", props.bar.partial && "opacity-50")}
-    >
-      {props.series.map((series, index) => {
-        const value = props.bar.values[index] ?? 0
-        if (value === 0) return null
-        return (
-          <rect
-            key={series.label}
-            x="0"
-            y={100 - ((tops[index] ?? 0) / props.top) * 100}
-            width="1"
-            height={(value / props.top) * 100}
-            className={series.fill}
-          />
-        )
-      })}
-    </svg>
-  )
-}
-
-const describe = (bar: Bar, series: ReadonlyArray<BarSeries>, format: (value: number) => string) =>
-  [
-    `${bar.label}${bar.partial ? " (so far)" : ""}`,
-    ...(series.length > 1
-      ? series.map((each, index) => `${each.label} ${format(bar.values[index] ?? 0)}`)
-      : [format(sum(bar.values))]),
-  ].join(", ")
-
-const stepKeys: Readonly<Record<string, (index: number, last: number) => number>> = {
-  ArrowLeft: (index) => Math.max(index - 1, 0),
-  ArrowRight: (index, last) => Math.min(index + 1, last),
-  Home: () => 0,
-  End: (_, last) => last,
-}
-
-function BarDetail(props: { bar: Bar; series: ReadonlyArray<BarSeries>; format: (value: number) => string }) {
-  return (
-    <div className="flex flex-col gap-0.5 tabular-nums">
-      <span className="font-medium">
-        {props.bar.label}
-        {props.bar.partial ? " (so far)" : ""}
-      </span>
-      {props.series.length > 1 ? (
-        props.series.map((series, index) => (
-          <span key={series.label}>
-            {series.label}: {props.format(props.bar.values[index] ?? 0)}
-          </span>
-        ))
-      ) : (
-        <span>{props.format(sum(props.bar.values))}</span>
-      )}
-    </div>
-  )
-}
-
 export function BarChart(props: {
   label: string
   series: ReadonlyArray<BarSeries>
   bars: ReadonlyArray<Bar>
   format: (value: number) => string
+  minStep?: number
   className?: string | undefined
 }) {
-  const top = niceMax(Math.max(0, ...props.bars.map((bar) => sum(bar.values))))
+  const range = niceMax(Math.max(0, ...props.bars.map((bar) => Number.sumAll(bar.values))))
+  const interval = 2 * (props.minStep ?? 1)
+  const top = Math.ceil(range / interval) * interval
   const last = props.bars.length - 1
   const [chosen, setChosen] = useState<number | null>(null)
   const current = Math.min(chosen ?? last, last)
-  const step = (event: KeyboardEvent<HTMLDivElement>) => {
-    const move = stepKeys[event.key]
-    if (!move) return
+  const step = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const next = Keyboard.destination(event.key, current, last, "horizontal")
+    if (next === undefined) return
     event.preventDefault()
-    const next = move(current, last)
-    setChosen(next)
-    event.currentTarget.querySelectorAll("button")[next]?.focus()
+    event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus()
   }
+  const columns = props.bars.map((bar, index) => {
+    const title = `${bar.label}${bar.partial ? " (so far)" : ""}`
+    let total = 0
+    const segments = props.series.map((series, i) => {
+      const value = bar.values[i] ?? 0
+      total += value
+      return value === 0 ? null : (
+        <rect key={series.label} y={top - total} width="1" height={value} className={series.fill} />
+      )
+    })
+    const details =
+      props.series.length > 1
+        ? props.series.map((item, i) => ({ label: item.label, value: props.format(bar.values[i] ?? 0) }))
+        : [{ label: "", value: props.format(Number.sumAll(bar.values)) }]
+    const describe = (divider: string) =>
+      details.map((item) => (item.label ? `${item.label}${divider}${item.value}` : item.value))
+    return (
+      <Tooltip key={bar.key}>
+        <TooltipTrigger
+          type="button"
+          tabIndex={index === current ? 0 : -1}
+          aria-label={[title, ...describe(" ")].join(", ")}
+          onFocus={() => setChosen(index)}
+          onKeyDown={step}
+          data-slot="bar-chart-bar"
+          className="min-w-0 flex-1 rounded-sm px-px outline-none hover:bg-(--ui-hover) focus-visible:bg-(--ui-hover) focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-(--ui-accent) focus-visible:outline-solid"
+        >
+          <svg
+            viewBox={`0 0 1 ${top}`}
+            preserveAspectRatio="none"
+            aria-hidden
+            className={cn("size-full", bar.partial && "opacity-50")}
+          >
+            {segments}
+          </svg>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className="flex flex-col gap-0.5 tabular-nums">
+            <span className="font-medium">{title}</span>
+            {describe(": ").map((text) => (
+              <span key={text}>{text}</span>
+            ))}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+    )
+  })
   return (
-    <figure data-slot="bar-chart" className={cn("flex flex-col gap-2", props.className)}>
+    <figure
+      data-slot="bar-chart"
+      className={cn("flex flex-col gap-2 ui-caption [&_div[aria-hidden]]:border-(--ui-line-2)", props.className)}
+    >
       <figcaption className="sr-only">{props.label}</figcaption>
       <div className="flex h-40 gap-3">
         <div
@@ -118,39 +107,12 @@ export function BarChart(props: {
           <div aria-hidden className="absolute inset-x-0 top-0 border-t border-dashed" />
           <div aria-hidden className="absolute inset-x-0 top-1/2 border-t border-dashed" />
           <div aria-hidden className="absolute inset-x-0 bottom-0 border-t" />
-          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- arrow keys move focus between the bars, and each bar is a button */}
-          <div className="absolute inset-0 flex gap-1" onKeyDown={step}>
-            {props.bars.map((bar, index) => (
-              <Tooltip key={bar.key}>
-                <TooltipTrigger
-                  render={
-                    // oxlint-disable-next-line react/forbid-elements -- a bar is a column of the chart; Button would restyle it
-                    <button
-                      type="button"
-                      tabIndex={index === current ? 0 : -1}
-                      aria-label={describe(bar, props.series, props.format)}
-                      onFocus={() => setChosen(index)}
-                      data-slot="bar-chart-bar"
-                      className="min-w-0 flex-1 rounded-sm px-px outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
-                    />
-                  }
-                >
-                  <Column bar={bar} series={props.series} top={top} />
-                </TooltipTrigger>
-                <TooltipContent>
-                  <BarDetail bar={bar} series={props.series} format={props.format} />
-                </TooltipContent>
-              </Tooltip>
-            ))}
-          </div>
+          <div className="absolute inset-0 flex gap-1">{columns}</div>
         </div>
       </div>
-      <div aria-hidden className="flex gap-3 text-xs text-muted-foreground tabular-nums">
-        <span className="w-12 shrink-0" />
-        <span className="flex min-w-0 flex-1 justify-between">
-          <span>{props.bars.at(0)?.label}</span>
-          <span>{props.bars.at(-1)?.label}</span>
-        </span>
+      <div aria-hidden className="flex min-h-lh justify-between ps-15 text-xs text-muted-foreground tabular-nums">
+        <span>{props.bars.at(0)?.label}</span>
+        <span>{props.bars.at(-1)?.label}</span>
       </div>
     </figure>
   )

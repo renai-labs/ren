@@ -1,55 +1,48 @@
 export * as WorkspaceProject from "./workspace-project.js"
 
+import { useState } from "react"
 import { ChatReact } from "@ren/chat/react"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
-import type { SessionVcs } from "@ren/schema/session/vcs"
 import { AsyncResult } from "effect/reactivity"
-import { editedPaths } from "./workspace-edits.js"
+import { ancestorsOf } from "@ren/ui/file-tree"
+import { expand } from "../../lib/use-workspace-files.js"
+import { editsOf } from "./workspace-edits.js"
+import type { ChatWorkspace } from "../../lib/chat-workspace.js"
 
-export type Chosen = { readonly project: string } | { readonly file: string }
+export type Projects = ReturnType<typeof useProjects>["projects"]
 
-export interface Projects {
-  readonly list: ReadonlyArray<SessionVcs.Project>
-  readonly current: string
-  readonly choose: (path: string) => void
-  readonly reveal: (path: string) => void
-  readonly refresh: () => void
+export interface Chat {
+  readonly root: Session.ID
+  readonly messages: ReadonlyArray<SessionMessage.Info>
 }
 
-const chatFolder = "Chat folder"
+export type Scope = Chat & { readonly projects: Projects }
 
-export const projectName = (path: string) => path.replace(/\/$/u, "") || chatFolder
+export const projectName = (path: string) => path.replace(/\/$/u, "") || "Chat folder"
 
-const containing = (list: ReadonlyArray<SessionVcs.Project>, path: string) =>
-  list.reduce(
-    (found, project) => (project.path.length > found.length && path.startsWith(project.path) ? project.path : found),
-    "",
-  )
-
-export function useProjects(
-  root: Session.ID,
-  messages: ReadonlyArray<SessionMessage.Info>,
-  choice: { readonly chosen: Chosen | undefined; readonly onChosen: (next: Chosen) => void },
-): Projects {
-  const projects = ChatReact.useVcsProjects(root)
-  const list = AsyncResult.isSuccess(projects.result) ? projects.result.value : []
-  const chosen = choice.chosen
-  const last = editedPaths(messages).at(-1)
-  const repositories = list.filter((project) => project.path)
-  const only =
-    repositories.length === 1 && !list.some((project) => !project.path) ? repositories.at(0)?.path : undefined
-  const fallback = last === undefined ? (only ?? "") : containing(list, last)
-  const current = (() => {
-    if (chosen === undefined) return fallback
-    if ("file" in chosen) return containing(list, chosen.file)
-    return chosen.project === "" || list.some((project) => project.path === chosen.project) ? chosen.project : fallback
-  })()
-  return {
-    list,
-    current,
-    choose: (path) => choice.onChosen({ project: path }),
-    reveal: (path) => choice.onChosen({ file: path }),
-    refresh: projects.refresh,
+export function useProjects(chat: Chat, saved: ChatWorkspace.Panel) {
+  const [chosen, setChosen] = useState(saved.chosen)
+  const [expanded, setExpanded] = useState(saved.expanded)
+  const vcs = ChatReact.useVcsProjects(chat.root)
+  const list = AsyncResult.isSuccess(vcs.result) ? vcs.result.value : []
+  const current = () => {
+    if (chosen && "project" in chosen && (!chosen.project || list.some((each) => each.path === chosen.project)))
+      return chosen.project
+    const file = chosen && "file" in chosen ? chosen.file : editsOf(chat.messages).paths.at(-1)
+    if (file === undefined) return list.length === 1 ? (list[0]?.path ?? "") : ""
+    return list.reduce((best, { path }) => (path.length > best.length && file.startsWith(path) ? path : best), "")
   }
+  const expansion = { expanded, setExpanded }
+  const projects = {
+    list,
+    current: current(),
+    choose: (project: string) => setChosen({ project }),
+    reveal: (file: string) => {
+      setChosen({ file })
+      expand(expansion, ancestorsOf(file))
+    },
+    refresh: vcs.refresh,
+  }
+  return { projects, expansion, chosen }
 }

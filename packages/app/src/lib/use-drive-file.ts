@@ -1,18 +1,10 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { DriveQuery } from "@ren/client/react"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
-import { errorMessage, errorStatus } from "./errors.js"
+import { useNavigate } from "@tanstack/react-router"
+import { errorStatus, reportFailure } from "./errors.js"
 import { RouterContext } from "./router-context.js"
-
-const inline = (mime: string) =>
-  mime.startsWith("image/") ||
-  mime.startsWith("audio/") ||
-  mime.startsWith("video/") ||
-  mime === "application/pdf" ||
-  mime === "application/json" ||
-  (mime.startsWith("text/") && mime !== "text/html")
 
 const probe = typeof document === "undefined" ? undefined : document.createElement("video")
 
@@ -22,87 +14,103 @@ export const playableKind = (mime: string) => {
   return mime.startsWith("audio/") ? "audio" : undefined
 }
 
-export const useDriveLink = (spaceId: string | undefined) => {
-  const { api } = RouterContext.useRouterContext()
-  return (path: string, disposition: "inline" | "attachment") =>
+function useDriveAccess(spaceId: string | undefined) {
+  const { api, platform, queryClient } = RouterContext.useRouterContext()
+  const link = (path: string, disposition: "inline" | "attachment") =>
     DriveQuery.link(api, { ...(spaceId && { spaceId }), path, disposition })
+  const download = async (path: string) => {
+    const found = await queryClient.query(link(path, "attachment"))
+    if (platform.redirect) platform.redirect(found.url)
+    else platform.openExternal(found.url)
+  }
+  return { link, download, queryClient }
 }
 
-export function useDriveDownload(spaceId: string | undefined) {
-  const { platform, queryClient } = RouterContext.useRouterContext()
-  const link = useDriveLink(spaceId)
-  return (path: string) =>
-    queryClient.query(link(path, "attachment")).then((found) => {
-      if (platform.redirect) platform.redirect(found.url)
-      else platform.openExternal(found.url)
-    })
+export const useDriveLink = (spaceId: string | undefined) => useDriveAccess(spaceId).link
+
+export const useDriveDownload = (spaceId: string | undefined) => useDriveAccess(spaceId).download
+
+export type Files = { spaceId: string | undefined; files: ReadonlyArray<SessionMessage.DriveFile> }
+
+export type Trigger = { "aria-label": string; onClick: () => void }
+
+export function useFilePreview({ files, spaceId }: Files, onOpen?: (file: SessionMessage.DriveFile) => void) {
+  const navigate = useNavigate()
+  const [path, setPath] = useState<string>()
+  const current = path === undefined ? undefined : files.find((file) => file.path === path)
+  if (path !== undefined && !current) setPath(undefined)
+  const file = current ?? files[0]
+  return {
+    trigger: (item: SessionMessage.DriveFile): Trigger => ({
+      "aria-label": `Open ${item.name}`,
+      onClick: () => (onOpen ? onOpen(item) : setPath(item.path)),
+    }),
+    dialog: !onOpen &&
+      file && {
+        space: spaceId,
+        file,
+        open: current !== undefined,
+        onOpenChange: (open: boolean) => {
+          if (!open) setPath(undefined)
+        },
+        onFolder: (folder: string) => void navigate({ to: "/drive", search: { space: spaceId, folder } }),
+      },
+  }
 }
 
 export function useDriveFile(
   spaceId: string | undefined,
   file: SessionMessage.DriveFile,
-  options?: { readonly near?: boolean },
+  options?: { readonly near?: boolean; readonly preview?: boolean },
 ) {
-  const { platform, queryClient } = RouterContext.useRouterContext()
+  const drive = useDriveAccess(spaceId)
   const [gone, setGone] = useState(false)
-  const [reloaded, setReloaded] = useState(false)
+  const reloaded = useRef(false)
   const image = file.mime.startsWith("image/")
-  const linkOf = useDriveLink(spaceId)
-  const link = (disposition: "inline" | "attachment") => linkOf(file.path, disposition)
-  const save = useDriveDownload(spaceId)
+  const link = drive.link(file.path, "inline")
   const shown = useQuery({
-    ...link("inline"),
-    enabled: Boolean(spaceId) && !gone && (options?.near ?? true) && (image || playableKind(file.mime) !== undefined),
+    ...link,
+    enabled:
+      (options?.preview || Boolean(spaceId)) &&
+      !gone &&
+      (options?.near ?? true) &&
+      (image || playableKind(file.mime) !== undefined),
   })
-  const fail = (error: unknown) => {
-    if (errorStatus(error) === 404) setGone(true)
-    else toast.error(`Could not open ${file.name}`, { description: errorMessage(error) })
-  }
-  const download = () => void save(file.path).then(undefined, fail)
   return {
     image,
+    link: shown,
     url: shown.data?.url,
+    failed: shown.isLoadingError,
     deleted: gone || errorStatus(shown.error) === 404,
     refresh: () => shown.refetch().then((next) => next.data?.url),
     reload: () => {
-      if (reloaded) return
-      setReloaded(true)
+      if (reloaded.current) return
+      reloaded.current = true
       void shown.refetch()
     },
     bytes: async (signal: AbortSignal, limit?: number) => {
-      const found = await queryClient.query(link("inline"))
+      const found = await drive.queryClient.query(link)
       // oxlint-disable-next-line no-restricted-globals -- the signed drive link is not a Ren API call and carries no Ren token
       const response = await fetch(found.url, { credentials: "omit", signal })
       if (!response.ok) throw new Error(`UnexpectedStatus: ${response.status}`)
       if (limit === undefined || !response.body) return response.arrayBuffer()
       const reader = response.body.getReader()
-      type Chunks = ReadonlyArray<Uint8Array<ArrayBuffer>>
-      const read = async (chunks: Chunks, size: number): Promise<Chunks> => {
-        const next = size < limit ? await reader.read() : undefined
-        if (!next || next.done) return chunks
-        return read([...chunks, next.value], size + next.value.byteLength)
+      const bytes = new Uint8Array(limit)
+      let size = 0
+      while (size < limit) {
+        // oxlint-disable-next-line no-await-in-loop -- read only as far as the preview needs and cancel the rest
+        const next = await reader.read()
+        if (next.done) return bytes.buffer.slice(0, size)
+        bytes.set(next.value.subarray(0, limit - size), size)
+        size += next.value.byteLength
       }
-      const chunks = await read([], 0)
-      void reader.cancel()
-      return (await new Blob([...chunks]).arrayBuffer()).slice(0, limit)
+      void reader.cancel().catch(() => undefined)
+      return bytes.buffer
     },
-    open: () => {
-      if (!inline(file.mime)) {
-        download()
-        return
-      }
-      const tab = platform.blankTab?.() ?? null
-      void queryClient.query(link("inline")).then(
-        (found) => {
-          if (tab) tab.location.href = found.url
-          else platform.openExternal(found.url)
-        },
-        (error: unknown) => {
-          tab?.close()
-          fail(error)
-        },
-      )
-    },
-    download,
+    download: () =>
+      void drive.download(file.path).catch((error: unknown) => {
+        if (errorStatus(error) === 404) setGone(true)
+        else reportFailure(`Could not open ${file.name}`)(error)
+      }),
   }
 }

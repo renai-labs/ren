@@ -28,8 +28,8 @@ export function MediaUnavailable(props: {
 
 export function MediaLoading(props: { className?: string }) {
   return (
-    <div className={cn(frame, props.className)}>
+    <span className={cn(frame, props.className)}>
       <Spinner />
-    </div>
+    </span>
   )
 }

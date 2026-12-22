@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { Session } from "@ren/schema/session"
-import { Schema } from "effect"
+import { Routing } from "../../../../../lib/routing.js"
 import { ChatPage } from "../../../../../features/session/chat-page.js"
 import { startingChat } from "../../../../../lib/chat.js"
 import { ChatQueries } from "../../../../../lib/chat-queries.js"
@@ -8,18 +8,13 @@ import { Loader } from "../../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/sessions/$sessionId/")({
   head: () => ({ meta: [{ title: "Chat · Ren" }] }),
-  validateSearch: Schema.toStandardSchemaV1(Schema.Struct({ child: Schema.optional(Schema.String) })),
+  validateSearch: Routing.search({ child: Routing.text }),
   loader: (options) => {
-    Loader.start(
-      ...(startingChat(Session.ID.make(options.params.sessionId))?.done === false
-        ? []
-        : [
-            options.context.queryClient.query(
-              options.context.api.session.get.queryOptions({ idOrSlug: options.params.sessionId }),
-            ),
-          ]),
-      ...ChatQueries.start(options.context, options.context.me.organization?.id),
-    )
+    const context = options.context
+    const idOrSlug = options.params.sessionId
+    if (startingChat(Session.ID.make(idOrSlug))?.done !== false)
+      Loader.start(context.queryClient.query(context.api.session.get.queryOptions({ idOrSlug })))
+    Loader.start(...ChatQueries.start(context, context.me.organization?.id))
   },
   component: ChatPage,
 })

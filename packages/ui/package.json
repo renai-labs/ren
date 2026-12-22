@@ -16,7 +16,6 @@
   "exports": {
     "./styles": "./src/styles/index.css",
     "./styles/fonts": "./src/styles/fonts.css",
-    "./factory-model": "./src/lib/factory/model.ts",
     "./*": "./src/components/*.tsx"
   },
   "scripts": {
@@ -55,7 +54,6 @@
     "react-day-picker": "catalog:",
     "shadcn": "catalog:",
     "sonner": "catalog:",
-    "skullet": "catalog:",
     "tailwindcss": "catalog:",
     "tw-animate-css": "catalog:"
   },

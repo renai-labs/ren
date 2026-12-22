@@ -1,14 +1,12 @@
 import { SessionPages } from "@ren/client/react"
 import { createFileRoute } from "@tanstack/react-router"
-import { Schema } from "effect"
+import { Routing } from "../../../../../lib/routing.js"
 import { SpaceInbox } from "../../../../../features/spaces/space-inbox.js"
 import { Loader } from "../../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId/")({
   head: () => ({ meta: [{ title: "Inbox · Space · Ren" }] }),
-  validateSearch: Schema.toStandardSchemaV1(
-    Schema.Struct({ chats: Schema.optional(Schema.Literals(["mine"])), session: Schema.optional(Schema.String) }),
-  ),
+  validateSearch: Routing.search({ chats: Routing.choice("mine"), session: Routing.text }),
   loaderDeps: (options) => ({ mine: options.search.chats === "mine" }),
   loader: (options) => {
     Loader.start(
@@ -38,9 +36,7 @@ function Inbox() {
         })
       }
       session={search.session}
-      onSessionChange={(session, options) =>
-        void navigate({ search: (previous) => ({ ...previous, session }), replace: options.replace })
-      }
+      onSessionChange={(session, options) => void navigate(Routing.session(session, options))}
     />
   )
 }

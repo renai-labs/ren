@@ -1,3 +1,4 @@
+import { Size } from "@ren/ui/size"
 import { useEffect, useRef, useState } from "react"
 
 export function useScrollEdges(options: { axis?: "x" | "y" } = {}) {
@@ -7,27 +8,22 @@ export function useScrollEdges(options: { axis?: "x" | "y" } = {}) {
   useEffect(() => {
     const board = ref.current
     if (!board) return
-    const measure = () =>
-      setEdges(
-        vertical
-          ? { start: board.scrollTop > 1, end: board.scrollTop + board.clientHeight < board.scrollHeight - 1 }
-          : { start: board.scrollLeft > 1, end: board.scrollLeft + board.clientWidth < board.scrollWidth - 1 },
-      )
+    const stop = Size.track(board, () => {
+      const offset = vertical ? board.scrollTop : board.scrollLeft
+      const limit = vertical ? board.scrollHeight - board.clientHeight : board.scrollWidth - board.clientWidth
+      const start = offset > 1
+      const end = offset < limit - 1
+      setEdges((edges) => (edges.start === start && edges.end === end ? edges : { start, end }))
+    })
+    if (vertical) return stop
     const wheel = (event: WheelEvent) => {
-      if (vertical) return
       if (Math.abs(event.deltaX) >= Math.abs(event.deltaY) || event.shiftKey) return
       if (board.scrollHeight > board.clientHeight + 1) return
       board.scrollLeft += event.deltaY
     }
-    measure()
-    // ast-grep-ignore: no-manual-scroll -- measures the board to fade its scrollable edges, not a chat
-    const observer = new ResizeObserver(measure)
-    observer.observe(board)
-    board.addEventListener("scroll", measure, { passive: true })
     board.addEventListener("wheel", wheel, { passive: true })
     return () => {
-      observer.disconnect()
-      board.removeEventListener("scroll", measure)
+      stop()
       board.removeEventListener("wheel", wheel)
     }
   }, [vertical])

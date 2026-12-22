@@ -1,6 +1,6 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { AppRegistryPages } from "@ren/client/react"
-import { Schema } from "effect"
+import { Routing } from "../../../../lib/routing.js"
 import { AppCategories } from "../../../../features/apps/app-categories.js"
 import { AppsPage } from "../../../../features/apps/apps-page.js"
 import { AppRegistryLists } from "../../../../lib/app-registry.js"
@@ -8,13 +8,11 @@ import { Loader } from "../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/apps/")({
   head: () => ({ meta: [{ title: "Apps · Ren" }] }),
-  validateSearch: Schema.toStandardSchemaV1(
-    Schema.Struct({
-      app: Schema.optional(Schema.String),
-      category: Schema.optional(Schema.String),
-      tab: Schema.optional(Schema.Literals(["managed", "organization", "installed"])),
-    }),
-  ),
+  validateSearch: Routing.search({
+    app: Routing.text,
+    category: Routing.text,
+    tab: Routing.choice("managed", "organization", "installed"),
+  }),
   beforeLoad: (options) => {
     if (options.search.app) throw redirect({ to: "/apps/$appId", params: { appId: options.search.app }, replace: true })
   },

@@ -41,40 +41,36 @@ export function useTextSelection(options: {
   const onAlt = useEffectEvent(options.onAlt)
   useEffect(() => {
     if (paused) return
-    const pointer = { down: false }
-    const update = () => setSelected(pointer.down ? undefined : read())
+    let down = false
+    const update = () => {
+      if (!down) setSelected(read())
+    }
     const press = (event: PointerEvent) => {
       if (
         event.button !== 0 ||
         (event.target instanceof Element && event.target.closest("[data-slot=popover-content]"))
       )
         return
-      pointer.down = true
+      down = true
       setSelected(undefined)
     }
     const release = (event: PointerEvent) => {
-      if (!pointer.down) return
-      pointer.down = false
+      if (!down) return
+      down = false
       const next = read()
-      if (!event.altKey || !next || next.text.length > Composer.quoteLimit) {
-        setSelected(next)
-        return
-      }
+      if (!event.altKey || !next || next.text.length > Composer.quoteLimit) return setSelected(next)
       onAlt(next)
       window.getSelection()?.removeAllRanges()
       setSelected(undefined)
     }
     const scrolled = () => setSelected((current) => (current && visible(current.range) ? current : undefined))
-    document.addEventListener("selectionchange", update)
-    document.addEventListener("pointerdown", press)
-    document.addEventListener("pointerup", release)
-    window.addEventListener("scroll", scrolled, { capture: true, passive: true })
-    return () => {
-      document.removeEventListener("selectionchange", update)
-      document.removeEventListener("pointerdown", press)
-      document.removeEventListener("pointerup", release)
-      window.removeEventListener("scroll", scrolled, { capture: true })
-    }
+    const controller = new AbortController()
+    const signal = controller.signal
+    document.addEventListener("selectionchange", update, { signal })
+    document.addEventListener("pointerdown", press, { signal })
+    document.addEventListener("pointerup", release, { signal })
+    window.addEventListener("scroll", scrolled, { signal, capture: true, passive: true })
+    return () => controller.abort()
   }, [paused])
   return { selected, clear: () => setSelected(undefined) }
 }

@@ -1,11 +1,12 @@
 export * as ChatWorkspace from "./chat-workspace.js"
 
-import { useEffect, useEffectEvent } from "react"
+import { useEffect, useState } from "react"
+import type { SessionMessage } from "@ren/schema/session/message"
 import { Schema } from "effect"
 import { Platform } from "../platform/platform.js"
 import { Preference } from "./preference.js"
 
-const Kind = Schema.Literals(["browser", "files", "changes", "activity", "terminal"])
+export const Kind = Schema.Literals(["browser", "files", "changes", "activity", "terminal"])
 
 const Tab = Schema.Struct({
   id: Schema.String,
@@ -26,6 +27,9 @@ export const Panel = Schema.Struct({
 })
 
 export type Panel = typeof Panel.Type
+export type DriveTarget = { readonly spaceId: string | undefined; readonly file: SessionMessage.DriveFile }
+export type FileTarget = NonNullable<typeof Tab.Type.file> & { readonly drive?: DriveTarget | undefined }
+export type Tab = typeof Tab.Type & { readonly file?: FileTarget | undefined }
 
 const State = Schema.Struct({ open: Schema.Boolean, maximized: Schema.Boolean, panel: Panel })
 
@@ -41,14 +45,13 @@ const memory = Preference.make(
   [],
 )
 
-const stateOf = (all: ReadonlyArray<{ readonly id: string; readonly state: State }>, id: string) =>
-  all.find((entry) => entry.id === id)?.state ?? empty
+const stateOf = (all: typeof memory.fallback, id: string) => all.find((entry) => entry.id === id)?.state ?? empty
 
-const update = (storage: Platform.Storage, id: string, change: (state: State) => State) => {
+const update = (storage: Platform.Storage, id: string, patch: Partial<State>) => {
   const all = memory.read(storage)
   memory.write(
     storage,
-    [{ id, state: change(stateOf(all, id)) }, ...all.filter((entry) => entry.id !== id)].slice(0, kept),
+    [{ id, state: { ...stateOf(all, id), ...patch } }, ...all.filter((entry) => entry.id !== id)].slice(0, kept),
   )
 }
 
@@ -56,60 +59,31 @@ export function useWorkspace(id: string) {
   const storage = Platform.usePlatform().storage
   const state = stateOf(Preference.usePreference(memory), id)
   return {
-    open: state.open,
-    maximized: state.maximized,
-    panel: state.panel,
-    setOpen: (open: boolean) => update(storage, id, (current) => ({ ...current, open })),
-    setMaximized: (maximized: boolean) => update(storage, id, (current) => ({ ...current, maximized })),
+    ...state,
+    setOpen: (open: boolean) => update(storage, id, { open }),
+    setMaximized: (maximized: boolean) => update(storage, id, { maximized }),
+    close: () => update(storage, id, { open: false, maximized: false }),
   }
 }
 
-type Chosen = typeof Chosen.Type
+export function useRequest<A extends { id: string }>(request: A | undefined, open: (request: A) => void) {
+  const [handled, setHandled] = useState(request?.id)
+  if (!request || request.id === handled) return
+  setHandled(request.id)
+  open(request)
+}
 
-export function useSavePanel(
-  id: string,
-  open: {
-    readonly tabs: ReadonlyArray<{
-      readonly id: string
-      readonly kind: typeof Kind.Type
-      readonly label: string
-      readonly file?:
-        | {
-            readonly path: string
-            readonly preview: boolean
-            readonly line?: number | undefined
-            readonly drive?: unknown
-          }
-        | undefined
-    }>
-    readonly active: { readonly id: string } | undefined
-    readonly expanded: ReadonlyArray<string>
-    readonly chosen: Chosen | undefined
-  },
-) {
+export function useView<A>(request: { id: string } | undefined, initial: A) {
+  const [view, setView] = useState(initial)
+  useRequest(request, () => setView(initial))
+  return [view, setView] as const
+}
+
+export function useSavePanel(id: string, open: Omit<Panel, "tabs"> & { tabs: ReadonlyArray<Tab> }) {
   const storage = Platform.usePlatform().storage
-  const panel: Panel = {
-    tabs: open.tabs.flatMap((tab) =>
-      tab.file?.drive
-        ? []
-        : [
-            {
-              id: tab.id,
-              kind: tab.kind,
-              label: tab.label,
-              ...(tab.file && {
-                file: { path: tab.file.path, preview: tab.file.preview, ...(tab.file.line && { line: tab.file.line }) },
-              }),
-            },
-          ],
-    ),
-    ...(open.active && { active: open.active.id }),
-    expanded: open.expanded,
-    ...(open.chosen && { chosen: open.chosen }),
-  }
-  const save = useEffectEvent(() => update(storage, id, (current) => ({ ...current, panel })))
-  const encoded = JSON.stringify(panel)
+  const { tabs, active, expanded, chosen } = open
   useEffect(() => {
-    save()
-  }, [id, encoded])
+    const saved = tabs.filter((tab) => !tab.file?.drive).map(({ id, kind, label, file }) => ({ id, kind, label, file }))
+    update(storage, id, { panel: { tabs: saved, active, expanded, chosen } })
+  }, [storage, id, tabs, active, expanded, chosen])
 }

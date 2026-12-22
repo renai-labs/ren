@@ -5,7 +5,7 @@ The design system: shadcn's components (style `base-nova` on Base UI, Tabler ico
 ## Structure
 
 - `src/components/<name>.tsx` holds one component per file, exported as `@ren/ui/<name>`. There is no root barrel and there are no tiers.
-- `src/lib/` holds internal helpers (the code highlighter, the factory model). Only `src/lib/factory/model.ts` is exported, as `@ren/ui/factory-model`.
+- `src/lib/` holds internal helpers (the code highlighter). None of it is exported.
 - `src/hooks/` holds hooks the components share, imported as `#hooks/*`.
 - `src/components/heroicons.tsx` (`@ren/ui/heroicons`) is Ren's icon set: filled Heroicons under Tabler's names, and Tabler for the rest. The app aliases `@tabler/icons-react` to it, and the docs import their sidebar icons from it, so both draw the same icon for each page.
 - `src/styles/` holds `index.css` (the theme on shadcn's variables; it loads `fonts.css`, `font-choices.css` (the fonts a member can pick in Preferences), `tw-animate-css`, `shadcn/tailwind.css` and `factory.css`). The app imports it as `@ren/ui/styles`.
@@ -22,11 +22,6 @@ The design system: shadcn's components (style `base-nova` on Base UI, Tabler ico
 - Merge classes with `cn` from the `cn` package, as shadcn ships it, and import icons from `@tabler/icons-react`.
 - Toasts are `sonner` (`@ren/ui/sonner`) and searchable menus are `cmdk` (`@ren/ui/command`), as shadcn ships them.
 - Motion: transition colour, opacity and transform only, under 300 ms with `ease-out`, nothing on frequent or keyboard-driven actions, and respect `prefers-reduced-motion`. The code highlighter loads each language on first use; load any new heavy renderer lazily behind its component.
-
-## Software Factory
-
-- `factory-analytics` renders a factory space's Overview from a `FactoryWorld` and `Analytics` the app builds from real tasks, agents and `/insights`.
-- `src/lib/factory/simulate.ts` builds a simulated factory. The app uses it only for the figures the API does not report yet (tickets, QA passes, runs and time per stage), as `VARIANTS.md` lists under "Factory overview". Replace each one when the API reports it.
 
 ## Testing
 

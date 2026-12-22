@@ -9,24 +9,36 @@ interface Listed {
 }
 
 interface Page<Item> {
-  readonly items: ReadonlyArray<Item>
+  readonly items?: ReadonlyArray<Item>
 }
 
 type Cached<Item> = Page<Item> | { readonly pages: ReadonlyArray<Page<Item>> }
 
+type Lookup<Item> = string | ((item: Item) => boolean)
+
 export function fromList<Item extends Listed>(
   queryClient: QueryClient,
   listKeys: ReadonlyArray<QueryKey>,
-  idOrSlug: string,
+  idOrSlug: Lookup<Item>,
 ) {
-  const found = () =>
-    listKeys
-      .flatMap((listKey) => queryClient.getQueriesData<Cached<Item>>({ queryKey: listKey }))
-      .flatMap(([queryKey, data]) =>
-        (data && "pages" in data ? data.pages : [data]).flatMap((page) =>
-          (page?.items ?? []).map((item) => ({ item, updatedAt: queryClient.getQueryState(queryKey)?.dataUpdatedAt })),
-        ),
-      )
-      .find((entry) => [entry.item.id, entry.item.identifier, entry.item.slug].includes(idOrSlug))
-  return { initialData: () => found()?.item, initialDataUpdatedAt: () => found()?.updatedAt }
+  let updatedAt: number | undefined
+  const matches =
+    typeof idOrSlug === "function"
+      ? idOrSlug
+      : (item: Item) => item.id === idOrSlug || item.identifier === idOrSlug || item.slug === idOrSlug
+  const initialData = () => {
+    const lists = listKeys.flatMap((queryKey) => queryClient.getQueriesData<Cached<Item>>({ queryKey }))
+    for (const [key, data] of lists) {
+      if (!data) continue
+      for (const page of "pages" in data ? data.pages : [data]) {
+        const item = page.items?.find(matches)
+        if (item) {
+          updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt
+          return item
+        }
+      }
+    }
+    return
+  }
+  return { initialData, initialDataUpdatedAt: () => updatedAt }
 }

@@ -67,7 +67,12 @@ const mailbox = Bun.serve({
   port: ports.mailbox,
   hostname: "127.0.0.1",
   fetch: async (request) => {
-    if (request.method === "POST" && new URL(request.url).pathname === "/models") {
+    const endpoint = `${request.method} ${new URL(request.url).pathname}`
+    if (endpoint === "POST /access") {
+      inference.setAccess(await request.json())
+      return new Response(null, { status: 204 })
+    }
+    if (endpoint === "POST /models") {
       listed = Schema.decodeUnknownSync(ModelEntries)(await request.json())
       Shared.stub().modelInfo.set(listed)
       await fetch(`${serverURL}/internal/inference/changed`, {
@@ -79,11 +84,11 @@ const mailbox = Bun.serve({
     }
     const stubbed = stubRoute(request)
     if (stubbed) return stubbed
-    if (request.method === "POST" && new URL(request.url).pathname === "/script") {
+    if (endpoint === "POST /script") {
       const script = Shared.stub().script(Schema.decodeUnknownSync(Script)(await request.json()))
       return Response.json({ marker: script.marker })
     }
-    if (request.method === "POST" && new URL(request.url).pathname === "/free") {
+    if (endpoint === "POST /free") {
       const free = Schema.decodeUnknownSync(FreeUsed)(await request.json())
       inference.setFreeUsed(free.organizationId, free.used)
       return new Response(null, { status: 204 })
@@ -155,6 +160,10 @@ await Effect.runPromise(
             },
             listing: {
               body: "Answers questions from library docs.",
+              examplePrompts: [
+                "Show me how to stream a response with the Fetch API.",
+                "Find the React docs on useTransition and walk me through a small example.",
+              ],
               categories: { roles: ["engineer"] },
             },
           },
@@ -184,6 +193,7 @@ await Effect.runPromise(
 
 const brainKey = await Effect.runPromise(Signature.generate("e2e"))
 const inferenceKey = await Effect.runPromise(Signature.generate("e2e-inference"))
+const billingKey = await Effect.runPromise(Signature.generate("e2e-billing"))
 const server = Bun.spawn(["bun", "run", "src/main.ts"], {
   cwd: path.join(root, "server"),
   env: {
@@ -210,6 +220,13 @@ const server = Bun.spawn(["bun", "run", "src/main.ts"], {
       {
         id: TestHand.keys.privateKey.id,
         key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(TestHand.keys.privateKey.key),
+      },
+    ]),
+    REN_BILLING_URL: inference.url,
+    REN_BILLING_KEYS: JSON.stringify([
+      {
+        id: billingKey.privateKey.id,
+        key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(billingKey.privateKey.key),
       },
     ]),
     REN_INFERENCE_URL: inference.url,

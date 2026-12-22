@@ -1,7 +1,9 @@
 export * as Drafts from "./drafts.js"
 
 import { Composer, ComposerHistory } from "@ren/chat"
-import { useRef, useState, useSyncExternalStore } from "react"
+import type { SessionModel } from "@ren/schema/session/model"
+import { useState, useSyncExternalStore } from "react"
+import { Listeners } from "../platform/listeners.js"
 import { Platform } from "../platform/platform.js"
 import { useMe } from "./use-me.js"
 
@@ -16,83 +18,56 @@ export const named = (spaceId: string | undefined, name: string) => `new.space.$
 export const prefilled = (text: string) =>
   Composer.withText(Composer.empty, text.trim() === "" ? "" : `${text.trimEnd()} `)
 
-export function useWrite() {
+function useStorage() {
   const platform = Platform.usePlatform()
   const drafts = platform.drafts ?? platform.storage
-  return (key: string, draft: Composer.Draft) => {
+  const write = (key: string, draft: Composer.Draft) => {
     const encoded = Composer.encode(draft)
     if (encoded === undefined) drafts.remove(key)
     else drafts.set(key, encoded)
   }
+  return { drafts, write }
 }
 
-export function useDraft(key: string, initial?: Composer.Draft) {
-  const platform = Platform.usePlatform()
-  const drafts = platform.drafts ?? platform.storage
-  const read = () => {
-    const stored = drafts.get(key)
-    return stored === undefined && initial ? initial : Composer.decode(stored)
-  }
-  const [kept, setKept] = useState(() => ({ key, draft: read() }))
-  const latest = useRef(kept)
-  const draft = kept.key === key ? kept.draft : read()
-  const set = (next: Composer.Draft) => {
-    latest.current = { key, draft: next }
-    setKept(latest.current)
-    const encoded = Composer.encode(next)
-    if (encoded === undefined) drafts.remove(key)
-    else drafts.set(key, encoded)
-  }
-  const update = (change: (current: Composer.Draft) => Composer.Draft) =>
-    set(change(latest.current.key === key ? latest.current.draft : read()))
-  return { draft, set, update }
-}
-
-export interface Store {
-  readonly get: () => Composer.Draft
-  readonly set: (next: Composer.Draft) => void
-  readonly update: (change: (current: Composer.Draft) => Composer.Draft) => void
-  readonly subscribe: (listener: () => void) => () => void
-}
-
-const makeStore = (drafts: Pick<Platform.Drafts, "get" | "set" | "remove">, key: string): Store => {
-  let current = Composer.decode(drafts.get(key))
-  const listeners = new Set<() => void>()
-  const set = (next: Composer.Draft) => {
-    current = next
-    const encoded = Composer.encode(next)
-    if (encoded === undefined) drafts.remove(key)
-    else drafts.set(key, encoded)
-    for (const listener of listeners) listener()
-  }
-  return {
-    get: () => current,
-    set,
-    update: (change) => set(change(current)),
-    subscribe: (listener) => {
-      listeners.add(listener)
-      return () => listeners.delete(listener)
-    },
-  }
-}
+export const useWrite = () => useStorage().write
 
 // oxlint-disable-next-line ren/no-comments -- A draft kept outside React state: only components that read it with useValue re-render as it changes, so typing does not re-render the chat around the composer.
-export function useStore(key: string) {
-  const platform = Platform.usePlatform()
-  const drafts = platform.drafts ?? platform.storage
-  return makeStore(drafts, key)
+export function useStore(key: string, initial?: Composer.Draft) {
+  const { drafts, write } = useStorage()
+  const makeStore = () => {
+    const stored = drafts.get(key)
+    let current = stored === undefined && initial ? initial : Composer.decode(stored)
+    const changes = Listeners.make<[]>()
+    const set = (next: Composer.Draft) => {
+      current = next
+      write(key, next)
+      changes.emit()
+    }
+    return {
+      key,
+      get: () => current,
+      set,
+      chooseModel: (next: SessionModel.Ref) => set(Composer.withModel(current, next)),
+      update: (change: (draft: Composer.Draft) => Composer.Draft) => set(change(current)),
+      subscribe: changes.subscribe,
+    }
+  }
+  const [store, setStore] = useState(makeStore)
+  if (store.key !== key) setStore(makeStore())
+  return store
 }
 
-export const useValue = <A>(store: Store, select: (draft: Composer.Draft) => A) =>
+export const useValue = <A>(store: ReturnType<typeof useStore>, select: (draft: Composer.Draft) => A) =>
   useSyncExternalStore(store.subscribe, () => select(store.get()))
 
 export function useHistory() {
-  const platform = Platform.usePlatform()
-  const history = `history.${useMe().user.id}`
-  const drafts = platform.drafts ?? platform.storage
+  const { drafts } = useStorage()
+  const userId = useMe().user.id
+  const history = `history.${userId}`
   const read = () => ComposerHistory.decode(drafts.get(history))
   const write = (entries: ReadonlyArray<ComposerHistory.Entry>) => drafts.set(history, ComposerHistory.encode(entries))
   return {
+    userId,
     read,
     prepend: (entry: ComposerHistory.Entry) => write(ComposerHistory.prepend(read(), entry)),
     remove: (entry: ComposerHistory.Entry) => write(ComposerHistory.remove(read(), entry)),

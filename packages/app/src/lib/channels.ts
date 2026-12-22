@@ -1,116 +1,57 @@
 export * as Channels from "./channels.js"
 
-import type { ChannelMappingInfo, ChannelPlaceInfo, ChannelProvider, SpaceInfo, SpaceMemberInfo } from "@ren/client"
-import { queryOptions } from "@tanstack/react-query"
-import { pickerPageSize } from "./pagination.js"
+import type { ChannelMappingInfo, ChannelProvider } from "@ren/client"
+import { Channel } from "@ren/schema/channel"
+import { useSuspenseQuery } from "@tanstack/react-query"
+import { Record } from "effect"
+import { GitHubMark, LinearMark, SlackMark } from "../icons/brands.js"
+import { Pages } from "./pages.js"
 import type { Runtime } from "./runtime.js"
 
 export type Provider = ChannelProvider
 
-export interface Info {
-  readonly id: Provider
-  readonly title: string
-  readonly noun: string
-  readonly plural: string
-  readonly prefix: string
+type Display = [mark: typeof GitHubMark, section: string, noun: string, prefix?: string]
+const providers: Record<Provider, Display> = {
+  github: [GitHubMark, "Git providers", "repo"],
+  slack: [SlackMark, "Communication", "channel", "#"],
+  linear: [LinearMark, "Task management", "project"],
 }
 
-export const byId: Readonly<Record<Provider, Info>> = {
-  github: { id: "github", title: "GitHub", noun: "repo", plural: "repos", prefix: "" },
-  slack: { id: "slack", title: "Slack", noun: "channel", plural: "channels", prefix: "#" },
-  linear: { id: "linear", title: "Linear", noun: "project", plural: "projects", prefix: "" },
-}
+export const byId = Record.map(providers, ([Mark, section, noun, prefix = ""], id) => {
+  return { id, Mark, title: Channel.titles[id], section, noun, plural: `${noun}s`, prefix }
+})
 
-export const sections: ReadonlyArray<{
-  readonly title: string
-  readonly providers: ReadonlyArray<Provider>
-}> = [
-  { title: "Git providers", providers: ["github"] },
-  { title: "Communication", providers: ["slack"] },
-  { title: "Task management", providers: ["linear"] },
-]
-
-export const all = { page: 1, pageSize: pickerPageSize }
+export type Info = (typeof byId)[Provider]
 
 export const installsOptions = (api: Runtime.Context["api"]) =>
   api["channel-install"].list.queryOptions({ page: 1, pageSize: 50 })
 
-export const placesOptions = (api: Runtime.Context["api"], installId: string) =>
-  api["channel-connect"]["channel-place"].list.queryOptions({ ...all, installId })
+export function useCatalog(api: Runtime.Context["api"]) {
+  const installs = Object.groupBy(useSuspenseQuery(installsOptions(api)).data.items, (item) => item.provider)
+  const options = api["channel-connect"]["channel-provider"].list.queryOptions()
+  const offered = Object.groupBy(useSuspenseQuery(options).data.items, (item) => item.id)
+  return Record.map(byId, (provider, id) => ({
+    ...provider,
+    install: installs[id]?.[0],
+    offered: offered[id]?.[0],
+  }))
+}
 
-const mappingsKey = (installId: string) => ["channel-mapping", "all", installId] as const
+type Client = Runtime.Context["client"]
 
-export const mappingsOptions = (client: Runtime.Context["client"], installId: string) =>
-  queryOptions({
-    queryKey: mappingsKey(installId),
-    queryFn: async (context) => {
-      const items: ChannelMappingInfo[] = []
-      for (let page = 1; ; page++) {
-        // oxlint-disable-next-line no-await-in-loop -- fetch pages in order until the complete mapping list is loaded
-        const result = await client["channel-mapping"].list(
-          { installId, page, pageSize: pickerPageSize },
-          { signal: context.signal },
-        )
-        items.push(...result.items)
-        if (page * result.pageSize >= result.total || result.items.length === 0) return items
-      }
-    },
+export const mappingsOptions = (client: Client, scope: { installId: string } | { spaceId: string }) =>
+  Pages.all(
+    "installId" in scope ? ["channel-mapping", "all", scope.installId] : ["channel-mapping", "space", scope.spaceId],
+    client["channel-mapping"].list,
+    scope,
+  )
+
+export const placesOptions = (client: Client, installId: string) =>
+  Pages.all(["channel-connect", "all-places", installId], client["channel-connect"]["channel-place"].list, {
+    installId,
   })
 
-const availablePlacesKey = (installId: string) => ["channel-connect", "all-places", installId] as const
-
-export const availablePlacesOptions = (client: Runtime.Context["client"], installId: string) =>
-  queryOptions({
-    queryKey: availablePlacesKey(installId),
-    queryFn: async (context) => {
-      const items: ChannelPlaceInfo[] = []
-      for (let page = 1; ; page++) {
-        // oxlint-disable-next-line no-await-in-loop -- fetch every provider page so the picker does not silently truncate
-        const result = await client["channel-connect"]["channel-place"].list(
-          { installId, page, pageSize: pickerPageSize },
-          { signal: context.signal },
-        )
-        items.push(...result.items)
-        if (page * result.pageSize >= result.total || result.items.length === 0) return items
-      }
-    },
-  })
-
-const spacesKey = () => ["space", "channel-picker"] as const
-
-export const spacesOptions = (client: Runtime.Context["client"]) =>
-  queryOptions({
-    queryKey: spacesKey(),
-    queryFn: async (context) => {
-      const items: SpaceInfo[] = []
-      for (let page = 1; ; page++) {
-        // oxlint-disable-next-line no-await-in-loop -- pages fetched in order until total reached
-        const result = await client.space.list({ page, pageSize: pickerPageSize }, { signal: context.signal })
-        items.push(...result.items)
-        if (page * result.pageSize >= result.total || result.items.length === 0) return items
-      }
-    },
-  })
-
-const membersKey = (spaceId: string) => ["space-member", "channel-picker", spaceId] as const
-
-export const membersOptions = (client: Runtime.Context["client"], spaceId: string) =>
-  queryOptions({
-    queryKey: membersKey(spaceId),
-    enabled: spaceId !== "",
-    queryFn: async (context) => {
-      const items: SpaceMemberInfo[] = []
-      for (let page = 1; ; page++) {
-        // oxlint-disable-next-line no-await-in-loop -- pages fetched in order until total reached
-        const result = await client["space-member"].list(
-          { spaceId, page, pageSize: pickerPageSize },
-          { signal: context.signal },
-        )
-        items.push(...result.items)
-        if (page * result.pageSize >= result.total || result.items.length === 0) return items
-      }
-    },
-  })
+export const spacesOptions = (client: Client) => Pages.all(["space", "channel-picker"], client.space.list, {})
 
 export const label = (provider: Provider, name: string) => `${byId[provider].prefix}${name}`
 
@@ -121,5 +62,5 @@ export const settingsOf = (mapping: ChannelMappingInfo) => ({
   ...(mapping.agent && { agentId: mapping.agent.id }),
   fallback: mapping.fallback,
   ...(mapping.fallbackUser && { fallbackUserId: mapping.fallbackUser.id }),
-  triggers: [...mapping.triggers],
+  triggers: mapping.triggers,
 })

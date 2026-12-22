@@ -8,7 +8,10 @@ export type MentionApp = {
   readonly brandColor: string | null
 }
 
-const mention = /(^|\s)@([a-z0-9][a-z0-9-]*)/giu
+const mention = /(?<=^|\s)@([a-z0-9][a-z0-9-]*)/giu
+export const mentionedSlugs = (text: string) => [
+  ...new Set(Array.from(text.matchAll(mention), (match) => match[0].slice(1).toLowerCase())),
+]
 
 export function MentionLogo(props: { name: string; icon: string | null; className?: string | undefined }) {
   const [failed, setFailed] = useState<string>()
@@ -42,17 +45,17 @@ export function AppMention(props: { app: MentionApp }) {
   )
 }
 
-export const mentionLinks = (markdown: string, apps: ReadonlyArray<MentionApp>) => {
-  if (!markdown.includes("@") || apps.length === 0) return markdown
+export const mentionLinks = (markdown: string, apps: ReadonlyArray<MentionApp>, sent?: (text: string) => string) => {
+  if (!markdown.includes("@") || (!apps.length && !sent)) return markdown
   const slugs = new Set(apps.map((app) => app.slug.toLowerCase()))
   return markdown
     .split(/(```[\s\S]*?```|`[^`\n]*`)/u)
-    .map((part, index) =>
-      index % 2 === 1
-        ? part
-        : part.replaceAll(mention, (whole, space: string, slug: string) =>
-            slugs.has(slug.toLowerCase()) ? `${space}[@${slug}](#ren-app:${slug.toLowerCase()})` : whole,
-          ),
-    )
+    .map((part, index) => {
+      if (index % 2 || !part.includes("@")) return part
+      const linked = part.replaceAll(mention, (whole, slug: string) =>
+        slugs.has(slug.toLowerCase()) ? `[${whole}](#ren-app:${slug.toLowerCase()})` : whole,
+      )
+      return sent ? sent(linked) : linked
+    })
     .join("")
 }

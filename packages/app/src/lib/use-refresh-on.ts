@@ -1,8 +1,8 @@
 import { useEffect, useEffectEvent, useRef } from "react"
 import { AsyncResult } from "effect/reactivity"
 
-export function useRefreshOn(version: number, refresh: () => void) {
-  const seen = useRef(version)
+export function useRefreshOn(version: number, refresh: () => void, options?: { initial: boolean }) {
+  const seen = useRef(options?.initial ? undefined : version)
   const run = useEffectEvent(refresh)
   useEffect(() => {
     if (seen.current === version) return
@@ -11,13 +11,8 @@ export function useRefreshOn(version: number, refresh: () => void) {
   }, [version])
 }
 
-export function useRevalidate(read: {
-  readonly result: AsyncResult.AsyncResult<unknown, unknown>
-  readonly refresh: () => void
-}) {
-  const stale = useRef(AsyncResult.isSuccess(read.result))
-  const run = useEffectEvent(read.refresh)
-  useEffect(() => {
-    if (stale.current) run()
-  }, [])
+type Read = { result: AsyncResult.AsyncResult<unknown, unknown>; refresh: () => void }
+
+export function useRevalidate(version: number, read: Read) {
+  useRefreshOn(version, read.refresh, { initial: AsyncResult.isSuccess(read.result) })
 }

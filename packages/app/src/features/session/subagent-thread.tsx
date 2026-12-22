@@ -12,24 +12,9 @@ export function SubagentThread(props: { root: Session.ID; child: Session.ID; onO
     <OpenPanel value={undefined}>
       <Transcript
         key={props.child}
-        view={chat.view}
-        messages={chat.messages}
-        rows={chat.rows}
-        activeMessageID={chat.activeMessageID}
-        busy={chat.busy}
-        working={chat.working}
-        simple={chat.simple}
-        statuses={chat.statuses}
-        viewer={chat.viewer}
+        {...chat}
         people={nobody}
-        more={chat.more}
-        loading={chat.loading}
-        loadingHistory={chat.loadingHistory}
-        onLoadMore={chat.loadMore}
         onOpenChild={props.onOpenChild}
-        fold={chat.fold}
-        detail={chat.detail}
-        foldMessages={chat.foldMessages}
         empty="This subagent hasn’t posted anything yet."
       />
     </OpenPanel>

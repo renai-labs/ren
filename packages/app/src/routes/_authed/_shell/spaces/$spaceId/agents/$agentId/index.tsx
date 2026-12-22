@@ -4,13 +4,7 @@ import { Loader } from "../../../../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId/agents/$agentId/")({
   head: () => ({ meta: [{ title: "Agent · Space · Ren" }] }),
-  loader: (options) => {
-    Loader.start(
-      options.context.queryClient.query(
-        options.context.api.agent.get.queryOptions({ idOrSlug: options.params.agentId }),
-      ),
-    )
-  },
+  loader: Loader.byParam("agentId", (api, idOrSlug) => api.agent.get.queryOptions({ idOrSlug })),
   wrapInSuspense: false,
   component: AgentPage,
 })

@@ -1,5 +1,18 @@
 import { expect, test } from "@playwright/test"
-import { appOrigin, createUser, emailedCode, password, serverURL, uniqueEmail } from "../lib/servers.js"
+import { appOrigin, createUser, emailedCode, hold, password, serverURL, uniqueEmail } from "../lib/servers.js"
+
+test("email sign-in stays put while the available providers load", async ({ page }) => {
+  const release = await hold(page, (url) => url.pathname === "/sign-in-providers")
+  const ready = page.waitForResponse((response) => new URL(response.url()).pathname === "/sign-in-providers")
+  const email = page.getByLabel("Email")
+  await page.goto("/login")
+  await email.fill(uniqueEmail("providers"))
+  const before = await email.boundingBox()
+  release()
+  await ready
+  await expect(page.getByRole("button", { name: "Continue with GitHub" })).toBeHidden()
+  expect(await email.boundingBox()).toEqual(before)
+})
 
 test("signs in with a password and returns to the requested page", async ({ page, request }) => {
   const email = uniqueEmail("login")

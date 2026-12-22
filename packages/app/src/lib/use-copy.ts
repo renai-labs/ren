@@ -1,14 +1,15 @@
 import { toast } from "@ren/ui/sonner"
 import { Platform } from "../platform/platform.js"
-import { errorMessage } from "./errors.js"
+import { reportFailure } from "./errors.js"
 
-export function useCopy() {
+export function useCopy(failure = "Could not copy") {
   const write = Platform.usePlatform().writeClipboardText
-  return write
-    ? (text: string, done: string) =>
-        void write(text).then(
-          () => toast.success(done),
-          (error: unknown) => toast.error("Could not copy", { description: errorMessage(error) }),
-        )
-    : undefined
+  if (!write) return
+  return (text: string, done: string, description?: string) =>
+    void write(text).then(() => toast.success(done, { description }), reportFailure(failure))
+}
+
+export function useCopyLink() {
+  const copy = useCopy("Could not copy the link")
+  return copy && ((url: string) => copy(url, "Link copied", url))
 }

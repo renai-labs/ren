@@ -3,17 +3,11 @@ export * as Analytics from "./analytics.js"
 export interface Interface {
   readonly identify: (user: { readonly id: string; readonly email: string; readonly name: string }) => void
   readonly reset: () => void
-  readonly capture: (event: string, properties: Readonly<Record<string, string>>) => void
   readonly captureException: (error: unknown) => void
   readonly replaySession: () => string | undefined
 }
 
-export function make(options: {
-  readonly key: string
-  readonly apiHost: string
-  readonly uiHost?: string
-  readonly autocaptureUrls: ReadonlyArray<RegExp>
-}): Interface {
+export function make(options: { readonly key: string; readonly apiHost: string; readonly uiHost?: string }): Interface {
   let ready: { readonly get_session_id: () => string } | undefined
   const posthog = new Promise((resolve) =>
     typeof requestIdleCallback === "function"
@@ -27,7 +21,13 @@ export function make(options: {
         ...(options.uiHost && { ui_host: options.uiHost }),
         defaults: "2026-08-30",
         capture_exceptions: true,
-        autocapture: { url_allowlist: [...options.autocaptureUrls] },
+        autocapture: {
+          url_allowlist: [
+            /\/\/[^/]+\/apps(?:[/?#]|$)/u,
+            /\/\/[^/]+\/settings\/(?:channels|credentials|providers)(?:[/?#]|$)/u,
+            /\/\/[^/]+\/spaces\/[^/]+\/(?:apps|channels|credentials)(?:[/?#]|$)/u,
+          ],
+        },
       })
       ready = loaded.default
       return loaded.default
@@ -38,7 +38,6 @@ export function make(options: {
   return {
     identify: (user) => run((client) => client.identify(user.id, { email: user.email, name: user.name })),
     reset: () => run((client) => client.reset()),
-    capture: (event, properties) => run((client) => void client.capture(event, properties)),
     captureException: (error) => run((client) => void client.captureException(error)),
     replaySession: () => ready?.get_session_id() || undefined,
   }

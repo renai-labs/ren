@@ -6,8 +6,8 @@ export function formatUsdRate(value: number): string {
   return `$${rateFormat.format(value)}`
 }
 
-export function formatUsd(value: number): string {
-  if (value >= 10_000) return `$${Math.round(value / 1000)}k`
+export function formatUsd(value: number, options = { compact: true }): string {
+  if (options.compact && value >= 10_000) return `$${Math.round(value / 1000)}k`
   return `$${usdFormat.format(value)}`
 }
 

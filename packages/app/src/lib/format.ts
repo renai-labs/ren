@@ -1,14 +1,6 @@
-import { Bytes } from "@ren/util/bytes"
 import { NumberFormat } from "@ren/util/number-format"
-
-export const initials = (name: string) =>
-  name
-    .split(/\s+/u)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => Array.from(word).at(0) ?? "")
-    .join("")
-    .toUpperCase()
+export const initial = (name: string) => /^./su.exec(name)?.[0].toUpperCase() ?? ""
+export const initials = (name: string) => name.trim().split(/\s+/u, 2).map(initial).join("")
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`
 
@@ -18,19 +10,10 @@ export const roleLabel: Record<Role, string> = { owner: "Owner", admin: "Admin",
 
 export const isRole = (value: string): value is Role => Object.hasOwn(roleLabel, value)
 
-export const modelKey = (model: { readonly providerID: string; readonly id: string }) =>
-  `${model.providerID}/${model.id}`
-
 export const formText = (form: FormData, name: string) => {
   const value = form.get(name)
   return typeof value === "string" ? value : ""
 }
-
-export const formatBytes = Bytes.format
-
-export const formatCount = NumberFormat.count
-
-export const formatTokens = NumberFormat.tokens
 
 export const formatMicroUsd = NumberFormat.microUsd
 

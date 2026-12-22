@@ -1,30 +1,22 @@
-import * as React from "react"
-import { mergeProps } from "@base-ui/react/merge-props"
-import { useRender } from "@base-ui/react/use-render"
+import { mediaPart, part, usePart, variantPart } from "../lib/part.js"
+import type { useRender } from "@base-ui/react/use-render"
+import type { ReactNode } from "react"
 import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
 
 import { Separator } from "#components/separator"
 
-function ItemGroup({ className, surface, ...props }: React.ComponentProps<"div"> & { surface?: "card" }) {
-  return (
-    <div
-      role="list"
-      data-slot="item-group"
-      data-surface={surface}
-      className={cn(
-        "group/item-group flex w-full flex-col",
-        !surface && "gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
+export const ItemGroup = variantPart<"div", { surface: "card" | undefined }>(
+  "div",
+  "item-group",
+  { surface: undefined },
+  ({ surface }) => [
+    "group/item-group flex w-full flex-col",
+    !surface && "gap-4 has-data-[size=sm]:gap-2.5 has-data-[size=xs]:gap-2",
+  ],
+  { role: "list" },
+)
 
-function ItemSeparator({ className, ...props }: React.ComponentProps<typeof Separator>) {
-  return <Separator data-slot="item-separator" orientation="horizontal" className={cn("my-2", className)} {...props} />
-}
+export const ItemSeparator = part(Separator, "item-separator", "my-2")
 
 const itemVariants = cva(
   "group/item flex w-full flex-wrap items-center rounded-lg border text-sm transition-colors duration-100 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 [a]:transition-colors [a]:hover:bg-muted",
@@ -41,135 +33,56 @@ const itemVariants = cva(
         xs: "gap-2 px-2.5 py-2 in-data-[slot=dropdown-menu-content]:p-0",
       },
     },
-    defaultVariants: {
-      variant: "default",
-      size: "default",
-    },
   },
 )
 
-function Item({
-  className,
+export function Item({
   variant = "default",
   size = "default",
-  render,
   ...props
 }: useRender.ComponentProps<"div"> & VariantProps<typeof itemVariants>) {
-  return useRender({
-    defaultTagName: "div",
-    props: mergeProps<"div">(
-      {
-        className: cn(itemVariants({ variant, size, className })),
-      },
-      props,
-    ),
-    render,
-    state: {
-      slot: "item",
-      variant,
-      size,
-    },
-  })
+  return usePart("div", { slot: "item", variant, size }, itemVariants({ variant, size }), props)
 }
 
-const itemMediaVariants = cva(
-  "flex shrink-0 items-center justify-center gap-2 group-has-[[data-slot=item-description]]/item:translate-y-0.5 group-has-[[data-slot=item-description]]/item:self-start [&_svg]:pointer-events-none",
+export const ItemMedia = mediaPart(
+  "item-media",
+  "default",
+  "gap-2 group-has-[[data-slot=item-description]]/item:translate-y-0.5 group-has-[[data-slot=item-description]]/item:self-start",
   {
-    variants: {
-      variant: {
-        default: "bg-transparent",
-        icon: "[&_svg:not([class*='size-'])]:size-4",
-        image:
-          "size-10 overflow-hidden rounded-sm group-data-[size=sm]/item:size-8 group-data-[size=xs]/item:size-6 [&_img]:size-full [&_img]:object-cover",
-      },
-    },
-    defaultVariants: {
-      variant: "default",
-    },
+    default: "bg-transparent",
+    icon: "[&_svg:not([class*='size-'])]:size-4",
   },
 )
 
-function ItemMedia({
-  className,
-  variant = "default",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof itemMediaVariants>) {
+export const ItemContent = part(
+  "div",
+  "item-content",
+  "flex min-w-0 flex-1 flex-col gap-[2px]! [&+[data-slot=item-content]]:flex-none",
+)
+export const ItemTitle = part(
+  "div",
+  "item-title",
+  "flex w-fit min-w-0 items-center gap-2 wrap-anywhere underline-offset-4",
+)
+export const ItemDescription = part(
+  "p",
+  "item-description",
+  "line-clamp-2 text-start [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+)
+export const ItemActions = part("div", "item-actions", "flex items-center gap-2")
+export function ItemSummary(props: {
+  children: ReactNode
+  description?: ReactNode
+  className?: string
+  descriptionClassName?: string | undefined
+}) {
   return (
-    <div
-      data-slot="item-media"
-      data-variant={variant}
-      className={cn(itemMediaVariants({ variant, className }))}
-      {...props}
-    />
+    <ItemContent>
+      <ItemTitle className={props.className}>{props.children}</ItemTitle>
+      {props.description != null ? (
+        <ItemDescription className={props.descriptionClassName}>{props.description}</ItemDescription>
+      ) : null}
+    </ItemContent>
   )
 }
-
-function ItemContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-content"
-      className={cn("flex min-w-0 flex-1 flex-col [&+[data-slot=item-content]]:flex-none", className)}
-      {...props}
-    />
-  )
-}
-
-function ItemTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-title"
-      className={cn("flex w-fit min-w-0 items-center gap-2 wrap-anywhere underline-offset-4", className)}
-      {...props}
-    />
-  )
-}
-
-function ItemDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return (
-    <p
-      data-slot="item-description"
-      className={cn(
-        "line-clamp-2 text-start [&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function ItemActions({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="item-actions" className={cn("flex items-center gap-2", className)} {...props} />
-}
-
-function ItemHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-header"
-      className={cn("flex basis-full items-center justify-between gap-2", className)}
-      {...props}
-    />
-  )
-}
-
-function ItemFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="item-footer"
-      className={cn("flex basis-full items-center justify-between gap-2", className)}
-      {...props}
-    />
-  )
-}
-
-export {
-  Item,
-  ItemMedia,
-  ItemContent,
-  ItemActions,
-  ItemGroup,
-  ItemSeparator,
-  ItemTitle,
-  ItemDescription,
-  ItemHeader,
-  ItemFooter,
-}
+export const ItemHeader = part("div", "item-header", "flex basis-full items-center justify-between gap-2")

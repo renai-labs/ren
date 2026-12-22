@@ -1,16 +1,5 @@
-import {
-  createContext,
-  Fragment,
-  lazy,
-  Suspense,
-  use,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react"
-import { FileTabs, Mentions } from "@ren/chat"
+import { createContext, lazy, startTransition, Suspense, use, useEffect, useState, type ReactNode } from "react"
+import { type FileTabs, Mentions } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Session } from "@ren/schema/session"
@@ -23,67 +12,37 @@ import {
   IconLayoutSidebar,
   IconMarkdown,
 } from "@tabler/icons-react"
-import { Cause } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Button } from "@ren/ui/button"
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from "@ren/ui/breadcrumb"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from "@ren/ui/dropdown-menu"
+import { BreadcrumbLink, BreadcrumbPage } from "@ren/ui/breadcrumb"
+import { Dropdown, DropdownActions, DropdownChoices, DropdownMenuGroup, DropdownMenuLabel } from "@ren/ui/dropdown-menu"
 import { FileIcon } from "@ren/ui/file-icon"
-import { FileExplorer } from "@ren/ui/file-tree"
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@ren/ui/empty"
-import { ResizeHandle } from "@ren/ui/resize-handle"
+import { ancestorsOf, FileExplorer, FileHeader, FileToggle, folderOf, TreeAction } from "@ren/ui/file-tree"
+import { usePaneSize } from "@ren/ui/resize-handle"
 import { Spinner } from "@ren/ui/spinner"
-import { Toggle } from "@ren/ui/toggle"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { FileName } from "@ren/util/file-name"
 import { cn } from "cn"
 import { ChatPreferences } from "../lib/chat-preferences.js"
 import { Preference } from "../lib/preference.js"
-import { errorStatus } from "../lib/errors.js"
-import { formatBytes } from "../lib/format.js"
+import { Bytes } from "@ren/util/bytes"
 import { useCopy } from "../lib/use-copy.js"
-import { ancestorsOf } from "../lib/use-workspace-files.js"
-import { Platform } from "../platform/platform.js"
-import { Markdown } from "./markdown.js"
+import { relativePath, type useWorkspaceFiles } from "../lib/use-workspace-files.js"
+import { Breadcrumb } from "./breadcrumb.js"
 import { Theme } from "./theme.js"
-import { WorkspacePending } from "./workspace-pending.js"
+import { Workspace, WorkspaceEmpty, WorkspacePending } from "./workspace-pending.js"
 
-export interface FileTree {
-  readonly base: string
+type FileTree = Omit<ReturnType<typeof useWorkspaceFiles>, "root" | "opened" | "setQuery"> & {
   readonly root: AsyncResult.AsyncResult<{ readonly entries: ReadonlyArray<unknown> }, unknown> | undefined
-  readonly paths: ReadonlyArray<string>
-  readonly opened: ReadonlyArray<string>
-  readonly gitStatus: ComponentProps<typeof FileExplorer>["gitStatus"]
+  readonly opened: readonly string[]
   readonly setQuery: (query: string) => void
-  readonly prefetch: (path: string) => void
-  readonly expand: (path: string) => void
-  readonly collapse: (path: string) => void
-  readonly reveal: (path: string) => void
-  readonly refreshFolder: (path: string) => void
-  readonly refresh: () => void
 }
 
-export interface FileRead {
+interface FileRead {
   readonly result: AsyncResult.AsyncResult<FileSystem.Content, unknown>
   readonly refresh: () => void
 }
 
+const Markdown = lazy(() => import("./markdown.js").then((module) => ({ default: module.Markdown })))
 const loadFileView = () => import("@ren/ui/file-view")
 
 const FileView = lazy(() => loadFileView().then((module) => ({ default: module.FileView })))
@@ -95,45 +54,35 @@ export interface Browse {
 
 const siblingLimit = 200
 
-const folderOf = (path: string) => path.slice(0, path.slice(0, -1).lastIndexOf("/") + 1)
+type Location = { path: string; browse?: Browse | undefined; onFolder: (folder: string) => void }
 
-function Siblings(props: { browse: Browse; path: string; onFolder: (folder: string) => void; close: () => void }) {
-  const folder = folderOf(props.path)
-  const listed = ChatReact.useFolder({ root: props.browse.root, path: folder })
-  if (!AsyncResult.isSuccess(listed.result))
+function Siblings({ path, browse, onFolder }: Location & { browse: Browse }) {
+  const folder = folderOf(path)
+  const { result } = ChatReact.useFolder({ root: browse.root, path: folder })
+  if (!AsyncResult.isSuccess(result))
     return (
       <div className="flex justify-center p-2 text-muted-foreground">
-        {AsyncResult.isFailure(listed.result) ? (
+        {AsyncResult.isFailure(result) ? (
           <span className="text-xs">Could not list {folder || "the folder"}</span>
         ) : (
           <Spinner />
         )}
       </div>
     )
-  const entries = listed.result.value.entries
-    .filter((entry) => FileName.base(entry.path.replace(/\/$/u, "")) !== ".git")
-    .map((entry) => ({
-      path: entry.type === "directory" && !entry.path.endsWith("/") ? `${entry.path}/` : entry.path,
-      folder: entry.type === "directory",
-    }))
+  const entries = result.value.entries.filter((entry) => FileName.base(entry.path) !== ".git")
+  const choices = entries.slice(0, siblingLimit).map(({ path: value, type }) => {
+    const name = FileName.base(value)
+    const icon = type === "directory" ? IconFolder : <FileIcon name={name} />
+    return { value, icon, label: <span className="truncate">{name}</span> }
+  })
   return (
     <DropdownMenuGroup>
       <DropdownMenuLabel className="truncate">{folder || "Chat folder"}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup
-        value={props.path}
-        onValueChange={(value: string) => {
-          props.close()
-          if (value.endsWith("/")) props.onFolder(value)
-          else props.browse.onOpen(value)
-        }}
-      >
-        {entries.slice(0, siblingLimit).map((entry) => (
-          <DropdownMenuRadioItem key={entry.path} value={entry.path}>
-            {entry.folder ? <IconFolder /> : <FileIcon name={FileName.base(entry.path)} />}
-            <span className="truncate">{FileName.base(entry.path.replace(/\/$/u, ""))}</span>
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
+      <DropdownChoices
+        value={path}
+        choices={choices}
+        onChange={(value) => (value.endsWith("/") ? onFolder(value) : browse.onOpen(value))}
+      />
       {entries.length > siblingLimit ? (
         <DropdownMenuLabel className="font-normal">
           {entries.length - siblingLimit} more in the file tree
@@ -143,360 +92,199 @@ function Siblings(props: { browse: Browse; path: string; onFolder: (folder: stri
   )
 }
 
-function Crumb(props: {
-  label: string
-  path: string
-  current: boolean
-  browse: Browse | undefined
-  onFolder: (folder: string) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const look = "h-6 min-w-0 shrink px-1.5 text-xs font-normal"
-  if (props.browse)
+function Crumbs({ path, browse, onFolder }: Location) {
+  const crumb = (item: string, current?: "page") => {
+    const title = FileName.base(item)
+    if (current && !browse) return <BreadcrumbPage className="truncate text-xs">{title}</BreadcrumbPage>
+    const name = <span className="truncate">{title}</span>
+    const color = browse && (current ? "text-foreground" : "text-muted-foreground")
+    const className = cn("h-6 min-w-0 shrink px-1.5 text-xs font-normal", color)
+    const button = { title, className, variant: "ghost", size: "sm", "aria-current": current } as const
+    if (!browse) {
+      const link = <Button {...button} onClick={() => onFolder(item)} />
+      return <BreadcrumbLink render={link}>{name}</BreadcrumbLink>
+    }
     return (
-      <DropdownMenu open={open} onOpenChange={setOpen}>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-current={props.current ? "page" : undefined}
-              title={props.label}
-              className={cn(look, props.current ? "text-foreground" : "text-muted-foreground")}
-            />
-          }
-        >
-          <span className="truncate">{props.label}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-80 w-64">
-          <Siblings browse={props.browse} path={props.path} onFolder={props.onFolder} close={() => setOpen(false)} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <Dropdown trigger={<Button {...button} />} label={name} className="max-h-80 w-64">
+        <Siblings path={item} browse={browse} onFolder={onFolder} />
+      </Dropdown>
     )
-  if (props.current) return <BreadcrumbPage className="truncate">{props.label}</BreadcrumbPage>
+  }
+  const folders = ancestorsOf(path).map((key) => ({
+    key,
+    content: crumb(key),
+    className: "@max-sm/file-pane:hidden data-[slot=breadcrumb-item]:min-w-8 data-[slot=breadcrumb-item]:shrink-10",
+  }))
   return (
-    <BreadcrumbLink
-      render={
-        <Button
-          variant="ghost"
-          size="sm"
-          title={props.label}
-          className={look}
-          onClick={() => props.onFolder(props.path)}
-        />
-      }
-    >
-      <span className="truncate">{props.label}</span>
-    </BreadcrumbLink>
+    <div className="flex min-w-0 items-center gap-1">
+      {use(TreeToggle)}
+      <Breadcrumb.Root ancestors={folders}>{crumb(path, "page")}</Breadcrumb.Root>
+    </div>
   )
 }
 
-function Crumbs(props: { path: string; browse: Browse | undefined; onFolder: (folder: string) => void }) {
-  const parts = props.path.split("/")
-  return (
-    <Breadcrumb>
-      <BreadcrumbList className="flex-nowrap gap-0.5 text-xs sm:gap-0.5">
-        {parts.map((part, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a segment's position in the path is its identity
-          <Fragment key={index}>
-            <BreadcrumbItem
-              className={cn("min-w-0 gap-1", index < parts.length - 1 && "min-w-8 shrink-10 @max-sm/file-pane:hidden")}
-            >
-              <Crumb
-                label={part}
-                path={index === parts.length - 1 ? props.path : `${parts.slice(0, index + 1).join("/")}/`}
-                current={index === parts.length - 1}
-                browse={props.browse}
-                onFolder={props.onFolder}
-              />
-            </BreadcrumbItem>
-            {index === parts.length - 1 ? null : <BreadcrumbSeparator className="@max-sm/file-pane:hidden" />}
-          </Fragment>
-        ))}
-      </BreadcrumbList>
-    </Breadcrumb>
-  )
-}
-
-function Unsupported(props: { file: FileSystem.Content }) {
-  if (props.file.mime.startsWith("image/") && !props.file.truncated && props.file.encoding === "base64")
+function FileFallback({ path, file }: { path: string; file?: FileSystem.Content }) {
+  const name = FileName.base(path)
+  if (file?.mime.startsWith("image/") && !file.truncated && file.encoding === "base64")
     return (
       <div className="flex min-h-0 flex-1 items-start justify-center overflow-auto overscroll-contain p-4">
         <img
-          src={`data:${props.file.mime};base64,${props.file.content}`}
-          alt={FileName.base(props.file.path)}
+          src={`data:${file.mime};base64,${file.content}`}
+          alt={name}
           className="max-w-full rounded-md border bg-muted object-contain"
         />
       </div>
     )
   return (
-    <Empty className="flex-1">
-      <EmptyHeader>
-        <EmptyMedia className="[&_svg]:size-6">
-          <FileIcon name={FileName.base(props.file.path)} mime={props.file.mime} />
-        </EmptyMedia>
-        <EmptyTitle>No preview</EmptyTitle>
-        <EmptyDescription>This file is not text ({props.file.mime}).</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
+    <WorkspaceEmpty
+      icon={<FileIcon name={name} mime={file?.mime} />}
+      iconClassName="[&_svg]:size-6"
+      title={file ? "No preview" : `No file at ${path}`}
+    >
+      {file ? `This file is not text (${file.mime}).` : "It may have been moved or deleted."}
+    </WorkspaceEmpty>
   )
 }
 
-function OpenIn(props: { file: FileSystem.Content; onMention: ((path: string) => void) | undefined }) {
+type Mention = { onMention: ((path: string) => void) | undefined }
+type RowMenu = BrowserActions & { path: string; close: () => void }
+
+function FileMenu(props: RowMenu | (Mention & { file: FileSystem.Content })) {
   const copy = useCopy()
+  const { onMention } = props
+  const path = "close" in props ? props.path : props.file.path
+  const copyPath = { label: "Copy path", onClick: copy && (() => copy(path, "Path copied")) }
+  const mention = { label: "Mention in prompt", onClick: onMention && (() => onMention(path)) }
+  if ("close" in props) {
+    const { onOpen, onTerminal } = props
+    const directory = path.endsWith("/")
+    const open = { label: "Open", onClick: () => onOpen(path, { pin: false }) }
+    const folder = directory ? path : folderOf(path)
+    const terminal = { label: "Reveal in terminal", onClick: onTerminal && (() => onTerminal(folder)) }
+    const actions = directory ? [copyPath, terminal] : [open, copyPath, mention, terminal]
+    const item = { variant: "ghost", size: "sm", role: "menuitem", className: "justify-start font-normal" } as const
+    return actions.map(({ label, onClick }) => {
+      if (!onClick) return null
+      const select = () => {
+        props.close()
+        onClick()
+      }
+      return (
+        <Button key={label} {...item} onClick={select}>
+          {label}
+        </Button>
+      )
+    })
+  }
+  const file = props.file
+  const text = file.encoding === "utf8"
   const download = () => {
-    const bytes =
-      props.file.encoding === "utf8"
-        ? new TextEncoder().encode(props.file.content)
-        : Uint8Array.from(atob(props.file.content), (char) => char.charCodeAt(0))
+    const content = text ? file.content : Uint8Array.from(atob(file.content), (char) => char.charCodeAt(0))
     const link = document.createElement("a")
-    link.href = URL.createObjectURL(new Blob([bytes], { type: props.file.mime }))
-    link.download = FileName.base(props.file.path)
+    link.href = URL.createObjectURL(new Blob([content], { type: file.mime }))
+    link.download = FileName.base(path)
     link.click()
     URL.revokeObjectURL(link.href)
   }
+  const actions = [
+    copyPath,
+    { label: "Copy contents", onClick: copy && text ? () => copy(file.content, "Contents copied") : undefined },
+    { label: "Download", onClick: file.truncated ? undefined : download },
+    mention,
+  ]
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Open in" />}
-      >
-        <IconDots />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="font-normal tabular-nums">{formatBytes(props.file.size)}</DropdownMenuLabel>
-          <DropdownMenuItem disabled={!copy} onClick={() => copy?.(props.file.path, "Path copied")}>
-            Copy path
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            disabled={!copy || props.file.encoding !== "utf8"}
-            onClick={() => copy?.(props.file.content, "Contents copied")}
-          >
-            Copy contents
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={props.file.truncated} onClick={download}>
-            Download
-          </DropdownMenuItem>
-          <DropdownMenuItem disabled={!props.onMention} onClick={() => props.onMention?.(props.file.path)}>
-            Mention in prompt
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Dropdown trigger={Workspace.action("Open in")} label={<IconDots />} align="end" className="w-48">
+      <DropdownActions items={actions}>
+        <DropdownMenuLabel className="font-normal tabular-nums">{Bytes.format(file.size)}</DropdownMenuLabel>
+      </DropdownActions>
+    </Dropdown>
   )
 }
 
-const TreeToggle = createContext<{ readonly shown: boolean; readonly onShownChange: (shown: boolean) => void } | null>(
-  null,
-)
+const TreeToggle = createContext<ReactNode>(null)
 
-function TreeButton(props: { label: string; icon: ReactNode; onClick: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={props.label}
-            className="text-muted-foreground"
-            onClick={props.onClick}
-          />
-        }
-      >
-        {props.icon}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{props.label}</TooltipContent>
-    </Tooltip>
-  )
-}
+type FileProps = Omit<Location, "path"> & Mention & { read: FileRead; tab: FileTabs.Tab }
 
-function ShowTree() {
-  const toggle = use(TreeToggle)
-  if (!toggle || toggle.shown) return null
-  return (
-    <TreeButton
-      label="Show file tree"
-      icon={<IconLayoutSidebar stroke={2.25} />}
-      onClick={() => toggle.onShownChange(true)}
-    />
-  )
-}
-
-function FileLoading(props: { path: string; browse: Browse | undefined; onFolder: (folder: string) => void }) {
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-center gap-1 px-3">
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          <ShowTree />
-          <Crumbs path={props.path} browse={props.browse} onFolder={props.onFolder} />
-        </div>
-      </div>
-      <div className="flex min-h-0 flex-1 animate-in items-center justify-center text-muted-foreground delay-300 duration-200 fade-in-0 fill-mode-backwards motion-reduce:animate-none">
-        <Spinner />
-      </div>
-    </div>
-  )
-}
-
-const truncation = (file: FileSystem.Content) =>
-  file.truncated ? `Showing the start of ${formatBytes(file.size)}` : null
-
-export function OpenFile(props: {
-  read: FileRead
-  tab: FileTabs.Tab
-  browse?: Browse | undefined
-  onFolder: (folder: string) => void
-  onMention: ((path: string) => void) | undefined
-}) {
-  const read = props.read
-  if (!AsyncResult.isSuccess(read.result)) {
-    const failure = AsyncResult.isFailure(read.result) ? Cause.squash(read.result.cause) : undefined
-    if (failure && errorStatus(failure) === 404)
-      return (
-        <Empty className="flex-1">
-          <EmptyHeader>
-            <EmptyMedia className="[&_svg]:size-6">
-              <FileIcon name={FileName.base(props.tab.path)} />
-            </EmptyMedia>
-            <EmptyTitle>No file at {props.tab.path}</EmptyTitle>
-            <EmptyDescription>It may have been moved or deleted.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )
-    if (!failure) return <FileLoading path={props.tab.path} browse={props.browse} onFolder={props.onFolder} />
+export function OpenFile({ read, tab, onMention, ...location }: FileProps) {
+  const result = read.result
+  const path = tab.path
+  if (AsyncResult.isFailure(result))
     return (
       <WorkspacePending
-        result={read.result}
+        result={result}
         icon={<IconFile />}
         title="Could not open the file"
         onRetry={read.refresh}
+        notFound={<FileFallback path={path} />}
       />
     )
-  }
-  const file = read.result.value
-  if (file.encoding !== "utf8")
-    return (
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-1 px-3">
-          <ShowTree />
-          <div className="min-w-0 flex-1">
-            <Crumbs path={file.path} browse={props.browse} onFolder={props.onFolder} />
-          </div>
-          <OpenIn file={file} onMention={props.onMention} />
+  const file = AsyncResult.isSuccess(result) ? result.value : undefined
+  const breadcrumb = <Crumbs {...location} path={file?.path ?? path} />
+  const menu = file ? <FileMenu file={file} onMention={onMention} /> : null
+  const text = file?.encoding === "utf8"
+  const fallback = (
+    <div className={Workspace.pane}>
+      <FileHeader breadcrumb={breadcrumb} actions={text ? null : menu} />
+      {!text && file ? (
+        <FileFallback path={file.path} file={file} />
+      ) : (
+        <div className="flex min-h-0 flex-1 animate-in items-center justify-center text-muted-foreground delay-300 duration-200 fade-in-0 fill-mode-backwards motion-reduce:animate-none">
+          <Spinner />
         </div>
-        <Unsupported file={file} />
-      </div>
-    )
+      )}
+    </div>
+  )
+  if (!text) return fallback
   return (
-    <TextFile
-      key={file.path}
-      file={file}
-      line={props.tab.line}
-      browse={props.browse}
-      onFolder={props.onFolder}
-      onMention={props.onMention}
-    />
+    <Suspense fallback={fallback}>
+      <TextFile key={file.path} file={file} line={tab.line} menu={menu} breadcrumb={breadcrumb} />
+    </Suspense>
   )
 }
 
 const markdownFile = /\.(?:md|mdx|markdown|mdown|mkd)$/iu
 
-function TextFile(props: {
-  file: FileSystem.Content
-  line: number | undefined
-  browse: Browse | undefined
-  onFolder: (folder: string) => void
-  onMention: ((path: string) => void) | undefined
-}) {
-  const platform = Platform.usePlatform()
-  const theme = Theme.useTheme().preference
-  const [wrap, setWrap] = useState(() => ChatPreferences.fileWrap.read(platform.storage))
+type TextProps = { file: FileSystem.Content; menu: ReactNode; breadcrumb: ReactNode; line: number | undefined }
+
+function TextFile({ file, menu, breadcrumb, line }: TextProps) {
+  const [wrap, setWrap] = Preference.useSetting(ChatPreferences.fileWrap)
+  const settings = { theme: Theme.useTheme().preference, wrap, onWrapChange: setWrap }
   const [rendered, setRendered] = useState(false)
-  const file = props.file
-  const breadcrumb = (
-    <div className="flex min-w-0 items-center gap-1">
-      <ShowTree />
-      <Crumbs path={file.path} browse={props.browse} onFolder={props.onFolder} />
-    </div>
-  )
+  const meta = file.truncated ? `Showing the start of ${Bytes.format(file.size)}` : null
   const markdown = markdownFile.test(file.path)
-  const toggle = markdown ? (
-    <Toggle
-      size="sm"
-      aria-label="Show rendered Markdown"
-      pressed={rendered}
-      onPressedChange={setRendered}
-      className="text-muted-foreground"
-    >
-      <IconMarkdown />
-    </Toggle>
-  ) : null
+  const actions = (
+    <>
+      {markdown ? (
+        <FileToggle
+          icon={IconMarkdown}
+          label="Show rendered Markdown"
+          pressed={rendered}
+          onChange={(next) => startTransition(() => setRendered(next))}
+        />
+      ) : null}
+      {menu}
+    </>
+  )
+  const header = { breadcrumb, actions, meta }
   if (markdown && rendered)
     return (
-      <section aria-label="File viewer" className="flex min-h-0 flex-1 flex-col">
-        <div className="flex h-9 shrink-0 items-center gap-1 px-3">
-          <div className="min-w-0 flex-1">{breadcrumb}</div>
-          {toggle}
-          <OpenIn file={file} onMention={props.onMention} />
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{truncation(file)}</span>
-        </div>
+      <section aria-label="File viewer" className={Workspace.pane}>
+        <FileHeader {...header} />
         <div className="min-h-0 flex-1 scroll-fade-y overflow-y-auto overscroll-contain px-6 py-5">
           <Markdown className="mx-auto max-w-3xl text-sm/6">{file.content}</Markdown>
         </div>
       </section>
     )
-  return (
-    <Suspense fallback={<FileLoading path={file.path} browse={props.browse} onFolder={props.onFolder} />}>
-      <FileView
-        path={file.path}
-        contents={file.content}
-        theme={theme}
-        wrap={wrap}
-        onWrapChange={(next) => {
-          setWrap(next)
-          ChatPreferences.fileWrap.write(platform.storage, next)
-        }}
-        line={props.line}
-        breadcrumb={breadcrumb}
-        meta={truncation(file)}
-        actions={
-          <>
-            {toggle}
-            <OpenIn file={file} onMention={props.onMention} />
-          </>
-        }
-      />
-    </Suspense>
-  )
+  return <FileView {...header} {...settings} path={file.path} contents={file.content} line={line} />
 }
 
-function MenuItem(props: { label: string; onClick: () => void }) {
-  return (
-    <Button variant="ghost" size="sm" role="menuitem" className="justify-start font-normal" onClick={props.onClick}>
-      {props.label}
-    </Button>
-  )
-}
-
-function Tree(props: {
-  tree: FileTree
-  header: ReactNode
-  tools: ReactNode
-  actions: ReactNode
-  selected: string | undefined
-  onOpen: (path: string) => void
-  onPin: (path: string) => void
-  onMention: ((path: string) => void) | undefined
-  onTerminal: ((folder: string) => void) | undefined
-}) {
+function Tree(props: BrowserProps & { toggle: ReactNode }) {
   const tree = props.tree
-  const root = tree.root
-  const copy = useCopy()
-  if (!root || !AsyncResult.isSuccess(root))
+  const root = tree.root ?? AsyncResult.initial()
+  if (!AsyncResult.isSuccess(root))
     return (
       <WorkspacePending
-        result={root ?? AsyncResult.initial()}
+        result={root}
         icon={<IconFiles />}
         title="Could not list the files"
         onRetry={() => tree.refreshFolder("")}
@@ -505,100 +293,64 @@ function Tree(props: {
   return (
     <FileExplorer
       key={tree.base}
-      paths={tree.paths}
-      opened={tree.opened}
-      gitStatus={tree.gitStatus}
-      selected={props.selected}
+      {...tree}
+      selected={relativePath(tree.base, props.current)}
       dragType={Mentions.fileDragType}
-      base={tree.base}
-      onSelect={props.onOpen}
-      onPin={props.onPin}
+      onSelect={(path) => props.onOpen(tree.base + path, { pin: false })}
+      onPin={(path) => props.onOpen(tree.base + path, { pin: true })}
       onExpand={tree.expand}
       onCollapse={tree.collapse}
       onHover={tree.prefetch}
       onQuery={tree.setQuery}
       onRefresh={tree.refresh}
       header={props.header}
-      tools={props.tools}
-      actions={props.actions}
+      tools={<TreeAction label="Changes" icon={<IconFileDiff />} onClick={props.onChanges} />}
+      actions={props.open ? props.toggle : null}
       notice={
-        root.value.entries.length === 0 ? (
+        !root.value.entries.length ? (
           <p className="px-3 py-1.5 text-xs text-muted-foreground">This folder is empty</p>
         ) : null
       }
       // ast-grep-ignore: no-render-props -- the tree hands back the row that was right-clicked
-      renderMenu={(item, close) => (
-        <>
-          {item.kind === "file" ? (
-            <MenuItem
-              label="Open"
-              onClick={() => {
-                close()
-                props.onOpen(item.path)
-              }}
-            />
-          ) : null}
-          {copy ? (
-            <MenuItem
-              label="Copy path"
-              onClick={() => {
-                close()
-                copy(tree.base + item.path, "Path copied")
-              }}
-            />
-          ) : null}
-          {item.kind === "file" && props.onMention ? (
-            <MenuItem
-              label="Mention in prompt"
-              onClick={() => {
-                close()
-                props.onMention?.(tree.base + item.path)
-              }}
-            />
-          ) : null}
-          {props.onTerminal ? (
-            <MenuItem
-              label="Reveal in terminal"
-              onClick={() => {
-                close()
-                props.onTerminal?.(
-                  tree.base + (item.kind === "directory" ? item.path : (ancestorsOf(item.path).at(-1) ?? "")),
-                )
-              }}
-            />
-          ) : null}
-        </>
-      )}
+      renderMenu={(item, close) => <FileMenu {...props} path={tree.base + item.path} close={close} />}
     />
   )
 }
 
-const treeMin = 160
+export type BrowserActions = Mention & {
+  onOpen: (path: string, options: { readonly pin: boolean }) => void
+  onChanges: () => void
+  onTerminal: ((folder: string) => void) | undefined
+}
 
-const contentMin = 256
-
-export function FileBrowser(props: {
+type BrowserProps = BrowserActions & {
   tree: FileTree
   header: ReactNode
   current: string | undefined
   open: boolean
-  onOpen: (path: string, options: { readonly pin: boolean }) => void
-  onChanges: () => void
-  onMention: ((path: string) => void) | undefined
-  onTerminal: ((folder: string) => void) | undefined
   empty: string
   children: ReactNode
-}) {
-  const base = props.tree.base
-  const current = props.current
-  const shown = Preference.usePreference(ChatPreferences.fileTree)
-  const width = Preference.usePreference(ChatPreferences.fileTreeWidth)
-  const setPreference = Preference.useSetPreference()
-  const row = useRef<HTMLDivElement>(null)
-  const pane = useRef<HTMLDivElement>(null)
-  const sizeTree = (node: HTMLDivElement | null, next: number) =>
-    node?.style.setProperty("--file-tree-width", `clamp(${treeMin}px, ${next}px, calc(100% - ${contentMin}px))`)
-  const toggle = { shown, onShownChange: (next: boolean) => setPreference(ChatPreferences.fileTree, next) }
+}
+
+export function FileBrowser(props: BrowserProps) {
+  const [shown, setShown] = Preference.useSetting(ChatPreferences.fileTree)
+  const [width, setWidth] = Preference.useSetting(ChatPreferences.fileTreeWidth)
+  const [row, handle] = usePaneSize({
+    label: "Resize file tree",
+    side: "right",
+    width,
+    min: 160,
+    reserve: 256,
+    onCommit: setWidth,
+    onReset: () => setWidth(ChatPreferences.fileTreeWidth.fallback),
+  })
+  const toggle = (
+    <TreeAction
+      label={shown ? "Hide file tree" : "Show file tree"}
+      icon={<IconLayoutSidebar stroke={2.25} />}
+      onClick={() => setShown(!shown)}
+    />
+  )
   useEffect(() => {
     void loadFileView()
   }, [])
@@ -606,57 +358,18 @@ export function FileBrowser(props: {
     <div className="flex min-h-0 flex-1 px-2 pb-4">
       <div ref={row} className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border bg-card">
         {shown || !props.open ? (
-          <div
-            ref={(node) => {
-              pane.current = node
-              sizeTree(node, width)
-            }}
-            className="relative flex w-(--file-tree-width) shrink-0 flex-col overflow-hidden border-r"
-          >
-            <Tree
-              tree={props.tree}
-              header={props.header}
-              tools={<TreeButton label="Changes" icon={<IconFileDiff />} onClick={props.onChanges} />}
-              actions={
-                props.open ? (
-                  <TreeButton
-                    label="Hide file tree"
-                    icon={<IconLayoutSidebar stroke={2.25} />}
-                    onClick={() => toggle.onShownChange(false)}
-                  />
-                ) : null
-              }
-              selected={current?.startsWith(base) ? current.slice(base.length) : undefined}
-              onOpen={(path) => props.onOpen(base + path, { pin: false })}
-              onPin={(path) => props.onOpen(base + path, { pin: true })}
-              onMention={props.onMention}
-              onTerminal={props.onTerminal}
-            />
-            <ResizeHandle
-              label="Resize file tree"
-              side="right"
-              width={width}
-              min={treeMin}
-              max={() => (row.current?.getBoundingClientRect().width ?? treeMin + contentMin) - contentMin}
-              onResize={(next) => sizeTree(pane.current, next)}
-              onCommit={(next) => setPreference(ChatPreferences.fileTreeWidth, next)}
-              onReset={() => setPreference(ChatPreferences.fileTreeWidth, ChatPreferences.fileTreeWidth.fallback)}
-            />
+          <div className="relative flex w-(--pane-width) shrink-0 flex-col overflow-hidden border-r">
+            <Tree {...props} toggle={toggle} />
+            {handle}
           </div>
         ) : null}
         <div className="@container/file-pane flex min-w-0 flex-1 flex-col">
           {props.open ? (
-            <TreeToggle value={toggle}>{props.children}</TreeToggle>
+            <TreeToggle value={shown ? null : toggle}>{props.children}</TreeToggle>
           ) : (
-            <Empty className="flex-1">
-              <EmptyHeader>
-                <EmptyMedia className="text-muted-foreground [&_svg]:size-6">
-                  <IconFiles />
-                </EmptyMedia>
-                <EmptyTitle>Files</EmptyTitle>
-                <EmptyDescription>{props.empty}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <WorkspaceEmpty title="Files" icon={<IconFiles />}>
+              {props.empty}
+            </WorkspaceEmpty>
           )}
         </div>
       </div>

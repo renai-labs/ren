@@ -1,20 +1,21 @@
 import type { Composer } from "@ren/chat"
-import type { SessionMessage } from "@ren/schema/session/message"
 import { IconArrowUp, IconX } from "@tabler/icons-react"
-import { Button } from "@ren/ui/button"
+import { Button, IconButton } from "@ren/ui/button"
 import { cn } from "cn"
+import { plural } from "../../lib/format.js"
+import { messageAction } from "./message-actions.js"
 
 export function QueuedMessages(props: {
   items: ReadonlyArray<Composer.Queued>
-  onRemove: (id: SessionMessage.ID) => void
-  onSendNow: (id: SessionMessage.ID) => void
+  onRemove: (id: Composer.Queued["id"]) => void
+  onSendNow: (id: Composer.Queued["id"]) => void
 }) {
   const count = props.items.length
   if (count === 0) return null
   return (
-    <div data-slot="queued-messages" className="relative -mb-5 rounded-xl border bg-muted/40 px-1.5 pt-1.5 pb-4.5">
+    <div className="relative -mb-(--ui-icon-sm) rounded-t-(--ui-r-card) border border-(--ui-line-2) bg-(--ui-panel) px-(--ui-space-xs) pt-(--ui-space-xs) pb-(--ui-icon-lg)">
       {count > 3 ? (
-        <div className="px-2 pt-0.5 pb-1 text-2xs font-medium tracking-wide text-muted-foreground uppercase tabular-nums">
+        <div className="px-2 pt-0.5 pb-1 ui-caption leading-3.5 ui-weight-medium ui-tracking-normal tabular-nums">
           {count} queued
         </div>
       ) : null}
@@ -28,36 +29,25 @@ export function QueuedMessages(props: {
         {props.items.map((item) => (
           <li
             key={item.id}
-            data-slot="queued-message"
-            className="group/queued flex h-8 shrink-0 items-center gap-2 rounded-md pr-1 pl-2 text-sm hover:bg-muted/60"
+            className="group/queued flex h-(--ui-property-height) shrink-0 items-center gap-2 rounded-(--ui-r) ps-(--ui-space-lg) pe-(--ui-space-xs) text-sm ui-weight-normal ui-ink-secondary hover:bg-(--ui-hover)"
           >
             <span dir="auto" className="min-w-0 flex-1 truncate">
               {item.text}
             </span>
             {item.attachments > 0 ? (
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {item.attachments} {item.attachments === 1 ? "file" : "files"}
-              </span>
+              <span className="shrink-0 ui-caption ui-leading-compact">{plural(item.attachments, "file")}</span>
             ) : null}
             <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 ease-out group-hover/queued:opacity-100 focus-within:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
-              <Button
-                variant="ghost"
-                size="sm"
-                className="text-muted-foreground"
-                onClick={() => props.onSendNow(item.id)}
-              >
+              <Button {...messageAction} onClick={() => props.onSendNow(item.id)}>
                 <IconArrowUp />
                 Send now
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
+              <IconButton
+                icon={IconX}
                 className="text-muted-foreground"
                 aria-label="Remove"
                 onClick={() => props.onRemove(item.id)}
-              >
-                <IconX />
-              </Button>
+              />
             </div>
           </li>
         ))}

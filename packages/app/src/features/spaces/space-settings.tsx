@@ -1,105 +1,89 @@
-import { ModelChoice } from "@ren/chat"
-import type { ReactNode } from "react"
-import { Session } from "@ren/schema/session"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
+import { getRouteApi } from "@tanstack/react-router"
+import { useModels } from "../../lib/use-models.js"
 import { EditableText } from "../../components/editable-text.js"
-import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
+import { InstructionsField } from "../../components/instructions-field.js"
+import { MemoryFiles } from "../../components/memory-files.js"
+import { PermissionRules, PermissionRulesSample } from "../../components/permission-rules.js"
+import { DefaultModelRow, NameRow } from "../../components/preference-rows.js"
 import { SpaceAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
-import { Row, Rows } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
-import { useMe } from "../../lib/use-me.js"
-import { useSpace, useSpaceSettings } from "./use-space.js"
-import { RouterContext } from "../../lib/router-context.js"
+import { Row, Rows, SectionLoading } from "../../components/page.js"
+import { useSpaceUpdate } from "../../lib/use-spaces.js"
+import { useInheritedRules, useOrganizationDefaults, useSpaceSettings } from "../../lib/use-settings.js"
+import { useSpace } from "./use-space.js"
 
-const modelsProbe = Session.ID.create()
+const memoryRoute = getRouteApi("/_authed/_shell/spaces/$spaceId/memory")
 
-type Space = ReturnType<typeof useSpace>
+export function SpaceMemory() {
+  const spaceId = memoryRoute.useParams({ select: (params) => params.spaceId })
+  const search = memoryRoute.useSearch()
+  return <MemoryFiles key={search.folder ?? ""} spaceId={spaceId} folder={search.folder ?? ""} file={search.file} />
+}
 
-function DefaultModel(props: { settings: ReturnType<typeof useSpaceSettings> }) {
-  const { api } = RouterContext.useRouterContext()
-  const models = useQuery(api.chat.models.queryOptions({ id: modelsProbe }))
-  const organization = useQuery(api["organization-settings"].get.queryOptions({ idOrSlug: useMe().organization.id }))
+export function SpaceInstructionsTab() {
+  const settings = useSpaceSettings(useSpace().id)
   return (
-    <ModelPicker
-      models={models.data?.models ?? []}
-      loading={models.isPending || props.settings.loading}
-      value={ModelChoice.pick(
-        models.data?.models ?? [],
-        [props.settings.current.model, organization.data?.settings.model].map((model) => model && modelRef(model)),
-      )}
-      disabled={!props.settings.canUpdate}
-      onChange={(next) => void props.settings.save({ model: modelSetting(next) })}
+    <InstructionsField
+      label="Space instructions"
+      {...settings.instructions}
+      placeholder={"# Space instructions\n\n- How agents should work in this space."}
     />
   )
 }
 
-function Details(props: { space: Space; model: ReactNode }) {
-  const { api } = RouterContext.useRouterContext()
-  const queryClient = useQueryClient()
-  const update = useMutation(api.space.update.mutationOptions())
-  const space = props.space
-  const save = (change: { name?: string; description?: string | null }) =>
-    update.mutateAsync(
-      { id: space.id, ...change },
-      {
-        onSuccess: (updated) =>
-          queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: space.id }).queryKey, updated),
-        onError: (error) => toast.error("Could not save the space", { description: errorMessage(error) }),
-      },
-    )
+export function SpacePermissionsTab() {
+  const settings = useSpaceSettings(useSpace().id)
+  const rules = useInheritedRules()
+  const loading = settings.loading || rules.loading
   return (
-    <Rows>
-      {[
-        <Row key="icon" title="Icon" description="Shown in the sidebar and the spaces list.">
-          <ResourceIconPicker
-            label="Space icon"
-            className="rounded-lg"
-            value={space.icon}
-            disabled={!space.canUpdate}
-            onChange={(icon) =>
-              update.mutateAsync(
-                { id: space.id, icon },
-                {
-                  onSuccess: (updated) =>
-                    queryClient.setQueryData(api.space.get.queryOptions({ idOrSlug: space.id }).queryKey, updated),
-                },
-              )
-            }
-          >
-            <SpaceAvatar space={space} className="size-9 rounded-lg" />
-          </ResourceIconPicker>
-        </Row>,
-        <Row key="name" title="Name">
-          <EditableText
-            value={space.name}
-            label="space name"
-            required
-            readOnly={!space.canUpdate}
-            onCommit={(name) => save({ name })}
-          />
-        </Row>,
-        <Row key="description" title="Description">
-          <EditableText
-            value={space.description ?? ""}
-            placeholder="No description"
-            label="space description"
-            multiline
-            readOnly={!space.canUpdate}
-            onCommit={(description) => save({ description: description || null })}
-          />
-        </Row>,
-        <Row key="model" title="Default model" description="New chats in this space start with it.">
-          {props.model}
-        </Row>,
-      ]}
-    </Rows>
+    <SectionLoading resource="permissions" loading={loading}>
+      {loading ? (
+        <PermissionRulesSample />
+      ) : (
+        <PermissionRules {...settings.permissions} inherited={rules.inherited} scopeName="This space" />
+      )}
+    </SectionLoading>
   )
 }
 
 export function SpaceSettingsTab() {
   const space = useSpace()
   const settings = useSpaceSettings(space.id)
-  return <Details space={space} model={<DefaultModel settings={settings} />} />
+  const models = useModels()
+  const organization = useOrganizationDefaults()
+  const save = useSpaceUpdate(space.id).saveAsync
+  const readOnly = !space.canUpdate
+  return (
+    <Rows>
+      <Row title="Icon" description="Shown in the sidebar and the spaces list.">
+        <ResourceIconPicker
+          label="Space icon"
+          className="rounded-lg"
+          value={space.icon}
+          disabled={readOnly}
+          onChange={(icon) => save({ icon }, { silent: true })}
+        >
+          <SpaceAvatar space={space} className="size-9 rounded-lg" />
+        </ResourceIconPicker>
+      </Row>
+      <NameRow label="space name" value={space.name} readOnly={readOnly} onCommit={(name) => save({ name })} />
+      <Row title="Description">
+        <EditableText
+          label="space description"
+          value={space.description ?? ""}
+          placeholder="No description"
+          multiline
+          readOnly={readOnly}
+          onCommit={(description) => save({ description: description || null })}
+        />
+      </Row>
+      <DefaultModelRow
+        description="New chats in this space start with it."
+        settings={settings}
+        inherited={organization.data?.settings.model}
+        models={models.models}
+        loading={models.loading || settings.loading}
+      />
+    </Rows>
+  )
 }

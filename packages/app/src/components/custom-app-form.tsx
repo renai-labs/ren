@@ -1,4 +1,5 @@
-import { createContext, use, useRef, useState } from "react"
+import { actionButton, Disclosure, InputField, TextareaField, TextField, textInput } from "./action-form.js"
+import { createContext, use, useState, useTransition, type ReactNode } from "react"
 import type { McpInspectionResult } from "@ren/client"
 import {
   IconBook,
@@ -13,10 +14,9 @@ import {
   IconX,
 } from "@tabler/icons-react"
 import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
-import { Button } from "@ren/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@ren/ui/collapsible"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@ren/ui/dialog"
-import { Empty, EmptyContent, EmptyDescription } from "@ren/ui/empty"
+import { Button, IconButton } from "@ren/ui/button"
+import { Dialog, DialogPanel, DialogTrigger } from "@ren/ui/dialog"
+import { DropZone } from "./drop-overlay.js"
 import {
   Field,
   FieldDescription,
@@ -29,31 +29,29 @@ import {
 } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@ren/ui/input-group"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "@ren/ui/item"
-import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
+import { Item, ItemActions, ItemGroup, ItemMedia, ItemSummary } from "@ren/ui/item"
+import { PopoverPanel } from "@ren/ui/popover"
+import { OptionSelect, SelectField } from "./option-select.js"
 import { Spinner } from "@ren/ui/spinner"
-import { Textarea } from "@ren/ui/textarea"
 import { ToggleGroup, ToggleGroupItem } from "@ren/ui/toggle-group"
 import { cn } from "cn"
+import { GitHubMark } from "../icons/brands.js"
 import { AppIcon } from "./app-icon.js"
-import { ToolGroup } from "./app-list.js"
+import { AddInput, resourceLayout, skillCaption, toolBody, ToolGroups } from "./app-list.js"
 import { AppDraft } from "../lib/app-draft.js"
 import { McpInspect } from "../lib/mcp-inspect.js"
 import { SkillFolder } from "../lib/skill-folder.js"
-import { FileDrop } from "../platform/file-drop.js"
 
-export type Inspection =
-  | { readonly status: "checking" }
-  | { readonly status: "failed" }
-  | { readonly status: "done"; readonly result: McpInspectionResult }
+export type AppStep = "tools" | "details"
+
+export const toolProblem = ({ path }: AppDraft.Problem) =>
+  /^(mcps|skills)(\.|$)/u.test(path) && !path.includes(".timeouts")
 
 export interface FormContext {
   readonly state: {
     readonly draft: AppDraft.Draft
-    readonly resolved: ReturnType<typeof AppDraft.resolve>
+    readonly resolved: AppDraft.Resolution
     readonly editing: boolean
-    readonly appId: string | undefined
     readonly problems: ReadonlyArray<AppDraft.Problem>
     readonly nameError: string | undefined
   }
@@ -61,701 +59,412 @@ export interface FormContext {
     readonly change: (update: (draft: AppDraft.Draft) => AppDraft.Draft) => void
     readonly toSpec: () => void
   }
-  readonly meta: {
-    readonly inspection: (url: string) => Inspection | undefined
-  }
+  readonly meta: { readonly inspection: (url: string) => McpInspect.Inspection | undefined }
 }
 
-export const CustomAppForm = createContext<FormContext | null>(null)
+const CustomAppForm = createContext<FormContext | null>(null)
+
+export function FormBody(context: FormContext & { step: AppStep | undefined }) {
+  const step = context.step
+  const unplaced = ({ path }: AppDraft.Problem) =>
+    !["name", "slug", "description"].includes(path) && (!path.startsWith("mcps.") || path.includes(".timeouts"))
+  return (
+    <CustomAppForm value={context}>
+      {step ? (
+        <ol
+          aria-label="App setup"
+          className="flex shrink-0 items-center gap-3 px-(--ui-space-3xl) pb-5 text-xs font-medium text-muted-foreground"
+        >
+          <li aria-current={step === "tools" ? "step" : undefined}>
+            <span>{step === "details" ? <IconCheck className="size-3" /> : 1}</span>Tools and skills
+          </li>
+          <li aria-hidden className="h-px min-w-3 flex-1 bg-border" />
+          <li aria-current={step === "details" ? "step" : undefined}>
+            <span>2</span>App details
+          </li>
+        </ol>
+      ) : null}
+      <div key={step} data-part="body" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+        <FieldGroup>
+          {step !== "details" ? (
+            <>
+              <McpSection />
+              <SkillsSection />
+            </>
+          ) : null}
+          {step !== "tools" ? (
+            <>
+              <IdentitySection />
+              <AdvancedSection />
+            </>
+          ) : null}
+          <ProblemList problems={context.state.problems.filter(unplaced).map(AppDraft.label)} />
+        </FieldGroup>
+      </div>
+    </CustomAppForm>
+  )
+}
+
+type Patch<T> = Partial<T> | ((value: T) => Partial<T>)
+
+const apply = <T,>(value: T, patch: Patch<T>): T => ({
+  ...value,
+  ...(typeof patch === "function" ? patch(value) : patch),
+})
+
+const updateRow = <T extends { key: string }>(rows: readonly T[], target: T, patch: Patch<T>) =>
+  rows.map((row) => (row.key === target.key ? apply(row, patch) : row))
 
 function useForm() {
   const context = use(CustomAppForm)
   if (!context) throw new Error("A custom app form part is outside CustomAppForm")
-  return context
+  const patch = (next: Patch<AppDraft.Draft>) => context.actions.change((draft) => apply(draft, next))
+  const updateMcp = (mcp: AppDraft.Mcp, next: Patch<AppDraft.Mcp>) =>
+    patch((draft) => ({ mcps: updateRow(draft.mcps, mcp, next) }))
+  const problem = (path: string) =>
+    context.state.problems.find((each) => each.path === path || each.path.startsWith(`${path}.`))?.message
+  const editSpec = (className?: string) =>
+    actionButton("Edit in Spec", context.actions.toSpec, { size: "sm", className })
+  const identity = context.state.resolved.identity
+  const change =
+    <K extends keyof AppDraft.Draft>(key: K) =>
+    (value: AppDraft.Draft[K]) =>
+      patch({ [key]: value })
+  const input = (key: "name" | "slug", label: string) => textInput(label, identity[key], change(key))
+  return { ...context.state, ...context.meta, identity, patch, updateMcp, input, change, problem, editSpec }
 }
 
-function useMcp(key: string) {
-  const form = useForm()
-  return (update: (mcp: AppDraft.Mcp) => AppDraft.Mcp) =>
-    form.actions.change((draft) => ({
-      ...draft,
-      mcps: draft.mcps.map((mcp) => (mcp.key === key ? update(mcp) : mcp)),
-    }))
+const control = (id: string, label: string, value: string, onValueChange: (next: string) => void) => ({
+  id,
+  label,
+  value,
+  onValueChange,
+})
+
+function Hint(props: { children: string }) {
+  return <FieldDescription className="text-xs">{props.children}</FieldDescription>
 }
 
-function useAuthChange(key: string) {
-  const change = useMcp(key)
-  return {
-    auth: (patch: Partial<AppDraft.Auth>) => change((each) => ({ ...each, auth: { ...each.auth, ...patch } })),
-    values: (patch: Partial<AppDraft.Values>) => change((each) => ({ ...each, values: { ...each.values, ...patch } })),
-  }
-}
+const addRow = (label: string, onAdd: () => void) =>
+  actionButton(label, onAdd, { icon: IconPlus, size: "sm", className: "-ml-2 self-start text-muted-foreground" })
 
-const problemAt = (problems: ReadonlyArray<AppDraft.Problem>, path: string) =>
-  problems.find((problem) => problem.path === path || problem.path.startsWith(`${path}.`))?.message
-
-const hint = "text-xs"
-
-function Disclosure(props: { label: string; defaultOpen?: boolean; children: React.ReactNode }) {
-  return (
-    <Collapsible defaultOpen={props.defaultOpen ?? false}>
-      <CollapsibleTrigger
-        render={
-          <Button type="button" variant="ghost" size="sm" className="group/disclosure -ml-2 text-muted-foreground" />
-        }
-      >
-        <IconChevronRight
-          data-icon="inline-start"
-          className="transition-transform duration-150 ease-out group-aria-expanded/disclosure:rotate-90 motion-reduce:transition-none"
-        />
-        {props.label}
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <FieldGroup className="gap-4 pt-3">{props.children}</FieldGroup>
-      </CollapsibleContent>
-    </Collapsible>
-  )
+function removeButton(name: string, onClick: () => void) {
+  const action = { "aria-label": `Remove ${name}`, onClick }
+  return <IconButton {...action} icon={IconTrash} type="button" className="text-muted-foreground" />
 }
 
 function RowsField(props: {
-  label: string
-  rows: ReadonlyArray<AppDraft.Row>
-  add: string
-  value?: (row: AppDraft.Row, onValue: (value: string) => void) => React.ReactNode
-  description: string
+  rows: readonly AppDraft.Row[]
+  onChange: (rows: readonly AppDraft.Row[]) => void
   placeholder: string
-  onChange: (rows: ReadonlyArray<AppDraft.Row>) => void
+  children: string
+  literals?: boolean
 }) {
-  const set = (key: string, patch: Partial<AppDraft.Row>) =>
-    props.onChange(props.rows.map((row) => (row.key === key ? { ...row, ...patch } : row)))
+  const { rows, onChange, literals } = props
+  const label = literals ? "Env" : "Secrets"
+  const add = () => onChange([...rows, AppDraft.row()])
+  const input = (row: AppDraft.Row, column: "name" | "value") => {
+    const change = (next: string) => onChange(updateRow(rows, row, { [column]: next }))
+    const placeholder = column === "name" ? props.placeholder : "Value"
+    return <Input key={column} placeholder={placeholder} {...textInput(`${label} ${column}`, row[column], change)} />
+  }
   return (
-    <Field>
-      <FieldLabel>{props.label}</FieldLabel>
-      {props.rows.map((row) => (
+    <Field className="[&>button]:w-auto">
+      <FieldLabel>{label}</FieldLabel>
+      {rows.map((row) => (
         <div key={row.key} className="flex items-center gap-2">
-          <Input
-            aria-label={`${props.label} name`}
-            placeholder={props.placeholder}
-            value={row.name}
-            onChange={(event) => set(row.key, { name: event.target.value })}
-          />
-          {props.value?.(row, (value) => set(row.key, { value }))}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Remove ${row.name || props.label}`}
-            className="text-muted-foreground"
-            onClick={() => props.onChange(props.rows.filter((each) => each.key !== row.key))}
-          >
-            <IconTrash />
-          </Button>
+          {input(row, "name")}
+          {literals ? input(row, "value") : null}
+          {removeButton(row.name || label, () => onChange(rows.filter((each) => each.key !== row.key)))}
         </div>
       ))}
-      <FieldDescription className={hint}>{props.description}</FieldDescription>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ml-2 w-auto! self-start text-muted-foreground"
-        onClick={() => props.onChange([...props.rows, { key: AppDraft.keyOf(), name: "", value: "" }])}
-      >
-        <IconPlus data-icon="inline-start" />
-        {props.add}
-      </Button>
+      <Hint>{props.children}</Hint>
+      {addRow(literals ? "Add variable" : "Add secret", add)}
     </Field>
   )
 }
 
-function InspectStatus(props: { inspection: Inspection | undefined }) {
-  const inspection = props.inspection
-  if (!inspection) return null
-  if (inspection.status === "checking")
-    return (
-      <span className="flex items-center gap-1.5 text-xs font-normal">
-        <Spinner className="size-3" />
-        <span className="shimmer">Checking…</span>
-      </span>
-    )
-  const result = inspection.status === "done" ? inspection.result : undefined
-  if (!result?.reachable)
-    return (
-      <span className="flex items-center gap-1.5 text-xs font-normal text-destructive">
-        <IconCircleX className="size-3.5" />
-        Couldn’t reach
-      </span>
-    )
-  const server = result.server
-  const version = server?.version ? [`v${server.version}`] : []
-  return (
-    <span className="flex max-w-48 min-w-0 items-center gap-1.5 text-xs font-normal">
-      <IconCheck className="size-3.5 shrink-0 text-chart-2" />
-      <span className="truncate">{[server?.title || server?.name || "Found", ...version].join(" · ")}</span>
+function serverInfo(resolved: AppDraft.Resolved | undefined, inspect: FormContext["meta"]["inspection"]) {
+  const { local, name, url } = resolved ?? {}
+  if (local) return { icon: <IconTerminal2 />, badge: <span className="text-xs font-normal">Local</span> }
+  const logo = resolved?.inspection?.server?.icon
+  const icon = logo ? <AppIcon name={name || "MCP"} icon={logo} size="sm" /> : <IconLink />
+  if (url?.protocol === "http:") return { icon, badge: null, notes: <Hint>Use an https URL.</Hint> }
+  return { icon, ...serverStatus(url && inspect(url.href)) }
+}
+
+function serverStatus(inspection: McpInspect.Inspection | undefined) {
+  if (!inspection) return {}
+  const status = (mark: ReactNode, label: ReactNode, className?: string) => (
+    <span className={cn("flex items-center gap-1.5 text-xs font-normal", className)}>
+      {mark}
+      {label}
     </span>
   )
+  if (inspection.status === "checking")
+    return { badge: status(<Spinner className="size-3" />, <span className="shimmer">Checking…</span>) }
+  const result = inspection.result
+  const notes =
+    result?.auth.type === "basic" ? (
+      <Hint>This server asks for a user name and password, which Ren does not support yet.</Hint>
+    ) : null
+  if (!result?.reachable)
+    return {
+      badge: status(<IconCircleX className="size-3.5" />, "Couldn’t reach", "text-destructive"),
+      notes: (
+        <>
+          <Hint>Couldn’t reach the server. Check the URL, or create anyway.</Hint>
+          {notes}
+        </>
+      ),
+    }
+  const { title, name, version } = result.server ?? {}
+  const label = `${title || name || "Found"}${version ? ` · v${version}` : ""}`
+  const mark = <IconCheck className="size-3.5 shrink-0 text-chart-2" />
+  return { notes, badge: status(mark, <span className="truncate">{label}</span>, "max-w-48 min-w-0") }
 }
 
-const found: Readonly<Partial<Record<string, string>>> = {
-  none: "Found: no sign-in",
-  oauth: "Found: sign-in",
-  bearer: "Found: a token",
-}
+const columns = (...fields: ReactNode[]) => <div className="grid grid-cols-2 gap-3">{fields}</div>
+const fieldIds = { header: "key", scopes: "scopes", clientId: "client" }
+const authSelect = { className: "w-40", contentClassName: "w-auto min-w-(--anchor-width)", placeholder: "Choose auth" }
 
-const foundOf = (result: McpInspectionResult | undefined) => {
-  const auth = result?.auth
-  if (auth?.type === "oauth" && auth.client === "oauth-app") return "Found: sign-in with your org’s OAuth app"
-  return found[auth?.type ?? ""]
-}
-
-function ToolsDialog(props: { name: string; result: McpInspectionResult; onClose: () => void }) {
-  const tools = props.result.tools ?? []
-  const groups = [
-    { title: "Read", tools: tools.filter((tool) => tool.readOnly) },
-    { title: "Write", tools: tools.filter((tool) => !tool.readOnly) },
-  ].filter((group) => group.tools.length > 0)
-  return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
-      <DialogContent
-        data-dialog="tools"
-        layout="wide"
-        flush
-        className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden"
-      >
-        <DialogHeader className="border-b py-4 pr-14 pl-6">
-          <DialogTitle>{props.name} tools</DialogTitle>
-        </DialogHeader>
-        <div data-part="body" className="flex flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-3">
-          {groups.map((group) => (
-            <ToolGroup key={group.title} title={group.title} tools={group.tools} />
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-const afterSave = <FieldDescription className={hint}>Connect the value in an account after you save.</FieldDescription>
-
-function SecretInput(props: { id: string; label: string; value: string; onChange: (value: string) => void }) {
-  return (
-    <Field>
-      <FieldLabel htmlFor={props.id}>{props.label}</FieldLabel>
-      <Input
-        id={props.id}
-        type="password"
-        autoComplete="off"
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-      />
-    </Field>
-  )
-}
-
-function BearerFields(props: { resolved: AppDraft.Resolved; editing: boolean }) {
-  const set = useAuthChange(props.resolved.mcp.key)
-  return (
-    <FieldGroup className="gap-2">
-      {props.editing ? null : (
-        <SecretInput
-          id={`mcp-${props.resolved.mcp.key}-token`}
-          label="Token"
-          value={props.resolved.mcp.values.token}
-          onChange={(token) => set.values({ token })}
-        />
-      )}
-      <FieldDescription className={hint}>Sent as Authorization: Bearer …</FieldDescription>
-      {props.editing ? afterSave : null}
-    </FieldGroup>
-  )
-}
-
-function KeyIn(props: { value: AppDraft.KeyIn; onChange: (value: AppDraft.KeyIn) => void }) {
-  return (
-    <Field>
-      <FieldLabel>Add to</FieldLabel>
-      <ToggleGroup
-        aria-label="Add the key to"
-        variant="outline"
-        spacing={0}
-        value={[props.value]}
-        onValueChange={(values: ReadonlyArray<string>) => {
-          const next = values.at(0)
-          if (next === "header" || next === "query") props.onChange(next)
-        }}
-      >
-        <ToggleGroupItem value="header">Header</ToggleGroupItem>
-        <ToggleGroupItem value="query">Query</ToggleGroupItem>
-      </ToggleGroup>
-    </Field>
-  )
-}
-
-function ApiKeyFields(props: { resolved: AppDraft.Resolved; editing: boolean }) {
-  const set = useAuthChange(props.resolved.mcp.key)
-  const mcp = props.resolved.mcp
-  const id = `mcp-${mcp.key}`
-  const inQuery = mcp.auth.keyIn === "query"
-  return (
-    <FieldGroup className="gap-2">
-      <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
-        <Field>
-          <FieldLabel htmlFor={`${id}-key`}>Key</FieldLabel>
-          <Input
-            id={`${id}-key`}
-            placeholder={inQuery ? "api_key" : "X-API-Key"}
-            value={mcp.auth.header || props.resolved.header}
-            onChange={(event) => set.auth({ header: event.target.value })}
-          />
-        </Field>
-        {props.editing ? (
-          <span />
+function ServerOptions({ resolved }: { resolved: AppDraft.Resolved }) {
+  const { mcp, choice, local, header, inspection, note } = resolved
+  const { editing, updateMcp } = useForm()
+  const set = (patch: Patch<AppDraft.Mcp>) => updateMcp(mcp, patch)
+  const auth = (patch: Partial<AppDraft.Auth>) => set((each) => ({ auth: { ...each.auth, ...patch } }))
+  const id = (suffix: string) => `mcp-${mcp.key}-${suffix}`
+  const { keyIn, clientId, endpoint } = mcp.auth
+  const field = (key: "name" | "slug" | "description" | keyof typeof fieldIds, label: string, placeholder?: string) => {
+    const identity = key === "name" || key === "slug" || key === "description"
+    const disabled = key === "slug" && editing && mcp.slug !== undefined
+    const props = identity
+      ? control(id(key), label, mcp[key] ?? resolved[key], (value) => set({ [key]: value }))
+      : control(id(fieldIds[key]), label, key === "header" ? header : mcp.auth[key], (value) => auth({ [key]: value }))
+    return <InputField key={key} {...props} disabled={disabled} placeholder={placeholder} />
+  }
+  const credentials = () => {
+    if (choice !== "bearer" && choice !== "apiKey") return null
+    const bearer = choice === "bearer"
+    const change = (value: string) => set((each) => ({ values: { ...each.values, [choice]: value } }))
+    const input = control(id(bearer ? "token" : "value"), bearer ? "Token" : "Value", mcp.values[choice], change)
+    const secret = editing ? null : <InputField {...input} type="password" autoComplete="off" />
+    const hint = keyIn === "query" ? `Sent in the URL as ?${header}=…` : `Sent as ${header}: …`
+    const location = ([keyIn]: string[]) => {
+      if (keyIn === "header" || keyIn === "query") auth({ keyIn })
+    }
+    const toggle = { value: [keyIn], onValueChange: location }
+    return (
+      <FieldGroup className="gap-2">
+        {bearer ? (
+          secret
         ) : (
-          <SecretInput
-            id={`${id}-value`}
-            label="Value"
-            value={mcp.values.apiKey}
-            onChange={(apiKey) => set.values({ apiKey })}
-          />
+          <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-3">
+            {field("header", "Key", AppDraft.keyNames[keyIn])}
+            {secret ?? <span />}
+            <Field>
+              <FieldLabel>Add to</FieldLabel>
+              <ToggleGroup aria-label="Add the key to" variant="outline" spacing={0} {...toggle}>
+                <ToggleGroupItem value="header">Header</ToggleGroupItem>
+                <ToggleGroupItem value="query">Query</ToggleGroupItem>
+              </ToggleGroup>
+            </Field>
+          </div>
         )}
-        <KeyIn value={mcp.auth.keyIn} onChange={(keyIn) => set.auth({ keyIn })} />
-      </div>
-      <FieldDescription className={hint}>
-        {inQuery ? `Sent in the URL as ?${props.resolved.header}=…` : `Sent as ${props.resolved.header}: …`}
-      </FieldDescription>
-      {props.editing ? afterSave : null}
-    </FieldGroup>
-  )
-}
-
-function BasicFields(props: { resolved: AppDraft.Resolved }) {
-  const set = useAuthChange(props.resolved.mcp.key)
-  const mcp = props.resolved.mcp
-  const id = `mcp-${mcp.key}`
-  return (
-    <div className="grid grid-cols-2 gap-3">
-      <Field>
-        <FieldLabel htmlFor={`${id}-user`}>Username</FieldLabel>
-        <Input
-          id={`${id}-user`}
-          autoComplete="off"
-          value={mcp.values.user}
-          onChange={(event) => set.values({ user: event.target.value })}
-        />
+        <Hint>{bearer ? "Sent as Authorization: Bearer …" : hint}</Hint>
+        {editing ? <Hint>Connect the value in an account after you save.</Hint> : null}
+      </FieldGroup>
+    )
+  }
+  const picker = { ...authSelect, id: id("auth"), items: AppDraft.choices, value: choice ?? null }
+  const select = {
+    items: AppDraft.endpoints,
+    value: endpoint,
+    onChange: (endpoint: AppDraft.Endpoint) => auth({ endpoint }),
+  }
+  const connection = local ? (
+    <>
+      <RowsField literals placeholder="LOG_LEVEL" rows={mcp.env} onChange={(env) => set({ env })}>
+        Literal values. Everyone who can read the app sees them.
+      </RowsField>
+      <RowsField placeholder="GITHUB_TOKEN" rows={mcp.secrets} onChange={(secrets) => set({ secrets })}>
+        Env names. Ren asks for their values when you connect an account.
+      </RowsField>
+    </>
+  ) : (
+    <>
+      <Field orientation="horizontal" className="gap-3">
+        <FieldLabel htmlFor={picker.id} className="flex-none">
+          Auth
+        </FieldLabel>
+        <OptionSelect {...picker} onValueChange={(choice) => choice !== "basic" && auth({ choice })} />
+        {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
       </Field>
-      <SecretInput
-        id={`${id}-pass`}
-        label="Password"
-        value={mcp.values.pass}
-        onChange={(pass) => set.values({ pass })}
-      />
-    </div>
+      {credentials()}
+      {inspection?.reachable ? <ToolsLine name={resolved.name} result={inspection} /> : null}
+    </>
   )
-}
-
-function AuthFields(props: { resolved: AppDraft.Resolved }) {
-  const editing = useForm().state.editing
-  const choice = props.resolved.choice
-  if (choice === "bearer") return <BearerFields resolved={props.resolved} editing={editing} />
-  if (choice === "apiKey") return <ApiKeyFields resolved={props.resolved} editing={editing} />
-  if (choice === "basic" && !editing) return <BasicFields resolved={props.resolved} />
-  return null
-}
-
-function AuthPicker(props: { resolved: AppDraft.Resolved; result: McpInspectionResult | undefined }) {
-  const change = useMcp(props.resolved.mcp.key)
-  const note = foundOf(props.result)
-  const id = `mcp-${props.resolved.mcp.key}-auth`
-  return (
-    <Field orientation="horizontal" className="gap-3">
-      <FieldLabel htmlFor={id} className="flex-none">
-        Auth
-      </FieldLabel>
-      <Select
-        items={AppDraft.choices.map((each) => ({ value: each.value, label: each.label }))}
-        value={props.resolved.choice ?? null}
-        onValueChange={(value) => {
-          const next = AppDraft.choices.find((each) => each.value === value)
-          if (next && !next.unavailable) change((each) => ({ ...each, auth: { ...each.auth, choice: next.value } }))
-        }}
-      >
-        <SelectTrigger id={id} className="w-40">
-          <SelectValue placeholder="Choose auth" />
-        </SelectTrigger>
-        <SelectContent className="w-auto min-w-(--anchor-width)">
-          <SelectGroup>
-            {AppDraft.choices.map((each) => (
-              <SelectItem key={each.value} value={each.value} disabled={each.unavailable !== undefined}>
-                {each.label}
-                {each.unavailable ? <span className="text-xs text-muted-foreground">{each.unavailable}</span> : null}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-      {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
-    </Field>
-  )
-}
-
-function EndpointField(props: { mcp: AppDraft.Mcp }) {
-  const set = useAuthChange(props.mcp.key)
-  return (
-    <Field>
-      <FieldLabel>Token endpoint auth</FieldLabel>
-      <Select
-        items={AppDraft.endpoints}
-        value={props.mcp.auth.endpoint}
-        onValueChange={(value) => {
-          const next = AppDraft.endpoints.find((each) => each.value === value)
-          if (next) set.auth({ endpoint: next.value })
-        }}
-      >
-        <SelectTrigger aria-label="Token endpoint auth" className="w-full">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectGroup>
-            {AppDraft.endpoints.map((each) => (
-              <SelectItem key={each.value} value={each.value}>
-                {each.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
-    </Field>
-  )
-}
-
-function OAuthMore(props: { mcp: AppDraft.Mcp }) {
-  const set = useAuthChange(props.mcp.key)
-  const mcp = props.mcp
-  const id = `mcp-${mcp.key}`
-  return (
-    <div className="grid grid-cols-2 gap-3">
-      <Field>
-        <FieldLabel htmlFor={`${id}-scopes`}>Scopes</FieldLabel>
-        <Input
-          id={`${id}-scopes`}
-          placeholder="read write"
-          value={mcp.auth.scopes}
-          onChange={(event) => set.auth({ scopes: event.target.value })}
-        />
-      </Field>
-      <Field>
-        <FieldLabel htmlFor={`${id}-client`}>Client ID</FieldLabel>
-        <Input
-          id={`${id}-client`}
-          value={mcp.auth.clientId}
-          onChange={(event) => set.auth({ clientId: event.target.value })}
-        />
-      </Field>
-      {mcp.auth.clientId.trim() ? <EndpointField mcp={mcp} /> : null}
-    </div>
-  )
-}
-
-function McpMore(props: { resolved: AppDraft.Resolved }) {
-  const form = useForm()
-  const change = useMcp(props.resolved.mcp.key)
-  const mcp = props.resolved.mcp
-  const id = `mcp-${mcp.key}`
-  return (
-    <Disclosure label="More">
-      {props.resolved.choice === "oauth" && !props.resolved.local ? <OAuthMore mcp={mcp} /> : null}
-      <div className="grid grid-cols-2 gap-3">
-        <Field>
-          <FieldLabel htmlFor={`${id}-name`}>Name</FieldLabel>
-          <Input
-            id={`${id}-name`}
-            value={mcp.name ?? props.resolved.name}
-            onChange={(event) => change((each) => ({ ...each, name: event.target.value }))}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor={`${id}-slug`}>Slug</FieldLabel>
-          <Input
-            id={`${id}-slug`}
-            disabled={form.state.editing && mcp.slug !== undefined}
-            value={mcp.slug ?? props.resolved.slug}
-            onChange={(event) => change((each) => ({ ...each, slug: event.target.value }))}
-          />
-        </Field>
-      </div>
-      <Field>
-        <FieldLabel htmlFor={`${id}-description`}>Description</FieldLabel>
-        <Input
-          id={`${id}-description`}
-          value={mcp.description ?? props.resolved.description}
-          onChange={(event) => change((each) => ({ ...each, description: event.target.value }))}
-        />
-      </Field>
-    </Disclosure>
-  )
-}
-
-function LocalFields(props: { mcp: AppDraft.Mcp }) {
-  const change = useMcp(props.mcp.key)
   return (
     <>
-      <RowsField
-        label="Env"
-        rows={props.mcp.env}
-        add="Add variable"
-        value={(row, onValue) => (
-          <Input
-            aria-label="Env value"
-            placeholder="Value"
-            value={row.value}
-            onChange={(event) => onValue(event.target.value)}
-          />
-        )}
-        placeholder="LOG_LEVEL"
-        description="Literal values. Everyone who can read the app sees them."
-        onChange={(env) => change((each) => ({ ...each, env }))}
-      />
-      <RowsField
-        label="Secrets"
-        rows={props.mcp.secrets}
-        add="Add secret"
-        placeholder="GITHUB_TOKEN"
-        description="Env names. Ren asks for their values when you connect an account."
-        onChange={(secrets) => change((each) => ({ ...each, secrets }))}
-      />
+      {connection}
+      <Disclosure label="More">
+        {choice === "oauth" &&
+          !local &&
+          columns(
+            field("scopes", "Scopes", "read write"),
+            field("clientId", "Client ID"),
+            clientId.trim() ? <SelectField key="endpoint" label="Token endpoint auth" {...select} /> : null,
+          )}
+        {columns(field("name", "Name"), field("slug", "Slug"))}
+        {field("description", "Description")}
+      </Disclosure>
     </>
   )
 }
 
-function useInspection(mcp: AppDraft.Mcp) {
-  const form = useForm()
-  const url = mcp.kept ? undefined : McpInspect.urlOf(mcp.source)
-  const inspection = url?.protocol === "https:" ? form.meta.inspection(url.href) : undefined
-  return { url, inspection, result: inspection?.status === "done" ? inspection.result : undefined }
-}
-
-const notesOf = (checked: ReturnType<typeof useInspection>) => {
-  const result = checked.result
-  const unreachable = checked.inspection?.status === "failed" || result?.reachable === false
-  return [
-    ...(checked.url?.protocol === "http:" ? ["Use an https URL."] : []),
-    ...(unreachable ? ["Couldn’t reach the server. Check the URL, or create anyway."] : []),
-    ...(result?.auth.type === "basic"
-      ? ["This server asks for a user name and password, which Ren does not support yet."]
-      : []),
-  ]
-}
-
-function KeptMcp(props: { mcp: AppDraft.Mcp; resolved: AppDraft.Resolved | undefined }) {
-  const form = useForm()
-  const name = props.resolved?.name ?? props.mcp.slug ?? "MCP"
+function DraftItem(props: { name: string; description: string; kind: "skill" | "mcp"; children: ReactNode }) {
+  const skill = props.kind === "skill"
   return (
-    <Item variant="muted" size="xs">
-      <ItemMedia>
-        <AppIcon name={name} size="sm" />
+    <Item variant={skill ? "outline" : "muted"} size="xs">
+      <ItemMedia variant={skill ? "icon" : "default"}>
+        {skill ? <IconBook className="text-muted-foreground" /> : <AppIcon name={props.name} size="sm" />}
       </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{name}</ItemTitle>
-        <ItemDescription>{props.mcp.kept?.transport.type} transport</ItemDescription>
-      </ItemContent>
-      <ItemActions>
-        <Button type="button" variant="ghost" size="sm" onClick={form.actions.toSpec}>
-          Edit in Spec
-        </Button>
-      </ItemActions>
+      <ItemSummary description={props.description} descriptionClassName={skill ? "line-clamp-1" : undefined}>
+        {props.name}
+      </ItemSummary>
+      <ItemActions>{props.children}</ItemActions>
     </Item>
   )
 }
 
-function SourceStatus(props: { mcp: AppDraft.Mcp; inspection: Inspection | undefined; removable: boolean }) {
-  const form = useForm()
-  return (
-    <InputGroupAddon align="inline-end">
-      {AppDraft.isLocal(props.mcp) ? (
-        <span className="text-xs font-normal">Local</span>
-      ) : (
-        <InspectStatus inspection={props.inspection} />
-      )}
-      {props.removable ? (
-        <InputGroupButton
-          size="icon-xs"
-          aria-label="Remove MCP server"
-          onClick={() =>
-            form.actions.change((draft) => ({
-              ...draft,
-              mcps: draft.mcps.filter((each) => each.key !== props.mcp.key),
-            }))
-          }
-        >
-          <IconX />
-        </InputGroupButton>
-      ) : null}
-    </InputGroupAddon>
-  )
-}
+type ServerProps = { mcp: AppDraft.Mcp; resolved: AppDraft.Resolved | undefined; first: boolean }
 
-function SourceField(props: {
-  mcp: AppDraft.Mcp
-  resolved: AppDraft.Resolved | undefined
-  first: boolean
-  removable: boolean
-}) {
+function ServerRow({ mcp, resolved, first }: ServerProps) {
   const form = useForm()
-  const change = useMcp(props.mcp.key)
-  const mcp = props.mcp
-  const checked = useInspection(mcp)
-  const problem = props.resolved ? problemAt(form.state.problems, `mcps.${props.resolved.slug}`) : undefined
+  if (mcp.kept) {
+    const name = resolved?.name ?? mcp.slug ?? "MCP"
+    return (
+      <DraftItem kind="mcp" name={name} description={`${mcp.kept.transport.type} transport`}>
+        {form.editSpec()}
+      </DraftItem>
+    )
+  }
+  const info = serverInfo(resolved, form.inspection)
+  const problem = resolved && form.problem(`mcps.${resolved.slug}`)
   const invalid = problem !== undefined || undefined
-  return (
-    <Field data-invalid={invalid}>
-      <InputGroup>
-        <InputGroupAddon>
-          {AppDraft.isLocal(mcp) ? (
-            <IconTerminal2 />
-          ) : (
-            <AppIcon name={props.resolved?.name || "MCP"} icon={checked.result?.server?.icon ?? null} size="sm" />
-          )}
-        </InputGroupAddon>
-        <InputGroupInput
-          id={`mcp-${mcp.key}`}
-          aria-label="MCP server URL or command"
-          aria-invalid={invalid}
-          placeholder="https://mcp.example.com/mcp"
-          spellCheck={false}
-          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens to the URL field
-          autoFocus={props.first && !form.state.editing}
-          value={mcp.source}
-          onChange={(event) => change((each) => ({ ...each, source: event.target.value }))}
-        />
-        <SourceStatus mcp={mcp} inspection={checked.inspection} removable={props.removable} />
-      </InputGroup>
-      {notesOf(checked).map((note) => (
-        <FieldDescription key={note} className={hint}>
-          {note}
-        </FieldDescription>
-      ))}
-      {problem ? <FieldError>{problem}</FieldError> : null}
-    </Field>
-  )
-}
-
-function ToolsLine(props: { name: string; result: McpInspectionResult }) {
-  const [viewing, setViewing] = useState(false)
-  const tools = props.result.tools ?? []
-  return (
-    <div className="flex min-h-6.5 items-center justify-between gap-3 text-xs text-muted-foreground">
-      <span>{McpInspect.toolCount(props.result.tools) ?? McpInspect.noTools(props.result)}</span>
-      {tools.length > 0 ? (
-        <Button type="button" variant="ghost" size="sm" onClick={() => setViewing(true)}>
-          View
-          <IconChevronRight data-icon="inline-end" />
-        </Button>
-      ) : null}
-      {viewing ? <ToolsDialog name={props.name} result={props.result} onClose={() => setViewing(false)} /> : null}
-    </div>
-  )
-}
-
-function McpFields(props: { mcp: AppDraft.Mcp; first: boolean; removable: boolean }) {
-  const form = useForm()
-  const mcp = props.mcp
-  const resolved = form.state.resolved.mcps.find((each) => each.mcp.key === mcp.key)
-  const result = useInspection(mcp).result
-  if (mcp.kept) return <KeptMcp mcp={mcp} resolved={resolved} />
-  const local = AppDraft.isLocal(mcp)
-  const remote = resolved && !local ? resolved : undefined
+  const remove = () => form.patch((draft) => ({ mcps: draft.mcps.filter((each) => each.key !== mcp.key) }))
   return (
     <FieldGroup className="gap-3">
-      <SourceField mcp={mcp} resolved={resolved} first={props.first} removable={props.removable} />
-      {remote ? <AuthPicker resolved={remote} result={result} /> : null}
-      {remote ? <AuthFields resolved={remote} /> : null}
-      {result?.reachable ? <ToolsLine name={resolved?.name ?? "MCP"} result={result} /> : null}
-      {local ? <LocalFields mcp={mcp} /> : null}
-      {resolved ? <McpMore resolved={resolved} /> : null}
+      <Field data-invalid={invalid}>
+        <InputGroup>
+          <InputGroupAddon>{info.icon}</InputGroupAddon>
+          <InputGroupInput
+            id={`mcp-${mcp.key}`}
+            {...textInput("MCP server URL or command", mcp.source, (source) => form.updateMcp(mcp, { source }))}
+            aria-invalid={invalid}
+            placeholder="Server URL or local command"
+            spellCheck={false}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the dialog opens to the URL field (S2)
+            autoFocus={first && !form.editing}
+          />
+          <InputGroupAddon align="inline-end">
+            {info.badge}
+            {form.draft.mcps.length > 1 || mcp.source.trim() ? (
+              <InputGroupButton size="icon-xs" aria-label="Remove MCP server" onClick={remove}>
+                <IconX />
+              </InputGroupButton>
+            ) : null}
+          </InputGroupAddon>
+        </InputGroup>
+        {info.notes}
+        <FieldError>{problem}</FieldError>
+      </Field>
+      {resolved ? <ServerOptions resolved={resolved} /> : null}
     </FieldGroup>
   )
 }
 
-export function McpSection() {
+function ToolsLine(props: { name: string; result: McpInspectionResult }) {
+  const tools = props.result.tools
+  return (
+    <div className="flex min-h-6.5 items-center justify-between gap-3 text-xs text-muted-foreground">
+      <span>{McpInspect.toolCount(tools) ?? McpInspect.noTools(props.result)}</span>
+      {tools?.length ? (
+        <Dialog>
+          <DialogTrigger render={<Button type="button" variant="ghost" size="sm" />}>
+            View
+            <IconChevronRight data-icon="inline-end" />
+          </DialogTrigger>
+          <DialogPanel
+            {...resourceLayout}
+            title={`${props.name} tools`}
+            headerClassName="border-b py-4 pr-14 pl-6"
+            data-dialog="tools"
+          >
+            <div data-part="body" className={toolBody}>
+              <ToolGroups tools={tools} />
+            </div>
+          </DialogPanel>
+        </Dialog>
+      ) : null}
+    </div>
+  )
+}
+
+function McpSection() {
   const form = useForm()
-  const mcps = form.state.draft.mcps
+  const servers = new Map(form.resolved.mcps.map((each) => [each.mcp.key, each]))
+  const add = () => form.patch((draft) => ({ mcps: [...draft.mcps, AppDraft.emptyMcp()] }))
   return (
     <FieldSet className="gap-3">
       <FieldLegend variant="label">MCP server</FieldLegend>
-      {mcps.map((mcp, index) => (
+      {form.draft.mcps.map((mcp, index) => (
         <div key={mcp.key} className="flex flex-col gap-3">
           {index > 0 ? <FieldSeparator /> : null}
-          <McpFields
-            mcp={mcp}
-            first={index === 0}
-            removable={mcps.length > 1 || mcp.source.trim().length > 0 || mcp.kept !== undefined}
-          />
+          <ServerRow mcp={mcp} resolved={servers.get(mcp.key)} first={index === 0} />
         </div>
       ))}
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="-ml-2 self-start text-muted-foreground"
-        onClick={() => form.actions.change((draft) => ({ ...draft, mcps: [...draft.mcps, AppDraft.emptyMcp()] }))}
-      >
-        <IconPlus data-icon="inline-start" />
-        Add MCP server
-      </Button>
+      {addRow(form.draft.mcps.length ? "Add another server" : "Add MCP server", add)}
     </FieldSet>
   )
 }
 
-function FromGitHub(props: { onAdd: (skill: NonNullable<ReturnType<typeof SkillFolder.fromGitHub>>) => void }) {
+const githubExample = "https://github.com/acme/skills/tree/main/release-notes"
+
+function FromGitHub(props: { onAdd: (skills: AppDraft.Draft["skills"]) => void }) {
   const [open, setOpen] = useState(false)
-  const [text, setText] = useState("")
-  const [invalid, setInvalid] = useState(false)
+  const [link, setLink] = useState<{ text: string; error?: string }>({ text: "" })
+  const label = "Skill folder on GitHub"
+  const input = textInput(label, link.text, (text) => setLink({ text }))
   const add = () => {
-    const skill = SkillFolder.fromGitHub(text)
-    if (!skill) return setInvalid(true)
-    props.onAdd(skill)
-    setText("")
-    setInvalid(false)
+    const skill = SkillFolder.fromGitHub(link.text)
+    if (!skill) return setLink({ ...link, error: `Use a folder link such as ${githubExample}.` })
+    props.onAdd([skill])
+    setLink({ text: "" })
     setOpen(false)
   }
+  const trigger = (
+    <Button type="button" variant="outline" size="sm">
+      <GitHubMark data-icon="inline-start" />
+      From GitHub
+    </Button>
+  )
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button type="button" variant="outline" size="sm" />}>
-        <IconLink data-icon="inline-start" />
-        From GitHub
-      </PopoverTrigger>
-      <PopoverContent className="w-96">
-        <Field data-invalid={invalid || undefined}>
-          <FieldLabel htmlFor="skill-github">Skill folder on GitHub</FieldLabel>
+    <PopoverPanel root={{ open, onOpenChange: setOpen }} trigger={trigger} className="w-96">
+      <TextField id="skill-github" label={label} error={link.error}>
+        {(attrs) => (
           <div className="flex gap-2">
-            <Input
-              id="skill-github"
-              aria-invalid={invalid || undefined}
-              placeholder="https://github.com/acme/skills/tree/main/release-notes"
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter") return
-                event.preventDefault()
-                add()
-              }}
-            />
-            <Button type="button" onClick={add}>
-              Add skill
-            </Button>
+            <AddInput {...attrs} {...input} placeholder={githubExample} onAdd={add} />
+            {actionButton("Add skill", add, { variant: "default" })}
           </div>
-          {invalid ? (
-            <FieldError>Use a folder link such as https://github.com/acme/skills/tree/main/release-notes.</FieldError>
-          ) : null}
-        </Field>
-      </PopoverContent>
-    </Popover>
+        )}
+      </TextField>
+    </PopoverPanel>
   )
 }
 
-type Refused = Extract<SkillFolder.Read, { _tag: "refused" }>["folders"]
-
-function RefusedDrop(props: { refused: Refused }) {
-  return props.refused.map((folder) => (
+function refusedDrop(folder: SkillFolder.Refusal) {
+  return (
     <Alert key={folder.name} variant="destructive" className="text-left">
       <IconCircleX />
       <AlertTitle>Couldn’t add “{folder.name}”</AlertTitle>
@@ -767,339 +476,180 @@ function RefusedDrop(props: { refused: Refused }) {
         </ul>
       </AlertDescription>
     </Alert>
-  ))
-}
-
-function SkillItems() {
-  const form = useForm()
-  const skills = form.state.draft.skills
-  if (skills.length === 0) return null
-  return (
-    <ItemGroup className="gap-1">
-      {skills.map((each) => (
-        <Item key={each.slug} size="xs" variant="outline">
-          <ItemMedia variant="icon">
-            <IconBook className="text-muted-foreground" />
-          </ItemMedia>
-          <ItemContent className="min-w-0">
-            <ItemTitle>{each.slug}</ItemTitle>
-            <ItemDescription className="line-clamp-1">
-              {each.skill.type === "content" ? each.skill.description : each.skill.upstream.url}
-            </ItemDescription>
-          </ItemContent>
-          <ItemActions>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={`Remove ${each.slug}`}
-              className="text-muted-foreground"
-              onClick={() =>
-                form.actions.change((draft) => ({
-                  ...draft,
-                  skills: draft.skills.filter((skill) => skill.slug !== each.slug),
-                }))
-              }
-            >
-              <IconTrash />
-            </Button>
-          </ItemActions>
-        </Item>
-      ))}
-    </ItemGroup>
   )
 }
 
-export function SkillsSection() {
+function SkillsSection() {
   const form = useForm()
-  const [refused, setRefused] = useState<Refused>()
-  const [reading, setReading] = useState(false)
-  const picker = useRef<HTMLInputElement>(null)
-  const add = (skills: ReadonlyArray<AppDraft.Draft["skills"][number]>) => {
+  const [refused, setRefused] = useState<readonly SkillFolder.Refusal[]>()
+  const [reading, startReading] = useTransition()
+  const skills = form.draft.skills.map(({ slug, skill }) => {
+    const remove = () => form.patch((draft) => ({ skills: draft.skills.filter((each) => each.slug !== slug) }))
+    return (
+      <DraftItem kind="skill" key={slug} name={slug} description={skillCaption(skill)}>
+        {removeButton(slug, remove)}
+      </DraftItem>
+    )
+  })
+  const add = (skills: AppDraft.Draft["skills"]) => {
+    setRefused(undefined)
     const added = new Set(skills.map((each) => each.slug))
-    form.actions.change((draft) => ({
-      ...draft,
-      skills: [...draft.skills.filter((each) => !added.has(each.slug)), ...skills],
-    }))
+    form.patch((draft) => ({ skills: [...draft.skills.filter((each) => !added.has(each.slug)), ...skills] }))
   }
-  const take = (entries: Promise<ReadonlyArray<FileDrop.Entry>>) => {
-    setReading(true)
-    void entries
-      .then(SkillFolder.read)
-      .then(
-        (read) => {
-          if (read._tag === "refused") return setRefused(read.folders)
-          setRefused(undefined)
-          add(read.skills)
-        },
-        () => setRefused([{ name: "the drop", problems: ["Ren couldn’t read the folder. Try Choose folder."] }]),
-      )
-      .finally(() => setReading(false))
-  }
-  const dragging = FileDrop.useEntries(take)
+  const accept = (read: SkillFolder.Read) => (read._tag === "refused" ? setRefused(read.folders) : add(read.skills))
+  const fail = () => setRefused([{ name: "the drop", problems: ["Ren couldn’t read the folder. Try Choose folder."] }])
   return (
     <FieldSet className="gap-3">
       <FieldLegend variant="label">Skills</FieldLegend>
-      <Empty
-        data-part="dropzone"
-        data-dragging={dragging || undefined}
-        className={cn(
-          "gap-3 border p-4 transition-colors duration-150 ease-out",
-          dragging && "border-ring bg-muted/50",
-        )}
+      <DropZone
+        label="Choose folder"
+        busy={reading}
+        errors={refused?.map(refusedDrop)}
+        active="Drop to add the skills"
+        hint="Drop skill folders here"
+        onEntries={(entries) => startReading(() => entries.then(SkillFolder.read).then(accept, fail))}
       >
-        {refused ? <RefusedDrop refused={refused} /> : null}
-        <EmptyDescription className="flex items-center gap-2">
-          {reading ? <Spinner /> : null}
-          {dragging ? "Drop to add the skills" : "Drop skill folders here"}
-        </EmptyDescription>
-        <EmptyContent className="flex-row justify-center">
-          <Button type="button" variant="outline" size="sm" onClick={() => picker.current?.click()}>
-            Choose folder
-          </Button>
-          <FromGitHub onAdd={(skill) => add([skill])} />
-          <Input
-            ref={picker}
-            type="file"
-            multiple
-            hidden
-            {...{ webkitdirectory: "" }}
-            onChange={(event) => {
-              const files = [...(event.currentTarget.files ?? [])]
-              event.currentTarget.value = ""
-              if (files.length > 0) take(Promise.resolve(FileDrop.fromInput(files)))
-            }}
-          />
-        </EmptyContent>
-      </Empty>
-      <SkillItems />
+        <FromGitHub onAdd={add} />
+      </DropZone>
+      {skills.length ? <ItemGroup className="gap-1">{skills}</ItemGroup> : null}
     </FieldSet>
   )
 }
 
-function LogoField() {
-  const form = useForm()
-  const identity = form.state.resolved.identity
-  const icon = form.state.draft.icon === undefined ? identity.icon : form.state.draft.icon
+function logoField({ identity, patch }: ReturnType<typeof useForm>) {
+  const trigger = { "aria-label": "Change logo", "data-part": "logo", className: "shrink-0 p-0" }
+  const logo = (
+    <Button type="button" variant="ghost" size="icon" {...trigger}>
+      <AppIcon {...identity} name={identity.name || "App"} />
+    </Button>
+  )
+  const url = control("app-icon", "Logo URL", identity.icon ?? "", (icon) => patch({ icon: icon.trim() ? icon : null }))
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Change logo"
-            data-part="logo"
-            className="shrink-0 p-0"
-          />
-        }
-      >
-        <AppIcon name={identity.name || "App"} description={identity.description} icon={identity.icon} />
-      </PopoverTrigger>
-      <PopoverContent className="w-80">
-        <Field>
-          <FieldLabel htmlFor="app-icon">Logo URL</FieldLabel>
-          <Input
-            id="app-icon"
-            placeholder="https://acme.dev/logo.png"
-            value={icon ?? ""}
-            onChange={(event) => {
-              const next = event.target.value
-              form.actions.change((draft) => ({ ...draft, icon: next.trim() ? next : null }))
-            }}
-          />
-          <FieldDescription className={hint}>Leave it empty to use the letter tile.</FieldDescription>
-        </Field>
-      </PopoverContent>
-    </Popover>
+    <PopoverPanel trigger={logo} className="w-80">
+      <InputField {...url} placeholder="https://acme.dev/logo.png">
+        <Hint>Leave it empty to use the letter tile.</Hint>
+      </InputField>
+    </PopoverPanel>
   )
 }
 
 function SlugLine() {
   const form = useForm()
-  const slug = form.state.resolved.identity.slug
-  const [editingSlug, setEditingSlug] = useState(false)
-  if (editingSlug && !form.state.editing)
+  const slug = form.identity.slug
+  const [active, setActive] = useState(false)
+  if (active && !form.editing)
     return (
       <Input
-        aria-label="Slug"
+        {...form.input("slug", "Slug")}
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- the slug field opens from its edit button
         autoFocus
-        value={slug}
-        onChange={(event) => {
-          const next = event.target.value
-          form.actions.change((draft) => ({ ...draft, slug: next }))
-        }}
-        onBlur={() => setEditingSlug(false)}
+        onBlur={() => setActive(false)}
       />
     )
+  const edit = { "aria-label": `Edit slug ${slug}`, onClick: () => setActive(true) }
   return (
-    <FieldDescription className={cn(hint, "flex items-center gap-1")}>
-      Slug: {slug || "none yet"}
-      {form.state.editing ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Edit slug ${slug}`}
-          className="size-5 text-muted-foreground"
-          onClick={() => setEditingSlug(true)}
-        >
-          <IconPencil />
-        </Button>
+    <FieldDescription className="flex items-center gap-1 text-xs">
+      {slug ? `Slug: ${slug}` : "Ren creates a slug from the name."}
+      {form.editing ? null : (
+        <IconButton {...edit} icon={IconPencil} type="button" className="size-5 text-muted-foreground" />
       )}
     </FieldDescription>
   )
 }
 
-export function IdentitySection() {
+function IdentitySection() {
   const form = useForm()
-  const identity = form.state.resolved.identity
-  const problems = form.state.problems
-  const nameError = form.state.nameError ?? problemAt(problems, "name") ?? problemAt(problems, "slug")
-  const descriptionError = problemAt(problems, "description")
-  const set = (patch: Partial<AppDraft.Draft>) => form.actions.change((draft) => ({ ...draft, ...patch }))
+  const nameError = form.nameError ?? form.problem("name") ?? form.problem("slug")
+  const description = control("app-description", "Description", form.identity.description, form.change("description"))
   return (
     <FieldGroup className="gap-4">
-      <Field data-invalid={nameError !== undefined || undefined}>
-        <FieldLabel htmlFor="app-name">Name</FieldLabel>
-        <div className="flex items-center gap-2">
-          <LogoField />
-          <Input
-            id="app-name"
-            aria-invalid={nameError !== undefined || undefined}
-            placeholder="Acme"
-            value={identity.name}
-            onChange={(event) => set({ name: event.target.value })}
-          />
-        </div>
-        <SlugLine />
-        {nameError ? <FieldError>{nameError}</FieldError> : null}
-      </Field>
-      <Field data-invalid={descriptionError !== undefined || undefined}>
-        <FieldLabel htmlFor="app-description">Description</FieldLabel>
-        <Input
-          id="app-description"
-          aria-invalid={descriptionError !== undefined || undefined}
-          placeholder="Search and edit Acme docs"
-          value={identity.description}
-          onChange={(event) => set({ description: event.target.value })}
-        />
-        {descriptionError ? <FieldError>{descriptionError}</FieldError> : null}
-      </Field>
+      <TextField id="app-name" label="Name" error={nameError} extra={<SlugLine />}>
+        {(attrs) => (
+          <div className="flex items-center gap-2">
+            {logoField(form)}
+            <Input
+              {...attrs}
+              placeholder="Acme"
+              {...form.input("name", "Name")}
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- Continue moves keyboard focus to the first field on the details step.
+              autoFocus={!form.editing}
+            />
+          </div>
+        )}
+      </TextField>
+      <InputField {...description} error={form.problem("description")} placeholder="Search and edit Acme docs" />
     </FieldGroup>
   )
 }
 
-const packageKinds = ["apt", "npm", "pip", "go"] as const
-
-const stages = ["startup", "catalog", "execution"] as const
-
-function Timeouts() {
+function EnvironmentInputs({ server }: { server?: AppDraft.Resolved }) {
   const form = useForm()
-  const mcps = form.state.resolved.mcps.filter((each) => !each.mcp.kept)
-  if (mcps.length === 0) return null
-  const set = (key: string, stage: (typeof stages)[number], value: string) =>
-    form.actions.change((draft) => ({
-      ...draft,
-      mcps: draft.mcps.map((mcp) =>
-        mcp.key === key ? { ...mcp, timeouts: { ...mcp.timeouts, [stage]: value } } : mcp,
-      ),
-    }))
-  return (
-    <Field>
-      <FieldLabel>MCP timeouts</FieldLabel>
-      {mcps.map((each) => (
-        <div key={each.mcp.key} className="grid grid-cols-[6rem_repeat(3,minmax(0,1fr))] items-center gap-2">
-          <span className="truncate text-xs text-muted-foreground">{each.slug}</span>
-          {stages.map((stage) => (
-            <InputGroup key={stage}>
-              <InputGroupInput
-                aria-label={`${each.slug} ${stage} timeout in milliseconds`}
-                inputMode="numeric"
-                placeholder={stage}
-                value={each.mcp.timeouts[stage]}
-                onChange={(event) => set(each.mcp.key, stage, event.target.value)}
-              />
-              <InputGroupAddon align="inline-end">ms</InputGroupAddon>
-            </InputGroup>
-          ))}
-        </div>
-      ))}
-    </Field>
-  )
+  return Object.entries(server?.mcp.timeouts ?? form.draft.packages).map(([key, value]) => {
+    const label = server ? `${server.slug} ${key} timeout in milliseconds` : `${key} packages`
+    const input = textInput(label, value, (next) => {
+      if (server) return form.updateMcp(server.mcp, (mcp) => ({ timeouts: { ...mcp.timeouts, [key]: next } }))
+      form.patch((draft) => ({ packages: { ...draft.packages, [key]: next } }))
+    })
+    return (
+      <InputGroup key={key}>
+        {server ? null : <InputGroupAddon>{key}</InputGroupAddon>}
+        <InputGroupInput {...input} inputMode={server ? "numeric" : undefined} placeholder={server ? key : undefined} />
+        {server ? <InputGroupAddon align="inline-end">ms</InputGroupAddon> : null}
+      </InputGroup>
+    )
+  })
 }
 
-function Packages() {
+function AdvancedSection() {
   const form = useForm()
-  const packages = form.state.draft.packages
-  return (
-    <Field>
-      <FieldLabel>Packages</FieldLabel>
-      <div className="grid grid-cols-2 gap-2">
-        {packageKinds.map((kind) => (
-          <InputGroup key={kind}>
-            <InputGroupAddon>{kind}</InputGroupAddon>
-            <InputGroupInput
-              aria-label={`${kind} packages`}
-              value={packages[kind]}
-              onChange={(event) => {
-                const next = event.target.value
-                form.actions.change((draft) => ({ ...draft, packages: { ...draft.packages, [kind]: next } }))
-              }}
-            />
-          </InputGroup>
-        ))}
-      </div>
-      <FieldDescription className={hint}>Separate packages with spaces.</FieldDescription>
-    </Field>
-  )
-}
-
-export function AdvancedSection() {
-  const form = useForm()
-  const draft = form.state.draft
+  const draft = form.draft
+  const servers = form.resolved.mcps.filter((each) => !each.mcp.kept)
   const webhooks = Object.keys(draft.webhooks ?? {}).length
-  const set = (patch: Partial<AppDraft.Draft>) => form.actions.change((each) => ({ ...each, ...patch }))
-  const hasProblem = form.state.problems.some((problem) =>
-    ["environment", "requiredCredentials"].some((path) => problem.path.startsWith(path)),
+  const hasProblem = form.problems.some(
+    ({ path }) =>
+      path.startsWith("environment") || path.startsWith("requiredCredentials") || path.includes(".timeouts"),
   )
+  const build = control("app-build", "Build commands", draft.buildCommands, form.change("buildCommands"))
   return (
     <Disclosure label="Advanced" defaultOpen={hasProblem}>
-      <Packages />
       <Field>
-        <FieldLabel htmlFor="app-build">Build commands</FieldLabel>
-        <Textarea
-          id="app-build"
-          placeholder="corepack enable"
-          className="min-h-16 font-mono text-xs"
-          value={draft.buildCommands}
-          onChange={(event) => set({ buildCommands: event.target.value })}
-        />
-        <FieldDescription className={hint}>One per line. They run in order after the packages.</FieldDescription>
+        <FieldLabel>Packages</FieldLabel>
+        <div className="grid grid-cols-2 gap-2">
+          <EnvironmentInputs />
+        </div>
+        <Hint>Separate packages with spaces.</Hint>
       </Field>
-      <RowsField
-        label="Secrets"
-        rows={draft.secrets}
-        add="Add secret"
-        placeholder="ACME_API_KEY"
-        description="Env names the app’s skills and commands need. Ren asks for their values when you connect an account."
-        onChange={(secrets) => set({ secrets })}
-      />
-      <Timeouts />
+      <TextareaField
+        {...build}
+        placeholder="corepack enable"
+        className="min-h-16 font-mono text-xs"
+        aria-label={build.label}
+      >
+        <Hint>One per line. They run in order after the packages.</Hint>
+      </TextareaField>
+      <RowsField placeholder="ACME_API_KEY" rows={draft.secrets} onChange={form.change("secrets")}>
+        Env names the app’s skills and commands need. Ren asks for their values when you connect an account.
+      </RowsField>
+      {servers.length ? (
+        <Field>
+          <FieldLabel>MCP timeouts</FieldLabel>
+          {servers.map((server) => (
+            <div key={server.mcp.key} className="grid grid-cols-[6rem_repeat(3,minmax(0,1fr))] items-center gap-2">
+              <span className="truncate text-xs text-muted-foreground">{server.slug}</span>
+              <EnvironmentInputs server={server} />
+            </div>
+          ))}
+        </Field>
+      ) : null}
       <Field orientation="horizontal">
         <FieldLabel className="flex-none">Webhooks</FieldLabel>
         <span className="text-xs text-muted-foreground">{webhooks > 0 ? `${webhooks} set` : "None"}</span>
-        <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={form.actions.toSpec}>
-          Edit in Spec
-        </Button>
+        {form.editSpec("ml-auto")}
       </Field>
     </Disclosure>
   )
 }
 
 export function ProblemList(props: { problems: ReadonlyArray<string> }) {
-  if (props.problems.length === 0) return null
   return <FieldError errors={props.problems.map((message) => ({ message }))} />
 }

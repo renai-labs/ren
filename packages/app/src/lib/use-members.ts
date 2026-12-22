@@ -1,36 +1,33 @@
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
+import { queryOptions, useQueryClient, useSuspenseQuery } from "@tanstack/react-query"
 import { organizationOptions } from "./auth.js"
-import { isRole, type Role } from "./format.js"
+import { isRole } from "./format.js"
+import { useSpaces } from "./use-spaces.js"
 import { useMe } from "./use-me.js"
 import { RouterContext } from "./router-context.js"
-import { useSpaces } from "./use-spaces.js"
 
-export interface Member {
-  readonly id: string
-  readonly memberId: string
-  readonly name: string
-  readonly email: string
-  readonly image: string | undefined
-  readonly role: Role
-}
+export type Member = ReturnType<typeof useMembers>["members"][number]
 
-export function useMembers() {
+export function useMemberOptions() {
   const { auth } = RouterContext.useRouterContext()
   const me = useMe()
-  const members = useSuspenseQuery({
+  return queryOptions({
     ...organizationOptions(auth, me.organization.id),
     select: (organization) =>
-      organization.members.map((member): Member => ({
+      organization.members.map((member) => ({
         id: member.userId,
         memberId: member.id,
         name: member.user.name || member.user.email,
         email: member.user.email,
         image: member.user.image ?? undefined,
-        role: member.role.split(",").find(isRole) ?? "member",
+        role: member.role.split(",").find(isRole) ?? ("member" as const),
       })),
-  }).data
+  })
+}
+
+export function useMembers() {
+  const members = useSuspenseQuery(useMemberOptions()).data
   const byId = new Map(members.map((member) => [member.id, member]))
-  return { members, member: (userId: string | null | undefined) => (userId ? byId.get(userId) : undefined) }
+  return { members, byId, member: (userId: string | null | undefined) => (userId ? byId.get(userId) : undefined) }
 }
 
 export function useRefreshMembers() {

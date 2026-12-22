@@ -1,13 +1,9 @@
-import { cn } from "cn"
+import { part } from "../lib/part.js"
 
-function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="skeleton"
-      className={cn("animate-pulse rounded-md bg-muted motion-reduce:animate-none", className)}
-      {...props}
-    />
-  )
-}
+const Skeleton = part(
+  "div",
+  "skeleton",
+  "animate-pulse rounded-(--ui-r-sm)! bg-(--ui-hover)! motion-reduce:animate-none",
+)
 
 export { Skeleton }

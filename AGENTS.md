@@ -8,6 +8,7 @@ This file has only the rules for all of Ren. Load the other instructions when yo
 | Change the egress (Go)                  | `repos/iron-proxy/AGENTS.md`.                                                |
 | Write Effect code                       | The `effect` skill.                                                          |
 | Write React or interface code           | The `react` and `interface` skills.                                          |
+| Design or implement Ren UI from Paper   | The [`paper` skill](.opencode/skills/paper/SKILL.md).                        |
 | Run, debug or verify Ren                | The `ren-dev` skill.                                                         |
 | Review code or prepare commits          | The `ren-dev` skill (scope, review checkpoints and test selection).          |
 | Change a UI component or the theme      | `packages/ui/AGENTS.md` and the `shadcn` skill.                              |

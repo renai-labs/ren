@@ -7,287 +7,314 @@ import {
   use,
   useLayoutEffect,
   useState,
-  type Dispatch,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
-  type SetStateAction,
 } from "react"
 import { createPortal } from "react-dom"
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemGroup,
-  ItemMedia,
-  ItemSeparator,
-  ItemTitle,
-} from "@ren/ui/item"
+import { buttonVariants } from "@ren/ui/button"
+import { Item, ItemActions, ItemGroup, ItemMedia, ItemSeparator, ItemSummary, ItemTitle } from "@ren/ui/item"
 import { cn } from "cn"
-import { TabsList, TabsTrigger } from "@ren/ui/tabs"
-import { Routing } from "../lib/routing.js"
+import { Tabs, TabsList, TabsTrigger } from "@ren/ui/tabs"
+import { Breadcrumb } from "./breadcrumb.js"
 
-import type { PageLayout, PageWidth } from "../lib/page-layout.js"
+import { isBar, type PageLayout, type PageWidth } from "../lib/page-layout.js"
 
-const columnHead = "mx-auto flex w-full shrink-0 flex-col gap-6 px-6 pt-22"
-const pageBody = "flex flex-1 flex-col has-data-[page-fill]:min-h-0"
-const columnBody = "mx-auto w-full gap-6 px-6 pt-6 pb-12"
-
-type PageProps = {
+type PagePart = "back" | "media" | "menu" | "aside" | "leading" | "tabs" | "actions" | "footer"
+type PageProps = Partial<Record<PagePart, ReactNode>> & {
   title: string
   description?: string | undefined
-  back?: ReactNode | undefined
-  media?: ReactNode | undefined
-  menu?: ReactNode | undefined
-  aside?: ReactNode | undefined
-  leading?: ReactNode | undefined
-  tabs?: ReactNode | undefined
-  actions?: ReactNode | undefined
   width?: PageWidth | undefined
   header?: PageLayout["header"]
-  footer?: ReactNode | undefined
   loading?: boolean | undefined
-  shape?: string | undefined
   children: ReactNode
 }
 
-const PageActionsSlot = createContext<HTMLElement | null>(null)
-const PageTabsSlot = createContext<HTMLElement | null>(null)
-const PageTabsCount = createContext<Dispatch<SetStateAction<number>> | null>(null)
+type Content = { children: ReactNode }
+const Slots = createContext<Partial<ReturnType<typeof usePageSlots>["value"]>>({})
+export const PageRoot = createContext<HTMLElement | null>(null)
 
-export function PageActions(props: { children: ReactNode }) {
-  const slot = use(PageActionsSlot)
+export const pageBack = buttonVariants({
+  variant: "ghost",
+  size: "sm",
+  className: "px-0 text-muted-foreground has-[>svg]:px-0",
+})
+
+export function PageActions(props: Content) {
+  const slot = use(Slots).actions
   return slot ? createPortal(<Suspense fallback={null}>{props.children}</Suspense>, slot) : null
 }
 
-export function PageTabs(props: { children: ReactNode }) {
-  const slot = use(PageTabsSlot)
-  const count = use(PageTabsCount)
+export function PageTools(props: Content) {
+  const slot = use(Slots).tools
+  return slot ? createPortal(props.children, slot) : <PageActions {...props} />
+}
+
+export function PageTabs(props: Content) {
+  const { tabs, count } = use(Slots)
   useLayoutEffect(() => {
     count?.((mounted) => mounted + 1)
     return () => count?.((mounted) => mounted - 1)
   }, [count])
-  return slot ? createPortal(props.children, slot) : null
+  return tabs ? createPortal(props.children, tabs) : null
 }
 
-function PageHeading(props: Pick<PageProps, "title" | "description"> & { truncate?: boolean }) {
-  return (
+function usePageSlots(classes?: { tabs: string; actions: string }) {
+  const [actions, setActions] = useState<HTMLElement | null>(null)
+  const [tabs, setTabs] = useState<HTMLElement | null>(null)
+  const [tools, setTools] = useState<HTMLElement | null>(null)
+  const [mountedTabs, setMountedTabs] = useState(0)
+  return {
+    value: { actions, tabs, tools, count: setMountedTabs },
+    mountedTabs,
+    actions: <div ref={setActions} className={classes?.actions ?? "contents"} />,
+    tabs: <div ref={setTabs} className={classes?.tabs ?? "contents"} />,
+    tools: <div ref={setTools} className="contents" />,
+  }
+}
+
+type Head = PageProps & { bar: boolean; tabbed: boolean; slots: ReturnType<typeof usePageSlots> }
+const bands = {
+  full: {
+    toolbar: "h-(--ui-header) min-h-(--ui-header) px-(--ui-gutter)",
+    leading:
+      "hidden flex-none flex-wrap items-center gap-(--ui-space-sm) px-(--ui-gutter) pb-(--ui-gutter) has-[:not(:empty)]:flex",
+  },
+  grid: { toolbar: "min-h-(--ui-ctl-lg) flex-wrap", leading: "flex min-h-8 items-center" },
+}
+const actionRow = "flex min-w-0 items-center justify-end gap-(--ui-space-sm)"
+const headingActions = "flex max-w-full flex-wrap items-center gap-2"
+
+function PageHeading(props: Head) {
+  const { bar, media, aside, menu, back, tabbed } = props
+  const truncate = !media && !aside
+  const actions = (className: string, extra?: ReactNode) => (
+    <div data-slot="page-actions" className={className}>
+      {extra}
+      {props.actions}
+      {props.slots.actions}
+    </div>
+  )
+  const text = (
     <>
-      <h1 data-slot="page-title" className="text-xl font-medium">
-        {props.title}
-      </h1>
+      <h1 data-slot="page-title">{props.title}</h1>
       {props.description ? (
-        <p
-          data-slot="page-description"
-          className={cn("text-sm text-muted-foreground", props.truncate && "truncate")}
-          title={props.truncate ? props.description : undefined}
-        >
+        <p data-slot="page-description" title={props.description}>
           {props.description}
         </p>
       ) : null}
     </>
   )
+  if (bar)
+    return (
+      <Breadcrumb.Bar>
+        {back}
+        {media}
+        {text}
+        {menu}
+        {actions(cn(actionRow, "ms-auto flex-[1_0_auto]"), aside)}
+      </Breadcrumb.Bar>
+    )
+  const end = media ? menu : aside
+  return (
+    <header className={cn("flex items-start justify-between", truncate ? "flex-wrap gap-x-4 gap-y-2" : "gap-4")}>
+      {media ? (
+        <div className="flex min-w-0 flex-1 items-center gap-(--ui-space-sm)">
+          {media}
+          <div className="flex min-w-0 flex-col gap-1">{text}</div>
+        </div>
+      ) : (
+        <div className="flex min-w-0 flex-col gap-(--ui-space-xs)">{text}</div>
+      )}
+      {end ? <div className={media ? "flex pt-1" : "flex shrink-0 items-center gap-2"}>{end}</div> : null}
+      {truncate && !tabbed && actions(headingActions)}
+    </header>
+  )
 }
 
-function PageTabsRow(props: { tabs: ReactNode; onSlot: (element: HTMLElement | null) => void; actions: ReactNode }) {
+function PageHead(props: Head) {
+  const { bar, slots, back, leading, tabbed } = props
+  const classes = bar ? bands.full : bands.grid
+  const head = (
+    <>
+      <PageHeading {...props} actions={!tabbed && props.actions} />
+      <div
+        data-slot="page-toolbar"
+        hidden={!tabbed}
+        className={cn(
+          "hidden flex-none items-center justify-between gap-(--ui-space-xl) [&_[data-slot=tabs]]:scrollbar-none",
+          classes.toolbar,
+        )}
+      >
+        <div
+          data-slot="page-tabs"
+          className="-m-1 flex min-w-0 scrollbar-none items-center gap-(--ui-space-xs) overflow-x-auto overscroll-x-contain p-1 @max-lg/head:has-[>:not(:empty)]:basis-full"
+        >
+          {props.tabs}
+          {slots.tabs}
+        </div>
+        {tabbed ? (
+          <div
+            data-slot={bar ? "page-tools" : "page-actions"}
+            className={cn(
+              actionRow,
+              "min-h-(--ui-ctl) max-w-full flex-[1_0_auto] flex-wrap data-[slot=page-actions]:min-h-(--ui-ctl-lg)",
+            )}
+          >
+            {props.actions}
+            {bar ? slots.tools : slots.actions}
+          </div>
+        ) : null}
+      </div>
+      {leading ? <div className={classes.leading}>{leading}</div> : null}
+    </>
+  )
+  if (bar) return head
+  return (
+    <div className="shrink-0 scrollbar-thin [scrollbar-gutter:stable] overflow-hidden">
+      <div
+        data-slot="page-head"
+        className="@container/head mx-auto flex w-full shrink-0 flex-col gap-(--ui-space-xl) pt-(--page-inset)"
+      >
+        {back ? (
+          <div data-slot="page-back" className="-mt-(--ui-header) -mb-(--ui-space-xs) flex h-(--ui-ctl) items-center">
+            {back}
+          </div>
+        ) : null}
+        {head}
+      </div>
+    </div>
+  )
+}
+
+export function Page(props: PageProps) {
+  const slots = usePageSlots()
+  const [overlay, setOverlay] = useState<HTMLElement | null>(null)
+  const width = props.width ?? "wide"
+  const bar = isBar({ width, header: props.header })
+  const tabbed = props.tabs !== undefined || slots.mountedTabs > 0
   return (
     <div
-      data-slot="page-toolbar"
-      hidden={!props.actions}
-      className={cn("flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2", !props.actions && "hidden")}
+      ref={setOverlay}
+      data-slot="page"
+      data-page-width={bar ? "full" : "grid"}
+      data-page-grid={bar ? undefined : width}
+      className="relative flex min-h-0 w-full flex-1 flex-col"
     >
-      <div data-slot="page-tabs" className="flex shrink-0 items-center">
-        {props.tabs}
-        <div ref={(node) => props.onSlot(node)} className="contents" />
-      </div>
-      {props.actions ? (
-        <PageToolbar className="min-w-min flex-1 basis-0 justify-end **:data-[slot=input-group]:w-auto **:data-[slot=input-group]:min-w-36 **:data-[slot=input-group]:shrink **:data-[slot=input-group]:grow-0 **:data-[slot=input-group]:basis-56">
-          {props.actions}
-        </PageToolbar>
+      <PageHead {...props} bar={bar} tabbed={tabbed} slots={slots} />
+      <SectionLoading
+        loading={props.loading ?? false}
+        resource={props.title}
+        className={cn(
+          "flex min-h-0 flex-1 scrollbar-thin flex-col overflow-y-auto overscroll-contain has-data-[page-fill]:overflow-y-hidden",
+          "[scrollbar-gutter:stable]",
+          !bar && "scroll-fade-t [--scroll-fade-t-size:--spacing(6)]",
+        )}
+      >
+        <div
+          data-slot="page-body"
+          className={cn(
+            "flex flex-1 flex-col has-data-[page-fill]:min-h-0",
+            bar
+              ? "gap-(--ui-space-2xl) px-(--ui-gutter) pt-(--page-body-top,var(--ui-gutter)) pb-(--ui-gutter)"
+              : "mx-auto w-full gap-(--ui-space-4xl) pt-(--ui-space-4xl) pb-(--page-inset)",
+          )}
+        >
+          <Slots value={slots.value}>
+            <PageRoot value={overlay}>
+              <div className="flex flex-1 flex-col gap-8 has-data-[page-fill]:min-h-0">{props.children}</div>
+            </PageRoot>
+          </Slots>
+          {props.footer ? (
+            <div className="mt-auto flex items-center justify-between gap-4 empty:hidden">{props.footer}</div>
+          ) : null}
+        </div>
+      </SectionLoading>
+    </div>
+  )
+}
+
+// oxlint-disable-next-line ren/no-comments -- With scroll, the card keeps its frame and its column names, and only its rows scroll. Its page then stops scrolling.
+export function TableCard({ scroll, ...props }: Content & { className?: string | undefined; scroll?: boolean }) {
+  const fill = scroll ? "" : undefined
+  return <div data-slot="table-card" data-page-fill={fill} data-table-scroll={fill} {...props} />
+}
+
+type TabLabel = string | readonly [label: string, count: number | undefined, icon?: ReactNode]
+type TabItems = Readonly<Record<string, TabLabel>>
+
+export function ViewTabs<const Items extends TabItems>(props: {
+  items: Items
+  value: keyof Items & string
+  onChange: (value: keyof Items & string) => void
+  label?: string
+}) {
+  const known = (value: string): value is keyof Items & string => Object.hasOwn(props.items, value)
+  return (
+    <Tabs
+      value={props.value}
+      onValueChange={(next: string) => {
+        if (known(next)) props.onChange(next)
+      }}
+    >
+      <PageTabsList aria-label={props.label} items={props.items} />
+    </Tabs>
+  )
+}
+
+export function PageTabsList({
+  items,
+  ...props
+}: Omit<ComponentProps<typeof TabsList>, "children"> & { items: TabItems }) {
+  return (
+    <TabsList {...props}>
+      {Object.entries(items).map(([value, item]) => {
+        const [label, count, icon] = typeof item === "string" ? [item] : item
+        return (
+          <TabsTrigger key={value} value={value} className="flex-none">
+            {icon}
+            {label}
+            {typeof item !== "string" && (!icon || count !== undefined) ? (
+              <span className="min-w-[1ch] text-muted-foreground tabular-nums">{count}</span>
+            ) : null}
+          </TabsTrigger>
+        )
+      })}
+    </TabsList>
+  )
+}
+
+type Heading = Pick<PageProps, "title" | "description">
+
+export function SectionTitle(props: Content) {
+  return (
+    <h2
+      data-slot="page-section-title"
+      className="ui-text-regular ui-leading-normal ui-weight-semibold wrap-anywhere ui-ink-primary"
+    >
+      {props.children}
+    </h2>
+  )
+}
+
+function SectionHeading(props: Heading) {
+  return (
+    <div className="flex flex-col gap-1">
+      <SectionTitle>{props.title}</SectionTitle>
+      {props.description ? (
+        <p className="ui-caption ui-leading-normal ui-weight-normal in-data-[page-width=grid]:ui-body in-data-[page-width=grid]:text-pretty">
+          {props.description}
+        </p>
       ) : null}
     </div>
   )
 }
 
-function PageToolbar(props: { children: ReactNode; className?: string }) {
-  return (
-    <div data-slot="page-actions" className={cn("flex min-h-8 shrink-0 items-center gap-2", props.className)}>
-      {props.children}
-    </div>
-  )
-}
-
-function PageHeader(props: PageProps) {
-  const heading = <PageHeading title={props.title} description={props.description} />
-  if (props.media)
-    return (
-      <header data-slot="page-header" className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          {props.media}
-          <div className="flex min-w-0 flex-col gap-1">{heading}</div>
-        </div>
-        {props.menu ? <div className="flex pt-1">{props.menu}</div> : null}
-      </header>
-    )
-  if (props.aside)
-    return (
-      <header data-slot="page-header" className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-col gap-1">{heading}</div>
-        <div className="flex shrink-0 items-center gap-2">{props.aside}</div>
-      </header>
-    )
-  return (
-    <header data-slot="page-header" className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2">
-      <div className="flex min-w-0 flex-col gap-1">
-        <PageHeading title={props.title} description={props.description} truncate />
-      </div>
-      {props.actions ? <PageToolbar>{props.actions}</PageToolbar> : null}
-    </header>
-  )
-}
-
-export function Page(props: PageProps) {
-  const shapeId = useShapeId(props.shape ?? "page")
-  const [slot, setSlot] = useState<HTMLElement | null>(null)
-  const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null)
-  const [mountedTabs, setMountedTabs] = useState(0)
-  const width = props.width ?? "wide"
-  const bar = width === "full" && props.header !== "heading"
-  const tabbed = props.tabs !== undefined || mountedTabs > 0
-  const actions = (
-    <>
-      {props.actions}
-      <div ref={setSlot} className="contents" />
-    </>
-  )
-  return (
-    <div
-      data-slot="page"
-      data-page-width={bar ? "full" : "grid"}
-      data-page-grid={bar ? undefined : width}
-      className="flex min-h-0 w-full flex-1 flex-col"
-    >
-      {bar ? (
-        <Fragment key="bar">
-          <header data-slot="page-bar">
-            {props.back}
-            {props.media}
-            <h1 data-slot="page-title">{props.title}</h1>
-            {props.description ? (
-              <p data-slot="page-description" title={props.description}>
-                {props.description}
-              </p>
-            ) : null}
-            {props.menu}
-            <div data-slot="page-actions">
-              {props.aside}
-              {tabbed ? null : props.actions}
-              <div ref={setSlot} className="contents" />
-            </div>
-          </header>
-          <div data-slot="page-toolbar" hidden={!tabbed}>
-            <div data-slot="page-tabs">
-              {props.tabs}
-              <div ref={setTabsSlot} className="contents" />
-            </div>
-            {tabbed && props.actions ? <div data-slot="page-tools">{props.actions}</div> : null}
-          </div>
-          {props.leading ? <div data-slot="page-leading">{props.leading}</div> : null}
-        </Fragment>
-      ) : (
-        <div className="shrink-0 scrollbar-thin [scrollbar-gutter:stable] overflow-hidden">
-          <div data-slot="page-head" className={columnHead}>
-            {props.back ? (
-              <div data-slot="page-back" className="flex">
-                {props.back}
-              </div>
-            ) : null}
-            <PageHeader {...props} actions={tabbed ? undefined : actions} />
-            <PageTabsRow tabs={props.tabs} onSlot={setTabsSlot} actions={tabbed ? actions : undefined} />
-            {props.leading ? (
-              <div data-slot="page-leading" className="flex min-h-8 items-center">
-                {props.leading}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      )}
-      <Loading
-        id={shapeId}
-        loading={props.loading ?? false}
-        label={`Loading ${props.title}`}
-        className={cn(
-          "flex min-h-0 flex-1 scrollbar-thin flex-col overflow-y-auto overscroll-contain has-data-[page-fill]:overflow-y-hidden",
-          !bar && "scroll-fade-t [--scroll-fade-t-size:--spacing(6)] [scrollbar-gutter:stable]",
-        )}
-      >
-        <div data-slot="page-body" className={cn(pageBody, !bar && columnBody)}>
-          <PageActionsSlot value={slot}>
-            <PageTabsSlot value={tabsSlot}>
-              <PageTabsCount value={setMountedTabs}>
-                <div className="flex flex-1 flex-col gap-8 has-data-[page-fill]:min-h-0">{props.children}</div>
-              </PageTabsCount>
-            </PageTabsSlot>
-          </PageActionsSlot>
-          {props.footer ? <PageFooter>{props.footer}</PageFooter> : null}
-        </div>
-      </Loading>
-    </div>
-  )
-}
-
-function PageFooter(props: { children: ReactNode }) {
-  return <div className="mt-auto flex items-center justify-between gap-4 empty:hidden">{props.children}</div>
-}
-
-// oxlint-disable-next-line ren/no-comments -- With scroll, the card keeps its frame and its column names, and only its rows scroll. Its page then stops scrolling.
-export function TableCard(props: { children: ReactNode; className?: string | undefined; scroll?: boolean }) {
-  return (
-    <div
-      data-slot="table-card"
-      data-page-fill={props.scroll ? "" : undefined}
-      data-table-scroll={props.scroll ? "" : undefined}
-      className={props.className}
-    >
-      {props.children}
-    </div>
-  )
-}
-
-export function PageTabsList(props: ComponentProps<typeof TabsList>) {
-  return <TabsList {...props} />
-}
-
-export function PageTabsTrigger(props: { value: string; count?: number | undefined; children: ReactNode }) {
-  return (
-    // ast-grep-ignore: require-tabs-list -- callers put PageTabsTrigger inside PageTabsList
-    <TabsTrigger value={props.value} className="flex-none">
-      {props.children}
-      {props.count === undefined ? null : <span className="text-muted-foreground tabular-nums">{props.count}</span>}
-    </TabsTrigger>
-  )
-}
-
-export function Section(props: {
-  title: string
-  description?: string | undefined
-  action?: ReactNode | undefined
-  children: ReactNode
-}) {
+export function Section(props: Heading & Content & { action?: ReactNode }) {
   return (
     <section data-slot="page-section" className="flex min-w-0 flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 data-slot="page-section-title" className="text-sm font-medium">
-            {props.title}
-          </h2>
-          {props.description ? (
-            <p data-slot="page-section-description" className="text-xs text-muted-foreground">
-              {props.description}
-            </p>
-          ) : null}
-        </div>
+        <SectionHeading {...props} />
         {props.action}
       </div>
       {props.children}
@@ -295,45 +322,41 @@ export function Section(props: {
   )
 }
 
-export function ToolbarSection(props: { title: string; description?: string | undefined; children: ReactNode }) {
-  const [tabs, setTabs] = useState<HTMLElement | null>(null)
-  const [actions, setActions] = useState<HTMLElement | null>(null)
+export function ToolbarSection(props: Heading & Content) {
+  const slots = usePageSlots({ tabs: "flex min-w-0 items-center", actions: "flex shrink-0 items-center gap-2" })
   return (
     <section data-slot="page-section" className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 data-slot="page-section-title" className="text-sm font-medium">
-          {props.title}
-        </h2>
-        {props.description ? (
-          <p data-slot="page-section-description" className="text-xs text-muted-foreground">
-            {props.description}
-          </p>
-        ) : null}
-      </div>
+      <SectionHeading {...props} />
       <div className="flex min-h-8 items-center justify-between gap-4">
-        <div ref={setTabs} className="flex min-w-0 items-center" />
-        <div ref={setActions} className="flex shrink-0 items-center gap-2" />
+        {slots.tabs}
+        {slots.actions}
       </div>
-      <PageActionsSlot value={actions}>
-        <PageTabsSlot value={tabs}>
-          <PageTabsCount value={null}>{props.children}</PageTabsCount>
-        </PageTabsSlot>
-      </PageActionsSlot>
+      <Slots value={slots.value}>{props.children}</Slots>
     </section>
   )
 }
 
-export function Rows(props: { children: ReactNode[] }) {
-  return (
+export function Rows(props: {
+  title?: string
+  description?: string
+  children: ReactElement | (ReactElement | ReactElement[] | null)[]
+}) {
+  const rows = Array.isArray(props.children) ? props.children.flat().filter(Boolean) : [props.children]
+  const group = (
     <ItemGroup surface="card">
-      {props.children.map((child, index) => (
-        // oxlint-disable-next-line react/no-array-index-key -- rows are positional; each child is a fixed setting row
-        <Fragment key={index}>
-          {index > 0 ? <ItemSeparator className="my-0" /> : null}
+      {rows.map((child, index) => (
+        <Fragment key={child?.key ?? index}>
+          {index > 0 ? <ItemSeparator /> : null}
           {child}
         </Fragment>
       ))}
     </ItemGroup>
+  )
+  if (!props.title) return group
+  return (
+    <Section title={props.title} description={props.description}>
+      {group}
+    </Section>
   )
 }
 
@@ -343,23 +366,19 @@ export function Row(props: {
   description?: ReactNode | undefined
   media?: ReactNode | undefined
   render?: ReactElement | undefined
-  indent?: boolean | undefined
   children?: ReactNode | undefined
 }) {
   return (
-    <Item render={props.render} data-setting-row="" data-indent={props.indent ? "" : undefined} className="gap-y-2">
+    <Item render={props.render} data-setting-row="" className="gap-y-2">
       {props.media ? (
         <ItemMedia className="group-has-[[data-slot=item-description]]/item:translate-y-0 group-has-[[data-slot=item-description]]/item:self-center">
           {props.media}
         </ItemMedia>
       ) : null}
-      <ItemContent>
-        <ItemTitle>
-          {props.title}
-          {props.badge}
-        </ItemTitle>
-        {props.description ? <ItemDescription>{props.description}</ItemDescription> : null}
-      </ItemContent>
+      <ItemSummary description={props.description}>
+        {props.title}
+        {props.badge}
+      </ItemSummary>
       {props.children ? <ItemActions className="max-w-full min-w-0">{props.children}</ItemActions> : null}
     </Item>
   )
@@ -377,82 +396,107 @@ export function StackedRow(props: { title: string; aside?: ReactNode | undefined
   )
 }
 
-export const useShapeId = (name: string) => `${Routing.useRenderedPath()}#${name}`
-
-export function RowsSample(props: { count?: number | undefined }) {
-  return (
-    <Rows>
-      {Array.from({ length: props.count ?? 4 }, (_, index) => (
-        <Row key={index} title="Loading item" description="Details for this item">
-          <span className="text-sm text-muted-foreground">Item value</span>
-        </Row>
-      ))}
-    </Rows>
-  )
+export function SectionLoading({
+  resource,
+  ...props
+}: Omit<ComponentProps<typeof Loading>, "label"> & { resource: string }) {
+  return <Loading {...props} label={`Loading ${resource}`} />
 }
 
-export function SkeletonRows(props: {
-  id?: string | undefined
-  count?: number | undefined
-  label?: string | undefined
-}) {
+type Count = { count?: number | undefined }
+const sampleRows = (row: ReactElement, length = 4) =>
+  Array.from({ length }, (_, index) => <Fragment key={index}>{row}</Fragment>)
+
+const sampleItem = (
+  <Row title="Loading item" description="Details for this item">
+    <span className="text-sm text-muted-foreground">Item value</span>
+  </Row>
+)
+
+export function RowsSample(props: Count) {
+  return <Rows>{sampleRows(sampleItem, props.count)}</Rows>
+}
+
+export function SkeletonRows({ count, ...props }: Pick<ComponentProps<typeof Loading>, "label"> & Count) {
   return (
-    <Loading id={props.id} label={props.label}>
-      <RowsSample count={props.count} />
+    <Loading {...props}>
+      <RowsSample count={count} />
     </Loading>
   )
 }
 
-export function TableSample(props: { columns: ReadonlyArray<string>; count?: number | undefined }) {
+type Column =
+  | string
+  | { label: string; className: string; hidden?: boolean; header?: ReactNode; sort?: "ascending" | "descending" }
+
+type TableProps = ComponentProps<typeof Table> & {
+  columns: ReadonlyArray<Column | null>
+  headerClassName?: string
+  bodyClassName?: string
+  empty?: ReactNode
+}
+
+export function DataTable({ columns, headerClassName, bodyClassName, empty, children, ...table }: TableProps) {
+  const headers = columns.flatMap((column) => {
+    if (column === null) return []
+    if (typeof column === "string") return <TableHead key={column}>{column}</TableHead>
+    return (
+      <TableHead key={column.label} className={column.className} aria-sort={column.sort}>
+        {column.hidden ? <span className="sr-only">{column.label}</span> : (column.header ?? column.label)}
+      </TableHead>
+    )
+  })
+  const blank = empty !== undefined && Array.isArray(children) && children.length === 0
+  return (
+    <Table {...table}>
+      <TableHeader>
+        <TableRow className={headerClassName}>{headers}</TableRow>
+      </TableHeader>
+      <TableBody className={bodyClassName}>
+        {blank ? <TableEmpty columns={headers.length}>{empty}</TableEmpty> : children}
+      </TableBody>
+    </Table>
+  )
+}
+
+function CardTable(props: TableProps) {
   return (
     <TableCard>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            {props.columns.map((column) => (
-              <TableHead key={column}>{column}</TableHead>
-            ))}
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {props.count === 0 ? <TableEmpty columns={props.columns.length}>Nothing here yet</TableEmpty> : null}
-          {Array.from({ length: props.count ?? 4 }, (_, index) => (
-            <TableRow key={index}>
-              {props.columns.map((column) => (
-                <TableCell key={column}>
-                  <span>{column === props.columns[0] ? "Loading item" : "Item details"}</span>
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+      <DataTable {...props} />
     </TableCard>
   )
 }
 
-export function PageSkeleton(props: {
-  title?: string | undefined
-  description?: string | undefined
-  width?: PageWidth | undefined
-  header?: PageLayout["header"]
-  actions?: ReactNode | undefined
-  tabs?: ReactNode | undefined
-  shape?: string | undefined
-  children?: ReactNode | undefined
-}) {
+type Sample = Count & { columns: readonly string[] }
+
+type TableLoadingProps = Sample & Content & { resource: string; pending: boolean }
+export function TableLoading({ pending, children, resource, ...sample }: TableLoadingProps) {
   return (
-    <Page
-      shape={props.shape}
-      title={props.title ?? ""}
-      description={props.description}
-      width={props.width}
-      header={props.header}
-      actions={props.actions}
-      tabs={props.tabs}
-      loading
-    >
-      {props.children ?? <RowsSample />}
+    <SectionLoading resource={resource} loading={pending}>
+      {pending ? <TableSample {...sample} /> : children}
+    </SectionLoading>
+  )
+}
+
+export function TableSample(props: Sample) {
+  const cells = props.columns.map((column) => (
+    <TableCell key={column}>
+      <span>{column === props.columns[0] ? "Loading item" : "Item details"}</span>
+    </TableCell>
+  ))
+  return (
+    <CardTable columns={props.columns} empty="Nothing here yet">
+      {sampleRows(<TableRow>{cells}</TableRow>, props.count)}
+    </CardTable>
+  )
+}
+
+type SkeletonProps = Omit<Partial<PageProps>, "title"> & { title?: string | undefined }
+
+export function PageSkeleton(props: SkeletonProps) {
+  return (
+    <Page {...props} title={props.title ?? ""} loading>
+      {props.children}
     </Page>
   )
 }
@@ -460,7 +504,10 @@ export function PageSkeleton(props: {
 export function TableEmpty(props: { columns: number; children: ReactNode }) {
   return (
     <TableRow className="hover:bg-transparent">
-      <TableCell colSpan={props.columns} className="h-24 text-center text-muted-foreground">
+      <TableCell
+        colSpan={props.columns}
+        className="h-24 text-center text-pretty wrap-anywhere whitespace-normal text-muted-foreground"
+      >
         {props.children}
       </TableCell>
     </TableRow>

@@ -1,390 +1,229 @@
-import { getRouteApi, useNavigate } from "@tanstack/react-router"
-import { useState, type ReactNode } from "react"
-import type { AppProfileInfo } from "@ren/client"
-import { useMutation, useQuery } from "@tanstack/react-query"
-import { IconPlus, IconTrash, IconUserPlus } from "@tabler/icons-react"
-import { Button } from "@ren/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@ren/ui/dropdown-menu"
+import { getRouteApi } from "@tanstack/react-router"
+import { useState } from "react"
+import { Apps, type AppProfileInfo, type AppProfileReach, type SpaceInfo } from "@ren/client"
+import { useQuery } from "@tanstack/react-query"
+import { IconApps, IconPlus, IconTrash } from "@tabler/icons-react"
 import { toast } from "@ren/ui/sonner"
-import { Tabs } from "@ren/ui/tabs"
-import { AddAppDialog } from "../../components/add-app-dialog.js"
-import { AccountList, AppGrid, AppListingSample, AppRow, AppSection, AppSheet } from "../../components/app-list.js"
-import { CustomAppDialog } from "../../components/custom-app-dialog.js"
+import { AddAppDialog, useCreateApp } from "../../components/add-app-dialog.js"
+import { actionButton } from "../../components/action-form.js"
+import {
+  AppGrid,
+  AppListingSample,
+  AppRow,
+  catalogRow,
+  AppSection,
+  SampleRows,
+  useAppDependencies,
+  useOpenApp,
+} from "../../components/app-list.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { rowBadge, rowMenuItems, type AppsTableRow } from "../../components/apps-table.js"
-
-import { PageActions, PageTabs, PageTabsList, PageTabsTrigger, useShapeId } from "../../components/page.js"
+import { appRowActions, type AppsTableRow } from "../../components/apps-table.js"
+import { PageActions, PageTabs, ViewTabs, SectionLoading } from "../../components/page.js"
 import { LoadMore } from "../../components/load-more.js"
+import { PagedResource } from "../../components/resource-table.js"
 import { afterRemoval } from "../../components/space-removal.js"
-import { RowMenu, type RowMenuItem } from "../../components/row-menu.js"
+import type { RowMenuItem } from "../../components/row-menu.js"
 import { useShown } from "../../lib/use-shown.js"
-import { Loading } from "@ren/ui/loading"
-import { ProfileDialog, type ProfileTarget } from "../../components/profile-dialog.js"
-import { ToolbarSearch } from "../../components/toolbar-search.js"
+import { fromSpace, useAccountSheet } from "../../components/profile-dialog.js"
+import { useToolbarSearch } from "../../components/toolbar-search.js"
 import { Search } from "@ren/schema/search"
-import { errorMessage } from "../../lib/errors.js"
-import { useApp, useApps } from "../../lib/use-app.js"
-import { fromApp, isBundle, listNames, source, statusOf, waitsForUser, type CatalogApp } from "../../lib/apps.js"
-import { pickerPageSize } from "../../lib/pagination.js"
+import { reportFailure } from "../../lib/errors.js"
+import { useProfileAccess } from "../../lib/use-app-profiles.js"
+import { useApps, useAppList } from "../../lib/use-app.js"
+import { source } from "../../lib/apps.js"
 import { useSpace } from "./use-space.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { SpaceFrame } from "./space-frame.js"
 
 const route = getRouteApi("/_authed/_shell/spaces/$spaceId/apps")
 
-const hiddenBy = (error: Error | null) => error?.name === "NotFoundError" || error?.name === "ForbiddenError"
-
-function AddAccount(props: { onNew: () => void; onExisting: () => void }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="sm" />}>
-        <IconPlus data-icon="inline-start" />
-        Add account
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-52">
-        <DropdownMenuGroup>
-          <DropdownMenuItem onClick={props.onNew}>
-            <IconPlus />
-            New account
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={props.onExisting}>
-            <IconUserPlus />
-            Use existing account
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function NoApps(props: { query: string; space: string; onAdd: () => void }) {
-  if (props.query.trim()) return Search.empty(props.query, "No apps")
-  return (
-    <span className="flex flex-col items-center gap-3">
-      No apps in {props.space} yet.
-      <Button variant="outline" size="sm" onClick={props.onAdd}>
-        <IconPlus data-icon="inline-start" />
-        Add app
-      </Button>
-    </span>
-  )
-}
-
 const names = (profiles: ReadonlyArray<AppProfileInfo>) => profiles.map((profile) => `“${profile.name}”`).join(", ")
 
-function useRemoveApp(space: { id: string; name: string; kind: string; membershipId: string | null }) {
-  const { api } = RouterContext.useRouterContext()
-  const access = useMutation(api["app-profile"].access.mutationOptions())
-  const shape = (() => {
-    if (space.kind === "private") return "ownPrivate"
-    return space.membershipId ? "joined" : "shared"
-  })()
-  return (row: {
-    app: CatalogApp
-    profiles: ReadonlyArray<AppProfileInfo>
-    partOf?: ReadonlyArray<string>
-  }): RowMenuItem | undefined => {
-    const app = row.app
-    const bundles = row.partOf ?? []
-    const listed = row.profiles.filter(
-      (profile) =>
-        profile.kind === "shared" && !profile.allSpaces && profile.spaces.some((each) => each.id === space.id),
-    )
-    const removable = listed.filter((profile) => profile.canRemove.includes(shape))
-    if (removable.length === 0) return undefined
-    const locked = listed.filter((profile) => !profile.canRemove.includes(shape))
-    const everywhere = row.profiles.filter((profile) => profile.allSpaces)
-    const warning = bundles.length > 0 ? `${listNames(bundles)} will show “Needs ${app.name}”.` : ""
+function useRemoveApp(space: SpaceInfo) {
+  const access = useProfileAccess(space.id)
+  const membership = space.membershipId ? "joined" : "shared"
+  const shape = space.kind === "private" ? "ownPrivate" : membership
+  return ({ app, profiles, partOf }: AppsTableRow): RowMenuItem | undefined => {
+    const { removable, locked, everywhere } = Object.groupBy(profiles, (profile) => {
+      if (profile.allSpaces) return "everywhere"
+      if (profile.kind !== "shared" || !Apps.listsSpace(profile, space.id)) return "other"
+      return profile.canRemove.includes(shape) ? "removable" : "locked"
+    })
+    if (!removable) return undefined
+    const warning = partOf?.length && `${Apps.listNames(partOf)} will show “Needs ${app.name}”.`
     const notes = [
-      everywhere.length > 0
-        ? `${names(everywhere)} ${everywhere.length === 1 ? "stays because it is" : "stay because they are"} in every space.`
-        : "",
-      locked.length > 0 ? `Only an admin can remove ${names(locked)} from ${space.name}.` : "",
-    ].filter(Boolean)
-    const kept = everywhere.length > 0 || locked.length > 0
+      everywhere &&
+        `${names(everywhere)} ${everywhere.length === 1 ? "stays because it is" : "stay because they are"} in every space.`,
+      locked && `Only an admin can remove ${names(locked)} from ${space.name}.`,
+    ]
+      .filter(Boolean)
+      .join(" ")
+    const loss = notes
+      ? `${space.name} stops using ${names(removable)}.`
+      : `The agent in ${space.name} loses ${app.name}.`
     return {
       label: `Remove from ${space.name}`,
       icon: IconTrash,
       confirm: {
         title: `Remove ${app.name} from ${space.name}?`,
-        description: [
-          kept ? `${space.name} stops using ${names(removable)}.` : `The agent in ${space.name} loses ${app.name}.`,
-          "Accounts with a sign-in are kept.",
-          ...notes,
-          warning,
-        ]
-          .filter(Boolean)
-          .join(" "),
+        description: [loss, "Accounts with a sign-in are kept.", notes, warning].filter(Boolean).join(" "),
         action: `Remove ${app.name}`,
       },
       onSelect: () =>
-        Promise.all(removable.map((profile) => access.mutateAsync({ id: profile.id, remove: [space.id] }))).then(
+        Promise.all(removable.map(access.remove)).then(
           (infos) => {
             const settings = infos.filter((info) => afterRemoval(info) === "kept")
-            const description = [
-              settings.length > 0 ? `Find ${names(settings)} in Settings → Credentials.` : "",
-              ...notes,
-            ].filter(Boolean)
-            toast.success(
-              `${app.name} removed from ${space.name}`,
-              description.length > 0 ? { description: description.join(" ") } : {},
-            )
+            const kept = settings.length && `Find ${names(settings)} in Settings → Credentials.`
+            const description = [kept, notes].filter(Boolean).join(" ")
+            toast.success(`${app.name} removed from ${space.name}`, description ? { description } : {})
           },
-          (error: unknown) =>
-            toast.error(`Couldn’t remove ${app.name} from ${space.name}`, { description: errorMessage(error) }),
+          reportFailure(`Couldn’t remove ${app.name} from ${space.name}`),
         ),
     }
   }
 }
 
-function CustomApps(props: { space: { id: string; name: string }; query: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const navigate = useNavigate()
-  const shapeId = useShapeId("custom-apps")
-  const [creating, setCreating] = useState(false)
-  const listed = useQuery(api.app.list.queryOptions({ spaceId: props.space.id, page: 1, pageSize: pickerPageSize }))
-  const owned = (listed.data?.items ?? [])
-    .filter((app) => app.ownerSpaceId === props.space.id)
-    .map(fromApp)
-    .filter((app) => Search.matches(props.query, app.name, app.description))
+function CustomApps({ space, query }: { space: SpaceInfo; query: string }) {
+  const open = useOpenApp()
+  const create = useCreateApp(space)
+  const { list, apps, pending } = useAppList({ spaceId: space.id })
+  const owned = Apps.matching(
+    apps.filter((app) => app.ownerSpaceId === space.id),
+    query,
+  )
+  const empty = list.isSuccess && !list.hasNextPage && !owned.length
+  const rows = owned.map((app) => <AppRow key={app.id} {...catalogRow(app, open)} />)
   return (
     <>
-      {!listed.isPending && owned.length === 0 ? (
-        <EmptyState
-          action={
-            props.query.trim() ? undefined : (
-              <Button variant="outline" onClick={() => setCreating(true)}>
-                <IconPlus data-icon="inline-start" />
-                Create app
-              </Button>
-            )
-          }
-        >
-          {Search.empty(props.query, `No apps made in ${props.space.name} yet.`)}
-        </EmptyState>
+      {empty ? (
+        create.empty(query)
       ) : (
-        <Loading id={shapeId} loading={listed.isPending} label="Loading apps">
-          <div data-screen="apps" className="contents">
-            <AppGrid label={`Apps made in ${props.space.name}`}>
-              {listed.isPending
-                ? Array.from({ length: 4 }, (_, index) => (
-                    <AppRow key={index} name="Team app" caption="Tools for your team’s work" />
-                  ))
-                : owned.map((app) => (
-                    <AppRow
-                      key={app.id}
-                      name={app.name}
-                      icon={app.icon}
-                      caption={app.description}
-                      onOpen={() => void navigate({ to: "/apps/$appId", params: { appId: app.id } })}
-                    />
-                  ))}
-            </AppGrid>
-          </div>
-        </Loading>
+        <PagedResource resource="apps" list={list}>
+          <SpaceFrame name="apps">
+            <AppGrid label={`Apps made in ${space.name}`}>{pending ? <SampleRows count={4} /> : rows}</AppGrid>
+          </SpaceFrame>
+        </PagedResource>
       )}
-      {creating ? <CustomAppDialog spaceId={props.space.id} onClose={() => setCreating(false)} /> : null}
+      {create.dialog}
     </>
   )
 }
 
-function InstalledApps(props: {
-  rows: ReadonlyArray<AppsTableRow>
-  total: number
-  empty: ReactNode
-  onOpen: (appId: string) => void
-  onNew: (appId: string) => void
-  onAdd: (appId: string) => void
-  remove: (row: AppsTableRow) => RowMenuItem | undefined
-}) {
-  if (props.rows.length === 0) return <EmptyState>{props.empty}</EmptyState>
-  return (
-    <div data-screen="apps" className="contents">
-      <AppSection title="Installed" count={props.total}>
-        {props.rows.map((row) => {
-          const badge = rowBadge(row)
-          return (
-            <AppRow
-              key={row.app.id}
-              name={row.app.name}
-              icon={row.app.icon}
-              caption={row.app.description}
-              attention={badge.tone !== "ok"}
-              attentionLabel={badge.title ?? badge.label}
-              onOpen={() => props.onOpen(row.app.id)}
-              action={<RowMenu label={`${row.app.name} actions`} items={rowMenuItems(row, props)} />}
-            />
-          )
-        })}
-      </AppSection>
-    </div>
-  )
-}
+const groupProfiles = (reach: AppProfileReach) => Map.groupBy(reach.profiles, (profile) => profile.appId)
+const noProfiles = groupProfiles({ profiles: [] })
 
-function AppsPills(props: { show: "custom" | undefined; onShow: (show: "installed" | "custom") => void }) {
-  return (
-    <PageTabs>
-      <Tabs
-        value={props.show ?? "installed"}
-        onValueChange={(value: string) => props.onShow(value === "custom" ? "custom" : "installed")}
-      >
-        <PageTabsList>
-          <PageTabsTrigger value="installed">Installed</PageTabsTrigger>
-          <PageTabsTrigger value="custom">Custom</PageTabsTrigger>
-        </PageTabsList>
-      </Tabs>
-    </PageTabs>
+function useInstalledApps(spaceId: string, query: string) {
+  const { api } = RouterContext.useRouterContext()
+  const reach = useQuery({
+    ...api["app-profile-reach"].space.profiles.queryOptions({ id: spaceId }),
+    refetchOnWindowFocus: "always",
+    select: groupProfiles,
+  })
+  const byApp = reach.data ?? noProfiles
+  const catalog = useApps([...byApp.keys()])
+  const pending = reach.isPending || catalog.pending
+  const installed = [...byApp].flatMap(([id, profiles]) => {
+    const app = catalog.of(id)
+    const usedIn = [...new Set(profiles.map((one) => source(one, spaceId)))].join(", ")
+    return app ? [{ app, profiles, usedIn }] : []
+  })
+  const parents = Map.groupBy(
+    installed.flatMap(({ app }) => [...new Set(app.dependsOn)].map((slug) => ({ slug, name: app.name }))),
+    (part) => part.slug,
   )
+  const deps = useAppDependencies([...parents.keys()])
+  const shown = useShown(
+    installed.filter(({ app, usedIn }) => Search.matches(query, app.name, app.description, usedIn)),
+  )
+  const details = (row: AppsTableRow): AppsTableRow => {
+    const { app, profiles } = row
+    const direct = app.dependsOn
+    const all = new Set([...direct, ...direct.flatMap(deps.children)])
+    const bundle = Apps.isBundle(app) && profiles.every((profile) => !profile.items.length)
+    const signIn = (bundle ? direct : []).flatMap((slug) => {
+      const part = deps.direct(slug)
+      const here = part && byApp.get(part.id)
+      return part && here && Apps.waitsForUser(Apps.statusOf(part, here)) ? [part] : []
+    })
+    return {
+      ...row,
+      bundle: bundle ? { total: direct.length, signIn } : undefined,
+      partOf: parents.get(app.slug)?.map((part) => part.name) ?? [],
+      needs: [...all].flatMap((slug) => {
+        const needed = deps.direct(slug) ?? deps.nested(slug)
+        return needed && !byApp.has(needed.id) ? [needed] : []
+      }),
+    }
+  }
+  const hidden = reach.error?.name === "NotFoundError" || reach.error?.name === "ForbiddenError"
+  return { hidden, pending, byApp, details, total: installed.length, shown }
 }
 
 export function SpaceAppsTab() {
-  const { api } = RouterContext.useRouterContext()
   const space = useSpace()
-  const shapeId = useShapeId("apps")
-
-  const reach = useQuery({
-    ...api["app-profile-reach"].space.profiles.queryOptions({ id: space.id }),
-    refetchOnWindowFocus: "always",
-  })
   const search = route.useSearch()
   const navigate = route.useNavigate()
-  const opened = search.app
-  const setOpened = (app: string | undefined) => void navigate({ search: (previous) => ({ ...previous, app }) })
-  const [profile, setProfile] = useState<ProfileTarget>()
+  const { query, toolbar } = useToolbarSearch("Search apps")
+  const { hidden, byApp, pending, details, total, shown } = useInstalledApps(space.id, query)
+  const account = useAccountSheet(search.app, fromSpace(space))
   const [adding, setAdding] = useState(false)
-  const remove = useRemoveApp(space)
-  const [query, setQuery] = useState("")
-  const reached = reach.data?.profiles ?? []
-  const byApp = Map.groupBy(reached, (each) => each.appId)
-  const catalog = useApps([...byApp.keys()])
-  const bundled = [...byApp.keys()].flatMap((appId) => catalog.of(appId)?.dependsOn ?? [])
-  const dependencies = useApps(bundled)
-  const nested = useApps(bundled.flatMap((slug) => dependencies.of(slug)?.dependsOn ?? []))
-  const app = useApp(opened).app
-  const here: ReadonlyArray<AppProfileInfo> = app ? (byApp.get(app.id) ?? []) : []
-  const from = { spaceId: space.id, name: space.name, members: space.memberCount, private: space.kind === "private" }
-  const installed = [...byApp.keys()].flatMap((appId) => {
-    const each = catalog.of(appId)
-    return each ? [each] : []
-  })
-  const partOf = (slug: string) =>
-    installed.filter((bundle) => bundle.dependsOn.includes(slug)).map((bundle) => bundle.name)
-  const bundleOf = (each: CatalogApp, profiles: ReadonlyArray<AppProfileInfo>) => {
-    if (!isBundle(each) || profiles.some((profile) => profile.items.length > 0)) return
-    const parts = each.dependsOn.flatMap((slug) => {
-      const part = dependencies.of(slug)
-      return part ? [part] : []
-    })
-    const signIn = parts.filter((part) => {
-      const here = byApp.get(part.id)
-      return here !== undefined && waitsForUser(statusOf(part, here))
-    })
-    return { total: each.dependsOn.length, signIn }
-  }
-  const rows = [...byApp].flatMap(([appId, profiles]) => {
-    const each = catalog.of(appId)
-    return each
-      ? [
-          {
-            app: each,
-            profiles,
-            bundle: bundleOf(each, profiles),
-            partOf: partOf(each.slug),
-            usedIn: [...new Set(profiles.map((one) => source(one, space.id)))].join(", "),
-            needs: [
-              ...new Set([
-                ...each.dependsOn,
-                ...each.dependsOn.flatMap((slug) => dependencies.of(slug)?.dependsOn ?? []),
-              ]),
-            ].flatMap((slug) => {
-              const needed = dependencies.of(slug) ?? nested.of(slug)
-              return needed && !byApp.has(needed.id) ? [needed] : []
-            }),
-          },
-        ]
-      : []
-  })
-  const shown = useShown(rows.filter((row) => Search.matches(query, row.app.name, row.app.description, row.usedIn)))
-  if (hiddenBy(reach.error))
+  const add = () => setAdding(true)
+  const create = actionButton("Add app", add, { icon: IconPlus, variant: "default" })
+  const actions = { ...account.actions, remove: useRemoveApp(space) }
+  if (hidden) return <SpaceFrame.Empty>Only members of this space see its apps.</SpaceFrame.Empty>
+  const installed = () => {
+    if (pending) return <AppListingSample title="Installed" count={4} />
+    if (shown.items.length)
+      return (
+        <SpaceFrame name="apps">
+          <AppSection title="Installed" count={total}>
+            {shown.items.map((row) => (
+              <AppRow key={row.app.id} {...appRowActions(details(row), actions)} />
+            ))}
+          </AppSection>
+        </SpaceFrame>
+      )
+    if (query.trim()) return <EmptyState>{Search.empty(query, "No apps")}</EmptyState>
     return (
-      <p className="rounded-xl border py-8 text-center text-sm text-muted-foreground">
-        Only members of this space see its apps.
-      </p>
+      <EmptyState page icon={<IconApps />} title={`No apps in ${space.name} yet`} action={create}>
+        Add an app to use its tools in any chat in this space.
+      </EmptyState>
     )
+  }
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <AppsPills
-        show={search.show}
-        onShow={(next) =>
-          void navigate({
-            search: (previous) => ({ ...previous, show: next === "custom" ? "custom" : undefined }),
-            replace: true,
-          })
-        }
-      />
-      <SpaceFrame.Tools>
-        <ToolbarSearch label="Search apps" value={query} onChange={setQuery} />
-      </SpaceFrame.Tools>
-      <PageActions>
-        <Button onClick={() => setAdding(true)}>
-          <IconPlus />
-          Add app
-        </Button>
-      </PageActions>
+      <PageTabs>
+        <ViewTabs
+          items={{ installed: "Installed", custom: "Custom" }}
+          value={search.show ?? "installed"}
+          onChange={(next) =>
+            void navigate({
+              search: (previous) => ({ ...previous, show: next === "custom" ? "custom" : undefined }),
+              replace: true,
+            })
+          }
+        />
+      </PageTabs>
+      <SpaceFrame.Tools>{toolbar}</SpaceFrame.Tools>
+      <PageActions>{create}</PageActions>
       <AddAppDialog
         space={space}
         added={new Set(byApp.keys())}
         open={adding}
         onOpenChange={setAdding}
-        onPick={(picked) => setProfile({ appId: picked.id, from })}
+        onPick={account.pick}
       />
       {search.show === "custom" ? (
         <CustomApps space={space} query={query} />
       ) : (
         <>
-          <Loading id={shapeId} loading={reach.isPending || catalog.pending} label="Loading apps">
-            {reach.isPending || catalog.pending ? (
-              <AppListingSample title="Installed" count={4} />
-            ) : (
-              <InstalledApps
-                rows={shown.items}
-                total={rows.length}
-                empty={<NoApps query={query} space={space.name} onAdd={() => setAdding(true)} />}
-                onOpen={setOpened}
-                onNew={(appId) => setProfile({ appId, from, newAccount: true })}
-                onAdd={(appId) => setProfile({ appId, from })}
-                remove={remove}
-              />
-            )}
-          </Loading>
+          <SectionLoading resource="apps" loading={pending}>
+            {installed()}
+          </SectionLoading>
           <LoadMore more={shown.more} onMore={shown.next} />
         </>
       )}
-      <AppSheet app={app} onClose={() => setOpened(undefined)}>
-        {app ? (
-          <AccountList
-            title="Accounts"
-            app={app}
-            actions={
-              <AddAccount
-                onNew={() => setProfile({ appId: app.id, from, newAccount: true })}
-                onExisting={() => setProfile({ appId: app.id, from, existing: true })}
-              />
-            }
-            profiles={here}
-            empty={`No ${app.name} accounts in ${space.name} yet`}
-            from={from}
-            onOpen={(each) => setProfile({ appId: each.appId, profileId: each.id, from, edit: true })}
-          />
-        ) : null}
-      </AppSheet>
-      {profile ? <ProfileDialog {...profile} onClose={() => setProfile(undefined)} /> : null}
+      {account.sheet(account.id ? (byApp.get(account.id) ?? []) : [])}
     </div>
   )
 }

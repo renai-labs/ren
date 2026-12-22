@@ -1,47 +1,36 @@
-import { useRef, useState, type ComponentProps, type SyntheticEvent } from "react"
+import { useRef, useState, type SyntheticEvent } from "react"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { IconAlertTriangle, IconDownload } from "@tabler/icons-react"
-import { Button } from "@ren/ui/button"
+import { IconButton } from "@ren/ui/button"
 import { cn } from "cn"
-import { formatBytes } from "../lib/format.js"
+import { Bytes } from "@ren/util/bytes"
 import { useDriveFile } from "../lib/use-drive-file.js"
 
 const shared: { playing: HTMLMediaElement | undefined; muted: boolean } = { playing: undefined, muted: false }
+type MediaEvent = SyntheticEvent<HTMLMediaElement>
 
-function MediaBody(props: {
-  kind: "video" | "audio"
-  url: string | undefined
-  failed: boolean
-  media: ComponentProps<"video"> & ComponentProps<"audio">
-}) {
-  const video = props.kind === "video"
-  if (props.failed)
-    return (
-      <div role="alert" className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
-        <IconAlertTriangle className="size-4 shrink-0" />
-        This {props.kind} can’t play in your browser
-      </div>
-    )
-  if (!props.url) return <div className={cn("w-full bg-muted", video ? "aspect-video" : "h-10 rounded-full")} />
-  // oxlint-disable-next-line jsx-a11y/media-has-caption -- Drive files carry no caption track.
-  if (!video) return <audio {...props.media} src={props.url} className="h-10 w-full" />
-  return (
-    // oxlint-disable-next-line jsx-a11y/media-has-caption -- Drive files carry no caption track.
-    <video {...props.media} src={`${props.url}#t=0.001`} playsInline className="aspect-video w-full bg-black" />
-  )
+export type DriveItem = { spaceId: string | undefined; file: SessionMessage.DriveFile }
+
+export function useDriveCard({ spaceId, file }: DriveItem, options?: { near: boolean; label?: string }) {
+  const drive = useDriveFile(spaceId, file, options)
+  const prefix = options?.label ? `${options.label} · ` : ""
+  return {
+    drive,
+    description: drive.deleted ? "Not in the drive" : prefix + Bytes.format(file.size),
+    download: drive.deleted
+      ? undefined
+      : { icon: IconDownload, "aria-label": `Download ${file.name}`, onClick: drive.download },
+  }
 }
 
-export function MediaPlayer(props: {
-  spaceId: string | undefined
-  file: SessionMessage.DriveFile
-  kind: "video" | "audio"
-}) {
-  const drive = useDriveFile(props.spaceId, props.file)
-  const [src, setSrc] = useState<string>()
-  const [failed, setFailed] = useState(false)
+export function MediaPlayer(props: DriveItem & { kind: "video" | "audio" }) {
+  const { drive, description, download } = useDriveCard(props)
+  const [src, setSrc] = useState<string | null>()
+  const failed = src === null
   const resume = useRef<{ time: number; playing: boolean }>(undefined)
   const url = src ?? drive.url
-  const video = props.kind === "video"
+  const Player = props.kind
+  const video = Player === "video"
   const name = props.file.name
   const boxed = video || failed || drive.deleted
   const media = {
@@ -51,30 +40,41 @@ export function MediaPlayer(props: {
     controls: true,
     preload: "metadata",
     "aria-label": name,
-    onError: (event: SyntheticEvent<HTMLMediaElement>) => {
-      const element = event.currentTarget
-      if (resume.current || element.error?.code === MediaError.MEDIA_ERR_DECODE) {
-        setFailed(true)
-        return
-      }
+    onError: ({ currentTarget: element }: MediaEvent) => {
+      if (resume.current || element.error?.code === MediaError.MEDIA_ERR_DECODE) return setSrc(null)
       resume.current = { time: element.currentTime, playing: !element.paused }
-      void drive.refresh().then((next) => (next && next !== url ? setSrc(next) : setFailed(true)))
+      void drive.refresh().then((next) => setSrc(next && next !== url ? next : null))
     },
-    onLoadedMetadata: (event: SyntheticEvent<HTMLMediaElement>) => {
+    onLoadedMetadata: ({ currentTarget: element }: MediaEvent) => {
       const saved = resume.current
       resume.current = undefined
       if (!saved) return
-      event.currentTarget.currentTime = saved.time
-      if (saved.playing) void event.currentTarget.play().catch(() => undefined)
+      element.currentTime = saved.time
+      if (saved.playing) void element.play().catch(() => undefined)
     },
-    onPlay: (event: SyntheticEvent<HTMLMediaElement>) => {
-      if (shared.playing !== event.currentTarget) shared.playing?.pause()
-      shared.playing = event.currentTarget
+    onPlay: ({ currentTarget: element }: MediaEvent) => {
+      if (shared.playing !== element) shared.playing?.pause()
+      shared.playing = element
     },
-    onVolumeChange: (event: SyntheticEvent<HTMLMediaElement>) => {
+    onVolumeChange: (event: MediaEvent) => {
       shared.muted = event.currentTarget.muted
     },
   } as const
+  const player = () => {
+    if (drive.deleted) return null
+    if (failed)
+      return (
+        <div role="alert" className="flex items-center gap-2 p-3 text-sm text-muted-foreground">
+          <IconAlertTriangle className="size-4 shrink-0" />
+          This {props.kind} can’t play in your browser
+        </div>
+      )
+    if (!url) return <div className={cn("w-full bg-muted", video ? "aspect-video" : "h-10 rounded-full")} />
+    const source = video
+      ? { src: `${url}#t=0.001`, playsInline: true, className: "aspect-video w-full bg-black" }
+      : { src: url, className: "h-10 w-full" }
+    return <Player {...media} {...source} />
+  }
   return (
     <div
       data-slot="media-player"
@@ -84,26 +84,11 @@ export function MediaPlayer(props: {
         video ? "max-w-md" : "max-w-sm",
       )}
     >
-      {drive.deleted ? null : <MediaBody kind={props.kind} url={url} failed={failed} media={media} />}
-      <div
-        data-slot="media-caption"
-        className={cn("flex items-center gap-2 px-3 py-1.5 text-xs", boxed && !drive.deleted && "border-t")}
-      >
+      {player()}
+      <div className={cn("flex items-center gap-2 px-3 py-1.5 text-xs", boxed && !drive.deleted && "border-t")}>
         <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-        <span className="shrink-0 text-muted-foreground tabular-nums">
-          {drive.deleted ? "Not in the drive" : formatBytes(props.file.size)}
-        </span>
-        {drive.deleted ? null : (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="text-muted-foreground"
-            aria-label={`Download ${name}`}
-            onClick={drive.download}
-          >
-            <IconDownload />
-          </Button>
-        )}
+        <span className="shrink-0 text-muted-foreground tabular-nums">{description}</span>
+        {download ? <IconButton {...download} className="text-muted-foreground" /> : null}
       </div>
     </div>
   )

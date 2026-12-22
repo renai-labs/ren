@@ -1,54 +1,184 @@
 import { Search } from "@ren/schema/search"
-import { RelativeTime } from "@ren/util/relative-time"
-import { useState } from "react"
-import type { RenInferenceKey, RenInferenceKeyStatus, RenInferenceKeyUsage } from "@ren/client"
 import type { RenInference } from "@ren/schema/ren-inference"
-import { Session } from "@ren/schema/session"
-import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
+import { RelativeTime } from "@ren/util/relative-time"
+import { useState, type ReactNode } from "react"
+import type { RenInferenceKey, RenInferenceKeyStatus, RenInferenceKeyUsage } from "@ren/client"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { getRouteApi, Link } from "@tanstack/react-router"
-import { IconArrowLeft, IconChevronRight, IconKey, IconPlus, IconRefresh, IconTrash } from "@tabler/icons-react"
-import { Button, buttonVariants } from "@ren/ui/button"
-import { formatUsd } from "@ren/ui/format"
-import { toast } from "@ren/ui/sonner"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@ren/ui/table"
-import { Tabs } from "@ren/ui/tabs"
+import { IconArrowLeft, IconPlus, IconRefresh, IconTrash } from "@tabler/icons-react"
+import { Alert, AlertDescription } from "@ren/ui/alert"
+import { Button } from "@ren/ui/button"
+import { DialogPanel, OpenDialog } from "@ren/ui/dialog"
+import { formatCount, formatTokens } from "@ren/ui/format"
+import { TableCell, TableRow } from "@ren/ui/table"
 import { formatShortDate } from "@ren/ui/time"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
+import { Tip } from "@ren/ui/tooltip"
 import { cn } from "cn"
+import { InputField, useFieldError } from "../../components/action-form.js"
+import { Copyable, CopyResult, IssueForm } from "../../components/copyable.js"
+import { KeyCell, keyMenu } from "../../components/credentials-table.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, PageTabsList, PageTabsTrigger, TableCard, TableEmpty } from "../../components/page.js"
-import { pageLayouts } from "../../lib/page-layout.js"
+import { pageBack, DataTable, Page, ViewTabs } from "../../components/page.js"
 import { PeriodSelect } from "../../components/period-select.js"
-import { RowMenu, type RowMenuItem } from "../../components/row-menu.js"
-import { StatusBadge, type StatusTone } from "../../components/status-badge.js"
-import { ToolbarSearch } from "../../components/toolbar-search.js"
-import { errorMessage } from "../../lib/errors.js"
+import { ResourceTable, RowLabel } from "../../components/resource-table.js"
+import { applyToRows } from "../../components/row-selection.js"
+import { Stat } from "../../components/stat.js"
+import { StatusBadge } from "../../components/status-badge.js"
+import { ClearFilters, ToolbarSearch } from "../../components/toolbar-search.js"
+import { canAdministerOptions } from "../../lib/auth.js"
+import { feedback } from "../../lib/errors.js"
+import { SessionModel } from "@ren/schema/session/model"
+import { Insights } from "../../lib/insights.js"
 import { Loader } from "../../lib/loader.js"
+import { settingsPages } from "../../lib/page-layout.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { useMe } from "../../lib/use-me.js"
-import { useMembers } from "../../lib/use-members.js"
+import { useMemberOptions } from "../../lib/use-members.js"
+import { useModels } from "../../lib/use-models.js"
 import { useNow } from "../../lib/use-now.js"
-import { useCanAdminister } from "../../lib/use-organization.js"
-import { CreateKeyDialog } from "./create-key-dialog.js"
-import { KeyUsage } from "./key-usage.js"
-import { dollars, periods } from "./periods.js"
 
 const route = getRouteApi("/_authed/_shell/settings/providers/keys")
 
-const modelsProbe = Session.ID.create()
+const periods: ReadonlyArray<{ readonly value: RenInference.Period; readonly label: string }> = Insights.periods
 
-const statuses: Record<RenInferenceKeyStatus, { label: string; tone: StatusTone; hint?: string }> = {
-  active: { label: "Active", tone: "ok" },
-  revoke_pending: {
-    label: "Revoking",
-    tone: "warn",
-    hint: "Ren couldn’t revoke the key yet, so it still works. Ren tries again every 5 minutes.",
-  },
-  revoked: { label: "Revoked", tone: "neutral" },
-  expired: { label: "Expired", tone: "neutral" },
+const tokens = [
+  ["inputTokens", "Input"],
+  ["outputTokens", "Output"],
+  ["reasoningTokens", "Reasoning"],
+  ["cacheReadTokens", "Cache read"],
+  ["cacheWriteTokens", "Cache write"],
+] as const
+
+const usageColumns = [
+  "Model",
+  "Paid by",
+  ...["Calls", ...tokens.map((token) => token[1]), "Cost"].map((label) => ({ label, className: "text-right" })),
+]
+
+const charge = (microUsd: number) =>
+  microUsd ? Insights.money(microUsd) : <span className="text-muted-foreground">$0.00</span>
+
+function KeyUsage(props: {
+  usage: RenInferenceKeyUsage | undefined
+  period: RenInference.Period
+  modelNames: ReadonlyMap<string, string>
+}) {
+  const usage = props.usage
+  if (!usage)
+    return (
+      <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+        {`No calls in the last ${Insights.daysOf(props.period)} days.`}
+      </p>
+    )
+  const own = usage.models.reduce((sum, line) => (line.payer === "customer" ? sum + line.calls : sum), 0)
+  const subscription = own > 0 && `${Math.round((own / usage.calls) * 100)}% on your subscription`
+  const failure = Insights.failureRate(usage.failed, usage.calls)
+  const total = usage.models.reduce(
+    (sum, line) => sum + line.inputTokens + line.outputTokens + line.cacheReadTokens + line.cacheWriteTokens,
+    0,
+  )
+  return (
+    <div className="flex flex-col gap-4 rounded-lg bg-muted/50 p-4">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Stat label="Charged" value={Insights.money(usage.charged)} />
+        <Stat label="Calls" value={formatCount(usage.calls)} detail={subscription} />
+        <Stat label="Failed" value={formatCount(usage.failed)} detail={failure} />
+        <Stat label="Tokens" value={formatTokens(total)} />
+      </div>
+      <DataTable headerClassName="hover:bg-transparent" columns={usageColumns}>
+        {usage.models.map((line) => (
+          <TableRow key={`${line.model}:${line.payer}`} className="hover:bg-transparent">
+            <TableCell>
+              <RowLabel code={line.model}>{props.modelNames.get(line.model) ?? line.model}</RowLabel>
+            </TableCell>
+            <TableCell className="text-muted-foreground">
+              {line.payer === "customer" ? "Your subscription" : "Ren credits"}
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{formatCount(line.calls)}</TableCell>
+            {tokens.map(([key]) => (
+              <TableCell key={key} className="text-right tabular-nums">
+                {line[key] === 0 ? "—" : formatTokens(line[key])}
+              </TableCell>
+            ))}
+            <TableCell className="text-right font-medium tabular-nums">{charge(line.cost)}</TableCell>
+          </TableRow>
+        ))}
+      </DataTable>
+      <p className="text-xs text-muted-foreground">
+        Calls on your own Claude or ChatGPT subscription are not charged. Input excludes cache reads and writes.
+      </p>
+    </div>
+  )
 }
 
-const isLive = (key: RenInferenceKey) => key.status === "active" || key.status === "revoke_pending"
+function CreateKeyDialog(props: { onClose: () => void }) {
+  const create = RouterContext.useAction((api) => api["ren-inference"].key.create, { gcTime: 0 })
+  const validation = useFieldError()
+  const created = create.data
+  return (
+    <OpenDialog onClose={props.onClose}>
+      <DialogPanel
+        title={created ? "Copy your key" : "Create inference key"}
+        description={
+          created
+            ? "Use the key and the base URL in Claude Code, Codex or your script."
+            : settingsPages.inferenceKeys.description
+        }
+      >
+        {created ? (
+          <>
+            <Alert>
+              <AlertDescription>
+                Ren shows this key only once. Store it somewhere safe before you close.
+              </AlertDescription>
+            </Alert>
+            <CopyResult>
+              <Copyable id="created-key" label="Key" value={created.secret} />
+              <Copyable id="created-base-url" label="Base URL" value={created.baseUrl} />
+            </CopyResult>
+          </>
+        ) : (
+          <IssueForm
+            action={create}
+            choices={["never", "7d", "30d", "1y"]}
+            initial="never"
+            submit="Create key"
+            hint="After it expires, calls with the key fail."
+            onSubmit={(expiresIn, form, read) => {
+              const name = read("name")
+              if (!name) return validation.reject(form, "key-name", "Enter a name.")
+              create.mutate({ name, expiresIn })
+            }}
+          >
+            <InputField
+              {...validation.input("key-name")}
+              name="name"
+              label="Name"
+              maxLength={64}
+              placeholder="Work laptop"
+            />
+          </IssueForm>
+        )}
+      </DialogPanel>
+    </OpenDialog>
+  )
+}
+
+const statuses: Record<RenInferenceKeyStatus, ReactNode> = {
+  active: <StatusBadge tone="ok">Active</StatusBadge>,
+  revoked: <StatusBadge tone="neutral">Revoked</StatusBadge>,
+  expired: <StatusBadge tone="neutral">Expired</StatusBadge>,
+  revoke_pending: (
+    <Tip
+      label="Ren couldn’t revoke the key yet, so it still works. Ren tries again every 5 minutes."
+      className="max-w-64"
+    >
+      <Button variant="ghost" size="sm" className="relative z-10 h-auto p-0">
+        <StatusBadge tone="warn">Revoking</StatusBadge>
+      </Button>
+    </Tip>
+  ),
+}
 
 const sampleKeys: ReadonlyArray<RenInferenceKey> = Array.from({ length: 3 }, (_, index) => ({
   id: `sample-${index}`,
@@ -62,373 +192,179 @@ const sampleKeys: ReadonlyArray<RenInferenceKey> = Array.from({ length: 3 }, (_,
   canRevoke: false,
 }))
 
-function Expires(props: { expiresAt: string | null; now: number }) {
-  if (!props.expiresAt) return <span className="text-muted-foreground">Never</span>
-  if (Date.parse(props.expiresAt) <= props.now)
-    return <span className="text-muted-foreground">{formatShortDate(props.expiresAt)}</span>
-  return (
-    <span title={formatShortDate(props.expiresAt)} className="text-muted-foreground">
-      {RelativeTime.format(props.expiresAt, props.now)}
-    </span>
-  )
-}
+const byKey = (rows: RenInferenceKeyUsage[]) => new Map(rows.map((row) => [row.keyId, row]))
 
-function Status(props: { status: RenInferenceKeyStatus }) {
-  const status = statuses[props.status]
-  if (!status.hint) return <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<Button variant="ghost" size="sm" className="relative z-10 h-auto p-0" />}>
-        <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-      </TooltipTrigger>
-      <TooltipContent className="max-w-64">{status.hint}</TooltipContent>
-    </Tooltip>
-  )
-}
-
-function KeyName(props: { keyInfo: RenInferenceKey; open: boolean; onToggle: () => void }) {
-  return (
-    <span className="flex min-w-0 items-center gap-3">
-      <IconChevronRight
-        className={cn(
-          "size-4 shrink-0 text-muted-foreground transition-transform duration-150",
-          props.open && "rotate-90",
-        )}
-      />
-      <IconKey className="size-4 shrink-0 text-muted-foreground" />
-      <span className="flex min-w-0 flex-col">
-        <Button
-          variant="link"
-          aria-expanded={props.open}
-          aria-controls={`usage-${props.keyInfo.id}`}
-          title={props.keyInfo.name}
-          onClick={props.onToggle}
-          className="block h-auto max-w-full min-w-0 truncate p-0 text-left font-normal text-foreground after:absolute after:inset-0 hover:no-underline focus-visible:ring-0 focus-visible:after:ring-3 focus-visible:after:ring-ring/50 active:not-aria-[haspopup]:scale-none"
-        >
-          {props.keyInfo.name}
-        </Button>
-        <span className="truncate font-mono text-xs text-muted-foreground">{props.keyInfo.prefix}…</span>
-      </span>
-    </span>
-  )
-}
-
-function actionsFor(key: RenInferenceKey, onRevoke: () => Promise<unknown>): ReadonlyArray<RowMenuItem> {
-  if (!key.canRevoke) return []
-  if (key.status === "revoke_pending") return [{ label: "Retry revoke", icon: IconRefresh, onSelect: onRevoke }]
-  return [
-    {
-      label: "Revoke",
-      icon: IconTrash,
-      onSelect: onRevoke,
-      confirm: {
-        title: `Revoke ${key.name}?`,
-        description: `Anything that uses ${key.name} stops working at once. You can’t undo this.`,
-        action: "Revoke",
-      },
-    },
-  ]
-}
-
-function Charged(props: { usage: RenInferenceKeyUsage | undefined }) {
-  const charged = props.usage?.charged ?? 0
-  if (charged === 0) return <span className="text-muted-foreground">$0.00</span>
-  return <>{formatUsd(dollars(charged))}</>
-}
-
-function KeyRow(props: {
-  keyInfo: RenInferenceKey
-  usage: RenInferenceKeyUsage | undefined
-  owner: string | undefined
-  open: boolean
-  now: number
-  onToggle: () => void
-  onRevoke: () => Promise<unknown>
-}) {
-  const key = props.keyInfo
-  return (
-    <TableRow
-      data-state={props.open ? "selected" : undefined}
-      className={cn("relative cursor-pointer", props.open && "hover:bg-muted/50")}
-    >
-      <TableCell>
-        <KeyName keyInfo={key} open={props.open} onToggle={props.onToggle} />
-      </TableCell>
-      {props.owner === undefined ? null : (
-        <TableCell className="truncate text-muted-foreground">{props.owner}</TableCell>
-      )}
-      <TableCell className="text-muted-foreground">
-        {key.lastUsedAt ? RelativeTime.format(key.lastUsedAt, props.now) : "Never used"}
-      </TableCell>
-      <TableCell>
-        <Expires expiresAt={key.expiresAt} now={props.now} />
-      </TableCell>
-      <TableCell className="text-right tabular-nums">
-        <Charged usage={props.usage} />
-      </TableCell>
-      <TableCell>
-        <Status status={key.status} />
-      </TableCell>
-      <TableCell className="relative z-10">
-        <RowMenu label={`${key.name} actions`} items={actionsFor(key, props.onRevoke)} />
-      </TableCell>
-    </TableRow>
-  )
-}
-
-function NoRows(props: { columns: number; query: string; onClear: () => void }) {
-  return (
-    <TableEmpty columns={props.columns}>
-      {props.query ? (
-        <span className="flex flex-col items-center gap-2">
-          No keys match “{props.query}”.
-          <Button variant="outline" size="sm" onClick={props.onClear}>
-            Clear search
-          </Button>
-        </span>
-      ) : (
-        "No active keys. Switch to All to see revoked and expired keys."
-      )}
-    </TableEmpty>
-  )
-}
-
-function useKeyData(period: RenInference.Period) {
-  const { api } = RouterContext.useRouterContext()
-  const list = useQuery({
-    ...api["ren-inference"].key.list.queryOptions(),
-    ...Loader.required,
-  })
-  const usage = useQuery({
-    ...api["ren-inference"].key.usage.queryOptions({ period }),
-    placeholderData: keepPreviousData,
-  })
-  const models = useQuery(api.chat.models.queryOptions({ id: modelsProbe }))
-  const revoke = useMutation(api["ren-inference"].key.revoke.mutationOptions())
-  return {
-    list,
-    usage: new Map((usage.data ?? []).map((each) => [each.keyId, each])),
-    modelNames: new Map(
-      (models.data?.models ?? []).flatMap((model) => [
-        [model.id, model.name],
-        [`${model.providerID}/${model.id}`, model.name],
-      ]),
-    ),
-    revoke: (key: RenInferenceKey) =>
-      revoke.mutateAsync(
-        { id: key.id },
-        {
-          onSuccess: () => toast.success(`${key.name} revoked`),
-          onError: (error) => {
-            toast.error(`Couldn’t revoke ${key.name}`, {
-              description: errorMessage(error),
-            })
-            void list.refetch()
-          },
-        },
-      ),
-  }
-}
-
-function KeyEntry(props: {
-  keyInfo: RenInferenceKey
-  data: ReturnType<typeof useKeyData>
-  owner: string | undefined
-  open: boolean
-  columns: number
-  period: RenInference.Period
-  now: number
-  onToggle: () => void
-}) {
-  const key = props.keyInfo
-  return (
-    <>
-      <KeyRow
-        keyInfo={key}
-        usage={props.data.usage.get(key.id)}
-        owner={props.owner}
-        open={props.open}
-        now={props.now}
-        onToggle={props.onToggle}
-        onRevoke={() => props.data.revoke(key)}
-      />
-      {props.open ? (
-        <TableRow className="hover:bg-transparent">
-          <TableCell id={`usage-${key.id}`} colSpan={props.columns} className="pt-0 whitespace-normal">
-            <KeyUsage usage={props.data.usage.get(key.id)} period={props.period} modelNames={props.data.modelNames} />
-          </TableCell>
-        </TableRow>
-      ) : null}
-    </>
-  )
+function useFilters() {
+  const navigate = route.useNavigate()
+  const { search, onSearchChange: update } = Insights.bindSearch(route.useSearch(), (options) => void navigate(options))
+  const setQuery = (q: string) => update({ q: q || undefined })
+  return { ...search, period: search.period ?? Insights.defaultPeriod, update, setQuery }
 }
 
 function KeysTable(props: {
   keys: ReadonlyArray<RenInferenceKey>
-  data: ReturnType<typeof useKeyData>
-  ownerOf: ((key: RenInferenceKey) => string) | undefined
-  openKey: string | undefined
-  query: string
-  period: RenInference.Period
-  now: number
-  onToggle: (key: RenInferenceKey) => void
-  onClear: () => void
+  filters: ReturnType<typeof useFilters>
+  admin: boolean
+  refetch: () => Promise<unknown>
 }) {
-  const columns = props.ownerOf ? 7 : 6
+  const service = RouterContext.useRouterContext().api["ren-inference"].key
+  const write = RouterContext.useWrite()
+  const { period, update, setQuery } = props.filters
+  const query = props.filters.q?.trim() ?? ""
+  const now = useNow()
+  const userId = useMe().user.id
+  const members = useQuery({ ...useMemberOptions(), enabled: props.admin, ...Loader.required })
+  const self = members.data?.find((member) => member.id === userId)?.memberId
+  const owner = (key: RenInferenceKey) => (key.owner.memberId === self ? "You" : (key.owner.name ?? "—"))
+  const usage = useQuery({
+    ...service.usage.queryOptions({ period }),
+    placeholderData: keepPreviousData,
+    select: byKey,
+  })
+  const modelNames = new Map(
+    useModels().models.flatMap((model) => [
+      [model.id, model.name],
+      [SessionModel.key(model), model.name],
+    ]),
+  )
+  const open = (key: RenInferenceKey) => key.id === props.filters.key
+  const actions = (key: RenInferenceKey) => {
+    if (!key.canRevoke) return []
+    const retry = key.status === "revoke_pending"
+    const result = feedback(`${key.name} revoked`, `Couldn’t revoke ${key.name}`)
+    const onSelect = () =>
+      write(service.revoke, { id: key.id }).then(result.onSuccess, (error: unknown) => {
+        result.onError(error)
+        void props.refetch()
+        if (!retry) throw error
+      })
+    if (retry) return [{ label: "Retry revoke", icon: IconRefresh, onSelect }]
+    const confirm = {
+      title: `Revoke ${key.name}?`,
+      description: `Anything that uses ${key.name} stops working at once. You can’t undo this.`,
+      action: "Revoke",
+    }
+    return [{ label: "Revoke", icon: IconTrash, onSelect, confirm }]
+  }
   return (
-    <TableCard>
-      <Table className="table-fixed">
-        <TableHeader>
+    <ResourceTable
+      fixed
+      selection={{
+        label: "inference keys",
+        name: (key) => key.name,
+        copy: { "Copy names": (key) => key.name },
+        remove: {
+          action: "Revoke",
+          allowed: (key) => key.canRevoke && key.status === "active",
+          description: "Anything using these keys stops working at once. You can’t undo this.",
+          run: (keys) =>
+            applyToRows(keys, (key) => write(service.revoke, { id: key.id }), "Keys revoked").then(() =>
+              props.refetch(),
+            ),
+        },
+      }}
+      headerClassName="hover:bg-transparent"
+      rows={props.keys.filter((key) =>
+        Search.matches(query, key.name, key.prefix, props.admin ? owner(key) : undefined),
+      )}
+      columns={{
+        Key: (key) => (
+          <KeyCell item={key} expanded={open(key)} onClick={() => update({ key: open(key) ? undefined : key.id })} />
+        ),
+        Owner: props.admin && { width: "w-36", className: "truncate text-muted-foreground", cell: owner },
+        "Last used": {
+          width: "w-32",
+          className: "text-muted-foreground",
+          cell: (key) => (key.lastUsedAt ? RelativeTime.format(key.lastUsedAt, now) : "Never used"),
+        },
+        Expires: {
+          width: "w-28",
+          cell: ({ expiresAt }) => {
+            const date = expiresAt ? formatShortDate(expiresAt) : "Never"
+            const future = expiresAt !== null && Date.parse(expiresAt) > now
+            return (
+              <span title={future ? date : undefined} className="text-muted-foreground">
+                {future ? RelativeTime.format(expiresAt, now) : date}
+              </span>
+            )
+          },
+        },
+        Charged: {
+          width: "w-28 text-right",
+          className: "text-right tabular-nums",
+          cell: (key) => charge(usage.data?.get(key.id)?.charged ?? 0),
+        },
+        Status: { width: "w-28", cell: (key) => statuses[key.status] },
+        "": keyMenu(actions),
+      }}
+      tr={(key) => ({
+        "data-state": open(key) ? "selected" : undefined,
+        className: cn("relative cursor-pointer", open(key) && "hover:bg-muted/50"),
+      })}
+      after={(key, span) =>
+        open(key) ? (
           <TableRow className="hover:bg-transparent">
-            <TableHead>Key</TableHead>
-            {props.ownerOf ? <TableHead className="w-36">Owner</TableHead> : null}
-            <TableHead className="w-32">Last used</TableHead>
-            <TableHead className="w-28">Expires</TableHead>
-            <TableHead className="w-28 text-right">Charged</TableHead>
-            <TableHead className="w-28">Status</TableHead>
-            <TableHead className="w-15" />
+            <TableCell id={`usage-${key.id}`} colSpan={span} className="pt-0 whitespace-normal">
+              <KeyUsage usage={usage.data?.get(key.id)} period={period} modelNames={modelNames} />
+            </TableCell>
           </TableRow>
-        </TableHeader>
-        <TableBody>
-          {props.keys.length === 0 ? <NoRows columns={columns} query={props.query} onClear={props.onClear} /> : null}
-          {props.keys.map((key) => (
-            <KeyEntry
-              key={key.id}
-              keyInfo={key}
-              data={props.data}
-              owner={props.ownerOf?.(key)}
-              open={props.openKey === key.id}
-              columns={columns}
-              period={props.period}
-              now={props.now}
-              onToggle={() => props.onToggle(key)}
-            />
-          ))}
-        </TableBody>
-      </Table>
-    </TableCard>
+        ) : null
+      }
+      empty={
+        query ? (
+          <ClearFilters message={`No keys match “${query}”.`} label="Clear search" onClear={() => setQuery("")} />
+        ) : (
+          "No active keys. Switch to All to see revoked and expired keys."
+        )
+      }
+    />
   )
-}
-
-function filtered(
-  keys: ReadonlyArray<RenInferenceKey>,
-  filters: {
-    status: "active" | "all"
-    query: string
-    ownerOf: ((key: RenInferenceKey) => string) | undefined
-  },
-) {
-  return keys.filter(
-    (key) =>
-      (filters.status === "all" || isLive(key)) &&
-      Search.matches(filters.query, key.name, key.prefix, filters.ownerOf?.(key)),
-  )
-}
-
-function useOwnerOf() {
-  const me = useMe()
-  const self = useMembers().members.find((member) => member.id === me.user.id)?.memberId
-  const isAdmin = useCanAdminister()
-  return isAdmin ? (key: RenInferenceKey) => (key.owner.memberId === self ? "You" : (key.owner.name ?? "—")) : undefined
 }
 
 export function InferenceKeysPage() {
-  const search = route.useSearch()
-  const navigate = route.useNavigate()
-  const ownerOf = useOwnerOf()
-  const now = useNow()
+  const filters = useFilters()
+  const { status = "active", period, update, setQuery, q = "" } = filters
+  const access = useQuery({ ...canAdministerOptions(RouterContext.useRouterContext().auth), ...Loader.required })
+  const admin = access.data === true
   const [creating, setCreating] = useState(false)
-  const period = search.period ?? "30d"
-  const status = search.status ?? "active"
-  const query = search.q?.trim() ?? ""
-  const data = useKeyData(period)
-  const update = (next: {
-    key?: string | undefined
-    status?: "active" | "all"
-    period?: RenInference.Period
-    q?: string | undefined
-  }) =>
-    void navigate({
-      search: (previous) => ({ ...previous, ...next }),
-      replace: true,
-    })
-  const keys = data.list.data?.keys ?? sampleKeys
-  const live = keys.filter(isLive)
+  const list = RouterContext.useRead((api) => api["ren-inference"].key.list, undefined, Loader.required)
+  const keys = access.isPending ? sampleKeys : (list.data?.keys ?? sampleKeys)
+  const live = keys.filter((key) => key.status === "active" || key.status === "revoke_pending")
   return (
     <Page
-      {...pageLayouts.inferenceKeys}
-      title="Inference keys"
-      description="Call Ren’s models from Claude Code, Codex, scripts and other tools."
-      loading={data.list.isPending}
+      {...settingsPages.inferenceKeys}
+      loading={access.isPending || list.isPending}
       back={
-        <Link
-          to="/settings/providers"
-          className={buttonVariants({
-            variant: "ghost",
-            size: "sm",
-            className: "px-0 text-muted-foreground has-[>svg]:px-0",
-          })}
-        >
+        <Link to="/settings/providers" className={pageBack}>
           <IconArrowLeft />
           Back to providers
         </Link>
       }
       tabs={
-        <Tabs value={status} onValueChange={(value: string) => update({ status: value === "all" ? "all" : "active" })}>
-          <PageTabsList aria-label="Key status">
-            <PageTabsTrigger value="active" count={live.length}>
-              Active
-            </PageTabsTrigger>
-            <PageTabsTrigger value="all" count={keys.length}>
-              All
-            </PageTabsTrigger>
-          </PageTabsList>
-        </Tabs>
+        <ViewTabs
+          label="Key status"
+          value={status}
+          onChange={(status) => update({ status })}
+          items={{ active: ["Active", live.length], all: ["All", keys.length] }}
+        />
       }
       actions={
-        <>
-          <ToolbarSearch
-            label={ownerOf ? "Search keys or owners" : "Search keys"}
-            value={search.q ?? ""}
-            onChange={(value) => update({ q: value || undefined })}
-          />
-          <PeriodSelect
-            label="Usage period"
-            value={period}
-            options={periods}
-            onChange={(value) => update({ period: value })}
-          />
+        <div className="flex min-w-0 flex-auto flex-wrap items-center justify-end gap-(--ui-space-sm) @max-2xl/head:[--search-grow:1] @max-lg/head:[&>[data-slot=select-trigger]]:flex-1 @max-lg/head:[&>[data-toolbar-search]]:basis-full">
+          <ToolbarSearch label={admin ? "Search keys or owners" : "Search keys"} value={q} onChange={setQuery} />
+          <PeriodSelect {...Insights.periodControl(period, periods, update)} />
           <Button onClick={() => setCreating(true)}>
             <IconPlus data-icon="inline-start" />
             Create key
           </Button>
-        </>
+        </div>
       }
     >
       {keys.length === 0 ? (
-        <EmptyState
-          title="No inference keys yet"
-          action={
-            <Button variant="outline" onClick={() => setCreating(true)}>
-              <IconPlus />
-              Create key
-            </Button>
-          }
-        >
+        <EmptyState title="No inference keys yet">
           Create a key to call Ren’s models from Claude Code, Codex or a script.
         </EmptyState>
       ) : (
-        <KeysTable
-          keys={filtered(keys, { status, query, ownerOf })}
-          data={data}
-          ownerOf={ownerOf}
-          openKey={search.key}
-          query={query}
-          period={period}
-          now={now}
-          onToggle={(key) => update({ key: search.key === key.id ? undefined : key.id })}
-          onClear={() => update({ q: undefined })}
-        />
+        <KeysTable keys={status === "all" ? keys : live} filters={filters} admin={admin} refetch={list.refetch} />
       )}
       {creating ? <CreateKeyDialog onClose={() => setCreating(false)} /> : null}
     </Page>

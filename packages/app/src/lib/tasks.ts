@@ -1,13 +1,17 @@
+import type { TaskInfo } from "@ren/client"
+import type { Tasks } from "@ren/client/react"
 import { Schema } from "effect"
+import { Routing } from "./routing.js"
 
-const TaskSearchSchema = Schema.Struct({
-  view: Schema.optional(Schema.String),
-  filters: Schema.optional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+export const TaskSearch = Routing.search({
+  view: Routing.text,
+  filters: Schema.optional(Schema.Record(Schema.String, Schema.mutable(Schema.Array(Schema.String)))),
 })
 
-export type TaskSearch = typeof TaskSearchSchema.Type
+export type TaskSearch = typeof TaskSearch.Type
 
-export const TaskSearch = Schema.toStandardSchemaV1(TaskSearchSchema)
+type TaskValues = Pick<TaskInfo, Exclude<keyof Tasks.Draft, "labels">> & Pick<Tasks.Draft, "labels">
+export type SetTaskField<T = void> = <K extends keyof TaskValues>(key: K) => (value: TaskValues[K]) => T
 
 export const viewsInput = (spaceId?: string) => ({
   type: "task" as const,

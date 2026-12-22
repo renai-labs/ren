@@ -5,51 +5,32 @@ import { Suspense, useState } from "react"
 import { Preference } from "../lib/preference.js"
 import { RouteSkeleton } from "./route-skeleton.js"
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from "@ren/ui/sidebar"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
-import { AppSidebar } from "./app-sidebar.js"
+import { Tip } from "@ren/ui/tooltip"
+import { AppSidebar, SettingsSidebar, SpaceSidebar } from "./sidebar.js"
 import { NewTaskDialog, useNewTaskShortcut } from "./new-task-dialog.js"
+import { AppBoot } from "./app-boot.js"
+import { Loader } from "../lib/loader.js"
+import { RouterContext } from "../lib/router-context.js"
+import { spacePicker } from "../lib/use-spaces.js"
 import { SearchDialog } from "./search-dialog.js"
-import { SettingsSidebar } from "./settings-sidebar.js"
-import { SpaceSidebar } from "./space-sidebar.js"
 import { TabBar } from "./tab-strip.js"
 import { useMe } from "../lib/use-me.js"
 import { useCurrentChat } from "../lib/chat.js"
+import { settings, spaceIdOf, tabPage } from "../lib/navigation.js"
 import { Routing } from "../lib/routing.js"
 import { Keyboard } from "../platform/keyboard.js"
 import { Platform } from "../platform/platform.js"
 import { SidebarPreferences } from "../lib/sidebar-preferences.js"
 import { AppearancePreferences } from "../lib/appearance-preferences.js"
-import { cn } from "cn"
-
-const insetClass = "h-svh overflow-hidden md:h-[calc(100svh-1rem)] md:shadow-none md:inset-ring md:inset-ring-border"
-
-const tabbedClass = "md:h-[calc(100svh-(--spacing(12)))] md:peer-data-[variant=inset]:mt-10"
-const settingsPath = /^\/settings(?:\/|$)/u
-
-function useSearchShortcut(onToggle: () => void) {
-  Keyboard.useKeyDown((event) => {
-    if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey) return
-    event.preventDefault()
-    onToggle()
-  })
-}
 
 function SidebarOpen() {
   const sidebar = useSidebar()
   if (!sidebar.isMobile) return null
   return (
-    <Tooltip>
-      <TooltipTrigger render={<SidebarTrigger className="absolute top-2 left-2 z-20 text-muted-foreground" />} />
-      <TooltipContent side="right">Expand sidebar</TooltipContent>
-    </Tooltip>
+    <Tip label="Expand sidebar" side="right">
+      <SidebarTrigger className="absolute top-2 left-2 z-20 text-muted-foreground" />
+    </Tip>
   )
-}
-
-function ShellSidebar(props: { path: string; onSearch: () => void }) {
-  const spaceId = /^\/spaces\/([^/]+)/u.exec(props.path)?.[1]
-  if (spaceId !== undefined) return <SpaceSidebar spaceId={spaceId} onSearch={props.onSearch} />
-  if (settingsPath.test(props.path)) return <SettingsSidebar onSearch={props.onSearch} />
-  return <AppSidebar onSearch={props.onSearch} />
 }
 
 export function AppShell() {
@@ -57,30 +38,38 @@ export function AppShell() {
   const me = useMe()
   const chat = useCurrentChat(platform, me.user.id)
   const [searching, setSearching] = useState(false)
-  const [creatingTask, setCreatingTask] = useState(false)
-  const sidebarOpen = Preference.usePreference(SidebarPreferences.open)
-  const sidebarWidth = Preference.usePreference(SidebarPreferences.width)
-  const setPreference = Preference.useSetPreference()
-  useSearchShortcut(() => setSearching((current) => !current))
+  const [creatingTask, setCreatingTask] = useState<boolean>()
+  const [sidebarOpen, setOpen] = Preference.useSetting(SidebarPreferences.open)
+  const [sidebarWidth, setWidth] = Preference.useSetting(SidebarPreferences.width)
+  Keyboard.useKeyDown((event) => {
+    if (event.key.toLowerCase() !== "k" || !(event.ctrlKey || event.metaKey) || event.altKey) return
+    event.preventDefault()
+    setSearching((current) => !current)
+  })
   useNewTaskShortcut(() => setCreatingTask(true))
   const path = Routing.useRenderedPath()
+  const spaceId = spaceIdOf(path)
+  const inSettings = tabPage(path) === settings
+  const Sidebar = inSettings ? SettingsSidebar : AppSidebar
+  const onSearch = () => setSearching(true)
   const tabs = Preference.usePreference(AppearancePreferences.layout) === "tabs"
+  const spaces = RouterContext.useRead((api) => api.space.list, spacePicker, Loader.required)
+  if (spaces.isPending) return <AppBoot />
   return (
     <RegistryContext key={chat.generation} value={chat.registry}>
       <ChatReact.Provider atoms={chat.atoms}>
         <SidebarProvider
           open={sidebarOpen}
-          onOpenChange={(next) => setPreference(SidebarPreferences.open, next)}
+          onOpenChange={setOpen}
           width={sidebarWidth ?? undefined}
-          onWidthChange={(next) => setPreference(SidebarPreferences.width, next ?? null)}
+          onWidthChange={(next) => setWidth(next ?? null)}
         >
           {tabs ? <TabBar /> : null}
-          <ShellSidebar path={path} onSearch={() => setSearching(true)} />
-          <SidebarInset className={cn(insetClass, tabs && tabbedClass)}>
+          {spaceId ? <SpaceSidebar spaceId={spaceId} onSearch={onSearch} /> : <Sidebar onSearch={onSearch} />}
+          <SidebarInset className="h-svh overflow-hidden">
             <SidebarOpen />
             <div
-              data-slot="page-scroll"
-              data-settings={settingsPath.test(path) ? "" : undefined}
+              data-settings={inSettings ? "" : undefined}
               className="relative flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
             >
               <Suspense fallback={<RouteSkeleton />}>

@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["repos/**", "**/generated/**", "**/*.gen.ts", "packages/app/__dev__/**"],
+  "ignore": ["repos/**", "**/generated/**", "**/*.gen.ts"],
   "workspaces": {
     ".": {
       "entry": [

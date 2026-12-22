@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react"
-import type { KeyboardEvent } from "react"
-import { Button } from "@ren/ui/button"
-import { Dialog, DialogClose, DialogContent, DialogTitle } from "@ren/ui/dialog"
+import { useEffect, useRef, useState, type KeyboardEvent } from "react"
+import { Button, IconButton } from "@ren/ui/button"
+import { DialogClose, DialogContent, DialogTitle, OpenDialog } from "@ren/ui/dialog"
 import { toast } from "@ren/ui/sonner"
-import { IconChevronLeft, IconChevronRight, IconCopy, IconDownload, IconX } from "@tabler/icons-react"
+import { IconCopy, IconDownload, IconX } from "@tabler/icons-react"
+import { directions } from "./file-preview/page-field.js"
 import { cn } from "cn"
 import { Platform } from "../platform/platform.js"
 
@@ -17,7 +17,7 @@ export interface Item {
 const iconButton = "text-white hover:bg-white/15 hover:text-white"
 
 function imageActions(item: Item, platform: Platform.Info) {
-  const copyImage = platform.copyImage
+  const { copyImage, saveFile } = platform
   const copy = copyImage
     ? () =>
         void copyImage(item.src).then(
@@ -25,14 +25,13 @@ function imageActions(item: Item, platform: Platform.Info) {
           () => toast.error("Couldn't copy the image"),
         )
     : undefined
-  const saveFile = platform.saveFile
   const extension = /^data:image\/([a-z0-9]+)/u.exec(item.src)?.[1]
-  const save =
-    item.download ??
-    (saveFile && /^(?:data|blob):/u.test(item.src)
-      ? () => saveFile(item.src, /\.\w+$/u.test(item.name) || !extension ? item.name : `${item.name}.${extension}`)
-      : undefined)
-  return { copy, save }
+  const name = extension && !/\.\w+$/u.test(item.name) ? `${item.name}.${extension}` : item.name
+  const save = saveFile && /^(?:data|blob):/u.test(item.src) ? () => saveFile(item.src, name) : undefined
+  return [
+    { label: "Copy", icon: IconCopy, key: "mod+c", run: copy },
+    { label: "Save", icon: IconDownload, key: "mod+s", run: item.download ?? save },
+  ]
 }
 
 function Picture(props: { item: Item }) {
@@ -68,29 +67,26 @@ export function ImageViewer(props: {
   }, [item?.key])
   if (!item) return null
   const count = props.items.length
-  const previous = props.items[position - 1]
-  const next = props.items[position + 1]
-  const actions = imageActions(item, platform)
-  const shortcuts = new Map([
-    ["ArrowLeft", previous && (() => props.onCurrent(previous.key))],
-    ["ArrowRight", next && (() => props.onCurrent(next.key))],
-    ["mod+c", actions.copy],
-    ["mod+s", actions.save],
-  ])
+  const arrows = directions({
+    label: "image",
+    current: position + 1,
+    total: count,
+    onGoto(number) {
+      const target = props.items[number - 1]
+      if (target) props.onCurrent(target.key)
+    },
+  })
+  const commands = imageActions(item, platform)
+  const shortcuts = [...arrows, ...commands]
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const key = event.metaKey || event.ctrlKey ? `mod+${event.key}` : event.key
-    const run = event.altKey ? undefined : shortcuts.get(key)
+    const run = event.altKey ? undefined : shortcuts.find((item) => item.key === key)?.run
     if (!run || (key === "mod+c" && window.getSelection()?.toString())) return
     event.preventDefault()
     run()
   }
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
-      }}
-    >
+    <OpenDialog onClose={props.onClose}>
       <DialogContent
         showCloseButton={false}
         layout="fill"
@@ -100,30 +96,15 @@ export function ImageViewer(props: {
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions, ren/require-companion-class -- Base UI's popup stops key events before they reach the document, so the viewer listens on a focused wrapper; focus only returns here after an image change */}
         <div ref={root} tabIndex={-1} className="absolute inset-0 outline-none" onKeyDown={onKeyDown}>
           <Picture key={item.key} item={item} />
-          {count > 1 ? (
-            <>
-              <Button
-                variant="ghost"
+          {count > 1 &&
+            arrows.map((action, index) => (
+              <IconButton
+                key={action.key}
+                {...action.button}
                 size="icon"
-                className={cn(iconButton, "absolute top-1/2 left-3 -translate-y-1/2")}
-                aria-label="Previous image"
-                disabled={!previous}
-                onClick={() => previous && props.onCurrent(previous.key)}
-              >
-                <IconChevronLeft />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className={cn(iconButton, "absolute top-1/2 right-3 -translate-y-1/2")}
-                aria-label="Next image"
-                disabled={!next}
-                onClick={() => next && props.onCurrent(next.key)}
-              >
-                <IconChevronRight />
-              </Button>
-            </>
-          ) : null}
+                className={cn(iconButton, "absolute top-1/2 -translate-y-1/2", index ? "right-3" : "left-3")}
+              />
+            ))}
           <div className="absolute inset-x-0 top-0 flex h-14 items-center gap-2 px-4">
             <DialogTitle className="min-w-0 flex-1 truncate text-sm font-normal text-white">
               {item.name}
@@ -131,23 +112,17 @@ export function ImageViewer(props: {
                 <span className="text-white/60 tabular-nums">{` · ${position + 1} of ${count}`}</span>
               ) : null}
             </DialogTitle>
-            {actions.copy ? (
-              <Button variant="ghost" size="sm" className={iconButton} onClick={actions.copy}>
-                <IconCopy /> Copy
-              </Button>
-            ) : null}
-            {actions.save ? (
-              <Button variant="ghost" size="sm" className={iconButton} onClick={actions.save}>
-                <IconDownload /> Save
-              </Button>
-            ) : null}
-            <DialogClose render={<Button variant="ghost" size="icon-sm" className={iconButton} />}>
-              <IconX />
-              <span className="sr-only">Close</span>
-            </DialogClose>
+            {commands.map((action) =>
+              action.run ? (
+                <Button key={action.key} variant="ghost" size="sm" className={iconButton} onClick={action.run}>
+                  <action.icon /> {action.label}
+                </Button>
+              ) : null,
+            )}
+            <DialogClose render={<IconButton icon={IconX} className={iconButton} aria-label="Close" />} />
           </div>
         </div>
       </DialogContent>
-    </Dialog>
+    </OpenDialog>
   )
 }

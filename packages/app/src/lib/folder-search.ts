@@ -1,12 +1,10 @@
 export * as FolderSearch from "./folder-search.js"
 
-import { Schema } from "effect"
+import { Routing } from "./routing.js"
 
-export const fields = {
-  folder: Schema.optional(Schema.String),
-  file: Schema.optional(Schema.String),
-}
+export const Search = Routing.search({ folder: Routing.text, file: Routing.text })
 
-const SearchSchema = Schema.Struct(fields)
-
-export const Search = Schema.toStandardSchemaV1(SearchSchema)
+export const at = (file: string | undefined, folder = file?.slice(0, file.lastIndexOf("/") + 1)) => ({
+  folder: folder || undefined,
+  file,
+})

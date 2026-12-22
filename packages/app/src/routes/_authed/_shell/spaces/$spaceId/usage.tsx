@@ -1,21 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { Schema } from "effect"
 import { SpaceUsageTab } from "../../../../../features/usage/usage-pages.js"
-import { UsageQuery } from "../../../../../features/usage/usage-query.js"
-import { UsageSearch } from "../../../../../features/usage/usage-search.js"
-import { Loader } from "../../../../../lib/loader.js"
+import { loadUsage, usage } from "../../-scoped.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId/usage")({
   head: () => ({ meta: [{ title: "Usage · Space · Ren" }] }),
-  validateSearch: Schema.toStandardSchemaV1(UsageSearch.Search),
-  loaderDeps: (options) => ({ search: options.search }),
-  loader: (options) => {
-    Loader.start(
-      ...UsageQuery.all({ spaceId: options.params.spaceId }, options.deps.search, Date.now()).map((input) =>
-        options.context.queryClient.query(options.context.api.insights.query.queryOptions(input)),
-      ),
-    )
-  },
+  ...usage,
+  loader: (options) => loadUsage(options.context, options.deps.search, options.params.spaceId),
   wrapInSuspense: false,
   component: Usage,
 })

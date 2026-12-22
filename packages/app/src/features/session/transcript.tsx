@@ -1,21 +1,10 @@
-import { DateTime } from "effect"
+import { DateTime, Struct } from "effect"
 import { ChatReact } from "@ren/chat/react"
-import {
-  useImperativeHandle,
-  useRef,
-  useState,
-  type FocusEvent,
-  type PointerEvent,
-  type ReactNode,
-  type Ref,
-  type UIEvent,
-} from "react"
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react"
 import {
   Activity,
   ChannelReply,
-  ChatState,
   Projection,
-  TimelineDetail,
   TimelineRow,
   TimelineText,
   TranscriptBlocks,
@@ -25,17 +14,14 @@ import {
 import { cn } from "cn"
 import { IconArrowDown } from "@tabler/icons-react"
 import { AppConnectCard } from "./app-connect.js"
-import { ChannelConnectCard } from "./channel-connect.js"
-import { WebhookSetupCard } from "./webhook-setup.js"
 import { Channel } from "@ren/schema/channel"
-import { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
-import type { SessionModel } from "@ren/schema/session/model"
 import { Bubble, BubbleContent } from "@ren/ui/bubble"
 import { Button } from "@ren/ui/button"
 import { Kbd, KbdGroup } from "@ren/ui/kbd"
 import { FindBar, type FindBarProps } from "@ren/ui/find-bar"
-import { Marker, MarkerContent, MarkerIcon } from "@ren/ui/marker"
+import { Marker, MarkerContent } from "@ren/ui/marker"
+import { Note } from "./channel-origin.js"
 import { Message, MessageContent, MessageFooter } from "@ren/ui/message"
 import {
   MessageScroller,
@@ -47,715 +33,436 @@ import {
   useMessageScroller,
 } from "@ren/ui/message-scroller"
 import { Spinner } from "@ren/ui/spinner"
+import { completedTools } from "./workspace-edits.js"
 import { FileOutputs } from "./file-outputs.js"
-import { QuoteSelection, type QuoteProps } from "./quote.js"
+import { QuoteSelection } from "./quote.js"
 import { Markdown } from "../../components/markdown.js"
 import { MarkdownScroll } from "../../components/markdown-link.js"
 import { ImageSet } from "../../components/image-set.js"
+import { ChannelConnectCard } from "./channel-connect.js"
+import { WebhookSetupCard } from "./webhook-setup.js"
 import { TurnProblem, TurnRetrying } from "./turn-problem.js"
 import { MessagesSpinner } from "../../components/chat-skeleton.js"
 import { ReducedMotion } from "../../lib/reduced-motion.js"
 import { TranscriptScroll } from "../../lib/transcript-scroll.js"
 import { useNow } from "../../lib/use-now.js"
+import { onVisible } from "../../lib/use-seen.js"
 import { LiveActivity, Narration, type LiveLine } from "./live-activity.js"
 import { useOpenActivity } from "./open-panel.js"
 import { EmptyState } from "../../components/empty-state.js"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { useMentionedApps } from "../../lib/use-app.js"
 import { isShellNotice } from "./chat-view.js"
-import { ShellNoticeStep, SmoothMarkdown, StepRuns, Steps, StepsProvider } from "./steps.js"
+import { ShellNoticeStep, SmoothMarkdown, StepRuns, Steps, StepsProvider, type Timeline } from "./steps.js"
 import { revealOnHover } from "./message-actions.js"
 import { useTerminalShells } from "./terminal-shells.js"
 import { CopyButton, UserMessage, type Person } from "./user-message.js"
+import type { ChatTimeline, useSubagentChat } from "./use-chat.js"
 
 export interface TranscriptHandle {
   readonly page: (direction: -1 | 1) => void
   readonly toEnd: () => void
 }
 
-export interface TranscriptProps {
+type Thread = ReturnType<typeof useSubagentChat>
+type Shared = Readonly<Omit<Thread, keyof Timeline | "onSearchEarlier" | "viewer">>
+type ChatOptions = Partial<Omit<ChatTimeline, keyof Thread | keyof Timeline | "people" | "modelNames">>
+
+interface TranscriptProps extends Timeline, Shared, ChatOptions {
   readonly handle?: Ref<TranscriptHandle> | undefined
-  readonly files?: boolean | undefined
-  readonly quote?: QuoteProps | undefined
-  readonly view: ChatAtoms.View
-  readonly spaceId?: string | undefined
-  readonly messages: ReadonlyArray<SessionMessage.Info>
-  readonly rows: ReadonlyArray<TimelineRow.Row>
-  readonly activeMessageID: string | undefined
-  readonly busy: boolean
-  readonly working: boolean
-  readonly starting?: boolean | undefined
-  readonly asking?: boolean | undefined
-  readonly simple?: boolean | undefined
-  readonly waiting?: boolean | undefined
-  readonly statuses: ReadonlyMap<string, ChatState.PendingStatus>
   readonly viewer: Person & { readonly id: string }
   readonly people: ReadonlyMap<string, Person>
-  readonly more: boolean
-  readonly loading?: boolean | undefined
-  readonly loadingHistory: boolean
-  readonly onLoadMore: () => void
   readonly find?: FindBarProps | undefined
-  readonly onOpenChild: (sessionID: Session.ID) => void
-  readonly onEdit?: ((message: SessionMessage.User, text: string) => void) | undefined
-  readonly onRetry?: ((id: SessionMessage.ID) => void) | undefined
-  readonly onRemove?: ((id: SessionMessage.ID) => void) | undefined
-  readonly fold: boolean
-  readonly detail: TimelineDetail.Detail
-  readonly foldMessages?: boolean | undefined
   readonly modelNames?: ReadonlyMap<string, string> | undefined
-  readonly providerNames?: ReadonlyMap<string, string> | undefined
-  readonly model?: SessionModel.Ref | undefined
-  readonly empty?: string | undefined
   readonly admin?: boolean | undefined
-  readonly onTryAgain?: ((text: string) => void) | undefined
-  readonly onContinue?: (() => void) | undefined
-  readonly onConnected?: ((app: string) => void) | undefined
-  readonly onWebhookPrompt?: ((text: string) => void) | undefined
-  readonly onChangeModel?: (() => void) | undefined
-  readonly renCredit?: number | null | undefined
-  readonly renModel?: string | undefined
-  readonly onUseRenModel?: (() => void) | undefined
-  readonly onStop?: (() => void) | undefined
-  readonly background?: { readonly blocking: boolean; readonly onMove: () => void } | undefined
 }
 
-function ChannelReplyMessage(props: { tool: SessionMessage.Tool }) {
-  const reply = ChannelReply.of(props.tool)
-  return (
-    <Message>
-      <MessageContent>
-        <Marker className="text-xs">
-          {reply.sent ? (
-            <MarkerIcon>
-              <ChannelMark provider={reply.sent.provider} className="size-4" />
-            </MarkerIcon>
-          ) : null}
-          <MarkerContent>
-            {reply.sent ? `Sent on ${Channel.titles[reply.sent.provider]}` : "Sending to the thread…"}
-          </MarkerContent>
-        </Marker>
-        <Bubble variant="ghost">
-          <BubbleContent className="text-base leading-[1.7]">
-            <Markdown className="text-base leading-[1.7]">{reply.text}</Markdown>
-          </BubbleContent>
-        </Bubble>
-      </MessageContent>
-    </Message>
-  )
+const reply = (children: ReactNode, className?: string) => (
+  <Message>
+    <MessageContent className={className}>{children}</MessageContent>
+  </Message>
+)
+
+type Context = ReturnType<typeof useTranscript>
+
+function systemRow(row: TimelineRow.Row, context: Context) {
+  const props = context.transcript
+  if (row._tag === "TurnDivider") return <Note separator>Interrupted</Note>
+  if (row._tag === "CompactionQueued") return <Note separator>Session compaction queued</Note>
+  if (row._tag === "Notice") return noticeRow(context.byId.get(row.messageID), props.modelNames)
+  if (row._tag === "Retry") {
+    if (props.activeMessageID !== row.userMessageID) return null
+    const retrying = TurnProblems.retrying(context.assistants(row.userMessageID), props.providerNames)
+    return retrying ? <TurnRetrying retrying={retrying} handlers={{ onStop: props.onStop }} /> : null
+  }
+  return row._tag === "Error" ? problemRow(row, context) : null
 }
 
-function ErrorRow(props: { row: Extract<TimelineRow.Row, { _tag: "Error" }>; context: Context }) {
-  const row = props.row
-  return (
-    <TurnProblem
-      problem={TurnProblems.of({
-        code: row.code,
-        resetsAt: row.resetsAt,
-        assistants: props.context.turns.get(row.userMessageID) ?? [],
-        model: props.context.model,
-        modelNames: props.context.modelNames,
-        providerNames: props.context.providerNames,
-        admin: props.context.admin,
-        renCredit: props.context.renCredit,
-        renModel: props.context.renModel,
-      })}
-      text={row.text}
-      handlers={props.context.handlers(row.userMessageID)}
-    />
-  )
+function problemRow(row: TimelineRow.Error, context: Context) {
+  const props = context.transcript
+  const text = context.user(row.userMessageID)?.text
+  const retry = props.onTryAgain && text ? () => props.onTryAgain?.(text) : undefined
+  const handlers = { ...Struct.pick(props, ["onContinue", "onChangeModel", "onUseRenModel"]), onTryAgain: retry }
+  const problem = TurnProblems.of({
+    code: row.code,
+    resetsAt: row.resetsAt,
+    model: props.model,
+    renCredit: props.renCredit,
+    renModel: props.renModel,
+    providerNames: props.providerNames,
+    assistants: context.assistants(row.userMessageID),
+    modelNames: props.modelNames ?? new Map<string, string>(),
+    admin: props.admin ?? false,
+  })
+  return <TurnProblem problem={problem} text={row.text} handlers={handlers} />
 }
 
-function RetryRow(props: { row: Extract<TimelineRow.Row, { _tag: "Retry" }>; context: Context }) {
-  const row = props.row
-  if (props.context.activeMessageID !== row.userMessageID) return null
-  const retrying = TurnProblems.retrying(props.context.turns.get(row.userMessageID) ?? [], props.context.providerNames)
-  if (!retrying) return null
-  return <TurnRetrying retrying={retrying} handlers={props.context.handlers(row.userMessageID)} />
-}
-
-function Separator(props: { children: ReactNode }) {
-  return (
-    <Marker variant="separator">
-      <MarkerContent>{props.children}</MarkerContent>
-    </Marker>
-  )
-}
-
-function ModelSwitched(props: { message: Extract<SessionMessage.Info, { type: "model-switched" }>; context: Context }) {
-  const model = props.message.model
-  const variant = model.variant && model.variant !== "default" ? model.variant : undefined
-  return (
-    <Separator>
-      {props.context.modelNames.get(model.id) ?? model.id}
-      {variant ? ` · ${variant.charAt(0).toUpperCase()}${variant.slice(1)}` : null}
-    </Separator>
-  )
-}
-
-function NoticeRow(props: { messageID: string; context: Context }) {
-  const message = props.context.byId.get(props.messageID)
+function noticeRow(message: SessionMessage.Info | undefined, names: TranscriptProps["modelNames"]) {
   if (!message) return null
-  if (message.type === "compaction") return <Separator>{TimelineText.compaction(message)}</Separator>
-  if (message.type === "model-switched") return <ModelSwitched message={message} context={props.context} />
-  if (isShellNotice(message))
-    return (
-      <Message>
-        <MessageContent>
-          <ShellNoticeStep message={message} />
-        </MessageContent>
-      </Message>
-    )
+  if (message.type === "compaction") return <Note separator>{TimelineText.compaction(message)}</Note>
+  if (isShellNotice(message)) return reply(<ShellNoticeStep message={message} />)
   const notice = TimelineText.notice(message)
   if (!notice) return null
-  return (
-    <Marker variant="default">
-      <MarkerContent>{notice.detail ? `${notice.title} · ${notice.detail}` : notice.title}</MarkerContent>
-    </Marker>
-  )
+  if (message.type === "model-switched") {
+    const id = message.model.id
+    return <Note separator>{`${names?.get(id) ?? id}${notice.title.slice(id.length)}`}</Note>
+  }
+  return <Note>{notice.detail ? `${notice.title} · ${notice.detail}` : notice.title}</Note>
 }
 
-function SystemRow(props: { row: TimelineRow.Row; context: Context }) {
-  const row = props.row
-  if (row._tag === "Error") return <ErrorRow row={row} context={props.context} />
-  if (row._tag === "Retry") return <RetryRow row={row} context={props.context} />
-  if (row._tag === "TurnDivider") return <Separator>Interrupted</Separator>
-  if (row._tag === "CompactionQueued") return <Separator>Session compaction queued</Separator>
-  if (row._tag !== "Notice") return null
-  return <NoticeRow messageID={row.messageID} context={props.context} />
-}
-
-function LoadEarlier(props: { onVisible: () => void }) {
-  return (
-    <div
-      aria-hidden
-      className="h-px"
-      ref={(node) => {
-        if (!node) return
-        const observer = new IntersectionObserver((entries) => {
-          if (node.closest("[data-pending-scroll]")) return
-          if (entries.some((entry) => entry.isIntersecting)) props.onVisible()
-        })
-        observer.observe(node)
-        return () => observer.disconnect()
-      }}
-    />
-  )
-}
-
-interface Context {
-  readonly admin: boolean
-  readonly handlers: (userMessageID: string) => TurnProblems.Handlers
-  readonly modelNames: ReadonlyMap<string, string>
-  readonly providerNames: ReadonlyMap<string, string>
-  readonly model: SessionModel.Ref | undefined
-  readonly renCredit: number | null | undefined
-  readonly renModel: string | undefined
-  readonly byId: ReadonlyMap<string, SessionMessage.Info>
-  readonly turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
-  readonly activeMessageID: string | undefined
-}
-
-function UserBlock(props: {
-  message: SessionMessage.User
-  rowKey: string
-  transcript: TranscriptProps
-  editing: boolean
-  onEditing: (id: string | undefined) => void
-}) {
-  const transcript = props.transcript
-  const message = props.message
-  const status = transcript.statuses.get(message.id)
-  const senderId = message.sender?.userId
-  const person =
-    senderId && senderId !== transcript.viewer.id
-      ? (transcript.people.get(senderId) ?? { name: "Member", image: undefined })
-      : transcript.viewer
-  const edit = transcript.onEdit
+function userBlock({ message, key }: Extract<TranscriptBlocks.Block, { kind: "user" }>, context: Context) {
+  const { viewer, people, statuses, find } = context.transcript
+  const sender = message.sender?.userId
+  const person = sender && sender !== viewer.id ? (people.get(sender) ?? { name: "Member", image: undefined }) : viewer
   return (
     <UserMessage
+      {...context.userProps}
       message={message}
-      spaceId={transcript.spaceId}
-      fold={transcript.foldMessages === true}
-      reveal={transcript.find?.match?.row === props.rowKey}
+      reveal={find?.match?.row === key}
       person={person}
-      self={person === transcript.viewer}
-      status={status}
-      editing={props.editing}
-      onEdit={edit && (status === undefined || status === "queued") ? () => props.onEditing(message.id) : undefined}
-      onRetry={transcript.onRetry && (() => transcript.onRetry?.(message.id))}
-      onRemove={transcript.onRemove && (() => transcript.onRemove?.(message.id))}
-      onCancel={() => props.onEditing(undefined)}
-      onSave={(text) => {
-        props.onEditing(undefined)
-        edit?.(message, text)
-      }}
+      self={person === viewer}
+      status={statuses.get(message.id)}
+      editing={context.editing === message.id}
     />
   )
 }
 
-function AnswerBlock(props: {
-  text: string
-  streaming: boolean
-  copy: string | undefined
-  root: Session.ID
-  files: boolean
-  messages: ReadonlyArray<SessionMessage.Info>
-}) {
-  const apps = useMentionedApps(props.text)
-  const images = new Map(
-    props.messages.flatMap((message) =>
-      message.type !== "assistant"
-        ? []
-        : message.content.flatMap((part) => {
-            if (part.type !== "tool" || part.state.status !== "completed") return []
-            const input = part.state.input
-            return part.state.content.flatMap((content) => {
-              if (content.type !== "file" || !content.uri.startsWith("data:image/")) return []
-              const source = content.name ?? (part.name === "read" ? (input.path ?? input.filePath) : undefined)
-              if (typeof source !== "string") return []
-              const path = source.replace(/^.*\/(?=\.ren\/images\/)/u, "").replace(/^\.\//u, "")
-              return [[path, content.uri] as const]
-            })
-          }),
-    ),
-  )
+const replyStyle = "text-base leading-[1.7]"
+
+type Answer = Extract<DisplayBlock, { kind: "answer" }>
+
+function ReplyBubble(props: { children: ReactNode; "data-searchable"?: string; "data-quotable"?: string }) {
   return (
-    <Message>
-      <MessageContent>
-        <Bubble variant="ghost">
-          <BubbleContent data-searchable="" data-quotable="Ren's reply" className="text-base leading-[1.7]">
-            <SmoothMarkdown
-              text={props.text}
-              root={props.root}
-              files={props.files}
-              images={images}
-              streaming={props.streaming}
-              apps={apps}
-              className="text-base leading-[1.7]"
-            />
-          </BubbleContent>
-        </Bubble>
-        {props.copy === undefined ? null : (
-          <MessageFooter
-            aria-hidden={props.copy === "" || undefined}
-            inert={props.copy === ""}
-            className={cn(revealOnHover, props.copy === "" && "invisible")}
-          >
-            <CopyButton text={props.copy} />
-          </MessageFooter>
-        )}
-      </MessageContent>
-    </Message>
+    <Bubble variant="ghost">
+      <BubbleContent className={replyStyle} {...props} />
+    </Bubble>
   )
 }
 
-function TurnSteps(props: {
-  block: Extract<TranscriptBlocks.Block, { kind: "steps" }>
-  folded: boolean
-  simple: boolean
-  workedFor: string | undefined
-}) {
-  const openPanel = useOpenActivity()
-  const turn = props.block.turn
+function channelReply(tool: SessionMessage.Tool) {
+  const channel = ChannelReply.of(tool)
+  const provider = channel.sent?.provider
   return (
-    <Message>
-      <MessageContent>
-        {props.folded ? (
-          <Steps
-            steps={props.block.steps}
-            workedFor={props.workedFor}
-            onOpen={props.simple && openPanel ? () => openPanel({ kind: "activity", turn }) : undefined}
-          />
-        ) : (
-          <div className="flex flex-col gap-3">
-            <StepRuns steps={props.block.steps} />
-          </div>
-        )}
-      </MessageContent>
-    </Message>
+    <>
+      <Note className="text-xs" icon={provider ? <ChannelMark provider={provider} className="size-4" /> : null}>
+        {provider ? `Sent on ${Channel.titles[provider]}` : "Sending to the thread…"}
+      </Note>
+      <ReplyBubble>
+        <Markdown className={replyStyle}>{channel.text}</Markdown>
+      </ReplyBubble>
+    </>
   )
 }
 
-function BlockView(props: {
-  block: TranscriptBlocks.Block | LiveSlot | FilesGroup
-  transcript: TranscriptProps
-  context: Context
-  editing: string | undefined
-  onEditing: (id: string | undefined) => void
-  copyOf: (turn: string, key: string) => string | undefined
-  workedFor: (turn: string) => string | undefined
-}) {
-  const block = props.block
-  if (block.kind === "files")
-    return (
-      <Message>
-        <MessageContent>
-          <FileOutputs spaceId={props.transcript.spaceId} files={block.files} />
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "live")
-    return (
-      <Message>
-        <MessageContent className="gap-1">
-          <TurnLine transcript={props.transcript} turns={props.context.turns} turn={block.turn} />
-          <Narration text={block.narration} />
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "user")
-    return (
-      <UserBlock
-        message={block.message}
-        rowKey={block.key}
-        transcript={props.transcript}
-        editing={props.editing === block.message.id}
-        onEditing={props.onEditing}
-      />
-    )
-  if (block.kind === "steps")
-    return (
-      <TurnSteps
-        block={block}
-        folded={props.transcript.fold}
-        simple={props.transcript.simple === true}
-        workedFor={props.workedFor(block.turn)}
-      />
-    )
-  if (block.kind === "answer")
-    return (
-      <AnswerBlock
-        root={props.transcript.view.root}
-        files={props.transcript.files === true}
-        messages={props.transcript.messages}
-        text={block.text}
-        streaming={block.streaming}
-        copy={props.copyOf(block.turn, block.key)}
-      />
-    )
-  if (block.kind === "reply") return <ChannelReplyMessage tool={block.tool} />
-  if (block.kind === "empty")
-    return (
-      <Message>
-        <MessageContent>
-          <Marker variant="default">
-            <MarkerContent>Ren sent an empty response.</MarkerContent>
-          </Marker>
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "webhook")
-    return (
-      <Message>
-        <MessageContent>
-          <WebhookSetupCard requests={block.requests} onPrompt={props.transcript.onWebhookPrompt} />
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "link")
-    return (
-      <Message>
-        <MessageContent>
-          {block.requests.map((request) => (
-            <ChannelConnectCard
-              key={`${request.provider}:${request.spaceId}:${request.agentId ?? ""}`}
-              request={request}
-              onConnected={props.transcript.onConnected}
-            />
-          ))}
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "connect")
-    return (
-      <Message>
-        <MessageContent>
-          {block.connects.map((connect) => (
-            <AppConnectCard
-              key={`${connect.appId}:${connect.spaceId}`}
-              appId={connect.appId}
-              spaceId={connect.spaceId}
-              onConnected={props.transcript.onConnected}
-            />
-          ))}
-        </MessageContent>
-      </Message>
-    )
-  if (block.kind === "file")
-    return (
-      <Message>
-        <MessageContent>
-          <FileOutputs spaceId={props.transcript.spaceId} files={[block.file]} />
-        </MessageContent>
-      </Message>
-    )
-  return <SystemRow row={block.row} context={props.context} />
-}
-
-function History(props: { loading: boolean; onLoadMore: () => void }) {
+function AnswerBlock({ block, images, copy }: { block: Answer; images: Context["images"]; copy: string | undefined }) {
+  const { text, streaming } = block
+  const apps = useMentionedApps(text)
   return (
-    <div className="absolute inset-x-0 top-0 flex h-6 items-center justify-center text-xs text-muted-foreground">
-      {props.loading ? (
-        <output className="flex animate-in items-center gap-2 delay-300 duration-200 fade-in-0 fill-mode-backwards motion-reduce:animate-none">
-          <Spinner />
-          Loading earlier messages
-        </output>
-      ) : (
-        <LoadEarlier onVisible={props.onLoadMore} />
+    <>
+      <ReplyBubble data-searchable="" data-quotable="Ren's reply">
+        <SmoothMarkdown text={text} streaming={streaming} images={images} apps={apps} className={replyStyle} />
+      </ReplyBubble>
+      {copy === undefined ? null : (
+        <MessageFooter
+          aria-hidden={copy === "" || undefined}
+          inert={copy === ""}
+          className={cn(revealOnHover, copy === "" && "invisible")}
+        >
+          <CopyButton text={copy} />
+        </MessageFooter>
       )}
-    </div>
+    </>
   )
 }
 
-const markerOf = (props: TranscriptProps, live: { readonly busy: boolean }) => {
-  if (props.starting) return { label: "Starting your computer", labelled: true }
-  if (!live.busy && !props.working) return props.waiting ? { label: "Working on the next step", labelled: true } : null
-  return { label: "Working on the next step", labelled: props.working || props.background?.blocking === true }
+function replyContent(block: Exclude<DisplayBlock, { kind: "row" | "user" | "empty" }>, context: Context) {
+  const transcript = context.transcript
+  switch (block.kind) {
+    case "files":
+      return <FileOutputs spaceId={transcript.spaceId} files={block.files} />
+    case "live":
+      return (
+        <>
+          {turnLine(context, block.turn)}
+          <Narration text={block.narration} />
+        </>
+      )
+    case "steps": {
+      const { turn, steps } = block
+      if (!transcript.fold)
+        return (
+          <div className="flex flex-col gap-3">
+            <StepRuns steps={steps} />
+          </div>
+        )
+      const ms = TimelineText.turnDuration(context.user(turn), context.assistants(turn))
+      return (
+        <Steps
+          steps={steps}
+          workedFor={ms === undefined ? undefined : TimelineText.duration(ms)}
+          onOpen={transcript.simple ? context.openActivity(turn) : undefined}
+        />
+      )
+    }
+    case "answer":
+      return <AnswerBlock block={block} images={context.images} copy={context.copyOf(block)} />
+    case "reply":
+      return channelReply(block.tool)
+    case "webhook":
+      return <WebhookSetupCard requests={block.requests} onPrompt={transcript.onWebhookPrompt} />
+    case "link":
+      return block.requests.map((request) => (
+        <ChannelConnectCard
+          key={`${request.provider}:${request.spaceId}:${request.agentId ?? ""}`}
+          request={request}
+          onConnected={transcript.onConnected}
+        />
+      ))
+    case "connect":
+      return block.connects.map((connect) => (
+        <AppConnectCard key={`${connect.appId}:${connect.spaceId}`} {...connect} onConnected={transcript.onConnected} />
+      ))
+  }
 }
 
-type LiveSlot = {
-  readonly kind: "live"
-  readonly key: string
-  readonly turn: string
-  readonly narration: string | undefined
+function blockView(block: DisplayBlock, context: Context) {
+  if (block.kind === "row") return systemRow(block.row, context)
+  if (block.kind === "empty") return reply(<Note>Ren sent an empty response.</Note>)
+  if (block.kind === "user") return userBlock(block, context)
+  return reply(replyContent(block, context), block.kind === "live" ? "gap-1" : undefined)
 }
 
-type FilesGroup = {
-  readonly kind: "files"
-  readonly key: string
-  readonly files: ReadonlyArray<SessionMessage.DriveFile>
+function loadEarlier(props: TranscriptProps) {
+  if (!props.more || props.loadingHistory) return null
+  const observe = onVisible("0px", (node) => {
+    if (!node.closest("[data-pending-scroll]")) props.onLoadMore()
+  })
+  return <div aria-hidden className="h-px" ref={observe} />
 }
 
-const groupFiles = (blocks: ReadonlyArray<TranscriptBlocks.Block | LiveSlot>) =>
-  blocks.reduce<Array<TranscriptBlocks.Block | LiveSlot | FilesGroup>>((grouped, block) => {
-    const last = grouped.at(-1)
-    if (block.kind !== "file") grouped.push(block)
-    else if (last?.kind === "files") grouped[grouped.length - 1] = { ...last, files: [...last.files, block.file] }
-    else grouped.push({ kind: "files", key: block.key, files: [block.file] })
-    return grouped
-  }, [])
-
-const shownBlocks = (
-  blocks: ReadonlyArray<TranscriptBlocks.Block>,
-  live: { readonly simple: boolean; readonly turn: string | undefined },
-): ReadonlyArray<TranscriptBlocks.Block | LiveSlot> => {
-  const turn = live.turn
-  if (!live.simple || !turn) return blocks
-  const step = blocks.findIndex((block) => block.kind === "steps" && block.turn === turn)
-  const at = step === -1 ? blocks.findIndex((block) => block.kind === "user" && block.message.id === turn) + 1 : step
-  if (at === 0) return blocks
-  const steps = blocks.find((block) => block.kind === "steps" && block.turn === turn)
-  const narration = steps?.kind === "steps" ? TranscriptBlocks.narration(steps.steps).at(-1)?.text : undefined
-  const slot: LiveSlot = { kind: "live", key: `live:${turn}`, turn, narration }
-  return [...blocks.slice(0, at), slot, ...blocks.slice(at)].filter(
-    (block) => !(block.kind === "steps" && block.turn === turn),
-  )
-}
-
-const liveOf = (props: TranscriptProps, blocks: ReadonlyArray<TranscriptBlocks.Block>) => {
-  const waiting = props.starting === true || props.waiting === true
-  const newest = blocks.findLast((block) => block.kind === "user")
-  const pending = waiting && newest?.kind === "user" ? newest.message.id : undefined
-  return { turn: props.busy ? props.activeMessageID : pending }
-}
+type DisplayBlock =
+  | Exclude<TranscriptBlocks.Block, { kind: "file" }>
+  | { kind: "live"; key: string; turn: string; narration: string | undefined }
+  | { kind: "files"; key: string; files: SessionMessage.DriveFile[] }
 
 const thinkingLine: LiveLine = { text: "Thinking", kind: "thinking" }
+const startingLine: LiveLine = { text: "Starting your computer", kind: "starting" }
+const waitingLine: LiveLine = { text: "Waiting for your answer", kind: "waiting" }
 
 // oxlint-disable-next-line ren/no-comments -- The line reads the turn it stands in, so a message just sent shows Thinking rather than the last step of the turn before it.
-const liveLine = (
-  props: TranscriptProps,
-  turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>,
-  turn: string | undefined,
-): LiveLine | undefined => {
-  if (props.starting) return { text: "Starting your computer", kind: "starting" }
-  if (props.asking) return { text: "Waiting for your answer", kind: "waiting" }
-  return Activity.current(turns.get(turn ?? "") ?? [])
+function turnLine(context: Context, turn: string | undefined) {
+  const props = context.transcript
+  const pending = props.asking ? waitingLine : undefined
+  const line = props.starting ? startingLine : (pending ?? Activity.current(context.assistants(turn ?? "")))
+  // oxlint-disable-next-line ren/no-comments -- While Ren writes text the turn has no step to name, but the line stays, so the live row keeps its height until the turn ends.
+  return <LiveActivity line={line ?? thinkingLine} onOpen={props.starting ? undefined : context.openActivity(turn)} />
 }
 
-function TurnLine(props: {
-  transcript: TranscriptProps
-  turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
-  turn: string | undefined
-}) {
-  const openPanel = useOpenActivity()
-  const transcript = props.transcript
-  const turn = props.turn
-  // oxlint-disable-next-line ren/no-comments -- While Ren writes text the turn has no step to name, but the line stays, so the live row keeps its height until the turn ends.
-  const line = liveLine(transcript, props.turns, turn) ?? thinkingLine
+function workingMarker(context: Context) {
+  const props = context.transcript
+  const label = props.starting ? startingLine.text : "Working on the next step"
+  const background = props.background
+  const labelled = props.starting || !context.live || props.working || background?.blocking
   return (
-    <LiveActivity
-      line={line}
-      onOpen={openPanel && turn && line.kind !== "starting" ? () => openPanel({ kind: "activity", turn }) : undefined}
-    />
+    <Marker
+      key={label}
+      className={cn("animate-in duration-200 ease-out fade-in-0 motion-reduce:animate-none", background && "min-h-6.5")}
+    >
+      <MarkerContent
+        aria-hidden={!labelled}
+        className={cn(
+          "shimmer whitespace-nowrap transition-opacity duration-150 motion-reduce:shimmer-none",
+          !labelled && "w-0 overflow-hidden opacity-0",
+        )}
+      >
+        {label}
+      </MarkerContent>
+      {background ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label="Press Ctrl+B to move running work to the background"
+          inert={!background.blocking}
+          className={cn(
+            "transition-opacity duration-150 motion-reduce:transition-none",
+            !background.blocking && "opacity-0",
+          )}
+          onClick={background.onMove}
+        >
+          Move to background
+          <KbdGroup className="text-muted-foreground">
+            <Kbd>Ctrl</Kbd>
+            <Kbd>B</Kbd>
+          </KbdGroup>
+        </Button>
+      ) : null}
+    </Marker>
   )
 }
 
 // oxlint-disable-next-line ren/no-comments -- The marker sits inside the last row rather than after it, so a message the person sends is the transcript's last row and MessageScroller holds it at the top with room below. With no rows yet, it is a row of its own.
-function MarkerFrame(props: { tail: boolean; hidden?: boolean; children: ReactNode }) {
-  if (props.tail)
-    return (
-      <div aria-hidden={props.hidden} className={cn("mt-6", props.hidden && "invisible")}>
-        {props.children}
-      </div>
-    )
-  return (
+function turnMarker(context: Context) {
+  const props = context.transcript
+  if (!props.starting && !context.live && !props.working && !props.waiting) return null
+  const hidden = props.simple || undefined
+  const marker = hidden ? reply(turnLine(context, props.activeMessageID)) : workingMarker(context)
+  return context.shown.length ? (
+    <div aria-hidden={hidden} className={cn("mt-6", hidden && "invisible")}>
+      {marker}
+    </div>
+  ) : (
     // ast-grep-ignore: require-message-scroller-parts -- rendered only inside the transcript's MessageScrollerContent
-    <MessageScrollerItem messageId="working" aria-hidden={props.hidden} className={cn(props.hidden && "invisible")}>
-      {props.children}
+    <MessageScrollerItem messageId="working" aria-hidden={hidden} className={cn(hidden && "invisible")}>
+      {marker}
     </MessageScrollerItem>
   )
 }
 
-function LiveMarker(props: {
-  transcript: TranscriptProps
-  turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
-  busy: boolean
-  tail: boolean
-}) {
-  const transcript = props.transcript
-  if (!markerOf(transcript, { busy: props.busy })) return null
-  return (
-    <MarkerFrame tail={props.tail} hidden>
-      <Message>
-        <MessageContent>
-          <TurnLine transcript={transcript} turns={props.turns} turn={transcript.activeMessageID} />
-        </MessageContent>
-      </Message>
-    </MarkerFrame>
-  )
-}
-
-function TurnMarker(props: {
-  simple: boolean
-  transcript: TranscriptProps
-  turns: ReadonlyMap<string, ReadonlyArray<SessionMessage.Assistant>>
-  busy: boolean
-  tail: boolean
-}) {
-  if (props.simple)
-    return <LiveMarker transcript={props.transcript} turns={props.turns} busy={props.busy} tail={props.tail} />
-  return (
-    <WorkingMarker
-      marker={markerOf(props.transcript, { busy: props.busy })}
-      background={props.transcript.background}
-      tail={props.tail}
-    />
-  )
-}
-
-function WorkingMarker(props: {
-  marker: ReturnType<typeof markerOf>
-  background: TranscriptProps["background"]
-  tail: boolean
-}) {
-  if (!props.marker) return null
-  const labelled = props.marker.labelled
-  const label = props.marker.label
-  return (
-    <MarkerFrame tail={props.tail}>
-      <Marker
-        key={label}
-        className={cn(
-          "animate-in duration-200 ease-out fade-in-0 motion-reduce:animate-none",
-          props.background && "min-h-6.5",
-        )}
-      >
-        <MarkerContent
-          aria-hidden={!labelled}
-          className={cn(
-            "shimmer whitespace-nowrap transition-opacity duration-150 motion-reduce:shimmer-none",
-            !labelled && "w-0 overflow-hidden opacity-0",
-          )}
-        >
-          {label}
-        </MarkerContent>
-        {props.background ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Press Ctrl+B to move running work to the background"
-            inert={!props.background.blocking}
-            className={cn(
-              "transition-opacity duration-150 motion-reduce:transition-none",
-              !props.background.blocking && "opacity-0",
-            )}
-            onClick={props.background.onMove}
-          >
-            Move to background
-            <KbdGroup className="text-muted-foreground">
-              <Kbd>Ctrl</Kbd>
-              <Kbd>B</Kbd>
-            </KbdGroup>
-          </Button>
-        ) : null}
-      </Marker>
-    </MarkerFrame>
-  )
-}
-
 const liveItems = 20
-
 const freshMs = 2000
 
-function useSentAnchor(
-  blocks: ReadonlyArray<TranscriptBlocks.Block | LiveSlot | FilesGroup>,
-  statuses: ReadonlyMap<string, ChatState.PendingStatus>,
-  where: { readonly atEnd: boolean },
-) {
-  const users = blocks.filter((block) => block.kind === "user")
+function useRemembered(ids: readonly string[]) {
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set())
+  if (ids.some((id) => !seen.has(id))) setSeen(new Set([...seen, ...ids]))
+  return seen
+}
+
+function useSentAnchor(context: Context, where: { atEnd: boolean }) {
   const now = useNow()
-  const [queued, setQueued] = useState<ReadonlySet<string>>(() => new Set())
+  const { shown, lastUser, transcript } = context
+  const queued = useRemembered([...transcript.statuses].flatMap(([id, status]) => (status === "queued" ? [id] : [])))
   const [fresh, setFresh] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map(users.map((block) => [block.key, false])),
+    () => new Map(shown.filter((block) => block.kind === "user").map((block) => [block.key, false])),
   )
-  const waiting = [...statuses].flatMap(([id, status]) => (status === "queued" && !queued.has(id) ? [id] : []))
-  if (waiting.length > 0) setQueued(new Set([...queued, ...waiting]))
-  const last = users.at(-1)
-  if (last && !fresh.has(last.key))
-    setFresh(
-      new Map([
-        ...fresh,
-        [
-          last.key,
-          where.atEnd &&
-            !queued.has(last.message.id) &&
-            DateTime.toEpochMillis(last.message.time.created) > now - freshMs,
-        ],
-      ]),
-    )
-  return last && fresh.get(last.key) === true ? last.key : undefined
+  if (!lastUser) return
+  const { key, message } = lastUser
+  if (!fresh.has(key)) {
+    const recent = DateTime.toEpochMillis(message.time.created) > now - freshMs
+    setFresh(new Map(fresh).set(key, where.atEnd && !queued.has(message.id) && recent))
+  }
+  return fresh.get(key) ? key : undefined
 }
 
-function useWatchedTurns(running: string | undefined) {
-  const [watched, setWatched] = useState<ReadonlySet<string>>(() => new Set())
-  if (running && !watched.has(running)) setWatched(new Set([...watched, running]))
-  return { live: (turn: string | undefined) => turn !== undefined && (turn === running || watched.has(turn)) }
+function displayBlocks(blocks: ReadonlyArray<TranscriptBlocks.Block>, props: TranscriptProps) {
+  const lastUser = blocks.findLast((block) => block.kind === "user")
+  const liveTurn = () =>
+    props.busy ? props.activeMessageID : (props.starting || props.waiting) && lastUser?.message.id
+  const live = props.simple && liveTurn()
+  const match = props.find?.match
+  const matches = (block: TranscriptBlocks.Block, key: string) =>
+    block.key === key || (block.kind === "steps" && block.steps.some((item) => item.key === key))
+  const step = live && blocks.find((block) => block.kind === "steps" && block.turn === live)
+  const shown: DisplayBlock[] = []
+  const lastAnswer = new Map<string, Answer>()
+  const showLive = (turn: string, narration?: string) =>
+    shown.push({ kind: "live", key: `live:${turn}`, turn, narration })
+  const append = (block: TranscriptBlocks.Block) => {
+    if (block.kind === "steps" && block.turn === live && step !== blocks[0]) {
+      if (block === step) showLive(live, TranscriptBlocks.narration(block.steps).at(-1)?.text)
+      return
+    }
+    if (block.kind === "file") {
+      const last = shown.at(-1)
+      if (last?.kind === "files") last.files.push(block.file)
+      else shown.push({ kind: "files", key: block.key, files: [block.file] })
+      return
+    }
+    shown.push(block)
+    if (!step && block.kind === "user" && block.message.id === live) showLive(live)
+  }
+  let row: string | undefined
+  for (const block of blocks) {
+    if (block.kind === "answer") lastAnswer.set(block.turn, block)
+    if (match && !row && matches(block, match.row)) row = block.key
+    append(block)
+  }
+  return { shown, lastUser, lastAnswer, match: row && match ? { ...match, row } : undefined }
 }
 
-function contextOf(props: TranscriptProps, byId: ReadonlyMap<string, SessionMessage.Info>): Context {
+function useTranscript(props: TranscriptProps) {
+  const terminal = useTerminalShells(props.view.root)
+  const openPanel = useOpenActivity()
+  const [editing, setEditing] = useState<string>()
+  const activeTurn = props.busy ? props.activeMessageID : undefined
+  const watched = useRemembered(activeTurn ? [activeTurn] : [])
+  const hidden = new Set<string>()
+  const byId = new Map<string, SessionMessage.Info>()
+  for (const message of props.messages) {
+    if (terminal.message(message)) hidden.add(message.id)
+    else byId.set(message.id, message)
+  }
+  const rows = hidden.size
+    ? props.rows.filter((row) => !hidden.has(row.userMessageID) && !("messageID" in row && hidden.has(row.messageID)))
+    : props.rows
+  const turns = Projection.assistantMessagesByParent(props.messages)
+  const assistants = (turn: string) => turns.get(turn) ?? []
+  const blocks = TranscriptBlocks.withEmptyReplies(
+    TranscriptBlocks.groupTurns(TranscriptBlocks.blocksOf(rows, byId), {
+      live: (turn) => turn === activeTurn,
+      fold: props.fold,
+      narration: props.simple,
+    }),
+    turns,
+    activeTurn,
+  )
+  const display = displayBlocks(blocks, props)
+  const images = new Map(
+    completedTools(props.messages).flatMap((tool) => {
+      const input = tool.state.input
+      return tool.state.content.flatMap((item) => {
+        if (item.type !== "file" || !item.uri.startsWith("data:image/")) return []
+        const source = item.name ?? (tool.name === "read" ? (input.path ?? input.filePath) : undefined)
+        if (typeof source !== "string") return []
+        const path = source.replace(/^.*\/(?=\.ren\/images\/)/u, "").replace(/^\.\//u, "")
+        return [[path, item.uri] as const]
+      })
+    }),
+  )
   return {
-    admin: props.admin ?? false,
-    handlers: (userMessageID) => {
-      const user = byId.get(userMessageID)
-      const text = user?.type === "user" ? user.text : undefined
-      const tryAgain = props.onTryAgain
-      return {
-        onTryAgain: tryAgain && text ? () => tryAgain(text) : undefined,
-        onContinue: props.onContinue,
-        onChangeModel: props.onChangeModel,
-        onUseRenModel: props.onUseRenModel,
-        onStop: props.onStop,
-      }
+    transcript: props,
+    editing,
+    userProps: {
+      ...Struct.pick(props, ["spaceId", "onRetry", "onRemove"]),
+      fold: props.foldMessages,
+      onEdit: props.onEdit && setEditing,
+      onCancel: () => setEditing(undefined),
+      onSave: props.onEdit,
     },
-    modelNames: props.modelNames ?? new Map(),
-    providerNames: props.providerNames ?? new Map(),
-    model: props.model,
-    renCredit: props.renCredit,
-    renModel: props.renModel,
+    ...display,
     byId,
-    turns: Projection.assistantMessagesByParent(props.messages),
-    activeMessageID: props.activeMessageID,
+    assistants,
+    user: (turn: string) => {
+      const message = byId.get(turn)
+      return message?.type === "user" ? message : undefined
+    },
+    images,
+    live: props.busy || (props.activeMessageID !== undefined && watched.has(props.activeMessageID)),
+    openActivity: (turn: string | undefined) =>
+      openPanel && turn ? () => openPanel({ kind: "activity", turn }) : undefined,
+    copyOf: (block: Answer) => {
+      if (display.lastAnswer.get(block.turn) !== block) return
+      return activeTurn === block.turn ? "" : TimelineText.copyText(assistants(block.turn))?.text
+    },
   }
 }
 
@@ -780,27 +487,19 @@ function ChildHistoryStatus(props: { view: ChatAtoms.View }) {
 }
 
 export function Transcript(props: TranscriptProps) {
-  const session = props.view.sessionID
-  const [opening, setOpening] = useState(() => ({ session, place: TranscriptScroll.placeOf(session) }))
-  if (opening.session !== session) setOpening({ session, place: TranscriptScroll.placeOf(session) })
-  const place = opening.place
-  const [shown, setShown] = useState(false)
+  const place = TranscriptScroll.usePlace(props.view.sessionID)
+  const [shown, setShown] = useState(!props.loading)
   if (!props.loading && !shown) setShown(true)
   if (props.loading && !shown)
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {props.more && !props.loadingHistory ? <LoadEarlier onVisible={props.onLoadMore} /> : null}
+        {loadEarlier(props)}
         {props.view.sessionID === props.view.root ? <MessagesSpinner /> : <ChildHistoryStatus view={props.view} />}
       </div>
     )
   return (
     <ImageSet>
-      <StepsProvider
-        view={props.view}
-        detail={props.detail}
-        files={props.files === true}
-        onOpenChild={props.onOpenChild}
-      >
+      <StepsProvider {...Struct.pick(props, ["view", "detail", "files", "onOpenChild"])}>
         <MessageScrollerProvider autoScroll={false}>
           <TranscriptScroller transcript={props} place={place} />
         </MessageScrollerProvider>
@@ -809,25 +508,11 @@ export function Transcript(props: TranscriptProps) {
   )
 }
 
-function FindOverlay(props: { find: FindBarProps; blocks: ReadonlyArray<TranscriptBlocks.Block> }) {
-  const match = props.find.match
-  const row = props.blocks.find(
-    (block) =>
-      block.key === match?.row || (block.kind === "steps" && block.steps.some((step) => step.key === match?.row)),
-  )?.key
-  return (
-    <div className="absolute top-2 right-4 z-10">
-      <FindBar {...props.find} match={row && match ? { row, occurrence: match.occurrence } : undefined} />
-    </div>
-  )
-}
-
 // oxlint-disable-next-line ren/no-comments -- Scrolled up during a run, the jump button says Ren is still working.
-function JumpToLatest(props: { working: boolean }) {
-  const behavior = ReducedMotion.useReduced() ? "auto" : "smooth"
-  if (!props.working) return <MessageScrollerButton behavior={behavior} />
+function JumpToLatest(props: { working: boolean; behavior: "auto" | "smooth" }) {
+  if (!props.working) return <MessageScrollerButton behavior={props.behavior} />
   return (
-    <MessageScrollerButton size="sm" behavior={behavior} aria-label="Ren is working. Scroll to the end">
+    <MessageScrollerButton size="sm" behavior={props.behavior} aria-label="Ren is working. Scroll to the end">
       <Spinner data-icon="inline-start" />
       Working…
       <IconArrowDown data-icon="inline-end" />
@@ -835,7 +520,7 @@ function JumpToLatest(props: { working: boolean }) {
   )
 }
 
-// oxlint-disable-next-line ren/no-comments -- One scroll owner, MessageScroller with autoScroll off: anchored (a sent message holds at the top while its reply grows into the spacer below), reading (the person scrolled, nothing writes the scroll) and, through TranscriptScroll.useKeptPlace, restoring (a reopened chat is placed once). Nothing follows the stream.
+// oxlint-disable-next-line ren/no-comments -- One scroll owner, MessageScroller with autoScroll off: anchored (a sent message holds at the top while its reply grows into the spacer below), reading (the person scrolled, nothing writes the scroll) and, through TranscriptScroll, restoring (a reopened chat is placed once). Nothing follows the stream.
 function TranscriptScroller(input: {
   transcript: TranscriptProps
   place: ReadonlyArray<TranscriptScroll.Spot> | undefined
@@ -843,8 +528,8 @@ function TranscriptScroller(input: {
   const props = input.transcript
   const place = input.place
   const scroller = useMessageScroller()
-  const terminal = useTerminalShells(props.view.root)
   const reduced = ReducedMotion.useReduced()
+  const behavior = reduced ? "auto" : "smooth"
   const viewport = useRef<HTMLDivElement>(null)
   useImperativeHandle(props.handle, () => ({
     page: (direction) => {
@@ -853,56 +538,14 @@ function TranscriptScroller(input: {
       TranscriptScroll.read(element)
       element.scrollBy({ top: direction * element.clientHeight * 0.9, behavior: reduced ? "instant" : "smooth" })
     },
-    toEnd: () => scroller.scrollToEnd({ behavior: reduced ? "auto" : "smooth" }),
+    toEnd: () => scroller.scrollToEnd({ behavior }),
   }))
-  const hidden = new Set<string>(props.messages.filter(terminal.message).map((message) => message.id))
-  const byId: ReadonlyMap<string, SessionMessage.Info> = new Map(
-    props.messages.filter((message) => !hidden.has(message.id)).map((message) => [message.id, message]),
-  )
-  const rows = props.rows.filter(
-    (row) =>
-      !hidden.has(row.userMessageID) && !((row._tag === "Notice" || row._tag === "Shell") && hidden.has(row.messageID)),
-  )
-  const context = contextOf(props, byId)
-  const turns = context.turns
-  const activeTurn = props.busy ? props.activeMessageID : undefined
-  const watched = useWatchedTurns(activeTurn)
-  const blocks = TranscriptBlocks.withEmptyReplies(
-    TranscriptBlocks.groupTurns(TranscriptBlocks.blocksOf(rows, byId), {
-      live: (turn) => turn === activeTurn,
-      fold: props.fold,
-      narration: props.simple === true,
-    }),
-    turns,
-    activeTurn,
-  )
-  const simple = props.simple === true
-  const shown = groupFiles(shownBlocks(blocks, { simple, ...liveOf(props, blocks) }))
-  const live = props.busy || watched.live(props.activeMessageID)
-  const sent = useSentAnchor(shown, props.statuses, { atEnd: TranscriptScroll.useAtEnd(viewport) })
+  const context = useTranscript(props)
+  const shown = context.shown
+  const sent = useSentAnchor(context, { atEnd: TranscriptScroll.useAtEnd(viewport, place, props) })
   const from = TranscriptScroll.useOpening(shown, { all: props.find !== undefined, place })
-  TranscriptScroll.useKeptRoom(viewport, props.view.sessionID)
-  TranscriptScroll.useKeptPlace(viewport, place, {
-    session: props.view.sessionID,
-    more: props.more,
-    loading: props.loadingHistory,
-    onLoadMore: props.onLoadMore,
-  })
-  const [editing, setEditing] = useState<string>()
-  const lastAnswer = new Map(
-    blocks.flatMap((block) => (block.kind === "answer" ? [[block.turn, block.key] as const] : [])),
-  )
-  const workedFor = (turn: string) => {
-    const user = byId.get(turn)
-    const milliseconds = TimelineText.turnDuration(user?.type === "user" ? user : undefined, turns.get(turn) ?? [])
-    return milliseconds === undefined ? undefined : TimelineText.duration(milliseconds)
-  }
-  const copyOf = (turn: string, key: string) => {
-    if (lastAnswer.get(turn) !== key) return
-    return activeTurn === turn ? "" : TimelineText.copyText(turns.get(turn) ?? [])?.text
-  }
   const pending = [props.busy, props.more, props.loadingHistory, props.loading].some(Boolean)
-  const empty = props.empty && blocks.length === 0 && !pending
+  const empty = props.empty && shown.length === 0 && !pending
   return (
     <MarkdownScroll value={TranscriptScroll.read}>
       <MessageScroller className="@container flex-1">
@@ -913,45 +556,41 @@ function TranscriptScroller(input: {
           preserveScrollOnPrepend
           pinEnd={false}
           className="relative scrollbar-gutter-both outline-none not-data-pointer:focus-visible:shadow-[inset_0_0_0_1px_var(--color-border)] data-placing:invisible"
-          onPointerDown={(event: PointerEvent<HTMLDivElement>) => {
+          onPointerDown={(event) => {
             const viewport = event.currentTarget
             viewport.dataset.pointer = ""
             if (event.clientX > viewport.getBoundingClientRect().left + viewport.clientLeft + viewport.clientWidth)
               TranscriptScroll.read(viewport)
           }}
-          onBlur={(event: FocusEvent<HTMLDivElement>) => {
+          onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer
           }}
-          onScroll={(event: UIEvent<HTMLDivElement>) => {
-            if (event.currentTarget.hasAttribute("data-placing")) return
-            TranscriptScroll.keepPlace(props.view.sessionID, event.currentTarget)
-          }}
+          onScroll={(event) => TranscriptScroll.keepPlace(props.view.sessionID, event.currentTarget)}
         >
-          {props.more && from === 0 ? <History loading={props.loadingHistory} onLoadMore={props.onLoadMore} /> : null}
-          <MessageScrollerContent className="relative mx-auto w-full max-w-(--container-chat) p-6 [&_[data-message-scroller-spacer]]:[overflow-anchor:none]">
-            {shown.slice(from).map((block, index) => (
+          {props.more && from === 0 ? (
+            <div className="absolute inset-x-0 top-0 flex h-6 items-center justify-center text-xs text-muted-foreground">
+              {loadEarlier(props) ?? (
+                <output className="flex animate-in items-center gap-2 delay-300 duration-200 fade-in-0 fill-mode-backwards motion-reduce:animate-none">
+                  <Spinner />
+                  Loading earlier messages
+                </output>
+              )}
+            </div>
+          ) : null}
+          <MessageScrollerContent className="relative mx-auto w-full max-w-(--container-chat) [&_[data-message-scroller-spacer]]:[overflow-anchor:none]">
+            {(from ? shown.slice(from) : shown).map((block, index) => (
               <MessageScrollerItem
                 key={block.key}
                 messageId={block.key}
                 data-row-key={block.key}
                 scrollAnchor={block.key === sent}
                 className={cn(
-                  block.kind === "user" && "@transcript:-mr-13.5 @transcript:pr-13.5",
+                  block.kind === "user" && "not-first:mt-(--ui-space-3xl) @transcript:-mr-13.5 @transcript:pr-13.5",
                   from + index >= shown.length - liveItems && "[content-visibility:visible]",
                 )}
               >
-                <BlockView
-                  block={block}
-                  transcript={props}
-                  context={context}
-                  editing={editing}
-                  onEditing={setEditing}
-                  copyOf={copyOf}
-                  workedFor={workedFor}
-                />
-                {from + index === shown.length - 1 ? (
-                  <TurnMarker simple={simple} transcript={props} turns={turns} busy={live} tail />
-                ) : null}
+                {blockView(block, context)}
+                {from + index === shown.length - 1 ? turnMarker(context) : null}
               </MessageScrollerItem>
             ))}
             {empty ? (
@@ -959,13 +598,15 @@ function TranscriptScroller(input: {
                 <EmptyState>{props.empty}</EmptyState>
               </MessageScrollerItem>
             ) : null}
-            {shown.length === 0 ? (
-              <TurnMarker simple={simple} transcript={props} turns={turns} busy={live} tail={false} />
-            ) : null}
+            {shown.length === 0 ? turnMarker(context) : null}
           </MessageScrollerContent>
         </MessageScrollerViewport>
-        {props.find ? <FindOverlay find={props.find} blocks={blocks} /> : null}
-        <JumpToLatest working={props.busy} />
+        {props.find ? (
+          <div className="absolute top-2 right-4 z-10">
+            <FindBar {...props.find} match={context.match} />
+          </div>
+        ) : null}
+        <JumpToLatest working={props.busy} behavior={behavior} />
       </MessageScroller>
     </MarkdownScroll>
   )

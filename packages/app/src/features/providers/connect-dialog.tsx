@@ -185,7 +185,8 @@ function SubscriptionForm(props: { provider: ProviderInfo; onConnected: () => vo
     >
       <FieldGroup>
         <p className="text-sm text-muted-foreground">
-          Each member signs in with their own {provider.name} plan. Chats use the plan’s limits, with no per-token bill.
+          Everyone in your organization can use this subscription. Their requests count toward your {provider.name}{" "}
+          plan’s limits, with no per-token bill.
         </p>
         <SignInStep
           provider={provider}

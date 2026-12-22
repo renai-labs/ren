@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from "react"
+import { Size } from "@ren/ui/size"
 
 const margin = 12
 
@@ -10,14 +11,13 @@ const enough = 220
 
 const clipOf = (node: HTMLElement) => {
   const view = { top: 0, bottom: window.innerHeight }
-  const walk = (element: HTMLElement | null): { top: number; bottom: number } => {
-    if (!element) return view
+  for (let element = node.parentElement; element; element = element.parentElement) {
     const style = getComputedStyle(element)
-    if (style.overflowY === "visible" && style.overflowX === "visible") return walk(element.parentElement)
+    if (style.overflowY === "visible" && style.overflowX === "visible") continue
     const rect = element.getBoundingClientRect()
     return { top: Math.max(rect.top, view.top), bottom: Math.min(rect.bottom, view.bottom) }
   }
-  return walk(node.parentElement)
+  return view
 }
 
 export function useRoom(
@@ -39,19 +39,10 @@ export function useRoom(
       const other = prefer === "below" ? "above" : "below"
       const side = space[prefer] >= Math.min(want, enough) || space[prefer] >= space[other] ? prefer : other
       const height = Math.max(least, Math.min(want, space[side] - gap))
-      setRoom((current) =>
-        current?.below === (side === "below") && current.height === height
-          ? current
-          : { below: side === "below", height },
-      )
+      const below = side === "below"
+      setRoom((current) => (current?.below === below && current.height === height ? current : { below, height }))
     }
-    measure()
-    window.addEventListener("resize", measure)
-    window.addEventListener("scroll", measure, { capture: true, passive: true })
-    return () => {
-      window.removeEventListener("resize", measure)
-      window.removeEventListener("scroll", measure, { capture: true })
-    }
+    return Size.track(window, measure, { capture: true })
   }, [anchor, open, prefer, want])
   return open ? room : undefined
 }

@@ -1,6 +1,6 @@
 import type { Activity } from "@ren/chat"
-import { useState } from "react"
-import { IconBrain, IconChevronRight, IconDeviceDesktop, IconHandStop } from "@tabler/icons-react"
+import { useState, type ReactNode } from "react"
+import { IconArrowUpRight, IconBrain, IconDeviceDesktop, IconHandStop } from "@tabler/icons-react"
 import { cn } from "cn"
 import { AppIcon } from "../../components/app-icon.js"
 import { useApp } from "../../lib/use-app.js"
@@ -20,13 +20,18 @@ const icons = {
   waiting: IconHandStop,
 }
 
-const keyOf = (line: LiveLine) => `${line.kind}:${line.app ?? ""}:${line.text}`
+const iconKey = (line: LiveLine) => `${line.kind}:${line.app ?? ""}`
+const keyOf = (line: LiveLine) => `${iconKey(line)}:${line.text}`
 
-function LineIcon(props: { line: LiveLine }) {
-  const app = useApp(props.line.app).app
-  if (app) return <AppIcon name={app.name} icon={app.icon} className="size-4 rounded-sm" />
-  const Icon = icons[props.line.kind]
-  return <Icon className="size-4" />
+function AppMark(props: { app: string; children: ReactNode }) {
+  const app = useApp(props.app).app
+  return app ? <AppIcon name={app.name} icon={app.icon} className="size-4 rounded-sm" /> : props.children
+}
+
+export function LineIcon(props: Pick<LiveLine, "kind" | "app"> & { children?: ReactNode; className?: string }) {
+  const Icon = icons[props.kind]
+  const fallback = props.children ?? <Icon className={props.className ?? "size-4"} />
+  return props.app === undefined ? fallback : <AppMark app={props.app}>{fallback}</AppMark>
 }
 
 export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | undefined }) {
@@ -34,25 +39,17 @@ export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | un
   const content = (
     <>
       <span
-        key={`${line.kind}:${line.app ?? ""}`}
+        key={iconKey(line)}
         aria-hidden
         className="flex size-4 shrink-0 animate-in items-center justify-center duration-200 ease-out fade-in-0 motion-reduce:animate-none"
       >
-        <LineIcon line={line} />
+        <LineIcon {...line} />
       </span>
       <span
         key={line.text}
-        className="min-w-0 animate-in truncate duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
+        className="min-w-0 animate-in truncate duration-200 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:animate-none"
       >
-        <span
-          className={cn(
-            line.kind !== "waiting" && "shimmer motion-reduce:shimmer-none",
-            props.onOpen &&
-              "underline decoration-muted-foreground/40 decoration-1 underline-offset-3 transition-colors group-hover/live:decoration-muted-foreground group-focus-visible/live:decoration-muted-foreground",
-          )}
-        >
-          {line.text}
-        </span>
+        <span className={cn(line.kind !== "waiting" && "shimmer motion-reduce:shimmer-none")}>{line.text}</span>
       </span>
     </>
   )
@@ -67,9 +64,9 @@ export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | un
           onClick={props.onOpen}
         >
           {content}
-          <IconChevronRight
+          <IconArrowUpRight
             aria-hidden
-            className="-ml-1 size-4 shrink-0 opacity-70 transition-opacity duration-150 ease-out group-hover/live:opacity-100 group-focus-visible/live:opacity-100"
+            className="-ml-0.5 size-3.5 shrink-0 transition-[opacity,translate] duration-150 ease-out group-hover/live:translate-0 group-hover/live:opacity-100 group-focus-visible/live:translate-0 group-focus-visible/live:opacity-100 motion-reduce:transition-opacity pointer-fine:-translate-x-0.5 pointer-fine:translate-y-0.5 pointer-fine:opacity-0"
           />
         </button>
       ) : (
@@ -79,17 +76,11 @@ export function LiveActivity(props: { line: LiveLine; onOpen?: (() => void) | un
   )
 }
 
-const narrationMs = 400
-
-const firstLine = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.replace(/^[#>*\-\s]+/u, "").trim())
-    .find(Boolean) ?? ""
+const firstLine = /^[#>*\-\s]*([^#>*\-\s][^\n]*)/u
 
 // oxlint-disable-next-line ren/no-comments -- The newest thing Ren wrote between tool calls, one grey line under the live line. Each line stays at least 400ms, and a new one crossfades over the old. The row keeps its height while the run is on, even before Ren writes anything, so nothing jumps.
 export function Narration(props: { text: string | undefined }) {
-  const text = useSteady(firstLine(props.text ?? ""), { key: (value) => value, minMs: narrationMs })
+  const text = useSteady(props.text?.match(firstLine)?.[1]?.trim() ?? "", { key: (value) => value, minMs: 400 })
   const [previous, setPrevious] = useState({ current: text, old: "" })
   if (previous.current !== text) setPrevious({ current: text, old: previous.current })
   return (

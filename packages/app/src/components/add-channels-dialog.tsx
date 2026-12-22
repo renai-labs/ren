@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { ChannelInstallInfo, ChannelMappingCreateInput, ChannelPlaceInfo, ChannelPlacePage } from "@ren/client"
+import type { ChannelInstallInfo, ChannelMappingCreateInput, ChannelPlaceInfo } from "@ren/client"
 import { useQueries, type UseQueryResult } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import { IconAt, IconChevronRight, IconLock } from "@tabler/icons-react"
@@ -10,13 +10,12 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@ren/ui/dialog"
 import { FieldError } from "@ren/ui/field"
 import { Spinner } from "@ren/ui/spinner"
-import { Tabs } from "@ren/ui/tabs"
+import { Tabs, TabsList, TabsTrigger } from "@ren/ui/tabs"
 import { Channels } from "../lib/channels.js"
 import { errorMessage } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 import { ChannelMark } from "./channel-mark.js"
 import { EmptyState } from "./empty-state.js"
-import { PageTabsList, PageTabsTrigger } from "./page.js"
 import { PlaceName } from "./place-name.js"
 
 const flatCommand =
@@ -51,7 +50,7 @@ export function PlaceRow(props: {
 
 type Group = {
   readonly install: ChannelInstallInfo
-  readonly query: UseQueryResult<ChannelPlacePage> | undefined
+  readonly query: UseQueryResult<ChannelPlaceInfo[]> | undefined
   readonly free: ReadonlyArray<ChannelPlaceInfo>
   readonly taken: ReadonlyArray<ChannelPlaceInfo>
 }
@@ -145,18 +144,14 @@ function ProviderTabs(props: {
   if (props.groups.length < 2) return null
   return (
     <Tabs value={props.current} onValueChange={(value: string) => props.onTab(value)}>
-      <PageTabsList aria-label="Provider">
+      <TabsList aria-label="Provider">
         {props.groups.map((each) => (
-          <PageTabsTrigger
-            key={each.install.id}
-            value={each.install.id}
-            count={props.pickedIn(each.install.id) || undefined}
-          >
+          <TabsTrigger key={each.install.id} value={each.install.id}>
             <ChannelMark provider={each.install.provider} className="size-4" />
-            {Channels.byId[each.install.provider].title}
-          </PageTabsTrigger>
+            {Channels.byId[each.install.provider].title} {props.pickedIn(each.install.id) || null}
+          </TabsTrigger>
         ))}
-      </PageTabsList>
+      </TabsList>
     </Tabs>
   )
 }
@@ -209,14 +204,14 @@ export function AddChannelsDialog(props: {
   onAdd: (picked: ReadonlyArray<ChannelMappingCreateInput>) => Promise<void>
   onClose: () => void
 }) {
-  const { api } = RouterContext.useRouterContext()
+  const { client } = RouterContext.useRouterContext()
   const places = useQueries({
-    queries: props.installs.map((install) => Channels.placesOptions(api, install.id)),
+    queries: props.installs.map((install) => Channels.placesOptions(client, install.id)),
   })
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set())
   const [tab, setTab] = useState(props.installs[0]?.id ?? "")
   const groups = props.installs.map((install, index): Group => {
-    const listed = (places[index]?.data?.items ?? []).filter((place) => place.mapping?.space.id !== props.spaceId)
+    const listed = (places[index]?.data ?? []).filter((place) => place.mapping?.space.id !== props.spaceId)
     return {
       install,
       query: places[index],

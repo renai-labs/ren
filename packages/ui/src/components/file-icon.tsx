@@ -13,7 +13,7 @@ const injectSprites = () => {
   sprites.host = host
 }
 
-function FileIcon({
+export function FileIcon({
   name,
   mime,
   className,
@@ -25,6 +25,7 @@ function FileIcon({
     <svg
       data-slot="file-icon"
       data-file-icon={icon.token}
+      color={icon.color}
       aria-hidden="true"
       viewBox="0 0 16 16"
       className={cn("size-4 shrink-0", className)}
@@ -34,5 +35,3 @@ function FileIcon({
     </svg>
   )
 }
-
-export { FileIcon }

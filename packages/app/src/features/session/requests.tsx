@@ -1,13 +1,14 @@
-import { useState, type ReactNode } from "react"
+import { useState } from "react"
+import type { Effect } from "effect"
+import type { ChatSession } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
 import { Form } from "@ren/schema/form"
 import type { Permission } from "@ren/schema/permission"
 import { IconGhostFilled, IconShieldQuestion, IconWorld, IconX } from "@tabler/icons-react"
-import { toast } from "@ren/ui/sonner"
-import { Button } from "@ren/ui/button"
+import { Button, IconButton } from "@ren/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@ren/ui/card"
-import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@ren/ui/item"
+import { Item, ItemActions, ItemMedia, ItemSummary } from "@ren/ui/item"
 import {
   Questionnaire,
   QuestionnaireActions,
@@ -25,48 +26,35 @@ import {
   QuestionnaireSubmit,
   QuestionnaireTitle,
 } from "@ren/ui/questionnaire"
-import { Spinner } from "@ren/ui/spinner"
+import { ActionButton, actionButton } from "../../components/action-form.js"
 import { CodeBlock, CodeBlockContent } from "@ren/ui/code-block"
-import { errorMessage } from "../../lib/errors.js"
+import { reportFailure } from "../../lib/errors.js"
 
-function Source(props: {
-  title: string
-  sessionID: string
-  viewed: string
-  onOpen: (id: Session.ID) => void
-  children: ReactNode
-}) {
-  if (props.sessionID === props.viewed) return props.children
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
-        <IconGhostFilled className="size-4" />
-        <span className="truncate">{props.title} needs your input</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="ml-auto"
-          onClick={() => props.onOpen(Session.ID.make(props.sessionID))}
-        >
-          Open subagent
-        </Button>
-      </div>
-      {props.children}
-    </div>
-  )
+type Answer = (chat: ChatSession.ChatSession) => Effect.Effect<unknown, unknown>
+
+interface Reply {
+  owner: Session.ID
+  pending: boolean
+  settle: (answer: Answer, title: string) => void
 }
 
-function PermissionRequest(props: {
-  request: Permission.Request
-  pending: boolean
-  onReply: (reply: Permission.Reply) => void
-}) {
+function PermissionRequest(props: Reply & { request: Permission.Request }) {
   const request = props.request
+  const choice = (reply: Permission.Reply) => ({
+    size: "sm" as const,
+    disabled: props.pending,
+    onClick: () =>
+      props.settle(
+        (chat) => chat.replyPermission(props.owner, request.id, reply),
+        "Could not answer the permission request",
+      ),
+  })
+  const title = request.save?.length ? request.save.join(", ") : undefined
   return (
     <section
       aria-label="Permission request"
       data-chat-request=""
-      className="flex animate-in flex-col gap-3 rounded-xl border bg-card p-4 duration-200 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:slide-in-from-bottom-0"
+      className="flex animate-in flex-col gap-3 p-4 duration-200 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:slide-in-from-bottom-0"
     >
       <div className="flex items-start gap-3">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-chart-3">
@@ -87,26 +75,13 @@ function PermissionRequest(props: {
         </CodeBlock>
       ) : null}
       <div className="ml-11 flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={props.pending} onClick={() => props.onReply("once")}>
-          {props.pending ? <Spinner data-icon="inline-start" /> : null}
+        <ActionButton {...choice("once")} pending={props.pending}>
           Allow once
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={props.pending}
-          title={request.save && request.save.length > 0 ? request.save.join(", ") : undefined}
-          onClick={() => props.onReply("always")}
-        >
+        </ActionButton>
+        <Button {...choice("always")} variant="outline" title={title}>
           Always allow
         </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-muted-foreground"
-          disabled={props.pending}
-          onClick={() => props.onReply("reject")}
-        >
+        <Button {...choice("reject")} variant="ghost" className="text-muted-foreground">
           Deny
         </Button>
       </div>
@@ -114,14 +89,17 @@ function PermissionRequest(props: {
   )
 }
 
-function QuestionForm(props: {
-  form: Form.Info
-  expired: boolean
-  pending: boolean
-  onSubmit: (answer: Form.Answer) => void
-  onDismiss: () => void
-}) {
-  const questions = props.form.fields.filter(Form.isQuestion)
+function QuestionForm(props: Reply & { form: Form.Info; expired: boolean }) {
+  const form = props.form
+  const questions = form.fields.filter(Form.isQuestion).map((field) => ({
+    name: field.key,
+    required: field.required === true,
+    multiple: field.type === "multiselect",
+    title: field.description ?? field.title ?? form.title,
+    choices: field.options ?? [],
+    custom: field.custom !== false || !field.options?.length,
+  }))
+  const dismiss = () => props.settle((chat) => chat.cancelForm(props.owner, form.id), "Could not dismiss the question")
   return (
     <Card size="sm" data-chat-request="">
       <CardHeader>
@@ -130,25 +108,13 @@ function QuestionForm(props: {
           <CardDescription>This question expired. Your answer goes to the chat as a new message.</CardDescription>
         ) : null}
         <CardAction>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Dismiss"
-            disabled={props.pending}
-            onClick={props.onDismiss}
-          >
-            <IconX />
-          </Button>
+          <IconButton icon={IconX} aria-label="Dismiss" disabled={props.pending} onClick={dismiss} />
         </CardAction>
       </CardHeader>
       <CardContent>
         <Questionnaire
-          key={props.form.id}
-          items={questions.map((field) => ({
-            name: field.key,
-            required: field.required === true,
-            choices: (field.options ?? []).map((option) => ({ value: option.value })),
-          }))}
+          key={form.id}
+          items={questions}
           shortcuts="letters"
           ref={(node) => {
             if (node && document.activeElement === document.body)
@@ -157,23 +123,17 @@ function QuestionForm(props: {
           onSubmit={(event) => {
             event.preventDefault()
             const data = new FormData(event.currentTarget)
-            props.onSubmit(Form.answer(props.form, (key) => data.getAll(key)))
+            const answer = Form.answer(form, (key) => data.getAll(key))
+            props.settle((chat) => chat.replyForm(props.owner, form.id, answer), "Could not send your answer")
           }}
         >
           {questions.length > 1 ? <QuestionnaireProgress /> : null}
-          {questions.map((field) => (
-            <QuestionnaireItem
-              key={field.key}
-              name={field.key}
-              required={field.required === true}
-              multiple={field.type === "multiselect"}
-            >
-              <QuestionnaireTitle>{field.description ?? field.title ?? props.form.title}</QuestionnaireTitle>
-              {field.type === "multiselect" ? (
-                <QuestionnaireDescription>Select all that apply.</QuestionnaireDescription>
-              ) : null}
+          {questions.map(({ title, choices, custom, ...item }) => (
+            <QuestionnaireItem key={item.name} {...item}>
+              <QuestionnaireTitle>{title}</QuestionnaireTitle>
+              {item.multiple ? <QuestionnaireDescription>Select all that apply.</QuestionnaireDescription> : null}
               <QuestionnaireChoices>
-                {(field.options ?? []).map((option) => (
+                {choices.map((option) => (
                   <QuestionnaireChoice key={option.value} value={option.value}>
                     <span className="font-medium">{option.label}</span>
                     {option.description ? (
@@ -181,9 +141,7 @@ function QuestionForm(props: {
                     ) : null}
                   </QuestionnaireChoice>
                 ))}
-                {field.custom === false && (field.options ?? []).length > 0 ? null : (
-                  <QuestionnaireInput aria-label="Type your own answer" placeholder="Something else…" />
-                )}
+                {custom ? <QuestionnaireInput aria-label="Type your own answer" placeholder="Something else…" /> : null}
               </QuestionnaireChoices>
               <QuestionnaireError />
             </QuestionnaireItem>
@@ -200,24 +158,20 @@ function QuestionForm(props: {
   )
 }
 
-function WebSearchConsent(props: { pending: boolean; onAnswer: (selection: string | false) => void }) {
+function WebSearchConsent(props: Reply & { form: Form.Info }) {
+  const answer = (selection: string | false) =>
+    props.settle((chat) => chat.replyWebSearch(props.form, selection), "Could not answer the web search request")
   return (
     <Item variant="outline" className="bg-card">
       <ItemMedia variant="icon">
         <IconWorld />
       </ItemMedia>
-      <ItemContent>
-        <ItemTitle>Allow web search?</ItemTitle>
-        <ItemDescription>Ren wants to search the web for this chat.</ItemDescription>
-      </ItemContent>
+      <ItemSummary description="Ren wants to search the web for this chat.">Allow web search?</ItemSummary>
       <ItemActions>
-        <Button size="sm" variant="outline" disabled={props.pending} onClick={() => props.onAnswer(false)}>
-          Not now
-        </Button>
-        <Button size="sm" disabled={props.pending} onClick={() => props.onAnswer("random")}>
-          {props.pending ? <Spinner data-icon="inline-start" /> : null}
+        {actionButton("Not now", () => answer(false), { variant: "outline", size: "sm", disabled: props.pending })}
+        <ActionButton size="sm" pending={props.pending} onClick={() => answer("random")}>
           Enable
-        </Button>
+        </ActionButton>
       </ItemActions>
     </Item>
   )
@@ -234,70 +188,34 @@ export function ChatRequests(props: {
   onOpen: (id: Session.ID) => void
 }) {
   const [sending, setSending] = useState<string>()
-  const replyPermission = ChatReact.useAction(props.root, (opened, reply: Parameters<typeof opened.replyPermission>) =>
-    opened.replyPermission(...reply),
-  )
-  const replyForm = ChatReact.useAction(props.root, (opened, reply: Parameters<typeof opened.replyForm>) =>
-    opened.replyForm(...reply),
-  )
-  const cancelForm = ChatReact.useAction(props.root, (opened, cancel: Parameters<typeof opened.cancelForm>) =>
-    opened.cancelForm(...cancel),
-  )
-  const replyWebSearch = ChatReact.useAction(props.root, (opened, form: Form.Info, selection: string | false) =>
-    opened.replyWebSearch(form, selection),
-  )
-  const settle = (id: string, request: () => Promise<unknown>, title: string) => {
-    if (sending === id) return
-    setSending(id)
-    void request()
-      .catch((error: unknown) => toast.error(title, { description: errorMessage(error) }))
-      .finally(() => setSending((current) => (current === id ? undefined : current)))
+  const send = ChatReact.useAction(props.root, (chat, answer: Answer) => answer(chat))
+  const request = props.permission ?? props.form
+  if (!request) return null
+  const owner = Session.ID.make(request.sessionID)
+  const pending = sending === request.id
+  const settle = (answer: Answer, title: string) => {
+    if (pending) return
+    setSending(request.id)
+    void send(answer)
+      .catch(reportFailure(title))
+      .finally(() => setSending((current) => (current === request.id ? undefined : current)))
   }
-  const permission = props.permission
-  if (permission)
-    return (
-      <Source
-        title={props.permissionTitle}
-        sessionID={permission.sessionID}
-        viewed={props.sessionID}
-        onOpen={props.onOpen}
-      >
-        <PermissionRequest
-          request={permission}
-          pending={sending === permission.id}
-          onReply={(reply) =>
-            settle(
-              permission.id,
-              () => replyPermission([permission.sessionID, permission.id, reply]),
-              "Could not answer the permission request",
-            )
-          }
-        />
-      </Source>
-    )
-  const form = props.form
-  if (!form) return null
-  const owner = Session.ID.make(form.sessionID)
-  if (form.kind === "websearch.provider")
-    return (
-      <Source title={props.formTitle} sessionID={form.sessionID} viewed={props.sessionID} onOpen={props.onOpen}>
-        <WebSearchConsent
-          pending={sending === form.id}
-          onAnswer={(selection) =>
-            settle(form.id, () => replyWebSearch(form, selection), "Could not answer the web search request")
-          }
-        />
-      </Source>
-    )
+  const reply = { owner, pending, settle }
+  const content = () => {
+    if ("action" in request) return <PermissionRequest {...reply} request={request} />
+    if (request.kind === "websearch.provider") return <WebSearchConsent {...reply} form={request} />
+    return <QuestionForm {...reply} form={request} expired={props.formExpired} />
+  }
+  if (owner === props.sessionID) return content()
+  const title = props.permission ? props.permissionTitle : props.formTitle
   return (
-    <Source title={props.formTitle} sessionID={form.sessionID} viewed={props.sessionID} onOpen={props.onOpen}>
-      <QuestionForm
-        form={form}
-        expired={props.formExpired}
-        pending={sending === form.id}
-        onSubmit={(answer) => settle(form.id, () => replyForm([owner, form.id, answer]), "Could not send your answer")}
-        onDismiss={() => settle(form.id, () => cancelForm([owner, form.id]), "Could not dismiss the question")}
-      />
-    </Source>
+    <div className="flex flex-col gap-2">
+      <div className="flex min-w-0 items-center gap-2 px-1 text-xs text-muted-foreground">
+        <IconGhostFilled className="size-4" />
+        <span className="truncate">{title} needs your input</span>
+        {actionButton("Open subagent", () => props.onOpen(owner), { size: "sm", className: "ml-auto" })}
+      </div>
+      {content()}
+    </div>
   )
 }

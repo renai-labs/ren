@@ -1,187 +1,31 @@
 /* oxlint-disable react/only-export-components, eslint/no-restricted-imports, react/forbid-component-props -- stands in for @tabler/icons-react (aliased in vite.config.ts): filled Heroicons under Tabler's names, Tabler for the rest; the one place that imports Heroicons and maps Tabler's color prop to style */
 import { type ComponentType, type SVGProps } from "react"
-import * as SolidSet from "@heroicons/react/20/solid"
-import * as OutlineSet from "@heroicons/react/24/outline"
-import {
-  AdjustmentsHorizontalIcon,
-  ArchiveBoxIcon,
-  ArrowDownIcon,
-  ArrowDownTrayIcon,
-  ArrowLeftEndOnRectangleIcon,
-  ArrowLeftIcon,
-  ArrowPathIcon,
-  ArrowPathRoundedSquareIcon,
-  ArrowRightIcon,
-  ArrowRightStartOnRectangleIcon,
-  ArrowTopRightOnSquareIcon,
-  ArrowTurnUpRightIcon,
-  ArrowUpIcon,
-  ArrowUpLeftIcon,
-  ArrowUpRightIcon,
-  ArrowUpTrayIcon,
-  ArrowUturnLeftIcon,
-  ArrowsPointingInIcon,
-  ArrowsPointingOutIcon,
-  ArrowsRightLeftIcon,
-  AtSymbolIcon,
-  Bars3BottomLeftIcon,
-  BeakerIcon,
-  BoltIcon,
-  BookOpenIcon,
-  BookmarkIcon,
-  BookmarkSlashIcon,
-  BuildingOffice2Icon,
-  BuildingStorefrontIcon,
-  CalendarDateRangeIcon,
-  CalendarDaysIcon,
-  CalendarIcon,
-  ChartBarIcon,
-  ChartBarSquareIcon,
-  ChartPieIcon,
-  ChatBubbleLeftEllipsisIcon,
-  ChatBubbleLeftIcon,
-  ChatBubbleOvalLeftIcon,
-  CheckBadgeIcon,
-  CheckCircleIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  ChevronUpDownIcon,
-  ChevronUpIcon,
-  CircleStackIcon,
-  ClipboardDocumentCheckIcon,
-  ClipboardDocumentListIcon,
-  ClockIcon,
-  CodeBracketIcon,
-  Cog6ToothIcon,
-  CommandLineIcon,
-  ComputerDesktopIcon,
-  CpuChipIcon,
-  CreditCardIcon,
-  CubeIcon,
-  CursorArrowRaysIcon,
-  DocumentDuplicateIcon,
-  DocumentIcon,
-  DocumentMagnifyingGlassIcon,
-  DocumentTextIcon,
-  EllipsisHorizontalIcon,
-  EnvelopeIcon,
-  EnvelopeOpenIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  FaceSmileIcon,
-  FolderIcon,
-  FunnelIcon,
-  GlobeAltIcon,
-  HandRaisedIcon,
-  HashtagIcon,
-  InboxIcon,
-  InformationCircleIcon,
-  KeyIcon,
-  LanguageIcon,
-  LifebuoyIcon,
-  LightBulbIcon,
-  LinkIcon,
-  LinkSlashIcon,
-  ListBulletIcon,
-  LockClosedIcon,
-  MagnifyingGlassIcon,
-  MapIcon,
-  MicrophoneIcon,
-  MinusIcon,
-  MusicalNoteIcon,
-  NewspaperIcon,
-  NoSymbolIcon,
-  PaperClipIcon,
-  PauseIcon,
-  PencilIcon,
-  PencilSquareIcon,
-  PhotoIcon,
-  PlayIcon,
-  PlusCircleIcon,
-  PlusIcon,
-  PowerIcon,
-  PresentationChartLineIcon,
-  QuestionMarkCircleIcon,
-  QueueListIcon,
-  RectangleStackIcon,
-  RocketLaunchIcon,
-  ServerIcon,
-  ShieldCheckIcon,
-  ShieldExclamationIcon,
-  SignalIcon,
-  SparklesIcon,
-  Squares2X2Icon,
-  SquaresPlusIcon,
-  StopIcon,
-  SunIcon,
-  SwatchIcon,
-  TableCellsIcon,
-  TagIcon,
-  TicketIcon,
-  TrashIcon,
-  UserCircleIcon,
-  UserIcon,
-  UserMinusIcon,
-  UserPlusIcon,
-  UsersIcon,
-  VideoCameraIcon,
-  ViewColumnsIcon,
-  WindowIcon,
-  WrenchIcon,
-  WrenchScrewdriverIcon,
-  XCircleIcon,
-  ChatBubbleLeftRightIcon,
-} from "@heroicons/react/20/solid"
-
+/* oxlint-disable import/no-namespace -- the adapter uses static references to distinguish identical icon names in the two sets */
+import * as Solid from "@heroicons/react/20/solid"
+import * as Outline from "@heroicons/react/24/outline"
+/* oxlint-enable import/no-namespace */
+import { IconBrain, IconMessages } from "#tabler-icons"
 export * from "#tabler-icons"
-import * as Tabler from "#tabler-icons"
 
-type Props = SVGProps<SVGSVGElement> & {
+type Props = Omit<SVGProps<SVGSVGElement>, "stroke"> & {
   size?: number | string
   stroke?: number | string
   color?: string
   title?: string
 }
 
-type HeroComponent = ComponentType<SVGProps<SVGSVGElement>>
-
-const outlineSet: Record<string, HeroComponent | undefined> = OutlineSet
-
-const glyphs = /^(?:Chevron|Check|XMark|Plus|Minus|Arrow|Ellipsis|Bars)/u
-
-const outlineTwins = new Map<unknown, HeroComponent>(
-  Object.entries(SolidSet).flatMap(([name, icon]) => {
-    const twin = glyphs.test(name) ? undefined : outlineSet[name]
-    return twin ? [[icon, twin] as const] : []
-  }),
-)
-
-const wrap = (Hero: HeroComponent) => {
-  const Outline = outlineTwins.get(Hero)
-  function HeroIcon({ size, stroke, color, className, ...rest }: Props) {
-    const extra = Math.max(0, Number(stroke ?? 2) - 2) * 1.2
-    if (Outline)
-      return (
-        <Outline
-          width={size ?? 20}
-          height={size ?? 20}
-          className={["tabler-icon", className].filter(Boolean).join(" ")}
-          style={color ? { color } : undefined}
-          data-outline=""
-          {...rest}
-        />
-      )
+const wrap = (Hero: ComponentType<SVGProps<SVGSVGElement>>, variant: "outline" | "solid" = "outline") => {
+  function HeroIcon({ size = 20, stroke, color, className, ...rest }: Props) {
+    const extra = (Number(stroke ?? 2) - 2) * 1.2
     return (
       <Hero
-        width={size ?? 20}
-        height={size ?? 20}
+        width={size}
+        height={size}
         className={["tabler-icon", className].filter(Boolean).join(" ")}
         style={color ? { color } : undefined}
-        {...(extra > 0 && { stroke: "currentColor", strokeWidth: extra, strokeLinejoin: "round" as const })}
+        {...(variant === "outline"
+          ? { "data-outline": "" }
+          : extra > 0 && { stroke: "currentColor", strokeWidth: extra, strokeLinejoin: "round" as const })}
         {...rest}
       />
     )
@@ -189,7 +33,7 @@ const wrap = (Hero: HeroComponent) => {
   return HeroIcon
 }
 
-const SquaresPlus = wrap(SquaresPlusIcon)
+const SquaresPlus = wrap(Outline.SquaresPlusIcon)
 
 export function IconLayoutGridAdd({ className, ...rest }: Props) {
   return <SquaresPlus className={["-scale-y-100", className].filter(Boolean).join(" ")} {...rest} />
@@ -212,7 +56,7 @@ function PromptIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
-export const IconPrompt = wrap(PromptIcon)
+export const IconPrompt = wrap(PromptIcon, "solid")
 
 const hexNet = [
   [10, 3],
@@ -241,175 +85,152 @@ function HexNetIcon(props: SVGProps<SVGSVGElement>) {
   )
 }
 
-export const IconAgent = wrap(HexNetIcon)
-export const IconActivity = wrap(ChartBarSquareIcon)
-export const IconAdjustmentsHorizontal = wrap(AdjustmentsHorizontalIcon)
-export const IconAlertCircle = wrap(ExclamationCircleIcon)
-export const IconAlertOctagon = wrap(ExclamationCircleIcon)
-export const IconAlertTriangle = wrap(ExclamationTriangleIcon)
-export const IconAntennaBars5 = wrap(SignalIcon)
-export const IconApps = wrap(Squares2X2Icon)
-export const IconArchive = wrap(ArchiveBoxIcon)
-export const IconArrowBackUp = wrap(ArrowUturnLeftIcon)
-export const IconArrowDown = wrap(ArrowDownIcon)
-export const IconArrowLeft = wrap(ArrowLeftIcon)
-export const IconArrowRight = wrap(ArrowRightIcon)
-export const IconArrowsDiagonal = wrap(ArrowsPointingOutIcon)
-export const IconArrowsDiagonalMinimize2 = wrap(ArrowsPointingInIcon)
-export const IconArrowsExchange = wrap(ArrowsRightLeftIcon)
-export const IconArrowsMinimize = wrap(ArrowsPointingInIcon)
-export const IconArrowUp = wrap(ArrowUpIcon)
-export const IconArrowUpLeft = wrap(ArrowUpLeftIcon)
-export const IconArrowUpRight = wrap(ArrowUpRightIcon)
-export const IconAt = wrap(AtSymbolIcon)
-export const IconAtom = wrap(BeakerIcon)
-export const IconBan = wrap(NoSymbolIcon)
-export const IconBook = wrap(BookOpenIcon)
-const outlined = (Outline: ComponentType<Props>) =>
-  function OutlineIcon(props: Props) {
-    return <Outline size={props.size ?? 20} stroke={1.5} data-outline="" {...props} />
-  }
+export const IconAgent = wrap(HexNetIcon, "solid")
+export const IconActivity = wrap(Outline.ChartBarSquareIcon)
+export const IconAdjustmentsHorizontal = wrap(Outline.AdjustmentsHorizontalIcon)
+export const IconAlertCircle = wrap(Outline.ExclamationCircleIcon)
+export const IconAlertOctagon = wrap(Outline.ExclamationCircleIcon)
+export const IconAlertTriangle = wrap(Outline.ExclamationTriangleIcon)
+export const IconApps = wrap(Outline.Squares2X2Icon)
+export const IconArchive = wrap(Outline.ArchiveBoxIcon)
+export const IconArrowBackUp = wrap(Solid.ArrowUturnLeftIcon, "solid")
+export const IconArrowDown = wrap(Solid.ArrowDownIcon, "solid")
+export const IconArrowLeft = wrap(Solid.ArrowLeftIcon, "solid")
+export const IconArrowRight = wrap(Solid.ArrowRightIcon, "solid")
+export const IconArrowsDiagonal = wrap(Solid.ArrowsPointingOutIcon, "solid")
+export const IconArrowsDiagonalMinimize2 = wrap(Solid.ArrowsPointingInIcon, "solid")
+export const IconArrowsExchange = wrap(Solid.ArrowsRightLeftIcon, "solid")
+export const IconArrowUp = wrap(Solid.ArrowUpIcon, "solid")
+export const IconArrowUpRight = wrap(Solid.ArrowUpRightIcon, "solid")
+export const IconAt = wrap(Outline.AtSymbolIcon)
+export const IconAtom = wrap(Outline.BeakerIcon)
+export const IconBan = wrap(Outline.NoSymbolIcon)
+export const IconBook = wrap(Outline.BookOpenIcon)
+const outlined = (Outline: ComponentType<Props>) => (props: Props) => {
+  return <Outline size={props.size ?? 20} stroke={1.5} data-outline="" {...props} />
+}
 
-export const IconBrain = outlined(Tabler.IconBrain)
-export const IconMessagesFilled = outlined(Tabler.IconMessages)
-export const IconBrowser = wrap(WindowIcon)
-export const IconBuilding = wrap(BuildingOffice2Icon)
-export const IconBuildingFactory2 = wrap(WrenchScrewdriverIcon)
-export const IconBulb = wrap(LightBulbIcon)
-export const IconCalendar = wrap(CalendarIcon)
-export const IconCalendarDue = wrap(CalendarDaysIcon)
-export const IconCalendarEvent = wrap(CalendarDateRangeIcon)
-export const IconCalendarMonth = wrap(CalendarDaysIcon)
-export const IconCalendarWeek = wrap(CalendarDaysIcon)
-export const IconChartBar = wrap(ChartBarIcon)
-export const IconChartLine = wrap(PresentationChartLineIcon)
-export const IconChartPie = wrap(ChartPieIcon)
-export const IconCheck = wrap(CheckIcon)
-export const IconChecklist = wrap(ClipboardDocumentCheckIcon)
-export const IconChevronDown = wrap(ChevronDownIcon)
-export const IconChevronLeft = wrap(ChevronLeftIcon)
-export const IconChevronRight = wrap(ChevronRightIcon)
-export const IconChevronUp = wrap(ChevronUpIcon)
-export const IconCircleCheck = wrap(CheckCircleIcon)
-export const IconCirclePlus = wrap(PlusCircleIcon)
-export const IconCircleX = wrap(XCircleIcon)
-export const IconClipboardText = wrap(ClipboardDocumentListIcon)
-export const IconClock = wrap(ClockIcon)
-export const IconCode = wrap(CodeBracketIcon)
-export const IconCopy = wrap(DocumentDuplicateIcon)
-export const IconCornerUpRight = wrap(ArrowTurnUpRightIcon)
-export const IconCpu = wrap(CpuChipIcon)
-export const IconCreditCard = wrap(CreditCardIcon)
-export const IconCube = wrap(CubeIcon)
-export const IconDatabase = wrap(CircleStackIcon)
-export const IconDeviceDesktop = wrap(ComputerDesktopIcon)
-export const IconDots = wrap(EllipsisHorizontalIcon)
-export const IconDownload = wrap(ArrowDownTrayIcon)
-export const IconEdit = wrap(PencilSquareIcon)
-export const IconExternalLink = wrap(ArrowTopRightOnSquareIcon)
-export const IconEye = wrap(EyeIcon)
-export const IconEyeOff = wrap(EyeSlashIcon)
-export const IconFile = wrap(DocumentIcon)
-export const IconFileCode = wrap(DocumentTextIcon)
-export const IconFileDiff = wrap(DocumentTextIcon)
-export const IconFilePencil = wrap(DocumentTextIcon)
-export const IconFiles = wrap(DocumentDuplicateIcon)
-export const IconFileSearch = wrap(DocumentMagnifyingGlassIcon)
-export const IconFileSpreadsheet = wrap(TableCellsIcon)
-export const IconFileText = wrap(DocumentTextIcon)
-export const IconFileTypePdf = wrap(DocumentIcon)
-export const IconFileZip = wrap(ArchiveBoxIcon)
-export const IconFilter2 = wrap(FunnelIcon)
-export const IconFolder = wrap(FolderIcon)
-export const IconGhost = wrap(FaceSmileIcon)
-export const IconHandFinger = wrap(CursorArrowRaysIcon)
-export const IconHandStop = wrap(HandRaisedIcon)
-export const IconHash = wrap(HashtagIcon)
-export const IconHelpCircle = wrap(QuestionMarkCircleIcon)
-export const IconHistory = wrap(ClockIcon)
-export const IconInbox = wrap(InboxIcon)
-export const IconInfoCircle = wrap(InformationCircleIcon)
-export const IconKey = wrap(KeyIcon)
-export const IconLanguage = wrap(LanguageIcon)
-export const IconLayoutDashboard = wrap(Squares2X2Icon)
-export const IconLayoutGrid = wrap(BuildingStorefrontIcon)
-export const IconLayoutGridFilled = wrap(Squares2X2Icon)
-
-export const IconLayoutKanban = wrap(ViewColumnsIcon)
-export const IconLifebuoy = wrap(LifebuoyIcon)
-export const IconLink = wrap(LinkIcon)
-export const IconLinkOff = wrap(LinkSlashIcon)
-export const IconList = wrap(ListBulletIcon)
-export const IconListCheck = wrap(ListBulletIcon)
-export const IconListSearch = wrap(MagnifyingGlassIcon)
-export const IconLock = wrap(LockClosedIcon)
-export const IconLogin2 = wrap(ArrowLeftEndOnRectangleIcon)
-export const IconLogout = wrap(ArrowRightStartOnRectangleIcon)
-export const IconMail = wrap(EnvelopeIcon)
-export const IconMailExclamation = wrap(EnvelopeIcon)
-export const IconMailForward = wrap(EnvelopeOpenIcon)
-export const IconMap = wrap(MapIcon)
-export const IconMaximize = wrap(ArrowsPointingOutIcon)
-export const IconMessage = wrap(ChatBubbleLeftIcon)
-export const IconMessageChatbot = wrap(ChatBubbleLeftEllipsisIcon)
-export const IconMessageCircle = wrap(ChatBubbleOvalLeftIcon)
-export const IconMessageReport = wrap(ChatBubbleLeftEllipsisIcon)
-export const IconMicrophone = wrap(MicrophoneIcon)
-export const IconMinimize = wrap(ArrowsPointingInIcon)
-export const IconMinus = wrap(MinusIcon)
-export const IconMusic = wrap(MusicalNoteIcon)
-export const IconNews = wrap(NewspaperIcon)
-export const IconPalette = wrap(SwatchIcon)
-export const IconPaperclip = wrap(PaperClipIcon)
-export const IconPencil = wrap(PencilIcon)
-export const IconPhoto = wrap(PhotoIcon)
-export const IconPhotoOff = wrap(PhotoIcon)
-export const IconPhotoUp = wrap(PhotoIcon)
-export const IconPin = wrap(BookmarkIcon)
-export const IconPinnedOff = wrap(BookmarkSlashIcon)
-export const IconPlayerPause = wrap(PauseIcon)
-export const IconPlayerPlay = wrap(PlayIcon)
-export const IconPlayerStopFilled = wrap(StopIcon)
-export const IconPlug = wrap(PowerIcon)
-export const IconPlugOff = wrap(PowerIcon)
-export const IconPlus = wrap(PlusIcon, 1.5)
-export const IconProgress = wrap(ArrowPathIcon)
-export const IconRefresh = wrap(ArrowPathIcon)
-export const IconRepeat = wrap(ArrowPathRoundedSquareIcon)
-export const IconRestore = wrap(ArrowUturnLeftIcon)
-export const IconRocket = wrap(RocketLaunchIcon)
-export const IconRosetteDiscountCheck = wrap(CheckBadgeIcon)
-export const IconRosetteDiscountCheckFilled = wrap(CheckBadgeIcon)
-export const IconRoute = wrap(MapIcon)
-export const IconSearch = wrap(MagnifyingGlassIcon, 0.9)
-export const IconSelector = wrap(ChevronUpDownIcon)
-export const IconServer = wrap(ServerIcon)
-export const IconSettings = wrap(Cog6ToothIcon)
-export const IconShield = wrap(ShieldCheckIcon)
-export const IconShieldLock = wrap(ShieldCheckIcon)
-export const IconShieldQuestion = wrap(ShieldExclamationIcon)
-export const IconSparkles = wrap(SparklesIcon)
-export const IconStack2 = wrap(RectangleStackIcon)
-export const IconSubtask = wrap(QueueListIcon)
-export const IconSun = wrap(SunIcon)
-export const IconTag = wrap(TagIcon)
-export const IconTerminal2 = wrap(CommandLineIcon)
-export const IconTestPipe = wrap(BeakerIcon)
-export const IconTicket = wrap(TicketIcon)
-export const IconTimeline = wrap(Bars3BottomLeftIcon)
-export const IconTool = wrap(WrenchIcon)
-export const IconTrash = wrap(TrashIcon)
-export const IconUpload = wrap(ArrowUpTrayIcon)
-export const IconUser = wrap(UserIcon)
-export const IconUserCircle = wrap(UserCircleIcon)
-export const IconUserMinus = wrap(UserMinusIcon)
-export const IconUserPlus = wrap(UserPlusIcon)
-export const IconUsers = wrap(UsersIcon)
-export const IconUserShield = wrap(ShieldCheckIcon)
-export const IconVideo = wrap(VideoCameraIcon)
-export const IconWebhook = wrap(BoltIcon)
-export const IconWifiOff = wrap(SignalIcon)
-export const IconWorld = wrap(GlobeAltIcon)
-export const IconWorldSearch = wrap(GlobeAltIcon)
-export const IconWorldWww = wrap(GlobeAltIcon)
-export const IconMessages = wrap(ChatBubbleLeftRightIcon)
+const Brain = outlined(IconBrain)
+export { Brain as IconBrain }
+export const IconMessagesFilled = outlined(IconMessages)
+export const IconBrowser = wrap(Outline.WindowIcon)
+export const IconBuilding = wrap(Outline.BuildingOffice2Icon)
+export const IconBuildingFactory2 = wrap(Outline.WrenchScrewdriverIcon)
+export const IconBulb = wrap(Outline.LightBulbIcon)
+export const IconCalendar = wrap(Outline.CalendarIcon)
+export const IconCalendarDue = wrap(Outline.CalendarDaysIcon)
+export const IconCalendarEvent = wrap(Outline.CalendarDateRangeIcon)
+export const IconCalendarMonth = wrap(Outline.CalendarDaysIcon)
+export const IconCalendarWeek = wrap(Outline.CalendarDaysIcon)
+export const IconChartBar = wrap(Outline.ChartBarIcon)
+export const IconChartLine = wrap(Outline.PresentationChartLineIcon)
+export const IconChartPie = wrap(Outline.ChartPieIcon)
+export const IconCheck = wrap(Solid.CheckIcon, "solid")
+export const IconChevronDown = wrap(Solid.ChevronDownIcon, "solid")
+export const IconChevronLeft = wrap(Solid.ChevronLeftIcon, "solid")
+export const IconChevronRight = wrap(Solid.ChevronRightIcon, "solid")
+export const IconChevronUp = wrap(Solid.ChevronUpIcon, "solid")
+export const IconCircleCheck = wrap(Solid.CheckCircleIcon, "solid")
+export const IconCirclePlus = wrap(Solid.PlusCircleIcon, "solid")
+export const IconCircleX = wrap(Outline.XCircleIcon)
+export const IconClock = wrap(Outline.ClockIcon)
+export const IconCode = wrap(Outline.CodeBracketIcon)
+export const IconCopy = wrap(Outline.DocumentDuplicateIcon)
+export const IconCornerUpRight = wrap(Solid.ArrowTurnUpRightIcon, "solid")
+export const IconCpu = wrap(Outline.CpuChipIcon)
+export const IconCreditCard = wrap(Outline.CreditCardIcon)
+export const IconCube = wrap(Outline.CubeIcon)
+export const IconDatabase = wrap(Outline.CircleStackIcon)
+export const IconDeviceDesktop = wrap(Outline.ComputerDesktopIcon)
+export const IconDots = wrap(Solid.EllipsisHorizontalIcon, "solid")
+export const IconDownload = wrap(Solid.ArrowDownTrayIcon, "solid")
+export const IconEdit = wrap(Outline.PencilSquareIcon)
+export const IconExternalLink = wrap(Solid.ArrowTopRightOnSquareIcon, "solid")
+export const IconEye = wrap(Outline.EyeIcon)
+export const IconEyeOff = wrap(Outline.EyeSlashIcon)
+export const IconFile = wrap(Outline.DocumentIcon)
+export const IconFileDiff = wrap(Outline.DocumentTextIcon)
+export const IconFilePencil = wrap(Outline.DocumentTextIcon)
+export const IconFiles = wrap(Outline.DocumentDuplicateIcon)
+export const IconFileSearch = wrap(Outline.DocumentMagnifyingGlassIcon)
+export const IconFileText = wrap(Outline.DocumentTextIcon)
+export const IconFilter2 = wrap(Outline.FunnelIcon)
+export const IconFolder = wrap(Outline.FolderIcon)
+export const IconGhost = wrap(Outline.FaceSmileIcon)
+export const IconHandFinger = wrap(Outline.CursorArrowRaysIcon)
+export const IconHandStop = wrap(Outline.HandRaisedIcon)
+export const IconHash = wrap(Outline.HashtagIcon)
+export const IconHelpCircle = wrap(Outline.QuestionMarkCircleIcon)
+export const IconHistory = wrap(Outline.ClockIcon)
+export const IconInbox = wrap(Outline.InboxIcon)
+export const IconInfoCircle = wrap(Outline.InformationCircleIcon)
+export const IconKey = wrap(Outline.KeyIcon)
+export const IconLanguage = wrap(Outline.LanguageIcon)
+export const IconLayoutKanban = wrap(Outline.ViewColumnsIcon)
+export const IconLifebuoy = wrap(Outline.LifebuoyIcon)
+export const IconLink = wrap(Outline.LinkIcon)
+export const IconLinkOff = wrap(Outline.LinkSlashIcon)
+export const IconList = wrap(Outline.ListBulletIcon)
+export const IconListCheck = wrap(Outline.ListBulletIcon)
+export const IconLock = wrap(Outline.LockClosedIcon)
+export const IconLogout = wrap(Solid.ArrowRightStartOnRectangleIcon, "solid")
+export const IconMail = wrap(Outline.EnvelopeIcon)
+export const IconMailExclamation = wrap(Outline.EnvelopeIcon)
+export const IconMailForward = wrap(Outline.EnvelopeOpenIcon)
+export const IconMap = wrap(Outline.MapIcon)
+export const IconMaximize = wrap(Solid.ArrowsPointingOutIcon, "solid")
+export const IconMessage = wrap(Outline.ChatBubbleLeftIcon)
+export const IconMessageCircle = wrap(Outline.ChatBubbleOvalLeftIcon)
+export const IconMessageReport = wrap(Outline.ChatBubbleLeftEllipsisIcon)
+export const IconMicrophone = wrap(Outline.MicrophoneIcon)
+export const IconMinimize = wrap(Solid.ArrowsPointingInIcon, "solid")
+export const IconMinus = wrap(Solid.MinusIcon, "solid")
+export const IconMusic = wrap(Outline.MusicalNoteIcon)
+export const IconNews = wrap(Outline.NewspaperIcon)
+export const IconPalette = wrap(Outline.SwatchIcon)
+export const IconPaperclip = wrap(Outline.PaperClipIcon)
+export const IconPencil = wrap(Outline.PencilIcon)
+export const IconPhoto = wrap(Outline.PhotoIcon)
+export const IconPhotoOff = wrap(Outline.PhotoIcon)
+export const IconPhotoUp = wrap(Outline.PhotoIcon)
+export const IconPlayerPause = wrap(Outline.PauseIcon)
+export const IconPlayerPlay = wrap(Outline.PlayIcon)
+export const IconPlayerStopFilled = wrap(Outline.StopIcon)
+export const IconPlug = wrap(Outline.PowerIcon)
+export const IconPlugOff = wrap(Outline.PowerIcon)
+export const IconPlus = wrap(Solid.PlusIcon, "solid")
+export const IconProgress = wrap(Solid.ArrowPathIcon, "solid")
+export const IconRefresh = wrap(Solid.ArrowPathIcon, "solid")
+export const IconRestore = wrap(Solid.ArrowUturnLeftIcon, "solid")
+export const IconRosetteDiscountCheckFilled = wrap(Solid.CheckBadgeIcon, "solid")
+export const IconRoute = wrap(Outline.MapIcon)
+export const IconSearch = wrap(Outline.MagnifyingGlassIcon)
+export const IconSelector = wrap(Solid.ChevronUpDownIcon, "solid")
+export const IconServer = wrap(Outline.ServerIcon)
+export const IconSettings = wrap(Outline.Cog6ToothIcon)
+export const IconShield = wrap(Outline.ShieldCheckIcon)
+export const IconShieldLock = wrap(Outline.ShieldCheckIcon)
+export const IconShieldQuestion = wrap(Outline.ShieldExclamationIcon)
+export const IconSparkles = wrap(Outline.SparklesIcon)
+export const IconStack2 = wrap(Outline.RectangleStackIcon)
+export const IconSubtask = wrap(Outline.QueueListIcon)
+export const IconSun = wrap(Outline.SunIcon)
+export const IconTag = wrap(Outline.TagIcon)
+export const IconTerminal2 = wrap(Outline.CommandLineIcon)
+export const IconTestPipe = wrap(Outline.BeakerIcon)
+export const IconTicket = wrap(Outline.TicketIcon)
+export const IconTimeline = wrap(Solid.Bars3BottomLeftIcon, "solid")
+export const IconTool = wrap(Outline.WrenchIcon)
+export const IconTrash = wrap(Outline.TrashIcon)
+export const IconUpload = wrap(Solid.ArrowUpTrayIcon, "solid")
+export const IconUser = wrap(Outline.UserIcon)
+export const IconUserCircle = wrap(Outline.UserCircleIcon)
+export const IconUserMinus = wrap(Outline.UserMinusIcon)
+export const IconUserPlus = wrap(Outline.UserPlusIcon)
+export const IconUsers = wrap(Outline.UsersIcon)
+export const IconUserShield = wrap(Outline.ShieldCheckIcon)
+export const IconVideo = wrap(Outline.VideoCameraIcon)
+export const IconWebhook = wrap(Outline.BoltIcon)
+export const IconWifiOff = wrap(Outline.SignalIcon)
+export const IconWorld = wrap(Outline.GlobeAltIcon)
+export const IconWorldSearch = wrap(Outline.GlobeAltIcon)

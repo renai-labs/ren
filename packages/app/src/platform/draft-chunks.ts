@@ -9,13 +9,15 @@ export const large = (text: string) => text.length >= threshold
 const highSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff
 
 export function split(text: string): ReadonlyArray<string> {
-  const from = (start: number): ReadonlyArray<string> => {
-    if (start >= text.length) return []
+  const chunks: string[] = []
+  let start = 0
+  while (start < text.length) {
     const end = Math.min(start + size, text.length)
     const stop = end < text.length && highSurrogate(text.charCodeAt(end - 1)) ? end + 1 : end
-    return [text.slice(start, stop), ...from(stop)]
+    chunks.push(text.slice(start, stop))
+    start = stop
   }
-  return from(0)
+  return chunks
 }
 
 export interface Chunk {

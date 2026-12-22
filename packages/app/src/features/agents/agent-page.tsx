@@ -1,559 +1,400 @@
-import { ModelChoice } from "@ren/chat"
-import { Seed } from "@ren/client/react"
-import { createContext, use, useRef, useState, type ReactNode } from "react"
-import type { AgentInfo, SettingsInfo } from "@ren/client"
+import { useState, type ComponentType, type ReactNode } from "react"
+import type { AgentInfo } from "@ren/client"
 import { Agent } from "@ren/schema/agent"
-import { Session } from "@ren/schema/session"
+import { Search } from "@ren/schema/search"
 import { Settings } from "@ren/schema/settings"
-import type { SessionModel } from "@ren/schema/session/model"
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query"
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { IconArchive, IconArrowLeft } from "@tabler/icons-react"
+import { IconArchive, IconArrowLeft, IconEye, IconPencil, IconPlus, IconRobot } from "@tabler/icons-react"
 import { Alert, AlertDescription } from "@ren/ui/alert"
-import { Button, buttonVariants } from "@ren/ui/button"
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@ren/ui/field"
+import { FieldGroup } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { toast } from "@ren/ui/sonner"
-import { Spinner } from "@ren/ui/spinner"
-import { Switch } from "@ren/ui/switch"
-import { Textarea } from "@ren/ui/textarea"
 import { formatDate } from "@ren/ui/time"
-import { Equal, Result, Schema, Struct } from "effect"
-import { ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
-import { Page, Row, Rows, ToolbarSection } from "../../components/page.js"
-import { pageLayouts } from "../../lib/page-layout.js"
+import { Equal, Record, Result, Schema, Struct } from "effect"
+import {
+  ActionForm,
+  actionButton,
+  InputField,
+  optionalLabel,
+  SubmitButton,
+  TextareaField,
+  textInput,
+} from "../../components/action-form.js"
+import { EmptyState, LoadFailure } from "../../components/empty-state.js"
+import { rowLink } from "../../components/file-table.js"
+import { defaultModel, ModelPicker, modelRef, modelSetting } from "../../components/model-picker.js"
+import { pageBack, Page, PageActions, Row, Rows, TableLoading, ToolbarSection } from "../../components/page.js"
 import { PermissionRules } from "../../components/permission-rules.js"
+import { ToggleRow } from "../../components/preference-rows.js"
 import { AgentAvatar } from "../../components/resource-avatar.js"
 import { ResourceIconPicker } from "../../components/resource-icon-picker.js"
+import { ResourceTable, RowLabel, textColumn } from "../../components/resource-table.js"
+import { applyToRows } from "../../components/row-selection.js"
 import { RowMenu } from "../../components/row-menu.js"
+import { useSettingsDraft } from "../../components/settings-shared.js"
+import { useToolbarSearch } from "../../components/toolbar-search.js"
 import { Agents } from "../../lib/agents.js"
-import { errorMessage, errorStatus } from "../../lib/errors.js"
+import { errorMessage, errorStatus, feedback, reportFailure } from "../../lib/errors.js"
+import { pageLayouts } from "../../lib/page-layout.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { useMe } from "../../lib/use-me.js"
+import { useModels } from "../../lib/use-models.js"
+import { settingsEditor, useInheritedRules, useOrganizationDefaults, useSpaceDefaults } from "../../lib/use-settings.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 
 const editRoute = getRouteApi("/_authed/_shell/spaces/$spaceId/agents/$agentId/")
 const newRoute = getRouteApi("/_authed/_shell/spaces/$spaceId/agents/new")
 
-const modelsProbe = Session.ID.create()
-
-type Draft = {
-  readonly name: string
-  readonly description: string
-  readonly instructions: string
-  readonly kind: "agent" | "subagent"
-  readonly model: SessionModel.Ref | undefined
-  readonly steps: string
+const problem = <A,>(schema: Schema.Decoder<A>) => {
+  const decode = Schema.decodeUnknownResult(schema)
+  return (value: A) => {
+    const result = decode(value)
+    return Result.isFailure(result) ? result.failure.message : undefined
+  }
 }
 
-const fields = ["name", "description", "steps"] as const
-
-type Problems = Partial<Record<(typeof fields)[number], string>>
-
-const emptyDraft: Draft = {
-  name: "",
-  description: "",
-  instructions: "",
-  kind: "agent",
-  model: undefined,
-  steps: "",
-}
-
-const draftOf = (agent: AgentInfo): Draft => ({
-  name: agent.name,
-  description: agent.description ?? "",
-  instructions: agent.settings.instructions ?? "",
-  kind: agent.isSubagent ? "subagent" : "agent",
-  model: agent.settings.model && modelRef(agent.settings.model),
-  steps: agent.settings.steps === undefined ? "" : String(agent.settings.steps),
-})
-
+const checkName = problem(Agent.Name)
+const stepsProblem = problem(Settings.Steps)
 const nameProblem = (name: string) => {
-  if (name === "") return "Name the agent."
-  const decoded = Schema.decodeUnknownResult(Agent.Name)(name)
-  if (Result.isFailure(decoded)) return decoded.failure.message
-  return Agent.reserved.has(name) ? `${name} is reserved. Choose another name.` : undefined
+  if (!name) return "Name the agent."
+  return checkName(name) ?? (Agent.reserved.has(name) ? `${name} is reserved. Choose another name.` : undefined)
 }
 
-const problemsOf = (draft: Draft): Problems => {
-  const name = nameProblem(draft.name)
-  const steps = Schema.decodeUnknownResult(Settings.Steps)(Number(draft.steps))
+type EditorProps = { spaceId: string; agent?: AgentInfo }
+
+const draftOf = (agent?: AgentInfo) => {
+  const { instructions = "", model, steps } = agent?.settings ?? {}
   return {
-    ...(name !== undefined && { name }),
-    ...(draft.kind === "subagent" &&
-      draft.description.trim() === "" && { description: "Describe when other agents should use this subagent." }),
-    ...(draft.steps.trim() !== "" && Result.isFailure(steps) && { steps: steps.failure.message }),
+    name: agent?.name ?? "",
+    description: agent?.description ?? "",
+    instructions,
+    isSubagent: agent?.isSubagent ?? false,
+    model: model && modelRef(model),
+    steps: String(steps ?? ""),
   }
 }
 
-const settingsOf = (base: SettingsInfo, draft: Draft): SettingsInfo => ({
-  ...Struct.omit(base, ["instructions", "model", "steps"]),
-  ...(draft.instructions.trim() !== "" && { instructions: draft.instructions }),
-  ...(draft.model && { model: modelSetting(draft.model) }),
-  ...(draft.steps.trim() !== "" && { steps: Number(draft.steps) }),
-})
-
-const rejectedField = (error: unknown) => {
-  const message = errorMessage(error, "")
-  if (errorStatus(error) === 409 && /name/iu.test(message)) return "name"
-  return errorStatus(error) === 400 && /description/iu.test(message) ? "description" : undefined
-}
-
-type AgentFormContext = {
-  readonly state: {
-    readonly draft: Draft
-    readonly problems: Problems
-    readonly readOnly: boolean
-    readonly spaceId: string
-  }
-  readonly actions: {
-    readonly set: (patch: Partial<Draft>) => void
-    readonly validate: () => boolean
-    readonly failed: (error: unknown, fallback: string) => void
-  }
-}
-
-const AgentForm = createContext<AgentFormContext | null>(null)
-
-const useAgentForm = () => {
-  const context = use(AgentForm)
-  if (!context) throw new Error("useAgentForm needs an AgentFormProvider")
-  return context
-}
-
-function AgentFormProvider(props: { initial: Draft; readOnly: boolean; spaceId: string; children: ReactNode }) {
-  const [draft, setDraft] = useState(props.initial)
+function useEditor({ agent, spaceId }: EditorProps) {
+  const navigate = useNavigate()
+  const readOnly = agent?.canUpdate === false
+  const create = RouterContext.useAction((api) => api.agent.create)
+  const update = RouterContext.useAction((api) => api.agent.update)
+  const { draft, change, id, input } = useSettingsDraft("agent", () => draftOf(agent))
   const [submitted, setSubmitted] = useState(false)
-  const [rejected, setRejected] = useState<{
-    readonly field: "name" | "description"
-    readonly value: string
-    readonly message: string
-  }>()
-  const root = useRef<HTMLDivElement>(null)
-  const focus = (field: keyof Problems) => root.current?.querySelector<HTMLElement>(`#agent-${field}`)?.focus()
-  const problems: Problems = {
-    ...(rejected && rejected.value === draft[rejected.field] && { [rejected.field]: rejected.message }),
-    ...problemsOf(draft),
+  const [rejected, setRejected] = useState<{ field: "name" | "description"; value: string; message: string }>()
+  const description = draft.description.trim()
+  const limit = draft.steps.trim() ? Number(draft.steps) : undefined
+  const problems = {
+    name: nameProblem(draft.name),
+    description: draft.isSubagent && !description ? "Describe when other agents should use this subagent." : undefined,
+    steps: limit === undefined ? undefined : stepsProblem(limit),
   }
-  return (
-    <AgentForm
-      value={{
-        state: { draft, problems: submitted ? problems : {}, readOnly: props.readOnly, spaceId: props.spaceId },
-        actions: {
-          set: (patch) => setDraft((previous) => ({ ...previous, ...patch })),
-          validate: () => {
-            setSubmitted(true)
-            const first = fields.find((field) => problems[field])
-            if (first) focus(first)
-            return first === undefined
-          },
-          failed: (error, fallback) => {
-            const field = rejectedField(error)
-            if (!field) return void toast.error(fallback, { description: errorMessage(error) })
-            setRejected({ field, value: draft[field], message: errorMessage(error) })
-            setSubmitted(true)
-            focus(field)
-          },
-        },
-      }}
-    >
-      <div ref={root} className="contents">
-        {props.children}
-      </div>
-    </AgentForm>
-  )
+  if (rejected && rejected.value === draft[rejected.field]) problems[rejected.field] ??= rejected.message
+  type Field = keyof typeof problems
+  const bind = (key: Field) => ({ ...input(key), readOnly, error: submitted ? problems[key] : undefined })
+  const submit = (form: HTMLFormElement) => {
+    if (readOnly) return
+    setSubmitted(true)
+    const focus = (field: Field) => form.querySelector<HTMLElement>(`#${id(field)}`)?.focus()
+    const first = Record.keys(problems).find((field) => problems[field])
+    if (first) return focus(first)
+    const onError = (error: unknown) => {
+      const status = errorStatus(error)
+      const field = (status === 409 && "name") || (status === 400 && "description")
+      const message = errorMessage(error, "")
+      if (!field || !message.toLowerCase().includes(field))
+        return void reportFailure(agent ? "Couldn’t save the agent" : "Couldn’t create the agent")(error)
+      setRejected({ field, value: draft[field], message })
+      focus(field)
+    }
+    const data = {
+      name: draft.name,
+      isSubagent: draft.isSubagent,
+      settings: {
+        ...(agent
+          ? Struct.omit(agent.settings, ["instructions", "model", "steps"])
+          : { permissions: [], references: [] }),
+        ...(draft.instructions.trim() && { instructions: draft.instructions }),
+        ...(draft.model && { model: modelSetting(draft.model) }),
+        ...(limit !== undefined && { steps: limit }),
+      },
+    }
+    const onSuccess = (created: AgentInfo) => {
+      if (agent) return void toast.success("Agent saved")
+      toast.success(`${created.name} created`)
+      void navigate({ ...Agents.link(spaceId, created.id), replace: true })
+    }
+    const done = { onSuccess, onError }
+    if (agent) update.mutate({ ...data, id: agent.id, description: description || null }, done)
+    else create.mutate({ ...data, ownerSpaceId: spaceId, ...(description && { description }) }, done)
+  }
+  return { draft, change, input, bind, readOnly, submit, pending: create.isPending || update.isPending }
 }
 
-function AgentFormFrame(props: { onSubmit: () => void; children: ReactNode }) {
-  return (
-    <form
-      noValidate
-      className="flex flex-col gap-8"
-      onSubmit={(event) => {
-        event.preventDefault()
-        props.onSubmit()
-      }}
-    >
-      {props.children}
-    </form>
+function AgentForm(props: EditorProps & { spaceName: string }) {
+  const { draft, change, input, bind, readOnly, submit, pending } = useEditor(props)
+  const unchanged = props.agent !== undefined && Equal.equals(draft, draftOf(props.agent))
+  const models = useModels()
+  const space = useSpaceDefaults(props.spaceId)
+  const organization = useOrganizationDefaults()
+  const fallback = defaultModel(models.models, space.data?.settings.model, organization.data?.settings.model)
+  const steps = bind("steps")
+  const stepsHint = steps.error ? (
+    <span className="text-destructive">{steps.error}</span>
+  ) : (
+    "Model iterations in one run before it must answer."
   )
-}
-
-function AgentFields() {
-  const form = useAgentForm()
-  const spaces = useSpaces()
-  const draft = form.state.draft
-  const problems = form.state.problems
-  const readOnly = form.state.readOnly
   return (
-    <FieldGroup className="gap-6">
-      <Field data-invalid={problems.name ? true : undefined}>
-        <FieldLabel htmlFor="agent-name">Name</FieldLabel>
-        <Input
-          id="agent-name"
-          value={draft.name}
-          readOnly={readOnly}
-          aria-invalid={problems.name ? true : undefined}
+    <ActionForm noValidate className="flex flex-col gap-8" onSubmit={submit}>
+      <FieldGroup className="gap-6">
+        <InputField
+          {...bind("name")}
+          label="Name"
           autoComplete="off"
           spellCheck={false}
           placeholder="code-reviewer"
-          onChange={(event) => form.actions.set({ name: event.target.value })}
           className="max-w-md font-mono"
+          hint="Lowercase letters and digits, joined by dashes."
         />
-        {problems.name ? (
-          <FieldError>{problems.name}</FieldError>
-        ) : (
-          <FieldDescription>Lowercase letters and digits, joined by dashes.</FieldDescription>
-        )}
-      </Field>
-      <Field data-invalid={problems.description ? true : undefined}>
-        <FieldLabel htmlFor="agent-description">
-          Description
-          {draft.kind === "subagent" ? null : <span className="font-normal text-muted-foreground">Optional</span>}
-        </FieldLabel>
-        <Textarea
-          id="agent-description"
-          value={draft.description}
-          readOnly={readOnly}
-          aria-invalid={problems.description ? true : undefined}
+        <TextareaField
+          {...bind("description")}
+          label={draft.isSubagent ? "Description" : optionalLabel("Description")}
           placeholder="Reviews pull requests for security and style."
-          onChange={(event) => form.actions.set({ description: event.target.value })}
           className="max-h-40 min-h-16"
+          hint="Other agents read this to decide when to use it."
         />
-        {problems.description ? (
-          <FieldError>{problems.description}</FieldError>
-        ) : (
-          <FieldDescription>Other agents read this to decide when to use it.</FieldDescription>
-        )}
-      </Field>
-      <Field>
-        <FieldLabel htmlFor="agent-instructions">Instructions</FieldLabel>
-        <Textarea
-          id="agent-instructions"
-          value={draft.instructions}
+        <TextareaField
+          {...input("instructions")}
           readOnly={readOnly}
+          label="Instructions"
           placeholder={"# Code reviewer\n\n- Flag any secret or token in the diff.\n- Keep each comment to one point."}
-          onChange={(event) => form.actions.set({ instructions: event.target.value })}
           className="min-h-48 font-mono"
+          hint={`Added after ${props.spaceName}’s instructions.`}
         />
-        <FieldDescription>
-          Added after {spaces.space(form.state.spaceId)?.name ?? "the space"}’s instructions.
-        </FieldDescription>
-      </Field>
-    </FieldGroup>
-  )
-}
-
-function ModelRow() {
-  const { api } = RouterContext.useRouterContext()
-  const form = useAgentForm()
-  const models = useQuery(api.chat.models.queryOptions({ id: modelsProbe }))
-  const space = useQuery(api["space-settings"].get.queryOptions({ idOrSlug: form.state.spaceId }))
-  const organization = useQuery(api["organization-settings"].get.queryOptions({ idOrSlug: useMe().organization.id }))
-  const choices = models.data?.models ?? []
-  const fallback = ModelChoice.pick(
-    choices,
-    [space.data?.settings.model, organization.data?.settings.model].map((model) => model && modelRef(model)),
-  )
-  const model = form.state.draft.model
-  const inherited = form.state.draft.kind === "subagent" ? "Parent agent’s model" : "Space default"
-  return (
-    <Row title="Model" description={model ? undefined : inherited}>
-      <ModelPicker
-        models={choices}
-        loading={models.isPending}
-        value={model ?? fallback}
-        disabled={form.state.readOnly}
-        onChange={(next) => form.actions.set({ model: Equal.equals(next, fallback) ? undefined : next })}
-      />
-    </Row>
-  )
-}
-
-function AgentSettings() {
-  const form = useAgentForm()
-  const draft = form.state.draft
-  const readOnly = form.state.readOnly
-  const steps = form.state.problems.steps
-  return (
-    <Rows>
-      {[
-        <ModelRow key="model" />,
-        <Row key="subagent" title="Subagent" description="Only other agents call it. It doesn’t take chats or tasks.">
-          <Switch
-            aria-label="Subagent"
-            checked={draft.kind === "subagent"}
+      </FieldGroup>
+      <Rows>
+        <Row title="Model" description={draft.model ? undefined : Agents.inheritedModel(draft)}>
+          <ModelPicker
+            {...models}
+            value={draft.model ?? fallback}
             disabled={readOnly}
-            onCheckedChange={(checked) => form.actions.set({ kind: checked ? "subagent" : "agent" })}
+            onChange={(next) => change("model")(Equal.equals(next, fallback) ? undefined : next)}
           />
-        </Row>,
-        <Row
-          key="steps"
-          title="Max steps"
-          description={
-            steps ? (
-              <span className="text-destructive">{steps}</span>
-            ) : (
-              "Model iterations in one run before it must answer."
-            )
-          }
-        >
+        </Row>
+        <ToggleRow
+          title="Subagent"
+          description="Only other agents call it. It doesn’t take chats or tasks."
+          checked={draft.isSubagent}
+          disabled={readOnly}
+          onCheckedChange={change("isSubagent")}
+        />
+        <Row title="Max steps" description={stepsHint}>
           <Input
-            id="agent-steps"
+            id={steps.id}
+            readOnly={readOnly}
+            {...textInput("Max steps", steps.value, steps.onValueChange)}
+            aria-invalid={steps.error ? true : undefined}
             type="number"
             inputMode="numeric"
             min={1}
             max={1000}
-            value={draft.steps}
-            readOnly={readOnly}
-            aria-label="Max steps"
-            aria-invalid={steps ? true : undefined}
             placeholder={String(Settings.defaultSteps)}
-            onChange={(event) => form.actions.set({ steps: event.target.value })}
             className="w-24"
           />
-        </Row>,
-      ]}
-    </Rows>
-  )
-}
-
-function BackLink(props: { spaceId: string }) {
-  return (
-    <Link
-      to="/spaces/$spaceId/agents"
-      params={{ spaceId: props.spaceId }}
-      className={buttonVariants({
-        variant: "ghost",
-        size: "sm",
-        className: "px-0 text-muted-foreground has-[>svg]:px-0",
-      })}
-    >
-      <IconArrowLeft />
-      Back to agents
-    </Link>
+        </Row>
+      </Rows>
+      {readOnly ? null : (
+        <div className="flex justify-end">
+          <SubmitButton pending={pending} disabled={unchanged}>
+            {props.agent ? "Save agent" : "Create agent"}
+          </SubmitButton>
+        </div>
+      )}
+    </ActionForm>
   )
 }
 
 export function NewAgentPage() {
-  const spaceId = newRoute.useParams().spaceId
-  return (
-    <AgentFormProvider initial={emptyDraft} readOnly={false} spaceId={spaceId}>
-      <NewAgentView spaceId={spaceId} />
-    </AgentFormProvider>
-  )
-}
-
-function NewAgentView(props: { spaceId: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const navigate = useNavigate()
-  const form = useAgentForm()
-  const create = useMutation(api.agent.create.mutationOptions())
-  const spaceId = props.spaceId
-
-  const space = useSpaces().space(spaceId)
-  const submit = () => {
-    if (!form.actions.validate()) return
-    const draft = form.state.draft
-    create.mutate(
-      {
-        ownerSpaceId: spaceId,
-        name: draft.name,
-        isSubagent: draft.kind === "subagent",
-        ...(draft.description.trim() !== "" && { description: draft.description.trim() }),
-        settings: settingsOf({ permissions: [], references: [] }, draft),
-      },
-      {
-        onSuccess: (created) => {
-          toast.success(`${created.name} created`)
-          void navigate({
-            to: "/spaces/$spaceId/agents/$agentId",
-            params: { spaceId, agentId: created.id },
-            replace: true,
-          })
-        },
-        onError: (error) => form.actions.failed(error, "Couldn’t create the agent"),
-      },
-    )
-  }
-  return (
-    <Page
-      {...pageLayouts.agentEditor}
-      title="New agent"
-      description={`Its own instructions and model, for work in ${space?.name ?? "this space"}.`}
-      back={<BackLink spaceId={spaceId} />}
-    >
-      <AgentFormFrame onSubmit={submit}>
-        <AgentFields />
-        <AgentSettings />
-        <div className="flex justify-end">
-          <Button type="submit" disabled={create.isPending}>
-            {create.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Create agent
-          </Button>
-        </div>
-      </AgentFormFrame>
-    </Page>
-  )
+  return <AgentEditor spaceId={newRoute.useParams().spaceId} />
 }
 
 export function AgentPage() {
-  const { api, queryClient } = RouterContext.useRouterContext()
   const params = editRoute.useParams()
-  const agent = useSuspenseQuery({
-    ...api.agent.get.queryOptions({ idOrSlug: params.agentId }),
-    ...Seed.fromList<AgentInfo>(queryClient, [api.agent.list.queryKey()], params.agentId),
-  }).data
-  return (
-    <AgentFormProvider key={agent.id} initial={draftOf(agent)} readOnly={!agent.canUpdate} spaceId={params.spaceId}>
-      <AgentView agent={agent} spaceId={params.spaceId} />
-    </AgentFormProvider>
-  )
+  const agent = useSuspenseQuery(RouterContext.useDetail((api) => api.agent, params.agentId)).data
+  return <AgentEditor key={agent.id} agent={agent} spaceId={params.spaceId} />
 }
 
-function ReadOnlyNotice(props: { agent: AgentInfo }) {
+function AgentEditor(props: EditorProps) {
   const spaces = useSpaces()
-  const ownerSpaceId = props.agent.ownerSpaceId
+  const update = RouterContext.useAction((api) => api.agent.update)
+  const { agent, spaceId } = props
+  const spaceName = (id: string) => spaces.space(id)?.name
+  const header = agent
+    ? {
+        title: agent.name,
+        description: `${Agents.source(agent, spaceId, spaceName)} · Created ${formatDate(agent.createdAt)} · Updated ${formatDate(agent.updatedAt)}`,
+        media: (
+          <ResourceIconPicker
+            label="Agent icon"
+            className="rounded-lg"
+            value={agent.icon}
+            disabled={!agent.canUpdate}
+            onChange={(icon) => update.mutateAsync({ id: agent.id, icon })}
+          >
+            <AgentAvatar icon={agent.icon} className="size-9 rounded-lg" />
+          </ResourceIconPicker>
+        ),
+        menu: agent.canUpdate ? <AgentMenu agent={agent} spaceId={spaceId} /> : null,
+      }
+    : {
+        title: "New agent",
+        description: `Its own instructions and model, for work in ${spaceName(spaceId) ?? "this space"}.`,
+      }
   return (
-    <Alert>
-      <AlertDescription>
-        {ownerSpaceId === null
-          ? "Built-in. Change how Ren behaves in this space under Instructions."
-          : `Edit it in ${spaces.space(ownerSpaceId)?.name ?? "its owner space"}.`}
-      </AlertDescription>
-    </Alert>
-  )
-}
-
-function ArchiveMenu(props: { agent: AgentInfo; spaceId: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const navigate = useNavigate()
-  const archive = useMutation(api.agent.archive.mutationOptions())
-  const agent = props.agent
-  return (
-    <RowMenu
-      label={`${agent.name} actions`}
-      className="flex text-muted-foreground"
-      items={[
-        {
-          label: "Archive",
-          icon: IconArchive,
-          onSelect: () =>
-            archive.mutateAsync(
-              { id: agent.id },
-              {
-                onSuccess: () => {
-                  toast.success(`${agent.name} archived`)
-                  void navigate({ to: "/spaces/$spaceId/agents", params: { spaceId: props.spaceId }, replace: true })
-                },
-                onError: (error) => toast.error("Couldn’t archive the agent", { description: errorMessage(error) }),
-              },
-            ),
-          confirm: Agents.archiveConfirmation(agent),
-        },
-      ]}
-    />
-  )
-}
-
-function AgentIcon(props: { agent: AgentInfo }) {
-  const { api } = RouterContext.useRouterContext()
-  const update = useMutation(api.agent.update.mutationOptions())
-  return (
-    <ResourceIconPicker
-      label="Agent icon"
-      className="rounded-lg"
-      value={props.agent.icon}
-      disabled={!props.agent.canUpdate}
-      onChange={(icon) => update.mutateAsync({ id: props.agent.id, icon })}
-    >
-      <AgentAvatar icon={props.agent.icon} className="size-9 rounded-lg" />
-    </ResourceIconPicker>
-  )
-}
-
-function AgentView(props: { agent: AgentInfo; spaceId: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const form = useAgentForm()
-  const spaces = useSpaces()
-  const update = useMutation(api.agent.update.mutationOptions())
-  const agent = props.agent
-
-  const meta = `${Agents.source(agent, props.spaceId, (id) => spaces.space(id)?.name)} · Created ${formatDate(agent.createdAt)} · Updated ${formatDate(agent.updatedAt)}`
-  const save = () => {
-    if (!form.actions.validate()) return
-    const draft = form.state.draft
-    update.mutate(
-      {
-        id: agent.id,
-        name: draft.name,
-        description: draft.description.trim() === "" ? null : draft.description.trim(),
-        isSubagent: draft.kind === "subagent",
-        settings: settingsOf(agent.settings, draft),
-      },
-      {
-        onSuccess: () => toast.success("Agent saved"),
-        onError: (error) => form.actions.failed(error, "Couldn’t save the agent"),
-      },
-    )
-  }
-  return (
-    <Page
-      {...pageLayouts.agentEditor}
-      title={agent.name}
-      back={<BackLink spaceId={props.spaceId} />}
-      media={<AgentIcon agent={agent} />}
-      menu={agent.canUpdate ? <ArchiveMenu agent={agent} spaceId={props.spaceId} /> : undefined}
-      description={meta}
-      footer={undefined}
-    >
-      {agent.canUpdate ? null : <ReadOnlyNotice agent={agent} />}
-      <AgentFormFrame onSubmit={save}>
-        <AgentFields />
-        <AgentSettings />
-        {agent.canUpdate ? (
-          <div className="flex justify-end">
-            <Button type="submit" disabled={update.isPending || Equal.equals(form.state.draft, draftOf(agent))}>
-              {update.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Save agent
-            </Button>
-          </div>
+    <div className="contents">
+      <Page
+        {...pageLayouts.agentEditor}
+        {...header}
+        back={
+          <Link to="/spaces/$spaceId/agents" params={{ spaceId }} className={pageBack}>
+            <IconArrowLeft />
+            Back to agents
+          </Link>
+        }
+      >
+        {agent && !agent.canUpdate ? (
+          <Alert>
+            <AlertDescription>
+              {agent.ownerSpaceId === null
+                ? "Built-in. Change how Ren behaves in this space under Instructions."
+                : `Edit it in ${spaceName(agent.ownerSpaceId) ?? "its owner space"}.`}
+            </AlertDescription>
+          </Alert>
         ) : null}
-      </AgentFormFrame>
-      <AgentPermissions agent={agent} spaceId={props.spaceId} />
-    </Page>
+        <AgentForm {...props} spaceName={spaceName(spaceId) ?? "the space"} />
+        {agent ? <AgentPermissions agent={agent} spaceId={spaceId} /> : null}
+      </Page>
+    </div>
   )
 }
 
-function AgentPermissions(props: { agent: AgentInfo; spaceId: string }) {
-  const { api } = RouterContext.useRouterContext()
-  const update = useMutation(api.agent.update.mutationOptions())
-  const organization = useQuery(api["organization-settings"].get.queryOptions({ idOrSlug: useMe().organization.id }))
-  const space = useQuery(
-    api["space-settings"].get.queryOptions({ idOrSlug: props.agent.ownerSpaceId ?? props.spaceId }),
-  )
-  const agent = props.agent
+function AgentPermissions({ agent, spaceId }: Required<EditorProps>) {
+  const update = RouterContext.useAction((api) => api.agent.update)
+  const { inherited } = useInheritedRules(useSpaceDefaults(agent.ownerSpaceId ?? spaceId))
+  const settings = settingsEditor(agent.id, agent, update, "Couldn’t save the permissions")
   return (
     <ToolbarSection
       title="Permissions"
       description="Rules for this agent, on top of your organization’s and the space’s where a chat runs."
     >
-      <PermissionRules
-        rules={agent.settings.permissions ?? []}
-        inherited={[
-          { source: "Organization", rules: organization.data?.settings.permissions ?? [] },
-          { source: "Space", rules: space.data?.settings.permissions ?? [] },
-        ]}
-        scopeName="This agent"
-        readOnly={!agent.canUpdate}
-        saving={update.isPending}
-        onSave={(permissions) =>
-          update.mutateAsync(
-            { id: agent.id, settings: { ...agent.settings, permissions: [...permissions] } },
-            { onError: (error) => toast.error("Couldn’t save the permissions", { description: errorMessage(error) }) },
-          )
-        }
-      />
+      <PermissionRules {...settings.permissions} inherited={inherited} scopeName="This agent" />
     </ToolbarSection>
+  )
+}
+
+function AgentMenu(props: { agent: AgentInfo; spaceId: string; list?: boolean }) {
+  const navigate = useNavigate()
+  const { agent, spaceId } = props
+  const archive = RouterContext.useAction((api) => api.agent.archive)
+  const done = feedback(`${agent.name} archived`, "Couldn’t archive the agent", () => {
+    if (!props.list) void navigate({ to: "/spaces/$spaceId/agents", params: { spaceId }, replace: true })
+  })
+  const open = {
+    label: agent.canUpdate ? "Edit" : "View",
+    icon: agent.canUpdate ? IconPencil : IconEye,
+    onSelect: () => navigate(Agents.link(spaceId, agent.id)),
+  }
+  const remove = {
+    label: "Archive",
+    icon: IconArchive,
+    onSelect: () => archive.mutateAsync({ id: agent.id }, done),
+    confirm: Agents.archiveConfirmation(agent),
+  }
+  return (
+    <RowMenu
+      label={`${agent.name} actions`}
+      className="flex text-muted-foreground"
+      items={[...(props.list ? [open] : []), ...(agent.canUpdate ? [remove] : [])]}
+    />
+  )
+}
+
+export function AgentsView(props: { spaceId: string; Tools: ComponentType<{ children: ReactNode }> }) {
+  const { spaceId, Tools } = props
+  const { api, platform } = RouterContext.useRouterContext()
+  const write = RouterContext.useWrite()
+  const navigate = useNavigate()
+  const agents = useQuery(Agents.listOptions(api, spaceId))
+  const lookup = Agents.modelLookup(useModels().models)
+  const spaces = useSpaces()
+  const { query, toolbar } = useToolbarSearch("Search agents")
+  const items = agents.data?.items.filter((agent) => agent.ownerSpaceId !== null)
+  const open = () => void navigate({ to: "/spaces/$spaceId/agents/new", params: { spaceId } })
+  const create = actionButton("New agent", open, { icon: IconPlus, variant: "default" })
+  const columns = {
+    Name: (agent: AgentInfo) => (
+      <span className="flex min-w-0 items-center gap-2.5">
+        <AgentAvatar icon={agent.icon} className="size-6 rounded-md" />
+        <RowLabel detail={agent.description}>
+          <Link {...Agents.link(spaceId, agent.id)} className={rowLink}>
+            {agent.name}
+          </Link>
+        </RowLabel>
+      </span>
+    ),
+    Type: {
+      width: "w-24",
+      className: "text-muted-foreground",
+      cell: (agent: AgentInfo) => (agent.isSubagent ? "Subagent" : "Agent"),
+    },
+    Model: textColumn<AgentInfo>(
+      (agent) => lookup(agent.settings.model)?.name ?? agent.settings.model?.modelId ?? Agents.inheritedModel(agent),
+    ),
+    Source: textColumn<AgentInfo>((agent) => Agents.source(agent, spaceId, (id) => spaces.space(id)?.name)),
+    "": {
+      width: "w-15",
+      cell: (agent: AgentInfo) => (
+        <span className="relative flex justify-end">
+          <AgentMenu agent={agent} spaceId={spaceId} list />
+        </span>
+      ),
+    },
+  }
+  return (
+    <>
+      <Tools>{toolbar}</Tools>
+      <PageActions>{create}</PageActions>
+      <TableLoading resource="agents" pending={agents.isPending} columns={Object.keys(columns)} count={3}>
+        {agents.isLoadingError ? <LoadFailure resource="agents" onRetry={() => void agents.refetch()} /> : null}
+        {items?.length === 0 ? (
+          <EmptyState page icon={<IconRobot />} title="No custom agents yet" action={create}>
+            Give an agent its own instructions and model for the work in this space.
+          </EmptyState>
+        ) : null}
+        {items?.length ? (
+          <ResourceTable
+            fixed
+            rows={items.filter((agent) => Search.matches(query, agent.name, agent.description))}
+            selection={{
+              label: "agents",
+              name: (agent) => agent.name,
+              copy: { "Copy links": (agent) => `${platform.appUrl}/spaces/${spaceId}/agents/${agent.id}` },
+              remove: {
+                action: "Archive",
+                allowed: (agent) => agent.canUpdate,
+                description:
+                  "Schedules pause, webhook requests are skipped and open chats fall back to Ren. These agents leave the factory.",
+                run: (selected) =>
+                  applyToRows(selected, (agent) => write(api.agent.archive, { id: agent.id }), "Agents archived"),
+              },
+            }}
+            tr={() => ({ className: "relative cursor-pointer" })}
+            empty={Search.empty(query, "No custom agents yet.")}
+            headerClassName="hover:bg-transparent"
+            columns={columns}
+          />
+        ) : null}
+      </TableLoading>
+    </>
   )
 }

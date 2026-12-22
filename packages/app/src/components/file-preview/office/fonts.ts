@@ -1,52 +1,27 @@
 import {
-  loadBundledFontBytes,
   resolveBundledFamilyFace,
   resolveLastResortFace,
   resolveMetricCompatFace,
   resolveScriptFallbackFace,
   type BundledFontFace,
-  type BundledFontScript,
 } from "@betteroffice/fonts"
+import type { FontRequest } from "./slide-text.js"
 
-function shipped(script: BundledFontScript) {
-  return !script.startsWith("cjk-")
-}
+const shippedFace = (face: BundledFontFace | undefined) => (face?.script?.startsWith("cjk-") ? undefined : face)
 
-// ast-grep-ignore: no-boolean-flag-parameter -- the font package resolves a face by family, bold and italic
-export function presentationFace(family: string, bold: boolean, italic: boolean): BundledFontFace {
-  return (
-    shippedFace(resolveMetricCompatFace(family, bold, italic)) ??
-    shippedFace(resolveBundledFamilyFace(family, bold, italic)) ??
-    lastResortFace(family, bold, italic, "powerpoint")
-  )
-}
-
-function shippedFace(face: BundledFontFace | undefined) {
-  return face && (!face.script || shipped(face.script)) ? face : undefined
-}
-
-// ast-grep-ignore: no-boolean-flag-parameter -- the font package resolves a face by family, bold and italic
-function lastResortFace(family: string, bold: boolean, italic: boolean, office: "word" | "powerpoint") {
-  const face = resolveLastResortFace(family, bold, italic, office)
-
-  if (shippedFace(face)) return face
-
+export function presentationFace({ want, style: { bold, italic } }: FontRequest) {
+  if ("script" in want) return resolveScriptFallbackFace(want.script, bold, italic)
+  const family = want.family
   const base = family
     .trim()
     .split(/[\s-]+/)
     .slice(0, -1)
     .join(" ")
-
   return (
-    shippedFace(resolveLastResortFace(base, bold, italic, office)) ?? resolveLastResortFace("", bold, italic, office)
+    shippedFace(resolveMetricCompatFace(family, bold, italic)) ??
+    shippedFace(resolveBundledFamilyFace(family, bold, italic)) ??
+    shippedFace(resolveLastResortFace(family, bold, italic, "powerpoint")) ??
+    shippedFace(resolveLastResortFace(base, bold, italic, "powerpoint")) ??
+    resolveLastResortFace("", bold, italic, "powerpoint")
   )
-}
-
-// ast-grep-ignore: no-boolean-flag-parameter -- the font package resolves a face by family, bold and italic
-export function scriptFace(script: BundledFontScript, bold: boolean, italic: boolean) {
-  return shipped(script) ? resolveScriptFallbackFace(script, bold, italic) : undefined
-}
-
-export function loadFace(face: BundledFontFace) {
-  return loadBundledFontBytes(face)
 }

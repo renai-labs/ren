@@ -1,4 +1,5 @@
-import { SessionPages } from "@ren/client/react"
+import { ChatQueries } from "../../lib/chat-queries.js"
+import { SidebarPreferences } from "../../lib/sidebar-preferences.js"
 import { createFileRoute } from "@tanstack/react-router"
 import { AppBoot } from "../../components/app-boot.js"
 import { AppShell } from "../../components/app-shell.js"
@@ -11,7 +12,11 @@ export const Route = createFileRoute("/_authed/_shell")({
   loader: (options) => {
     Loader.start(
       options.context.queryClient.infiniteQuery(
-        SessionPages.options(options.context.client, SessionPages.own(options.context.me.user.id)),
+        ChatQueries.sidebar(
+          options.context.client,
+          options.context.me.user.id,
+          SidebarPreferences.chatFilters.read(options.context.platform.storage),
+        ),
       ),
       options.context.queryClient.query(
         options.context.api.space.list.queryOptions({ page: 1, pageSize: pickerPageSize }),

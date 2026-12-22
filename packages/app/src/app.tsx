@@ -1,10 +1,11 @@
 import { Toaster } from "@ren/ui/sonner"
 import { TooltipProvider } from "@ren/ui/tooltip"
-import { LoadingProvider } from "@ren/ui/loading"
 import { QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider } from "@tanstack/react-router"
 import { useLayoutEffect, type ReactNode } from "react"
 import { Theme } from "./components/theme.js"
+import { SessionSheet } from "./components/session-sheet.js"
+import { LazySessionThread } from "./features/session/lazy-session-thread.js"
 import { AppearancePreferences } from "./lib/appearance-preferences.js"
 import { ChatPreferences } from "./lib/chat-preferences.js"
 import { Preference } from "./lib/preference.js"
@@ -12,15 +13,19 @@ import type { Runtime } from "./lib/runtime.js"
 import { Platform } from "./platform/platform.js"
 import "./styles/design/index.css"
 
+const thread = (sessionId: string, dock: ReactNode) => (
+  <LazySessionThread key={sessionId} sessionId={sessionId} dock={dock} />
+)
+
 export function App(props: { runtime: ReturnType<typeof Runtime.make> }) {
   return (
     <Platform.Provider value={props.runtime.context.platform}>
       <ThemeProvider>
         <TooltipProvider>
           <QueryClientProvider client={props.runtime.context.queryClient}>
-            <LoadingProvider>
+            <SessionSheet.Thread value={thread}>
               <RouterProvider router={props.runtime.router} />
-            </LoadingProvider>
+            </SessionSheet.Thread>
           </QueryClientProvider>
           <Toaster />
         </TooltipProvider>

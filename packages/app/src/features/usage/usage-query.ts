@@ -1,50 +1,70 @@
 export * as UsageQuery from "./usage-query.js"
 
+import type { InsightsQueryInput, InsightsRow } from "@ren/client"
+import { keepPreviousData, useQuery } from "@tanstack/react-query"
+import { RouterContext } from "../../lib/router-context.js"
+import type { Runtime } from "../../lib/runtime.js"
 import { Insights } from "../../lib/insights.js"
-import type { UsageSearch } from "./usage-search.js"
+import { Agents } from "../../lib/agents.js"
+import { UsageSearch } from "./usage-search.js"
 
-export const breakdowns = (scope: Insights.Scope): ReadonlyArray<UsageSearch.Breakdown> =>
-  scope.spaceId ? ["member", "agent", "model"] : ["space", "member", "model"]
+export const periodOf = (search: UsageSearch.Search) => search.period ?? Insights.defaultPeriod
 
-export const periodOf = (search: UsageSearch.Search) => search.period ?? "30d"
+export const zero: InsightsRow = {
+  key: null,
+  label: null,
+  sessions: 0,
+  calls: 0,
+  errors: 0,
+  tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+  cost: { ren: 0, customer: 0, unpricedCalls: 0, models: 0, compute: 0, tools: 0 },
+  computeMs: 0,
+  tasksDone: null,
+  prsMerged: null,
+  prsLinked: null,
+}
 
-export const days = (search: UsageSearch.Search) =>
-  Insights.periods.find((each) => each.value === periodOf(search))?.days ?? 30
+export const retain = { placeholderData: keepPreviousData }
 
-export const filtered = (search: UsageSearch.Search) =>
-  Boolean(search.space || search.member || search.agent || search.model)
+export function useResult(input: InsightsQueryInput) {
+  return RouterContext.useRead((api) => api.insights.query, input, retain)
+}
+
+export function useAgents(scope: Insights.Scope) {
+  const { api } = RouterContext.useRouterContext()
+  return useQuery({ ...Agents.pickerOptions(api, scope.spaceId), enabled: Boolean(scope.spaceId) })
+}
+
+export const filtered = (search: UsageSearch.Search) => UsageSearch.Breakdown.literals.some((key) => search[key])
+
+export const selection = (filters: Record<string, string[]>) =>
+  Object.fromEntries(UsageSearch.Breakdown.literals.map((key) => [key, filters[key]?.[0]]))
 
 export const scopeOf = (scope: Insights.Scope, search: UsageSearch.Search): Insights.Scope =>
   scope.spaceId || !search.space ? scope : { spaceId: search.space }
 
-const filtersOf = (search: UsageSearch.Search) => ({
-  ...(search.member && { userId: [search.member] }),
-  ...(search.agent && { agent: [search.agent] }),
-  ...(search.model && { model: [search.model] }),
-})
-
-export const breakdown = (scope: Insights.Scope, search: UsageSearch.Search, by: UsageSearch.Breakdown, now: number) =>
-  Insights.input(scope, Insights.windows(periodOf(search), now).current, by, {
-    ...filtersOf(search),
-    ...(by === "model" && { type: ["model.call"] }),
-    limit: 100,
+export const inputs = (scope: Insights.Scope, search: UsageSearch.Search, now: number) =>
+  Insights.inputs(scopeOf(scope, search), periodOf(search), now, {
+    ...(search.member && { userId: [search.member] }),
+    ...(search.agent && { agent: [search.agent] }),
+    ...(search.model && { model: [search.model] }),
   })
 
-export function inputs(scope: Insights.Scope, search: UsageSearch.Search, now: number) {
-  const period = periodOf(search)
-  const window = Insights.windows(period, now)
-  const filters = filtersOf(search)
-  return {
-    current: Insights.input(scope, window.current, "none", filters),
-    previous: Insights.input(scope, window.previous, "none", filters),
-    series: Insights.input(scope, window.current, Insights.bucket(period), filters),
-  }
-}
+export const breakdown = (current: InsightsQueryInput, groupBy: UsageSearch.Breakdown) => ({
+  ...current,
+  groupBy,
+  ...(groupBy === "model" && { type: ["model.call"] as const }),
+  limit: 100,
+})
 
-export function all(base: Insights.Scope, search: UsageSearch.Search, now: number) {
-  const scope = scopeOf(base, search)
-  return [
-    ...Object.values(inputs(scope, search, now)),
-    ...breakdowns(scope).map((by) => breakdown(scope, search, by, now)),
-  ]
+export const breakdowns = (current: InsightsQueryInput) =>
+  UsageSearch.Breakdown.literals
+    .filter((key) => key !== (current.spaceId ? "space" : "agent"))
+    .map((key) => breakdown(current, key))
+
+export function preload(context: Runtime.Context, base: Insights.Scope, search: UsageSearch.Search) {
+  const queries = inputs(base, search, Date.now())
+  return [...Object.values(queries), ...breakdowns(queries.current)].map((input) =>
+    context.queryClient.query(context.api.insights.query.queryOptions(input)),
+  )
 }

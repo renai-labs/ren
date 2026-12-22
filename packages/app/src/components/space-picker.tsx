@@ -1,19 +1,10 @@
-import { Search } from "@ren/schema/search"
 import { useState, type ReactElement, type ReactNode } from "react"
 import { IconCube, IconPlus } from "@tabler/icons-react"
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-} from "@ren/ui/command"
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@ren/ui/command"
 import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
 import { cn } from "cn"
 import { useSpaces } from "../lib/use-spaces.js"
-import { Picker } from "./picker.js"
+import { Separator } from "@ren/ui/separator"
 
 function NewSpaceGroup(props: {
   name: string | undefined
@@ -22,7 +13,7 @@ function NewSpaceGroup(props: {
 }) {
   return (
     <>
-      <CommandSeparator alwaysRender />
+      <Separator />
       <CommandGroup forceMount>
         <CommandItem
           forceMount
@@ -62,7 +53,7 @@ export function SpacePicker(props: {
     >
       <PopoverTrigger render={props.trigger}>{props.children}</PopoverTrigger>
       <PopoverContent align="start" className={cn("gap-0 p-0", props.newSpace ? "w-72" : "w-60")}>
-        <Command label="Space" defaultValue={props.value} filter={(_value, search, keywords) => (Search.matches(search, ...(keywords ?? [])) ? 1 : 0)} className={Picker.command}>
+        <Command label="Space" defaultValue={props.value}>
           <CommandInput
             placeholder={props.newSpace ? "Search, or name a new space…" : "Search space…"}
             value={query}

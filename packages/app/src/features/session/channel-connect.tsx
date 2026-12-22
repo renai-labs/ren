@@ -66,7 +66,9 @@ export function ChannelConnectCard(props: {
   const request = props.request
   const info = Channels.byId[request.provider]
   const installs = useQuery(Channels.installsOptions(api))
-  const mappings = useQuery(api["channel-mapping"].list.queryOptions({ ...Channels.all, spaceId: request.spaceId }))
+  const mappings = useQuery(
+    api["channel-mapping"].list.queryOptions({ page: 1, pageSize: 100, spaceId: request.spaceId }),
+  )
   const create = useMutation(api["channel-mapping"].create.mutationOptions())
   const [picking, setPicking] = useState(false)
   const install = installs.data?.items.filter((each) => each.provider === request.provider)

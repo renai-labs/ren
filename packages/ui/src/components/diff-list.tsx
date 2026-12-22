@@ -1,23 +1,11 @@
-import { type ReactNode, lazy, Suspense } from "react"
-import type { FileDiffStyle } from "#components/file-diff"
+import { type ComponentProps, lazy, Suspense } from "react"
 import { Spinner } from "#components/spinner"
-import type { DiffListFile } from "../lib/pierre-diff-list.js"
 
 const PierreDiffList = lazy(() =>
   import("../lib/pierre-diff-list.js").then((module) => ({ default: module.PierreDiffList })),
 )
 
-function DiffList(props: {
-  files: ReadonlyArray<DiffListFile>
-  collapsed: ReadonlySet<string>
-  onToggle: (id: string) => void
-  diffStyle: FileDiffStyle
-  wrap: boolean
-  theme: "system" | "light" | "dark"
-  reveal: { readonly id: string } | undefined
-  action?: ((path: string) => ReactNode) | undefined
-  className?: string | undefined
-}) {
+function DiffList(props: ComponentProps<typeof PierreDiffList>) {
   return (
     <Suspense
       fallback={
@@ -31,4 +19,4 @@ function DiffList(props: {
   )
 }
 
-export { DiffList, type DiffListFile }
+export { DiffList }

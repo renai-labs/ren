@@ -75,12 +75,26 @@ test("expanding chats keeps the sidebar visible without navigation placeholders"
     await expect(page.getByRole("link", { name: "Home", exact: true })).toBeVisible()
     await expect(page.getByRole("link", { name: "Tasks", exact: true })).toBeVisible()
     await expect(page.getByRole("status", { name: "Loading navigation", exact: true })).toHaveCount(0)
-    await expect(page.locator('[data-sidebar="sidebar"] [skullet-loading]')).toHaveCount(0)
+    await expect(page.locator('[data-sidebar="sidebar"] [data-loading]')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath("sidebar-chats-pending-dark.png") })
   } finally {
     held.resolve()
   }
   await expect(page.getByRole("region", { name: "Chats in General Space", exact: true })).toContainText("No chats yet")
+})
+
+test("hovering a main sidebar link animates its icon unless motion is reduced", async ({ page }) => {
+  await createOrganization(page.request, { name: "Ada Lovelace" })
+  await page.goto("/")
+  const tasks = page.getByRole("link", { name: "Tasks", exact: true })
+  const moving = () => tasks.locator("svg").evaluate((icon) => icon.getAnimations({ subtree: true }).length > 0)
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await tasks.hover()
+  expect(await moving()).toBe(false)
+  await page.getByRole("link", { name: "Drive", exact: true }).hover()
+  await page.emulateMedia({ reducedMotion: "no-preference" })
+  await tasks.hover()
+  expect(await moving()).toBe(true)
 })
 
 test("the sidebar remembers that it was collapsed", async ({ page }) => {

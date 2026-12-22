@@ -1,18 +1,9 @@
 import { useState, type RefObject } from "react"
-import { Family, TimelineText } from "@ren/chat"
-import { ChatReact } from "@ren/chat/react"
+import { Family } from "@ren/chat"
 import { Session } from "@ren/schema/session"
-import { Shell } from "@ren/schema/shell"
 import { IconArrowLeft, IconPlayerStopFilled } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@ren/ui/dropdown-menu"
+import { Dropdown, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from "@ren/ui/dropdown-menu"
 import {
   MessageScroller,
   MessageScrollerContent,
@@ -21,158 +12,117 @@ import {
   MessageScrollerViewport,
 } from "@ren/ui/message-scroller"
 import { Spinner } from "@ren/ui/spinner"
-import { toast } from "@ren/ui/sonner"
 import { cn } from "cn"
-import { errorMessage } from "../../lib/errors.js"
-import { useNow } from "../../lib/use-now.js"
+import { ActivityClock, Elapsed } from "../../components/activity-row.js"
 import { useWhen } from "../../lib/use-when.js"
-import { customAgent } from "./chat-view.js"
-import { toolIcons } from "./tool-icons.js"
+import { customAgent, useStopWork } from "./chat-view.js"
+import { workGroups, workKinds } from "./tool-icons.js"
 import { useShellRun } from "./use-shell-run.js"
 
-export type ActivityAlign = "left" | "center" | "right"
+export type ActivityAlign = keyof typeof placement
 
-const aligns = { left: "start", center: "center", right: "end" } as const
+const placement = {
+  left: { align: "start", className: "justify-start" },
+  center: { align: "center", className: "justify-center" },
+  right: { align: "end", className: "justify-end" },
+} as const
 
-const justify = { left: "justify-start", center: "justify-center", right: "justify-end" } as const
+type WorkItem = { item: Family.Activity; work: ReturnType<typeof useStopWork> }
 
-function Elapsed(props: { className?: string | undefined; millis: number }) {
-  return (
-    <span className={cn("text-xs text-muted-foreground tabular-nums", props.className)}>
-      {TimelineText.elapsed(props.millis)}
-    </span>
-  )
-}
+const commandLabel = { dir: "ltr", className: "min-w-0 flex-1 truncate font-mono text-xs/5" }
+const agentLabel = { className: "min-w-0 flex-1 truncate" }
 
-function RowEnd(props: { item: Family.Activity; label: string; now: number; stopping: boolean; onStop: () => void }) {
-  const hover = "group-hover/dropdown-menu-item:invisible group-focus/dropdown-menu-item:invisible"
-  return (
-    <span className="relative flex h-5 w-14 shrink-0 items-center justify-end">
-      {props.stopping ? (
-        <Spinner className="size-3.5" aria-label="Stopping" />
-      ) : (
-        <>
-          <Elapsed
-            millis={props.now - props.item.started}
-            className={Family.stoppable(props.item) ? hover : undefined}
-          />
-          {Family.stoppable(props.item) ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              tabIndex={-1}
-              aria-label={props.label}
-              className="absolute inset-y-0 right-0 hidden size-5 group-hover/dropdown-menu-item:flex group-focus/dropdown-menu-item:flex [&_svg:not([class*='size-'])]:size-3.5"
-              onPointerDown={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-              }}
-              onClick={(event) => {
-                event.stopPropagation()
-                props.onStop()
-              }}
-            >
-              <IconPlayerStopFilled />
-            </Button>
-          ) : null}
-        </>
-      )}
-    </span>
-  )
-}
-
-function Row(props: {
-  item: Family.Activity
-  now: number
-  stopping: boolean
-  onSelect: () => void
-  onStop: () => void
-}) {
-  const item = props.item
+function Row({ item, work, onSelect }: WorkItem & { onSelect: () => void }) {
+  const stop = Family.stoppable(item) ? () => void work.stop(item) : undefined
+  const stopping = work.stopping.has(item.key)
   const subagent = item.type === "subagent"
-  const Icon = subagent ? toolIcons.agent : toolIcons.command
+  const kind = workKinds[item.type]
   const agent = subagent ? customAgent(item.agent) : undefined
   return (
-    // ast-grep-ignore: require-item-group -- Panel puts each row inside its group
+    // ast-grep-ignore: require-item-group -- ActivityPill puts each row inside its group
     <DropdownMenuItem
       closeOnClick={subagent && item.id !== undefined}
-      onClick={props.onSelect}
+      onClick={onSelect}
       onKeyDown={(event) => {
-        if ((event.key !== "Delete" && event.key !== "Backspace") || !Family.stoppable(item)) return
+        if ((event.key !== "Delete" && event.key !== "Backspace") || !stop) return
         event.preventDefault()
-        props.onStop()
+        stop()
       }}
     >
-      <Icon className="text-muted-foreground" />
-      <span
-        dir={subagent ? undefined : "ltr"}
-        className={cn("min-w-0 flex-1 truncate", !subagent && "font-mono text-xs/5")}
-      >
-        {item.label || (subagent ? "Subagent" : "Command")}
-      </span>
+      <kind.icon className="text-muted-foreground" />
+      <span {...(subagent ? agentLabel : commandLabel)}>{item.label || kind.label}</span>
       {agent ? <span className="shrink-0 text-xs text-muted-foreground">{agent}</span> : null}
-      <RowEnd
-        item={item}
-        label={subagent ? "Interrupt subagent" : "Stop command"}
-        now={props.now}
-        stopping={props.stopping}
-        onStop={props.onStop}
-      />
+      <span className="relative flex h-5 w-14 shrink-0 items-center justify-end">
+        {stopping ? (
+          <Spinner className="size-3.5" aria-label="Stopping" />
+        ) : (
+          <Elapsed
+            started={item.started}
+            className={stop && "group-hover/dropdown-menu-item:invisible group-focus/dropdown-menu-item:invisible"}
+          />
+        )}
+        {stop && !stopping ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            tabIndex={-1}
+            aria-label={kind.stop}
+            className="absolute inset-y-0 right-0 hidden size-5 group-hover/dropdown-menu-item:flex group-focus/dropdown-menu-item:flex [&_svg:not([class*='size-'])]:size-3.5"
+            onPointerDown={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+            }}
+            onClick={(event) => {
+              event.stopPropagation()
+              stop()
+            }}
+          >
+            <IconPlayerStopFilled />
+          </Button>
+        ) : null}
+      </span>
     </DropdownMenuItem>
   )
 }
 
-function ShellView(props: {
-  root: Session.ID
-  item: Family.Activity
-  now: number
-  stopping: boolean
-  onBack: () => void
-  onStop: () => void
-}) {
-  const item = props.item
+function ShellView(props: WorkItem & { root: Session.ID; onBack: () => void }) {
+  const { item, work } = props
+  const stopping = work.stopping.has(item.key)
   const run = useShellRun(props.root, item)
   const end = run.end
-  const finished = run.completed ?? props.now
   return (
     <>
-      <div className="flex items-center gap-2 border-b px-1 pb-1">
-        <DropdownMenuGroup>
-          <DropdownMenuItem
-            aria-label="Back to background work"
-            closeOnClick={false}
-            className="size-6 shrink-0 justify-center p-0"
-            onClick={props.onBack}
-          >
-            <IconArrowLeft />
-          </DropdownMenuItem>
-        </DropdownMenuGroup>
-        <span dir="ltr" className="min-w-0 flex-1 truncate font-mono text-xs/5">
-          {item.label}
-        </span>
-        <Elapsed millis={(end ? finished : props.now) - item.started} />
+      <DropdownMenuGroup className="flex items-center gap-2 border-b px-1 pb-1">
+        <DropdownMenuItem
+          aria-label="Back to background work"
+          closeOnClick={false}
+          className="size-6 shrink-0 justify-center p-0"
+          onClick={props.onBack}
+        >
+          <IconArrowLeft />
+        </DropdownMenuItem>
+        <span {...commandLabel}>{item.label}</span>
+        <Elapsed started={item.started} completed={end && run.completed} />
         {end ? (
           <output className={cn("px-2 text-xs", end.failed ? "text-destructive" : "text-muted-foreground")}>
             {end.text}
           </output>
         ) : (
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              closeOnClick={false}
-              disabled={props.stopping}
-              className="h-6 shrink-0 gap-1.5 px-2 text-xs text-destructive data-highlighted:text-destructive [&_svg:not([class*='size-'])]:size-3"
-              onClick={props.onStop}
-            >
-              <IconPlayerStopFilled />
-              {props.stopping ? "Stopping…" : "Stop"}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
+          <DropdownMenuItem
+            closeOnClick={false}
+            disabled={stopping}
+            className="h-6 shrink-0 gap-1.5 px-2 text-xs text-destructive data-highlighted:text-destructive [&_svg:not([class*='size-'])]:size-3"
+            onClick={() => void work.stop(item)}
+          >
+            <IconPlayerStopFilled />
+            {stopping ? "Stopping…" : "Stop"}
+          </DropdownMenuItem>
         )}
-      </div>
+      </DropdownMenuGroup>
       <MessageScrollerProvider autoScroll>
         <MessageScroller className="h-60">
           <MessageScrollerViewport>
-            <MessageScrollerContent className="px-3 py-2">
+            <MessageScrollerContent>
               <MessageScrollerItem messageId="output">
                 {run.tail ? (
                   <div className="font-mono text-xs/5 wrap-break-word whitespace-pre-wrap">{run.tail}</div>
@@ -188,56 +138,6 @@ function ShellView(props: {
   )
 }
 
-function Panel(props: {
-  root: Session.ID
-  items: ReadonlyArray<Family.Activity>
-  shell: Family.Activity | undefined
-  stopping: ReadonlySet<string>
-  onShell: (item: Family.Activity | undefined) => void
-  onOpenChild: (id: Session.ID) => void
-  onStop: (item: Family.Activity) => void
-}) {
-  const now = useNow(1000)
-  const shell = props.shell
-  if (shell)
-    return (
-      <ShellView
-        root={props.root}
-        item={shell}
-        now={now}
-        stopping={props.stopping.has(shell.key)}
-        onBack={() => props.onShell(undefined)}
-        onStop={() => props.onStop(shell)}
-      />
-    )
-  const groups = [
-    { label: "Subagents", items: props.items.filter((item) => item.type === "subagent") },
-    { label: "Commands", items: props.items.filter((item) => item.type === "shell") },
-  ].filter((group) => group.items.length > 0)
-  return groups.map((group) => (
-    <DropdownMenuGroup key={group.label}>
-      <DropdownMenuLabel className="flex gap-1.5">
-        {group.label}
-        <span className="tabular-nums">{group.items.length}</span>
-      </DropdownMenuLabel>
-      {group.items.map((item) => (
-        <Row
-          key={item.key}
-          item={item}
-          now={now}
-          stopping={props.stopping.has(item.key)}
-          onSelect={() => {
-            if (item.id === undefined) return
-            if (item.type === "shell") props.onShell(item)
-            else props.onOpenChild(Session.ID.make(item.id))
-          }}
-          onStop={() => props.onStop(item)}
-        />
-      ))}
-    </DropdownMenuGroup>
-  ))
-}
-
 export function ActivityPill(props: {
   root: Session.ID
   items: ReadonlyArray<Family.Activity>
@@ -245,82 +145,72 @@ export function ActivityPill(props: {
   composer: RefObject<HTMLElement | null>
   onOpenChild: (id: Session.ID) => void
 }) {
-  const [open, setOpen] = useState(false)
-  const [shell, setShell] = useState<Family.Activity>()
-  const [stopping, setStopping] = useState<ReadonlySet<string>>(() => new Set())
+  const [view, setView] = useState<"list" | Family.Activity>()
+  const shell = view === "list" ? undefined : view
   const [interrupted, setInterrupted] = useState<ReadonlySet<string>>(() => new Set())
+  const work = useStopWork(
+    props.root,
+    { shell: "Could not kill the shell command", subagent: "Could not interrupt the subagent" },
+    (id) => setInterrupted((current) => new Set([...current, id])),
+  )
   const items = props.items.filter((item) => item.sessionID === undefined || !interrupted.has(item.sessionID))
   const [resting, setResting] = useState(items.length > 0)
-  const stopSession = ChatReact.useAction(props.root, (opened, id: Session.ID) => opened.stop(id))
-  const stopShell = ChatReact.useAction(props.root, (opened, sessionID: Session.ID, shellID: Shell.ID) =>
-    opened.stopShell(sessionID, shellID),
-  )
   const visible = items.length > 0 || shell !== undefined
   if (!visible && resting) setResting(false)
   useWhen({
-    condition: open && !visible,
+    condition: view === "list" && !visible,
     run: () => {
-      setOpen(false)
+      setView(undefined)
       props.composer.current?.querySelector<HTMLElement>("textarea")?.focus()
     },
   })
   if (!visible) return null
-  const stop = (item: Family.Activity) => {
-    if (!item.id || !item.sessionID || stopping.has(item.key)) return
-    setStopping((current) => new Set([...current, item.key]))
-    const sessionID = Session.ID.make(item.sessionID)
-    const stopped = item.type === "shell" ? stopShell(sessionID, Shell.ID.make(item.id)) : stopSession(sessionID)
-    if (item.type === "subagent") void stopped.then(() => setInterrupted((current) => new Set([...current, sessionID])))
-    stopped.catch((error: unknown) => {
-      setStopping((current) => new Set([...current].filter((key) => key !== item.key)))
-      toast.error(item.type === "shell" ? "Could not kill the shell command" : "Could not interrupt the subagent", {
-        description: errorMessage(error),
-      })
-    })
+  const select = (item: Family.Activity) => {
+    if (item.id === undefined) return
+    if (item.type === "subagent") props.onOpenChild(Session.ID.make(item.id))
+    else setView(item)
   }
+  const panel = () =>
+    workGroups(items).map(({ kind, runs }) => (
+      <DropdownMenuGroup key={kind}>
+        <DropdownMenuLabel className="flex gap-1.5">
+          {workKinds[kind].label}s<span className="tabular-nums">{runs.length}</span>
+        </DropdownMenuLabel>
+        {runs.map((item) => (
+          <Row key={item.key} item={item} work={work} onSelect={() => select(item)} />
+        ))}
+      </DropdownMenuGroup>
+    ))
+  const summary = Family.summary(items)
+  const { align, className } = placement[props.align]
   return (
-    <div className={cn("flex min-w-0", justify[props.align])}>
-      <DropdownMenu
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next)
-          if (!next) setShell(undefined)
-        }}
+    <div className={cn("flex min-w-0", className)}>
+      <Dropdown
+        root={{ open: view !== undefined, onOpenChange: (next) => setView(next ? (view ?? "list") : undefined) }}
+        trigger={
+          <Button
+            data-chat-part="activity-pill"
+            variant="outline"
+            size="sm"
+            aria-label={summary}
+            className={cn(
+              "max-w-full rounded-full text-muted-foreground tabular-nums duration-150 ease-out motion-reduce:animate-none",
+              !resting && "animate-in fade-in-0",
+            )}
+          >
+            <Spinner className="size-3.5" aria-hidden />
+            <span className="truncate">{summary}</span>
+          </Button>
+        }
+        side="top"
+        align={align}
+        aria-label={summary}
+        className="w-96 max-w-(--available-width)"
       >
-        <DropdownMenuTrigger
-          render={
-            <Button
-              data-chat-part="activity-pill"
-              variant="outline"
-              size="sm"
-              aria-label={Family.summary(items)}
-              className={cn(
-                "max-w-full rounded-full text-muted-foreground tabular-nums duration-150 ease-out motion-reduce:animate-none",
-                !resting && "animate-in fade-in-0",
-              )}
-            />
-          }
-        >
-          <Spinner className="size-3.5" aria-hidden />
-          <span className="truncate">{Family.summary(items)}</span>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent
-          side="top"
-          align={aligns[props.align]}
-          aria-label={Family.summary(items)}
-          className="w-96 max-w-(--available-width)"
-        >
-          <Panel
-            root={props.root}
-            items={items}
-            shell={shell}
-            stopping={stopping}
-            onShell={setShell}
-            onOpenChild={props.onOpenChild}
-            onStop={stop}
-          />
-        </DropdownMenuContent>
-      </DropdownMenu>
+        <ActivityClock>
+          {shell ? <ShellView item={shell} work={work} root={props.root} onBack={() => setView("list")} /> : panel()}
+        </ActivityClock>
+      </Dropdown>
     </div>
   )
 }

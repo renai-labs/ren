@@ -1,20 +1,51 @@
 @import "./shell.css";
-@import "./controls.css";
 @import "./overlays.css";
 @import "./data.css";
 @import "./chat.css";
 @import "./screens-settings.css";
 @import "./screens-spaces.css";
 @import "./screens-library.css";
-@import "./inbox.css";
-@import "./fixes/bits.css";
-@import "./fixes/chat-composer.css";
-@import "./fixes/chat-transcript.css";
-@import "./fixes/content.css";
-@import "./fixes/dialogs.css";
-@import "./fixes/shell.css";
-@import "./fixes/spaces-core.css";
-@import "./fixes/tasks.css";
-@import "./fixes/ui-basics.css";
-@import "./fixes/ui-chat.css";
-@import "./fixes/ui-overlays.css";
+@reference "@ren/ui/styles";
+
+html:root {
+  --ui-space-2xs: 2px;
+  --ui-space-xs: 4px;
+  --ui-space-sm: 6px;
+  --ui-space-lg: 10px;
+  --ui-space-xl: 12px;
+  --ui-space-2xl: 16px;
+  --ui-space-3xl: 20px;
+  --ui-space-4xl: 24px;
+  --ui-space-5xl: 32px;
+  --ui-space-6xl: 40px;
+  --ui-detail-bottom: 96px;
+  --ui-detail-gap: 28px;
+  --ui-detail-min: 280px;
+  --ui-property-height: 30px;
+  --ui-board-column: 340px;
+  --ui-id-tracking: -0.02em;
+  --ui-divider: rgb(var(--ui-ink-rgb) / 0.055);
+  --ui-icon-xs: 12px;
+  --ui-icon-sm: 14px;
+  --ui-icon: 16px;
+  --ui-icon-lg: 18px;
+  --ui-icon-xl: 20px;
+  --ui-toolbar: 36px;
+
+  --shell-bar-pad: 0 8px 0 10px;
+  --sidebar-section-gap: 18px;
+
+  --settings-outset: 16px;
+  --settings-pad: 15px;
+  --settings-row: 48px;
+  --settings-section-gap: 28px;
+  --settings-heading-gap: 12px;
+
+  --inbox-list: 400px;
+  --inbox-row: 56px;
+  --inbox-avatar: 32px;
+  --inbox-badge: 16px;
+  --inbox-ring: var(--ui-panel);
+  --inbox-ring-hover: color-mix(in srgb, var(--ui-panel), var(--ui-contrast-mix) 4%);
+  --inbox-ring-selected: color-mix(in srgb, var(--ui-panel), var(--ui-contrast-mix) 7%);
+}

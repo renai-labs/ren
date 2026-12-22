@@ -1,23 +1,14 @@
-import {
-  IconBrandGithubFilled,
-  IconBrandSlack,
-  IconClock,
-  IconMessageCircle,
-  IconSubtask,
-  IconTicket,
-  IconWebhook,
-} from "@tabler/icons-react"
+import { IconCircleCheck, IconClock, IconMessage, IconWebhook } from "@tabler/icons-react"
+import { GitHubMark, LinearMark, SlackMark } from "../icons/brands.js"
 import { ChatFilters } from "@ren/client/react"
 
-export const inboxColumns = ["Chat", "Agent", "Started by", "From", "Last activity"]
-
 const originIcons = {
-  chat: IconMessageCircle,
-  task: IconSubtask,
+  chat: IconMessage,
+  task: IconCircleCheck,
   schedule: IconClock,
-  slack: IconBrandSlack,
-  linear: IconTicket,
-  github: IconBrandGithubFilled,
+  slack: SlackMark,
+  linear: LinearMark,
+  github: GitHubMark,
   webhook: IconWebhook,
 } as const
 

@@ -1,18 +1,10 @@
-import { IconCopy, IconX } from "@tabler/icons-react"
-import {
-  Attachment,
-  AttachmentAction,
-  AttachmentActions,
-  AttachmentContent,
-  AttachmentDescription,
-  AttachmentMedia,
-  AttachmentTitle,
-  AttachmentTrigger,
-} from "@ren/ui/attachment"
-import { Button } from "@ren/ui/button"
+import { IconCopy } from "@tabler/icons-react"
+import { AttachmentTrigger } from "@ren/ui/attachment"
+import { actionButton } from "../../components/action-form.js"
 import { CodeBlock, CodeBlockContent } from "@ren/ui/code-block"
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@ren/ui/dialog"
-import { FileIcon } from "@ren/ui/file-icon"
+import { Dialog, DialogPanel, DialogFooter, DialogTrigger } from "@ren/ui/dialog"
+import { FileAttachment } from "./attachments.js"
+import { plural } from "../../lib/format.js"
 import { useCopy } from "../../lib/use-copy.js"
 
 export function PastedChip(props: {
@@ -21,55 +13,46 @@ export function PastedChip(props: {
   onEdit?: (() => void) | undefined
   onRemove?: (() => void) | undefined
 }) {
+  const chip = (
+    <FileAttachment
+      file={{ name: "pasted.txt" }}
+      title="Pasted text"
+      actionLabel="pasted text"
+      description={plural(props.text.split("\n").length, "line")}
+      disabled={props.disabled}
+      onRemove={props.onRemove}
+    >
+      {props.onEdit ? (
+        <AttachmentTrigger
+          aria-label="Show pasted text in the message"
+          disabled={props.disabled}
+          onClick={props.onEdit}
+        />
+      ) : (
+        <DialogTrigger render={<AttachmentTrigger aria-label="Open pasted text" />} />
+      )}
+    </FileAttachment>
+  )
   const copy = useCopy()
-  const count = props.text.split("\n").length
+  if (props.onEdit) return chip
   return (
     <Dialog>
-      <Attachment size="sm">
-        <AttachmentMedia>
-          <FileIcon name="pasted.txt" />
-        </AttachmentMedia>
-        <AttachmentContent>
-          <AttachmentTitle>Pasted text</AttachmentTitle>
-          <AttachmentDescription className="tabular-nums">
-            {count === 1 ? "1 line" : `${count} lines`}
-          </AttachmentDescription>
-        </AttachmentContent>
-        {props.onEdit ? (
-          <AttachmentTrigger
-            aria-label="Show pasted text in the message"
-            disabled={props.disabled}
-            onClick={props.onEdit}
-          />
-        ) : (
-          <DialogTrigger render={<AttachmentTrigger aria-label="Open pasted text" />} />
-        )}
-        {props.onRemove ? (
-          <AttachmentActions>
-            <AttachmentAction aria-label="Remove pasted text" disabled={props.disabled} onClick={props.onRemove}>
-              <IconX />
-            </AttachmentAction>
-          </AttachmentActions>
-        ) : null}
-      </Attachment>
-      <DialogContent layout="wide">
-        <DialogHeader>
-          <DialogTitle>Pasted text</DialogTitle>
-        </DialogHeader>
-        <CodeBlock className="min-w-0 rounded-none border-0 dark:bg-transparent">
-          <CodeBlockContent wrap className="max-h-[60dvh] p-0">
+      {chip}
+      <DialogPanel layout="wide" title="Pasted text">
+        <CodeBlock>
+          <CodeBlockContent wrap className="max-h-[60dvh]">
             {props.text}
           </CodeBlockContent>
         </CodeBlock>
         {copy ? (
           <DialogFooter>
-            <Button variant="ghost" className="text-muted-foreground" onClick={() => copy(props.text, "Text copied")}>
-              <IconCopy data-icon="inline-start" />
-              Copy
-            </Button>
+            {actionButton("Copy", () => copy(props.text, "Text copied"), {
+              icon: IconCopy,
+              className: "text-muted-foreground",
+            })}
           </DialogFooter>
         ) : null}
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   )
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test"
-import { createOrganization, createSpace } from "../lib/servers.js"
+import { createOrganization, createSpace, hold } from "../lib/servers.js"
 
 test("an admin's organization rule locks the space, and a space edits its own rules", async ({ page }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
@@ -8,8 +8,22 @@ test("an admin's organization rule locks the space, and a space edits its own ru
   await page.goto("/settings/permissions")
   await expect(page.getByRole("heading", { level: 1, name: "Permissions" })).toBeVisible()
   const commands = page.getByRole("group", { name: "Run commands" })
-  await commands.getByRole("button", { name: "Ask" }).click()
-  await expect(commands.getByRole("button", { name: "Ask" })).toHaveAttribute("aria-pressed", "true")
+  const ask = commands.getByRole("button", { name: "Ask" })
+  await expect(ask).toBeEnabled()
+  const settings = (url: URL) => url.pathname.startsWith("/organization-settings/")
+  const release = await hold(page, settings)
+  try {
+    await ask.click()
+    await expect(ask).toBeDisabled()
+    await expect(ask).toHaveAttribute("aria-pressed", "true")
+  } finally {
+    release()
+  }
+  await expect(ask).toBeEnabled()
+  await page.route(settings, (route) => route.abort(), { times: 1 })
+  await commands.getByRole("button", { name: "Deny" }).click()
+  await expect(page.getByText("Couldn’t save the permissions")).toBeVisible()
+  await expect(ask).toHaveAttribute("aria-pressed", "true")
   await page.getByRole("tab", { name: "Rules" }).click()
   await expect(page.getByRole("cell", { name: "Every command" })).toBeVisible()
 

@@ -1,15 +1,8 @@
-import { useState, type RefObject } from "react"
+import { useState, type ComponentProps, type RefObject } from "react"
 import { Button } from "@ren/ui/button"
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@ren/ui/dialog"
-import { Spinner } from "@ren/ui/spinner"
+import { Dialog, DialogFooter, DialogPanel } from "@ren/ui/dialog"
+import { ActionButton, useSubmission } from "./action-form.js"
+import { Cancel } from "./form-dialog-content.js"
 import { IconAlertTriangle } from "@tabler/icons-react"
 
 export type Confirmation = {
@@ -21,52 +14,71 @@ export type Confirmation = {
   tone?: "destructive" | "default" | undefined
 }
 
-export function ConfirmDialog(props: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  confirmation: Confirmation
-  onConfirm: () => void | Promise<unknown>
-  finalFocus?: RefObject<HTMLElement | null> | undefined
-}) {
-  const [pending, setPending] = useState(false)
-  const destructive = props.confirmation.tone !== "default"
-  const confirm = () => {
-    setPending(true)
-    return Promise.resolve()
-      .then(() => props.onConfirm())
-      .then(
-        () => props.onOpenChange(false),
-        () => undefined,
-      )
-      .finally(() => setPending(false))
-  }
+export type Decision = { confirmation: Confirmation; onConfirm: () => void | Promise<unknown> }
+type Focus = { finalFocus?: RefObject<HTMLElement | null> | undefined }
+
+export function useConfirmation<T>(decide: (value: T) => Decision & Focus) {
+  const [value, setValue] = useState<T>()
+  const close = () => setValue(undefined)
+  const dialog = value === undefined ? null : <ConfirmDialog open onOpenChange={close} {...decide(value)} />
+  return [setValue, dialog] as const
+}
+
+const mark = (
+  <span
+    aria-hidden="true"
+    className="absolute top-0 left-0 grid size-(--ui-ctl) place-items-center ui-round bg-(--c-danger-tint) text-(--destructive)"
+  >
+    <IconAlertTriangle size={16} />
+  </span>
+)
+
+export function ConfirmButton({
+  confirmation,
+  onConfirm,
+  ...button
+}: Decision & Omit<ComponentProps<typeof Button>, "type" | "onClick">) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button {...button} type="button" onClick={() => setOpen(true)} />
+      <ConfirmDialog open={open} onOpenChange={setOpen} confirmation={confirmation} onConfirm={onConfirm} />
+    </>
+  )
+}
+
+export function ConfirmDialog(
+  props: Decision &
+    Focus & {
+      open: boolean
+      onOpenChange: (open: boolean) => void
+    },
+) {
+  const { pending, onSubmit } = useSubmission(async () => {
+    await props.onConfirm()
+    props.onOpenChange(false)
+  })
+  const { title, description, action, cancel, working, tone = "destructive" } = props.confirmation
+  const destructive = tone === "destructive"
   return (
     <Dialog open={props.open} onOpenChange={(open) => (pending ? undefined : props.onOpenChange(open))}>
-      <DialogContent
+      <DialogPanel
+        title={title}
+        description={description}
+        headerClassName={destructive ? "relative ps-[calc(var(--ui-ctl)+var(--ui-space-2xl))]" : ""}
+        headerEnd={destructive ? mark : null}
         finalFocus={props.finalFocus ?? true}
         layout="confirm"
         data-dialog="confirm"
-        data-tone={props.confirmation.tone ?? "destructive"}
+        data-tone={tone}
       >
-        <DialogHeader>
-          <DialogTitle>{props.confirmation.title}</DialogTitle>
-          <DialogDescription>{props.confirmation.description}</DialogDescription>
-          {destructive ? (
-            <span data-confirm-mark="" aria-hidden="true">
-              <IconAlertTriangle size={16} />
-            </span>
-          ) : null}
-        </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />} disabled={pending}>
-            {props.confirmation.cancel ?? "Cancel"}
-          </DialogClose>
-          <Button variant={destructive ? "destructive" : "default"} disabled={pending} onClick={() => void confirm()}>
-            {pending ? <Spinner data-icon="inline-start" /> : null}
-            {pending ? (props.confirmation.working ?? props.confirmation.action) : props.confirmation.action}
-          </Button>
+          <Cancel disabled={pending}>{cancel}</Cancel>
+          <ActionButton variant={tone} pending={pending} onClick={onSubmit}>
+            {pending ? (working ?? action) : action}
+          </ActionButton>
         </DialogFooter>
-      </DialogContent>
+      </DialogPanel>
     </Dialog>
   )
 }

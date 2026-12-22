@@ -1,134 +1,69 @@
-import { Suspense, useState } from "react"
-import { SpaceSectionSkeleton, spaceSections } from "../../components/route-skeleton.js"
-import { useMutation } from "@tanstack/react-query"
-import { Outlet, useNavigate } from "@tanstack/react-router"
-import { Tabs } from "@ren/ui/tabs"
+import { Suspense } from "react"
+import { Breadcrumb } from "../../components/breadcrumb.js"
+import { SpaceSectionSkeleton } from "../../components/route-skeleton.js"
+import { spacePage } from "../../lib/page-layout.js"
+import { Outlet } from "@tanstack/react-router"
+import { DriveViews } from "../../components/file-table.js"
 import type { SpaceInfo } from "@ren/client"
-import { Button } from "@ren/ui/button"
-import { Spinner } from "@ren/ui/spinner"
-import { toast } from "@ren/ui/sonner"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, PageTabsList, PageTabsTrigger } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
-import { RouterContext } from "../../lib/router-context.js"
-import { useMe } from "../../lib/use-me.js"
-import { AskToJoin } from "./ask-to-join.js"
+import { Page } from "../../components/page.js"
+import { JoinSpace } from "./spaces-page.js"
+import { isJoined } from "../../lib/use-spaces.js"
 import { useSpace } from "./use-space.js"
 import { Routing } from "../../lib/routing.js"
-
 import { SpaceFrame } from "./space-frame.js"
 
-const sharedReason = (space: SpaceInfo) => {
+const reason = (space: SpaceInfo) => {
+  if (space.kind === "private") return "Only its owner can open it."
   if (space.canJoin) return "Join to see its chats, tasks, files and apps."
   if (space.joinRequestId) return "Your request is waiting for a member of this space to answer."
   if (space.canRequestJoin) return "Ask to join to see its chats, tasks, files and apps."
   return "Its chats, tasks, files and apps are visible to its members."
 }
 
-function NotJoined(props: { space: SpaceInfo }) {
-  const { api } = RouterContext.useRouterContext()
-  const me = useMe()
-  const join = useMutation(api["space-member"].create.mutationOptions())
-  const space = props.space
-  const reason = space.kind === "private" ? "Only its owner can open it." : sharedReason(space)
+function NotJoined({ space }: { space: SpaceInfo }) {
   return (
     <Page title={space.name} description={space.description ?? undefined}>
       <EmptyState
         title={space.kind === "private" ? "This is a private space" : "You’re not in this space"}
-        action={
-          space.canJoin ? (
-            <Button
-              disabled={join.isPending}
-              onClick={() =>
-                join.mutate(
-                  { payload: { spaceId: space.id, userId: me.user.id } },
-                  {
-                    onSuccess: () => toast.success(`Joined ${space.name}`),
-                    onError: (error) => toast.error("Could not join the space", { description: errorMessage(error) }),
-                  },
-                )
-              }
-            >
-              {join.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Join space
-            </Button>
-          ) : (
-            <AskToJoin space={space} />
-          )
-        }
+        action={<JoinSpace space={space} />}
       >
-        {reason}
+        {reason(space)}
       </EmptyState>
     </Page>
   )
 }
 
 export function SpaceLayout() {
-  const [tools, setTools] = useState<HTMLElement | null>(null)
-  const navigate = useNavigate()
   const space = useSpace()
   const path = Routing.useRenderedPath().split("/")
+  if (!isJoined(space)) return <NotJoined space={space} />
   const tab = path.at(3) ?? "inbox"
-  const section = spaceSections[tab] ?? spaceSections.inbox
-  if (space.membershipId === null) return <NotJoined space={space} />
-  {
-    const layout = section.layout
-    const outlet = (
-      <Suspense fallback={<SpaceSectionSkeleton />}>
-        <Outlet />
-      </Suspense>
-    )
-    if (tab === "tasks")
-      return (
-        <SpaceFrame.CrumbInto space={space} screen={`space-${tab}`}>
-          {outlet}
-        </SpaceFrame.CrumbInto>
-      )
-    if ((tab === "automations" || tab === "agents") && path.at(4) !== undefined)
-      return (
-        <SpaceFrame.CrumbInto space={space} screen={`space-${tab}-detail`}>
-          {outlet}
-        </SpaceFrame.CrumbInto>
-      )
+  const view = path.at(4)
+  const outlet = (
+    <Suspense fallback={<SpaceSectionSkeleton />}>
+      <Outlet />
+    </Suspense>
+  )
+  const detail = ["automations", "agents"].includes(tab) && view !== undefined
+  const screen = `space-${tab}${detail ? "-detail" : ""}`
+  const crumb = <SpaceFrame.Crumb space={space} />
+  if (tab === "tasks" || detail)
     return (
-      <div data-screen={`space-${tab}`} data-view={path.at(4)} className="contents">
-        {layout.width === "full" && !layout.header ? (
-          <Page
-            title={section.title}
-            {...layout}
-            back={<SpaceFrame.Crumb space={space} />}
-            tabs={null}
-            actions={<div ref={setTools} className="contents" />}
-          >
-            <SpaceFrame.ToolsSlot value={tools}>{outlet}</SpaceFrame.ToolsSlot>
-          </Page>
-        ) : (
-          <Page
-            title={section.title}
-            description={section.description?.(space.name)}
-            {...layout}
-            tabs={
-              tab === "drive" ? (
-                <Tabs
-                  value={path.at(4) === "artifacts" ? "artifacts" : "files"}
-                  onValueChange={(value: string) => {
-                    if (value === "artifacts")
-                      void navigate({ to: "/spaces/$spaceId/drive/artifacts", params: { spaceId: space.id } })
-                    else void navigate({ to: "/spaces/$spaceId/drive", params: { spaceId: space.id } })
-                  }}
-                >
-                  <PageTabsList>
-                    <PageTabsTrigger value="files">Files</PageTabsTrigger>
-                    <PageTabsTrigger value="artifacts">Artifacts</PageTabsTrigger>
-                  </PageTabsList>
-                </Tabs>
-              ) : undefined
-            }
-          >
-            {outlet}
-          </Page>
-        )}
-      </div>
+      <SpaceFrame name={screen}>
+        <Breadcrumb.Prefix value={crumb}>{outlet}</Breadcrumb.Prefix>
+      </SpaceFrame>
     )
-  }
+  const { bar, page } = spacePage(tab, space.name)
+  const drive =
+    tab === "drive" ? (
+      <DriveViews home={{ kind: "space", spaceId: space.id }} page={view === "artifacts" ? "artifacts" : "files"} />
+    ) : undefined
+  return (
+    <SpaceFrame name={screen} view={view}>
+      <Page {...page} back={bar ? crumb : undefined} tabs={drive ?? (bar ? null : undefined)}>
+        {outlet}
+      </Page>
+    </SpaceFrame>
+  )
 }

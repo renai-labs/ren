@@ -1,36 +1,27 @@
 import { createFileTreeIconResolver, getBuiltInSpriteSheet, type FileTreeIconConfig } from "@pierre/trees"
 
+const documents = {
+  pdf: "M5.5 8h5a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V9H8.5v3H9a.5.5 0 0 1 0 1H7a.5.5 0 0 1 0-1h.5V9H6v.5a.5.5 0 0 1-1 0v-1a.5.5 0 0 1 .5-.5z",
+  word: "M5.5 8h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 2h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1zm0 2h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1z",
+  slides:
+    "M4.5 8h7a.5.5 0 0 1 .5.5v3a.5.5 0 0 1-.5.5h-3v.5h1a.5.5 0 0 1 0 1h-3a.5.5 0 0 1 0-1h1V12h-3a.5.5 0 0 1-.5-.5v-3a.5.5 0 0 1 .5-.5zM5 9v2h6V9z",
+  video: "M6.5 8.43a.4.4 0 0 1 .6-.35l3.62 2.07a.4.4 0 0 1 0 .7L7.1 12.92a.4.4 0 0 1-.6-.35z",
+  audio: "M8.5 8h2.25a.5.5 0 0 1 .5.5v.5a.5.5 0 0 1-.5.5H9.5V12a1.5 1.5 0 1 1-1-1.41z",
+  epub: "M6 8h4a.5.5 0 0 1 .5.5v4.56a.3.3 0 0 1-.47.25L8 12l-2.03 1.31a.3.3 0 0 1-.47-.25V8.5A.5.5 0 0 1 6 8z",
+  diff: "M7.5 7.5h1V9H10v1H8.5v1.5h-1V10H6V9h1.5zM6 12h4v1H6z",
+}
+
+const fold = "M9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z"
+const documentSymbols = Object.entries(documents).map(
+  ([name, path]) => `<symbol id="ren-file-icon-${name}" viewBox="0 0 16 16">
+    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
+    <path fill="currentColor" ${name === "slides" ? 'fill-rule="evenodd" clip-rule="evenodd" ' : ""}d="${path}${fold}" class="fg"/>
+  </symbol>`,
+)
+
 const sprite = `
 <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true">
-  <symbol id="ren-file-icon-pdf" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M5.5 8h5a.5.5 0 0 1 .5.5v1a.5.5 0 0 1-1 0V9H8.5v3H9a.5.5 0 0 1 0 1H7a.5.5 0 0 1 0-1h.5V9H6v.5a.5.5 0 0 1-1 0v-1a.5.5 0 0 1 .5-.5zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-word" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M5.5 8h2a.5.5 0 0 1 0 1h-2a.5.5 0 0 1 0-1zm0 2h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1zm0 2h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1 0-1zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-slides" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="M4.5 8h7a.5.5 0 0 1 .5.5v3a.5.5 0 0 1-.5.5h-3v.5h1a.5.5 0 0 1 0 1h-3a.5.5 0 0 1 0-1h1V12h-3a.5.5 0 0 1-.5-.5v-3a.5.5 0 0 1 .5-.5zM5 9v2h6V9zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-video" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M6.5 8.43a.4.4 0 0 1 .6-.35l3.62 2.07a.4.4 0 0 1 0 .7L7.1 12.92a.4.4 0 0 1-.6-.35zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-audio" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M8.5 8h2.25a.5.5 0 0 1 .5.5v.5a.5.5 0 0 1-.5.5H9.5V12a1.5 1.5 0 1 1-1-1.41zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-epub" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M6 8h4a.5.5 0 0 1 .5.5v4.56a.3.3 0 0 1-.47.25L8 12l-2.03 1.31a.3.3 0 0 1-.47-.25V8.5A.5.5 0 0 1 6 8zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-  <symbol id="ren-file-icon-diff" viewBox="0 0 16 16">
-    <path fill="currentColor" d="M8 4a3 3 0 0 0 3 3h3v5.5a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 2 12.5v-9A2.5 2.5 0 0 1 4.5 1H8z" class="bg" opacity=".4"/>
-    <path fill="currentColor" d="M7.5 7.5h1V9H10v1H8.5v1.5h-1V10H6V9h1.5zM6 12h4v1H6zM9.5 1a.5.5 0 0 1 .354.146l4 4A.5.5 0 0 1 14 5.5V6h-3a2 2 0 0 1-2-2V1z" class="fg"/>
-  </symbol>
-
+  ${documentSymbols.join("\n  ")}
   <symbol id="ren-file-icon-agents" viewBox="0 0 32 32">
     <path fill="currentColor" d="M27.2 16c0-6.19-5.01-11.2-11.2-11.2C9.81 4.8 4.8 9.81 4.8 16S9.81 27.2 16 27.2c6.19 0 11.2-5.01 11.2-11.2Zm-5.6 2.1a1.4 1.4 0 1 1 0 2.8h-4.2a1.4 1.4 0 1 1 0-2.8Zm-11.2-6.8c.622-.373 1.42-.208 1.84.361l.079.119 2.1 3.5.088.171c.15.351.15.748 0 1.1l-.088.171-2.1 3.5a1.4 1.4 0 0 1-2.4-1.44L11.59 16l-1.67-2.78-.067-.127c-.302-.642-.075-1.42.547-1.79ZM30 16c0 7.73-6.27 14-14 14S2 23.73 2 16 8.27 2 16 2s14 6.27 14 14Z" />
   </symbol>
@@ -79,9 +70,34 @@ const sprite = `
   </symbol>
 </svg>`
 
-const videoExtensions = ["avi", "m4v", "mkv", "mov", "mp4", "ogv", "webm"]
+const aliases = (value: string, ...keys: string[]) => Object.fromEntries(keys.map((key) => [key, value]))
 
-const audioExtensions = ["aac", "aiff", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav", "weba"]
+const colors: Readonly<Record<string, string>> = {
+  ...aliases("light-dark(#a631be, #d568ea)", "astro", "database", "vite", "video"),
+  ...aliases("light-dark(#d5a910, #ffd452)", "babel", "browserslist", "javascript"),
+  ...aliases("light-dark(#199f43, #5ecc71)", "bash", "markdown", "svgo", "vue", "diff"),
+  ...aliases(
+    "light-dark(#1a85d4, #69b1ff)",
+    "biome",
+    "c",
+    "cpp",
+    "docker",
+    "python",
+    "typescript",
+    "vscode",
+    "webpack",
+    "word",
+  ),
+  ...aliases("light-dark(#693acf, #9d6afb)", "bootstrap", "css", "eslint", "terraform", "wasm", "epub"),
+  bun: "light-dark(#594c5b, #79697b)",
+  ...aliases("light-dark(#d47628, #ffa359)", "claude", "html", "json", "rust", "svg", "swift", "zig", "zip", "slides"),
+  ...aliases("light-dark(#1ca1c7, #68cdf2)", "go", "react", "tailwind", "oxc"),
+  ...aliases("light-dark(#d32a61, #ff678d)", "graphql", "image", "sass", "audio"),
+  ...aliases("light-dark(#17a5af, #64d1db)", "mcp", "prettier", "table"),
+  ...aliases("light-dark(#d52c36, #ff6762)", "npm", "postcss", "ruby", "svelte", "yml", "pdf"),
+  git: "light-dark(#ff8c5b, #d5512f)",
+  ...aliases("light-dark(#84848a, #adadb1)", "default", "nextjs", "stylelint", "text"),
+}
 
 export const icons = {
   set: "complete",
@@ -95,41 +111,24 @@ export const icons = {
     "pnpm-workspace.yaml": "ren-file-icon-pnpm",
   },
   byFileExtension: {
-    ...Object.fromEntries(videoExtensions.map((extension) => [extension, "ren-file-icon-video"])),
-    ...Object.fromEntries(audioExtensions.map((extension) => [extension, "ren-file-icon-audio"])),
+    ...aliases("ren-file-icon-video", "avi", "m4v", "mkv", "mov", "mp4", "ogv", "webm"),
+    ...aliases("ren-file-icon-audio", "aac", "aiff", "flac", "m4a", "mp3", "oga", "ogg", "opus", "wav", "weba"),
     pdf: "ren-file-icon-pdf",
-    doc: "ren-file-icon-word",
-    docx: "ren-file-icon-word",
-    odt: "ren-file-icon-word",
-    rtf: "ren-file-icon-word",
-    xls: "file-tree-builtin-table",
-    xlsx: "file-tree-builtin-table",
-    ods: "file-tree-builtin-table",
-    csv: "file-tree-builtin-table",
-    tsv: "file-tree-builtin-table",
-    ppt: "ren-file-icon-slides",
-    pptx: "ren-file-icon-slides",
-    odp: "ren-file-icon-slides",
+    ...aliases("ren-file-icon-word", "doc", "docx", "odt", "rtf"),
+    ...aliases("file-tree-builtin-table", "xls", "xlsx", "ods", "csv", "tsv"),
+    ...aliases("ren-file-icon-slides", "ppt", "pptx", "odp"),
     epub: "ren-file-icon-epub",
-    cs: "ren-file-icon-csharp",
-    csx: "ren-file-icon-csharp",
+    ...aliases("ren-file-icon-csharp", "cs", "csx"),
     dart: "ren-file-icon-dart",
-    diff: "ren-file-icon-diff",
-    patch: "ren-file-icon-diff",
-    ex: "ren-file-icon-elixir",
-    exs: "ren-file-icon-elixir",
-    hs: "ren-file-icon-haskell",
-    heic: "file-tree-builtin-image",
-    heif: "file-tree-builtin-image",
-    lhs: "ren-file-icon-haskell",
+    ...aliases("ren-file-icon-diff", "diff", "patch"),
+    ...aliases("ren-file-icon-elixir", "ex", "exs"),
+    ...aliases("ren-file-icon-haskell", "hs", "lhs"),
+    ...aliases("file-tree-builtin-image", "heic", "heif"),
     java: "ren-file-icon-java",
-    kt: "ren-file-icon-kotlin",
-    kts: "ren-file-icon-kotlin",
+    ...aliases("ren-file-icon-kotlin", "kt", "kts"),
     lua: "ren-file-icon-lua",
     php: "ren-file-icon-php",
-    ps1: "ren-file-icon-powershell",
-    psm1: "ren-file-icon-powershell",
-    psd1: "ren-file-icon-powershell",
+    ...aliases("ren-file-icon-powershell", "ps1", "psm1", "psd1"),
     r: "ren-file-icon-r",
     scala: "ren-file-icon-scala",
     toml: "ren-file-icon-toml",
@@ -142,12 +141,7 @@ export const spriteSheets = [getBuiltInSpriteSheet("complete"), sprite]
 const resolver = createFileTreeIconResolver(icons)
 
 const extensionByMime: Readonly<Record<string, string>> = {
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
   "application/pdf": "pdf",
-  "application/zip": "zip",
   "application/vnd.sqlite3": "sqlite",
   "text/x-python": "py",
   "text/javascript": "js",
@@ -175,8 +169,8 @@ export function resolveFileIcon(name: string, mime?: string) {
   const extension = type
     ? (extensionByMime[type] ?? extensionByMimeFamily.find((entry) => entry[0].test(type))?.[1])
     : undefined
-  const resolved =
+  const icon =
     byName.token === "default" && extension ? resolver.resolveIcon("file-tree-icon-file", `file.${extension}`) : byName
-  const token = resolved.name === "file-tree-builtin-image" && resolved.token === undefined ? "image" : resolved.token
-  return { name: resolved.name, token: token ?? resolved.name.replace(/^(ren-file-icon|file-tree-builtin)-/u, "") }
+  const token = icon.token ?? icon.name.replace(/^(ren-file-icon|file-tree-builtin)-/u, "")
+  return { name: icon.name, token, color: colors[token] }
 }

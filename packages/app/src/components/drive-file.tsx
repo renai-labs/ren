@@ -1,20 +1,15 @@
 import { createContext, use, type ReactNode } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { toast } from "@ren/ui/sonner"
 import { FileName } from "@ren/util/file-name"
-import { errorMessage } from "../lib/errors.js"
+import { reportFailure } from "../lib/errors.js"
 import { useDriveDownload, useDriveLink } from "../lib/use-drive-file.js"
 import { ImageThumbnail } from "./image-set.js"
-import { blockImage } from "./markdown-image.js"
 
 export const DriveSpace = createContext<string | undefined>(undefined)
 
 export function useOpenDriveFile() {
   const save = useDriveDownload(use(DriveSpace))
-  return (path: string) =>
-    void save(path).catch((error: unknown) =>
-      toast.error(`Couldn’t open ${FileName.base(path)}`, { description: errorMessage(error) }),
-    )
+  return (path: string) => void save(path).catch(reportFailure(`Couldn’t open ${FileName.base(path)}`))
 }
 
 export function DriveImage(props: { path: string; alt: string }) {
@@ -22,7 +17,7 @@ export function DriveImage(props: { path: string; alt: string }) {
   const link = useDriveLink(spaceId)
   const shown = useQuery({ ...link(props.path, "inline"), enabled: Boolean(spaceId) })
   const name = props.alt || FileName.base(props.path)
-  if (shown.data) return <ImageThumbnail src={shown.data.url} name={name} className={blockImage} />
+  if (shown.data) return <ImageThumbnail src={shown.data.url} name={name} />
   return (
     <span className="my-2 flex h-24 w-40 items-center justify-center rounded-md border bg-muted px-2 text-center text-sm text-muted-foreground">
       {shown.isError ? `Couldn’t load ${name}` : ""}

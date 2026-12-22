@@ -1,8 +1,8 @@
 import { SessionTitle } from "@ren/chat"
-import { Seed, SessionPages } from "@ren/client/react"
+import { ChatQueries } from "../lib/chat-queries.js"
+import { chatLink } from "../lib/navigation.js"
 import { RelativeTime } from "@ren/util/relative-time"
 import type { ReactNode } from "react"
-import type { SessionInfo } from "@ren/client"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "@tanstack/react-router"
 import { ChatMention, ChatMentionRaw } from "@ren/ui/chat-mention"
@@ -16,20 +16,9 @@ export function ChatChip(props: {
 }) {
   const context = RouterContext.useRouterContext()
   const navigate = useNavigate()
-  const chat = useQuery({
-    ...context.api.session.get.queryOptions({ idOrSlug: props.id }),
-    ...Seed.fromList<SessionInfo>(
-      context.queryClient,
-      [context.api.session.list.queryKey(), SessionPages.keys.all()],
-      props.id,
-    ),
-    retry: false,
-  })
-  const subagent = useQuery({
-    ...context.api.session.get.queryOptions({ idOrSlug: props.child ?? "" }),
-    enabled: props.child !== undefined,
-    retry: false,
-  })
+  const chat = useQuery({ ...ChatQueries.useSession(props.id), retry: false })
+  const child = { enabled: props.child !== undefined, retry: false }
+  const subagent = RouterContext.useRead((api) => api.session.get, { idOrSlug: props.child ?? "" }, child)
   if (chat.isError)
     return <ChatMentionRaw href={props.href} label={props.label} note="Chat not found or not shared with you" />
   const info = chat.data
@@ -48,13 +37,7 @@ export function ChatChip(props: {
           </>
         ) : undefined
       }
-      onOpen={() =>
-        void navigate({
-          to: "/sessions/$sessionId",
-          params: { sessionId: props.id },
-          search: props.child ? { child: props.child } : {},
-        })
-      }
+      onOpen={() => void navigate({ ...chatLink(props.id), search: props.child ? { child: props.child } : {} })}
     />
   )
 }

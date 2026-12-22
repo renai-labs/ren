@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sidebar animations · Ren</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          "Inter",
+          "Segoe UI",
+          Arial,
+          sans-serif;
+        --base: #101012;
+        --edge: #2b2b30;
+        --quiet: #a1a1aa;
+        --accent: #b6a5ff;
+        --rail: clamp(222px, 18vw, 260px);
+        background: var(--base);
+        color: #f5f5f6;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      button,
+      select {
+        cursor: pointer;
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: none;
+        padding: 0;
+        border-radius: 7px;
+      }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid #e1d9ff;
+        outline-offset: 3px;
+      }
+      svg {
+        display: block;
+        width: 16px;
+        height: 16px;
+        overflow: visible;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex: none;
+      }
+      svg * {
+        transform-origin: center;
+        transform-box: view-box;
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        width: var(--rail);
+        --surface: #0a0a0b;
+        background: var(--surface);
+        border-right: 1px solid #242427;
+        padding: 22px 14px 16px;
+        display: flex;
+        flex-direction: column;
+        overflow-y: auto;
+        z-index: 2;
+      }
+      .brand,
+      .nav,
+      .disclosure,
+      footer,
+      .actions,
+      .control,
+      .speed,
+      .row-play,
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .brand {
+        font-size: 15px;
+        letter-spacing: -0.03em;
+        font-weight: 600;
+        margin: 0 9px 22px;
+      }
+      .brand svg {
+        width: 17px;
+        height: 19px;
+        fill: currentColor;
+        stroke: none;
+      }
+      .nav,
+      .disclosure,
+      .chat {
+        font-size: 13px;
+        color: #a4a4ab;
+        min-height: 31px;
+        padding: 6px 9px;
+        margin-bottom: 1px;
+        text-align: left;
+      }
+      .nav {
+        width: 100%;
+        font-weight: 500;
+      }
+      .nav svg {
+        stroke-width: 2.1;
+      }
+      .nav.active,
+      .nav:hover,
+      .nav:focus-visible,
+      aside .preview {
+        color: white;
+        --surface: #222225;
+        background: var(--surface);
+      }
+      .disclosure {
+        margin-top: 16px;
+        font-size: 12px;
+        gap: 5px;
+      }
+      .disclosure:hover {
+        color: white;
+      }
+      .disclosure svg {
+        width: 11px;
+        height: 11px;
+      }
+      .disclosure[aria-expanded="false"] svg {
+        transform: rotate(-90deg);
+      }
+      footer {
+        margin-top: auto;
+        padding: 24px 3px 0;
+        flex-wrap: wrap;
+      }
+      .status {
+        width: 100%;
+        margin: 0 0 5px 4px;
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      .status::before {
+        content: "";
+        height: 6px;
+        width: 6px;
+        background: #7bdbaa;
+        border-radius: 50%;
+      }
+      .control,
+      .speed {
+        font-size: 13px;
+        font-weight: 500;
+        justify-content: center;
+        min-height: 36px;
+        border: 1px solid #343439;
+        background: #1b1b1f;
+        padding: 0 13px;
+        color: #ededf0;
+        border-radius: 9px;
+      }
+      .control:hover,
+      .speed:hover {
+        background: #26262c;
+      }
+      #copy {
+        flex: 1;
+      }
+      #reset,
+      #open,
+      #close {
+        width: 36px;
+        padding: 0;
+      }
+      #open,
+      #close,
+      #scrim {
+        display: none;
+      }
+      #play {
+        background: #f4f4f6;
+        border-color: transparent;
+        color: #161618;
+        font-weight: 600;
+        padding: 0 16px 0 13px;
+      }
+      #play:hover {
+        background: white;
+      }
+      .speed {
+        position: relative;
+        padding: 0;
+        gap: 0;
+      }
+      .speed svg {
+        position: absolute;
+        left: 11px;
+        pointer-events: none;
+        color: #bdbdc6;
+      }
+      .speed svg:last-child {
+        left: auto;
+        right: 9px;
+        width: 14px;
+      }
+      select {
+        appearance: none;
+        min-height: 34px;
+        padding: 0 29px 0 34px;
+        font-variant-numeric: tabular-nums;
+      }
+      option {
+        background: #222225;
+      }
+      main {
+        margin-left: var(--rail);
+        padding: 0 clamp(24px, 4.5vw, 88px) 54px;
+      }
+      .gallery {
+        max-width: 1120px;
+        margin-inline: auto;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 16px;
+        padding: clamp(30px, 5.5vh, 68px) 0 30px;
+        border-bottom: 1px solid var(--edge);
+        margin-bottom: 24px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: -0.043em;
+        font-weight: 600;
+        line-height: 1.25;
+      }
+      p {
+        color: var(--quiet);
+        margin: 8px 0 0;
+        font-size: 14px;
+      }
+      h2 {
+        font-weight: 550;
+        font-size: 14px;
+        margin: 0;
+        letter-spacing: -0.012em;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: clamp(112px, 10vw, 160px) repeat(5, minmax(0, 1fr));
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .row-play {
+        font-size: 12px;
+        color: #9696a1;
+        gap: 4px;
+        margin: 4px 0 0 -4px;
+        padding: 3px 5px 3px 2px;
+      }
+      .row-play svg {
+        width: 14px;
+        height: 14px;
+      }
+      .row-play:hover {
+        background: #222226;
+        color: white;
+      }
+      .tile {
+        display: flex;
+        position: relative;
+        gap: 12px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: clamp(92px, 11.8vh, 124px);
+        padding: 17px 4px 13px;
+        --surface: #19191c;
+        background: var(--surface);
+        border: 1px solid #29292e;
+        border-radius: 12px;
+        color: #e3e3e8;
+        font-size: 12px;
+        transition:
+          background-color 0.13s,
+          border-color 0.13s,
+          color 0.13s;
+      }
+      .tile span {
+        color: #a6a6af;
+      }
+      .tile .icon {
+        width: 31px;
+        height: 31px;
+        stroke-width: 1.65;
+      }
+      .tile:hover,
+      .tile.preview {
+        color: white;
+        --surface: #242429;
+        border-color: #424249;
+      }
+      .tile:hover span,
+      .tile.preview span {
+        color: white;
+      }
+      .tile[aria-pressed="true"] {
+        --surface: #242131;
+        border-color: #9785e2;
+        color: #d0c5ff;
+      }
+      .tile[aria-pressed="true"]:is(:hover, .preview) {
+        --surface: #312b47;
+        border-color: #c0afff;
+      }
+      .tile[aria-pressed="true"] span {
+        color: #c2b5f6;
+      }
+      .check {
+        display: none;
+        position: absolute;
+        top: 9px;
+        right: 9px;
+        color: var(--accent);
+        width: 15px;
+        height: 15px;
+      }
+      [aria-pressed="true"] .check {
+        display: block;
+      }
+      #notice {
+        border: 1px solid #434349;
+        background: #26262b;
+        padding: 12px 18px;
+        font-size: 13px;
+        border-radius: 10px;
+        margin: auto auto 32px;
+      }
+      #choices {
+        display: block;
+        field-sizing: content;
+        min-height: 180px;
+        min-width: 240px;
+        margin-top: 8px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 1120px) {
+        main {
+          padding-inline: 26px;
+        }
+        .row {
+          gap: 8px;
+        }
+        .tile {
+          gap: 10px;
+        }
+        .tile .icon {
+          width: 27px;
+          height: 27px;
+        }
+        .check {
+          top: 6px;
+          right: 6px;
+          width: 13px;
+          height: 13px;
+        }
+      }
+      @media (max-width: 960px) {
+        main {
+          margin: 0;
+        }
+        aside {
+          display: none;
+          width: 250px;
+        }
+        aside.open {
+          display: flex;
+        }
+        #open,
+        #close {
+          display: flex;
+        }
+        #close {
+          margin-left: auto;
+          width: 28px;
+          min-height: 28px;
+        }
+        aside.open + #scrim {
+          display: block;
+          position: fixed;
+          inset: 0;
+          background: #0008;
+          z-index: 1;
+        }
+      }
+      @media (max-width: 740px) {
+        main {
+          padding-inline: 16px;
+        }
+        header {
+          padding: 24px 0 20px;
+          margin-bottom: 16px;
+        }
+        h1 {
+          font-size: 24px;
+        }
+        .actions {
+          width: 100%;
+        }
+        #open {
+          margin-right: auto;
+        }
+        .row {
+          grid-template-columns: repeat(5, minmax(0, 1fr));
+          margin-bottom: 20px;
+          gap: 6px;
+        }
+        .label {
+          grid-column: 1/-1;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+        }
+        .row-play {
+          margin: 0;
+        }
+        .tile {
+          min-height: 82px;
+          font-size: 11px;
+          border-radius: 9px;
+          padding: 20px 0 9px;
+          gap: 9px;
+        }
+        .tile .icon {
+          width: 24px;
+          height: 24px;
+        }
+        .check {
+          width: 11px;
+          height: 11px;
+          top: 4px;
+          right: 4px;
+        }
+      }
+      @media (max-width: 360px) {
+        main {
+          padding-inline: 8px;
+        }
+        .row {
+          gap: 4px;
+        }
+        .tile {
+          font-size: 10px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .tile {
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <aside aria-label="Live sidebar preview" id="sidebar">
+      <div class="brand">
+        <svg viewBox="0 0 876 1003" aria-hidden="true">
+          <path
+            d="M674.769 14.6123H596.325C544.865 14.6123 503.149 56.3285 503.149 107.788V691.749C503.149 743.208 544.865 784.925 596.325 784.925H674.769C726.228 784.925 767.944 743.208 767.944 691.749V107.788C767.944 56.3285 726.228 14.6123 674.769 14.6123Z"
+          />
+          <path
+            d="M211.519 66.6589C226.177 17.3317 278.048 -10.7739 327.375 3.88454L402.569 26.229C451.897 40.8874 480.001 92.7583 465.343 142.086L299.002 701.859C284.344 751.186 232.473 779.288 183.146 764.631L107.952 742.288C58.6238 727.622 30.5192 675.756 45.1767 626.428L211.519 66.6589Z"
+          />
+          <path
+            d="M0 965.005C0 944.423 16.6868 927.735 37.2703 927.735H838.581C859.164 927.735 875.851 944.423 875.851 965.005C875.851 985.588 859.164 1002.28 838.581 1002.28H37.2703C16.6868 1002.28 0 985.588 0 965.005Z"
+          />
+        </svg>
+        Ren
+        <button id="close" class="control" aria-label="Close sidebar">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6" /></svg>
+        </button>
+      </div>
+      <div id="nav"></div>
+      <button class="disclosure" data-icon="caret" aria-expanded="true" aria-controls="spaces">Spaces</button>
+      <div id="spaces"></div>
+      <button class="disclosure" data-icon="caret" aria-expanded="true" aria-controls="chats">Chats</button>
+      <div id="chats" class="chat">New chat</div>
+      <footer>
+        <div class="status">Live preview</div>
+        <button id="copy" class="control">
+          <svg viewBox="0 0 24 24">
+            <rect x="9" y="9" width="12" height="12" rx="2" />
+            <path d="M15 6V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h1" />
+          </svg>
+          Copy choices
+        </button>
+        <button id="reset" class="control" aria-label="Reset choices" title="Reset choices">
+          <svg viewBox="0 0 24 24"><path d="M3.5 10a8.5 8.5 0 1 1 1.3 7M3.5 4v6h6" /></svg>
+        </button>
+      </footer>
+    </aside>
+    <div id="scrim"></div>
+    <main>
+      <div class="gallery">
+        <header>
+          <div>
+            <h1>Sidebar animations</h1>
+            <p id="hint">Hover to preview. Click a variation to use it in the sidebar.</p>
+          </div>
+          <div class="actions">
+            <button
+              class="control"
+              id="open"
+              aria-label="Open sidebar preview"
+              aria-controls="sidebar"
+              aria-expanded="false"
+            >
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="4" width="18" height="16" rx="3" />
+                <path d="M9 4v16" />
+              </svg>
+            </button>
+            <label class="speed">
+              <svg viewBox="0 0 24 24">
+                <path d="M3.5 18a10 10 0 1 1 17 0M12 14l4-5" />
+                <circle cx="12" cy="14" r="1" />
+              </svg>
+              <select id="speed" aria-label="Playback speed">
+                <option value="0.25">0.25×</option>
+                <option value="0.5">0.5×</option>
+                <option value="1" selected>1×</option>
+                <option value="1.5">1.5×</option>
+                <option value="2">2×</option>
+              </select>
+              <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
+            </label>
+            <button class="control" id="play">
+              <svg viewBox="0 0 24 24" style="fill: currentColor">
+                <path d="M6 4.5Q6 3 7.5 4L20 11Q21.5 12 20 13L7.5 20Q6 21 6 19.5Z" />
+              </svg>
+              Play all
+            </button>
+          </div>
+        </header>
+        <div id="rows"></div>
+      </div>
+    </main>
+    <div id="notice" role="status" popover="auto">
+      <span></span><textarea readonly id="choices" aria-label="Selected animations" hidden></textarea>
+    </div>
+    <!-- Outline SVGs adapted from Heroicons.
+MIT License
+
+Copyright (c) Tailwind Labs, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+    -->
+    <script>
+      const byId = (id) => document.getElementById(id)
+      const speed = byId("speed")
+      const reduced = matchMedia("(prefers-reduced-motion: reduce)")
+      const touch = matchMedia("(hover: none)")
+      const identity = "translate(0px,0px)"
+      const ease = "cubic-bezier(.37,0,.2,1)"
+      const move = (x, y = 0) => `translate(${x}px,${y}px)`
+      const turn = (degrees) => `rotate(${degrees}deg)`
+      const size = (x, y = x) => `scale(${x},${y})`
+
+      // Replay each gesture from the resting SVG. Timing is in milliseconds at 1×.
+      function play(icon, variation) {
+        icon.parentElement.classList.remove("preview")
+        icon.getAnimations({ subtree: true }).forEach((animation) => animation.cancel())
+        function animate(part, frames, duration = 520, delay = 0, easing = ease) {
+          const animation = icon.querySelector(part).animate(frames, { duration, delay, easing, fill: "backwards" })
+          animation.playbackRate = Number(speed.value)
+        }
+        const motion = (part, frames, duration, delay) =>
+          animate(part, { transform: [identity, ...frames, identity] }, duration, delay)
+        const trace = (part, duration = 580, delay = 0) =>
+          animate(part, { strokeDasharray: ["1 .75", "1 .75"], strokeDashoffset: [0, 1.75] }, duration, delay)
+        const flash = (part, frames, duration = 520, delay = 0) =>
+          animate(part, { opacity: [0, 1, 1, 0], transform: frames }, duration, delay)
+        variation({ motion, animate, trace, flash })
+      }
+
+      const positions = [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]
+      const icons = {
+        chat: {
+          label: "New chat",
+          paths: `
+            <path class="paper" pathLength="1" d="M18 14v4.75A2.25 2.25 0 0 1 15.75 21H5.25A2.25 2.25 0 0 1 3 18.75V8.25A2.25 2.25 0 0 1 5.25 6H10"/>
+            <path class="ink" pathLength="1" opacity="0" stroke-width="1.3" d="M5.8 17.8q2-4 2.4-1.3t2.4-.5l2 .3"/>
+            <path class="pen" style="transform-origin:6px 18px" d="m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L10.582 16.07a4.5 4.5 0 0 1-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 0 1 1.13-1.897l8.932-8.931Zm0 0L19.5 7.125"/>`,
+          variations: {
+            Write: ({ motion, animate }) => {
+              motion(
+                ".pen",
+                [
+                  move(0, -1) + turn(-11),
+                  move(1, -2) + turn(-15),
+                  move(2, -0.5) + turn(-20),
+                  move(4, -2) + turn(-24),
+                  move(6, -1.7) + turn(-24),
+                  move(4, -3) + turn(-16),
+                ],
+                810,
+              )
+              animate(
+                ".ink",
+                [
+                  { opacity: 0, strokeDashoffset: 1, offset: 0.18 },
+                  { opacity: 1, strokeDashoffset: 1, offset: 0.22 },
+                  { opacity: 1, strokeDashoffset: 0, offset: 0.52 },
+                  { opacity: 0, strokeDashoffset: 0, offset: 0.85 },
+                ].map((frame) => ({ ...frame, strokeDasharray: "1 1" })),
+                810,
+                0,
+                "linear",
+              )
+            },
+            Lift: ({ motion }) => motion(".pen", [move(2.6, -3.1) + turn(-12), move(-0.5, 0.5) + turn(2)], 470),
+            Sketch: ({ motion }) => motion(".pen", [turn(-18), turn(8), turn(-10), turn(4)], 610),
+            Redraw: ({ motion, trace }) => {
+              trace(".paper", 690)
+              motion(".pen", [move(1, -3) + turn(-12), move(1, -3) + turn(-12)], 650)
+            },
+            Tap: ({ motion }) => {
+              motion(".pen", [move(1.7, -1.7), move(-1, 1), move(1, -1), move(-0.8, 0.8)], 570)
+              motion(".paper", [size(0.9), size(1.04), size(0.93)], 420, 145)
+            },
+          },
+        },
+        tasks: {
+          label: "Tasks",
+          paths: `
+            <rect class="line0" x="3.75" y="4.5" width="16.5" height="3.75" rx="1.875"/>
+            <path class="line1" d="M3.75 12h16.5"/>
+            <path class="line2" d="M3.75 15.75h16.5"/>
+            <path class="line3" d="M3.75 19.5h16.5"/>
+            <path class="tick" pathLength="1" opacity="0" d="m3 14.7 2.5 2.5 4-5"/>`,
+          variations: {
+            Cascade: ({ motion }) =>
+              positions.forEach((_, i) => motion(".line" + i, [move(0, -2.6), move(0, 0.6)], 440, 70 * i)),
+            Check: ({ animate, motion }) => {
+              motion(".line1", [move(7) + size(0.56, 1) + move(-6), move(7) + size(0.56, 1) + move(-6)], 800)
+              motion(".line2", [move(7) + size(0.56, 1) + move(-6), move(7) + size(0.56, 1) + move(-6)], 800)
+              animate(
+                ".tick",
+                { strokeDasharray: ["1 1", "1 1"], strokeDashoffset: [1, 0, 0, 0], opacity: [0, 1, 1, 0] },
+                510,
+                130,
+              )
+            },
+            Shuffle: ({ motion }) => {
+              motion(".line0", [move(3), move(3, 5), move(0, 5), move(-1, 5)], 780)
+              motion(".line1", [move(-3), move(-3, -5), move(0, -5), move(1, -5)], 780)
+            },
+            Slide: ({ motion }) =>
+              positions.forEach((_, i) =>
+                motion(".line" + i, [move(i % 2 ? 3 : -3), move(i % 2 ? -0.6 : 0.6)], 480, 48 * i),
+              ),
+            Stack: ({ motion }) =>
+              [5.625, 0, -3.75, -7.5].forEach((y, i) =>
+                motion(".line" + i, [move(0, y) + size(0.78, 1), move(0, -y * 0.15)], 640),
+              ),
+          },
+        },
+        bolt: {
+          label: "Automations",
+          paths: `
+            <path class="rays" opacity="0" d="M3 7 1.8 5.8M19 17l1.4 1.4M18 5l1.6-1.6M6 19l-1.6 1.6"/>
+            <path class="zap" pathLength="1" fill="currentColor" fill-opacity="0" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z"/>`,
+          variations: {
+            Strike: ({ motion }) =>
+              motion(".zap", [move(1.7, -3) + size(0.92), move(-1.4, 2.4) + size(1.1), move(0.4, -0.5)], 440),
+            Charge: ({ animate }) =>
+              animate(
+                ".zap",
+                { fillOpacity: [0, 0.95, 1, 0], transform: [identity, size(0.84), size(1.13), identity] },
+                600,
+              ),
+            Spark: ({ flash, motion }) => {
+              motion(".zap", [size(0.86), size(1.14), size(0.97)], 560)
+              flash(".rays", [size(0.62), size(0.98), size(1.28)], 350, 140)
+            },
+            Jolt: ({ motion }) => motion(".zap", [move(-1.5) + turn(-9), move(1.5) + turn(10), turn(-7), turn(4)], 450),
+            Trace: ({ trace }) => trace(".zap", 630),
+          },
+        },
+        drive: {
+          label: "Drive",
+          paths: `
+            <path class="back" style="transform-origin:12px 19px" d="M2.25 15V6A2.25 2.25 0 0 1 4.5 3.75h5.38a1.5 1.5 0 0 1 1.06.44l2.12 2.12a1.5 1.5 0 0 0 1.06.44h5.38A2.25 2.25 0 0 1 21.75 9v6"/>
+            <g class="file" opacity="0"><rect x="6.5" y="5.75" width="11" height="9" rx="1.4" fill="var(--surface)"/><path d="M9.5 8.6h5" stroke-width="1.2"/></g>
+            <path class="flap" fill="var(--surface)" style="transform-origin:12px 20.25px" d="M2.25 12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v6a2.25 2.25 0 0 1-2.25 2.25h-15A2.25 2.25 0 0 1 2.25 18Z"/>`,
+          variations: {
+            Open: ({ motion }) => motion(".flap", [size(1.14, 0.65), size(1.11, 0.69), size(0.99, 1.04)], 650),
+            Peek: ({ motion, flash }) => {
+              motion(".flap", [size(1.08, 0.78), size(1.08, 0.78)], 750)
+              flash(".file", [move(0, 6), move(0, -4) + turn(-6), move(0, -4) + turn(-6), move(0, 6)], 660, 40)
+            },
+            File: ({ motion, flash }) => {
+              motion(".flap", [size(1.1, 0.72), size(1.1, 0.72)], 710)
+              flash(".file", [move(1, -8) + turn(16), move(0, -4), move(0, 5), move(0, 6)], 470, 80)
+              motion(".whole", [move(0, 1.6), move(0, -0.4)], 320, 360)
+            },
+            Flip: ({ motion }) => {
+              motion(".back", [size(1, 1.14), size(1, 0.9)], 550)
+              motion(".flap", [size(1, 0.55), size(1, 1.15)], 550, 70)
+            },
+            Swing: ({ motion }) => motion(".whole", [turn(-12) + move(0, -1.3), turn(8), turn(-3)], 600),
+          },
+        },
+        apps: {
+          label: "Apps",
+          paths: positions
+            .map(
+              (p, i) =>
+                `<rect class="app${i}" style="transform-origin:${12 + 4.875 * p[0]}px ${12 + 4.875 * p[1]}px" x="${8.625 + 4.875 * p[0]}" y="${8.625 + 4.875 * p[1]}" width="6.75" height="6.75" rx="2.25"/>`,
+            )
+            .join(""),
+          variations: {
+            Ripple: ({ motion }) =>
+              positions.forEach((_, i) => motion(".app" + i, [size(0.54), size(1.12)], 430, i * 80)),
+            Twist: ({ motion }) =>
+              positions.forEach((p, i) => motion(".app" + i, [move(...p) + turn(48), turn(-6)], 500, i * 55)),
+            Orbit: ({ animate }) => animate(".whole", { transform: [turn(0), turn(-5), turn(95), turn(90)] }, 720),
+            Scatter: ({ motion }) =>
+              positions.forEach((p, i) =>
+                motion(".app" + i, [move(2 * p[0], 2 * p[1]) + turn(i % 2 ? 16 : -16), size(0.9)], 550),
+              ),
+            Flip: ({ motion }) =>
+              positions.forEach((_, i) =>
+                motion(".app" + i, [size(0.05, 1), size(-1, 1), size(-1, 0.05)], 640, i * 40),
+              ),
+          },
+        },
+        cube: {
+          label: "All spaces",
+          paths: `
+            <path class="top" pathLength="1" d="M12 2.25 21 7.5 12 12.75 3 7.5Z"/>
+            <path class="left" pathLength="1" d="M3 7.5v9l9 5.25"/>
+            <path class="right" pathLength="1" d="M21 7.5v9l-9 5.25"/>
+            <path class="seam" pathLength="1" d="M12 12.75v9"/>
+            <g fill="currentColor" stroke="none">
+              <path class="west" opacity="0" d="M3 7.5v9l9 5.25v-9Z"/>
+              <path class="north" opacity="0" d="M12 2.25 21 7.5 12 12.75 3 7.5Z"/>
+              <path class="east" opacity="0" d="M21 7.5v9l-9 5.25v-9Z"/>
+            </g>`,
+          variations: {
+            Float: ({ motion }) => motion(".whole", [move(0, -2.8) + turn(-6), move(0, 0.6) + turn(2)], 610),
+            Split: ({ motion }) => {
+              motion(".top", [move(0, -3), move(0, 0.4)], 600)
+              motion(".left", [move(-1.8, 1.2), identity], 600)
+              motion(".right", [move(1.8, 1.2), identity], 600)
+              motion(".seam", [move(0, 2) + size(1, 0.85), identity], 600)
+            },
+            Turn: ({ animate }) =>
+              animate(".whole", { transform: [turn(0), turn(-7) + size(0.94), turn(126), turn(120)] }, 750),
+            Light: ({ animate }) =>
+              [".west", ".north", ".east"].forEach((face, i) => animate(face, { opacity: [0, 0.66, 0] }, 360, i * 150)),
+            Build: ({ trace }) => [".seam", ".left", ".right", ".top"].forEach((part, i) => trace(part, 460, i * 76)),
+          },
+        },
+        lock: {
+          paths: `
+            <path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75"/>
+            <rect x="4.5" y="10.5" width="15" height="11.25" rx="2.25"/>`,
+        },
+        caret: {
+          paths: `<path fill="currentColor" stroke="none" d="M6 9h12q2 0 .7 1.7l-6 6a1 1 0 0 1-1.4 0l-6-6Q4 9 6 9Z"/>`,
+        },
+      }
+
+      const keys = Object.keys(icons).filter((key) => icons[key].variations)
+      const defaults = [0, 0, 4, 2, 1, 4]
+      const saved = location.hash.slice(1)
+      let selected = /^[0-4]{6}$/.test(saved) ? Array.from(saved, Number) : defaults.slice()
+      const svg = (key) =>
+        `<svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><g class="whole">${icons[key].paths}</g></svg>`
+      const navButton = (key, label) => `<button class="nav" data-icon="${key}">${svg(key)}${label}</button>`
+      byId("nav").innerHTML = keys.map((key) => navButton(key, icons[key].label)).join("")
+      byId("nav").lastElementChild.classList.add("active")
+      byId("spaces").innerHTML = navButton("lock", "laxman's Personal Space") + navButton("cube", "General Space")
+      document.querySelectorAll(".disclosure").forEach((button) => {
+        button.insertAdjacentHTML("beforeend", svg("caret"))
+        button.onclick = () => {
+          const panel = byId(button.getAttribute("aria-controls"))
+          panel.hidden = !panel.hidden
+          button.setAttribute("aria-expanded", String(!panel.hidden))
+        }
+      })
+      document.querySelectorAll(".nav").forEach((button) => {
+        button.onclick = () => {
+          document.querySelector(".nav.active")?.classList.remove("active")
+          button.classList.add("active")
+        }
+      })
+
+      function preview(button, callback) {
+        button.onpointerenter = (event) => {
+          if (event.pointerType !== "touch" && !reduced.matches) callback()
+        }
+        button.onfocus = () => {
+          if (button.matches(":focus-visible") && !reduced.matches) callback()
+        }
+      }
+      function highlight(button) {
+        button.classList.add("preview")
+        const running = button.querySelector(".icon").getAnimations({ subtree: true })
+        Promise.allSettled(running.map((animation) => animation.finished)).then(() => {
+          if (!button.querySelector(".icon").getAnimations({ subtree: true }).length) button.classList.remove("preview")
+        })
+      }
+      function save() {
+        history.replaceState(null, "", "#" + selected.join(""))
+      }
+      const groups = keys.map((key, index) => {
+        const icon = icons[key]
+        const names = Object.keys(icon.variations)
+        const motions = Object.values(icon.variations)
+        const row = document.createElement("section")
+        row.className = "row"
+        row.setAttribute("aria-labelledby", key + "-heading")
+        row.innerHTML = `
+          <div class="label">
+            <h2 id="${key}-heading">${icon.label}</h2>
+            <button class="row-play" aria-label="Play row for ${icon.label}">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 4 12 8-12 8Z"/></svg>
+              Play row
+            </button>
+          </div>
+          ${names
+            .map(
+              (name) => `
+            <button class="tile">
+              ${svg(key)}<span>${name}</span>
+              <svg class="check" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="8" fill="currentColor" stroke="none"/>
+                <path d="m4.7 8 2.1 2.2 4.4-4.5" stroke="#201931" stroke-width="1.6"/>
+              </svg>
+            </button>`,
+            )
+            .join("")}`
+        byId("rows").append(row)
+        const tiles = Array.from(row.querySelectorAll(".tile"))
+        const links = Array.from(document.querySelectorAll(`aside [data-icon="${key}"]`))
+        function mark() {
+          tiles.forEach((tile, i) => tile.setAttribute("aria-pressed", String(selected[index] === i)))
+        }
+        function show(button, i) {
+          play(button.querySelector(".icon"), motions[i])
+          highlight(button)
+        }
+        function mirror(i) {
+          links.forEach((link) => show(link, i))
+        }
+        function compare() {
+          tiles.forEach((tile, i) => play(tile.querySelector(".icon"), motions[i]))
+          links.forEach((link) => play(link.querySelector(".icon"), motions[selected[index]]))
+        }
+        row.querySelector(".row-play").onclick = compare
+        tiles.forEach((tile, i) => {
+          function demo() {
+            show(tile, i)
+            mirror(i)
+          }
+          preview(tile, demo)
+          tile.onclick = () => {
+            selected[index] = i
+            mark()
+            save()
+            if (!tile.querySelector(".icon").getAnimations({ subtree: true }).length) demo()
+          }
+        })
+        links.forEach((link) => {
+          function demo() {
+            const i = selected[index]
+            show(link, i)
+            show(tiles[i], i)
+          }
+          preview(link, demo)
+          link.addEventListener("click", () => {
+            if (!reduced.matches && !link.querySelector(".icon").getAnimations({ subtree: true }).length) demo()
+          })
+        })
+        mark()
+        return { mark, compare, choice: () => icon.label + " — " + names[selected[index]] }
+      })
+
+      const updateHint = () => {
+        byId("hint").textContent =
+          reduced.matches || touch.matches
+            ? "Choose a variation to play it and use it in the sidebar."
+            : "Hover to preview. Click a variation to use it in the sidebar."
+      }
+      reduced.onchange = touch.onchange = updateHint
+      updateHint()
+      byId("play").onclick = () => groups.forEach((group) => group.compare())
+      speed.onchange = () =>
+        document.querySelectorAll(".icon").forEach((icon) => {
+          icon
+            .getAnimations({ subtree: true })
+            .forEach((animation) => animation.updatePlaybackRate(Number(speed.value)))
+        })
+      const notice = byId("notice")
+      let timer
+      function notify(message, choices = "") {
+        clearTimeout(timer)
+        notice.querySelector("span").textContent = message
+        byId("choices").hidden = !choices
+        byId("choices").value = choices
+        notice.showPopover()
+        if (choices) byId("choices").select()
+        else timer = setTimeout(() => notice.hidePopover(), 1800)
+      }
+      byId("copy").onclick = () => {
+        const text = groups.map((group) => group.choice()).join("\n")
+        const manual = () => notify("Copy your selections", text)
+        if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => notify("Choices copied"), manual)
+        else manual()
+      }
+      byId("reset").onclick = () => {
+        selected = defaults.slice()
+        groups.forEach((group) => group.mark())
+        save()
+        notify("Original choices restored")
+      }
+      function drawer(open) {
+        byId("sidebar").classList.toggle("open", open)
+        byId("open").setAttribute("aria-expanded", String(open))
+        document.querySelector("main").inert = open
+        byId(open ? "close" : "open").focus()
+      }
+      byId("open").onclick = () => drawer(true)
+      byId("scrim").onclick = byId("close").onclick = () => drawer(false)
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && byId("sidebar").classList.contains("open") && !notice.matches(":popover-open"))
+          drawer(false)
+      })
+      matchMedia("(max-width:960px)").onchange = () => {
+        if (byId("sidebar").classList.contains("open")) drawer(false)
+      }
+    </script>
+  </body>
+</html>

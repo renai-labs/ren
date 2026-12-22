@@ -5,8 +5,8 @@ import type { ExtraProps } from "streamdown"
 import { cn } from "cn"
 import { ChatLink } from "@ren/chat/chat-link"
 import { Mentions } from "@ren/chat/mentions"
-import { AppMention } from "@ren/ui/app-mention"
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@ren/ui/context-menu"
+import { AppMention, mentionLinks } from "@ren/ui/app-mention"
+import { ContextMenu, ContextMenuContent, contextAction, ContextMenuTrigger } from "@ren/ui/context-menu"
 import { Link } from "@ren/ui/link"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { PublicHost } from "@ren/util/public-host"
@@ -20,34 +20,23 @@ import { ChatChip } from "./chat-chip.js"
 import { AgentIcon, RepositoryIcon, SkillIcon, TaskIcon } from "./mention-icon.js"
 
 const appLink = "#ren-app:"
-
 const mentionLink = "#ren-mention:"
-
-const mentionKinds = { "ren-agent": AgentIcon, agent: AgentIcon, skill: SkillIcon, repository: RepositoryIcon }
-
-const isKind = (kind: string): kind is keyof typeof mentionKinds => Object.hasOwn(mentionKinds, kind)
+const decode = Option.liftThrowable(decodeURIComponent)
+const decoded = (text: string) => Option.getOrElse(decode(text), () => text)
 
 const linkOf = (item: Mentions.Item, text: string) =>
   `[${item.label.replaceAll(/[[\]\\]/gu, "\\$&")}](${mentionLink}${item.kind}:${encodeURIComponent(text).replaceAll("(", "%28").replaceAll(")", "%29")})`
 
 // oxlint-disable-next-line ren/no-comments -- Shows what the composer sent for each mention as that mention again, outside inline code.
-export const sentMentionLinks = (markdown: string, items: ReadonlyArray<Mentions.Item>) =>
-  items.length === 0
-    ? markdown
-    : markdown
-        .split(/(`[^`\n]*`)/u)
-        .map((part, index) =>
-          index % 2 === 1
-            ? part
-            : Mentions.sentTokens(part, items).reduceRight(
-                (text, token) =>
-                  text.slice(0, token.start) +
-                  linkOf(token.item, part.slice(token.start, token.end)) +
-                  text.slice(token.end),
-                part,
-              ),
-        )
-        .join("")
+export function sentMentionLinks(markdown: string, apps: readonly CatalogApp[], items?: readonly Mentions.Item[]) {
+  if (!items?.length) return mentionLinks(markdown, apps)
+  return mentionLinks(markdown, apps, (part) =>
+    Mentions.sentTokens(part, items).reduceRight((text, token) => {
+      const link = linkOf(token.item, part.slice(token.start, token.end))
+      return text.slice(0, token.start) + link + text.slice(token.end)
+    }, part),
+  )
+}
 
 export const MarkdownScroll = createContext<((viewport: HTMLElement) => void) | undefined>(undefined)
 
@@ -73,6 +62,10 @@ const wrapClass = (label: string) => {
 }
 
 const inlineIcon = "mr-1 inline-block size-3.5 shrink-0 align-[-2px]"
+const mentionIcon = { "aria-hidden": true, className: inlineIcon }
+const mentionIcons = new Map(
+  Object.entries({ skill: <SkillIcon {...mentionIcon} />, repository: <RepositoryIcon {...mentionIcon} /> }),
+)
 
 const brands = [
   { name: "github", hosts: ["github.com"], Mark: GitHubMark },
@@ -107,73 +100,58 @@ function Favicon(props: { host: string; className: string }) {
 export function LinkIcon(props: { href: string; streaming: boolean; className?: string | undefined }) {
   const platform = Platform.usePlatform()
   const iconClass = props.className ?? inlineIcon
-  if (!URL.canParse(props.href)) return null
-  const url = new URL(props.href)
-  const host = url.hostname.toLowerCase()
-  if (url.protocol !== "http:" && url.protocol !== "https:")
-    return <IconWorld className={iconClass} data-link-icon="globe" aria-hidden />
-  if (url.origin === new URL(platform.appUrl).origin && /^\/tasks\/[^/]+$/u.test(url.pathname))
-    return <TaskIcon className={iconClass} data-link-icon="task" aria-hidden />
-  if (url.origin === new URL(platform.appUrl).origin)
+  const url = URL.parse(props.href)
+  if (!url) return null
+  const host = url.hostname
+  const globe = <IconWorld className={iconClass} data-link-icon="globe" aria-hidden />
+  if (url.protocol !== "http:" && url.protocol !== "https:") return globe
+  if (url.origin === URL.parse(platform.appUrl)?.origin) {
+    if (/^\/tasks\/[^/]+$/u.test(url.pathname))
+      return <TaskIcon className={iconClass} data-link-icon="task" aria-hidden />
     return (
       <span data-link-icon="ren" className="contents">
         <Logomark className={iconClass} />
       </span>
     )
+  }
   const brand = brands.find((each) => each.hosts.some((name) => host === name || host.endsWith(`.${name}`)))
   if (brand) return <brand.Mark className={iconClass} data-link-icon={brand.name} />
-  if (props.streaming || !PublicHost.isPublic(host))
-    return <IconWorld className={iconClass} data-link-icon="globe" aria-hidden />
+  if (props.streaming || !PublicHost.isPublic(host)) return globe
   return <Favicon key={host} host={host} className={iconClass} />
 }
 
-const mentionOf = (href: string, apps: ReadonlyArray<CatalogApp>, label: ReactNode) => {
+type LinkProps = ComponentProps<"a"> & ExtraProps
+
+export function MarkdownLink(props: LinkProps) {
+  const platform = Platform.usePlatform()
+  const { href, children } = props
+  if (!href) return <span>{children}</span>
+  if (href.startsWith(appLink)) {
+    const slug = href.slice(appLink.length)
+    const app = use(MarkdownContext).apps.find((each) => each.slug === slug)
+    return app ? <AppMention app={app} /> : <span>{children}</span>
+  }
   if (href.startsWith(mentionLink)) {
-    const rest = href.slice(mentionLink.length)
-    const kind = rest.slice(0, rest.indexOf(":"))
-    const Icon = isKind(kind) ? mentionKinds[kind] : AgentIcon
+    const token = href.slice(mentionLink.length)
+    const kind = token.slice(0, token.indexOf(":"))
     return (
       <span
-        data-mention-text={Option.getOrElse(Option.liftThrowable(decodeURIComponent)(rest.slice(kind.length + 1)), () =>
-          rest.slice(kind.length + 1),
-        )}
+        data-mention-text={decoded(token.slice(kind.length + 1))}
         className="font-semibold whitespace-nowrap text-link"
       >
-        <Icon aria-hidden className={inlineIcon} />
-        {label}
+        {mentionIcons.get(kind) ?? <AgentIcon {...mentionIcon} />}
+        {children}
       </span>
     )
   }
-  if (!href.startsWith(appLink)) return null
-  const app = apps.find((each) => each.slug === href.slice(appLink.length))
-  return app ? <AppMention app={app} /> : <span>{label}</span>
-}
-
-export function MarkdownLink({ node, href, className, children, onClick, ...rest }: ComponentProps<"a"> & ExtraProps) {
-  const platform = Platform.usePlatform()
-  const markdown = use(MarkdownContext)
-  const release = use(MarkdownScroll)
-  const copy = useCopy()
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [tipOpen, setTipOpen] = useState(false)
-  if (!href) return <span>{children}</span>
   const chat = ChatLink.parse(href, platform.appUrl)
-  if (chat)
-    return (
-      <ChatChip
-        id={chat.id}
-        child={chat.child}
-        href={href.startsWith(ChatLink.hash) ? undefined : href}
-        label={children}
-      />
-    )
-  const mention = mentionOf(href, markdown.apps, children)
-  if (mention) return mention
-  if (href.startsWith("#"))
+  if (chat) return <ChatChip {...chat} href={href.startsWith(ChatLink.hash) ? undefined : href} label={children} />
+  if (href.startsWith("#")) {
+    const release = use(MarkdownScroll)
+    const { node: _node, ...rest } = props
     return (
       <Link
         appearance="content"
-        href={href}
         {...rest}
         target={undefined}
         rel={undefined}
@@ -181,48 +159,55 @@ export function MarkdownLink({ node, href, className, children, onClick, ...rest
         onClick={(event) => {
           event.preventDefault()
           const root = event.currentTarget.closest<HTMLElement>("[data-markdown]")
-          const fragment = Option.getOrElse(Option.liftThrowable(decodeURIComponent)(href.slice(1)), () =>
-            href.slice(1),
-          )
-          const target = [fragment, `${root?.dataset.markdown}-${fragment.toLowerCase()}`]
-            .map((id) => root?.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`))
-            .find((element) => element)
-          let scroller = root?.parentElement
+          const fragment = decoded(href.slice(1))
+          if (!fragment || !root) return
+          const find = (id: string) => root.querySelector<HTMLElement>(`[id="${CSS.escape(id)}"]`)
+          const target = find(fragment) ?? find(`${root.dataset.markdown}-${fragment.toLowerCase()}`)
+          if (!target) return
+          let scroller = root.parentElement
           while (scroller && !/auto|scroll/u.test(getComputedStyle(scroller).overflowY))
             scroller = scroller.parentElement
-          if (!fragment || !target || !scroller) return
+          if (!scroller) return
           release?.(scroller)
           // ast-grep-ignore: no-manual-scroll -- a link jumps to its target in the transcript, which MessageScroller has no API for
           scroller.scrollTo({
             top: scroller.scrollTop + target.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
           })
         }}
-      >
-        {children}
-      </Link>
+      />
     )
+  }
+  return <ExternalLink {...props} href={href} />
+}
+
+function ExternalLink({ node, href, className, children, onClick, ...rest }: LinkProps & { href: string }) {
+  const platform = Platform.usePlatform()
+  const copy = useCopy()
+  const [menuOpen, setMenuOpen] = useState(false)
   const label = labelText(children)
+  const open = () => platform.openExternal(href)
+  const link = (
+    <Link
+      appearance="content"
+      href={href}
+      external
+      onClick={(event) => {
+        onClick?.(event)
+        if (event.defaultPrevented || !/^https?:/iu.test(href)) return
+        event.preventDefault()
+        open()
+      }}
+      className={cn(wrapClass(label), className)}
+      {...rest}
+    />
+  )
   return (
     <ContextMenu open={menuOpen} onOpenChange={setMenuOpen}>
-      <Tooltip open={tipOpen && !menuOpen} onOpenChange={setTipOpen}>
+      <Tooltip disabled={menuOpen}>
         <TooltipTrigger
           render={
             <ContextMenuTrigger
-              render={
-                <Link
-                  appearance="content"
-                  href={href}
-                  external
-                  onClick={(event) => {
-                    onClick?.(event)
-                    if (event.defaultPrevented || !/^https?:/iu.test(href)) return
-                    event.preventDefault()
-                    platform.openExternal(href)
-                  }}
-                  className={cn(wrapClass(label), className)}
-                  {...rest}
-                />
-              }
+              render={link}
               onContextMenu={(event) => {
                 if (event.button !== 2 || !event.shiftKey) return
                 event.nativeEvent.stopPropagation()
@@ -232,7 +217,7 @@ export function MarkdownLink({ node, href, className, children, onClick, ...rest
           }
         >
           {node?.children.some((child) => child.type === "element" && child.tagName === "img") ? null : (
-            <LinkIcon href={href} streaming={markdown.streaming} />
+            <LinkIcon href={href} streaming={use(MarkdownContext).streaming} />
           )}
           {children}
         </TooltipTrigger>
@@ -241,22 +226,9 @@ export function MarkdownLink({ node, href, className, children, onClick, ...rest
         </TooltipContent>
       </Tooltip>
       <ContextMenuContent>
-        <ContextMenuItem onClick={() => platform.openExternal(href)}>
-          <IconExternalLink />
-          Open link
-        </ContextMenuItem>
-        {copy ? (
-          <>
-            <ContextMenuItem onClick={() => copy(href, "Link copied")}>
-              <IconLink />
-              Copy link
-            </ContextMenuItem>
-            <ContextMenuItem onClick={() => copy(label, "Link text copied")}>
-              <IconCopy />
-              Copy link text
-            </ContextMenuItem>
-          </>
-        ) : null}
+        {contextAction("Open link", IconExternalLink, open)}
+        {contextAction("Copy link", IconLink, copy && (() => copy(href, "Link copied")))}
+        {contextAction("Copy link text", IconCopy, copy && (() => copy(label, "Link text copied")))}
       </ContextMenuContent>
     </ContextMenu>
   )

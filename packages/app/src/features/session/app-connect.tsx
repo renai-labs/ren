@@ -1,44 +1,22 @@
-import { useState } from "react"
+import { useState, type ComponentProps } from "react"
 import { Apps } from "@ren/client"
 import { IconRosetteDiscountCheckFilled } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { Loading } from "@ren/ui/loading"
 import { AppIcon } from "../../components/app-icon.js"
-import { StatusDot } from "../../components/status-dot.js"
+import { StatusLine } from "../../components/status-dot.js"
 import { ProfileDialog, type ProfileTarget } from "../../components/profile-dialog.js"
-import { statusAction, statusLabel, type CatalogApp, type Status } from "../../lib/apps.js"
-import { connectTarget, useSpaceApps } from "./use-space-apps.js"
+import { useSpaceApps } from "./use-space-apps.js"
 
-function ConnectCard(props: {
-  app: Pick<CatalogApp, "name" | "icon" | "source">
-  status: Status
-  onAction: () => void
-}) {
-  const action = statusAction[props.status]
+type Action = ComponentProps<typeof Button> & { status: Apps.Status }
+
+export function ConnectAction({ status, children, ...button }: Action) {
+  const action = Apps.statusAction[status]
+  if (!action) return children
   return (
-    <div
-      data-chat-part="app-connect"
-      className="flex w-full max-w-lg items-center gap-3 rounded-xl border bg-card p-3"
-    >
-      <AppIcon name={props.app.name} icon={props.app.icon} size="lg" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="flex items-center gap-1 font-medium">
-          <span className="truncate">{props.app.name}</span>
-          {props.app.source === "registry" ? (
-            <IconRosetteDiscountCheckFilled aria-label="Verified" className="size-4 shrink-0 text-link" />
-          ) : null}
-        </span>
-        <span className="flex items-center gap-2 truncate text-sm text-muted-foreground">
-          <StatusDot status={props.status} />
-          {statusLabel[props.status]}
-        </span>
-      </div>
-      {action ? (
-        <Button size="sm" className="shrink-0" onClick={props.onAction}>
-          {action}
-        </Button>
-      ) : null}
-    </div>
+    <Button size="sm" {...button}>
+      {action}
+    </Button>
   )
 }
 
@@ -48,37 +26,44 @@ export function AppConnectCard(props: {
   onConnected?: ((app: string) => void) | undefined
 }) {
   const space = useSpaceApps(props.spaceId, [props.appId])
-  const [target, setTarget] = useState<ProfileTarget & { before: Status }>()
-  const app = space.app(props.appId)
-  if (space.pending)
-    return (
-      <Loading label="Loading app">
-        <ConnectCard app={{ name: "App", icon: null, source: "custom" }} status="missing" onAction={() => undefined} />
-      </Loading>
-    )
+  const [target, setTarget] = useState<ProfileTarget & { before: Apps.Status }>()
   const from = space.from
-  if (!app || !from) return null
-  const status = space.status(app.id)
+  const app = space.pending ? { id: props.appId, name: "App", icon: null, source: "custom" } : space.app(props.appId)
+  if (!app || (!space.pending && !from)) return null
+  const status = space.pending ? "missing" : space.status(app.id)
+  const connect = () => {
+    if (from && !space.pending) setTarget({ ...space.target(app.id, from), before: status })
+  }
+  const card = (
+    <div data-chat-part="app-connect" className="flex w-full max-w-lg items-center gap-3 rounded-xl border bg-card p-3">
+      <AppIcon name={app.name} icon={app.icon} size="lg" />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="flex items-center gap-1 ui-text-small ui-leading-tight font-medium">
+          <span className="truncate">{app.name}</span>
+          {app.source === "registry" ? (
+            <IconRosetteDiscountCheckFilled aria-label="Verified" className="size-4 shrink-0 text-link" />
+          ) : null}
+        </span>
+        <StatusLine
+          status={status}
+          className="flex items-center gap-2 truncate ui-text-mini ui-leading-compact text-muted-foreground"
+        />
+      </div>
+      <ConnectAction status={status} onClick={connect} />
+    </div>
+  )
+  if (space.pending) return <Loading label="Loading app">{card}</Loading>
+  if (!target) return card
+  const close = () => {
+    setTarget(undefined)
+    void space.refresh(app.id).then((after) => {
+      if (Apps.improved(target.before, after)) props.onConnected?.(app.name)
+    })
+  }
   return (
     <>
-      <ConnectCard
-        app={app}
-        status={status}
-        onAction={() =>
-          setTarget({ ...connectTarget({ appId: app.id, status, here: space.here(app.id) }, from), before: status })
-        }
-      />
-      {target ? (
-        <ProfileDialog
-          {...target}
-          onClose={() => {
-            setTarget(undefined)
-            void space.refresh(app.id).then((after) => {
-              if (Apps.improved(target.before, after)) props.onConnected?.(app.name)
-            })
-          }}
-        />
-      ) : null}
+      {card}
+      <ProfileDialog {...target} onClose={close} />
     </>
   )
 }

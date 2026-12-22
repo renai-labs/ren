@@ -6,18 +6,11 @@ import { Routing } from "../lib/routing.js"
 
 export const Route = createFileRoute("/signup")({
   head: () => ({ meta: [{ title: "Create your account · Ren" }] }),
-  validateSearch: Routing.AuthSearch,
-  beforeLoad: (options) => Routing.signedOutGuard(options.context, options.search),
+  ...Routing.signedOut,
   loaderDeps: (options) => ({ invitationId: options.search.invitationId }),
   loader: (options) => {
     const invitationId = options.deps.invitationId
-    if (invitationId)
-      Loader.start(
-        options.context.queryClient.query({
-          ...options.context.api.invitation.preview.queryOptions({ id: invitationId }),
-          retry: false,
-        }),
-      )
+    if (invitationId) Loader.start(Routing.invitationPreview(options.context, invitationId))
   },
   pendingComponent: AppBoot,
   component: SignupPage,

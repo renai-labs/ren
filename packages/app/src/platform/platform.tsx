@@ -1,30 +1,21 @@
 export * as Platform from "./platform.js"
 
+import type { ChatAtoms, ChatHost } from "@ren/chat"
 import type { Uploads } from "@ren/client/react"
 import { createContext, use } from "react"
 import type { ReactNode } from "react"
 import type { Analytics } from "./analytics.js"
 
-export interface Storage {
-  readonly get: (key: string) => string | undefined
-  readonly set: (key: string, value: string) => void
-  readonly remove: (key: string) => void
+export interface Storage extends ChatHost.Storage {
   readonly subscribe: (listener: (key: string | null) => void) => () => void
 }
 
-export interface Drafts extends Omit<Storage, "subscribe"> {
-  readonly subscribe?: (listener: (key: string) => void) => () => void
-}
+export type ChatCache = ChatHost.Cache
 
-export interface ChatCache {
-  readonly read: (userId: string, sessionID: string) => Promise<string | void>
-  readonly write: (
-    userId: string,
-    sessionID: string,
-    entry: { readonly body: string; readonly tier: number },
-  ) => Promise<void>
-  readonly remove: (userId: string, sessionID: string) => Promise<void>
-  readonly forget: (keep?: string) => Promise<void>
+export interface QueryStore {
+  readonly kept: object | undefined
+  readonly sign: (userId: string | undefined) => void
+  readonly watch: (read: () => unknown) => () => void
 }
 
 export interface NotifyOptions {
@@ -38,9 +29,10 @@ interface Base {
   readonly serverUrl: string
   readonly appUrl: string
   readonly storage: Storage
-  readonly windowStorage?: Omit<Storage, "subscribe">
-  readonly drafts?: Drafts
+  readonly windowStorage?: ChatHost.Storage
+  readonly drafts?: ChatHost.Storage
   readonly chatCache?: ChatCache
+  readonly queryStore?: QueryStore
   readonly openExternal: (url: string) => void
   readonly redirect?: (url: string) => void
   readonly blankTab?: () => Window | null
@@ -54,7 +46,7 @@ interface Base {
   readonly copyImage?: (src: string) => Promise<void>
   readonly saveFile?: (url: string, name: string) => void
   readonly authorizationQuery?: string | undefined
-  readonly onLifecycle?: (listener: (event: "foreground" | "online") => void) => () => void
+  readonly onLifecycle?: (listener: (event: ChatAtoms.Lifecycle) => void) => () => void
   readonly onUpdate?: (listener: () => void) => () => void
   readonly markSignedIn?: (signedIn: boolean) => void
   readonly analytics?: Analytics.Interface

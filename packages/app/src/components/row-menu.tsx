@@ -1,14 +1,7 @@
-import { Fragment, useState, type ReactElement, type ReactNode } from "react"
+import { Fragment, useState, type ReactElement, type ReactNode, type RefObject } from "react"
 import { IconDots, type Icon } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@ren/ui/dropdown-menu"
+import { Dropdown, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator } from "@ren/ui/dropdown-menu"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -16,7 +9,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@ren/ui/context-menu"
-import { ConfirmDialog, type Confirmation } from "./confirm-dialog.js"
+import { useConfirmation, type Confirmation, type Decision } from "./confirm-dialog.js"
 
 export interface RowMenuItem {
   readonly label: string
@@ -24,6 +17,7 @@ export interface RowMenuItem {
   readonly onSelect: () => void | Promise<unknown>
   readonly confirm?: Confirmation | undefined
   readonly destructive?: boolean | undefined
+  readonly disabled?: boolean
 }
 
 const separated = (items: ReadonlyArray<RowMenuItem>, index: number) =>
@@ -31,27 +25,34 @@ const separated = (items: ReadonlyArray<RowMenuItem>, index: number) =>
 
 const variantOf = (item: RowMenuItem) => ((item.destructive ?? Boolean(item.confirm)) ? "destructive" : "default")
 
-function useChoice() {
-  const [confirming, setConfirming] = useState<RowMenuItem>()
+function useChoice(items: readonly RowMenuItem[], finalFocus?: RefObject<HTMLElement | null>, onChoose?: () => void) {
+  const choose = (item: RowMenuItem) => {
+    onChoose?.()
+    return item.onSelect()
+  }
+  const [ask, dialog] = useConfirmation<Decision>((decision) => ({ ...decision, finalFocus }))
   const [chosen, setChosen] = useState<RowMenuItem>()
   return {
-    choose: setChosen,
+    render: (Item: typeof DropdownMenuItem, Separator: typeof DropdownMenuSeparator) =>
+      items.map((item, index) => (
+        <Fragment key={item.label}>
+          {separated(items, index) ? <Separator /> : null}
+          <Item
+            disabled={item.disabled}
+            variant={variantOf(item)}
+            onClick={() => (item.confirm ? setChosen(item) : void choose(item))}
+          >
+            <item.icon />
+            {item.label}
+          </Item>
+        </Fragment>
+      )),
     onOpenChangeComplete: (open: boolean) => {
-      if (open || !chosen) return
+      if (open || !chosen?.confirm) return
       setChosen(undefined)
-      if (chosen.confirm) setConfirming(chosen)
-      else void chosen.onSelect()
+      ask({ confirmation: chosen.confirm, onConfirm: () => choose(chosen) })
     },
-    dialog: confirming?.confirm ? (
-      <ConfirmDialog
-        open
-        onOpenChange={(open) => {
-          if (!open) setConfirming(undefined)
-        }}
-        confirmation={confirming.confirm}
-        onConfirm={confirming.onSelect}
-      />
-    ) : null,
+    dialog,
   }
 }
 
@@ -59,39 +60,38 @@ export function RowMenu(props: {
   label: string
   items: ReadonlyArray<RowMenuItem>
   className?: string | undefined
+  trigger?: ReactElement
+  children?: ReactNode
+  before?: ReactNode
+  onChoose?: () => void
+  finalFocus?: RefObject<HTMLElement | null>
+  menuClassName?: string
   side?: "top" | "right" | "bottom" | "left"
 }) {
-  const choice = useChoice()
-  if (props.items.length === 0) return null
+  const choice = useChoice(props.items, props.finalFocus, props.onChoose)
+  if (props.items.length === 0 && !props.before) return null
   return (
     <>
-      <DropdownMenu onOpenChangeComplete={choice.onOpenChangeComplete}>
-        <DropdownMenuTrigger
-          render={
+      <Dropdown
+        root={{ onOpenChangeComplete: choice.onOpenChangeComplete }}
+        trigger={
+          props.trigger ?? (
             <Button
               variant="ghost"
               size="icon-sm"
               className={props.className ?? "-my-1 flex text-muted-foreground"}
               aria-label={props.label}
             />
-          }
-        >
-          <IconDots />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent side={props.side ?? "bottom"} align="end" className="w-auto max-w-80 min-w-44">
-          <DropdownMenuGroup>
-            {props.items.map((item, index) => (
-              <Fragment key={item.label}>
-                {separated(props.items, index) ? <DropdownMenuSeparator /> : null}
-                <DropdownMenuItem variant={variantOf(item)} onClick={() => choice.choose(item)}>
-                  <item.icon />
-                  {item.label}
-                </DropdownMenuItem>
-              </Fragment>
-            ))}
-          </DropdownMenuGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
+          )
+        }
+        label={props.children ?? <IconDots />}
+        side={props.side ?? "bottom"}
+        align={props.side === "top" ? "center" : "end"}
+        className={props.menuClassName ?? "w-auto max-w-80 min-w-44"}
+      >
+        {props.before}
+        <DropdownMenuGroup>{choice.render(DropdownMenuItem, DropdownMenuSeparator)}</DropdownMenuGroup>
+      </Dropdown>
       {choice.dialog}
     </>
   )
@@ -102,22 +102,12 @@ export function RowContextMenu(props: {
   render: ReactElement
   children: ReactNode
 }) {
-  const choice = useChoice()
+  const choice = useChoice(props.items)
   return (
     <>
       <ContextMenu onOpenChangeComplete={choice.onOpenChangeComplete}>
         <ContextMenuTrigger render={props.render}>{props.children}</ContextMenuTrigger>
-        <ContextMenuContent className="w-44">
-          {props.items.map((item, index) => (
-            <Fragment key={item.label}>
-              {separated(props.items, index) ? <ContextMenuSeparator /> : null}
-              <ContextMenuItem variant={variantOf(item)} onClick={() => choice.choose(item)}>
-                <item.icon />
-                {item.label}
-              </ContextMenuItem>
-            </Fragment>
-          ))}
-        </ContextMenuContent>
+        <ContextMenuContent className="w-44">{choice.render(ContextMenuItem, ContextMenuSeparator)}</ContextMenuContent>
       </ContextMenu>
       {choice.dialog}
     </>

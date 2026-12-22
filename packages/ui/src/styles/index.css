@@ -4,22 +4,59 @@
 @import "./font-choices.css";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "./factory.css";
-@import "./file-icon.css";
+@import "./design-utilities.css";
 @import "./controls.css";
 @import "./overlays.css";
-@import "./command.css";
 @import "./collections.css";
 
 @custom-variant dark (&:is(.dark *));
+@custom-variant menu-active (&:is([data-highlighted], :focus, [data-popup-open], [data-open]));
 @plugin "./group-has.ts";
 
-[skullet-reveal].flex > [skullet-pane] {
-  display: flex;
-  flex: 1;
-  flex-direction: inherit;
-  min-width: 0;
-  min-height: 0;
+[data-slot="loading"] {
+  position: relative;
+}
+
+[data-loading] {
+  -webkit-text-fill-color: transparent;
+  text-decoration: line-through 0.5em var(--ui-skeleton);
+  user-select: none;
+  animation:
+    loading-in 220ms ease-in backwards,
+    loading-pulse 1.4s ease-in-out 220ms infinite alternate;
+
+  & [data-loading] {
+    text-decoration: none;
+    animation: none;
+  }
+
+  & ::placeholder {
+    -webkit-text-fill-color: transparent;
+  }
+
+  & :is(svg, img, button, input, textarea, select, [role="switch"], [role="checkbox"], [role="slider"]),
+  & [data-slot="badge"] {
+    visibility: hidden;
+  }
+
+  & :is([data-slot="avatar"], [data-slot="resource-icon"], [data-slot="skeleton"]) {
+    background: var(--ui-skeleton);
+    box-shadow: none;
+    outline: none;
+    animation: none;
+  }
+}
+
+@keyframes loading-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes loading-pulse {
+  to {
+    opacity: 0.7;
+  }
 }
 
 :root {
@@ -27,10 +64,6 @@
   --ren-code-size: calc(1em * var(--code-scale, 1));
   --ren-code-terminal-size: calc(var(--text-xs) * var(--code-scale, 1));
   --ren-code-inline-size: calc(0.9em * var(--code-scale, 1));
-  --skullet-base: var(--muted);
-  --skullet-highlight: var(--accent);
-  --skullet-radius: var(--radius);
-  --skullet-animation: pulse;
   color-scheme: light;
 
   --background: var(--ui-panel);
@@ -104,6 +137,7 @@
   --ui-chip: #eceef2;
   --ui-menu: #ffffff;
   --ui-hover: rgb(25 29 39 / 0.045);
+  --ui-skeleton: rgb(25 29 39 / 0.1);
   --ui-selected: rgb(25 29 39 / 0.08);
   --ui-text: #20232a;
   --ui-text-2: #373c46;
@@ -171,7 +205,6 @@
   --ui-dialog-palette: #fff;
   --ui-description: #65707e;
   --ui-scroll-thumb: #a9afbb;
-  --ui-control-text: var(--ui-text-2);
   --ui-editor-edge: linear-gradient(#ccd1da, #e2e5eb);
   --ui-editor-edge-focus: linear-gradient(#8b95db, #bbc2ee);
 }
@@ -203,11 +236,6 @@
   --spend-compute: #be9ec5;
   --spend-tools: #debf8d;
 
-  --find-hit: color-mix(in srgb, var(--chart-3) 22%, transparent);
-  --find-active: color-mix(in srgb, var(--chart-3) 80%, transparent);
-
-  --diff-addition-word: color-mix(in srgb, var(--chart-2) 30%, transparent);
-  --diff-deletion-word: color-mix(in srgb, var(--chart-4) 30%, transparent);
   --sidebar-foreground: #c1c2c5;
   --sidebar-accent: rgb(255 255 255 / 0.105);
   --sidebar-border: rgb(255 255 255 / 0.07);
@@ -229,6 +257,7 @@
   --ui-chip: #2a2b2d;
   --ui-menu: #28292b;
   --ui-hover: rgb(255 255 255 / 0.04);
+  --ui-skeleton: rgb(255 255 255 / 0.1);
   --ui-selected: rgb(255 255 255 / 0.07);
   --ui-text: #ffffff;
   --ui-text-2: #e3e4e6;
@@ -256,9 +285,14 @@
   --ui-dialog-palette: #212122;
   --ui-description: #98999c;
   --ui-scroll-thumb: #57585a;
-  --ui-control-text: #e4e5e7;
   --ui-editor-edge: linear-gradient(#2f3033, #1f2022);
   --ui-editor-edge-focus: linear-gradient(#45464a, #2c2d30);
+}
+
+@theme {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 @theme inline {
@@ -342,8 +376,7 @@
 
 ::highlight(ren-find-active),
 ::highlight(ren-file-active) {
-  background-color: var(--find-active);
-  color: var(--background);
+  @apply bg-(--find-active) text-(--background);
 }
 
 @layer base {
@@ -389,9 +422,4 @@
   @media (prefers-reduced-motion: reduce) {
     animation: none;
   }
-}
-
-[data-slot="attachment"]:focus-within {
-  --ring: transparent;
-  outline: none;
 }

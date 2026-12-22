@@ -1,5 +1,6 @@
 export * as Apps from "./apps.js"
 
+import { Search } from "./search.js"
 import type { AppInfo, AppProfileInfo, AppRegistryInfo } from "./generated/index.js"
 
 export type Profile = AppProfileInfo
@@ -21,6 +22,10 @@ export type CatalogApp = {
   readonly skills: AppInfo["skills"] | null
   readonly dependsOn: ReadonlyArray<string>
   readonly listing: AppRegistryInfo["listing"] | null
+}
+
+export function matching<T extends Pick<CatalogApp, "name" | "description">>(apps: ReadonlyArray<T>, query: string) {
+  return query.trim() ? apps.filter((app) => Search.matches(query, app.name, app.description)) : apps
 }
 
 export const statusLabel: Record<Status, string> = {

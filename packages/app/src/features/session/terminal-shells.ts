@@ -1,8 +1,9 @@
-import { Schema } from "effect"
+import { Function, Schema } from "effect"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import { Platform } from "../../platform/platform.js"
 import { Preference } from "../../lib/preference.js"
+import { isShellNotice } from "./chat-view.js"
 
 const Entry = Schema.Struct({ shells: Schema.Array(Schema.String), commands: Schema.Array(Schema.String) })
 
@@ -14,40 +15,37 @@ const chats = 50
 
 const empty = { shells: [], commands: [] }
 
-export function useTerminalShells(root: Session.ID) {
-  const entry = Preference.usePreference(saved)[root] ?? empty
+const index = Function.memoize((entry: typeof Entry.Type) => {
   const shells = new Set(entry.shells)
   const commands = new Set(entry.commands)
+  const has = (shell: { readonly id?: string | undefined; readonly command?: string | undefined }) =>
+    (shell.id !== undefined && shells.has(shell.id)) || (shell.command !== undefined && commands.has(shell.command))
   return {
-    has: (shell: { readonly id?: string | undefined; readonly command?: string | undefined }) =>
-      (shell.id !== undefined && shells.has(shell.id)) || (shell.command !== undefined && commands.has(shell.command)),
+    has,
     message: (message: SessionMessage.Info) => {
-      if (message.type === "shell") return shells.has(message.shellID) || commands.has(message.command)
-      const metadata =
-        message.type === "synthetic" && message.metadata?.source === "shell" ? message.metadata : undefined
-      if (!metadata || message.type !== "synthetic") return false
-      return (
-        (metadata.shellID !== undefined && shells.has(metadata.shellID)) ||
-        (message.description !== undefined && commands.has(message.description))
-      )
+      if (message.type === "shell") return has({ id: message.shellID, command: message.command })
+      return isShellNotice(message) && has({ id: message.metadata?.shellID, command: message.description })
     },
   }
+})
+
+export function useTerminalShells(root: Session.ID) {
+  return index(Preference.usePreference(saved)[root] ?? empty)
 }
 
 export function useMarkTerminalShell(root: Session.ID) {
   const storage = Platform.usePlatform().storage
-  const update = (change: (entry: typeof Entry.Type) => typeof Entry.Type) => {
+  const update = (command: string, result?: { id: string | undefined }) => {
     const all = saved.read(storage)
+    const entry = all[root] ?? empty
+    const commands = entry.commands.filter((each) => each !== command)
+    if (!result) commands.push(command)
+    const shells = result?.id ? [...entry.shells, result.id].slice(-kept) : entry.shells
     const others = Object.entries(all).filter((entry) => entry[0] !== root)
-    saved.write(storage, Object.fromEntries([...others.slice(1 - chats), [root, change(all[root] ?? empty)]]))
+    saved.write(storage, Object.fromEntries([...others.slice(1 - chats), [root, { shells, commands }]]))
   }
   return {
-    starting: (command: string) =>
-      update((entry) => ({ ...entry, commands: [...entry.commands.filter((each) => each !== command), command] })),
-    started: (command: string, shellID: string | undefined) =>
-      update((entry) => ({
-        shells: shellID ? [...entry.shells, shellID].slice(-kept) : entry.shells,
-        commands: entry.commands.filter((each) => each !== command),
-      })),
+    starting: (command: string) => update(command),
+    started: (command: string, id: string | undefined) => update(command, { id }),
   }
 }

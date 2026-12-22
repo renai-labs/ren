@@ -2,10 +2,13 @@ export * as AppDraft from "./app-draft.js"
 
 import type { McpInspectionResult } from "@ren/client"
 import { App } from "@ren/schema/app"
+import { Mcp } from "@ren/schema/mcp"
+import { Packages } from "@ren/schema/packages"
 import { Primitive } from "@ren/schema/primitive"
 import { Slug } from "@ren/util/slug"
-import { Result, Schema, SchemaIssue } from "effect"
-import { parseDocument, stringify } from "yaml"
+import { Record, Schema } from "effect"
+import { stringify } from "yaml"
+import { Spec } from "./spec.js"
 import { McpInspect } from "./mcp-inspect.js"
 
 export type Source = Omit<typeof App.Declaration.Encoded, "icon"> & { readonly icon?: string | null | undefined }
@@ -13,15 +16,14 @@ type McpSource = NonNullable<Source["mcps"]>[string]
 type SkillSource = NonNullable<Source["skills"]>[string]
 type Requirement = NonNullable<Source["requiredCredentials"]>[number]
 
-export type Choice = "none" | "oauth" | "bearer" | "apiKey" | "basic"
-export type KeyIn = "header" | "query"
-export type Endpoint = "none" | "client_secret_basic" | "client_secret_post"
+export const keyNames = { header: "X-API-Key", query: "api_key" } as const
+type KeyIn = keyof typeof keyNames
+export type Choice = Exclude<Mcp.Auth["type"], KeyIn> | "apiKey"
+type OAuth = Extract<Mcp.Auth, { type: "oauth" }>
+export type Endpoint = OAuth["tokenEndpointAuth"]
 
-export const choices: ReadonlyArray<{
-  readonly value: Choice
-  readonly label: string
-  readonly unavailable?: string | undefined
-}> = [
+type Options<A> = ReadonlyArray<{ readonly value: A; readonly label: string; readonly unavailable?: string }>
+export const choices: Options<Choice> = [
   { value: "none", label: "No Auth" },
   { value: "oauth", label: "OAuth 2.0" },
   { value: "bearer", label: "Bearer Token" },
@@ -29,113 +31,71 @@ export const choices: ReadonlyArray<{
   { value: "basic", label: "Basic Auth", unavailable: "Not supported for now" },
 ]
 
-export const endpoints: ReadonlyArray<{ readonly value: Endpoint; readonly label: string }> = [
+export const endpoints: Options<Endpoint> = [
   { value: "none", label: "None (public client)" },
   { value: "client_secret_basic", label: "Client secret, basic" },
   { value: "client_secret_post", label: "Client secret, post" },
 ]
 
-const credentialNames = { bearer: "bearerToken", apiKey: "apiKey", user: "user", pass: "pass" } as const
+type Strings<K extends string> = Readonly<Record<K, string>>
+type OptionalText<K extends string> = { readonly [key in K]?: string | undefined }
 
-const choiceByValue = new Map(choices.map((choice) => [choice.value, choice]))
-
-const unavailableOf = (choice: Choice) => choiceByValue.get(choice)?.unavailable
-
-export interface Auth {
-  readonly choice?: Choice | undefined
-  readonly scopes: string
-  readonly clientId: string
+export interface Auth extends Strings<"scopes" | "clientId" | "header"> {
+  readonly choice?: Exclude<Choice, "basic"> | undefined
+  readonly credential?: Requirement
+  readonly oauth: Omit<OAuth, "type" | "tokenEndpointAuth" | "scopes">
   readonly endpoint: Endpoint
-  readonly header: string
   readonly keyIn: KeyIn
-  readonly credential?: string | undefined
-  readonly user?: string | undefined
-  readonly pass?: string | undefined
 }
 
-export interface Values {
-  readonly token: string
-  readonly apiKey: string
-  readonly user: string
-  readonly pass: string
+export type Row = Strings<"key" | "name" | "value"> & {
+  readonly requirement?: Pick<Requirement, "optional" | "description">
 }
+export const row = (name = "", value = ""): Row => ({ key: crypto.randomUUID(), name, value })
 
-export interface Row {
-  readonly key: string
-  readonly name: string
-  readonly value: string
-}
-
-export interface Mcp {
-  readonly key: string
-  readonly source: string
-  readonly slug?: string | undefined
-  readonly name?: string | undefined
-  readonly description?: string | undefined
-  readonly cwd?: string | undefined
-  readonly auth: Auth
-  readonly values: Values
-  readonly env: ReadonlyArray<Row>
+interface Fields extends OptionalText<"slug" | "name" | "description"> {
   readonly secrets: ReadonlyArray<Row>
-  readonly timeouts: { readonly startup: string; readonly catalog: string; readonly execution: string }
   readonly extra: ReadonlyArray<Requirement>
+}
+
+export type { Server as Mcp }
+interface Server extends Fields, Strings<"key" | "source">, OptionalText<"cwd"> {
+  readonly auth: Auth
+  readonly values: Strings<"bearer" | "apiKey">
+  readonly env: ReadonlyArray<Row>
+  readonly timeouts: Strings<keyof Mcp.Timeouts>
   readonly kept?: McpSource | undefined
 }
 
-export interface Draft {
-  readonly name?: string | undefined
-  readonly slug?: string | undefined
-  readonly description?: string | undefined
+export interface Draft extends Fields {
   readonly icon?: string | null | undefined
-  readonly mcps: ReadonlyArray<Mcp>
+  readonly mcps: ReadonlyArray<Server>
   readonly skills: ReadonlyArray<{ readonly slug: string; readonly skill: SkillSource }>
-  readonly packages: { readonly apt: string; readonly npm: string; readonly pip: string; readonly go: string }
+  readonly packages: Strings<keyof Packages.Info>
   readonly buildCommands: string
   readonly dependsOn: ReadonlyArray<string>
-  readonly secrets: ReadonlyArray<Row>
-  readonly extra: ReadonlyArray<Requirement>
   readonly webhooks: Source["webhooks"]
 }
 
 export type Inspected = (url: string) => McpInspectionResult | undefined
 
-export const keyOf = () => crypto.randomUUID()
-
-const emptyAuth: Auth = { scopes: "", clientId: "", endpoint: "none", header: "", keyIn: "header" }
-
-const emptyValues: Values = { token: "", apiKey: "", user: "", pass: "" }
-
-export const emptyMcp = (): Mcp => ({
-  key: keyOf(),
-  source: "",
-  auth: emptyAuth,
-  values: emptyValues,
-  env: [],
-  secrets: [],
-  timeouts: { startup: "", catalog: "", execution: "" },
-  extra: [],
-})
-
-export const empty = (): Draft => ({
-  mcps: [emptyMcp()],
-  skills: [],
-  packages: { apt: "", npm: "", pip: "", go: "" },
-  buildCommands: "",
-  dependsOn: [],
-  secrets: [],
-  extra: [],
-  webhooks: {},
-})
+const emptyAuth: Auth = { oauth: {}, scopes: "", clientId: "", endpoint: "none", header: "", keyIn: "header" }
 
 const quoted = /"([^"]*)"|'([^']*)'|(\S+)/gu
 
 const commandOf = (text: string) => [...text.matchAll(quoted)].map((match) => match[1] ?? match[2] ?? match[3] ?? "")
 
-const sourceOfCommand = (command: ReadonlyArray<string>) =>
-  command.map((part) => (/[\s"]/u.test(part) ? `'${part}'` : part)).join(" ")
+const quote = (part: string) => (/[\s"]/u.test(part) ? `'${part}'` : part)
 
-export const isLocal = (mcp: Pick<Mcp, "source" | "kept">) =>
-  !mcp.kept && mcp.source.trim().length > 0 && !McpInspect.urlOf(mcp.source) && !/^https?:/iu.test(mcp.source.trim())
+export const targetOf = (mcp: Pick<Server, "source" | "kept">) => {
+  const source = mcp.source.trim()
+  const url = mcp.kept ? undefined : McpInspect.urlOf(source)
+  return {
+    url,
+    inspect: url?.protocol === "https:" ? url.href : undefined,
+    local: !mcp.kept && !url && source.length > 0 && !/^https?:/iu.test(source),
+  }
+}
 
 const runnerWords = new Set(["run", "dlx", "exec", "x"])
 
@@ -145,511 +105,264 @@ const localNameOf = (source: string) => {
   return (target.split("/").at(-1) ?? target).replace(/@[^@]*$/u, "") || target
 }
 
-const httpsIcon = (icon: string | undefined) => (icon && URL.parse(icon)?.protocol === "https:" ? icon : undefined)
-
-const choiceOf = (inspection: McpInspectionResult | undefined): Choice | undefined => {
-  const auth = inspection?.auth.type
-  if (auth === "oauth" || auth === "bearer") return auth
-  if (auth === "basic") return unavailableOf("basic") ? undefined : "basic"
-  return "none"
+const partOf = (mcp: Server, inspected: Inspected) => {
+  const { url, local, inspect } = targetOf(mcp)
+  const inspection = inspect ? inspected(inspect) : undefined
+  const { title, name, description } = inspection?.server ?? {}
+  const host = url?.hostname
+  const label = [title, name, host].find(Boolean) ?? (local ? localNameOf(mcp.source) : "")
+  const about = description || (host ? `Tools from ${host}` : "")
+  return { mcp, url, local, inspection, name: label, description: about, slug: slugOf(name || label) }
 }
 
-export interface Resolved {
-  readonly mcp: Mcp
-  readonly url: URL | undefined
-  readonly local: boolean
-  readonly inspection: McpInspectionResult | undefined
-  readonly slug: string
-  readonly name: string
-  readonly description: string
-  readonly choice: Choice | undefined
-  readonly header: string
-}
+const slugOf = (name: string) => Slug.of(name, Primitive.maximumSlugLength)
 
-export interface Identity {
-  readonly name: string
-  readonly slug: string
-  readonly description: string
-  readonly icon: string | null
-}
-
-interface Part {
-  readonly mcp: Mcp
-  readonly url: URL | undefined
-  readonly local: boolean
-  readonly inspection: McpInspectionResult | undefined
-  readonly title: string
-  readonly about: string
-  readonly icon: string | undefined
-}
-
-type Skill = Draft["skills"][number]
-
-const titleOf = (inspection: McpInspectionResult | undefined, url: URL | undefined, command: string | undefined) => {
-  const server = inspection?.server
-  return server?.title || server?.name || url?.hostname || (command ? localNameOf(command) : "")
-}
-
-const aboutOf = (inspection: McpInspectionResult | undefined, url: URL | undefined) =>
-  inspection?.server?.description || (url ? `Tools from ${url.hostname}` : "")
-
-const faviconOf = (url: URL | undefined) =>
-  url?.protocol === "https:" ? `https://${url.hostname}/favicon.ico` : undefined
-
-const partOf = (mcp: Mcp, inspected: Inspected): Part => {
-  const url = mcp.kept ? undefined : McpInspect.urlOf(mcp.source)
-  const inspection = url?.protocol === "https:" ? inspected(url.href) : undefined
-  const local = isLocal(mcp)
-  return {
-    mcp,
-    url,
-    local,
-    inspection,
-    title: titleOf(inspection, url, local ? mcp.source : undefined),
-    about: aboutOf(inspection, url),
-    icon: httpsIcon(inspection?.server?.icon) ?? faviconOf(url),
-  }
-}
-
-const skillAbout = (skill: Skill | undefined) =>
-  skill?.skill.type === "content" ? skill.skill.description : (skill?.slug ?? "")
-
-const nameOf = (draft: Draft, first: Part | undefined, skill: Skill | undefined) =>
-  draft.name ?? (first?.title || skill?.slug || "")
-
-const descriptionOf = (draft: Draft, first: Part | undefined, skill: Skill | undefined) =>
-  draft.description ?? (first?.about || skillAbout(skill))
-
-const identityOf = (draft: Draft, first: Part | undefined): Identity => {
-  const skill = draft.skills.at(0)
-  const name = nameOf(draft, first, skill)
-  return {
-    name,
-    slug: draft.slug ?? Slug.of(name, Primitive.maximumSlugLength),
-    description: descriptionOf(draft, first, skill),
-    icon: draft.icon === undefined ? (first?.icon ?? null) : draft.icon,
-  }
-}
-
-const wantedSlug = (part: Part, input: { readonly only: boolean; readonly identity: Identity }) =>
-  part.mcp.slug ??
-  (input.only ? input.identity.slug : Slug.of(part.inspection?.server?.name || part.title, Primitive.maximumSlugLength))
-
-const resolvedOf = (
-  part: Part,
-  input: { readonly only: boolean; readonly identity: Identity; readonly slug: string },
-) => {
-  const mcp = part.mcp
-  const resolved: Resolved = {
-    mcp,
-    url: part.url,
-    local: part.local,
-    inspection: part.inspection,
-    slug: input.slug,
-    name: mcp.name ?? (input.only ? input.identity.name : part.title),
-    description: mcp.description ?? (input.only ? input.identity.description : part.about),
-    choice: mcp.auth.choice ?? choiceOf(part.inspection),
-    header: mcp.auth.header || (mcp.auth.keyIn === "query" ? "api_key" : "X-API-Key"),
-  }
-  return resolved
+const iconOf = (first: ReturnType<typeof partOf> | undefined) => {
+  const icon = first?.inspection?.server?.icon
+  if (icon && URL.parse(icon)?.protocol === "https:") return icon
+  return first?.url?.protocol === "https:" ? `https://${first.url.hostname}/favicon.ico` : null
 }
 
 export const resolve = (draft: Draft, inspected: Inspected) => {
   const parts = draft.mcps
-    .filter((mcp) => mcp.kept !== undefined || mcp.source.trim().length > 0)
+    .filter((mcp) => mcp.kept !== undefined || mcp.source.trim())
     .map((mcp) => partOf(mcp, inspected))
-  const identity = identityOf(draft, parts.at(0))
-  const only = parts.length === 1
+  const first = parts.at(0)
+  const { name: title, description } = first ?? {}
+  const { skill, slug = "" } = draft.skills.at(0) ?? {}
+  const { name = title || slug, icon = iconOf(first) } = draft
+  const identity = {
+    name,
+    slug: draft.slug ?? slugOf(name),
+    description: draft.description ?? (description || (skill?.type === "content" ? skill.description : slug)),
+    icon,
+  }
   const taken = new Set<string>()
   const mcps = parts.map((part) => {
-    const slug = Slug.free(wantedSlug(part, { only, identity }) || "mcp", taken, Primitive.maximumSlugLength)
+    const mcp = part.mcp
+    const defaults = parts.length === 1 ? identity : part
+    const { slug: wanted = defaults.slug, name = defaults.name, description = defaults.description } = mcp
+    const slug = Slug.free(wanted || "mcp", taken, Primitive.maximumSlugLength)
     taken.add(slug)
-    return resolvedOf(part, { only, identity, slug })
+    const { choice, org, note } = McpInspect.suggestion(part.inspection?.auth)
+    const header = mcp.auth.header || keyNames[mcp.auth.keyIn]
+    return Object.assign(part, { slug, name, description, choice: mcp.auth.choice ?? choice, org, note, header })
   })
-  return { identity, mcps }
+  return { draft, identity, mcps }
 }
 
-const secret = (name: string) => ({ kind: "secret", name }) as const
+export type Resolution = ReturnType<typeof resolve>
+export type Resolved = Resolution["mcps"][number]
 
-const env = (name: string) => ({ kind: "env", name }) as const
+const words = (text: string) => text.split(/[\s,]+/u).filter(Boolean)
 
-interface Built {
-  readonly auth: Readonly<Record<string, unknown>>
-  readonly requirements: ReadonlyArray<{ readonly kind: string; readonly name: string }>
-}
-
-const oauthOf = (resolved: Resolved): Built => {
-  const auth = resolved.mcp.auth
-  const scopes = auth.scopes.split(/[\s,]+/u).filter(Boolean)
+const authOf = ({ mcp, choice, local, header }: Resolved): Mcp.Auth => {
+  const auth = mcp.auth
+  if (local || !choice || choice === "none") return { type: "none" }
+  const credential = auth.credential?.name
+  if (choice === "bearer") return { type: choice, credential: credential ?? "bearerToken" }
+  if (choice === "apiKey") return { type: auth.keyIn, name: header, credential: credential ?? "apiKey" }
+  const { client, ...options } = auth.oauth
+  const scopes = words(auth.scopes)
   const clientId = auth.clientId.trim()
-  const inspected = resolved.inspection?.auth
-  const needsOrgApp = inspected?.type === "oauth" && inspected.client === "oauth-app"
   return {
-    auth: {
-      type: "oauth",
-      tokenEndpointAuth: clientId ? auth.endpoint : "none",
-      ...(scopes.length > 0 && { scopes }),
-      ...(clientId && { client: { clientId } }),
-    },
-    requirements: needsOrgApp ? [{ kind: "oauth_app", name: resolved.name }] : [],
+    type: "oauth",
+    ...options,
+    tokenEndpointAuth: clientId ? auth.endpoint : "none",
+    ...(scopes.length && { scopes }),
+    ...(clientId && { client: { ...client, clientId } }),
   }
-}
-
-const builders: Readonly<Record<Choice, (resolved: Resolved) => Built>> = {
-  none: () => ({ auth: { type: "none" }, requirements: [] }),
-  oauth: oauthOf,
-  bearer: (resolved) => {
-    const credential = resolved.mcp.auth.credential ?? credentialNames.bearer
-    return { auth: { type: "bearer", credential }, requirements: [secret(credential)] }
-  },
-  apiKey: (resolved) => {
-    const auth = resolved.mcp.auth
-    const credential = auth.credential ?? credentialNames.apiKey
-    return { auth: { type: auth.keyIn, name: resolved.header, credential }, requirements: [secret(credential)] }
-  },
-  basic: (resolved) => {
-    const user = resolved.mcp.auth.user ?? credentialNames.user
-    const pass = resolved.mcp.auth.pass ?? credentialNames.pass
-    return { auth: { type: "basic", username: user, password: pass }, requirements: [secret(user), secret(pass)] }
-  },
-}
-
-const withoutNamed = (extra: ReadonlyArray<Requirement>, named: ReadonlyArray<{ readonly name: string }>) => {
-  const names = new Set(named.map((each) => each.name))
-  return extra.filter((requirement) => !names.has(requirement.name))
-}
-
-const timeoutsOf = (timeouts: Mcp["timeouts"]) => {
-  const set = Object.entries(timeouts).flatMap(([stage, value]) =>
-    value.trim() ? [[stage, Number(value)] as const] : [],
-  )
-  return set.length > 0 ? { timeouts: Object.fromEntries(set) } : {}
 }
 
 const filled = (rows: ReadonlyArray<Row>) => rows.filter((row) => row.name.trim())
 
-const localDeclarationOf = (resolved: Resolved) => {
-  const mcp = resolved.mcp
-  const secrets = filled(mcp.secrets).map((row) => env(row.name.trim()))
-  const literals = filled(mcp.env)
-  return {
-    name: resolved.name,
-    description: resolved.description,
-    transport: {
-      type: "local",
-      command: commandOf(mcp.source),
-      ...(mcp.cwd && { cwd: mcp.cwd }),
-      ...(literals.length > 0 && { env: Object.fromEntries(literals.map((row) => [row.name.trim(), row.value])) }),
-    },
-    auth: { type: "none" },
-    ...timeoutsOf(mcp.timeouts),
-    requiredCredentials: [...secrets, ...withoutNamed(mcp.extra, secrets)],
-  }
+const requirementsOf = (
+  fields: Fields,
+  required: readonly Requirement[] = filled(fields.secrets).map(({ name, requirement }) => {
+    const env: Requirement = { kind: "env", name: name.trim() }
+    return Object.assign(env, requirement)
+  }),
+) => {
+  const names = new Set(required.map((each) => each.name))
+  const declared = required.map(({ optional, ...field }) => (optional ? { ...field, optional } : field))
+  return [...declared, ...fields.extra.filter((each) => !names.has(each.name))]
 }
 
-const remoteDeclarationOf = (resolved: Resolved) => {
-  const mcp = resolved.mcp
-  const built = builders[resolved.choice ?? "none"](resolved)
+const transportOf = ({ mcp, url, local }: Resolved) => {
+  if (!local) return { type: "remote", url: url?.href ?? mcp.source.trim() }
+  const literals = filled(mcp.env)
   return {
-    name: resolved.name,
-    description: resolved.description,
-    transport: { type: "remote", url: resolved.url?.href ?? mcp.source.trim() },
-    auth: built.auth,
-    ...timeoutsOf(mcp.timeouts),
-    requiredCredentials: [...built.requirements, ...withoutNamed(mcp.extra, built.requirements)],
+    type: "local",
+    command: commandOf(mcp.source),
+    ...(mcp.cwd && { cwd: mcp.cwd }),
+    ...(literals.length > 0 && { env: Object.fromEntries(literals.map((row) => [row.name.trim(), row.value])) }),
   }
 }
 
 const declarationOf = (resolved: Resolved) => {
-  const kept = resolved.mcp.kept
-  if (kept) return { ...kept, name: resolved.name, description: resolved.description }
-  return resolved.local ? localDeclarationOf(resolved) : remoteDeclarationOf(resolved)
+  const { mcp, name, description, local } = resolved
+  if (mcp.kept) return { ...mcp.kept, name, description }
+  const specified = Record.filter(mcp.timeouts, (value) => Boolean(value.trim()))
+  const auth = authOf(resolved)
+  const required: Requirement[] =
+    auth.type === "oauth" && resolved.org
+      ? [{ kind: "oauth_app", name }]
+      : Mcp.credentialsOf(auth).map((name) => mcp.auth.credential ?? { kind: "secret", name })
+  return {
+    name,
+    description,
+    transport: transportOf(resolved),
+    auth,
+    ...(Object.keys(specified).length && { timeouts: Record.map(specified, Number) }),
+    requiredCredentials: requirementsOf(mcp, local ? undefined : required),
+  }
 }
 
-const words = (text: string) => text.split(/[\s,]+/u).filter(Boolean)
-
-const environmentOf = (draft: Draft) => {
-  const packages = Object.fromEntries(
-    Object.entries(draft.packages).flatMap(([kind, text]) =>
-      words(text).length > 0 ? [[kind, words(text)] as const] : [],
-    ),
-  )
+const candidateOf = ({ draft, identity, mcps }: Resolution) => {
+  const icon = identity.icon?.trim()
+  const packages = Record.filter(Record.map(draft.packages, words), (list) => list.length > 0)
   const buildCommands = draft.buildCommands
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-  return Object.keys(packages).length > 0 || buildCommands.length > 0
-    ? { environment: { packages, buildCommands } }
-    : {}
-}
-
-export const candidateOf = (draft: Draft, inspected: Inspected) => {
-  const resolved = resolve(draft, inspected)
-  const identity = resolved.identity
-  const icon = identity.icon?.trim()
-  const secrets = filled(draft.secrets).map((row) => env(row.name.trim()))
   return {
     name: identity.name,
     description: identity.description,
     ...(icon && { icon }),
-    requiredCredentials: [...secrets, ...withoutNamed(draft.extra, secrets)],
-    ...environmentOf(draft),
+    requiredCredentials: requirementsOf(draft),
+    ...((Object.keys(packages).length || buildCommands.length) && { environment: { packages, buildCommands } }),
     skills: Object.fromEntries(draft.skills.map((each) => [each.slug, each.skill])),
-    mcps: Object.fromEntries(resolved.mcps.map((each) => [each.slug, declarationOf(each)])),
+    mcps: Object.fromEntries(mcps.map((each) => [each.slug, declarationOf(each)])),
     ...(draft.dependsOn.length > 0 && { dependsOn: draft.dependsOn }),
     webhooks: draft.webhooks ?? {},
   }
 }
 
-export interface Problem {
-  readonly path: string
-  readonly message: string
-}
-
-export type Checked =
-  | { readonly _tag: "valid"; readonly declaration: App.Declaration }
-  | { readonly _tag: "invalid"; readonly problems: ReadonlyArray<Problem> }
-
-const formatter = SchemaIssue.makeFormatterStandardSchemaV1()
-
-const decode = Schema.decodeUnknownResult(App.Declaration)
-
-const pathOf = (path: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined) =>
-  (path ?? []).map((segment) => String(typeof segment === "object" ? segment.key : segment)).join(".")
-
-const check = (candidate: unknown): Checked => {
-  const decoded = decode(candidate, { errors: "all" })
-  if (Result.isSuccess(decoded)) return { _tag: "valid", declaration: decoded.success }
-  return {
-    _tag: "invalid",
-    problems: formatter(decoded.failure.issue).issues.map((issue) => ({
-      path: pathOf(issue.path),
-      message: issue.message,
-    })),
-  }
-}
+export type Problem = Spec.Problem
+export type Declaration = typeof App.Declaration.Type
+export type Checked = Spec.Checked<Declaration>
+const decode = Spec.decoder(App.Declaration)
 
 const isSlug = Schema.is(Primitive.Slug)
 
-const authProblems = (mcps: ReadonlyArray<Resolved>): ReadonlyArray<Problem> =>
-  mcps.flatMap((each) => {
-    if (each.mcp.kept || each.local) return []
-    const path = `mcps.${each.slug}.auth`
-    if (!each.choice) return [{ path, message: "Pick how Ren signs in to this server." }]
-    const reason = unavailableOf(each.choice)
-    if (!reason) return []
-    const label = choiceByValue.get(each.choice)?.label ?? "This auth"
-    return [{ path, message: `${label}: ${reason.toLowerCase()}. Pick another auth.` }]
-  })
+const remote = (each: Resolved) => !each.mcp.kept && !each.local
 
-const formProblems = (draft: Draft, inspected: Inspected): ReadonlyArray<Problem> => {
-  const resolved = resolve(draft, inspected)
-  return [
-    ...(isSlug(resolved.identity.slug)
-      ? []
-      : [{ path: "slug", message: "Use lowercase letters and digits, joined by single dashes, for the slug." }]),
-    ...authProblems(resolved.mcps),
-  ]
+export const read = (resolved: Resolution, text?: string): Checked => {
+  if (text !== undefined) return Spec.read(text, decode)
+  const checked = decode(candidateOf(resolved))
+  const slug = isSlug(resolved.identity.slug)
+    ? []
+    : [{ path: "slug", message: "Use lowercase letters and digits, joined by single dashes, for the slug." }]
+  const authProblems = resolved.mcps
+    .filter((each) => remote(each) && !each.choice)
+    .map((each) => ({ path: `mcps.${each.slug}.auth`, message: "Pick how Ren signs in to this server." }))
+  if (!slug.length && !authProblems.length) return checked
+  const errors = checked._tag === "invalid" ? checked.problems : []
+  return { _tag: "invalid", problems: [...slug, ...authProblems, ...errors] }
 }
 
-export const write = (candidate: unknown) => stringify(candidate)
-
-export const read = (text: string): Checked => {
-  const document = parseDocument(text)
-  if (document.errors.length > 0)
-    return {
-      _tag: "invalid",
-      problems: document.errors.map((error) => ({
-        path: "",
-        message: (error.message.split("\n").at(0) ?? error.message).replace(/:$/u, "."),
-      })),
-    }
-  return check(document.toJS() ?? {})
+export const write = (source: Resolution) => {
+  const text = stringify(candidateOf(source))
+  return { text, entered: text, source }
 }
 
-export const label = (problem: Problem) => (problem.path ? `${problem.path}: ${problem.message}` : problem.message)
+export const label = Spec.label
 
-interface LooseAuth {
-  readonly type: string
-  readonly name?: string
-  readonly credential?: string
-  readonly username?: string
-  readonly password?: string
-  readonly scopes?: ReadonlyArray<string>
-  readonly tokenEndpointAuth?: string
-  readonly client?: { readonly clientId: string }
-}
-
-const isEndpoint = (value: string | undefined): value is Endpoint => endpoints.some((each) => each.value === value)
-
-const apiKeyFrom = (loose: LooseAuth): Auth => ({
-  ...emptyAuth,
-  choice: "apiKey",
-  header: loose.name ?? "",
-  keyIn: loose.type === "query" ? "query" : "header",
-  credential: loose.credential,
-})
-
-const authReaders: Readonly<Record<string, (loose: LooseAuth) => Auth | undefined>> = {
-  none: () => ({ ...emptyAuth, choice: "none" }),
-  oauth: (loose) => ({
+const authFrom = ({ auth, requiredCredentials }: McpSource): Auth | undefined => {
+  if (auth.type === "basic") return
+  if (auth.type === "none") return { ...emptyAuth, choice: auth.type }
+  if ("credential" in auth) {
+    const credential =
+      requiredCredentials?.find((each) => each.name === auth.credential) ??
+      ({ kind: "secret", name: auth.credential } as const)
+    if (auth.type === "bearer") return { ...emptyAuth, choice: auth.type, credential }
+    return { ...emptyAuth, choice: "apiKey", header: auth.name, keyIn: auth.type, credential }
+  }
+  const { type, scopes, tokenEndpointAuth, ...oauth } = auth
+  return {
     ...emptyAuth,
-    choice: "oauth",
-    scopes: (loose.scopes ?? []).join(" "),
-    clientId: loose.client?.clientId ?? "",
-    endpoint: isEndpoint(loose.tokenEndpointAuth) ? loose.tokenEndpointAuth : "none",
-  }),
-  bearer: (loose) => ({ ...emptyAuth, choice: "bearer", credential: loose.credential }),
-  header: apiKeyFrom,
-  query: apiKeyFrom,
-  basic: (loose) =>
-    unavailableOf("basic") ? undefined : { ...emptyAuth, choice: "basic", user: loose.username, pass: loose.password },
+    choice: type,
+    oauth,
+    scopes: scopes?.join(" ") ?? "",
+    clientId: oauth.client?.clientId ?? "",
+    endpoint: tokenEndpointAuth,
+  }
 }
 
-const namedBy = (loose: LooseAuth) =>
-  [loose.credential, loose.username, loose.password].filter((name): name is string => name !== undefined)
+const envOf = (requirements: ReadonlyArray<Requirement> = []) => {
+  const { env, extra } = Object.groupBy(requirements, (each) => (each.kind === "env" ? "env" : "extra"))
+  const secrets = env?.map(({ name, ...requirement }) => Object.assign(row(name), { requirement })) ?? []
+  return { secrets, extra: extra ?? [] }
+}
 
-const envRows = (requirements: ReadonlyArray<Requirement>) =>
-  requirements.flatMap((requirement) =>
-    requirement.kind === "env" ? [{ key: keyOf(), name: requirement.name, value: "" }] : [],
-  )
+const transportFields = (mcp: McpSource): Partial<Server> => {
+  const { transport, requiredCredentials } = mcp
+  if (transport.type === "remote") {
+    const auth = authFrom(mcp)
+    const extra = (requiredCredentials ?? []).filter((each) => each.name !== auth?.credential?.name)
+    if (auth) return { source: transport.url, auth, extra }
+  }
+  if (transport.type === "local" && mcp.auth.type === "none")
+    return {
+      source: transport.command.map(quote).join(" "),
+      cwd: transport.cwd,
+      env: Object.entries(transport.env ?? {}).map(([name, value]) => row(name, value)),
+      ...envOf(requiredCredentials),
+    }
+  return { kept: mcp }
+}
 
-const timeoutText = (timeouts: McpSource["timeouts"]) => ({
-  startup: String(timeouts?.startup ?? ""),
-  catalog: String(timeouts?.catalog ?? ""),
-  execution: String(timeouts?.execution ?? ""),
+export const emptyMcp = (previous?: Server, timeouts?: Mcp.Timeouts): Server => ({
+  key: previous?.key ?? crypto.randomUUID(),
+  source: "",
+  auth: emptyAuth,
+  values: previous?.values ?? { bearer: "", apiKey: "" },
+  env: [],
+  secrets: [],
+  timeouts: Record.map(Mcp.Timeouts.fields, (_, key) => String(timeouts?.[key] ?? "")),
+  extra: [],
 })
 
-interface McpInput {
-  readonly slug: string
-  readonly mcp: McpSource
-  readonly previous: Mcp | undefined
-  readonly app: { readonly name: string; readonly description: string } | undefined
-}
-
-const baseOf = (input: McpInput) => {
-  const mcp = input.mcp
-  return {
-    key: input.previous?.key ?? keyOf(),
-    slug: input.slug,
-    name: mcp.name === input.app?.name ? undefined : mcp.name,
-    description: mcp.description === input.app?.description ? undefined : mcp.description,
-    values: input.previous?.values ?? emptyValues,
-    timeouts: timeoutText(mcp.timeouts),
-  }
-}
-
-const mcpFrom = (input: McpInput): Mcp => {
-  const mcp = input.mcp
-  const loose: LooseAuth = mcp.auth
-  const auth = authReaders[loose.type]?.(loose)
-  const requirements = mcp.requiredCredentials ?? []
-  const transport = mcp.transport
-  if (transport.type === "remote" && auth) {
-    const named = new Set(namedBy(loose))
-    return {
-      ...baseOf(input),
-      source: transport.url,
-      auth,
-      env: [],
-      secrets: [],
-      extra: requirements.filter((requirement) => !named.has(requirement.name)),
-    }
-  }
-  if (transport.type === "local" && loose.type === "none")
-    return {
-      ...baseOf(input),
-      source: sourceOfCommand(transport.command),
-      cwd: transport.cwd,
-      auth: emptyAuth,
-      env: Object.entries(transport.env ?? {}).map(([name, value]) => ({ key: keyOf(), name, value })),
-      secrets: envRows(requirements),
-      extra: requirements.filter((requirement) => requirement.kind !== "env"),
-    }
-  return { ...emptyMcp(), ...baseOf(input), source: "", kept: mcp }
-}
-
-const joined = (list: ReadonlyArray<string> | undefined, separator = " ") => (list ?? []).join(separator)
-
-const packagesOf = (environment: Source["environment"]) => {
-  const packages = environment?.packages
-  return {
-    apt: joined(packages?.apt),
-    npm: joined(packages?.npm),
-    pip: joined(packages?.pip),
-    go: joined(packages?.go),
-  }
-}
-
-const mcpsFrom = (source: Source, previous: Draft | undefined) => {
-  const mcps = Object.entries(source.mcps ?? {})
-  const earlier = new Map((previous?.mcps ?? []).map((mcp) => [mcp.slug, mcp]))
-  return mcps.map(([slug, mcp]) =>
-    mcpFrom({ slug, mcp, previous: earlier.get(slug), app: mcps.length === 1 ? source : undefined }),
-  )
-}
-
-export const fromSource = (source: Source, previous?: Draft): Draft => {
-  const requirements: ReadonlyArray<Requirement> = source.requiredCredentials ?? []
-  return {
-    name: source.name,
-    slug: previous?.slug,
-    description: source.description,
-    icon: source.icon ?? null,
-    mcps: mcpsFrom(source, previous),
-    skills: Object.entries(source.skills ?? {}).map(([slug, skill]) => ({ slug, skill })),
-    packages: packagesOf(source.environment),
-    buildCommands: joined(source.environment?.buildCommands, "\n"),
-    dependsOn: source.dependsOn ?? [],
-    secrets: envRows(requirements),
-    extra: requirements.filter((requirement) => requirement.kind !== "env"),
-    webhooks: source.webhooks ?? {},
-  }
-}
-
-type Pasted =
-  | { readonly type: "fields"; readonly fields: Readonly<Record<string, string>> }
-  | { readonly type: "basic"; readonly username: string; readonly password: string }
-
-const fieldsOf = (name: string, value: string): Pasted | undefined =>
-  value.trim() ? { type: "fields", fields: { [name]: value.trim() } } : undefined
-
-const pastedOf: Readonly<Record<Choice, (mcp: Mcp) => Pasted | undefined>> = {
-  none: () => undefined,
-  oauth: () => undefined,
-  bearer: (mcp) => fieldsOf(mcp.auth.credential ?? credentialNames.bearer, mcp.values.token),
-  apiKey: (mcp) => fieldsOf(mcp.auth.credential ?? credentialNames.apiKey, mcp.values.apiKey),
-  basic: (mcp) =>
-    mcp.values.user.trim() && mcp.values.pass
-      ? { type: "basic", username: mcp.values.user.trim(), password: mcp.values.pass }
-      : undefined,
-}
-
-export const typedValues = (resolved: ReadonlyArray<Resolved>) =>
-  resolved.flatMap((each) => {
-    const host = each.url?.hostname
-    const value = each.choice && !each.local && !each.mcp.kept ? pastedOf[each.choice](each.mcp) : undefined
-    return host && value ? [{ slug: each.slug, host, value }] : []
+const serversOf = (source?: Source, previous?: Resolution) => {
+  const earlier = new Map(previous?.mcps.map((entry) => [entry.slug, entry]))
+  return Object.entries(source?.mcps ?? {}).map(([slug, mcp]) => {
+    const entry = earlier.get(slug)
+    const same = entry?.url && mcp.transport.type === "remote" && entry.url.href === URL.parse(mcp.transport.url)?.href
+    return { slug, mcp, prior: same ? entry : undefined }
   })
-
-export const fromChecked = (checked: Checked, previous: Draft) =>
-  checked._tag === "valid" ? { ...fromSource(checked.declaration, previous), slug: previous.slug } : undefined
-
-export const problemsOf = (draft: Draft, inspected: Inspected) => {
-  const checked = check(candidateOf(draft, inspected))
-  return [...formProblems(draft, inspected), ...(checked._tag === "invalid" ? checked.problems : [])]
 }
 
-export const signsIn = (mcps: ReadonlyArray<Resolved>) =>
-  mcps.some((each) => !each.local && !each.mcp.kept && each.choice === "oauth")
-
-export const prepare = (draft: Draft, inspected: Inspected, spec: string | undefined) => {
-  if (spec !== undefined) {
-    const parsed = read(spec)
-    const final = fromChecked(parsed, draft)
-    return parsed._tag === "valid" && final ? { final, declaration: parsed.declaration } : undefined
+export const fromSource = (source?: Source, slug?: string, previous?: Resolution): Draft => {
+  const { environment, skills, dependsOn, requiredCredentials, webhooks } = source ?? {}
+  const servers = serversOf(source, previous)
+  const parent = servers.length === 1 ? source : undefined
+  const mcps = servers.map(({ slug, mcp, prior }) => {
+    const server = emptyMcp(prior?.mcp, mcp.timeouts)
+    return Object.assign(server, transportFields(mcp), {
+      slug,
+      name: mcp.name === parent?.name ? undefined : mcp.name,
+      description: mcp.description === parent?.description ? undefined : mcp.description,
+    })
+  })
+  return {
+    ...(source && { name: source.name, slug, description: source.description, icon: source.icon ?? null }),
+    mcps: source ? mcps : [emptyMcp()],
+    skills: Object.entries(skills ?? {}).map(([slug, skill]) => ({ slug, skill })),
+    packages: Record.map(Packages.Info.fields, (_, key) => environment?.packages?.[key]?.join(" ") ?? ""),
+    buildCommands: environment?.buildCommands?.join("\n") ?? "",
+    dependsOn: dependsOn ?? [],
+    ...envOf(requiredCredentials),
+    webhooks: webhooks ?? {},
   }
-  if (formProblems(draft, inspected).length > 0) return
-  const checked = check(candidateOf(draft, inspected))
-  return checked._tag === "valid" ? { final: draft, declaration: checked.declaration } : undefined
 }
+
+export const creation = (declaration: Declaration, resolved: Resolution) => ({
+  slug: resolved.draft.slug ?? slugOf(declaration.name),
+  credentials: serversOf(declaration, resolved).flatMap(({ slug, mcp: { auth }, prior }) => {
+    if (!prior?.url || !("credential" in auth)) return []
+    const value = prior.mcp.values[auth.type === "bearer" ? "bearer" : "apiKey"].trim()
+    return value ? [{ slug, host: prior.url.hostname, fields: { [auth.credential]: value } }] : []
+  }),
+})
+
+export const signsIn = (mcps: ReadonlyArray<Resolved>) => mcps.some((each) => remote(each) && each.choice === "oauth")

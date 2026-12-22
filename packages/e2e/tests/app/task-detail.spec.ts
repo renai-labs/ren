@@ -2,7 +2,27 @@ import { expect, test } from "@playwright/test"
 import { Task } from "@ren/schema/task"
 import { Agent } from "@ren/schema/agent"
 import { Schema } from "effect"
-import { appOrigin, createOrganization, serverURL } from "../lib/servers.js"
+import { appOrigin, client, createOrganization, createSpace, hold, serverURL } from "../lib/servers.js"
+
+test("a task opened by link keeps its title and properties in place as it loads", async ({ page }) => {
+  await createOrganization(page.request, { name: "Rita Lee" })
+  const spaceId = await createSpace(page.request, "Mission")
+  const ren = await client(page.request)
+  const task = await ren.task.create({ spaceId, title: "Test engines" })
+  const path = `/tasks/${task.id}`
+  const release = await hold(page, (url) => url.origin === serverURL && url.pathname === path)
+  await page.goto(path)
+  const title = await page.locator("main [data-loading] article h1").boundingBox()
+  const properties = await page.locator("main [data-loading] aside").boundingBox()
+  release()
+  const loaded = page.getByRole("textbox", { name: "Task title", exact: true })
+  await expect(loaded).toHaveValue(task.title)
+  expect(await loaded.boundingBox()).toMatchObject({ x: title?.x, y: title?.y })
+  expect(await page.getByLabel("Task properties", { exact: true }).boundingBox()).toMatchObject({
+    x: properties?.x,
+    width: properties?.width,
+  })
+})
 
 test("a member follows a task's trail, comments and decides a review from its detail page", async ({ page }) => {
   await createOrganization(page.request, { name: "Grace Hopper" })
@@ -188,4 +208,43 @@ test("a member splits a task into sub-tasks and sees them nested under it in the
   await page.keyboard.press("Escape")
   await expect(list.getByRole("button", { name: "Add labels", exact: true })).toHaveCount(0)
   await expect(list.getByRole("button", { name: "Ship sub-tasks", exact: true })).toBeVisible()
+})
+
+test("task search filters the loaded tree while the server is busy", async ({ page }) => {
+  await createOrganization(page.request, { name: "Rita Lee" })
+  const spaceId = await createSpace(page.request, "Mission")
+  const ren = await client(page.request)
+  const parent = await ren.task.create({ spaceId, title: "Test engines" })
+  const child = await ren.task.create({
+    spaceId,
+    title: "Check thrust",
+    parentId: parent.id,
+    description: "Orbital guidance",
+  })
+  await page.goto("/tasks")
+  const engines = page.getByRole("link", { name: "Test engines", exact: true })
+  const thrust = page.getByRole("link", { name: "Check thrust", exact: true })
+  await expect(engines).toBeVisible()
+  await expect(thrust).toBeVisible()
+  const release = await hold(page, (url) => url.pathname === "/tasks")
+  try {
+    const search = page.getByRole("searchbox", { name: "Search tasks" })
+    const initial = await search.boundingBox()
+    await search.fill("thrust ORBIT")
+    await expect(engines).toHaveCount(0)
+    await expect(thrust).toBeVisible()
+    expect(await search.boundingBox()).toEqual(initial)
+    await search.fill(child.identifier)
+    await expect(thrust).toBeVisible()
+    await search.fill("missing")
+    await expect(thrust).toHaveCount(0)
+    await search.clear()
+    await expect(engines).toBeVisible()
+    await page.getByRole("tab", { name: "Needs review" }).click()
+    await expect(engines).toHaveCount(0)
+    await page.getByRole("button", { name: "View all tasks" }).click()
+    await expect(engines).toBeVisible()
+  } finally {
+    release()
+  }
 })
