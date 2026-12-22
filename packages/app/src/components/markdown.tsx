@@ -1,19 +1,11 @@
 import { Drive } from "@ren/schema/drive"
-import {
-  type ComponentProps,
-  type ReactNode,
-  use,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react"
+import { Predicate, Record } from "effect"
+import { createElement, use, useId, useRef, useState } from "react"
+import type { ComponentProps, ContextType, ElementType, ReactNode } from "react"
 import GithubSlugger from "github-slugger"
 import remarkBreaks from "remark-breaks"
 import {
   Streamdown,
-  StreamdownContext,
   defaultComponents,
   defaultRehypePlugins,
   defaultRemarkPlugins,
@@ -22,9 +14,7 @@ import {
   tableDataToCSV,
   tableDataToMarkdown,
   useIsCodeFenceIncomplete,
-  type DiagramPlugin,
   type ExtraProps,
-  type MathPlugin,
   type MermaidErrorComponentProps,
   type UrlTransform,
 } from "streamdown"
@@ -44,7 +34,6 @@ import {
   IconPlus,
   IconRefresh,
   IconX,
-  type Icon,
 } from "@tabler/icons-react"
 import { cn } from "cn"
 import { ChatLink } from "@ren/chat/chat-link"
@@ -52,8 +41,7 @@ import { Fences } from "@ren/chat/fences"
 import type { Mentions } from "@ren/chat/mentions"
 import { TexMath } from "@ren/chat/tex-math"
 import { Alert, AlertDescription, AlertTitle } from "@ren/ui/alert"
-import { mentionLinks } from "@ren/ui/app-mention"
-import { Button } from "@ren/ui/button"
+import { IconButton } from "@ren/ui/button"
 import { Checkbox } from "@ren/ui/checkbox"
 import {
   CodeBlock,
@@ -61,331 +49,233 @@ import {
   CodeBlockContent,
   CodeBlockCopyButton,
   CodeBlockHeader,
-  CodeBlockLine,
   CodeBlockTitle,
   useHighlightedCode,
 } from "@ren/ui/code-block"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@ren/ui/dropdown-menu"
+import { Dropdown, DropdownMenuGroup, DropdownMenuItem } from "@ren/ui/dropdown-menu"
 import type { CatalogApp } from "../lib/apps.js"
 import { ReducedMotion } from "../lib/reduced-motion.js"
-import { blockImage, inlineImage } from "./markdown-image.js"
 import { useCopy } from "../lib/use-copy.js"
+import { useWhen } from "../lib/use-when.js"
 import { VideoUrl } from "../lib/video-url.js"
 import { ImageThumbnail } from "./image-set.js"
 import { markdownClipboard } from "./markdown-clipboard.js"
 import { MarkdownContext, MarkdownLink, sentMentionLinks } from "./markdown-link.js"
+import { loadMermaid, useDiagramTheme } from "./mermaid-diagram.js"
 
-let mathLoad: Promise<MathPlugin | null> | undefined
-const loadMath = () =>
-  (mathLoad ??= import("@streamdown/math").then(
-    (module) => module.math,
-    () => {
-      mathLoad = undefined
-      return null
-    },
-  ))
-
+const loadMath = () => import("@streamdown/math").then((module) => module.math)
 const mathLike = /\$|\\\(|\\\[/u
+const fence = /```|~~~/u
+type Props<Tag extends ElementType> = ComponentProps<Tag> & ExtraProps
+const stringOf = (value: unknown) => (typeof value === "string" ? value : "")
 
-let mermaidLoad: Promise<DiagramPlugin | null> | undefined
-const loadMermaid = () =>
-  (mermaidLoad ??= import("@streamdown/mermaid").then(
-    (module) => module.mermaid,
-    () => {
-      mermaidLoad = undefined
-      return null
-    },
-  ))
-
-const subscribeDark = (notify: () => void) => {
-  const observer = new MutationObserver(notify)
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-  return () => observer.disconnect()
+function usePlugin<A>(load: () => Promise<A>, options: { enabled: boolean }) {
+  const [value, setValue] = useState<A | null>(null)
+  useWhen({ condition: options.enabled, run: () => void load().then(setValue, () => setValue(null)) })
+  return value
 }
-const unsubscribed = () => () => undefined
-const isDark = () => document.documentElement.classList.contains("dark")
 
 function MermaidError(props: MermaidErrorComponentProps) {
+  const incomplete = useIsCodeFenceIncomplete()
   return (
     <div className="my-3 flex flex-col gap-2">
       <p className="text-xs text-destructive">{`Diagram error: ${props.error.split("\n")[0]}`}</p>
-      <MarkdownCodeBlock code={props.chart} language="mermaid" />
+      <MarkdownCodeBlock code={props.chart} language="mermaid" incomplete={incomplete} />
     </div>
   )
 }
 
 const mermaidOptions = {
-  light: { config: { theme: "default" }, errorComponent: MermaidError },
+  default: { config: { theme: "default" }, errorComponent: MermaidError },
   dark: { config: { theme: "dark" }, errorComponent: MermaidError },
 }
 
-function MarkdownCodeBlock(props: { code: string; language: string }) {
-  const incomplete = useIsCodeFenceIncomplete()
+function MarkdownCodeBlock(props: { code: string; language: string; incomplete: boolean }) {
   const lines = useHighlightedCode(props.code, props.language)
   return (
     <CodeBlock dir="ltr" className="my-3" data-language={props.language}>
       <CodeBlockHeader>
         <CodeBlockTitle>{props.language || "text"}</CodeBlockTitle>
         <CodeBlockActions>
-          <CodeBlockCopyButton value={props.code} disabled={incomplete} />
+          <CodeBlockCopyButton value={props.code} disabled={props.incomplete} />
         </CodeBlockActions>
       </CodeBlockHeader>
-      <CodeBlockContent className="max-h-96">
-        {lines.map((line, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a line's position is its identity in highlighted code
-          <CodeBlockLine key={index}>{line}</CodeBlockLine>
-        ))}
-      </CodeBlockContent>
+      <CodeBlockContent className="max-h-96" lines={lines} />
     </CodeBlock>
   )
 }
 
-const StreamdownCode = defaultComponents.code
-
-function MarkdownCode({ node, className, children, ...props }: ComponentProps<"code"> & ExtraProps) {
-  const markdown = use(MarkdownContext)
+function MarkdownCode(props: Props<"code">) {
   const incomplete = useIsCodeFenceIncomplete()
-  if ("data-block" in props && markdown.mermaid && !incomplete && /language-mermaid(?:\s|$)/u.test(String(className)))
-    return (
-      <StreamdownCode node={node} className={className} {...props}>
-        {children}
-      </StreamdownCode>
-    )
-  if (!("data-block" in props)) {
-    const code = (
-      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- selecting text is not an action
-      <code onDoubleClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)} {...props}>
-        {children}
-      </code>
-    )
-    return markdown.fileReference && typeof children === "string" ? markdown.fileReference(children, code) : code
-  }
-  return (
-    <MarkdownCodeBlock
-      code={typeof children === "string" ? children : ""}
-      language={/language-(\S+)/u.exec(className ?? "")?.[1] ?? ""}
-    />
+  if (!incomplete && /language-mermaid(?:\s|$)/u.test(props.className ?? "") && use(MarkdownContext).mermaid)
+    return <defaultComponents.code {...props} />
+  const language = /language-(\S+)/u.exec(props.className ?? "")?.[1] ?? ""
+  return <MarkdownCodeBlock code={stringOf(props.children)} language={language} incomplete={incomplete} />
+}
+
+function InlineCode({ node: _node, className: _class, ...props }: Props<"code">) {
+  const render = use(MarkdownContext).fileReference
+  const code = (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- selecting text is not an action
+    <code onDoubleClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)} {...props} />
   )
+  return render && typeof props.children === "string" ? render(props.children, code) : code
 }
 
-function PlainImage(props: { src: string; alt: string | undefined }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return <span className="text-muted-foreground">{props.alt}</span>
-  return <img src={props.src} alt={props.alt ?? ""} onError={() => setFailed(true)} className={inlineImage} />
-}
-
-function MarkdownVideo(props: ComponentProps<"video"> & ExtraProps) {
+function MarkdownVideo(props: Props<"video">) {
   if (typeof props.src !== "string" || !props.src) return null
-  return (
-    // oxlint-disable-next-line jsx-a11y/media-has-caption -- a linked video carries no caption track
-    <video
-      src={props.src}
-      aria-label={props["aria-label"]}
-      controls
-      preload="metadata"
-      playsInline
-      className={VideoUrl.className}
-    />
-  )
+  // oxlint-disable-next-line jsx-a11y/media-has-caption -- a linked video carries no caption track
+  return <video src={props.src} aria-label={props["aria-label"]} {...VideoUrl.player} />
 }
 
-function MarkdownImage({ node, src, alt }: ComponentProps<"img"> & ExtraProps) {
+function MarkdownImage({ node, src, alt, children }: Props<"img">) {
+  const inline = node?.properties["data-gallery"] !== true
+  if (node?.tagName === "ren-image") {
+    const render = use(MarkdownContext).workspaceImage
+    return render ? render(stringOf(node.properties.path), stringOf(children), { inline }) : <span>{children}</span>
+  }
   if (typeof src !== "string" || !src) return null
-  if (node?.properties["data-gallery"] !== true) return <PlainImage src={src} alt={alt} />
-  const name = alt || (src.startsWith("data:") ? "" : (src.split(/[?#]/u)[0]?.split("/").at(-1) ?? ""))
-  return <ImageThumbnail src={src} name={name} className={blockImage} />
+  const name = alt || (inline || src.startsWith("data:") ? "" : (src.split(/[?#]/u)[0]?.split("/").at(-1) ?? ""))
+  return <ImageThumbnail src={src} name={name} inline={inline} />
 }
 
-function MarkdownSpan({ node, children, ...props }: ComponentProps<"span"> & ExtraProps) {
-  const markdown = use(MarkdownContext)
-  const render = markdown.workspaceImage
-  const file = node?.properties["data-drive-file"]
-  if (typeof file === "string")
-    return markdown.driveFile
-      ? markdown.driveFile(file, children, { image: node?.properties["data-drive-image"] === true })
-      : children
-  const path = node?.properties["data-workspace-image"]
-  if (typeof path === "string" && render)
-    return render(path, typeof children === "string" ? children : "", {
-      inline: node?.properties["data-gallery"] !== true,
-    })
-  return <span {...props}>{children}</span>
+function MarkdownDrive({ node, children }: Props<"span">) {
+  const render = use(MarkdownContext).driveFile
+  return render
+    ? render(stringOf(node?.properties.path), children, { image: node?.properties.image === true })
+    : children
 }
 
-function MarkdownInput(props: ComponentProps<"input"> & ExtraProps) {
+function MarkdownInput(props: Props<"input">) {
   if (props.type !== "checkbox") return null
   return <Checkbox checked={props.checked === true} readOnly className="mr-2 inline-flex align-text-bottom" />
 }
 
-function MarkdownTable({ node: _node, className, children, ...props }: ComponentProps<"table"> & ExtraProps) {
-  const streaming = use(StreamdownContext).isAnimating
+function MarkdownTable({ node: _node, className, ...props }: Props<"table">) {
+  const streaming = use(MarkdownContext).streaming
   const table = useRef<HTMLTableElement>(null)
   const copy = useCopy()
-  const copyAs = (format: (data: ReturnType<typeof extractTableDataFromElement>) => string) => {
+  const copyAs = (format: typeof tableDataToMarkdown) => {
     if (table.current) copy?.(format(extractTableDataFromElement(table.current)), "Table copied")
   }
 
   return (
     <div data-slot="markdown-table" className="my-3 min-w-0 text-sm">
       <section
-        data-slot="markdown-table-scroll"
         aria-label="Table"
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the table can overflow, so keyboard users need to reach it to scroll
         tabIndex={0}
         className="scroll-fade-x scrollbar-thin overflow-x-auto overscroll-x-contain outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset"
       >
         {/* oxlint-disable-next-line react/forbid-elements -- the scroll area above must own the fade and the focus, and Table from @ren/ui wraps its own scroll container */}
-        <table ref={table} className={cn("w-full border-collapse tabular-nums", className)} {...props}>
-          {children}
-        </table>
+        <table ref={table} className={cn("w-full border-collapse tabular-nums", className)} {...props} />
       </section>
       {copy ? (
-        <div className={cn("mt-1 flex justify-end", streaming && "invisible")} inert={streaming}>
-          <DropdownMenu>
-            <DropdownMenuTrigger
-              render={
-                <Button variant="ghost" size="icon-sm" aria-label="Copy table" className="text-muted-foreground" />
-              }
-            >
-              <IconCopy />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuGroup>
-                <DropdownMenuItem onClick={() => copyAs(tableDataToMarkdown)}>Copy as Markdown</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => copyAs(tableDataToCSV)}>Copy as CSV</DropdownMenuItem>
-              </DropdownMenuGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        <div
+          data-slot="markdown-table-actions"
+          className={cn(
+            "mt-(--ui-space-2xs) flex justify-end *:transition-opacity *:duration-100 *:ease-out",
+            streaming && "invisible",
+          )}
+          inert={streaming}
+        >
+          <Dropdown
+            trigger={<IconButton icon={IconCopy} aria-label="Copy table" className="text-muted-foreground" />}
+            align="end"
+            className="w-44"
+          >
+            <DropdownMenuGroup>
+              <DropdownMenuItem onClick={() => copyAs(tableDataToMarkdown)}>Copy as Markdown</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => copyAs(tableDataToCSV)}>Copy as CSV</DropdownMenuItem>
+            </DropdownMenuGroup>
+          </Dropdown>
         </div>
       ) : null}
     </div>
   )
 }
 
-const callouts = {
-  note: { label: "Note", Icon: IconInfoCircle, tone: "text-link" },
-  tip: { label: "Tip", Icon: IconBulb, tone: "text-chart-2" },
-  important: { label: "Important", Icon: IconMessageReport, tone: "text-chart-6" },
-  warning: { label: "Warning", Icon: IconAlertTriangle, tone: "text-chart-3" },
-  caution: { label: "Caution", Icon: IconAlertOctagon, tone: "text-destructive" },
-  insight: { label: "Insight", Icon: IconBulb, tone: "text-primary" },
-}
+const callouts = new Map(
+  Object.entries({
+    note: { label: "Note", Icon: IconInfoCircle, tone: "[--callout:var(--link)]" },
+    tip: { label: "Tip", Icon: IconBulb, tone: "[--callout:var(--chart-2)]" },
+    important: { label: "Important", Icon: IconMessageReport, tone: "[--callout:var(--chart-6)]" },
+    warning: { label: "Warning", Icon: IconAlertTriangle, tone: "[--callout:var(--chart-3)]" },
+    caution: { label: "Caution", Icon: IconAlertOctagon, tone: "[--callout:var(--destructive)]" },
+    insight: { label: "Insight", Icon: IconBulb, tone: "[--callout:var(--ui-accent-text)]" },
+  }),
+)
 
-function MarkdownBlockquote({ node, children, ...props }: ComponentProps<"blockquote"> & ExtraProps) {
-  const kind = "data-callout" in props ? props["data-callout"] : undefined
-  const callout = Object.entries(callouts).find(([key]) => key === kind)?.[1]
-  if (!callout)
-    return (
-      <blockquote className="my-4 border-l-4 border-muted-foreground/30 pl-4 text-muted-foreground italic" {...props}>
-        {children}
-      </blockquote>
-    )
+function MarkdownBlockquote({ node, ...props }: Props<"blockquote">) {
+  const kind = node?.properties["data-callout"]
+  const callout = callouts.get(stringOf(kind))
+  if (!callout) return <blockquote {...props} />
   return (
-    <Alert
-      role="note"
-      aria-label={callout.label}
-      data-callout={kind}
-      className={cn("my-3 rounded-none border-0 bg-transparent p-0", callout.tone)}
-    >
+    <Alert role="note" aria-label={callout.label} data-callout={kind} className={cn("my-3", callout.tone)}>
       <callout.Icon aria-hidden />
       <AlertTitle>{callout.label}</AlertTitle>
       {node?.children.some((child) => child.type === "element") ? (
-        <AlertDescription className="text-foreground">{children}</AlertDescription>
+        <AlertDescription className="text-foreground">{props.children}</AlertDescription>
       ) : null}
     </Alert>
   )
 }
 
-function MarkdownDetails({ node: _node, className, ...props }: ComponentProps<"details"> & ExtraProps) {
-  return (
-    <details
-      className={cn("group/details my-2 [&>:not(summary)]:mt-1 [&>:not(summary)]:ml-5.5", className)}
-      {...props}
-    />
-  )
-}
-
-function MarkdownSummary({ node: _node, className, children, ...props }: ComponentProps<"summary"> & ExtraProps) {
-  return (
-    <summary
-      className={cn(
-        "flex cursor-pointer list-none items-center gap-1.5 font-medium select-none marker:content-none [&::-webkit-details-marker]:hidden",
-        className,
-      )}
-      {...props}
-    >
-      <IconChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-open/details:rotate-90 motion-reduce:transition-none" />
-      {children}
-    </summary>
-  )
-}
-
-function MarkdownSection({ node: _node, className, ...props }: ComponentProps<"section"> & ExtraProps) {
-  return (
-    <section
-      className={cn(
-        "data-footnotes:mt-4 data-footnotes:border-t data-footnotes:pt-3 data-footnotes:text-[87.5%] data-footnotes:text-muted-foreground",
-        className,
-      )}
-      {...props}
-    />
-  )
+function container(tag: "details" | "summary" | "section", classes: string, marker?: ReactNode) {
+  return ({ node: _node, className, children, ...props }: Props<typeof tag>) =>
+    createElement(tag, { ...props, className: cn(classes, className) }, marker, children)
 }
 
 type MarkdownNode = ChatLink.Node
+const textNode = (value: string) => ({ type: "text", value })
+const element = (tagName: string, properties: Record<string, unknown>, children: MarkdownNode[]) => ({
+  type: "element",
+  tagName,
+  properties,
+  children,
+})
 
-const each = (node: MarkdownNode, visit: (node: MarkdownNode) => void) => {
-  visit(node)
-  for (const child of node.children ?? []) each(child, visit)
+function file(node: MarkdownNode, tag: "ren-image" | "ren-drive", path: string) {
+  const image = node.tagName === "img"
+  if (image) node.children = [textNode(stringOf(node.properties?.alt))]
+  node.tagName = tag
+  node.properties = { path, image }
 }
 
-const workspaceImages = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    const src = node.properties?.src
-    if (node.tagName !== "img" || typeof src !== "string" || !/^(?:\.\/)?\.ren\/images\/[^?#]+$/u.test(src)) return
-    const path = src.replace(/^\.\//u, "")
-    if (path.split("/").includes("..")) return
-    node.tagName = "span"
-    node.children = [{ type: "text", value: typeof node.properties?.alt === "string" ? node.properties.alt : "" }]
-    node.properties = { "data-workspace-image": path }
-  })
-
-const driveFiles = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    if (node.tagName !== "img" && node.tagName !== "a") return
+const localImage = /^(?:\.\/)?(\.ren\/images\/[^?#]+)$/u
+const references = (options: { workspace: boolean }) => (tree: MarkdownNode) => {
+  const drive: [MarkdownNode, string][] = []
+  function resolve(node: MarkdownNode) {
     const image = node.tagName === "img"
-    const url = image ? node.properties?.src : node.properties?.href
-    const path = typeof url === "string" ? Drive.linkedPath(url) : undefined
-    if (!path) return
-    if (image)
-      node.children = [{ type: "text", value: typeof node.properties?.alt === "string" ? node.properties.alt : "" }]
-    node.tagName = "span"
-    node.properties = { "data-drive-file": path, ...(image && { "data-drive-image": true }) }
-  })
+    const url = stringOf(node.properties?.[image ? "src" : "href"])
+    const path = Drive.linkedPath(url)
+    if (path) drive.push([node, path])
+    const local = options.workspace && image && localImage.exec(url)?.[1]
+    if (local && !local.split("/").includes("..")) file(node, "ren-image", local)
+  }
+  function visit(node: MarkdownNode): boolean {
+    if (node.tagName === "img" || node.tagName === "a") resolve(node)
+    let chats = node.value?.includes("ses_") === true
+    for (const child of node.children ?? []) if (visit(child)) chats = true
+    return chats
+  }
+  if (visit(tree)) ChatLink.link(tree)
+  for (const [node, path] of drive) file(node, "ren-drive", path)
+}
 
-const isImage = (node: MarkdownNode) =>
-  node.tagName === "img" || (node.tagName === "span" && node.properties?.["data-workspace-image"] !== undefined)
-
-const isBlank = (node: MarkdownNode) => node.type === "text" && !node.value?.trim()
-
-const mediaGallery = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    const children = node.children ?? []
-    const images = children.filter(isImage)
-    if (node.tagName !== "p" || images.length === 0 || !children.every((child) => isImage(child) || isBlank(child)))
-      return
-    if (images.length > 1 && !children.some((child) => child.value?.includes("\n"))) return
-    node.tagName = "div"
-    node.properties = { "data-slot": "media-gallery", "data-count": String(images.length) }
-    for (const image of images) image.properties = { ...image.properties, "data-gallery": true }
-    node.children = images
-  })
+function media(children: MarkdownNode[], options: { videos: boolean }) {
+  const parts = children.filter((child) => child.type !== "text" || child.value?.trim())
+  const only = parts.length === 1 ? parts[0] : undefined
+  if (options.videos && only?.tagName === "a") {
+    const href = only.properties?.href
+    if (!VideoUrl.is(href)) return
+    return element("video", { src: href, ariaLabel: textOf(only) }, [])
+  }
+  if (!parts.length || !parts.every((part) => part.tagName === "img" || part.tagName === "ren-image")) return
+  if (parts.length > 1 && !children.some((child) => child.value?.includes("\n"))) return
+  for (const image of parts) image.properties = { ...image.properties, "data-gallery": true }
+  return element("div", { "data-slot": "media-gallery", "data-count": String(parts.length) }, parts)
+}
 
 const imageLine = /^([ \t]*!\[[^\]\n]*\]\([^)\s]+\))[ \t]*\n(?:[ \t]*\n)+(?=[ \t]*!\[[^\]\n]*\]\([^)\s]+\))/gmu
 
@@ -399,130 +289,98 @@ const insightOpen = /^★ Insight ─+$/u
 const insightClose = /^─+$/u
 const calloutMarker = /^\[!(note|tip|important|warning|caution)\][ \t]*(?:\r?\n|$)/iu
 
-const firstText = (blockquote: MarkdownNode) => {
-  const paragraph = blockquote.children?.find((child) => child.type === "element")
-  const text = paragraph?.tagName === "p" ? paragraph.children?.[0] : undefined
-  return paragraph && text?.type === "text" ? { paragraph, text } : null
+function callout(block: MarkdownNode, nodes: MarkdownNode[]) {
+  const paragraph = nodes.find((child) => child.type === "element")
+  if (paragraph?.tagName !== "p") return
+  const children = paragraph.children ?? []
+  const first = children[0]
+  if (first?.type !== "text" || !first.value) return
+  const marker = calloutMarker.exec(first.value)
+  if (!marker || (!marker[0].endsWith("\n") && children.length !== 1)) return
+  first.value = first.value.slice(marker[0].length)
+  if (!first.value) children.shift()
+  if (!children.length) block.children = nodes.filter((child) => child !== paragraph)
+  block.properties = { ...block.properties, "data-callout": String(marker[1]).toLowerCase() }
 }
 
-const stripMarker = (blockquote: MarkdownNode, first: NonNullable<ReturnType<typeof firstText>>, length: number) => {
-  first.text.value = (first.text.value ?? "").slice(length)
-  if (first.text.value === "") first.paragraph.children?.shift()
-  if (first.paragraph.children?.length === 0 && blockquote.children)
-    blockquote.children = blockquote.children.filter((child) => child !== first.paragraph)
-}
-
-const calloutKind = (blockquote: MarkdownNode) => {
-  const first = firstText(blockquote)
-  const marker = calloutMarker.exec(first?.text.value ?? "")
-  if (!first || !marker) return null
-  if (!marker[0].endsWith("\n") && first.paragraph.children?.length !== 1) return null
-  stripMarker(blockquote, first, marker[0].length)
-  return marker[1]?.toLowerCase() ?? null
-}
-
-const insightBlock = (paragraph: MarkdownNode): MarkdownNode | null => {
-  const inline = paragraph.children ?? []
-  if (paragraph.tagName !== "p" || inline.length < 3) return null
-  if (!isCode(inline[0], insightOpen) || !isCode(inline.at(-1), insightClose)) return null
+function insightBlock(inline: MarkdownNode[]) {
+  if (inline.length < 3 || !isCode(inline[0], insightOpen) || !isCode(inline.at(-1), insightClose)) return
   const body = inline.slice(1, -1)
   const first = body[0]
   if (first?.type === "text") first.value = (first.value ?? "").replace(/^\r?\n/u, "")
-  return {
-    type: "element",
-    tagName: "blockquote",
-    properties: { "data-callout": "insight" },
-    children: [{ type: "element", tagName: "p", properties: {}, children: body }],
-  }
+  return element("blockquote", { "data-callout": "insight" }, [element("p", {}, body)])
 }
-
-const rehypeCallouts = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    const kind = node.tagName === "blockquote" ? calloutKind(node) : null
-    if (kind) node.properties = { ...node.properties, "data-callout": kind }
-    node.children = node.children?.map((child) => insightBlock(child) ?? child)
-  })
 
 const chipClosing = /^[.,;:!?)\]}"'’”…]+/u
 const chipOpening = /[([{"'‘“]+$/u
 
-const edge = (node: MarkdownNode | undefined, pattern: RegExp) =>
-  node?.type === "text" ? (pattern.exec(node.value ?? "")?.[0] ?? "") : ""
-
-const wrapChip = (children: MarkdownNode[], index: number) => {
-  const before = children[index - 1]
-  const after = children[index + 1]
-  const opening = edge(before, chipOpening)
-  const closing = edge(after, chipClosing)
-  const chip = children[index]
-  if (!chip || (!opening && !closing)) return
-  if (before && opening) before.value = (before.value ?? "").slice(0, -opening.length)
-  if (after && closing) after.value = (after.value ?? "").slice(closing.length)
-  children[index] = {
-    type: "element",
-    tagName: "span",
-    properties: { "data-chip": "", className: ["whitespace-nowrap"] },
-    children: [{ type: "text", value: opening }, chip, { type: "text", value: closing }],
-  }
+function takeEdge(node: MarkdownNode | undefined, pattern: RegExp) {
+  if (node?.type !== "text" || !node.value) return ""
+  const match = pattern.exec(node.value)
+  if (!match) return ""
+  node.value = match.index ? node.value.slice(0, match.index) : node.value.slice(match[0].length)
+  return match[0]
 }
 
-const chipPunctuation = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    if (node.properties?.["data-chip"] !== undefined) return
-    const children = node.children ?? []
-    for (const [index, child] of children.entries())
-      if (child.tagName === "a" && /^#ren-(?:app|mention):/u.test(String(child.properties?.href)))
-        wrapChip(children, index)
-  })
+const wrapChip = (children: MarkdownNode[], index: number, chip: MarkdownNode) => {
+  const opening = takeEdge(children[index - 1], chipOpening)
+  const closing = takeEdge(children[index + 1], chipClosing)
+  if (!opening && !closing) return
+  children[index] = element("span", { "data-chip": "", className: ["whitespace-nowrap"] }, [
+    textNode(opening),
+    chip,
+    textNode(closing),
+  ])
+}
 
-const videoLinks = () => (tree: MarkdownNode) =>
-  each(tree, (node) => {
-    const parts = (node.children ?? []).filter((child) => !isBlank(child))
-    const link = parts[0]
-    const href = link?.properties?.href
-    if (node.tagName !== "p" || parts.length !== 1 || link?.tagName !== "a" || typeof href !== "string") return
-    if (!VideoUrl.is(href)) return
-    node.tagName = "video"
-    node.properties = { src: href, ariaLabel: textOf(link) }
-    node.children = []
-  })
+const heading = /^h[1-6]$/u
+const chipLink = /^#ren-(?:app|mention):/u
+
+function headingIds(node: MarkdownNode, id: string, slugger: GithubSlugger | undefined) {
+  const footnotes = node.properties?.["dataFootnotes"]
+  if (!slugger || footnotes === true || footnotes === "") return
+  if (node.tagName && heading.test(node.tagName))
+    node.properties = { ...node.properties, id: `${id}-${slugger.slug(textOf(node))}` }
+  return slugger
+}
+
+const formatBlocks = (options: { id: string; videos: boolean }) => (tree: MarkdownNode) => {
+  function visit(node: MarkdownNode, headings: GithubSlugger | undefined) {
+    if (!node.children) return
+    if (node.tagName === "blockquote") callout(node, node.children)
+    const slugger = headingIds(node, options.id, headings)
+    for (const [index, child] of node.children.entries()) {
+      if (child.tagName === "p" && child.children) {
+        const block = insightBlock(child.children) ?? media(child.children, options)
+        if (block) Object.assign(child, block)
+      }
+      if (child.tagName === "a" && chipLink.test(String(child.properties?.href))) wrapChip(node.children, index, child)
+      visit(child, slugger)
+    }
+  }
+  visit(tree, new GithubSlugger())
+}
 
 const withRenUrls = (schema: unknown) => {
-  if (typeof schema !== "object" || schema === null || !("protocols" in schema)) return schema
+  if (!Predicate.isObject(schema) || !Predicate.isObject(schema.protocols)) return schema
   const protocols = schema.protocols
-  if (typeof protocols !== "object" || protocols === null) return schema
-  const src: ReadonlyArray<unknown> = "src" in protocols && Array.isArray(protocols.src) ? protocols.src : []
-  const href: ReadonlyArray<unknown> = "href" in protocols && Array.isArray(protocols.href) ? protocols.href : []
-  return { ...schema, protocols: { ...protocols, src: [...src, "data", "drive"], href: [...href, "drive"] } }
+  const list = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
+  const src = [...list(protocols.src), "data", "drive"]
+  const href = [...list(protocols.href), "drive"]
+  return { ...schema, protocols: { ...protocols, src, href } }
 }
-const chatLinks = () => ChatLink.link
-const safePlugins = Object.entries(defaultRehypePlugins).map(([name, plugin]): (typeof defaultRehypePlugins)[string] =>
-  name === "sanitize" && Array.isArray(plugin) ? [plugin[0], withRenUrls(plugin[1])] : plugin,
-)
-const pipeline = (first: ReadonlyArray<(typeof defaultRehypePlugins)[string]>) => [
-  ...safePlugins.toSpliced(Object.keys(defaultRehypePlugins).indexOf("harden"), 0, ...first, chatLinks, driveFiles),
-  mediaGallery,
-  rehypeCallouts,
-  chipPunctuation,
-]
-const rehypePlugins = pipeline([])
-const workspaceRehypePlugins = pipeline([workspaceImages])
-const userRehypePlugins = rehypePlugins.filter((plugin) => plugin !== defaultRehypePlugins.raw)
+type Plugin = (typeof defaultRehypePlugins)[string]
+const rehypePlugins = (options: { workspace: boolean }) =>
+  Object.entries(defaultRehypePlugins).flatMap(([name, plugin]): Plugin[] => {
+    if (name === "sanitize" && Array.isArray(plugin)) return [[plugin[0], withRenUrls(plugin[1])]]
+    if (name === "harden") return [[references, options], plugin]
+    return [plugin]
+  })
+const workspacePlugins = rehypePlugins({ workspace: true })
+const basePlugins = rehypePlugins({ workspace: false })
+const userPlugins = basePlugins.filter((plugin) => plugin !== defaultRehypePlugins.raw)
 const remarkPlugins = Object.values(defaultRemarkPlugins)
 const userRemarkPlugins = [...remarkPlugins, remarkBreaks]
-
-const headingTags = new Set(["h1", "h2", "h3", "h4", "h5", "h6"])
-
-const headingIds = (id: string) => () => (tree: MarkdownNode) => {
-  const slugger = new GithubSlugger()
-  const visit = (node: MarkdownNode) => {
-    if (node.properties?.["dataFootnotes"] === true || node.properties?.["dataFootnotes"] === "") return
-    if (node.tagName && headingTags.has(node.tagName))
-      node.properties = { ...node.properties, id: `${id}-${slugger.slug(textOf(node))}` }
-    for (const child of node.children ?? []) visit(child)
-  }
-  visit(tree)
-}
 
 const urlTransform: UrlTransform = (url, key, node) =>
   key === "src" && node.tagName === "img" && url.startsWith("data:image/") ? url : defaultUrlTransform(url, key, node)
@@ -531,31 +389,41 @@ const components = {
   a: MarkdownLink,
   blockquote: MarkdownBlockquote,
   code: MarkdownCode,
-  details: MarkdownDetails,
+  details: container("details", "group/details my-2 [&>:not(summary)]:mt-1 [&>:not(summary)]:ml-5.5"),
   img: MarkdownImage,
+  inlineCode: InlineCode,
   input: MarkdownInput,
-  section: MarkdownSection,
-  span: MarkdownSpan,
-  summary: MarkdownSummary,
+  "ren-drive": MarkdownDrive,
+  "ren-image": MarkdownImage,
+  section: container(
+    "section",
+    "data-footnotes:mt-4 data-footnotes:border-t data-footnotes:pt-3 data-footnotes:text-[87.5%] data-footnotes:text-muted-foreground",
+  ),
+  summary: container(
+    "summary",
+    "flex cursor-pointer list-none items-center gap-1.5 font-medium select-none marker:content-none [&::-webkit-details-marker]:hidden",
+    <IconChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-open/details:rotate-90 motion-reduce:transition-none" />,
+  ),
   table: MarkdownTable,
   video: MarkdownVideo,
 }
 
-const streamdownIcon = (Icon: Icon) => (props: { size?: number; className?: string | undefined }) => (
-  <Icon size={props.size ?? 16} className={props.className} />
+const streamdownIcons = Record.map(
+  {
+    CheckIcon: IconCheck,
+    CopyIcon: IconCopy,
+    DownloadIcon: IconDownload,
+    ExternalLinkIcon: IconExternalLink,
+    Maximize2Icon: IconMaximize,
+    RotateCcwIcon: IconRefresh,
+    XIcon: IconX,
+    ZoomInIcon: IconPlus,
+    ZoomOutIcon: IconMinus,
+  },
+  (Icon) => (props: { size?: number; className?: string | undefined }) => (
+    <Icon size={props.size ?? 16} className={props.className} />
+  ),
 )
-
-const streamdownIcons = {
-  CheckIcon: streamdownIcon(IconCheck),
-  CopyIcon: streamdownIcon(IconCopy),
-  DownloadIcon: streamdownIcon(IconDownload),
-  ExternalLinkIcon: streamdownIcon(IconExternalLink),
-  Maximize2Icon: streamdownIcon(IconMaximize),
-  RotateCcwIcon: streamdownIcon(IconRefresh),
-  XIcon: streamdownIcon(IconX),
-  ZoomInIcon: streamdownIcon(IconPlus),
-  ZoomOutIcon: streamdownIcon(IconMinus),
-}
 
 const controls = { code: false, table: false, mermaid: true } as const
 
@@ -565,67 +433,53 @@ const linkSafety = { enabled: false } as const
 
 const noApps: ReadonlyArray<CatalogApp> = []
 
-const proseRehype = (options: { readonly workspace: boolean; readonly videos: boolean }) => {
-  const base = options.workspace ? workspaceRehypePlugins : rehypePlugins
-  return options.videos ? [...base, videoLinks] : base
-}
+type Renderers = Pick<ContextType<typeof MarkdownContext>, "workspaceImage" | "fileReference" | "driveFile">
 
-export function Markdown(props: {
-  children: string
-  streaming?: boolean | undefined
-  source?: "user" | undefined
-  className?: string | undefined
-  apps?: ReadonlyArray<CatalogApp> | undefined
-  mentioned?: ReadonlyArray<Mentions.Item> | undefined
-  workspaceImage?: ((path: string, alt: string, options: { inline: boolean }) => ReactNode) | undefined
-  fileReference?: ((text: string, code: ReactNode) => ReactNode) | undefined
-  driveFile?: ((path: string, text: ReactNode, options: { image: boolean }) => ReactNode) | undefined
-  videos?: boolean | undefined
-}) {
+export function Markdown(
+  props: Renderers & {
+    children: string
+    streaming?: boolean | undefined
+    source?: "user" | undefined
+    className?: string | undefined
+    apps?: ReadonlyArray<CatalogApp> | undefined
+    mentioned?: ReadonlyArray<Mentions.Item> | undefined
+    videos?: boolean | undefined
+  },
+) {
   const id = useId()
   const apps = props.apps ?? noApps
   const text = TexMath.rewrite(props.children)
-  const [mermaid, setMermaid] = useState<DiagramPlugin | null>(null)
-  const [math, setMath] = useState<MathPlugin | null>(null)
-  const wantsMath = mathLike.test(text)
-  useEffect(() => {
-    if (wantsMath) void loadMath().then(setMath)
-  }, [wantsMath])
-  const wantsMermaid = Fences.split(text).some((part) => part.closed && part.info === "mermaid")
-  useEffect(() => {
-    if (wantsMermaid) void loadMermaid().then(setMermaid)
-  }, [wantsMermaid])
-  const dark = useSyncExternalStore(wantsMermaid ? subscribeDark : unsubscribed, isDark, () => false)
+  const parts = fence.test(text) ? Fences.split(text) : [{ text, code: false, closed: false, info: "" }]
+  const wantsMermaid = parts.some((part) => part.closed && part.info === "mermaid")
+  const math = usePlugin(loadMath, { enabled: mathLike.test(text) })
+  const mermaid = usePlugin(loadMermaid, { enabled: wantsMermaid })
+  const theme = useDiagramTheme(wantsMermaid)
   const user = props.source === "user"
   const reduced = ReducedMotion.useReduced()
   // oxlint-disable-next-line ren/no-comments -- Streamdown re-renders every block of a message when these change identity, which on each streamed chunk made every finished block and earlier message render again.
-  const rehype = [
-    ...(user
-      ? userRehypePlugins
-      : proseRehype({ workspace: props.workspaceImage !== undefined, videos: props.videos === true })),
-    headingIds(id),
+  const base = props.workspaceImage ? workspacePlugins : basePlugins
+  const rehype: Plugin[] = [
+    ...(user ? userPlugins : base),
+    [formatBlocks, { id, videos: !user && props.videos === true }],
   ]
   const plugins = { ...(math && { math }), ...(mermaid && { mermaid }) }
   const remarkRehypeOptions = { clobberPrefix: `${id}-` }
   const streaming = props.streaming === true
-  const diagrams = mermaid !== null
-  const workspaceImage = props.workspaceImage
-  const fileReference = props.fileReference
-  const driveFile = props.driveFile
-  const context = { apps, streaming, mermaid: diagrams, workspaceImage, fileReference, driveFile }
+  const { workspaceImage, fileReference, driveFile } = props
+  const context = { apps, streaming, mermaid: mermaid !== null, workspaceImage, fileReference, driveFile }
+  const prose = (value: string) => sentMentionLinks(value, apps, props.mentioned).replaceAll(imageLine, "$1\n")
+  const content = parts.map((part) => (part.code ? part.text : prose(part.text))).join("\n")
   return (
     <MarkdownContext value={context}>
       <div
         data-slot="markdown"
         data-markdown={id}
-        data-streaming={props.streaming ? "" : undefined}
+        data-streaming={streaming ? "" : undefined}
         className={cn("min-w-0 text-sm/relaxed", props.className)}
         onCopy={(event) => {
           const selection = window.getSelection()
-          const copied =
-            selection && selection.rangeCount > 0
-              ? markdownClipboard(event.currentTarget, selection.getRangeAt(0))
-              : undefined
+          if (!selection?.rangeCount) return
+          const copied = markdownClipboard(event.currentTarget, selection.getRangeAt(0))
           if (!copied) return
           event.preventDefault()
           event.clipboardData.setData("text/plain", copied.text)
@@ -639,17 +493,15 @@ export function Markdown(props: {
           rehypePlugins={rehype}
           remarkPlugins={user ? userRemarkPlugins : remarkPlugins}
           components={components}
-          isAnimating={props.streaming === true}
+          isAnimating={streaming}
           animated={user || reduced ? false : streamAnimation}
           remarkRehypeOptions={remarkRehypeOptions}
           plugins={plugins}
-          mermaid={dark ? mermaidOptions.dark : mermaidOptions.light}
+          mermaid={mermaidOptions[theme]}
           linkSafety={linkSafety}
           icons={streamdownIcons}
         >
-          {Fences.mapProse(mentionLinks(text, apps), (prose) =>
-            sentMentionLinks(prose, props.mentioned ?? []).replaceAll(imageLine, "$1\n"),
-          )}
+          {content}
         </Streamdown>
       </div>
     </MarkdownContext>

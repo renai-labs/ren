@@ -114,7 +114,7 @@ function PlacePicker(props: {
   const { client } = RouterContext.useRouterContext()
   const info = Channels.byId[props.provider]
   const places = useQuery({
-    ...Channels.availablePlacesOptions(client, props.installId),
+    ...Channels.placesOptions(client, props.installId),
     enabled: props.installId !== "",
   })
   const items = places.data ?? []

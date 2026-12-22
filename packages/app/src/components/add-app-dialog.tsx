@@ -1,203 +1,144 @@
-import { useState } from "react"
-import { IconChevronRight, IconPlus, IconSearch } from "@tabler/icons-react"
+import { lazy, useState, useTransition } from "react"
+import { IconChevronRight, IconPlus } from "@tabler/icons-react"
 import { Button, buttonVariants } from "@ren/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@ren/ui/dialog"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@ren/ui/input-group"
+import { Dialog, DialogPanel } from "@ren/ui/dialog"
+import { Picker } from "./picker.js"
 import { toast } from "@ren/ui/sonner"
-import { Spinner } from "@ren/ui/spinner"
-import { AppRow } from "./app-list.js"
-import { CustomAppDialog } from "./custom-app-dialog.js"
+import { AppGrid, AppRow, catalogRow, SampleRows, useAddButton } from "./app-list.js"
+import { EmptyState } from "./empty-state.js"
 import { LoadMore } from "./load-more.js"
-import { useAddManaged } from "./profile-dialog.js"
+import { fromSpace, useAddManaged } from "./profile-dialog.js"
 import { Loading } from "@ren/ui/loading"
 import { Search } from "@ren/schema/search"
 import type { CatalogApp } from "../lib/apps.js"
-import { errorMessage } from "../lib/errors.js"
+import { reportFailure } from "../lib/errors.js"
 import { useSpaces } from "../lib/use-spaces.js"
 import { AppRegistryPages } from "@ren/client/react"
 import { RouterContext } from "../lib/router-context.js"
-import { cn } from "cn"
 
-function AddAppRow(props: {
-  app: CatalogApp
-  space: string
-  managed: boolean
-  adding: boolean
+type AppPicker = {
+  space: { id: string; name: string }
+  added: ReadonlySet<string>
   onPick: (app: CatalogApp) => void
-  onAdd: (app: CatalogApp) => void
-}) {
-  return (
-    <AppRow
-      compact
-      name={props.app.name}
-      icon={props.app.icon}
-      caption={props.app.description}
-      onOpen={() => props.onPick(props.app)}
-      action={
-        props.managed ? (
-          <span className="flex items-center gap-3">
-            <span className="text-xs text-muted-foreground">Ren credits</span>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-label={`Add ${props.app.name} to ${props.space}`}
-              disabled={props.adding}
-              onClick={() => props.onAdd(props.app)}
-            >
-              {props.adding ? <Spinner data-icon="inline-start" /> : null}
-              Add
-            </Button>
-          </span>
-        ) : (
-          <span aria-hidden className={cn(buttonVariants({ variant: "outline", size: "sm" }), "pointer-events-none")}>
-            Add
-            <IconChevronRight data-icon="inline-end" />
-          </span>
-        )
-      }
-    />
-  )
+  open: boolean
+  onOpenChange: (open: boolean) => void
 }
 
-function AppRowsSample(props: { count: number }) {
-  return (
+const loadEditor = () => import("./custom-app-dialog.js")
+const CustomAppDialog = lazy(() => loadEditor().then((module) => ({ default: module.CustomAppDialog })))
+const preload = () => void loadEditor()
+
+export function useCreateApp(space?: AppPicker["space"]) {
+  const [creating, setCreating] = useState(false)
+  const [pending, start] = useTransition()
+  const open = () => start(() => setCreating(true))
+  const button = (
+    <Button onPointerEnter={preload} onFocus={preload} onClick={open} disabled={pending}>
+      <IconPlus data-icon="inline-start" />
+      Create app
+    </Button>
+  )
+  return {
+    open,
+    action: button,
+    empty: (query: string) => (
+      <EmptyState action={query.trim() ? undefined : button}>
+        {Search.empty(query, `No apps made in ${space?.name ?? "your organization"} yet.`)}
+      </EmptyState>
+    ),
+    dialog: creating ? <CustomAppDialog spaceId={space?.id} onClose={() => setCreating(false)} /> : null,
+  }
+}
+
+const addNext = (
+  <span aria-hidden className={buttonVariants({ variant: "outline", size: "sm", className: "pointer-events-none" })}>
+    Add
+    <IconChevronRight data-icon="inline-end" />
+  </span>
+)
+
+function AppResults({ space, query, added, onPick }: AppPicker & { query: string }) {
+  const { api, client } = RouterContext.useRouterContext()
+  const target = fromSpace({ ...useSpaces().space(space.id), id: space.id, name: space.name })
+  const addManaged = useAddManaged()
+  const search = AppRegistryPages.useSearch({ client, api, query, added, preview: true })
+  const addButton = useAddButton((app: CatalogApp) =>
+    addManaged(app, target).then(
+      () => toast.success(`${app.name} added to ${space.name}`, { description: "Uses Ren credits." }),
+      reportFailure(`Couldn’t add ${app.name} to ${space.name}`),
+    ),
+  )
+  const action = (app: CatalogApp) => {
+    if (!search.managed(app.id)) return addNext
+    return (
+      <span className="flex items-center gap-3">
+        <span className="text-xs text-muted-foreground">Ren credits</span>
+        {addButton(app, { label: `Add ${app.name} to ${space.name}` })}
+      </span>
+    )
+  }
+  const sample = (count: number) => (
     <Loading label="Loading apps">
-      {Array.from({ length: props.count }, (_, index) => (
-        <AppRow key={index} compact name="Team app" caption="Tools for your team’s work" />
-      ))}
+      <SampleRows compact count={count} />
     </Loading>
   )
-}
-
-function AppResults(props: {
-  query: string
-  space: { id: string; name: string }
-  added: ReadonlySet<string>
-  onPick: (app: CatalogApp) => void
-}) {
-  const context = RouterContext.useRouterContext()
-  const spaces = useSpaces()
-  const addManaged = useAddManaged()
-  const [adding, setAdding] = useState<string>()
-  const search = AppRegistryPages.useSearch({
-    client: context.client,
-    api: context.api,
-    query: props.query,
-    added: props.added,
-  })
-  const found = search.found
-  const loading = search.loading
-  const space = spaces.space(props.space.id)
-  const add = (app: CatalogApp) => {
-    setAdding(app.id)
-    void addManaged(app, {
-      spaceId: props.space.id,
-      name: props.space.name,
-      members: space?.memberCount ?? 1,
-      private: space?.kind === "private",
-    })
-      .then(
-        () => toast.success(`${app.name} added to ${props.space.name}`, { description: "Uses Ren credits." }),
-        (error: unknown) =>
-          toast.error(`Couldn’t add ${app.name} to ${props.space.name}`, { description: errorMessage(error) }),
-      )
-      .finally(() => setAdding(undefined))
-  }
   return (
-    <div
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a list of Item rows; Item renders a div
-      role="list"
-      aria-label="Apps"
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-4"
+    <AppGrid
+      label="Apps"
+      data-part="results"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-(--ui-space-xl) pb-(--ui-gutter)"
     >
-      {loading ? <AppRowsSample count={8} /> : null}
-      {!loading && found.length === 0 && !search.more ? (
+      {search.loading ? sample(8) : null}
+      {!search.loading && !search.found.length && !search.more ? (
         <p className="py-12 text-center text-sm text-muted-foreground">
-          {Search.empty(props.query, `${props.space.name} has every app`)}
+          {Search.empty(query, `${space.name} has every app`)}
         </p>
       ) : null}
-      {found.map((app) => (
-        <AddAppRow
-          key={app.id}
-          app={app}
-          space={props.space.name}
-          managed={search.managed(app.id)}
-          adding={adding === app.id}
-          onPick={props.onPick}
-          onAdd={add}
-        />
+      {search.found.map((app) => (
+        <AppRow key={app.id} compact {...catalogRow(app, onPick)} action={action(app)} />
       ))}
       <LoadMore more={search.more} onMore={search.loadMore} />
-      {search.loadingMore ? <AppRowsSample count={3} /> : null}
-    </div>
+      {search.loadingMore ? sample(3) : null}
+    </AppGrid>
   )
 }
 
-export function AddAppDialog(props: {
-  space: { id: string; name: string }
-  added: ReadonlySet<string>
-  onPick: (app: CatalogApp) => void
-  open?: boolean | undefined
-  onOpenChange?: ((open: boolean) => void) | undefined
-}) {
-  const [ownOpen, setOwnOpen] = useState(false)
-  const open = props.open ?? ownOpen
-  const setOpen = props.onOpenChange ?? setOwnOpen
+export function AddAppDialog(props: AppPicker) {
   const [query, setQuery] = useState("")
-  const [creating, setCreating] = useState(false)
+  const create = useCreateApp(props.space)
+  const choose = (app?: CatalogApp) => {
+    props.onOpenChange(false)
+    if (app) props.onPick(app)
+    else create.open()
+  }
   return (
     <>
-      <Dialog open={open} onOpenChange={setOpen}>
-        {props.open === undefined ? (
-          <DialogTrigger render={<Button />}>
-            <IconPlus />
-            Add app
-          </DialogTrigger>
-        ) : null}
-        <DialogContent className="flex h-[min(--spacing(140),calc(100dvh-(--spacing(16))))] flex-col gap-0 p-0 sm:max-w-140">
-          <DialogHeader className="px-6 pt-6 pb-4">
-            <DialogTitle className="text-base">Add apps to {props.space.name}</DialogTitle>
-            <DialogDescription>Pick the apps this space can use. You can add more later.</DialogDescription>
-          </DialogHeader>
-          <div className="px-6 pb-3">
-            <InputGroup className="h-9">
-              <InputGroupAddon>
-                <IconSearch />
-              </InputGroupAddon>
-              <InputGroupInput
-                aria-label="Search apps"
-                placeholder="Search apps"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-            </InputGroup>
+      <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+        <DialogPanel
+          title={`Add apps to ${props.space.name}`}
+          description="Pick the apps this space can use. You can add more later."
+          data-dialog="add-app"
+          flush
+          className="flex flex-col gap-0"
+        >
+          <div data-part="search" className="px-(--ui-space-3xl) pb-(--ui-gutter)">
+            <Picker.SearchField
+              groupClassName="h-(--ui-ctl-lg)"
+              label="Search apps"
+              value={query}
+              onChange={setQuery}
+            />
           </div>
-          <AppResults
-            query={query}
-            space={props.space}
-            added={props.added}
-            onPick={(app) => {
-              setOpen(false)
-              props.onPick(app)
-            }}
-          />
-          <p className="flex shrink-0 items-center justify-center gap-1 border-t px-6 py-3 text-sm text-muted-foreground">
+          <AppResults query={query} {...props} onPick={choose} />
+          <p className="flex min-h-(--ui-detail-footer) shrink-0 items-center justify-center gap-1 border-t border-(--ui-line-2) px-(--ui-space-3xl) ui-caption">
             Can’t find it?
-            <Button
-              variant="link"
-              size="sm"
-              className="h-auto px-0"
-              onClick={() => {
-                setOpen(false)
-                setCreating(true)
-              }}
-            >
+            <Button variant="link" size="sm" className="h-auto px-0" onClick={() => choose()}>
               Create app
             </Button>
           </p>
-        </DialogContent>
+        </DialogPanel>
       </Dialog>
-      {creating ? <CustomAppDialog spaceId={props.space.id} onClose={() => setCreating(false)} /> : null}
+      {create.dialog}
     </>
   )
 }

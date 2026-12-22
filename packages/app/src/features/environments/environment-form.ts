@@ -1,65 +1,48 @@
 export * as EnvironmentForm from "./environment-form.js"
 
-import type {
-  EnvironmentProviderInfo,
-  EnvironmentTemplateInfo,
-  EnvironmentTemplateNetworking,
-  JsonValue,
-} from "@ren/client"
+import type { EnvironmentTemplateInfo, EnvironmentTemplateNetworking, JsonValue } from "@ren/client"
+import { Predicate, Record } from "effect"
 
 export type Config = { [key: string]: JsonValue }
 
-export type Node = { readonly [key: string]: JsonValue }
+export const refreshEvery = 5000
+
+export const providerOption = ({ id, title }: { id: string; title: string }) => ({ value: id, label: title })
 
 export const unrestricted: EnvironmentTemplateNetworking = { type: "unrestricted" }
 
-export const isNode = (value: JsonValue | undefined): value is Node =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
+export const hosts = (network: EnvironmentTemplateNetworking) =>
+  network.type === "limited" ? "Only listed hosts" : "Any host"
 
-export interface Draft {
-  readonly name: string
-  readonly provider: string
-  readonly config: Config
-  readonly sessionsPerEnvironment: number
-  readonly networking: EnvironmentTemplateNetworking
-}
+export const isNode = (value: JsonValue | undefined): value is Config => Predicate.isObject(value)
 
-export const draftOf = (
-  template: EnvironmentTemplateInfo | undefined,
-  providers: ReadonlyArray<EnvironmentProviderInfo>,
-): Draft => {
-  if (!template)
-    return {
-      name: "",
-      provider: providers.at(0)?.id ?? "",
-      config: {},
-      sessionsPerEnvironment: 8,
-      networking: unrestricted,
-    }
-  return {
-    name: template.name,
-    provider: template.provider,
-    config: isNode(template.config) ? { ...template.config } : {},
-    sessionsPerEnvironment: template.sessionsPerEnvironment,
-    networking: template.networking,
-  }
-}
+export const object = (value: JsonValue | undefined): Config => (isNode(value) ? value : {})
 
-const cleanedValue = (value: JsonValue): JsonValue => {
-  if (Array.isArray(value))
-    return value.flatMap((line) => (typeof line === "string" && line.trim() ? [line.trim()] : []))
-  if (isNode(value)) return cleaned({ ...value })
-  return value
-}
+export const draftOf = (template: EnvironmentTemplateInfo | undefined, provider = "") => ({
+  name: template?.name ?? "",
+  provider: template?.provider ?? provider,
+  config: object(template?.config),
+  sessionsPerEnvironment: template?.sessionsPerEnvironment ?? 8,
+  networking: template?.networking ?? unrestricted,
+})
+
+export const lines = (value: JsonValue | undefined) =>
+  Array.isArray(value) ? value.filter(Predicate.isString) : undefined
+
+const cleanLines = (lines: string[]) => lines.map((line) => line.trim()).filter(Boolean)
 
 // oxlint-disable-next-line ren/no-comments -- Lines stay as typed while the form is open; the saved config drops empty lines.
-export const cleaned = (config: Config): Config =>
-  Object.fromEntries(Object.entries(config).map((entry) => [entry[0], cleanedValue(entry[1])]))
+const cleaned = (config: Config): Config =>
+  Record.map(config, (value): JsonValue => {
+    const list = lines(value)
+    if (list) return cleanLines(list)
+    return isNode(value) ? cleaned(value) : value
+  })
 
-export const cleanedNetworking = (networking: EnvironmentTemplateNetworking): EnvironmentTemplateNetworking =>
-  networking.type === "limited"
-    ? { ...networking, allowedHosts: networking.allowedHosts.map((host) => host.trim()).filter(Boolean) }
-    : networking
-
-export const without = (config: Config, key: string): Config =>
-  Object.fromEntries(Object.entries(config).filter((entry) => entry[0] !== key))
+export const fields = ({ config, networking, name, sessionsPerEnvironment }: ReturnType<typeof draftOf>) => ({
+  name,
+  sessionsPerEnvironment,
+  config: cleaned(config),
+  networking:
+    networking.type === "limited" ? { ...networking, allowedHosts: cleanLines(networking.allowedHosts) } : networking,
+})

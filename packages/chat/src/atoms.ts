@@ -364,6 +364,7 @@ export const make = <R, ER>(options: Options<R, ER>) => {
     attention,
     timeline,
     child,
+    reader,
     models,
     agents,
     skills,

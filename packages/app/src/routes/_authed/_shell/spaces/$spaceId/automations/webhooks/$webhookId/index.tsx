@@ -1,40 +1,21 @@
-import { createFileRoute } from "@tanstack/react-router"
-import { RunSheet } from "../../../../../automations/-run-sheet.js"
-import { WebhookPage } from "../../../../../../../../features/webhooks/webhook-page.js"
-import { Loader } from "../../../../../../../../lib/loader.js"
-import { Webhooks } from "../../../../../../../../lib/webhooks.js"
+import { createFileRoute, redirect } from "@tanstack/react-router"
+import { Routing } from "../../../../../../../../lib/routing.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId/automations/webhooks/$webhookId/")({
-  head: () => ({ meta: [{ title: "Webhook · Space · Ren" }] }),
-  validateSearch: Webhooks.Search,
-  loader: (options) => {
-    Loader.start(
-      options.context.queryClient.query(
-        options.context.api.webhook.get.queryOptions({ idOrSlug: options.params.webhookId }),
-      ),
-      options.context.queryClient.query(
-        options.context.api["webhook-request"].list.queryOptions({
-          webhookId: options.params.webhookId,
-          page: 1,
-          pageSize: 50,
-        }),
-      ),
-    )
+  validateSearch: Routing.search({
+    tab: Routing.choice("setup", "requests"),
+    request: Routing.text,
+    outcome: Routing.text,
+    session: Routing.text,
+  }),
+  head: () => ({ meta: [{ title: "Webhook · Ren" }] }),
+  beforeLoad: (options) => {
+    const search = options.search
+    throw redirect({
+      to: "/spaces/$spaceId/automations/$slug",
+      params: { spaceId: options.params.spaceId, slug: options.params.webhookId },
+      search: { ...search, tab: search.tab === "requests" || search.request ? "runs" : undefined },
+      replace: true,
+    })
   },
-  wrapInSuspense: false,
-  component: RouteComponent,
 })
-
-function RouteComponent() {
-  const session = Route.useSearch().session
-  const navigate = Route.useNavigate()
-  return (
-    <>
-      <WebhookPage />
-      <RunSheet
-        session={session}
-        onClose={() => void navigate({ search: (previous) => ({ ...previous, session: undefined }), replace: true })}
-      />
-    </>
-  )
-}

@@ -8,23 +8,14 @@ import { Routing } from "../../lib/routing.js"
 
 export const Route = createFileRoute("/invites/accept")({
   head: () => ({ meta: [{ title: "Join organization · Ren" }] }),
-  validateSearch: Schema.toStandardSchemaV1(
-    Schema.Struct({
-      id: Schema.optional(Schema.String),
-      join: Schema.optional(Schema.Boolean),
-      redirect: Routing.Redirect,
-    }),
-  ),
+  validateSearch: Routing.search({ id: Routing.text, join: Schema.optional(Schema.Boolean), redirect: Routing.text }),
   loaderDeps: (options) => options.search,
   loader: async (options) => {
     const deps = options.deps
     if (!deps.id) return {}
-    const queryClient = options.context.queryClient
     const [session, preview] = await Promise.all([
-      queryClient.query(sessionOptions(options.context.auth)),
-      queryClient
-        .query({ ...options.context.api.invitation.preview.queryOptions({ id: deps.id }), retry: false })
-        .catch(() => undefined),
+      options.context.queryClient.query(sessionOptions(options.context.auth)),
+      Routing.invitationPreview(options.context, deps.id).catch(() => undefined),
     ])
     const organization = preview?.organization
     if (!deps.join || !session || preview?.state !== "pending" || !organization) return {}

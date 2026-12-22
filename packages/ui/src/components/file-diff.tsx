@@ -1,13 +1,11 @@
 import { type ReactNode, lazy, Suspense } from "react"
 import { cn } from "cn"
 import { FileIcon } from "#components/file-icon"
-import type { Source } from "../lib/pierre-diff.js"
+import type { DiffSettings, Source } from "../lib/pierre-diff.js"
 
 const PierreDiff = lazy(() => import("../lib/pierre-diff.js").then((module) => ({ default: module.PierreDiff })))
 
 const windowLines = 200
-
-type FileDiffStyle = "unified" | "split"
 
 const statusLabels = { added: "Added", deleted: "Deleted" } as const
 
@@ -18,7 +16,7 @@ interface Line {
 
 function PlainLines(props: { lines: ReadonlyArray<Line> }) {
   return (
-    <div className="font-mono text-xs leading-5">
+    <div className="max-h-120 overflow-y-auto overscroll-contain font-mono text-xs leading-5">
       {props.lines.slice(0, 120).map((line, index) => (
         <div
           // oxlint-disable-next-line react/no-array-index-key -- diff lines have no identity besides their place
@@ -36,69 +34,47 @@ function PlainLines(props: { lines: ReadonlyArray<Line> }) {
   )
 }
 
-function FileDiffView({
-  path,
-  status,
-  additions,
-  deletions,
-  source,
-  lines,
-  theme,
-  capped = false,
-  diffStyle = "unified",
-  title,
-  action,
-  className,
-}: {
+function FileDiffView(props: {
   path: string
   status?: "added" | "deleted" | "modified" | undefined
   additions: number
   deletions: number
   source: Source
   lines: ReadonlyArray<Line>
-  theme: "system" | "light" | "dark"
-  capped?: boolean | undefined
-  diffStyle?: FileDiffStyle | undefined
+  theme: DiffSettings["theme"]
   title?: ReactNode
   action?: ReactNode
-  className?: string
 }) {
-  const name = path.split("/").at(-1) ?? path
-  const folder = path.slice(0, path.length - name.length).replace(/\/$/u, "")
+  const slash = props.path.lastIndexOf("/")
+  const name = props.path.slice(slash + 1)
+  const folder = slash < 0 ? "" : props.path.slice(0, slash)
+  const source = props.source
   const empty = source.kind === "patch" ? !source.patch : source.before === source.after
-  const windowed = Math.max(additions, deletions) > windowLines
   return (
-    <figure data-slot="file-diff" className={cn("overflow-hidden rounded-lg border bg-background", className)}>
+    <figure data-slot="file-diff" className="overflow-hidden rounded-lg border bg-background">
       <figcaption className="flex h-9 items-center gap-2 border-b px-3 text-xs">
         <FileIcon name={name} />
-        <span className="shrink-0 font-medium">{title ?? name}</span>
+        <span className="min-w-0 truncate font-medium">{props.title ?? name}</span>
         {folder ? <span className="min-w-0 truncate text-muted-foreground">{folder}</span> : null}
-        {status && status !== "modified" ? (
-          <span className="shrink-0 text-muted-foreground">{statusLabels[status]}</span>
+        {props.status && props.status !== "modified" ? (
+          <span className="shrink-0 text-muted-foreground">{statusLabels[props.status]}</span>
         ) : null}
         <span className="ml-auto flex shrink-0 items-center gap-2 tabular-nums">
-          <span className="text-chart-2">+{additions}</span>
-          <span className="text-chart-4">−{deletions}</span>
+          <span className="text-chart-2">+{props.additions}</span>
+          <span className="text-chart-4">−{props.deletions}</span>
         </span>
-        {action}
+        {props.action}
       </figcaption>
       {empty ? (
         <p className="px-3 py-2 text-xs text-muted-foreground">No text changes</p>
       ) : (
-        <Suspense
-          fallback={
-            <div className={cn(capped && "max-h-120 overflow-y-auto overscroll-contain")}>
-              <PlainLines lines={lines} />
-            </div>
-          }
-        >
+        <Suspense fallback={<PlainLines lines={props.lines} />}>
           <PierreDiff
-            path={path}
+            path={props.path}
             source={source}
-            theme={theme}
-            diffStyle={diffStyle}
-            capped={capped}
-            windowed={windowed}
+            theme={props.theme}
+            diffStyle="unified"
+            windowed={Math.max(props.additions, props.deletions) > windowLines}
           />
         </Suspense>
       )}
@@ -106,4 +82,4 @@ function FileDiffView({
   )
 }
 
-export { FileDiffView, type FileDiffStyle, type Source as FileDiffSource }
+export { FileDiffView }

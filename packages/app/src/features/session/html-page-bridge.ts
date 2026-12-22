@@ -20,6 +20,15 @@ export const script = `(() => {
   const defaults = document.createElement("style")
   defaults.textContent = ":where(html){box-sizing:border-box;padding:8px;background:var(--background);color:var(--foreground);font-family:var(--font-sans,system-ui,sans-serif);font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;scrollbar-width:none}html::-webkit-scrollbar{display:none}:where(body){margin:0}:where(code,kbd,pre,samp){font-family:var(--font-mono,ui-monospace,monospace)}:where(:focus-visible){outline:2px solid var(--ring);outline-offset:-2px}:where(img:not(a[href] img,button img)){cursor:zoom-in}"
   document.head.append(defaults)
+  const luminance = color => {
+    if (!color.startsWith("rgb(")) return
+    const [r, g, b] = color.slice(4, -1).split(",").map(channel => {
+      const c = Number(channel) / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const canvas = defaults.sheet.cssRules[0].style
   const send = (message) => parent.postMessage(message, "*")
   let last = -1
   let themed = false
@@ -36,6 +45,14 @@ export const script = `(() => {
     if (message?.type === "theme") {
       Object.entries(message.vars).forEach(([name, value]) => root.style.setProperty(name, String(value)))
       root.style.colorScheme = message.scheme
+      canvas.backgroundColor = "var(--background)"
+      const body = getComputedStyle(document.body)
+      if (body.backgroundColor === "rgba(0, 0, 0, 0)" && body.backgroundImage === "none") {
+        const ink = luminance(body.color)
+        const paper = luminance(getComputedStyle(root).backgroundColor)
+        if ((Math.max(ink, paper) + 0.05) / (Math.min(ink, paper) + 0.05) < 4.5)
+          canvas.backgroundColor = ink < 0.179 ? "white" : "black"
+      }
       themed = true
     }
     if (message?.type === "zoom") root.style.zoom = String(message.level)

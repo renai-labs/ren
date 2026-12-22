@@ -1,0 +1,131 @@
+@utility overlay-motion {
+  transition:
+    opacity var(--ov-duration, 150ms) var(--ease-out),
+    scale var(--ov-duration, 150ms) var(--ease-out);
+  &[data-instant] {
+    transition-duration: 0ms;
+  }
+  &[data-starting-style] {
+    opacity: 0;
+    scale: var(--ov-scale, 0.97);
+  }
+  &[data-ending-style] {
+    opacity: 0;
+    scale: var(--ov-to, 0.99);
+    transition-duration: var(--ov-exit-duration, 100ms);
+  }
+}
+
+html:root [data-slot="dialog-content"] {
+  @apply bg-(--ui-line) [border:1px_solid_var(--ui-edge-dialog)] [box-shadow:var(--ui-shadow-fit-dialog)];
+}
+
+html:root [data-slot="dialog-content"]:not([data-width="fill"], [data-width="fit"]) {
+  @apply inset-0 m-auto translate-none ui-body ui-ink-secondary w-full rounded-(--ui-r-dialog) bg-(--ui-card) h-fit [border:1px_solid_var(--ov-edge)] [box-shadow:var(--ui-shadow-dialog)];
+  @apply not-data-flush:gap-[20px] not-data-flush:p-[20px] data-[scroll=body]:flex data-[scroll=body]:flex-col data-[scroll=body]:overflow-hidden;
+  max-width: min(var(--dialog-width, 520px), 100% - 32px);
+  max-height: calc(100dvh - 48px);
+  &:is([data-dialog="palette"], [data-task-composer]) {
+    bottom: auto;
+    margin: var(--ov-dialog-top) auto 0;
+    max-height: calc(100dvh - var(--ov-dialog-top) - 24px);
+  }
+  &[data-dialog="palette"] {
+    --dialog-width: 720px;
+    --ov-dialog-top: clamp(16px, 50dvh - 248px, 24dvh);
+    max-height: min(480px, 100dvh - var(--ov-dialog-top) - 16px);
+    @apply rounded-(--ui-r-panel) bg-(--ov-palette);
+  }
+}
+
+html:root [data-slot="dialog-content"]:not([data-width="fill"]) {
+  & [data-slot="dialog-header"] {
+    @apply gap-[2px] pe-[28px] text-start;
+  }
+  & [data-slot="dialog-description"] {
+    @apply ui-body ui-ink-muted ui-leading-normal text-pretty wrap-anywhere;
+  }
+  & [data-slot="dialog-footer"] {
+    @apply m-0 p-0 rounded-none bg-transparent border-t-0;
+  }
+  &[data-flush]:not([data-task-composer]) {
+    @apply [&>[data-slot=dialog-header]]:p-[20px_48px_16px_20px] [&>[data-slot=dialog-header]]:border-(--ui-line-2);
+    @apply [&>[data-slot=dialog-footer]]:p-[16px_20px_20px];
+  }
+}
+
+html:root [data-slot="dialog-content"]:not([data-width="fill"]) [data-slot="dialog-title"],
+html:root
+  [data-slot="sheet-content"]
+  :not([data-slot="sheet-content"], form)
+  > [data-slot="sheet-header"]
+  [data-slot="sheet-title"] {
+  @apply ui-ink-primary ui-leading-tight ui-weight-semibold ui-tracking-normal text-(length:--ui-large) wrap-anywhere [padding-block:max(0px,calc((var(--ui-ctl)_-_1.25em)_/_2))];
+}
+
+html:root :is([data-slot="dialog-content"], [data-slot="sheet-content"]) > [data-close="icon"] {
+  @apply ui-ink-muted ui-round size-(--ui-ctl);
+  top: var(--close-top, 20px);
+  right: var(--close-right, 14px);
+  @apply [&[data-slot=dialog-close]>svg]:size-[16px];
+}
+
+html:root :is([data-slot="dialog-content"]:not([data-width="fill"]), [data-slot="sheet-content"]) {
+  @apply [&_[data-slot=field-group]]:gap-[16px] [&_[data-slot=field][data-orientation=vertical]]:gap-[6px];
+  @apply [&_[data-slot=field-description]]:ui-leading-compact [&_[data-slot=field-description]]:m-0;
+}
+
+html:root
+  [data-slot="dialog-footer"]
+  > :first-child:not(:last-child, button, [data-slot="button"], [data-slot="dialog-close"]),
+html:root [data-slot="dialog-footer"] > [data-footer="start"] {
+  margin-inline-end: auto;
+}
+
+html:root :is([data-slot="dialog-footer"], [data-slot="sheet-footer"]) > [class~="group/button"] {
+  @apply [&[class]]:ui-round [&[class]]:w-auto;
+  &[data-variant="ghost"]:not([data-footer="start"], :only-child) {
+    @apply ui-chip-action;
+  }
+}
+
+html:root [data-slot="dialog-content"][data-scroll="body"] {
+  @apply [&_[data-slot=dialog-header]]:flex-none [&_[data-slot=dialog-footer]]:flex-none;
+  & [data-part="body"] {
+    @apply flex-auto w-auto min-h-0 p-[4px_20px] overscroll-contain overflow-y-auto m-[-4px_-20px] [scrollbar-width:thin] [scrollbar-color:var(--ui-line-menu)_transparent];
+  }
+}
+
+html:root [data-slot="dialog-content"] [data-slot="input-group"]:has(> input[readonly]) > input {
+  @apply ui-weight-normal ui-text-mini h-[100%];
+}
+
+@layer components {
+  [data-overlay="sheet"]:is([data-side="left"], [data-side="right"]) {
+    @apply w-[75%] [max-width:var(--sheet-width,560px)];
+  }
+}
+
+html:root :is([data-slot="sheet-content"], [data-slot="sheet-content"] > form) > [data-slot="sheet-header"] {
+  @apply gap-[0] p-[0_0_16px];
+  & > [data-slot="sheet-title"] {
+    @apply ui-label ui-ink-primary ui-leading-tight flex items-center gap-[8px] min-h-(--ui-header) p-[0_48px_0_16px] [border-bottom:1px_solid_var(--ui-line)];
+  }
+  & > [data-slot="sheet-description"] {
+    @apply ui-body ui-ink-muted ui-leading-normal p-[12px_16px_0] text-pretty;
+  }
+}
+
+html:root
+  [data-slot="sheet-content"]
+  :not([data-slot="sheet-content"], form)
+  > [data-slot="sheet-header"]
+  [data-slot="sheet-description"] {
+  @apply ui-text-small ui-ink-muted ui-leading-normal;
+}
+
+html:root
+  :is([data-slot="popover-content"], [data-slot="dialog-content"], [data-slot="sheet-content"])
+  [data-slot="tabs-list"][data-orientation="horizontal"] {
+  @apply justify-start w-auto [&>[data-slot=tabs-trigger]]:flex-none;
+}

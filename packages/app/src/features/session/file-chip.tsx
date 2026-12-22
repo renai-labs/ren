@@ -17,13 +17,10 @@ export function WorkspaceFileChip(props: {
   const copy = useCopy()
   return (
     <FileChip
-      path={props.path}
-      className={props.className}
+      {...props}
       onOpen={open ? () => open({ kind: "files", path: props.path, line: props.line }) : undefined}
       onCopy={copy ? () => copy(props.path, "Path copied") : undefined}
-    >
-      {props.children}
-    </FileChip>
+    />
   )
 }
 
@@ -43,5 +40,5 @@ function ExistingFile(props: { root: Session.ID; path: string; text: string; cod
 
 export function InlineFile(props: { root: Session.ID; text: string; code: ReactNode }) {
   const path = InlineCodeKind.workspacePath(props.text)
-  return path ? <ExistingFile root={props.root} path={path} text={props.text} code={props.code} /> : props.code
+  return path ? <ExistingFile {...props} path={path} /> : props.code
 }

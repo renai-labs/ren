@@ -1,0 +1,142 @@
+[data-slot="table"] {
+  @apply [border-collapse:separate] [border-spacing:0] [font-size:var(--collection-font,var(--ui-mini))];
+}
+
+[data-slot="table-head"],
+[data-slot="table-cell"] {
+  @apply ui-weight-normal ui-ink-muted px-[12px] first:ps-[16px];
+
+  &:last-child {
+    padding-inline-end: var(--collection-end, 12px);
+  }
+}
+
+[data-slot="table-head"] {
+  @apply ui-text-mini h-[32px] py-[0] [line-height:var(--collection-heading-leading,inherit)];
+}
+
+html:root [data-slot="table-head"] button[data-variant] {
+  @apply h-(--ui-ctl-sm) px-[8px_6px] ms-[-8px] text-inherit [border-inline-width:0] [font:inherit];
+}
+
+[data-slot="table-cell"] {
+  @apply h-[48px] py-[6px] [line-height:var(--collection-leading,inherit)] [&[colspan]]:ui-text-small [&[colspan]]:h-[96px];
+
+  &:first-child {
+    @apply [border-start-start-radius:var(--ui-r)] [border-end-start-radius:var(--ui-r)];
+  }
+
+  &:first-child:not([colspan]) {
+    @apply ui-label [color:var(--collection-label,var(--ui-text-2))];
+  }
+
+  &:last-child {
+    @apply [border-start-end-radius:var(--ui-r)] [border-end-end-radius:var(--ui-r)];
+  }
+
+  &:first-child [data-slot="avatar"] {
+    @apply [width:var(--collection-avatar,22px)] [height:var(--collection-avatar,22px)];
+  }
+}
+
+@media (hover: hover) {
+  [data-slot="table-body"] [data-slot="table-row"]:hover > [data-slot="table-cell"]:not([colspan]) {
+    background-color: var(--ui-hover);
+  }
+}
+
+[data-slot="table-body"] [data-slot="table-row"][data-state="selected"] > [data-slot="table-cell"],
+[data-slot="table-body"] [data-slot="table-row"]:has([aria-expanded="true"]) > .group\/cell {
+  background-color: var(--ui-selected);
+}
+
+[data-slot="table-cell"]:last-child [data-variant][data-size^="icon"] {
+  @apply size-(--ui-ctl);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="table-body"]
+    tr:not(:hover, :focus-within)
+    > td:last-child
+    button[aria-haspopup="menu"]:not([aria-expanded="true"]) {
+    opacity: 0;
+  }
+}
+
+[data-slot="table-card"][data-table-scroll] {
+  @apply flex min-h-[0] flex-col;
+
+  & [data-slot="table-container"] {
+    @apply min-h-[0] overscroll-contain overflow-y-auto [scrollbar-width:thin];
+  }
+
+  & [data-slot="table-header"] {
+    @apply sticky top-[0] [z-index:10] [background:var(--ui-panel)];
+  }
+}
+
+[data-slot="item-group"][data-surface="card"] {
+  @apply ui-surface-card bg-(--ui-card);
+}
+
+[data-setting-row],
+[data-slot="item-group"][data-surface="card"] > [data-slot="item"] {
+  @apply [min-height:var(--setting-row-height,60px)] items-center gap-x-[16px] [padding:var(--setting-row-block,12px)_var(--setting-row-inline,16px)];
+}
+
+[data-slot="item-group"][data-surface="card"] {
+  gap: 0;
+
+  & > [data-slot="item"][data-stacked] {
+    @apply items-stretch py-[12px];
+  }
+}
+
+:is([data-slot="dialog-content"], [data-slot="sheet-content"]) [data-slot="item-group"][data-surface="card"] {
+  @apply [border:0] ui-flat rounded-[0] [background:transparent];
+}
+
+[data-slot="dialog-content"] [data-slot="item-group"][data-surface="card"] {
+  --setting-row-height: 52px;
+  --setting-row-inline: 0px;
+}
+
+[data-slot="item-separator"] {
+  @apply w-auto h-[0] bg-transparent [margin:0_var(--setting-row-inline,16px)] [border-top:1px_solid_rgb(var(--ui-ink-rgb)_/_0.055)];
+}
+
+[data-slot="item-title"],
+[data-slot="card-title"] {
+  @apply ui-label ui-ink-primary ui-leading-compact wrap-anywhere;
+}
+
+html:root [data-slot="card-title"][class~="text-destructive"] {
+  color: var(--destructive);
+}
+
+[data-slot="item-description"],
+[data-slot="card-description"] {
+  @apply ui-weight-normal ui-text-mini ui-leading-compact text-pretty wrap-anywhere text-(--ui-description);
+}
+
+[data-slot="item-actions"] {
+  @apply ms-auto ui-text-small ui-ink-secondary;
+}
+
+[data-slot="item"][data-variant="outline"] {
+  @apply ui-surface-card not-data-comment:bg-(--ui-card);
+}
+
+[data-slot="item"][data-variant="muted"] {
+  @apply rounded-(--ui-r-card) bg-(--ui-raised);
+}
+
+@media (hover: hover) {
+  :is(a, button)[data-slot="item"]:hover {
+    background-color: var(--ui-hover);
+  }
+}
+
+[data-slot="item"]:focus-visible {
+  @apply ui-flat border-(--ui-accent);
+}

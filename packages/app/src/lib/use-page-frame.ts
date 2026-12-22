@@ -1,32 +1,37 @@
-import { useEffect, useState } from "react"
 import { Option, Schema } from "effect"
 import { Platform } from "../platform/platform.js"
+import { PageHeights } from "./page-heights.js"
+
+export function listenToFrame(frame: HTMLIFrameElement, origin: string, receive: (data: unknown) => void) {
+  const source = frame.contentWindow
+  if (!source) return () => undefined
+  const listener = (event: MessageEvent<unknown>) => {
+    if (event.source === source && frame.contentWindow === source && event.origin === origin) receive(event.data)
+  }
+  window.addEventListener("message", listener)
+  return () => window.removeEventListener("message", listener)
+}
+
+export const isDark = () => document.documentElement.classList.contains("dark")
+
+export function subscribeTheme(notify: () => void) {
+  const observer = new MutationObserver(notify)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+  return () => observer.disconnect()
+}
 
 const themeVariables = [
   "--background",
   "--foreground",
-  "--muted",
-  "--muted-foreground",
-  "--card",
-  "--card-foreground",
-  "--popover",
-  "--popover-foreground",
-  "--secondary",
-  "--secondary-foreground",
-  "--accent",
-  "--accent-foreground",
+  ...["muted", "card", "popover", "secondary", "accent", "primary"].flatMap((role) => [
+    `--${role}`,
+    `--${role}-foreground`,
+  ]),
   "--destructive",
   "--border",
   "--input",
   "--ring",
-  "--primary",
-  "--primary-foreground",
-  "--chart-1",
-  "--chart-2",
-  "--chart-3",
-  "--chart-4",
-  "--chart-5",
-  "--chart-6",
+  ...Array.from({ length: 6 }, (_, index) => `--chart-${index + 1}`),
   "--radius",
   "--font-sans",
   "--font-mono",
@@ -40,41 +45,41 @@ const FrameMessage = Schema.Union([
 ])
 const decodeFrameMessage = Schema.decodeUnknownOption(FrameMessage)
 
-export function usePageFrame(options: {
-  readonly zoom: number
-  readonly onImage: (image: { readonly src: string; readonly alt: string }) => void
-  readonly onHeight?: ((height: number) => void) | undefined
-}) {
+export type FrameImage = { readonly src: string; readonly alt: string }
+
+export type Frame = {
+  readonly id: string
+  readonly title: string
+  readonly srcdoc: string
+  readonly onImage: (image: FrameImage) => void
+}
+
+export function usePageFrame({ id, zoom, onImage }: Frame & { zoom: number }) {
   const platform = Platform.usePlatform()
-  const [frame, setFrame] = useState<HTMLIFrameElement | null>(null)
-  const [ready, setReady] = useState(false)
-  const zoom = options.zoom
-  const onImage = options.onImage
-  const onHeight = options.onHeight
-  useEffect(() => {
+  const ref = (frame: HTMLIFrameElement | null) => {
     if (!frame) return
     const post = (message: unknown) => frame.contentWindow?.postMessage(message, "*")
+    const postZoom = () => post({ type: "zoom", level: zoom / 100 })
     const postTheme = () => {
       const style = getComputedStyle(document.documentElement)
       post({
         type: "theme",
-        scheme: document.documentElement.classList.contains("dark") ? "dark" : "light",
+        scheme: isDark() ? "dark" : "light",
         vars: Object.fromEntries(themeVariables.map((name) => [name, style.getPropertyValue(name).trim()])),
       })
     }
-    const received = (event: MessageEvent) => {
-      if (event.source !== frame.contentWindow) return
-      const decoded = decodeFrameMessage(event.data)
+    const disconnect = listenToFrame(frame, "null", (data) => {
+      const decoded = decodeFrameMessage(data)
       if (Option.isNone(decoded)) return
       const message = decoded.value
       if (message.type === "ready") {
         postTheme()
-        post({ type: "zoom", level: zoom / 100 })
+        postZoom()
       }
       if (message.type === "size") {
         frame.style.height = `${message.height}px`
-        onHeight?.(message.height)
-        setReady(true)
+        PageHeights.set(platform.storage, id, message.height)
+        frame.toggleAttribute("data-ready", true)
       }
       if (
         message.type === "open-link" &&
@@ -85,15 +90,13 @@ export function usePageFrame(options: {
         platform.openExternal(message.href)
       if (message.type === "open-image" && message.src.startsWith("data:image/"))
         onImage({ src: message.src, alt: message.alt })
-    }
-    const theme = new MutationObserver(postTheme)
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
-    window.addEventListener("message", received)
-    post({ type: "zoom", level: zoom / 100 })
+    })
+    const unsubscribe = subscribeTheme(postTheme)
+    postZoom()
     return () => {
-      theme.disconnect()
-      window.removeEventListener("message", received)
+      unsubscribe()
+      disconnect()
     }
-  }, [frame, zoom, onImage, onHeight, platform])
-  return [setFrame, ready] as const
+  }
+  return { ref, height: PageHeights.get(platform.storage, id) }
 }

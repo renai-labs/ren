@@ -1,16 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { SpaceChannelsTab } from "../../../../../features/spaces/space-channels.js"
+import { SpaceChannelsTab } from "../../../../../features/spaces/space-directories.js"
 import { Channels } from "../../../../../lib/channels.js"
 import { Loader } from "../../../../../lib/loader.js"
 
 export const Route = createFileRoute("/_authed/_shell/spaces/$spaceId/channels")({
   head: () => ({ meta: [{ title: "Channels · Space · Ren" }] }),
   loader: (options) => {
+    const context = options.context
     Loader.start(
-      options.context.queryClient.query(
-        options.context.api["channel-mapping"].list.queryOptions({ ...Channels.all, spaceId: options.params.spaceId }),
-      ),
-      options.context.queryClient.query(Channels.installsOptions(options.context.api)),
+      context.queryClient.query(Channels.mappingsOptions(context.client, { spaceId: options.params.spaceId })),
+      context.queryClient.query(Channels.installsOptions(context.api)),
     )
   },
   wrapInSuspense: false,

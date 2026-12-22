@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test"
 import { ports } from "../lib/env.js"
-import { createOrganization } from "../lib/servers.js"
+import { client, createOrganization, mailboxURL } from "../lib/servers.js"
 
 const brainStart = 30_000
 
@@ -24,26 +24,86 @@ const defaults = [
 
 test.describe.configure({ timeout: 180_000 })
 
-test("U3: a model added on models.dev appears in the picker after one push, and a chat started with it works", async ({
-  page,
-}) => {
+test("U3: a new credit model shows the chat cost until the member switches to a subscription", async ({ page }) => {
   await createOrganization(page.request, { name: "Mary Jackson" })
-  expect(
-    (await page.request.post(controlURL, { data: [...defaults, entry("stub", "stub-added", "Stub Added")] })).status(),
-  ).toBe(204)
+  const org = (await (await client(page.request)).me.get()).organization?.id
+  const access = async (credits: number) => {
+    const data = { org, credits, providers: ["OpenAI"] }
+    expect((await page.request.post(`${mailboxURL}/access`, { data })).status()).toBe(204)
+  }
+  await access(1_000_000)
+  const data = [
+    ...defaults,
+    entry("ren", "stub-added", "Stub Added"),
+    entry("ren", "second", "Second Model"),
+    entry("seat", "openai/stub", "Stub Seat"),
+    entry("seat", "anthropic/other", "Disconnected"),
+  ]
+  expect((await page.request.post(controlURL, { data })).status()).toBe(204)
   try {
     await page.goto("/")
-    const start = page.getByRole("main")
     await expect(async () => {
       await page.reload()
-      await start.getByRole("button", { name: /^Choose model/ }).click({ timeout: 2_000 })
-      await page.getByRole("button", { name: /^Stub Added/ }).click({ timeout: 2_000 })
+      await page.getByRole("button", { name: /^Choose model,/ }).click({ timeout: 2_000 })
+      await page.getByText("Stub Added", { exact: true }).click({ timeout: 2_000 })
     }).toPass({ timeout: listRead })
-    await start.getByRole("textbox", { name: "Message" }).fill("Use the new model")
-    await start.getByRole("button", { name: "Send", exact: true }).click()
+    const picker = page.getByRole("dialog", { name: "Choose model" })
+    await page.getByRole("button", { name: "Choose model, Stub Added" }).click()
+    await expect(picker.getByRole("heading", { level: 3 }).first()).toHaveText("OpenAI subscription")
+    await expect(picker.getByText("Disconnected")).toHaveCount(0)
+    await expect(picker.getByText("Stub Free", { exact: true })).toBeVisible()
+    await page.keyboard.press("Escape")
+    const message = page.getByRole("textbox", { name: "Message" })
+    const send = page.getByRole("button", { name: "Send", exact: true })
+    const warning = page.getByRole("dialog", { name: "Use Ren credits?" })
+    await message.fill("Use the new model")
+    await message.press("Enter")
+    await expect(warning).toHaveAccessibleDescription(
+      /Stub Added.*Ren credits at API\s+rates.*subscription won’t be used/,
+    )
+    await warning.getByRole("checkbox").check()
+    await warning.getByRole("button", { name: "Cancel" }).click()
+    await expect(message).toHaveValue("Use the new model")
+    await send.click()
+    await expect(warning.getByRole("checkbox")).not.toBeChecked()
+    await warning.getByRole("button", { name: "Send with credits" }).click()
     await expect(page).toHaveURL(/\/sessions\/ses_\w+$/, { timeout: brainStart })
     await expect(page.getByText("stub reply")).toBeVisible({ timeout: brainStart })
-    await expect(page.getByRole("button", { name: /^Choose model, Stub Added/ })).toBeVisible()
+    const context = page.getByRole("button", { name: /^Context .* used$/ })
+    await expect(context).toContainText("$0.00")
+    await context.click()
+    await expect(page.getByText("Cost", { exact: true })).toBeVisible()
+    await page.keyboard.press("Escape")
+    await message.fill("Second message")
+    await message.press("Enter")
+    await warning.getByRole("checkbox").check()
+    await warning.getByRole("button", { name: "Send with credits" }).click()
+    await expect(page.getByText("stub reply", { exact: true })).toHaveCount(2, { timeout: brainStart })
+    await page.reload()
+    await message.fill("Third message")
+    await send.click()
+    await expect(page.getByText("stub reply", { exact: true })).toHaveCount(3, { timeout: brainStart })
+    await access(0)
+    await page.reload()
+    await message.fill("Keep this draft")
+    await send.click()
+    const hint = page.getByRole("tooltip")
+    for (const name of ["Stub Added", "Second Model"]) {
+      const unavailable = picker.getByRole("button", { name, exact: true })
+      await expect(unavailable).toBeDisabled()
+      await unavailable.hover()
+      await expect(hint).toHaveText(`Add Ren credits to use ${name}.`)
+    }
+    await picker.getByRole("heading", { name: "Ren credits" }).hover()
+    await expect(hint).toBeHidden()
+    await picker.getByText("Stub Seat", { exact: true }).click()
+    await expect(message).toHaveValue("Keep this draft")
+    await expect(page.getByRole("button", { name: "Choose model, Stub Seat" })).toBeVisible()
+    await expect(context).toBeVisible()
+    await expect(context).toHaveText("")
+    await context.click()
+    await expect(page.getByText("Context", { exact: true })).toBeVisible()
+    await expect(page.getByText("Cost", { exact: true })).toHaveCount(0)
   } finally {
     await page.request.post(controlURL, { data: defaults })
   }

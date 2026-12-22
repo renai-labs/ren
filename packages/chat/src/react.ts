@@ -244,6 +244,17 @@ const useRefreshable = <A, E>(atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>) =>
   refresh: useAtomRefresh(atom),
 })
 
+export function useChildHistory(view: ChatAtoms.View) {
+  const atoms = useAtoms()
+  const read = useRefreshable(atoms.reader(view))
+  const boot = useAtomValue(atoms.boot(view.root))
+  return {
+    failed: AsyncResult.isFailure(read.result),
+    stopped: AsyncResult.isSuccess(boot) && boot.value._tag === "Stopped",
+    retry: read.refresh,
+  }
+}
+
 export const useFolder = (view: ChatAtoms.PathView) => useRefreshable(useAtoms().folder(view))
 
 export const useFolders = (root: Session.ID, opened: ReadonlyArray<string>) => {

@@ -5,8 +5,7 @@ import { Routing } from "../lib/routing.js"
 
 export const Route = createFileRoute("/login")({
   head: () => ({ meta: [{ title: "Sign in · Ren" }] }),
-  validateSearch: Routing.AuthSearch,
-  beforeLoad: (options) => Routing.signedOutGuard(options.context, options.search),
+  ...Routing.signedOut,
   pendingComponent: AppBoot,
   component: LoginPage,
 })

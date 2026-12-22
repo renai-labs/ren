@@ -1,5 +1,6 @@
 export * as Tasks from "./tasks.js"
 
+import { Search } from "../search.js"
 import { queryOptions } from "@tanstack/react-query"
 import type {
   Ren,
@@ -9,7 +10,6 @@ import type {
   TaskListInput,
   TaskUpdateInput,
 } from "../generated/index.js"
-import { Search } from "../search.js"
 
 type Client = ReturnType<typeof Ren.make>
 
@@ -65,7 +65,12 @@ export function listInput(given: Filters | undefined, space?: string): Filter {
   }
 }
 
-export const searchInput = (input: Filter, search: string): Filter => (search ? { ...treeInput(input), search } : input)
+export function searchInput(input: Filter, search: string): Filter {
+  if (!search) return input
+  const filter = { ...input, search }
+  delete filter.parentId
+  return filter
+}
 
 export const filterValues = (task: TaskInfo, userId?: string): Record<string, ReadonlyArray<string>> => ({
   space: [task.spaceId],
@@ -95,12 +100,16 @@ export const order = (display: { readonly orderBy: string; readonly direction: s
   }
 }
 
-const wordRank = (task: TaskInfo, word: string) => {
-  const identifier = task.identifier.toLowerCase()
-  if (word === identifier || word.replace(/^#/u, "") === String(task.number)) return 0
+const term = (word: string) => {
+  const match = /^(?:#|(?<prefix>.+)-)?(?<number>\d{1,9})$/u.exec(word)?.groups
+  return { word, number: Number(match?.number), prefix: match?.prefix }
+}
+
+const wordRank = (task: TaskInfo, { word, number, prefix }: ReturnType<typeof term>) => {
+  if (number === task.number && (!prefix || task.identifier.toLowerCase() === `${prefix}-${number}`)) return 0
   const title = task.title.toLowerCase()
   if (title.split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(word))) return 1
-  if (title.includes(word) || (!/^[a-z][a-z0-9]*-\d+$/u.test(word) && identifier.startsWith(word))) return 2
+  if (title.includes(word)) return 2
   if (
     task.description?.toLowerCase().includes(word) ||
     task.labels.some((label) => label.name.toLowerCase().includes(word))
@@ -109,10 +118,7 @@ const wordRank = (task: TaskInfo, word: string) => {
   return 4
 }
 
-export const treeInput = (input: Filter): Filter => {
-  const { parentId: _parentId, ...rest } = input
-  return rest
-}
+export const treeInput = (spaceId?: string): Filter => ({ includeDone: true, ...(spaceId && { spaceId }) })
 
 export type Branch = "middle" | "last"
 
@@ -142,11 +148,15 @@ export const tops = <A extends { readonly id: string; readonly parentId: string 
   return all.filter((task) => !task.parentId || !ids.has(task.parentId))
 }
 
-export const search = (tasks: ReadonlyArray<TaskInfo>, text: string, order: (a: TaskInfo, b: TaskInfo) => number) =>
-  tasks
-    .map((task) => ({ task, rank: Math.max(0, ...Search.words(text).map((word) => wordRank(task, word))) }))
+export function search(tasks: ReadonlyArray<TaskInfo>, text: string, order: (a: TaskInfo, b: TaskInfo) => number) {
+  const words = Search.words(text).map(term)
+  if (!words.length) return tasks.toSorted(order)
+  return tasks
+    .map((task) => ({ task, rank: Math.max(...words.map((word) => wordRank(task, word))) }))
+    .filter((match) => match.rank < 4)
     .toSorted((a, b) => a.rank - b.rank || order(a.task, b.task))
     .map((match) => match.task)
+}
 
 export type Patch = Omit<TaskUpdateInput, "id">
 

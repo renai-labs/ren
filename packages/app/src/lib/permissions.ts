@@ -3,214 +3,106 @@ export * as Permissions from "./permissions.js"
 import { Permission } from "@ren/schema/permission"
 import { Schema } from "effect"
 
-export type Decision = Permission.RuleEffect | "allow"
+export const effects = Permission.RuleEffect.literals
+export const decisions = ["allow", ...effects] as const
+type Decision = (typeof decisions)[number]
 
-export type Rule = Permission.Rule
+type Rule = Permission.Rule
 
-export interface Action {
-  readonly action: string
-  readonly label: string
-  readonly description: string
-  readonly common: boolean
-  readonly denyOnly: boolean
-  readonly pattern?: {
-    readonly label: string
-    readonly placeholder: string
-    readonly noun: string
-    readonly help: string
-  }
-}
-
-export const actions: ReadonlyArray<Action> = [
-  {
-    action: "read",
-    label: "Read files",
-    description: "Open and inspect files.",
-    common: true,
-    denyOnly: false,
-    pattern: {
-      label: "File path",
-      placeholder: "secrets/*",
-      noun: "file",
-      help: "A path inside the chat folder, or an absolute path outside it.",
-    },
-  },
-  {
-    action: "edit",
-    label: "Edit files",
-    description: "Create, change and patch files.",
-    common: true,
-    denyOnly: false,
-    pattern: {
-      label: "File path",
-      placeholder: "*.env",
-      noun: "file",
-      help: "A path inside the chat folder, or an absolute path outside it.",
-    },
-  },
-  {
-    action: "shell",
-    label: "Run commands",
-    description: "Run commands in the terminal.",
-    common: true,
-    denyOnly: false,
-    pattern: {
-      label: "Command",
-      placeholder: "git push *",
-      noun: "command",
-      help: "Checked against each command. “git push *” also matches “git push”.",
-    },
-  },
-  {
-    action: "webfetch",
-    label: "Fetch web pages",
-    description: "Read content from URLs.",
-    common: true,
-    denyOnly: false,
-    pattern: { label: "URL", placeholder: "https://internal.example.com/*", noun: "URL", help: "The full URL." },
-  },
-  {
-    action: "websearch",
-    label: "Search the web",
-    description: "Run internet searches.",
-    common: true,
-    denyOnly: false,
-    pattern: { label: "Search query", placeholder: "*salaries*", noun: "search", help: "The search query." },
-  },
-  {
-    action: "subagent",
-    label: "Use subagents",
-    description: "Hand work to other agents.",
-    common: true,
-    denyOnly: false,
-    pattern: { label: "Agent name", placeholder: "general", noun: "agent", help: "The name of the subagent." },
-  },
-  {
-    action: "skill",
-    label: "Load skills",
-    description: "Load specialized instructions.",
-    common: true,
-    denyOnly: false,
-    pattern: { label: "Skill", placeholder: "deploy-*", noun: "skill", help: "The skill’s ID." },
-  },
-  {
-    action: "external_directory",
-    label: "Use folders outside the chat",
-    description: "Read and change files outside the chat’s folder.",
-    common: true,
-    denyOnly: false,
-    pattern: { label: "Folder", placeholder: "/etc/*", noun: "folder", help: "An absolute path ending in /*." },
-  },
-  {
-    action: "question",
-    label: "Ask questions",
-    description: "Stop and ask someone in the chat.",
-    common: true,
-    denyOnly: true,
-  },
-  {
-    action: "execute",
-    label: "Run code",
-    description: "Run code that calls apps and tools (Code Mode).",
-    common: true,
-    denyOnly: true,
-  },
-  {
-    action: "glob",
-    label: "Find files",
-    description: "List files by name.",
-    common: false,
-    denyOnly: false,
-    pattern: {
-      label: "Search pattern",
-      placeholder: "**/*.pem",
-      noun: "pattern",
-      help: "The pattern the agent searches for.",
-    },
-  },
-  {
-    action: "grep",
-    label: "Search in files",
-    description: "Search file contents.",
-    common: false,
-    denyOnly: false,
-    pattern: {
-      label: "Search pattern",
-      placeholder: "password",
-      noun: "pattern",
-      help: "The pattern the agent searches for.",
-    },
-  },
-  { action: "write", label: "Write files", description: "Write whole files.", common: false, denyOnly: true },
-  { action: "patch", label: "Patch files", description: "Apply patches to files.", common: false, denyOnly: true },
-]
-
-const byAction = new Map(actions.map((each) => [each.action, each]))
-
-export const find = (action: string) => byAction.get(action)
-
-export const other = "other"
-
-export interface Draft {
-  readonly choice: string
-  readonly tool: string
-  readonly pattern: string
-  readonly effect: Permission.RuleEffect
-}
-
-export const draftOf = (rule: Rule | undefined): Draft => {
-  if (!rule) return { choice: "shell", tool: "", pattern: "", effect: "ask" }
-  const known = byAction.has(rule.action)
-  return {
-    choice: known ? rule.action : other,
-    tool: known ? "" : rule.action,
-    pattern: rule.resource,
-    effect: rule.effect,
-  }
-}
-
-const anyPattern = { label: "Pattern", placeholder: "*", noun: "use", help: "What the tool works on." }
-
-export const patternOf = (choice: string) => find(choice)?.pattern ?? anyPattern
-
-export const isPatterned = (draft: Draft) => draft.choice === other || find(draft.choice)?.pattern !== undefined
-
-export const isDenyOnly = (draft: Draft) => find(draft.choice)?.denyOnly ?? false
-
-export const ruleOf = (draft: Draft): Rule => ({
-  action: draft.choice === other ? draft.tool.trim() : draft.choice,
-  resource: isPatterned(draft) ? draft.pattern.trim() : "*",
-  effect: isDenyOnly(draft) ? "deny" : draft.effect,
+const pattern = (label: string, placeholder: string, noun: string, help: string) => ({
+  label,
+  placeholder,
+  noun,
+  help: `${help} * matches any text, and * alone matches every ${noun}.`,
 })
 
-export interface Problem {
-  readonly field: "tool" | "pattern"
-  readonly message: string
+const file = (example: string) =>
+  pattern("File path", example, "file", "A path inside the chat folder, or an absolute path outside it.")
+
+const search = (example: string) => pattern("Search pattern", example, "pattern", "The pattern the agent searches for.")
+
+const command = pattern(
+  "Command",
+  "git push *",
+  "command",
+  "Checked against each command. “git push *” also matches “git push”.",
+)
+const url = pattern("URL", "https://internal.example.com/*", "URL", "The full URL.")
+const query = pattern("Search query", "*salaries*", "search", "The search query.")
+const agent = pattern("Agent name", "general", "agent", "The name of the subagent.")
+const skill = pattern("Skill", "deploy-*", "skill", "The skill’s ID.")
+const folder = pattern("Folder", "/etc/*", "folder", "An absolute path ending in /*.")
+
+const action = (value: string, label: string, description: string, resource?: ReturnType<typeof pattern>) => ({
+  value,
+  label,
+  description,
+  pattern: resource,
+})
+
+export const common = [
+  action("read", "Read files", "Open and inspect files.", file("secrets/*")),
+  action("edit", "Edit files", "Create, change and patch files.", file("*.env")),
+  action("shell", "Run commands", "Run commands in the terminal.", command),
+  action("webfetch", "Fetch web pages", "Read content from URLs.", url),
+  action("websearch", "Search the web", "Run internet searches.", query),
+  action("subagent", "Use subagents", "Hand work to other agents.", agent),
+  action("skill", "Load skills", "Load specialized instructions.", skill),
+  action(
+    "external_directory",
+    "Use folders outside the chat",
+    "Read and change files outside the chat’s folder.",
+    folder,
+  ),
+  action("question", "Ask questions", "Stop and ask someone in the chat."),
+  action("execute", "Run code", "Run code that calls apps and tools (Code Mode)."),
+]
+
+const actions = [
+  ...common,
+  action("glob", "Find files", "List files by name.", search("**/*.pem")),
+  action("grep", "Search in files", "Search file contents.", search("password")),
+  action("write", "Write files", "Write whole files."),
+  action("patch", "Patch files", "Apply patches to files."),
+]
+
+export const byAction = new Map(actions.map((each) => [each.value, each]))
+
+const other = "other"
+export const choices = [...actions, { value: other, label: "Other tool…" }]
+
+export function draftOf(rule: Rule = { action: "shell", resource: "", effect: "ask" }) {
+  const choice = byAction.get(rule.action)?.value
+  return { choice: choice ?? other, tool: choice ? "" : rule.action, pattern: rule.resource, effect: rule.effect }
 }
 
-export const problemOf = (draft: Draft, siblings: ReadonlyArray<Rule>, scopeName: string): Problem | undefined => {
-  const rule = ruleOf(draft)
-  if (!rule.action) return { field: "tool", message: "Enter the tool’s name." }
-  if (!rule.resource)
-    return {
-      field: "pattern",
-      message: `Enter a pattern, or * for every ${patternOf(draft.choice).noun}.`,
-    }
-  if (!siblings.some((each) => same(each, rule))) return undefined
-  return {
-    field: isPatterned(draft) ? "pattern" : "tool",
-    message: `${scopeName} already has a rule for ${rule.resource === "*" ? "this action" : rule.resource}.`,
+const anyPattern = pattern("Pattern", "*", "use", "What the tool works on.")
+
+export function editor(draft: ReturnType<typeof draftOf>) {
+  const known = byAction.get(draft.choice)
+  const pattern = known ? known.pattern : anyPattern
+  const rule: Rule = {
+    action: known?.value ?? draft.tool.trim(),
+    resource: pattern ? draft.pattern.trim() : "*",
+    effect: pattern ? draft.effect : "deny",
   }
+  const validate = (rules: Permission.RuleList, index: number, scope: string) => {
+    if (!rule.action) return { field: "tool", message: "Enter the tool’s name." }
+    if (pattern && !rule.resource)
+      return { field: "pattern", message: `Enter a pattern, or * for every ${pattern.noun}.` }
+    if (!rules.some((each, i) => i !== index && each.action === rule.action && each.resource === rule.resource)) return
+    return {
+      field: pattern ? "pattern" : "action",
+      message: `${scope} already has a rule for ${rule.resource === "*" ? "this action" : rule.resource}.`,
+    }
+  }
+  return { known, pattern, rule, validate }
 }
 
-export const effectLabels: Record<Permission.RuleEffect, string> = { ask: "Ask first", deny: "Never" }
+export const isStricter = (left: Decision, right: Decision) => decisions.indexOf(left) > decisions.indexOf(right)
 
-const rank: Record<Decision, number> = { allow: 0, ask: 1, deny: 2 }
-
-export const isStricter = (left: Decision, right: Decision) => rank[left] > rank[right]
-
-export const strictest = (effects: ReadonlyArray<Decision>) =>
-  effects.reduce<Decision>((worst, effect) => (isStricter(effect, worst) ? effect : worst), "allow")
+export const strictest = <R extends Rule>(rules: readonly R[]) =>
+  rules.find((rule) => rule.effect === "deny") ?? rules.at(0)
 
 const special = /[.+^${}()|[\]\\]/g
 
@@ -219,27 +111,19 @@ const matches = (input: string, pattern: string) => {
   return new RegExp(`^${escaped.endsWith(" .*") ? `${escaped.slice(0, -3)}( .*)?` : escaped}$`, "s").test(input)
 }
 
-export const defaultOf = (rules: ReadonlyArray<Rule>, action: string) =>
-  strictest(rules.filter((rule) => rule.resource === "*" && matches(action, rule.action)).map((rule) => rule.effect))
+export const defaults = <R extends Rule>(rules: readonly R[], action: string) =>
+  rules.filter((rule) => rule.resource === "*" && matches(action, rule.action))
 
-export const withDefault = (rules: ReadonlyArray<Rule>, action: string, effect: Decision): ReadonlyArray<Rule> => {
-  const index = rules.findIndex((rule) => rule.action === action && rule.resource === "*")
-  const rest = rules.filter((rule) => !(rule.action === action && rule.resource === "*"))
+export const withDefault = (rules: Permission.RuleList, action: string, effect: Decision): Permission.RuleList => {
+  const current = (rule: Rule) => rule.action === action && rule.resource === "*"
+  const index = rules.findIndex(current)
+  const rest = rules.filter((rule) => !current(rule))
   if (effect === "allow") return rest
   const rule = { action, resource: "*", effect }
   return index === -1 ? [...rest, rule] : rest.toSpliced(index, 0, rule)
 }
 
-export const covering = (rules: ReadonlyArray<Rule>, rule: Rule) =>
-  rules.find(
-    (each) =>
-      matches(rule.action, each.action) &&
-      matches(rule.resource, each.resource) &&
-      !isStricter(rule.effect, each.effect),
-  )
-
-const same = (left: Rule, right: Rule) => left.action === right.action && left.resource === right.resource
+export const covers = (outer: Rule, rule: Rule) =>
+  !isStricter(rule.effect, outer.effect) && matches(rule.action, outer.action) && matches(rule.resource, outer.resource)
 
 export const parse = Schema.decodeUnknownResult(Schema.fromJsonString(Permission.RuleList))
-
-export const stringify = (rules: ReadonlyArray<Rule>) => JSON.stringify(rules, null, 2)

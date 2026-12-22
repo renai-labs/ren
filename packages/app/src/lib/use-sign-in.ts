@@ -6,6 +6,8 @@ import { errorMessage } from "./errors.js"
 import { RewardToasts } from "./reward-toasts.js"
 import { RouterContext } from "./router-context.js"
 
+export const signInWindow = (platform: Platform.Info) => platform.blankPopup?.() ?? platform.blankTab?.() ?? null
+
 const closed = (tab: Window) =>
   new Promise<void>((resolve) => {
     const timer = setInterval(() => {
@@ -15,22 +17,18 @@ const closed = (tab: Window) =>
     }, 1000)
   })
 
-export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: () => void) {
+export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFinish?: () => void) {
   const platform = Platform.usePlatform()
   const { api, queryClient } = RouterContext.useRouterContext()
   const connect = useMutation(api["credential-connect"].credential.connect.mutationOptions())
   const wait = useMutation({ mutationFn: closed })
   return {
     pending: connect.isPending,
-    start: (
-      profileId: string,
-      item: AppProfileItem,
-      tab: Window | null = platform.blankPopup?.() ?? platform.blankTab?.() ?? null,
-    ) => {
+    start: (profileId: string, item: AppProfileItem, tab: Window | null = signInWindow(platform)) => {
       const before = RewardToasts.snapshot({ queryClient, api })
       if (!("mcp" in item.item)) {
         tab?.close()
-        onFailed?.()
+        onFinish?.()
         return
       }
       connect.mutate(
@@ -54,8 +52,8 @@ export function useSignIn(onOpened?: (item: AppProfileItem) => void, onFailed?: 
           onError: (error) => {
             tab?.close()
             toast.error(`Could not sign in with ${item.name}`, { description: errorMessage(error), duration: Infinity })
-            onFailed?.()
           },
+          onSettled: () => onFinish?.(),
         },
       )
     },

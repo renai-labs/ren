@@ -1,34 +1,27 @@
+import { useSubmission } from "../../components/action-form.js"
 import { AuthError } from "@ren/client"
 import { useState } from "react"
-import { getRouteApi, useNavigate } from "@tanstack/react-router"
-import { Button } from "@ren/ui/button"
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@ren/ui/field"
-import { Input } from "@ren/ui/input"
-import { Spinner } from "@ren/ui/spinner"
-import { AuthLayout, BackButton, FormError } from "../../components/auth-layout.js"
+import { getRouteApi } from "@tanstack/react-router"
+import { FieldDescription } from "@ren/ui/field"
+import { RecoveryLayout } from "../../components/auth-layout.js"
+import { useAuthInput } from "./use-auth-input.js"
+import { Entry, Form } from "./form.js"
 import { RouterContext } from "../../lib/router-context.js"
 
 const route = getRouteApi("/forgot-password")
 
 export function ForgotPasswordPage() {
   const { auth } = RouterContext.useRouterContext()
-  const search = route.useSearch()
-  const navigate = useNavigate()
-  const [email, setEmail] = useState(search.email ?? "")
+  const address = useAuthInput("email", "reset-email", route.useSearch().email)
+  const email = address.value
   const [sentTo, setSentTo] = useState<string>()
-  const [error, setError] = useState("")
-  const [pending, setPending] = useState(false)
-  const send = async () => {
-    setError("")
-    setPending(true)
+  const send = useSubmission(async () => {
     const result = await auth.requestPasswordReset({ email })
-    setPending(false)
-    if (result.error === null) setSentTo(email)
-    else setError(AuthError.describe(result.error).message)
-  }
-  const back = () => void navigate({ to: "/login" })
+    if (result.error) return AuthError.describe(result.error).message
+    return setSentTo(email)
+  })
   return (
-    <AuthLayout title={sentTo ? "Check your email" : "Reset your password"} description="">
+    <RecoveryLayout title={sentTo ? "Check your email" : "Reset your password"}>
       <output className="block empty:hidden">
         {sentTo ? (
           <div className="flex flex-col text-sm">
@@ -39,39 +32,11 @@ export function ForgotPasswordPage() {
         ) : null}
       </output>
       {sentTo ? null : (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault()
-            void send()
-          }}
-        >
-          <FieldGroup className="gap-4">
-            <FormError>{error}</FormError>
-            <FieldDescription>We’ll email you a link to choose a new password.</FieldDescription>
-            <Field>
-              <FieldLabel htmlFor="reset-email">Email</FieldLabel>
-              <Input
-                className="h-10 bg-card dark:bg-card"
-                id="reset-email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@company.com"
-                // oxlint-disable-next-line jsx-a11y/no-autofocus -- the step exists to take this field
-                autoFocus
-                required
-                value={email}
-                disabled={pending}
-                onChange={(event) => setEmail(event.currentTarget.value)}
-              />
-            </Field>
-            <Button type="submit" className="h-10 w-full" disabled={pending}>
-              {pending ? <Spinner data-icon="inline-start" /> : null}
-              {pending ? "Sending…" : "Send reset instructions"}
-            </Button>
-          </FieldGroup>
-        </form>
+        <Form form={send} native submit="Send reset instructions" busy="Sending…">
+          <FieldDescription>We’ll email you a link to choose a new password.</FieldDescription>
+          <Entry binding={address} focus disabled={send.pending} />
+        </Form>
       )}
-      <BackButton onClick={back}>Back to sign in</BackButton>
-    </AuthLayout>
+    </RecoveryLayout>
   )
 }

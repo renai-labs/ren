@@ -1,140 +1,81 @@
+import { part, variantPart } from "../lib/part.js"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
-import { Label } from "#components/label"
 import { Separator } from "#components/separator"
 
-function FieldSet({ className, ...props }: React.ComponentProps<"fieldset">) {
-  return (
-    <fieldset
-      data-slot="field-set"
-      className={cn(
-        "flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
+export const FieldSet = part(
+  "fieldset",
+  "field-set",
+  "flex flex-col gap-4 has-[>[data-slot=checkbox-group]]:gap-3 has-[>[data-slot=radio-group]]:gap-3",
+)
 
-function FieldLegend({
-  className,
-  variant = "legend",
-  ...props
-}: React.ComponentProps<"legend"> & { variant?: "legend" | "label" }) {
-  return (
-    <legend
-      data-slot="field-legend"
-      data-variant={variant}
-      className={cn("mb-1.5 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base", className)}
-      {...props}
-    />
-  )
-}
+export const FieldLegend = variantPart<"legend", { variant: "legend" | "label" }>(
+  "legend",
+  "field-legend",
+  { variant: "legend" },
+  "mb-1.5 font-medium data-[variant=label]:text-sm data-[variant=legend]:text-base",
+)
 
-function FieldGroup({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-group"
-      className={cn(
-        "group/field-group @container/field-group flex w-full flex-col gap-5 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
+export const FieldGroup = part(
+  "div",
+  "field-group",
+  "group/field-group @container/field-group flex w-full flex-col gap-5 data-[slot=checkbox-group]:gap-3 *:data-[slot=field-group]:gap-4",
+)
 
 const fieldVariants = cva("group/field flex w-full gap-2 data-[invalid=true]:text-destructive", {
   variants: {
     orientation: {
       vertical: "flex-col *:w-full [&>.sr-only]:w-auto",
       horizontal:
-        "flex-row items-center has-[>[data-slot=field-content]]:items-start *:data-[slot=field-label]:flex-auto has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
-      responsive:
-        "flex-col *:w-full @md/field-group:flex-row @md/field-group:items-center @md/field-group:*:w-auto @md/field-group:has-[>[data-slot=field-content]]:items-start @md/field-group:*:data-[slot=field-label]:flex-auto [&>.sr-only]:w-auto @md/field-group:has-[>[data-slot=field-content]]:[&>[role=checkbox],[role=radio]]:mt-px",
+        "flex-row items-center has-[>[data-slot=field-content]]:items-start *:data-[slot=field-label]:flex-auto [&>:is([role=checkbox],[role=radio]):has(~[data-slot=field-content])]:mt-px [&>[data-slot=field-content]~:is([role=checkbox],[role=radio])]:mt-px",
     },
-  },
-  defaultVariants: {
-    orientation: "vertical",
   },
 })
 
-function Field({
-  className,
-  orientation = "vertical",
-  ...props
-}: React.ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
+export const Field = variantPart<"div", VariantProps<typeof fieldVariants>>(
+  "div",
+  "field",
+  { orientation: "vertical" },
+  fieldVariants,
+  { role: "group" },
+)
+
+export const FieldContent = part(
+  "div",
+  "field-content",
+  "group/field-content flex min-w-0 flex-1 flex-col gap-0.5 leading-snug",
+)
+
+export const FieldLabel = part("label", "field-label", [
+  "items-center ui-label! ui-leading-tight! ui-ink-secondary! select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
+  "group/field-label peer/field-label flex w-fit gap-2 group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-focus-visible:border-ring has-[>[data-slot=field]]:has-focus-visible:ring-3 has-[>[data-slot=field]]:has-focus-visible:ring-ring/50 has-[>[data-slot=field]]:has-[:disabled,[data-disabled]]:hover:bg-transparent *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
+  "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
+])
+
+export const FieldTitle = part(
+  "div",
+  "field-label",
+  "flex w-fit items-center gap-2 ui-label! ui-leading-tight! wrap-anywhere ui-ink-secondary! group-data-[disabled=true]/field:opacity-50",
+)
+
+export const FieldDescription = part("p", "field-description", [
+  "text-left ui-hint! text-pretty wrap-break-word [[data-variant=legend]+&]:-mt-1.5",
+  "last:mt-0 nth-last-2:-mt-1",
+  "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
+])
+
+export function FieldSummary(props: { htmlFor?: string; label: React.ReactNode; description: React.ReactNode }) {
+  const Label = props.htmlFor ? FieldLabel : FieldTitle
   return (
-    <div
-      role="group"
-      data-slot="field"
-      data-orientation={orientation}
-      className={cn(fieldVariants({ orientation }), className)}
-      {...props}
-    />
+    <FieldContent>
+      <Label htmlFor={props.htmlFor}>{props.label}</Label>
+      <FieldDescription>{props.description}</FieldDescription>
+    </FieldContent>
   )
 }
 
-function FieldContent({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-content"
-      className={cn("group/field-content flex flex-1 flex-col gap-0.5 leading-snug", className)}
-      {...props}
-    />
-  )
-}
-
-function FieldLabel({ className, ...props }: React.ComponentProps<typeof Label>) {
-  return (
-    <Label
-      data-slot="field-label"
-      className={cn(
-        "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50 has-data-checked:border-primary/30 has-data-checked:bg-primary/5 has-[>[data-slot=field]]:rounded-lg has-[>[data-slot=field]]:border has-[>[data-slot=field]]:hover:bg-muted/50 has-[>[data-slot=field]]:has-focus-visible:border-ring has-[>[data-slot=field]]:has-focus-visible:ring-3 has-[>[data-slot=field]]:has-focus-visible:ring-ring/50 has-[>[data-slot=field]]:has-[:disabled,[data-disabled]]:hover:bg-transparent *:data-[slot=field]:p-2.5 dark:has-data-checked:border-primary/20 dark:has-data-checked:bg-primary/10",
-        "has-[>[data-slot=field]]:w-full has-[>[data-slot=field]]:flex-col",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldTitle({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="field-label"
-      className={cn(
-        "flex w-fit items-center gap-2 text-sm font-medium group-data-[disabled=true]/field:opacity-50",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldDescription({ className, ...props }: React.ComponentProps<"p">) {
-  return (
-    <p
-      data-slot="field-description"
-      className={cn(
-        "text-left text-sm/normal font-normal text-muted-foreground group-has-[[data-orientation=horizontal]]/field:text-balance [[data-variant=legend]+&]:-mt-1.5",
-        "last:mt-0 nth-last-2:-mt-1",
-        "[&>a]:underline [&>a]:underline-offset-4 [&>a:hover]:text-primary",
-        className,
-      )}
-      {...props}
-    />
-  )
-}
-
-function FieldSeparator({
-  children,
-  className,
-  ...props
-}: React.ComponentProps<"div"> & {
-  children?: React.ReactNode
-}) {
+export function FieldSeparator({ children, className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="field-separator"
@@ -155,7 +96,7 @@ function FieldSeparator({
   )
 }
 
-function FieldError({
+export function FieldError({
   className,
   children,
   errors,
@@ -178,31 +119,18 @@ function FieldError({
       messages[0]
     ))
 
-  if (!content) {
-    return null
-  }
-
+  if (!content) return null
   return (
     <div
       role="alert"
       data-slot="field-error"
-      className={cn("text-sm font-normal text-destructive", className)}
+      className={cn(
+        "ui-text-mini! ui-leading-compact! ui-weight-normal! text-pretty wrap-break-word text-destructive!",
+        className,
+      )}
       {...props}
     >
       {content}
     </div>
   )
-}
-
-export {
-  Field,
-  FieldLabel,
-  FieldDescription,
-  FieldError,
-  FieldGroup,
-  FieldLegend,
-  FieldSeparator,
-  FieldSet,
-  FieldContent,
-  FieldTitle,
 }

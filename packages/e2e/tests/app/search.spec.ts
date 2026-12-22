@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test"
-import { appOrigin, createUser, uniqueEmail } from "../lib/servers.js"
+import { Session } from "@ren/schema/session"
+import { appOrigin, client, createOrganization, createSpace, createUser, hold, uniqueEmail } from "../lib/servers.js"
 
 test("searches actions and settings from the sidebar and the keyboard", async ({ page }) => {
   await createUser(page.request, { name: "Ada Lovelace", email: uniqueEmail("search") })
@@ -29,4 +30,35 @@ test("searches actions and settings from the sidebar and the keyboard", async ({
   await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible()
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog", { name: "Search" })).toBeHidden()
+})
+
+test("recent chats stay usable during a remote search", async ({ page }) => {
+  await createOrganization(page.request, { name: "Ada Lovelace" })
+  const spaceId = await createSpace(page.request, "Observatory")
+  const ren = await client(page.request)
+  await ren.session.create({ id: Session.ID.create(), spaceId })
+  await page.goto("/")
+  await page.getByRole("button", { name: "Search", exact: true }).click()
+  const dialog = page.getByRole("dialog", { name: "Search" })
+  const recent = dialog.getByRole("option").filter({ hasText: "Observatory" })
+  await expect(recent).toContainText("New chat")
+  const release = await hold(page, (url) => url.pathname === "/sessions" && url.searchParams.has("search"))
+  const action = dialog.getByRole("option", { name: "Open tasks" })
+  const search = dialog.getByRole("combobox", { name: "Search" })
+  try {
+    await expect(search).toBeFocused()
+    await search.fill("absent")
+    await expect(recent).toHaveCount(0)
+    await search.fill("new chat")
+    await expect(recent).toBeVisible()
+    const sent = page.waitForRequest((request) => new URL(request.url()).searchParams.get("search") === "tasks")
+    await search.fill("tasks")
+    await sent
+    const pending = await action.boundingBox()
+    release()
+    await expect(dialog.getByRole("status", { name: "Searching chats" })).toBeHidden()
+    expect(await action.boundingBox()).toEqual(pending)
+  } finally {
+    release()
+  }
 })

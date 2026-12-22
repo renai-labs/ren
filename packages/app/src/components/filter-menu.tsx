@@ -1,5 +1,5 @@
 import { Search } from "@ren/schema/search"
-import { useState, type ComponentType } from "react"
+import type { ComponentType } from "react"
 import {
   IconCircleDashed,
   IconCube,
@@ -12,22 +12,22 @@ import {
 import { Button } from "@ren/ui/button"
 import { cn } from "cn"
 import {
-  DropdownMenu,
+  Dropdown,
+  DropdownChoices,
   DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
 import { ColorDot } from "@ren/ui/color-dot"
 import { MenuSearch } from "./menu-search.js"
+import type { ChoiceOption } from "./option-select.js"
+import { Picker } from "./picker.js"
+import { plural } from "../lib/format.js"
 
 export type FilterProperty = {
   key: string
@@ -35,16 +35,21 @@ export type FilterProperty = {
   any: string
   icon: ComponentType
   single?: boolean | undefined
-  options: {
-    value: string
-    label: string
-    icon?: ComponentType<{ className?: string | undefined }> | undefined
+  options: (ChoiceOption<string> & {
     color?: string | undefined
     count?: number | undefined
-  }[]
+  })[]
 }
 
 export type Filters = Record<string, string[]>
+type Selection = { properties: FilterProperty[]; value: Filters; onChange: (value: Filters) => void }
+
+const selections = (props: Selection) =>
+  props.properties.map((property) => ({
+    property,
+    selected: props.value[property.key] ?? [],
+    onChange: (values: string[]) => props.onChange({ ...props.value, [property.key]: values }),
+  }))
 
 export const spaceOptions = (spaces: ReadonlyArray<{ id: string; name: string; kind?: string | undefined }>) =>
   spaces.map((space) => ({
@@ -53,205 +58,188 @@ export const spaceOptions = (spaces: ReadonlyArray<{ id: string; name: string; k
     icon: space.kind === "private" ? IconLock : IconCube,
   }))
 
+export const sameValues = (a: readonly string[] = [], b: readonly string[] = []) =>
+  a.length === b.length && a.every((value) => b.includes(value))
+
 export const sameFilters = (left: Filters, right: Filters) =>
-  [...new Set([...Object.keys(left), ...Object.keys(right)])].every((key) => {
-    const a = left[key] ?? []
-    const b = right[key] ?? []
-    return a.length === b.length && a.every((value) => b.includes(value))
-  })
+  Object.keys({ ...left, ...right }).every((key) => sameValues(left[key], right[key]))
 
 export const sidebarAction =
   "size-5 rounded-md text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground [&_svg:not([class*='size-'])]:size-4"
 
-const row = "h-9 gap-3 px-3 data-highlighted:[&_svg]:text-foreground! data-popup-open:[&_svg]:text-foreground!"
-const marked = "min-h-9 gap-2 py-1.5 pr-3 pl-8 *:data-[slot$=indicator]:right-auto *:data-[slot$=indicator]:left-2"
+const surface = "w-60 max-w-(--available-width) [--ui-menu:var(--ui-dialog-palette)]"
 
-export function FilterMenu(props: {
-  label: string
-  properties: FilterProperty[]
-  value: Filters
-  onChange: (value: Filters) => void
-  defaults?: Filters | undefined
-  onSaveDefaults?: (() => void) | undefined
-  noun?: string | undefined
-  trigger?: "toolbar" | "sidebar" | undefined
-}) {
+export function FilterMenu(
+  props: Selection & {
+    label: string
+    defaults?: Filters | undefined
+    onSaveDefaults?: (() => void) | undefined
+    noun?: string | undefined
+    trigger?: "toolbar" | "sidebar" | undefined
+  },
+) {
   const sidebar = props.trigger === "sidebar"
   const defaults = props.defaults ?? {}
   const active = !sameFilters(props.value, defaults)
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            size={sidebar ? "icon-sm" : "icon"}
-            className={sidebar ? cn("relative", sidebarAction) : "relative text-muted-foreground"}
-            aria-label={active ? `${props.label}, filters on` : props.label}
-          />
-        }
-      >
-        <IconFilter2 />
-        {active ? (
-          <span
-            className={
-              sidebar
-                ? "absolute -top-0.5 -right-0.5 size-2 rounded-full bg-ring ring-2 ring-sidebar"
-                : "absolute top-1 right-1 size-2 rounded-full bg-ring ring-2 ring-background"
-            }
-          />
-        ) : null}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align={sidebar ? "start" : "end"} className="w-64">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel className="mb-1">Properties</DropdownMenuLabel>
-          {props.properties.map((property) => {
-            const selected = props.value[property.key] ?? []
-            const set = (values: string[]) => props.onChange({ ...props.value, [property.key]: values })
-            return (
-              <DropdownMenuSub key={property.key}>
-                <DropdownMenuSubTrigger className={row}>
-                  <property.icon />
-                  <span className="flex-1">{property.label}</span>
-                  <span className="text-muted-foreground">{summary(property, selected)}</span>
-                </DropdownMenuSubTrigger>
-                <DropdownMenuSubContent
-                  sideOffset={2}
-                  className={cn("max-h-[min(--spacing(96),var(--available-height))]", props.noun ? "w-60" : "w-56")}
-                >
-                  {property.single ? (
-                    <RadioOptions property={property} selected={selected} onChange={set} />
-                  ) : (
-                    <CheckboxOptions property={property} selected={selected} onChange={set} noun={props.noun} />
-                  )}
-                </DropdownMenuSubContent>
-              </DropdownMenuSub>
-            )
-          })}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator className="mx-0 my-1" />
-        <DropdownMenuGroup className="flex gap-1">
-          <DropdownMenuItem
-            className="h-8 flex-1 justify-center text-muted-foreground"
-            disabled={!active}
-            onClick={() => props.onChange(defaults)}
-          >
-            <IconRestore />
-            Reset
-          </DropdownMenuItem>
-          {props.onSaveDefaults ? (
-            <DropdownMenuItem className="h-8 flex-1 justify-center" disabled={!active} onClick={props.onSaveDefaults}>
-              <IconDeviceFloppyFilled />
-              Save
-            </DropdownMenuItem>
+    <Dropdown
+      trigger={
+        <Button
+          variant="ghost"
+          size={sidebar ? "icon-sm" : "icon"}
+          className={sidebar ? cn("relative", sidebarAction) : "relative text-muted-foreground"}
+          aria-label={active ? `${props.label}, filters on` : props.label}
+        >
+          <IconFilter2 />
+          {active ? (
+            <span
+              className={cn(
+                "absolute size-2 rounded-full bg-ring ring-2",
+                sidebar ? "-top-0.5 -right-0.5 ring-sidebar" : "top-1 right-1 ring-background",
+              )}
+            />
           ) : null}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  )
-}
-
-function RadioOptions(props: { property: FilterProperty; selected: string[]; onChange: (values: string[]) => void }) {
-  const property = props.property
-  return (
-    <DropdownMenuRadioGroup
-      value={props.selected[0] ?? ""}
-      onValueChange={(value: string) => props.onChange(value ? [value] : [])}
+        </Button>
+      }
+      align={sidebar ? "start" : "end"}
+      className={surface}
     >
-      {[
-        {
-          value: "",
-          label: property.any,
-          icon: property.options.some((option) => option.icon) ? IconCircleDashed : undefined,
-        },
-        ...property.options,
-      ].map((option) => (
-        <DropdownMenuRadioItem key={option.value} value={option.value} className={marked}>
-          <OptionMark option={option} />
-          <span className="min-w-0 flex-1 break-words">{option.label}</span>
-        </DropdownMenuRadioItem>
-      ))}
-    </DropdownMenuRadioGroup>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel className="mb-1">Filter by</DropdownMenuLabel>
+        {selections(props).map((selection) => {
+          const { property, selected } = selection
+          return (
+            <DropdownMenuSub key={property.key}>
+              <DropdownMenuSubTrigger>
+                <property.icon />
+                <span className="flex-1 whitespace-nowrap">{property.label}</span>
+                {selected.length || sidebar ? (
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">{summary(property, selected)}</span>
+                ) : null}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent sideOffset={2} className={surface}>
+                <PropertyOptions {...selection} noun={props.noun} />
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )
+        })}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator className="mx-0 my-1" />
+      <DropdownMenuGroup className="flex gap-1">
+        <DropdownMenuItem
+          className="h-8 flex-1 justify-center text-muted-foreground"
+          disabled={!active}
+          onClick={() => props.onChange(defaults)}
+        >
+          <IconRestore />
+          Reset
+        </DropdownMenuItem>
+        {props.onSaveDefaults ? (
+          <DropdownMenuItem className="h-8 flex-1 justify-center" disabled={!active} onClick={props.onSaveDefaults}>
+            <IconDeviceFloppyFilled />
+            Save
+          </DropdownMenuItem>
+        ) : null}
+      </DropdownMenuGroup>
+    </Dropdown>
   )
-}
-
-function OptionMark(props: { option: FilterProperty["options"][number] }) {
-  if (props.option.color) return <ColorDot color={props.option.color} className="mx-1" />
-  return props.option.icon ? <props.option.icon /> : null
 }
 
 function summary(property: FilterProperty, selected: ReadonlyArray<string>) {
   if (selected.length === 0) return property.any
-  if (selected.length === 1) return property.options.find((option) => option.value === selected[0])?.label
+  if (selected.length === 1)
+    return property.options.find((option) => option.value === selected[0])?.label ?? "1 selected"
   return `${selected.length} selected`
 }
 
-function CheckboxOptions(props: {
-  property: FilterProperty
-  selected: string[]
-  onChange: (values: string[]) => void
-  noun?: string | undefined
-}) {
-  const [query, setQuery] = useState("")
-  const options = props.property.options.filter((option) => Search.matches(query, option.label))
-  return (
+export function PropertyOptions(
+  props:
+    | (ReturnType<typeof selections>[number] & { noun?: string | undefined })
+    | { options: FilterProperty["options"]; onChoose: (value: string) => void },
+) {
+  const options = "options" in props ? props.options : props.property.options
+  const { input, shown } = Picker.useFilter(options, (option) => [option.label])
+  const search = options.length > 5 ? <MenuSearch {...input} placeholder="Filter…" /> : null
+  const content = (option: FilterProperty["options"][number]) => (
     <>
-      {props.property.options.length > 5 ? (
-        <MenuSearch value={query} onChange={setQuery} placeholder="Filter…" />
+      {option.color ? <ColorDot color={option.color} className="mx-1" /> : null}
+      {!option.color && option.icon ? <option.icon /> : null}
+      <span className="min-w-0 flex-1 break-words">{option.label}</span>
+      {"noun" in props && !props.property.single && props.noun && option.count !== undefined ? (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{plural(option.count, props.noun)}</span>
       ) : null}
-      {options.length === 0 ? <div className="px-3 py-2 text-sm text-muted-foreground">No results</div> : null}
-      {options.map((option) => (
-        <DropdownMenuCheckboxItem
-          key={option.value}
-          checked={props.selected.includes(option.value)}
-          className={marked}
-          closeOnClick={false}
-          onCheckedChange={(checked) =>
-            props.onChange(
-              checked ? [...props.selected, option.value] : props.selected.filter((value) => value !== option.value),
-            )
-          }
-        >
-          <OptionMark option={option} />
-          <span className="min-w-0 flex-1 break-words">{option.label}</span>
-          {props.noun && option.count !== undefined ? (
-            <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-              {option.count} {option.count === 1 ? props.noun : `${props.noun}s`}
-            </span>
-          ) : null}
-        </DropdownMenuCheckboxItem>
-      ))}
     </>
+  )
+  if ("property" in props && props.property.single) {
+    const icon = options.some((option) => option.icon) ? IconCircleDashed : undefined
+    const any = { value: "", label: props.property.any, icon }
+    return (
+      <>
+        {search}
+        <DropdownChoices
+          value={props.selected[0] ?? ""}
+          onChange={(value) => props.onChange(value ? [value] : [])}
+          item={{ closeOnClick: false }}
+          choices={[any, ...shown].map((option) => ({ value: option.value, label: content(option) }))}
+        />
+      </>
+    )
+  }
+  return (
+    <DropdownMenuGroup>
+      {search}
+      {shown.length === 0 ? (
+        <div className="px-3 py-2 text-sm text-muted-foreground">{Search.empty(input.value, "No options")}</div>
+      ) : null}
+      {shown.map((option) => {
+        const item = { "aria-label": option.label, children: content(option) }
+        if ("onChoose" in props)
+          return <DropdownMenuItem key={option.value} {...item} onClick={() => props.onChoose(option.value)} />
+        return (
+          <DropdownMenuCheckboxItem
+            key={option.value}
+            {...item}
+            checked={props.selected.includes(option.value)}
+            closeOnClick={false}
+            onCheckedChange={(checked) =>
+              props.onChange(
+                checked ? [...props.selected, option.value] : props.selected.filter((value) => value !== option.value),
+              )
+            }
+          />
+        )
+      })}
+    </DropdownMenuGroup>
   )
 }
 
-export function FilterChips(props: {
-  properties: FilterProperty[]
-  value: Filters
-  onChange: (value: Filters) => void
-}) {
-  const on = props.properties.filter((property) => (props.value[property.key] ?? []).length > 0)
+export function FilterChips(props: Selection) {
+  const on = selections(props).filter((item) => item.selected.length > 0)
   if (on.length === 0) return null
   return (
-    <div className="flex flex-wrap items-center gap-1">
-      {on.map((property) => {
-        const selected = props.value[property.key] ?? []
+    <div className="flex flex-wrap items-center gap-1 in-data-[slot=filter-chips]:gap-(--ui-space-sm)">
+      {on.map(({ property, selected, onChange }) => {
         const optionLabels = new Map(property.options.map((option) => [option.value, option.label]))
-        const labels = selected.map((value) => optionLabels.get(value) ?? value)
+        const labels = selected.map((value) => optionLabels.get(value) ?? value).join(", ")
         return (
-          <div key={property.key} className="flex h-6.5 items-center divide-x rounded-md border text-xs">
-            <span className="flex h-full items-center gap-1.5 px-2 text-muted-foreground [&_svg]:size-3.5">
+          <div
+            key={property.key}
+            className="flex h-6.5 max-w-full items-center divide-x rounded-md border text-xs in-data-[slot=filter-chips]:overflow-hidden"
+          >
+            <span className="flex h-full shrink-0 items-center gap-1.5 px-2 whitespace-nowrap text-muted-foreground [&_svg]:size-3.5">
               <property.icon />
               {property.label}
             </span>
-            <span className="flex h-full items-center px-2 text-muted-foreground">
+            <span className="flex h-full shrink-0 items-center px-2 whitespace-nowrap text-muted-foreground">
               {selected.length > 1 ? "is any of" : "is"}
             </span>
-            <span className="flex h-full max-w-60 items-center truncate px-2">{labels.join(", ")}</span>
+            <span className="flex h-full max-w-60 min-w-0 items-center px-2" title={labels}>
+              <span className="truncate">{labels}</span>
+            </span>
             <Button
               variant="ghost"
               aria-label={`Remove ${property.label} filter`}
-              onClick={() => props.onChange({ ...props.value, [property.key]: [] })}
+              onClick={() => onChange([])}
               className="h-full rounded-none rounded-r-md border-0 px-1.5 text-muted-foreground [&_svg:not([class*='size-'])]:size-3.5"
             >
               <IconX />

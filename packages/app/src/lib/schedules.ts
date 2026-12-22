@@ -1,6 +1,10 @@
+export * as Schedules from "./schedules.js"
+
 import type { ScheduleRunReason, ScheduleWhen } from "@ren/client"
-import { DateTime, Option } from "effect"
-import { civilDate, formatInZone, localTimeZone, timeZones } from "@ren/ui/time"
+import { Cron, DateTime, Option, Result } from "effect"
+import { civilDate, formatInZone } from "@ren/ui/time"
+
+export { civilDate as dateKey, formatInZone as formatRun, localTimeZone, timeZones } from "@ren/ui/time"
 
 export const runReasons: Readonly<Record<ScheduleRunReason, string>> = {
   previous_run_busy: "The previous run was still working.",
@@ -13,174 +17,175 @@ export const runReasons: Readonly<Record<ScheduleRunReason, string>> = {
 
 export const refreshEvery = 5_000
 
-const frequencies = ["hourly", "daily", "weekdays", "weekly", "monthly", "custom", "once"] as const
-export type Frequency = (typeof frequencies)[number]
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].map((label, index) => ({
+  value: `${(index + 1) % 7}`,
+  label,
+}))
 
-export const weekdays = [
-  { value: "1", label: "Monday" },
-  { value: "2", label: "Tuesday" },
-  { value: "3", label: "Wednesday" },
-  { value: "4", label: "Thursday" },
-  { value: "5", label: "Friday" },
-  { value: "6", label: "Saturday" },
-  { value: "0", label: "Sunday" },
-] as const
+const weekdayNames = new Map<string, string>(weekdays.map((day) => [day.value, day.label.slice(0, 3)]))
 
-const weekdayNames = new Map<string, string>(weekdays.map((day) => [day.value, day.label]))
-
-export const monthDays = Array.from({ length: 31 }, (_, index) => ({
+const monthDays = Array.from({ length: 31 }, (_, index) => ({
   value: `${index + 1}`,
   label: `Day ${index + 1}`,
 }))
 
-export interface Cadence {
+export const frequencies = {
+  hourly: { label: "Hourly", phrase: "Every hour", day: null },
+  daily: { label: "Daily", phrase: "Every day at", day: null },
+  weekdays: { label: "Weekdays", phrase: "Every weekday at", day: null },
+  weekly: { label: "Weekly", phrase: "Every week on", day: { key: "weekday", label: "Day", items: weekdays } },
+  monthly: {
+    label: "Monthly",
+    phrase: "Every month on",
+    day: { key: "monthDay", label: "Day of the month", items: monthDays },
+  },
+  once: { label: "Once", phrase: "Once on", day: "date" },
+  custom: { label: "Custom (cron)", phrase: "Custom schedule", day: null },
+} as const
+export type Frequency = keyof typeof frequencies
+
+const defaults = {
+  time: "09:00",
+  weekday: "1",
+  monthDay: "1",
+  cron: "0 9 * * *",
+  date: "",
+  until: "",
+  untilTime: "",
+}
+
+export interface Cadence extends Readonly<typeof defaults> {
   readonly frequency: Frequency
-  readonly time: string
-  readonly weekday: string
-  readonly monthDay: string
-  readonly cron: string
-  readonly date: string
-  readonly until: string
-  readonly untilTime: string
   readonly timeZone: string
 }
 
-export { localTimeZone, timeZones }
-
+const hourly = "0 * * * *"
 const timePattern = /^([01]\d|2[0-3]):([0-5]\d)$/u
-const datePattern = /^(\d{4})-(\d{2})-(\d{2})$/u
+const datePattern = /^\d{4}-\d{2}-\d{2}$/u
+const fixedTime = /^(\d+) (\d+) (\S+) \* (\S+)$/u
+const weekly = /^[0-6](?:,[0-6])*$/u
+const monthly = /^(?:[1-9]|[12]\d|3[01])$/u
 
 const pad = (value: number) => `${value}`.padStart(2, "0")
 
-const partsOf = (time: string) => {
-  const match = timePattern.exec(time)
-  return match ? { hours: Number(match[1]), minutes: Number(match[2]) } : undefined
+export const dateOfKey = (key: string) => (datePattern.test(key) ? new Date(`${key}T00:00`) : undefined)
+
+const cronOf = ({ frequency, cron, time, weekday, monthDay }: Cadence) => {
+  if (frequency === "custom") return cron.trim()
+  if (frequency === "hourly") return hourly
+  const clock = timePattern.exec(time)
+  if (!clock || frequency === "once") return ""
+  const field = frequencies[frequency].day?.key
+  const day = field === "monthDay" ? monthDay : "*"
+  const defaultDays = frequency === "weekdays" ? "1-5" : "*"
+  const days = field === "weekday" ? weekday : defaultDays
+  return days ? `${Number(clock[2])} ${Number(clock[1])} ${day} * ${days}` : ""
 }
 
-export const dateKey = civilDate
-
-export const dateOfKey = (key: string) => {
-  const day = datePattern.exec(key)
-  return day ? new Date(Number(day[1]), Number(day[2]) - 1, Number(day[3])) : undefined
+export const startCadence = (frequency: Frequency, timeZone: string, current?: Cadence): Cadence => {
+  const base = current ?? { ...defaults, timeZone }
+  if (frequency === "once")
+    return { ...base, frequency, date: base.date || civilDate(new Date(Date.now() + 24 * 60 * 60 * 1000)) }
+  if (frequency === "custom" && current) return { ...base, frequency, cron: cronOf(current) || base.cron }
+  return { ...base, frequency }
 }
 
-const cronOf = (cadence: Cadence) => {
-  if (cadence.frequency === "custom") return cadence.cron.trim()
-  if (cadence.frequency === "hourly") return "0 * * * *"
-  const time = partsOf(cadence.time)
-  if (!time) return ""
-  const head = `${time.minutes} ${time.hours}`
-  if (cadence.frequency === "daily") return `${head} * * *`
-  if (cadence.frequency === "weekdays") return `${head} * * 1-5`
-  if (cadence.frequency === "weekly") return cadence.weekday === "" ? "" : `${head} * * ${cadence.weekday}`
-  return `${head} ${cadence.monthDay} * *`
+export const scheduleOf = (cadence: Cadence | undefined): ScheduleWhen | undefined => {
+  if (!cadence) return
+  const { timeZone, frequency, date, time, untilTime } = cadence
+  const instant = (day: string, clock: string) => {
+    if (!datePattern.test(day) || !timePattern.test(clock)) return
+    const zoned = DateTime.makeZoned(`${day}T${clock}Z`, { timeZone, adjustForTimeZone: true })
+    return Option.isSome(zoned) ? DateTime.formatIso(zoned.value) : undefined
+  }
+  if (frequency === "once") {
+    const at = instant(date, time)
+    return at ? { at } : undefined
+  }
+  const cron = cronOf(cadence)
+  if (!cron) return
+  const until = instant(cadence.until, untilTime || "23:59")
+  return { cron, timeZone, ...(until && { until }) }
 }
 
-const presets = [
-  { frequency: "hourly", pattern: /^0 \* \* \* \*$/u },
-  { frequency: "daily", pattern: /^(\d+) (\d+) \* \* \*$/u },
-  { frequency: "weekdays", pattern: /^(\d+) (\d+) \* \* 1-5$/u },
-  { frequency: "weekly", pattern: /^(\d+) (\d+) \* \* ([0-6](?:,[0-6])*)$/u },
-  { frequency: "monthly", pattern: /^(\d+) (\d+) ([1-9]|[12]\d|3[01]) \* \*$/u },
-] as const
+const next = Option.liftThrowable(Cron.next)
 
-const instantIn = (date: string, time: string, timeZone: string) => {
-  const day = datePattern.exec(date)
-  const clock = partsOf(time)
-  if (!day || !clock) return Option.none()
-  return DateTime.makeZoned(
-    { year: Number(day[1]), month: Number(day[2]), day: Number(day[3]), hour: clock.hours, minute: clock.minutes },
-    { timeZone, adjustForTimeZone: true },
-  )
+export function preview({ cadence, active }: { cadence: Cadence; active: boolean }, now: number) {
+  const custom = cadence.frequency === "custom"
+  if (!active && !custom) return []
+  const count = custom ? 3 : 1
+  const when = scheduleOf(cadence)
+  if (!when) return []
+  if ("at" in when) return Date.parse(when.at) > now ? [formatInZone(when.at, cadence.timeZone)] : []
+  const cron = Result.getOrUndefined(Cron.parse(when.cron, when.timeZone))
+  if (!cron) return []
+  const until = when.until ? Date.parse(when.until) : Infinity
+  const runs: string[] = []
+  let from = now
+  while (runs.length < count) {
+    const found = Option.getOrUndefined(next(cron, from))
+    if (!found || found.getTime() > until) break
+    runs.push(formatInZone(found.toISOString(), when.timeZone))
+    from = found.getTime() + 1000
+  }
+  return runs
 }
 
 const localOf = (instant: string, timeZone: string) => {
-  const parts = DateTime.toParts(DateTime.makeZonedUnsafe(instant, { timeZone }))
-  return {
-    date: `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`,
-    time: `${pad(parts.hour)}:${pad(parts.minute)}`,
-  }
+  const local = DateTime.formatIsoOffset(DateTime.makeZonedUnsafe(instant, { timeZone }))
+  return { date: local.slice(0, 10), time: local.slice(11, 16) }
 }
 
-export const whenOf = (cadence: Cadence): Option.Option<ScheduleWhen> => {
-  if (cadence.frequency === "once")
-    return Option.map(instantIn(cadence.date, cadence.time, cadence.timeZone), (at) => ({
-      at: DateTime.formatIso(at),
-    }))
-  const cron = cronOf(cadence)
-  if (cron === "") return Option.none()
-  const until =
-    cadence.until === "" ? Option.none() : instantIn(cadence.until, cadence.untilTime || "23:59", cadence.timeZone)
-  return Option.some({
-    cron,
-    timeZone: cadence.timeZone,
-    ...Option.match(until, { onNone: () => ({}), onSome: (end) => ({ until: DateTime.formatIso(end) }) }),
-  })
+const recurring = ({ cron, timeZone }: Extract<ScheduleWhen, { cron: string }>): Cadence => {
+  const base = { ...defaults, cron, timeZone, frequency: "custom" } as const
+  if (cron === hourly) return { ...base, frequency: "hourly" }
+  const match = fixedTime.exec(cron)
+  if (!match) return base
+  const time = `${pad(Number(match[2]))}:${pad(Number(match[1]))}`
+  const monthDay = match[3] ?? ""
+  const weekday = match[4] ?? ""
+  if (monthDay === "*") {
+    if (weekday === "*") return { ...base, frequency: "daily", time }
+    if (weekday === "1-5") return { ...base, frequency: "weekdays", time }
+    if (weekly.test(weekday)) return { ...base, frequency: "weekly", time, weekday }
+  }
+  if (weekday === "*" && monthly.test(monthDay)) return { ...base, frequency: "monthly", time, monthDay }
+  return base
 }
 
-export const cadenceOf = (when: ScheduleWhen | undefined, fallbackZone: string): Cadence => {
-  const empty = {
-    frequency: "daily" as Frequency,
-    time: "09:00",
-    weekday: "1",
-    monthDay: "1",
-    cron: "0 9 * * *",
-    date: "",
-    until: "",
-    untilTime: "",
-    timeZone: fallbackZone,
-  }
-  if (!when) return empty
-  if ("at" in when) return { ...empty, frequency: "once", ...localOf(when.at, fallbackZone) }
-  const base = {
-    ...empty,
-    cron: when.cron,
-    timeZone: when.timeZone,
-    ...(when.until && {
-      until: localOf(when.until, when.timeZone).date,
-      untilTime: localOf(when.until, when.timeZone).time,
-    }),
-  }
-  const preset = presets.flatMap((candidate) => {
-    const match = candidate.pattern.exec(when.cron)
-    return match ? [{ frequency: candidate.frequency, match }] : []
-  })[0]
-  if (!preset) return { ...base, frequency: "custom" }
-  if (preset.frequency === "hourly") return { ...base, frequency: "hourly" }
-  const time = `${pad(Number(preset.match[2]))}:${pad(Number(preset.match[1]))}`
-  if (preset.frequency === "weekly") return { ...base, frequency: "weekly", time, weekday: preset.match[3] ?? "1" }
-  if (preset.frequency === "monthly") return { ...base, frequency: "monthly", time, monthDay: preset.match[3] ?? "1" }
-  return { ...base, frequency: preset.frequency, time }
+export const cadenceOf = (when: ScheduleWhen | undefined, timeZone: string): Cadence => {
+  if (!when) return startCadence("daily", timeZone)
+  if ("at" in when) return { ...defaults, frequency: "once", timeZone, ...localOf(when.at, timeZone) }
+  const cadence = recurring(when)
+  if (!when.until) return cadence
+  const end = localOf(when.until, when.timeZone)
+  return { ...cadence, until: end.date, untilTime: end.time }
 }
 
 const clock = (time: string) => {
-  const parts = partsOf(time)
+  const parts = timePattern.exec(time)
   if (!parts) return time
-  return `${parts.hours % 12 || 12}:${pad(parts.minutes)} ${parts.hours < 12 ? "AM" : "PM"}`
+  const hour = Number(parts[1])
+  return `${hour % 12 || 12}:${parts[2]} ${hour < 12 ? "AM" : "PM"}`
 }
 
-const zoneName = (timeZone: string) => timeZone.split("/").at(-1)?.replaceAll("_", " ") ?? timeZone
-
-const describeCadence = (cadence: Cadence) => {
-  const days = cadence.weekday.split(",").flatMap((value) => {
-    const day = weekdayNames.get(value)
-    return day ? [day.slice(0, 3)] : []
-  })
-  return {
-    hourly: "Every hour",
-    daily: `At ${clock(cadence.time)}, every day`,
-    weekdays: `At ${clock(cadence.time)}, every weekday`,
-    weekly: `At ${clock(cadence.time)}, on ${days.join(", ")}`,
-    monthly: `At ${clock(cadence.time)}, on day ${cadence.monthDay} of the month`,
-    custom: `Cron ${cadence.cron.trim()}`,
-    once: "Once",
-  }[cadence.frequency]
+const wordsOf = ({ frequency, cron, time, weekday, monthDay }: Cadence) => {
+  if (frequency === "hourly") return frequencies.hourly.phrase
+  if (frequency === "custom") return `Cron ${cron.trim()}`
+  const at = `At ${clock(time)}, `
+  if (frequency === "monthly") return `${at}on day ${monthDay} of the month`
+  if (frequency === "weekly")
+    return `${at}on ${weekday
+      .split(",")
+      .map((day) => weekdayNames.get(day))
+      .join(", ")}`
+  return `${at}every ${frequency === "weekdays" ? "weekday" : "day"}`
 }
 
 export const describe = (when: ScheduleWhen, viewerZone: string) => {
-  if ("at" in when) return `Once, ${formatRun(when.at, viewerZone)}`
-  const words = describeCadence(cadenceOf(when, when.timeZone))
-  return when.timeZone === viewerZone ? words : `${words} · ${zoneName(when.timeZone)}`
+  if ("at" in when) return `Once, ${formatInZone(when.at, viewerZone)}`
+  const words = wordsOf(recurring(when))
+  if (when.timeZone === viewerZone) return words
+  const zone = when.timeZone.slice(when.timeZone.lastIndexOf("/") + 1)
+  return `${words} · ${zone.replaceAll("_", " ")}`
 }
-
-export const formatRun = formatInZone

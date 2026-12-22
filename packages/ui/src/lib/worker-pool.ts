@@ -7,16 +7,18 @@ export const theme = { dark: "pierre-dark", light: "pierre-light" } as const
 
 export const preferredHighlighter = "highlights"
 
+export const highlighterOptions = {
+  theme,
+  preferredHighlighter,
+  lineDiffType: "word-line",
+  maxLineDiffLength: longLine,
+  tokenizeMaxLineLength: longLine,
+} as const
+
 export const workerPool = () =>
   typeof window === "undefined" || typeof Worker === "undefined"
     ? undefined
     : getOrCreateWorkerPoolSingleton({
         poolOptions: { workerFactory: () => new Worker(workerUrl, { type: "module" }), poolSize: 2 },
-        highlighterOptions: {
-          theme,
-          preferredHighlighter,
-          lineDiffType: "word-line",
-          maxLineDiffLength: longLine,
-          tokenizeMaxLineLength: longLine,
-        },
+        highlighterOptions,
       })

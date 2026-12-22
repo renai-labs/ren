@@ -13,19 +13,16 @@ export const Route = createFileRoute("/join/$token")({
       throw redirect({ to: "/login", search: { redirect: options.location.href } })
   },
   loader: (options) => {
-    const api = options.context.api
+    const context = options.context
     const token = options.params.token
-    if (token.startsWith(OrganizationInviteLink.tokenPrefix))
-      Loader.start(
-        options.context.queryClient.query({
-          ...api["organization-join-link"].preview.queryOptions({ token }),
-          retry: false,
-        }),
-      )
-    else
-      Loader.start(
-        options.context.queryClient.query({ ...api["join-link"].preview.queryOptions({ token }), retry: false }),
-      )
+    Loader.start(
+      token.startsWith(OrganizationInviteLink.tokenPrefix)
+        ? context.queryClient.query({
+            ...context.api["organization-join-link"].preview.queryOptions({ token }),
+            retry: false,
+          })
+        : context.queryClient.query({ ...context.api["join-link"].preview.queryOptions({ token }), retry: false }),
+    )
   },
   pendingComponent: AppBoot,
   component: JoinLinkPage,

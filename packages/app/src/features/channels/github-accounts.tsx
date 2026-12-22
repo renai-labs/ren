@@ -14,16 +14,7 @@ import { ChannelMark } from "../../components/channel-mark.js"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { ConfirmIdentityDialog } from "../../components/confirm-identity-dialog.js"
 import { LoadMore } from "../../components/load-more.js"
-import {
-  Row,
-  Rows,
-  RowsSample,
-  Section,
-  TableCard,
-  TableEmpty,
-  TableSample,
-  useShapeId,
-} from "../../components/page.js"
+import { Row, Rows, RowsSample, Section, TableCard, TableEmpty, TableSample } from "../../components/page.js"
 import { PersonAvatar } from "../../components/person-avatar.js"
 import { Platform } from "../../platform/platform.js"
 import { canAdministerOptions } from "../../lib/auth.js"
@@ -80,7 +71,6 @@ function YourAccount() {
   const search = route.useSearch()
   const navigate = route.useNavigate()
   const me = useMe()
-  const shapeId = useShapeId("github-account")
   const status = useQuery(api["github-account"].get.queryOptions())
   const installed = useQuery({
     ...Channels.installsOptions(api),
@@ -140,7 +130,7 @@ function YourAccount() {
           <AlertDescription>{failed}</AlertDescription>
         </Alert>
       ) : null}
-      <Loading id={shapeId} loading={status.isPending} label="Loading your GitHub account">
+      <Loading loading={status.isPending} label="Loading your GitHub account">
         {found ? (
           <AccountRow
             status={found}
@@ -252,7 +242,6 @@ const pageSize = 50
 function MemberAccounts() {
   const { client } = RouterContext.useRouterContext()
   const me = useMe()
-  const shapeId = useShapeId("github-members")
   const list = useInfiniteQuery({
     queryKey: ["github-member", "list", me.organization.id] as const,
     queryFn: (context) =>
@@ -281,7 +270,7 @@ function MemberAccounts() {
           <AlertDescription>{errorMessage(list.error)}</AlertDescription>
         </Alert>
       ) : null}
-      <Loading id={shapeId} loading={list.isPending} label="Loading member accounts">
+      <Loading loading={list.isPending} label="Loading member accounts">
         {list.isPending ? (
           <TableSample columns={["Member", "GitHub account", "Status"]} />
         ) : (

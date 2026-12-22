@@ -1,74 +1,44 @@
+import type { ComponentProps } from "react"
 import { useNavigate } from "@tanstack/react-router"
 import { ChatReact } from "@ren/chat/react"
-import type { SessionMessage } from "@ren/schema/session/message"
-import type { Session } from "@ren/schema/session"
-import { FileBrowser, OpenFile } from "../../components/file-browser.js"
+import { FileBrowser, OpenFile, type Browse, type BrowserActions } from "../../components/file-browser.js"
 import { DriveFileView } from "../../components/file-preview/drive-file-view.js"
-import { useRefreshOn, useRevalidate } from "../../lib/use-refresh-on.js"
+import { useRevalidate } from "../../lib/use-refresh-on.js"
 import { useWorkspaceFiles, type Expansion } from "../../lib/use-workspace-files.js"
-import { editedPaths } from "./workspace-edits.js"
-import type { FileTarget } from "./workspace-panel.js"
+import { editsOf } from "./workspace-edits.js"
+import type { ChatWorkspace } from "../../lib/chat-workspace.js"
 import { ProjectPicker } from "./project-picker.js"
 import type { WorkspaceProject } from "./workspace-project.js"
 
-function ChatFile(props: {
-  root: Session.ID
-  tab: FileTarget
-  edits: number
-  onOpen: (path: string) => void
-  onFolder: (folder: string) => void
-  onMention: ((path: string) => void) | undefined
-}) {
-  const read = ChatReact.useFile({ root: props.root, path: props.tab.path })
-  useRefreshOn(props.edits, read.refresh)
-  useRevalidate(read)
-  return (
-    <OpenFile
-      read={read}
-      tab={props.tab}
-      browse={{ root: props.root, onOpen: props.onOpen }}
-      onFolder={props.onFolder}
-      onMention={props.onMention}
-    />
-  )
+function ChatFile({
+  edits,
+  ...file
+}: Omit<ComponentProps<typeof OpenFile>, "read"> & { edits: number; browse: Browse }) {
+  const read = ChatReact.useFile({ root: file.browse.root, path: file.tab.path })
+  useRevalidate(edits, read)
+  return <OpenFile {...file} read={read} />
 }
 
-export function FilesTab(props: {
-  root: Session.ID
-  messages: ReadonlyArray<SessionMessage.Info>
-  file: FileTarget | undefined
-  projects: WorkspaceProject.Projects
-  expansion: Expansion
-  onOpen: (path: string, options: { readonly pin: boolean }) => void
-  onChanges: () => void
-  onClose: () => void
-  onMention: ((path: string) => void) | undefined
-  onTerminal: ((folder: string) => void) | undefined
-}) {
-  const edited = editedPaths(props.messages)
-  const projects = props.projects
-  const workspace = useWorkspaceFiles(props.root, edited, projects.current, props.expansion)
-  useRefreshOn(workspace.topFolders, projects.refresh)
-  const tree = {
-    ...workspace,
-    refresh: () => {
-      workspace.refresh()
-      projects.refresh()
+export function FilesTab(
+  props: WorkspaceProject.Scope &
+    BrowserActions & {
+      expansion: Expansion
+      file: ChatWorkspace.FileTarget | undefined
+      onClose: () => void
     },
-  }
+) {
+  const { file, projects, root, onOpen, onMention } = props
+  const edited = editsOf(props.messages).paths
+  const tree = useWorkspaceFiles(props, edited)
   const navigate = useNavigate()
-  const file = props.file
   const drive = file?.drive
   return (
     <FileBrowser
+      {...props}
       tree={tree}
       header={<ProjectPicker projects={projects} />}
-      current={file && !drive ? file.path : undefined}
+      current={drive ? undefined : file?.path}
       open={file !== undefined}
-      onOpen={props.onOpen}
-      onChanges={props.onChanges}
-      onMention={props.onMention}
-      onTerminal={props.onTerminal}
       empty="Open a file from this chat’s environment to read it here."
     >
       {file && drive ? (
@@ -83,15 +53,11 @@ export function FilesTab(props: {
       {file && !drive ? (
         <ChatFile
           key={file.path}
-          root={props.root}
           tab={file}
           edits={edited.filter((path) => path === file.path).length}
-          onOpen={(path) => props.onOpen(path, { pin: false })}
-          onFolder={(folder) => {
-            projects.reveal(folder)
-            tree.reveal(folder)
-          }}
-          onMention={props.onMention}
+          browse={{ root, onOpen: (path) => onOpen(path, { pin: false }) }}
+          onFolder={tree.reveal}
+          onMention={onMention}
         />
       ) : null}
     </FileBrowser>

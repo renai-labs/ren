@@ -5,15 +5,18 @@ import { Option, Schema } from "effect"
 import { useSyncExternalStore } from "react"
 import { Platform } from "../platform/platform.js"
 
-export function make<A>(key: `${string}.v${number}`, schema: Schema.Codec<A>, fallback: A) {
+type Key = ChatSettings.Setting<unknown>["key"]
+
+export function make<A>(key: Key, schema: Schema.Codec<A>, fallback: A) {
   const codec = Schema.fromJsonString(schema)
   const decode = Schema.decodeUnknownOption(codec)
+  const valueOf = (raw: string | undefined) => Option.getOrElse(decode(raw), () => fallback)
   const encode = Schema.encodeSync(codec)
   const initial = encode(fallback)
   let last: { readonly raw: string | undefined; readonly value: A; readonly isDefault: boolean } | undefined
   const cached = (raw: string | undefined) => {
     if (last === undefined || last.raw !== raw) {
-      const value = Option.getOrElse(decode(raw), () => fallback)
+      const value = valueOf(raw)
       last = { raw, value, isDefault: encode(value) === initial }
     }
     return last
@@ -23,9 +26,13 @@ export function make<A>(key: `${string}.v${number}`, schema: Schema.Codec<A>, fa
     fallback,
     isDefault: (storage: Platform.Storage) => cached(storage.get(key)).isDefault,
     decode: (raw: string | undefined) => cached(raw).value,
-    read: (storage: Platform.Storage) => Option.getOrElse(decode(storage.get(key)), () => fallback),
+    read: (storage: Platform.Storage) => valueOf(storage.get(key)),
     write: (storage: Platform.Storage, value: A) => storage.set(key, encode(value)),
   }
+}
+
+export function choice<A extends string | number>(key: Key, values: readonly A[], fallback: NoInfer<A>) {
+  return { ...make(key, Schema.Literals(values), fallback), values }
 }
 
 export const from = <A>(setting: ChatSettings.Setting<A>) => make(setting.key, setting.schema, setting.fallback)
@@ -46,21 +53,21 @@ export function useSetPreference() {
   return <A>(preference: Info<A>, value: A) => preference.write(storage, value)
 }
 
-type Resettable = { readonly key: string; readonly isDefault: (storage: Platform.Storage) => boolean }
-
-export function useAllDefault(preferences: ReadonlyArray<Resettable>) {
-  const storage = Platform.usePlatform().storage
-  return useSyncExternalStore(
-    (listener) => storage.subscribe(() => listener()),
-    () => preferences.every((preference) => preference.isDefault(storage)),
-  )
+export function useSetting<A>(preference: Info<A>) {
+  const set = useSetPreference()
+  return [usePreference(preference), (value: A) => set(preference, value)] as const
 }
+
+type Resettable = { readonly key: string; readonly isDefault: (storage: Platform.Storage) => boolean }
 
 export function useReset(preferences: ReadonlyArray<Resettable>) {
   const storage = Platform.usePlatform().storage
-  return () => {
-    const previous = preferences.map((preference) => ({ key: preference.key, raw: storage.get(preference.key) }))
-    for (const preference of preferences) storage.remove(preference.key)
+  const allDefault = useSyncExternalStore(storage.subscribe, () =>
+    preferences.every((preference) => preference.isDefault(storage)),
+  )
+  const reset = () => {
+    const previous = preferences.map(({ key }) => ({ key, raw: storage.get(key) }))
+    for (const item of previous) storage.remove(item.key)
     return () => {
       for (const item of previous) {
         if (item.raw === undefined) storage.remove(item.key)
@@ -68,4 +75,5 @@ export function useReset(preferences: ReadonlyArray<Resettable>) {
       }
     }
   }
+  return { allDefault, reset }
 }

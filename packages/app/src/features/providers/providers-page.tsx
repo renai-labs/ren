@@ -8,7 +8,7 @@ import { Button, buttonVariants } from "@ren/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@ren/ui/input-group"
 import { Loading } from "@ren/ui/loading"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, useShapeId } from "../../components/page.js"
+import { Page } from "../../components/page.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { ConnectDialog } from "./connect-dialog.js"
@@ -108,7 +108,6 @@ export function ProvidersPage() {
   const list = useQuery({ ...api.provider.list.queryOptions(), retry: false })
   const [query, setQuery] = useState("")
   const [connecting, setConnecting] = useState<ProviderInfo>()
-  const shapeId = useShapeId("providers")
   const search = normalized(useDeferredValue(query))
   const shown = (list.data ?? sample).providers.filter(
     (provider) => !search || normalized(provider.name).includes(search) || normalized(provider.id).includes(search),
@@ -136,7 +135,7 @@ export function ProvidersPage() {
           onChange={(event) => setQuery(event.currentTarget.value)}
         />
       </InputGroup>
-      <Loading id={shapeId} loading={list.isPending} label="Loading providers">
+      <Loading loading={list.isPending} label="Loading providers">
         {list.isError ? <EmptyState>{errorMessage(list.error)}</EmptyState> : null}
         {!list.isError && shown.length === 0 && !list.isPending ? (
           <EmptyState

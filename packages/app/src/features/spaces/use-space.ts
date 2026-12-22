@@ -1,41 +1,27 @@
-import { Seed } from "@ren/client/react"
-import { useMutation, useQuery, useSuspenseQuery } from "@tanstack/react-query"
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query"
 import { getRouteApi } from "@tanstack/react-router"
-import type { SettingsInfo, SpaceInfo } from "@ren/client"
-import { toast } from "@ren/ui/sonner"
-import { errorMessage } from "../../lib/errors.js"
-import { pickerPageSize } from "../../lib/pagination.js"
+import type { AgentPage } from "@ren/client"
+import { Agents } from "../../lib/agents.js"
 import { RouterContext } from "../../lib/router-context.js"
-import type { Runtime } from "../../lib/runtime.js"
 
 const route = getRouteApi("/_authed/_shell/spaces/$spaceId")
 
 export function useSpace() {
-  const { api, queryClient } = RouterContext.useRouterContext()
   const params = route.useParams()
-  return useSuspenseQuery({
-    ...api.space.get.queryOptions({ idOrSlug: params.spaceId }),
-    ...Seed.fromList<SpaceInfo>(queryClient, [api.space.list.queryKey()], params.spaceId),
-  }).data
+  return useSuspenseQuery(RouterContext.useDetail((api) => api.space, params.spaceId)).data
 }
 
-export function useSpaceSettings(spaceId: string) {
+export const spaceAgentsOptions = Agents.pickerOptions
+
+const indexAgents = ({ items }: AgentPage) => ({
+  names: new Map(items.map((agent) => [agent.id, agent.name])),
+  descriptions: new Map(items.map((agent) => [agent.name, agent.description])),
+  ids: new Map(items.map((agent) => [agent.name, agent.id])),
+})
+
+export type FactoryAgents = ReturnType<typeof indexAgents>
+
+export function useFactoryAgents(spaceId: string) {
   const { api } = RouterContext.useRouterContext()
-  const settings = useQuery(api["space-settings"].get.queryOptions({ idOrSlug: spaceId }))
-  const update = useMutation(api["space-settings"].update.mutationOptions())
-  const current: SettingsInfo = settings.data?.settings ?? {}
-  return {
-    loading: settings.isPending,
-    canUpdate: settings.data?.canUpdate ?? false,
-    saving: update.isPending,
-    current,
-    save: (patch: Partial<SettingsInfo>) =>
-      update.mutateAsync(
-        { id: spaceId, settings: { ...current, ...patch } },
-        { onError: (error) => toast.error("Couldn’t save the settings", { description: errorMessage(error) }) },
-      ),
-  }
+  return useQuery({ ...spaceAgentsOptions(api, spaceId), select: indexAgents })
 }
-
-export const spaceAgentsOptions = (api: Runtime.Context["api"], spaceId: string) =>
-  api.agent.list.queryOptions({ spaceId, isSubagent: false, page: 1, pageSize: pickerPageSize })

@@ -20,29 +20,28 @@ const claim = (id: string) => {
 
 export function make() {
   const locks = navigator.locks as LockManager | undefined
-  const state: { release: (() => void) | undefined; pending: boolean } = { release: undefined, pending: false }
+  let release: (() => void) | undefined
+  let pending = false
 
   const sync = () => {
     if (!locks) return
-    if (!focused()) return state.release?.()
-    if (state.release || state.pending) return
-    state.pending = true
+    if (!focused()) {
+      release?.()
+      release = undefined
+      return
+    }
+    if (release || pending) return
+    pending = true
     locks
-      .request(
-        focusLock,
-        { mode: "shared" },
-        () =>
-          new Promise<void>((resolve) => {
-            state.pending = false
-            if (!focused()) return resolve()
-            state.release = () => {
-              state.release = undefined
-              resolve()
-            }
-          }),
-      )
+      .request(focusLock, { mode: "shared" }, () => {
+        pending = false
+        return new Promise<void>((resolve) => {
+          if (!focused()) return resolve()
+          release = resolve
+        })
+      })
       .catch(() => {
-        state.pending = false
+        pending = false
       })
   }
   window.addEventListener("focus", sync)

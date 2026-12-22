@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test"
-import type { APIRequestContext } from "@playwright/test"
+import type { APIRequestContext, Page } from "@playwright/test"
+import { Ren } from "@ren/client"
 import { Schema } from "effect"
 import { ports } from "./env.js"
 
@@ -8,6 +9,20 @@ export const password = "correct horse battery"
 export const serverURL = `http://127.0.0.1:${ports.server}`
 export const appOrigin = `http://127.0.0.1:${ports.app}`
 export const mailboxURL = `http://127.0.0.1:${ports.mailbox}`
+
+export const client = async (request: APIRequestContext) => {
+  const cookie = (await request.storageState()).cookies.map((entry) => `${entry.name}=${entry.value}`).join("; ")
+  return Ren.make({ baseUrl: serverURL, headers: { cookie } })
+}
+
+export async function hold(page: Page, matches: (url: URL) => boolean) {
+  const gate = Promise.withResolvers<void>()
+  await page.route(matches, async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  return gate.resolve
+}
 
 export const uniqueEmail = (label: string) => `${label}-${crypto.randomUUID()}@example.com`
 

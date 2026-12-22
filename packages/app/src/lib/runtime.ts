@@ -1,17 +1,15 @@
 export * as Runtime from "./runtime.js"
 
 import { ClientError, Ren } from "@ren/client"
-import { Invalidation, RenQuery } from "@ren/client/react"
-import { hashKey, MutationCache, QueryClient } from "@tanstack/react-query"
-import { createRouter } from "@tanstack/react-router"
-import { RouteSkeleton } from "../components/route-skeleton.js"
+import { Optimistic, RenQuery } from "@ren/client/react"
+import { dehydrate, hashKey, hydrate, QueryClient } from "@tanstack/react-query"
+import { createRouter, lazyRouteComponent } from "@tanstack/react-router"
 import { RouteError } from "../components/route-error.js"
 import type { Platform } from "../platform/platform.js"
 import { routeTree } from "../route-tree.gen.js"
 import { Auth } from "./auth.js"
-import { OAuthSearch } from "./oauth-search.js"
-import { ProductEvents } from "./product-events.js"
 import { RewardToasts } from "./reward-toasts.js"
+import { OAuthSearch } from "./oauth-search.js"
 import { pickerPageSize } from "./pagination.js"
 
 export interface Context {
@@ -20,24 +18,19 @@ export interface Context {
   readonly api: ReturnType<typeof RenQuery.make>
   readonly client: ReturnType<typeof Ren.make>
   readonly auth: Auth.Client
-  readonly productEvents: ReturnType<typeof ProductEvents.make>
 }
 
 export function make(platform: Platform.Info) {
   const client = Ren.make({ baseUrl: platform.serverUrl, fetch: platform.fetch })
   const api = RenQuery.make(client)
+  const auth = Auth.createClient(platform)
   const queryClient: QueryClient = new QueryClient({
-    defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
-    mutationCache: new MutationCache({
-      onSuccess: async (_data, _variables, _context, mutation) => {
-        const group = mutation.options.mutationKey?.[0]
-        if (typeof group !== "string") return
-        const groups = Invalidation.affected(group)
-        const before = groups.includes("onboarding") ? RewardToasts.snapshot({ queryClient, api }) : undefined
-        await queryClient.invalidateQueries({
-          predicate: (query) => groups.some((name) => name === query.queryKey[0]),
-        })
-        void RewardToasts.announce({ queryClient, api }, before)
+    defaultOptions: { queries: { staleTime: 60_000, gcTime: 30 * 60_000, retry: 1 } },
+    ...Optimistic.cache({
+      beforeRefresh: (groups) => {
+        if (!groups.includes("onboarding")) return
+        const before = RewardToasts.snapshot({ queryClient, api })
+        return () => void RewardToasts.announce({ queryClient, api }, before)
       },
     }),
   })
@@ -53,32 +46,42 @@ export function make(platform: Platform.Info) {
   queryClient.setQueryDefaults(api.chat.models.queryKey(), { staleTime: 10 * 60_000 })
   queryClient.setQueryDefaults(api.task.list.queryKey().slice(0, 1), { staleTime: 30_000 })
   queryClient.setQueryDefaults(api.session.list.queryKey().slice(0, 1), { staleTime: 30_000 })
-  const analytics = platform.analytics
-  if (analytics !== undefined) {
-    const me = api.me.get.queryOptions().queryKey
-    const meHash = hashKey(me)
+  // oxlint-disable-next-line ren/no-comments -- A reload paints from what the last page load kept (never the session, which holds its token, and nothing with secrets or signed URLs) and refetches each query the first time something reads it.
+  const kept = new Set(
+    "me space session task task-activity view label agent app app-profile schedule chat/models auth/organization auth/organizations auth/can-administer".split(
+      " ",
+    ),
+  )
+  hydrate(queryClient, platform.queryStore?.kept ?? {})
+  void queryClient.invalidateQueries({ refetchType: "none" })
+  const keep = platform.queryStore?.watch(() =>
+    dehydrate(queryClient, {
+      shouldDehydrateQuery: (query) =>
+        query.state.status === "success" &&
+        (kept.has(String(query.queryKey[0])) || kept.has(query.queryKey.slice(0, 2).join("/"))),
+    }),
+  )
+  if (keep)
     queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" || event.action.type !== "success" || event.query.queryHash !== meHash) return
-      const data = queryClient.getQueryData(me)
-      if (data !== undefined) analytics.identify(data.user)
+      if (event.type === "removed" && queryClient.getQueryCache().getAll().length === 0) keep()
     })
-  }
-  const markSignedIn = platform.markSignedIn
-  if (markSignedIn !== undefined) {
-    const sessionHash = hashKey(Auth.authKeys.session())
-    queryClient.getQueryCache().subscribe((event) => {
-      if (event.type !== "updated" || event.action.type !== "success" || event.query.queryHash !== sessionHash) return
-      markSignedIn(event.action.data !== null)
-    })
-  }
-  const context: Context = {
-    platform,
-    queryClient,
-    api,
-    client,
-    auth: Auth.createClient(platform),
-    productEvents: ProductEvents.make(platform),
-  }
+  const { analytics, markSignedIn } = platform
+  const me = api.me.get.queryOptions().queryKey
+  const meHash = hashKey(me)
+  const sessionHash = hashKey(Auth.authKeys.session())
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success") return
+    if (event.query.queryHash === sessionHash) {
+      const session = queryClient.getQueryData(Auth.sessionOptions(auth).queryKey)
+      markSignedIn?.(Boolean(session))
+      platform.queryStore?.sign(session?.user.id)
+      if (!session && router.state.matches.some((match) => match.routeId === "/_authed")) void router.invalidate()
+    }
+    if (!analytics || event.query.queryHash !== meHash) return
+    const data = queryClient.getQueryData(me)
+    if (data) analytics.identify(data.user)
+  })
+  const context: Context = { platform, queryClient, api, client, auth }
   const router = createRouter({
     routeTree,
     context,
@@ -89,9 +92,9 @@ export function make(platform: Platform.Info) {
     },
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
-    defaultPendingMs: 1000,
-    defaultPendingMinMs: 500,
-    defaultPendingComponent: RouteSkeleton,
+    defaultPendingMs: 150,
+    defaultPendingMinMs: 0,
+    defaultPendingComponent: lazyRouteComponent(() => import("../components/route-skeleton.js"), "RouteSkeleton"),
     defaultErrorComponent: RouteError,
     scrollRestoration: (options) => !options.location.pathname.includes("/sessions/"),
     parseSearch: OAuthSearch.parse,

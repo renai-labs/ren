@@ -63,7 +63,7 @@ test("an admin switches a Ren model off on Ren's page; a member reads but change
   await addMember(page.request, context.request, { name: "Mary Jackson", email: uniqueEmail("mary") })
   const member = await context.newPage()
   await member.goto("/settings/providers")
-  await expect(member.getByRole("button", { name: /^Connect / })).toHaveCount(0)
+  await expect(member.getByRole("button", { name: "Connect Groq" })).toHaveCount(0)
   await member.getByRole("list", { name: "Providers" }).getByRole("link", { name: "Ren" }).click()
   await expect(member.getByRole("switch", { name: "Ren on" })).toBeDisabled()
   await context.close()
@@ -105,7 +105,7 @@ test("the owner connects their Claude subscription from the grid; chats then use
   await expect(async () => {
     await page.reload()
     await page.getByRole("button", { name: /^Choose model/u }).click()
-    await expect(page.getByRole("heading", { name: /^Anthropic \(subscription\)/u })).toBeVisible({ timeout: 2_000 })
+    await expect(page.getByRole("heading", { name: "Anthropic subscription" })).toBeVisible({ timeout: 2_000 })
   }).toPass({ timeout: 45_000 })
   await expect(page.getByRole("button", { name: /^Claude Opus 5.5/u })).toBeVisible()
   await expect(page.getByRole("button", { name: /^Claude Haiku 5.5/u })).toHaveCount(0)

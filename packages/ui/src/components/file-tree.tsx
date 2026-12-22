@@ -1,14 +1,21 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react"
+import { type ComponentProps, type ComponentType, type ReactNode, useEffect, useRef, useState } from "react"
+import { prepareFileTreeInput, type FileTreeOptions } from "@pierre/trees"
 import { FileTree as FileTreePrimitive, useFileTree } from "@pierre/trees/react"
 import { IconFoldUp, IconRefresh, IconSearch } from "@tabler/icons-react"
 import { cn } from "cn"
 import { Button } from "#components/button"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "#components/input-group"
-import { Toggle } from "#components/toggle"
-import { Tooltip, TooltipContent, TooltipTrigger } from "#components/tooltip"
+import { SearchField } from "#components/input-group"
+import { Toggle } from "#components/toggle-group"
+import { Tip } from "#components/tooltip"
 import { icons } from "../lib/file-icons.js"
 
-type FileStatus = "added" | "deleted" | "modified"
+type GitStatus = ReadonlyArray<{ readonly path: string; readonly status: "added" | "deleted" | "modified" }>
+
+export const ancestorsOf = (path: string) => [...path.matchAll(/\//gu)].map((match) => path.slice(0, match.index + 1))
+
+export const folderOf = (path: string) => path.slice(0, path.slice(0, -1).lastIndexOf("/") + 1)
+
+export const prepareTree = (files: GitStatus) => prepareFileTreeInput(files.map((file) => file.path))
 
 const treeClass =
   "h-full [--trees-accent:var(--muted-foreground)] [--trees-bg:var(--card)] [--trees-fg-muted:var(--muted-foreground)] [--trees-fg:var(--foreground)]"
@@ -62,102 +69,116 @@ ${focusCSS}
 }
 `
 
-function FileTree({
-  files,
-  selected,
-  onSelect,
-  className,
-}: {
-  files: ReadonlyArray<{ readonly path: string; readonly status: FileStatus }>
+type TreeSelection = {
   selected: string | undefined
   onSelect: (path: string) => void
   className?: string
-}) {
-  const paths = files.map((file) => file.path)
-  const tree = useFileTree({
-    paths,
-    icons,
-    unsafeCSS: focusCSS,
-    initialExpansion: "open",
-    initialSelectedPaths: selected ? [selected] : [],
-    gitStatus: files.map((file) => ({ path: file.path, status: file.status })),
-    onSelectionChange: (next) => {
-      const path = next.at(0)
-      if (path && paths.includes(path)) onSelect(path)
-    },
-  })
-  const key = paths.join("\n")
+}
+
+function useTree<T extends TreeSelection>(props: T, options: FileTreeOptions) {
+  const latest = useRef(props)
   useEffect(() => {
-    tree.model.resetPaths(key ? key.split("\n") : [])
-  }, [tree.model, key])
+    latest.current = props
+  })
+  const model = useFileTree({
+    ...options,
+    icons,
+    initialSelectedPaths: props.selected ? [props.selected] : [],
+    onSelectionChange: ([path]) => {
+      if (path && !path.endsWith("/")) latest.current.onSelect(path)
+    },
+  }).model
+  useEffect(() => model.setGitStatus(options.gitStatus), [model, options.gitStatus])
+  return { model, latest }
+}
+
+function FileTree(props: TreeSelection & { files: GitStatus; input?: ReturnType<typeof prepareTree> }) {
+  const selected = props.selected
+  const preparedInput = props.input ?? prepareTree(props.files)
+  const { model, latest } = useTree(
+    { ...props, preparedInput },
+    { preparedInput, gitStatus: props.files, initialExpansion: "open", unsafeCSS: focusCSS },
+  )
+  const key = preparedInput.paths.join("\n")
+  useEffect(() => model.resetPaths({ preparedInput: latest.current.preparedInput }), [model, key, latest])
   return (
-    <div
-      className="contents"
+    <FileTreePrimitive
+      data-slot="file-tree"
+      model={model}
+      className={cn(treeClass, props.className)}
       // oxlint-disable-next-line ren/no-comments -- Selection reports only a change, so a click on the file already selected is heard here to choose it again.
-      ref={(node) => {
-        if (!node) return
-        const click = (event: Event) => {
-          if (selected && rowPath(event) === selected) onSelect(selected)
-        }
-        node.addEventListener("click", click)
-        return () => node.removeEventListener("click", click)
+      onClick={(event) => {
+        if (selected && filePath(event.nativeEvent) === selected) props.onSelect(selected)
       }}
-    >
-      <FileTreePrimitive data-slot="file-tree" model={tree.model} className={cn(treeClass, className)} />
-    </div>
+    />
   )
 }
 
-function TreeAction(props: { label: string; icon: ReactNode; onClick: () => void }) {
+function TreeAction({ label, icon, onClick }: { label: string; icon: ReactNode; onClick: () => void }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={props.label}
-            className="text-muted-foreground"
-            onClick={props.onClick}
-          />
-        }
-      >
-        {props.icon}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{props.label}</TooltipContent>
-    </Tooltip>
+    <Tip label={label} side="bottom">
+      <Button variant="ghost" size="icon-sm" aria-label={label} className="text-muted-foreground" onClick={onClick}>
+        {icon}
+      </Button>
+    </Tip>
+  )
+}
+
+type ToggleProps = Omit<ComponentProps<typeof Toggle>, "onChange" | "onPressedChange"> & {
+  icon: ComponentType
+  label: string
+  onChange: (pressed: boolean) => void
+}
+
+function FileToggle({ icon: Icon, label, onChange, ...props }: ToggleProps) {
+  return (
+    <Toggle {...props} size="sm" className="text-muted-foreground" aria-label={label} onPressedChange={onChange}>
+      <Icon />
+    </Toggle>
+  )
+}
+
+function FileHeader(props: { breadcrumb: ReactNode; actions: ReactNode; meta?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex h-9 shrink-0 items-center gap-1 px-3">
+      <div className="min-w-0 flex-1">{props.breadcrumb}</div>
+      {props.children}
+      {props.actions}
+      {props.meta !== undefined ? (
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{props.meta}</span>
+      ) : null}
+    </div>
   )
 }
 
 type Model = ReturnType<typeof useFileTree>["model"]
 
-const isOpen = (model: Model, path: string) => {
-  const item = model.getItem(path)
-  return item !== null && "isExpanded" in item && item.isExpanded()
+const folder = (model: Model, path: string) => {
+  const item = path && model.getItem(path)
+  return item && "expand" in item ? item : undefined
 }
 
-const foldersAbove = (path: string) =>
-  path
-    .split("/")
-    .slice(0, -1)
-    .map((_, index, parts) => `${parts.slice(0, index + 1).join("/")}/`)
+const deselect = (model: Model) => {
+  for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect()
+}
 
 const hoverDelay = 150
 
-const rowPath = (event: Event) =>
-  event
+const filePath = (event: Event) => {
+  const path = event
     .composedPath()
-    .flatMap((node) => (node instanceof Element ? (node.getAttribute("data-item-path") ?? []) : []))
-    .at(0)
+    .find((node): node is Element => node instanceof Element && node.hasAttribute("data-item-path"))
+    ?.getAttribute("data-item-path")
 
-function FileExplorer(props: {
+  return path && !path.endsWith("/") ? path : undefined
+}
+
+type ExplorerProps = TreeSelection & {
   paths: ReadonlyArray<string>
+  gitStatus: GitStatus
   opened: ReadonlyArray<string>
-  gitStatus: ReadonlyArray<{ readonly path: string; readonly status: FileStatus }>
-  selected: string | undefined
   dragType: string
   base: string
-  onSelect: (path: string) => void
   onPin: (path: string) => void
   onExpand: (folder: string) => void
   onCollapse: (folder: string) => void
@@ -170,192 +191,139 @@ function FileExplorer(props: {
   notice?: ReactNode
   // ast-grep-ignore: no-render-props -- the tree hands back the row that was right-clicked
   renderMenu: (item: { readonly path: string; readonly kind: "file" | "directory" }, close: () => void) => ReactNode
-  className?: string
-}) {
-  const [query, setQuery] = useState("")
-  const [searching, setSearching] = useState(false)
-  const focusSearch = useRef(false)
-  const latest = useRef(props)
-  const dragging = useRef(false)
-  const revealing = useRef(false)
-  const reported = useRef(new Set<string>())
-  const shown = useRef(new Set(props.paths))
-  const hovered = useRef<{ path?: string | undefined; timer?: number | undefined }>({})
-  useEffect(() => {
-    latest.current = props
-  })
-  useEffect(() => () => clearTimeout(hovered.current.timer), [])
-  const tree = useFileTree({
-    paths: props.paths,
-    icons,
-    density: 0.8,
-    itemHeight: 24,
-    unsafeCSS: explorerCSS,
-    initialExpansion: "closed",
-    initialExpandedPaths: props.opened.filter((path) => props.paths.includes(path)),
-    fileTreeSearchMode: "hide-non-matches",
-    search: false,
-    dragAndDrop: { canDrop: () => false },
-    initialSelectedPaths: props.selected ? [props.selected] : [],
-    gitStatus: props.gitStatus,
-    onSelectionChange: (next) => {
-      const path = next.at(0)
-      if (path && !path.endsWith("/") && !dragging.current && !revealing.current) latest.current.onSelect(path)
+}
+
+function FileExplorer(props: ExplorerProps) {
+  const paths = props.paths
+  const silent = useRef(false)
+  const onSelect = (path: string) => {
+    if (!silent.current) props.onSelect(path)
+  }
+  const { model, latest } = useTree(
+    { ...props, onSelect },
+    {
+      paths,
+      gitStatus: props.gitStatus,
+      density: 0.8,
+      itemHeight: 24,
+      unsafeCSS: explorerCSS,
+      initialExpandedPaths: props.opened,
+      search: false,
+      dragAndDrop: { canDrop: () => false },
     },
-  })
-  const model = tree.model
-  const key = props.paths.join("\n")
-  const folders = useMemo(() => props.paths.filter((path) => path.endsWith("/")), [props.paths])
+  )
+  const reported = useRef(new Set<string>())
+  const shown = useRef(paths)
   useEffect(() => {
-    const paths = latest.current.paths
-    const next = new Set(paths)
-    const removed = [...shown.current].some((path) => !next.has(path))
-    shown.current = next
-    const search = model.getSearchValue()
-    if (removed)
-      model.resetPaths(paths, {
-        initialExpandedPaths: paths.filter((path) => path.endsWith("/") && isOpen(model, path)),
-      })
-    else
-      model.batch(paths.filter((path) => model.getItem(path) === null).map((path) => ({ type: "add" as const, path })))
-    if (!search) return
-    model.setSearch(null)
-    model.setSearch(search)
-  }, [model, key])
-  const statusKey = props.gitStatus.map((file) => `${file.status}\0${file.path}`).join("\0")
-  useEffect(() => {
-    model.setGitStatus(latest.current.gitStatus)
-  }, [model, statusKey])
-  useEffect(() => {
+    if (shown.current !== paths) {
+      const added = new Set(paths)
+      if (shown.current.some((path) => !added.delete(path))) {
+        const search = model.getSearchValue()
+        model.resetPaths(paths, { initialExpandedPaths: [...reported.current] })
+        if (search) {
+          model.closeSearch()
+          model.setSearch(search)
+        }
+      } else if (added.size) model.batch(Array.from(added, (path) => ({ type: "add" as const, path })))
+      shown.current = paths
+    }
+    const folders = paths.filter((path) => path.endsWith("/")).map((path) => folder(model, path))
     const report = () => {
-      for (const path of folders) {
-        const open = isOpen(model, path)
-        if (open === reported.current.has(path)) continue
-        if (open) {
+      for (const item of folders) {
+        if (!item) continue
+        const path = item.getPath()
+        if (item.isExpanded()) {
+          if (reported.current.has(path)) continue
           reported.current.add(path)
           latest.current.onExpand(path)
-        } else {
-          reported.current.delete(path)
-          latest.current.onCollapse(path)
-        }
+        } else if (reported.current.delete(path)) latest.current.onCollapse(path)
       }
     }
     report()
     return model.subscribe(report)
-  }, [model, folders])
-  const selected = props.selected
-  const revealed = useRef<string | undefined>(undefined)
+  }, [model, paths, latest])
+  const selected = props.selected && paths.includes(props.selected) ? props.selected : undefined
   useEffect(() => {
-    if (!selected) revealed.current = undefined
-    const item = selected ? model.getItem(selected) : null
-    if (!selected || !item || revealed.current === selected) return
-    revealed.current = selected
-    if (item.isSelected()) return
-    revealing.current = true
-    for (const path of foldersAbove(selected)) {
-      const folder = model.getItem(path)
-      if (folder && "expand" in folder) folder.expand()
-    }
-    for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect()
+    if (!selected) return
+    const item = model.getItem(selected)
+    if (!item || item.isSelected()) return
+    const dragging = silent.current
+    silent.current = true
+    folder(model, folderOf(selected))?.expand()
+    deselect(model)
     item.select()
     model.scrollToPath(selected, { offset: "nearest" })
-    revealing.current = false
-  }, [model, selected, key])
-  const change = (value: string) => {
-    setQuery(value)
-    model.setSearch(value.trim() || null)
-    props.onQuery(value.trim())
+    silent.current = dragging
+  }, [model, selected])
+  const [query, setQuery] = useState<string>()
+  const hovered = useRef<{ path: string; timer: number } | undefined>(undefined)
+  useEffect(() => () => clearTimeout(hovered.current?.timer), [])
+  const hover = (path?: string) => {
+    if (path === hovered.current?.path) return
+    clearTimeout(hovered.current?.timer)
+    hovered.current = path
+      ? { path, timer: window.setTimeout(() => latest.current.onHover(path), hoverDelay) }
+      : undefined
   }
-  const each = (paths: ReadonlyArray<string>, action: "expand" | "collapse") => {
-    for (const path of paths) {
-      const item = model.getItem(path)
-      if (item && "expand" in item) item[action]()
-    }
+  const change = (value?: string) => {
+    setQuery(value)
+    const term = value?.trim() ?? ""
+    model.setSearch(term || null)
+    props.onQuery(term)
+  }
+  const collapse = () => {
+    for (const path of reported.current) folder(model, path)?.collapse()
   }
   return (
     <div
       data-slot="file-explorer"
       className={cn("flex min-h-0 flex-1 flex-col", props.className)}
       onDragStartCapture={(event) => {
-        const path = rowPath(event.nativeEvent)
-        if (!path || path.endsWith("/")) return
-        dragging.current = true
+        const path = filePath(event.nativeEvent)
+        if (!path) return
+        silent.current = true
         event.dataTransfer.setData(props.dragType, props.base + path)
       }}
-      onPointerOver={(event) => {
-        const path = rowPath(event.nativeEvent)
-        const file = path && !path.endsWith("/") ? path : undefined
-        if (file === hovered.current.path) return
-        clearTimeout(hovered.current.timer)
-        hovered.current = {
-          path: file,
-          timer: file ? window.setTimeout(() => latest.current.onHover(file), hoverDelay) : undefined,
-        }
-      }}
-      onPointerLeave={() => {
-        clearTimeout(hovered.current.timer)
-        hovered.current = {}
-      }}
+      onPointerOver={(event) => hover(filePath(event.nativeEvent))}
+      onPointerLeave={() => hover()}
       onDoubleClick={(event) => {
-        const path = rowPath(event.nativeEvent)
-        if (path && !path.endsWith("/")) props.onPin(path)
+        const path = filePath(event.nativeEvent)
+        if (path) props.onPin(path)
       }}
       onDragEnd={() => {
-        if (!dragging.current) return
-        dragging.current = false
-        for (const path of model.getSelectedPaths()) model.getItem(path)?.deselect()
+        if (!silent.current) return
+        silent.current = false
+        deselect(model)
       }}
     >
       <div className="flex h-9 shrink-0 items-center gap-0.5 px-1.5">
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Toggle
-                size="sm"
-                aria-label="Search files"
-                pressed={searching}
-                onPressedChange={(next: boolean) => {
-                  focusSearch.current = next
-                  setSearching(next)
-                  if (!next) change("")
-                }}
-                className="text-muted-foreground"
-              />
-            }
-          >
-            <IconSearch />
-          </TooltipTrigger>
-          <TooltipContent side="bottom">Search files</TooltipContent>
-        </Tooltip>
+        <Tip label="Search files" side="bottom">
+          <FileToggle
+            icon={IconSearch}
+            label="Search files"
+            pressed={query !== undefined}
+            onChange={(next) => (next ? setQuery("") : change())}
+          />
+        </Tip>
         {props.tools}
-        <TreeAction label="Collapse all" icon={<IconFoldUp />} onClick={() => each(folders, "collapse")} />
+        <TreeAction label="Collapse all" icon={<IconFoldUp />} onClick={collapse} />
         <TreeAction label="Refresh" icon={<IconRefresh />} onClick={props.onRefresh} />
         <div className="ml-auto flex items-center">{props.actions}</div>
       </div>
-      {searching ? (
+      {query !== undefined ? (
         <div className="shrink-0 px-2 pb-1.5">
-          <InputGroup className="h-7">
-            <InputGroupAddon>
-              <IconSearch />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              ref={(node) => {
-                if (!node || !focusSearch.current) return
-                focusSearch.current = false
-                node.focus()
-              }}
-              value={query}
-              placeholder="Search files"
-              aria-label="Search files"
-              onChange={(event) => change(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Escape") return
-                setSearching(false)
-                change("")
-              }}
-            />
-          </InputGroup>
+          <SearchField
+            groupClassName="h-7"
+            type="search"
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- Search opens from its toggle.
+            autoFocus
+            value={query}
+            label="Search files"
+            onChange={change}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") change()
+            }}
+          />
         </div>
       ) : null}
       {props.header ? <div className="flex shrink-0 items-center px-2 pb-1">{props.header}</div> : null}
@@ -380,4 +348,4 @@ function FileExplorer(props: {
   )
 }
 
-export { FileExplorer, FileTree }
+export { FileExplorer, FileHeader, FileToggle, FileTree, TreeAction }

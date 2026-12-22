@@ -1,0 +1,402 @@
+html:root [data-slot="subtasks-header"] > button[data-variant]:not(#d),
+html:root [data-composer="comment"] button[data-composer-attach]:not(#d),
+html:root [data-slot="group-bar"] > button[data-variant]:not(#d):first-child,
+html:root [data-slot="group-bar"] button[data-variant]:not(#d)[data-size="icon-sm"]:not(:first-child) {
+  @apply ui-icon-button ui-ink-muted;
+}
+
+html:root :is([data-slot="task-row"], [data-slot="board-card"]) [data-slot="avatar"] {
+  @apply size-(--ui-icon-lg);
+}
+
+html:root [data-slot="task-row"] [data-slot="avatar"] {
+  font-size: 0.5625rem;
+}
+
+html:root :is([data-slot="task-meta"], [data-slot="board-card-footer"], [data-slot="task-aside"]) [data-slot="badge"] {
+  padding-inline-end: 9px;
+}
+
+html:root [data-slot="avatar"] > [data-slot="avatar-fallback"][data-person] {
+  --tone: var(--portrait, var(--color-zinc-400));
+  --face: color-mix(in oklab, var(--tone) 66%, var(--color-zinc-300));
+  color: color-mix(in srgb, var(--tone) 39%, var(--color-black));
+  background: linear-gradient(
+    color-mix(in oklab, var(--face) 64%, var(--color-white)),
+    var(--face) 54%,
+    color-mix(in oklab, var(--face) 88%, var(--color-zinc-600))
+  );
+  @apply relative overflow-hidden font-sans font-medium leading-none tracking-normal outline-none;
+  font-size: max(9px, 35cqw);
+  text-shadow: 0 1.5cqw 1.5cqw color-mix(in srgb, var(--color-white) 78%, transparent);
+  box-shadow:
+    inset 0 0 0 1.5cqw color-mix(in srgb, currentColor 14%, transparent),
+    inset 0 4cqw 4cqw -2cqw color-mix(in srgb, var(--color-white) 55%, transparent),
+    0 4cqw 10cqw -4cqw color-mix(in srgb, var(--tone) 40%, transparent);
+
+  & > span {
+    text-box: trim-both cap alphabetic;
+  }
+  @container (width < 22px) {
+    & [data-initial] {
+      display: none;
+    }
+  }
+  & [data-many] {
+    font-size: 27cqw;
+  }
+  &:empty::before,
+  &:empty::after {
+    @apply absolute rounded-full bg-current content-[''];
+  }
+  &:empty::before {
+    @apply top-[22%] size-[34%];
+    box-shadow: 0 2cqw 0 color-mix(in srgb, var(--color-white) 60%, transparent);
+  }
+  &:empty::after {
+    @apply top-[66%] size-[66%];
+  }
+}
+
+html:root [data-page-empty] {
+  @apply mx-auto w-full max-w-[388px] items-start px-(--ui-space-4xl) gap-(--ui-space-4xl) text-start;
+
+  & :is([data-slot="empty-header"], [data-slot="empty-content"]) {
+    @apply items-start gap-(--ui-gutter);
+  }
+
+  & [data-slot="empty-icon"] {
+    @apply relative isolate mb-(--ui-space-2xl) ms-4 flex h-16 w-14 items-center justify-center ui-ink-secondary;
+    transform: matrix(1, 0.11, 0.06, 1, 0, 0);
+
+    &::before {
+      @apply absolute inset-0 -z-10 rounded-(--ui-r) border bg-(--ui-panel) content-[''];
+      box-shadow:
+        -5px 5px var(--ui-panel),
+        -5px 5px 0 1px var(--ui-text-4),
+        -10px 10px var(--ui-panel),
+        -10px 10px 0 1px var(--ui-line-menu),
+        -15px 15px var(--ui-panel),
+        -15px 15px 0 1px var(--ui-line-3);
+    }
+  }
+
+  & [data-slot="empty-title"] {
+    @apply ui-text-regular ui-ink-secondary ui-weight-semibold;
+  }
+
+  & [data-slot="empty-description"] {
+    @apply ui-text-small ui-leading-normal;
+  }
+}
+
+html:root [data-slot="selection-bar"] {
+  @apply absolute bottom-(--ui-space-2xl) left-1/2 z-40 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-(--ui-gutter) rounded-full bg-(--ui-card) p-(--ui-gutter) ui-text-mini ui-leading-normal whitespace-nowrap shadow-(--ui-shadow-menu);
+
+  & > button[data-variant]:not(#d) {
+    @apply h-(--ui-ctl) rounded-full;
+  }
+
+  & > button[data-variant="outline"]:not(#d) {
+    @apply px-(--ui-space-lg) ui-chip-edge bg-(--ui-hover) hover:bg-(--ui-selected);
+  }
+
+  & > button[data-size^="icon"]:not(#d) {
+    @apply w-(--ui-ctl) shrink-0 ui-ink-muted hover:ui-ink-primary;
+  }
+}
+
+[data-slot="page"]:has(> [data-slot="selection-bar"]) > .scrollbar-thin {
+  padding-bottom: 64px;
+  scroll-padding-bottom: 72px;
+}
+
+@container workspace (width < 26rem) {
+  [data-slot="selection-bar"] > [data-quick] {
+    display: none;
+  }
+}
+
+@media (width < 25rem) {
+  html:root [data-slot="selection-bar"] {
+    gap: var(--ui-space-xs);
+  }
+}
+
+html:root [data-page-width="full"] [data-file-table]:not([data-selectable]) :is(th, td):first-child:not([colspan]) {
+  padding-inline-start: var(--ui-space-lg);
+}
+
+html:root [data-selectable] :is(th, td):first-child:not([colspan]) {
+  padding-inline-start: calc(var(--check-start, 11px) + 25px);
+}
+
+html:root [data-selectable] tr {
+  position: relative;
+}
+
+html:root [data-row-check] {
+  @apply z-10 rounded-[4px] after:-inset-[7px];
+
+  td > & {
+    @apply absolute top-1/2 -translate-y-1/2;
+    inset-inline-start: var(--check-start, 11px);
+  }
+
+  [data-slot="task-row"] > & {
+    @apply ms-[3px] me-(--ui-gutter) shrink-0;
+  }
+
+  span > & {
+    position: absolute;
+  }
+
+  & ~ [data-row-icon] {
+    visibility: hidden;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  :is(tr, [data-slot="task-row"], [data-slot="board-card"]):not(:hover, :focus-within)
+    [data-row-check]:not([data-checked]) {
+    opacity: 0;
+
+    & ~ [data-row-icon] {
+      visibility: visible;
+    }
+  }
+}
+
+html:root [data-slot="table-body"] [data-slot="table-row"]:has([data-row-check][data-checked]) > .group\/cell,
+html:root :is([data-slot="task-row"], [data-slot="board-card"]):has([data-row-check][data-checked]) {
+  background-color: color-mix(in srgb, var(--ui-accent-tint) 75%, transparent);
+}
+
+[data-slot="table-row"]:has([data-row-check][data-checked]):has(+ tr [data-row-check][data-checked]) > .group\/cell,
+.group\/row:has([data-row-check][data-checked]):has(+ .group\/row [data-row-check][data-checked]) {
+  border-bottom-right-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+[data-slot="table-row"]:has([data-row-check][data-checked]) + tr:has([data-row-check][data-checked]) > .group\/cell,
+.group\/row:has([data-row-check][data-checked]) + .group\/row:has([data-row-check][data-checked]) {
+  border-top-right-radius: 0;
+  border-top-left-radius: 0;
+}
+
+html:root [data-slot="input-group"][data-toolbar-search] {
+  flex-grow: var(--search-grow, 0);
+  @apply ui-flat ui-round h-(--ui-ctl) bg-(--ui-control) ui-chip-edge hover:bg-(--ui-control-hover) has-[input:focus-visible]:border-(--ui-accent);
+  @apply [&_input]:ui-weight-normal [&_input]:ui-text-mini;
+
+  & > [data-align="inline-end"] {
+    @apply mr-0 pr-1;
+  }
+}
+
+@container head (width < 28rem) {
+  html:root header [data-slot="input-group"][data-toolbar-search] {
+    flex: 1 1 10rem;
+  }
+}
+
+html:root [data-screen="spaces"] [data-toolbar-search=""]:not(:focus-within) {
+  @apply size-(--ui-ctl) justify-center;
+  @apply [&>[data-align=inline-start]]:p-0 [&>[data-align=inline-end]]:hidden;
+  & > input {
+    @apply absolute inset-0 size-full cursor-pointer opacity-0;
+  }
+}
+
+html:root [data-slot="filter-chips"] > div > div {
+  @apply ui-pill ui-ink-secondary ui-weight-normal ui-chip-edge [&>*]:border-(--ui-line-3) [&>span:first-child]:ps-[9px];
+}
+
+html:root [data-slot="filter-chips"] > div > div > button[data-variant]:not(#d) {
+  @apply ps-(--ui-space-sm) pe-(--ui-gutter) rounded-none;
+}
+
+html:root main :is([data-task-title], [data-detail-title]) {
+  @apply ui-borderless ui-ink-primary ui-heading ui-weight-semibold h-auto p-0 placeholder:ui-ink-muted;
+}
+
+html:root main [data-detail-title] {
+  @apply rounded-(--ui-r-sm) focus-visible:ui-focus-ring;
+}
+
+html:root [data-slot="task-article"] > div > .tiptap,
+html:root [data-slot="input-group"][data-composer="comment"] .tiptap,
+html:root [data-task-composer] [data-part="fields"] .tiptap {
+  @apply ui-prose;
+}
+
+html:root [data-toggle="subtasks"]:not(#d) {
+  @apply ui-ink-muted gap-(--ui-space-sm) ps-(--ui-space-sm) pe-(--ui-space-lg);
+  @apply [&>svg:first-child]:size-(--ui-icon-xs) aria-[expanded=false]:[&>svg:first-child]:-rotate-90;
+  & [data-chip="progress"] {
+    @apply inline-flex h-auto p-0 ui-borderless;
+  }
+}
+
+html:root [data-slot="subtasks"] [data-slot="task-row"] {
+  @apply h-(--ui-toolbar) mx-0 ps-(--ui-space-xl) pe-(--ui-gutter);
+}
+
+html:root [data-slot="task-activity"] {
+  @apply [&_[data-slot=session-card]]:ms-[26px];
+  @apply [&_[data-slot=trace]]:gap-0 [&_[data-slot=trace]]:ps-(--ui-space-lg);
+
+  & [data-slot="trace"]::before {
+    inset-block: 14px;
+    left: 17px;
+  }
+  @apply [&_[data-slot=trace-line]]:min-h-(--ui-ctl) [&_[data-slot=trace-line]]:gap-(--ui-space-lg);
+
+  & [data-slot="trace-icon"] {
+    @apply ui-ink-muted size-(--ui-icon) mt-(--ui-space-sm) bg-(--ui-panel);
+    @apply [&_svg]:size-(--ui-icon-sm);
+  }
+
+  & [data-slot="trace"] > div > [data-slot="markdown"] {
+    @apply ui-caption ui-leading-compact ps-[26px];
+  }
+
+  & [data-slot="trace-line"] > [data-slot="trace-title"] {
+    padding-block: calc((var(--ui-ctl) - 1.4em) / 2);
+  }
+}
+
+html:root :is([data-slot="review-banner"], [data-slot="review-card"]) [data-slot="markdown"] {
+  color: var(--ui-text-3);
+}
+
+html:root [data-slot="input-group"][data-composer="comment"] {
+  @apply min-h-[48px] ui-editor focus-within:border-transparent;
+  --tw-ring-shadow: 0 0 #0000;
+  & .tiptap {
+    @apply ui-text-small ui-leading-normal min-h-[46px] p-[14px_72px_14px_40px];
+  }
+}
+
+html:root [data-composer="comment"] button[data-composer-send]:not(#d) {
+  @apply ui-ink-muted ui-contact-shadow ui-round size-[22.5px] bg-(--ui-chip) ui-control-edge;
+  @apply disabled:opacity-[1] disabled:text-(--ui-text-4);
+  &[data-variant="default"] {
+    @apply border-transparent bg-(--ui-accent) text-(--ui-accent-fg);
+  }
+}
+
+html:root [data-slot="task-row"] button[data-variant]:not(#d)[data-size="icon-sm"] svg {
+  @apply size-(--ui-icon);
+}
+
+html:root [data-slot="task-chips"] > button :is(svg, [data-slot="avatar"]),
+html:root :is([data-composer-send], [data-composer-attach]) svg {
+  @apply size-[14px];
+}
+
+html:root [data-slot="session-card"] > button[data-variant]:not(#d) {
+  @apply ui-surface-card ui-ink-secondary bg-(--ui-card) hover:bg-(--ui-control-hover);
+}
+
+@utility ui-property {
+  @apply ui-label h-(--ui-property-height) gap-(--ui-gutter) ps-(--ui-gutter) pe-(--ui-space-lg) rounded-(--ui-r) -ms-(--ui-gutter);
+}
+
+html:root [data-slot="task-aside"] section button[data-variant]:not(#d):not([data-size^="icon"]),
+html:root [data-slot="task-aside"] section > [data-property] {
+  @apply ui-property;
+}
+
+html:root [data-slot="task-aside"] section button[data-variant]:not(#d) > svg:first-child,
+html:root [data-slot="task-aside"] section [data-slot="avatar"] {
+  @apply size-[16px];
+}
+
+html:root [data-slot="task-aside"] section button[data-variant]:not(#d),
+html:root [data-slot="detail-aside"] section :is(button, a)[data-variant]:not(#d):not([data-size^="icon"]),
+html:root [data-slot-viewer="drive"] [data-slot="viewer-aside"] button[data-variant]:not(#d) {
+  @apply hover:ui-ink-primary hover:bg-(--ui-hover);
+}
+
+html:root
+  :is([data-slot="task-aside"], [data-slot="detail-aside"])
+  section
+  button[data-variant]:not(#d)[data-popup-open] {
+  background-color: var(--ui-selected);
+}
+
+html:root [data-slot="task-aside"] [data-slot="badge"] {
+  @apply ui-label ui-ink-secondary;
+}
+
+html:root [data-slot="task-aside"] section > div > [data-slot="badge"] ~ button[data-variant]:not(#d),
+html:root [data-slot="task-aside"] section > div > button[data-variant]:not(#d):has(~ [data-slot="badge"]) {
+  @apply ui-icon-button ms-0 p-0;
+}
+
+html:root [data-task-composer] {
+  @apply [&_[data-part=head]]:p-[12px_12px_0_14px] [&_[data-part=fields]]:p-[14px_18px_0];
+  @apply [&_[data-part=head]_[data-slot=dialog-title]]:ui-body [&_[data-part=head]_[data-slot=dialog-title]]:ui-ink-secondary;
+}
+
+html:root [data-task-composer] [data-part="head"] [data-slot="breadcrumb"] button[data-variant]:not(#d),
+html:root [data-slot="task-chips"] > button[data-variant]:not(#d) {
+  @apply ui-pill ui-contact-shadow gap-[5px] ps-[7px] bg-(--ui-chip) ui-control-edge;
+}
+
+html:root [data-task-composer] [data-part="head"] [data-slot="breadcrumb"] button[data-variant]:not(#d) {
+  @apply ui-ink-secondary pe-(--ui-space-sm);
+}
+
+html:root [data-task-composer] [data-part="head"] [data-slot="breadcrumb"] button svg {
+  @apply size-[13px];
+}
+
+html:root [data-task-composer] [data-task-title][data-slot="textarea"] {
+  @apply ui-heading ui-ink-primary ui-weight-semibold;
+}
+
+html:root [data-slot="subtask-composer"] [data-task-title][data-slot="textarea"] {
+  @apply ui-weight-medium ui-ink-primary ui-text-regular ui-leading-normal;
+}
+
+html:root [data-slot="subtask-composer"] .tiptap {
+  @apply ui-body ui-ink-secondary ui-leading-body;
+}
+
+html:root .tiptap ul[data-type="taskList"] input[type="checkbox"] {
+  accent-color: var(--ui-accent);
+}
+
+html:root .tiptap th {
+  @apply ui-weight-medium ui-ink-muted;
+}
+
+html:root [data-slot="task-chips"] > button[data-variant]:not(#d) {
+  @apply ui-ink-muted pe-[9px] focus-visible:ui-focus-ring;
+  &:is(.text-foreground, [aria-label*=": "]) {
+    @apply ui-ink-secondary;
+  }
+  @apply hover:ui-ink-primary hover:bg-(--ui-menu);
+  &:is([data-popup-open], [aria-expanded="true"]) {
+    @apply bg-(--c-chip-active) ui-ink-secondary;
+  }
+}
+
+html:root [data-task-composer]:not([data-expanded]) [data-part="fields"] .tiptap {
+  min-height: 3.5rem;
+}
+
+html:root [data-slot="bar-chart-bar"] {
+  border-radius: 3px;
+}
+
+html:root [data-slot="table-cell"]:first-child button[data-variant="link"]:not(#d) {
+  @apply ui-label ui-ink-secondary;
+}
+
+html:root [data-app-row] [data-slot="app-open"]:focus-visible::after,
+html:root [data-slot="table-body"] [data-slot="table-row"] :is(a, button):focus-visible::after {
+  @apply ui-focus-inset rounded-(--ui-r) ui-flat;
+}

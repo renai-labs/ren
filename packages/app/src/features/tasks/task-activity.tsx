@@ -2,7 +2,8 @@ import { Loading } from "@ren/ui/loading"
 import { RelativeTime } from "@ren/util/relative-time"
 import { cn } from "cn"
 import { useRef, useState } from "react"
-import type { TaskActivityInfo, TaskActor, TaskEventInfo, TaskInfo } from "@ren/client"
+import { Iterable } from "effect"
+import type { TaskCommentInfo, TaskEventInfo, TaskInfo } from "@ren/client"
 import {
   IconArchive,
   IconArrowRight,
@@ -27,9 +28,11 @@ import { Tasks } from "@ren/client/react"
 import { Session } from "@ren/schema/session"
 import { TaskEvent } from "@ren/schema/task-event"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@ren/ui/input-group"
-import { toast } from "@ren/ui/sonner"
+import { FileDrop } from "../../platform/file-drop.js"
+import { Keyboard } from "../../platform/keyboard.js"
 import { formatDateTime } from "@ren/ui/time"
 import { PersonAvatar } from "../../components/person-avatar.js"
+import { ActionButton } from "../../components/action-form.js"
 import { Item, ItemHeader } from "@ren/ui/item"
 import { Button } from "@ren/ui/button"
 import { Spinner } from "@ren/ui/spinner"
@@ -38,34 +41,15 @@ import { StatusGlyph } from "../../components/task-meta.js"
 import { driveFile } from "../../components/drive-file.js"
 import { Markdown } from "../../components/markdown.js"
 import { MarkdownEditor } from "../../components/markdown-editor.js"
-import { errorMessage } from "../../lib/errors.js"
+import { reportFailure } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
-import { useAgents } from "../../lib/use-agents.js"
+import { useMe } from "../../lib/use-me.js"
 import { useNow } from "../../lib/use-now.js"
-import { useMembers } from "../../lib/use-members.js"
-import { useSpaces } from "../../lib/use-spaces.js"
 import { useTaskUploads } from "../../lib/task-files.js"
+import { TaskView } from "./task-view.js"
+import { RetryLoad } from "../../components/empty-state.js"
 
-type Names = TaskEvent.Names & {
-  readonly actor: (actor: TaskActor) => string
-  readonly image: (actor: TaskActor) => string | undefined
-}
-
-function useNames(): Names {
-  const agents = useAgents()
-  const members = useMembers()
-  const spaces = useSpaces()
-  const names: TaskEvent.Names = {
-    agent: (agentId) => agents.agent(agentId)?.name,
-    person: (userId) => members.member(userId)?.name,
-    space: spaces.spaceName,
-  }
-  return {
-    ...names,
-    image: (actor) => (actor.agentId ? undefined : (members.member(actor.userId)?.image ?? undefined)),
-    actor: (actor) => TaskEvent.actorName(actor, names),
-  }
-}
+type OpenSession = { onOpenSession: (sessionId: string) => void }
 
 const when = (at: string) => (
   <time dateTime={at} title={formatDateTime(at)}>
@@ -73,172 +57,117 @@ const when = (at: string) => (
   </time>
 )
 
-function ActorMark(props: { actor: TaskActor; names: Names }) {
-  if (props.actor.agentId) return <IconAgent />
-  return <PersonAvatar name={props.names.actor(props.actor)} image={props.names.image(props.actor)} size={4} />
+const marks = {
+  created: <IconCirclePlus />,
+  assigned: <IconArrowRight />,
+  review_requested: <IconHandStop />,
+  finished: <IconFlagCheck />,
+  field: <IconPencil />,
+  label: <IconTag />,
+  link: <IconLink />,
+  parent: <IconSubtask />,
+  archived: <IconArchive />,
+  approved: <IconCheck />,
+  changes_requested: <IconArrowBackUp />,
 }
 
-const eventIcons = {
-  created: IconCirclePlus,
-  assigned: IconArrowRight,
-  started: IconMessage,
-  review_requested: IconHandStop,
-  finished: IconFlagCheck,
-  field: IconPencil,
-  label: IconTag,
-  link: IconLink,
-  parent: IconSubtask,
-  archived: IconArchive,
-} as const
-
-function EventMark(props: { event: TaskEventInfo }) {
-  const data = props.event.data
+function mark(data: Exclude<TaskEventInfo["data"], { _tag: "started" }>) {
   if (data._tag === "status") return <StatusGlyph status={data.to} />
-  if (data._tag === "reviewed") return data.decision === "approved" ? <IconCheck /> : <IconArrowBackUp />
-  const Icon = eventIcons[data._tag]
-  return <Icon />
+  return marks[data._tag === "reviewed" ? data.decision : data._tag]
 }
 
-const sessionState = { busy: "Working", idle: "Finished" } as const
+const caption = "ui-caption ui-leading-compact font-normal"
 
 function StopSession(props: { sessionId: string; agent: string }) {
   const sessionId = Session.ID.make(props.sessionId)
   const stop = ChatReact.useAction(sessionId, (opened) => opened.stop(sessionId))
-  const [stopping, setStopping] = useState(false)
+  const action = useMutation({
+    mutationFn: () => stop(),
+    networkMode: "always",
+    onError: reportFailure("Couldn’t stop the session"),
+  })
   return (
-    <Button
+    <ActionButton
       variant="outline"
       size="sm"
       aria-label={`Stop ${props.agent}’s session`}
-      disabled={stopping}
-      className="absolute top-2 right-2 rounded-full"
-      onClick={() => {
-        setStopping(true)
-        void stop()
-          .catch((error: unknown) => toast.error("Couldn’t stop the session", { description: errorMessage(error) }))
-          .finally(() => setStopping(false))
-      }}
+      pending={action.isPending}
+      className="absolute top-(--ui-space-sm) right-(--ui-gutter)"
+      onClick={() => action.mutate()}
     >
-      {stopping ? <Spinner data-icon="inline-start" /> : <IconPlayerStopFilled data-icon="inline-start" />}
+      {action.isPending ? null : <IconPlayerStopFilled data-icon="inline-start" />}
       Stop
-    </Button>
+    </ActionButton>
   )
 }
 
-function SessionCard(props: {
-  event: TaskEventInfo
-  sessionId: string
-  agentId: string
-  names: Names
-  onOpen: (sessionId: string) => void
-}) {
-  const { api } = RouterContext.useRouterContext()
-  const session = useQuery({
-    ...api.session.get.queryOptions({ idOrSlug: props.sessionId }),
-    retry: false,
-    refetchInterval: (query) => (query.state.data?.status === "busy" ? 5000 : false),
-  })
-  const status = session.data?.status
+function SessionCard(
+  props: OpenSession & { event: TaskEventInfo; sessionId: string; agentId: string; names: TaskView.Names },
+) {
+  const session = RouterContext.useRead(
+    (api) => api.session.get,
+    { idOrSlug: props.sessionId },
+    {
+      retry: false,
+      refetchInterval: (query) => (query.state.data?.status === "busy" ? Tasks.refreshEvery : false),
+    },
+  )
+  const busy = session.data?.status === "busy"
   const agent = props.names.agent(props.agentId) ?? "Agent"
   return (
-    <div className="relative ml-6 flex">
+    <div data-slot="session-card" className="relative flex">
       <Button
         variant="outline"
         aria-label={`Open ${agent}’s session`}
-        onClick={() => props.onOpen(props.sessionId)}
-        className="h-auto flex-1 flex-col items-stretch gap-0 overflow-hidden rounded-xl bg-card p-0 text-left font-normal whitespace-normal hover:bg-muted/60 dark:bg-card dark:hover:bg-muted/60"
+        onClick={() => props.onOpenSession(props.sessionId)}
+        className="h-auto flex-1 flex-col items-stretch gap-0 overflow-hidden p-0 text-left whitespace-normal"
       >
-        <span className="flex items-center gap-2 border-b px-3.5 py-2.5 text-sm">
+        <span className="flex items-center gap-2 border-b border-(--ui-line-2) px-(--ui-space-xl) py-(--ui-gutter) text-sm">
           <IconMessage className="text-muted-foreground" />
           <span className="font-medium">{agent}</span>
-          <span className="text-muted-foreground">
+          <span className="ui-caption">
             started by {props.names.actor(props.event.actor)} · {when(props.event.createdAt)}
           </span>
         </span>
-        <span className="flex items-center gap-2 px-3.5 py-2.5 text-sm">
-          {status === "busy" ? (
+        <span className="flex items-center gap-2 px-(--ui-space-xl) py-(--ui-gutter) text-sm">
+          {busy ? (
             <Spinner className="size-3.5 text-chart-2" />
           ) : (
             <span aria-hidden className="mx-0.75 size-2 shrink-0 rounded-full bg-muted-foreground/60" />
           )}
-          <span className={status === "busy" ? "text-foreground" : "text-muted-foreground"}>
-            {status ? sessionState[status] : "Session"}
+          <span className={busy ? "text-foreground" : "text-muted-foreground"}>
+            {session.data ? { busy: "Working", idle: "Finished" }[session.data.status] : "Session"}
           </span>
-          {session.data?.title ? (
-            <span className="min-w-0 flex-1 truncate">{session.data.title}</span>
-          ) : (
-            <span className="flex-1" />
-          )}
+          <span className="min-w-0 flex-1 truncate">{session.data?.title}</span>
           <IconChevronRight className="shrink-0 text-muted-foreground" />
         </span>
       </Button>
-      {status === "busy" ? <StopSession sessionId={props.sessionId} agent={agent} /> : null}
+      {busy ? <StopSession sessionId={props.sessionId} agent={agent} /> : null}
     </div>
   )
 }
 
-function Events(props: {
-  events: ReadonlyArray<TaskEventInfo>
-  names: Names
-  onOpenSession: (sessionId: string) => void
-}) {
-  return (
-    <Trace className="relative gap-4 pl-3.5 before:absolute before:inset-y-2.5 before:left-5.5 before:w-px before:bg-border">
-      {props.events.map((event) => {
-        const note = TaskEvent.note(event.data)
-        const data = event.data
-        if (data._tag === "started")
-          return (
-            <SessionCard
-              key={event.id}
-              event={event}
-              sessionId={data.sessionId}
-              agentId={data.agentId}
-              names={props.names}
-              onOpen={props.onOpenSession}
-            />
-          )
-        return (
-          <div key={event.id} className="flex flex-col gap-1.5">
-            <TraceLine className="items-start">
-              <TraceIcon className="relative mt-0.5 bg-background text-muted-foreground">
-                <EventMark event={event} />
-              </TraceIcon>
-              <TraceTitle className="[overflow-wrap:anywhere] whitespace-normal">
-                {props.names.actor(event.actor)} {TaskEvent.describe(event.data, props.names)}{" "}
-                <span className="text-muted-foreground">· {when(event.createdAt)}</span>
-              </TraceTitle>
-            </TraceLine>
-            {note ? (
-              <Markdown source="user" className="pl-6 text-sm text-muted-foreground">
-                {note}
-              </Markdown>
-            ) : null}
-          </div>
-        )
-      })}
-    </Trace>
-  )
-}
-
-function CommentCard(props: {
-  comment: Extract<TaskActivityInfo, { type: "comment" }>["comment"]
-  names: Names
-  fresh: boolean
-}) {
+function CommentCard(props: { comment: TaskCommentInfo; names: TaskView.Names; now: number }) {
+  const author = props.comment.author
+  const name = props.names.actor(author)
   return (
     <Item
       variant="outline"
+      data-comment=""
       className={cn(
-        "items-start gap-y-2 rounded-xl bg-card px-4 py-3.5",
-        props.fresh &&
+        "items-start gap-(--ui-space-sm) bg-(--ui-raised) px-(--ui-space-2xl) py-(--ui-space-xl)",
+        props.now - Date.parse(props.comment.createdAt) < 10_000 &&
           "animate-in duration-200 ease-out fade-in-0 slide-in-from-bottom-1 motion-reduce:slide-in-from-bottom-0",
       )}
     >
       <ItemHeader className="justify-start gap-2">
-        <ActorMark actor={props.comment.author} names={props.names} />
-        <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{props.names.actor(props.comment.author)}</span>
-        <span className="shrink-0 text-muted-foreground">{when(props.comment.createdAt)}</span>
+        {author.agentId ? (
+          <IconAgent />
+        ) : (
+          <PersonAvatar name={name} image={props.names.member(author.userId)?.image} size={4} />
+        )}
+        <span className="min-w-0 font-medium [overflow-wrap:anywhere] ui-ink-primary">{name}</span>
+        <span className="shrink-0 ui-caption">{when(props.comment.createdAt)}</span>
       </ItemHeader>
       <Markdown
         driveFile={driveFile}
@@ -251,54 +180,33 @@ function CommentCard(props: {
   )
 }
 
-type Block =
-  | { readonly kind: "events"; readonly id: string; readonly events: ReadonlyArray<TaskEventInfo> }
-  | { readonly kind: "comment"; readonly id: string; readonly item: Extract<TaskActivityInfo, { type: "comment" }> }
-
-function blocksOf(items: ReadonlyArray<TaskActivityInfo>) {
-  const blocks: Block[] = []
-  for (const item of items) {
-    const last = blocks.at(-1)
-    if (item.type === "comment") blocks.push({ kind: "comment", id: item.id, item })
-    else if (last?.kind === "events") blocks[blocks.length - 1] = { ...last, events: [...last.events, item.event] }
-    else blocks.push({ kind: "events", id: item.id, events: [item.event] })
-  }
-  return blocks
-}
-
-const freshFor = 10_000
-
 function CommentComposer(props: { task: TaskInfo }) {
-  const { api } = RouterContext.useRouterContext()
-  const create = useMutation(api["task-comment"].create.mutationOptions())
+  const user = useMe().user
+  const create = RouterContext.useAction((api) => api["task-comment"].create)
   const upload = useTaskUploads()
   const picker = useRef<HTMLInputElement>(null)
   const [body, setBody] = useState("")
   const [sent, setSent] = useState(0)
+  const text = body.trim()
+  const disabled = create.isPending || !text
   const send = () => {
-    const text = body.trim()
-    if (!text || create.isPending) return
-    create.mutate(
-      { taskId: props.task.id, body: text },
-      {
-        onSuccess: () => {
-          setBody("")
-          setSent((count) => count + 1)
-        },
-        onError: (error) => toast.error("Couldn’t post the comment", { description: errorMessage(error) }),
-      },
-    )
+    if (disabled) return
+    const onSuccess = () => {
+      setBody("")
+      setSent((count) => count + 1)
+    }
+    const onError = reportFailure("Couldn’t post the comment")
+    create.mutate({ taskId: props.task.id, body: text }, { onSuccess, onError })
   }
   return (
     <InputGroup
+      data-composer="comment"
       className="relative h-auto rounded-xl focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50"
-      onKeyDownCapture={(event) => {
-        if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.nativeEvent.isComposing) return
-        event.preventDefault()
-        event.stopPropagation()
-        send()
-      }}
+      onKeyDownCapture={Keyboard.submit(send)}
     >
+      <span className="pointer-events-none absolute start-(--ui-space-xl) top-3.5">
+        <PersonAvatar name={user.name} image={user.image} size={5} />
+      </span>
       <MarkdownEditor
         key={sent}
         value=""
@@ -306,38 +214,31 @@ function CommentComposer(props: { task: TaskInfo }) {
         placeholder="Leave a comment…"
         media={upload && ((files) => upload(props.task, files))}
         onChange={setBody}
-        className="min-h-23 w-full px-4 pt-3.5 pb-12"
+        className="w-full"
         footer={(attach) => (
-          <InputGroupAddon align="block-end" className="absolute right-0 bottom-0 w-auto gap-1 px-3 pb-3">
+          <InputGroupAddon
+            align="block-end"
+            className="absolute right-0 bottom-0 w-auto gap-(--ui-space-sm) p-0 pr-(--ui-space-lg) pb-(--ui-space-lg)"
+          >
             {upload ? (
               <>
                 <InputGroupButton
-                  variant="ghost"
                   size="icon-xs"
-                  className="rounded-full"
                   aria-label="Attach files"
+                  data-composer-attach=""
                   onClick={() => picker.current?.click()}
                 >
                   <IconPaperclip />
                 </InputGroupButton>
-                <InputGroupInput
-                  ref={picker}
-                  type="file"
-                  multiple
-                  hidden
-                  onChange={(event) => {
-                    attach([...(event.target.files ?? [])])
-                    event.target.value = ""
-                  }}
-                />
+                <InputGroupInput ref={picker} {...FileDrop.input(attach)} />
               </>
             ) : null}
             <InputGroupButton
-              variant={body.trim() ? "default" : "ghost"}
+              variant={text ? "default" : "ghost"}
               size="icon-xs"
-              className="rounded-full"
               aria-label="Post comment"
-              disabled={create.isPending || !body.trim()}
+              data-composer-send=""
+              disabled={disabled}
               onClick={send}
             >
               <IconArrowUp />
@@ -349,50 +250,65 @@ function CommentComposer(props: { task: TaskInfo }) {
   )
 }
 
-export function TaskActivity(props: { task: TaskInfo; onOpenSession: (sessionId: string) => void }) {
+export function TaskActivity({ task, onOpenSession }: OpenSession & { task: TaskInfo }) {
   const { client } = RouterContext.useRouterContext()
-  const names = useNames()
+  const names = TaskView.useNames()
   const now = useNow()
-  const activity = useQuery(Tasks.activity(client, props.task.id))
+  const activity = useQuery(Tasks.activity(client, task.id))
+  const runs = Iterable.groupWith(activity.data ?? [], (a, b) => a.type === "event" && b.type === "event")
+  const blocks = Array.from(runs, (run) => {
+    const first = run[0]
+    if (first.type === "comment") return <CommentCard key={first.id} comment={first.comment} names={names} now={now} />
+    return (
+      <Trace key={first.id} className="relative before:absolute before:w-px before:bg-(--ui-line-2)">
+        {run.map((item) => {
+          if (item.type !== "event") return null
+          const event = item.event
+          const data = event.data
+          if (data._tag === "started")
+            return <SessionCard key={event.id} event={event} {...data} names={names} onOpenSession={onOpenSession} />
+          const note = TaskEvent.note(data)
+          return (
+            <div key={event.id} className="flex flex-col gap-1.5">
+              <TraceLine className="items-start">
+                <TraceIcon className="relative">{mark(data)}</TraceIcon>
+                <TraceTitle className={cn(caption, "[overflow-wrap:anywhere] whitespace-normal")}>
+                  {names.actor(event.actor)} {TaskEvent.describe(data, names)}{" "}
+                  <span className="text-muted-foreground">· {when(event.createdAt)}</span>
+                </TraceTitle>
+              </TraceLine>
+              {note ? (
+                <Markdown source="user" className="-mt-(--ui-space-xs) mb-(--ui-space-sm)">
+                  {note}
+                </Markdown>
+              ) : null}
+            </div>
+          )
+        })}
+      </Trace>
+    )
+  })
   return (
-    <section className="flex flex-col gap-5">
-      <h2 className="text-md font-semibold">Activity</h2>
+    <section data-slot="task-activity" className="flex flex-col gap-(--ui-space-xl)">
+      <h2 className="text-md font-semibold ui-ink-primary">Activity</h2>
       {activity.isPending ? (
         <Loading label="Loading task activity">
           <Trace>
-            <TraceLine>
+            <TraceLine className="items-start">
               <TraceIcon>
                 <IconAgent />
               </TraceIcon>
-              <TraceTitle>Task activity</TraceTitle>
+              <TraceTitle className={caption}>Task activity</TraceTitle>
             </TraceLine>
           </Trace>
         </Loading>
       ) : null}
-      {activity.isError ? (
-        <p className="text-sm text-muted-foreground">
-          Couldn’t load the activity.{" "}
-          <Button variant="link" className="h-auto p-0" onClick={() => void activity.refetch()}>
-            Try again
-          </Button>
-        </p>
-      ) : null}
-      <div className="flex flex-col gap-4">
-        {blocksOf(activity.data ?? []).map((block) =>
-          block.kind === "events" ? (
-            <Events key={block.id} events={block.events} names={names} onOpenSession={props.onOpenSession} />
-          ) : (
-            <CommentCard
-              key={block.id}
-              comment={block.item.comment}
-              names={names}
-              fresh={now - Date.parse(block.item.comment.createdAt) < freshFor}
-            />
-          ),
-        )}
-        {props.task.canUpdate ? (
+      {activity.isError ? <RetryLoad resource="task activity" query={activity} className="items-start" /> : null}
+      <div className="flex flex-col gap-(--ui-gutter)">
+        {blocks}
+        {task.canUpdate ? (
           <div className="pt-4">
-            <CommentComposer task={props.task} />
+            <CommentComposer task={task} />
           </div>
         ) : null}
       </div>

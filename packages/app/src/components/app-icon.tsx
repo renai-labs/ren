@@ -10,29 +10,23 @@ const sizes = {
   xl: "size-11 rounded-xl",
 }
 
-const needsTile = (event: SyntheticEvent<HTMLImageElement>) => {
-  const image = event.currentTarget
-  return image.naturalWidth < 64 || Math.abs(image.naturalWidth / image.naturalHeight - 1) > 0.1
-}
-
-const onWhiteTile = "bg-white object-contain p-[14%]"
-
 const isGlyph = (icon: string) => /lucide-static|\/skill-icons\/|@tabler\/icons|\/heroicons@/u.test(icon)
 
-export const appTile = (app: { name: string; description?: string | null; icon?: string | null }) =>
+export const appTile = (app: Pick<Parameters<typeof AppIcon>[0], "name" | "description" | "icon">) =>
   !app.icon || isGlyph(app.icon) ? defaultIcon("app", app.name, app.description).tile : undefined
 
-export function AppAvatarImage(props: { src: string | undefined }) {
+function usePhoto() {
   const [tiled, setTiled] = useState(false)
-  if (props.src && isGlyph(props.src)) return null
-  return (
-    <AvatarImage
-      src={props.src}
-      alt=""
-      onLoad={(event) => setTiled(needsTile(event))}
-      className={tiled ? onWhiteTile : "object-cover"}
-    />
-  )
+  const onLoad = ({ currentTarget }: SyntheticEvent<HTMLImageElement>) => {
+    const { naturalWidth, naturalHeight } = currentTarget
+    setTiled(naturalWidth < 64 || Math.abs(naturalWidth / naturalHeight - 1) > 0.1)
+  }
+  return { onLoad, className: tiled ? "bg-white object-contain p-[14%]" : "object-cover" }
+}
+
+export function AppAvatarImage(props: { src: string | undefined }) {
+  const photo = usePhoto()
+  return props.src && isGlyph(props.src) ? null : <AvatarImage src={props.src} alt="" {...photo} />
 }
 
 export function AppAvatarFallback(props: { name: string }) {
@@ -52,51 +46,29 @@ export function AppIcon(props: {
   className?: string | undefined
 }) {
   const [failed, setFailed] = useState<string>()
-  const [tiled, setTiled] = useState(false)
+  const photo = usePhoto()
   const size = sizes[props.size ?? "md"]
   const icon = props.icon && props.icon !== failed ? props.icon : undefined
   if (!icon)
     return (
       <DefaultIcon kind="app" name={props.name} description={props.description} className={cn(size, props.className)} />
     )
-  if (isGlyph(icon))
-    return (
-      <span
-        aria-hidden
-        className={cn(
-          "flex shrink-0 items-center justify-center",
-          defaultIcon("app", props.name, props.description).tile,
-          size,
-          props.className,
-        )}
-      >
-        <img
-          src={icon}
-          alt=""
-          draggable={false}
-          loading="lazy"
-          onError={() => setFailed(icon)}
-          className="size-1/2 brightness-0 invert"
-        />
-      </span>
-    )
+  const glyph = isGlyph(icon)
+  const tile = appTile(props) ?? "overflow-hidden ring-1 ring-black/6 ring-inset dark:ring-white/8"
   return (
     <span
       aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center overflow-hidden ring-1 ring-black/6 ring-inset dark:ring-white/8",
-        size,
-        props.className,
-      )}
+      data-slot="resource-icon"
+      className={cn("flex shrink-0 items-center justify-center", tile, size, props.className)}
     >
       <img
         src={icon}
         alt=""
         draggable={false}
         loading="lazy"
-        onLoad={(event) => setTiled(needsTile(event))}
+        onLoad={glyph ? undefined : photo.onLoad}
         onError={() => setFailed(icon)}
-        className={cn("size-full", tiled ? onWhiteTile : "object-cover")}
+        className={glyph ? "size-1/2 brightness-0 invert" : cn("size-full", photo.className)}
       />
     </span>
   )

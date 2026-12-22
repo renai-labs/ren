@@ -32,6 +32,7 @@ const run = await Bun.$`bun turbo run --continue=dependencies-successful --outpu
   "@ren/site#check:routes",
   "//#typecheck:root",
   "//#lint:rules",
+  "//#lint:unused",
   "//#format:check",
 ]}`.nothrow()
 

@@ -1,7 +1,6 @@
-import { createContext, use, type ReactNode } from "react"
+import { createContext, use, type ComponentType, type ContextType, type ReactNode } from "react"
 import {
   Family,
-  PatchFiles,
   TimelineDetail,
   TimelineOpen,
   TimelineText,
@@ -12,7 +11,7 @@ import {
 } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { cn } from "cn"
-import { Session } from "@ren/schema/session"
+import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { Shell } from "@ren/schema/shell"
 import {
@@ -24,9 +23,18 @@ import {
   IconPencil,
   IconTool,
 } from "@tabler/icons-react"
+import { Iterable } from "effect"
 import { AsyncResult } from "effect/reactivity"
 import { Button } from "@ren/ui/button"
-import { CodeBlock, CodeBlockContent, CodeBlockLine, useHighlightedCode } from "@ren/ui/code-block"
+import {
+  CodeBlock,
+  CodeBlockActions,
+  CodeBlockContent,
+  CodeBlockCopyButton,
+  CodeBlockHeader,
+  CodeBlockTitle,
+  useHighlightedCode,
+} from "@ren/ui/code-block"
 import { Spinner } from "@ren/ui/spinner"
 import {
   Trace,
@@ -39,8 +47,9 @@ import {
   TraceTitle,
 } from "@ren/ui/trace"
 import { Markdown } from "../../components/markdown.js"
+import { plural } from "../../lib/format.js"
 import { toolIcons } from "./tool-icons.js"
-import { isShellNotice } from "./chat-view.js"
+import { agentView, isShellNotice, toolResult } from "./chat-view.js"
 import { ImageThumbnail } from "../../components/image-set.js"
 import type { CatalogApp } from "../../lib/apps.js"
 import { useSmoothText } from "../../lib/use-smooth-text.js"
@@ -48,46 +57,21 @@ import { WorkspaceImage } from "./workspace-image.js"
 import { InlineFile } from "./file-chip.js"
 import { DiffFile } from "./diff-file.js"
 import { OpenPanel, useOpenActivity } from "./open-panel.js"
-import { workspacePath } from "./workspace-edits.js"
-
-function Output(props: { text: string; failed?: boolean | undefined; quotable?: string | undefined }) {
-  return (
-    <CodeBlock size="sm" variant={props.failed ? "destructive" : "default"}>
-      <CodeBlockContent wrap className="max-h-64" data-quotable={props.quotable}>
-        {props.text}
-      </CodeBlockContent>
-    </CodeBlock>
-  )
-}
-
-const traceStatus = (state: { running?: boolean | undefined; failed?: boolean | undefined }) => {
-  if (state.running) return "running"
-  return state.failed ? "error" : undefined
-}
+import { changeSummary, toolChanges, workspacePath } from "./workspace-edits.js"
 
 type Step = TranscriptBlocks.Step
 
-const leaves = TranscriptBlocks.leaves
-
-interface Timeline {
+export interface Timeline {
   readonly view: ChatAtoms.View
   readonly detail: TimelineDetail.Detail
-  readonly files: boolean
+  readonly files?: boolean | undefined
   readonly onOpenChild: (sessionID: Session.ID) => void
 }
 
 const TimelineContext = createContext<Timeline | null>(null)
 
-const OpenContext = createContext(false)
-
-export function StepsProvider(input: Timeline & { children: ReactNode }) {
-  return (
-    <TimelineContext
-      value={{ view: input.view, detail: input.detail, files: input.files, onOpenChild: input.onOpenChild }}
-    >
-      {input.children}
-    </TimelineContext>
-  )
+export function StepsProvider({ children, ...timeline }: Timeline & { children: ReactNode }) {
+  return <TimelineContext value={timeline}>{children}</TimelineContext>
 }
 
 function useTimeline() {
@@ -96,60 +80,126 @@ function useTimeline() {
   return value
 }
 
-function Expandable(props: { content: ReactNode; className?: string | undefined; children: ReactNode }) {
-  const open = use(OpenContext)
-  if (!props.content) return props.children
+type Result = Partial<ReturnType<typeof toolResult>> & { status?: ToolDisplay.Status }
+
+type TraceProps = Result & {
+  icon: ComponentType | ToolDisplay.Kind
+  title: string
+  subject?: string | undefined
+  link?: ReturnType<typeof traceLink>
+  detail?: ReactNode
+  steps?: ReadonlyArray<Step>
+  expand?: SessionMessage.Content | "shell" | "edit" | undefined
+  children?: ReactNode
+}
+
+const traceStatus = { running: "running", failed: "error", completed: undefined } as const
+const mono = "min-w-0 shrink truncate font-mono text-xs"
+const traceLink = (label: string, onClick?: () => void) => onClick && { "aria-label": label, onClick }
+
+function statusOf(state: { running?: boolean; failed?: boolean }): ToolDisplay.Status {
+  if (state.running) return "running"
+  return state.failed ? "failed" : "completed"
+}
+
+function StepTrace(props: TraceProps) {
+  const { icon, command, subject = command, status, link } = props
+  const tool = typeof icon === "string"
+  const idleIcon = tool ? toolIcons[icon] : icon
+  const Icon = tool && status === "running" ? Spinner : idleIcon
+  const preferences = use(TimelineContext)?.detail
+  const wrap = (line: ReactNode) => {
+    if (link)
+      return (
+        // oxlint-disable-next-line react/forbid-elements -- Trace styles the entire line as a single focusable control
+        <button type="button" {...link}>
+          {line}
+        </button>
+      )
+    const detail = props.steps ? <StepRuns steps={props.steps} /> : (props.detail ?? (tool && outputOf(props)))
+    if (!detail) return line
+    const expand = props.expand
+    const open =
+      typeof expand === "object"
+        ? TimelineOpen.defaultOpen(expand, preferences)
+        : Boolean(expand && preferences?.[expand].details === "expanded")
+    const layout = props.steps ? "flex flex-col gap-3" : tool && "flex flex-col gap-2"
+    return (
+      <TraceCollapsible key={String(open)} defaultOpen={open}>
+        <TraceCollapsibleTrigger>{line}</TraceCollapsibleTrigger>
+        <TraceCollapsibleContent className={cn(layout, icon === "agent" && "items-start")}>
+          {detail}
+        </TraceCollapsibleContent>
+      </TraceCollapsible>
+    )
+  }
   return (
-    <TraceCollapsible key={String(open)} defaultOpen={open}>
-      <TraceCollapsibleTrigger>{props.children}</TraceCollapsibleTrigger>
-      <TraceCollapsibleContent className={props.className}>{props.content}</TraceCollapsibleContent>
-    </TraceCollapsible>
+    <Trace>
+      {wrap(
+        <TraceLine status={status && traceStatus[status]}>
+          <TraceIcon>
+            <Icon />
+          </TraceIcon>
+          <TraceTitle className={tool ? "shrink-0" : undefined}>{props.title}</TraceTitle>
+          {subject ? (
+            <TraceDescription className={cn(mono, command && "group-aria-expanded/trace-collapsible-trigger:hidden")}>
+              {subject}
+            </TraceDescription>
+          ) : null}
+          {props.children}
+        </TraceLine>,
+      )}
+    </Trace>
   )
 }
 
-function CommandOutput(props: {
-  command: string
-  output: string | undefined
-  failed: boolean | undefined
-  quotable: string
-}) {
+function CommandLines(props: { command: string; prompt: boolean }) {
   const lines = useHighlightedCode(props.command, "bash")
+  if (!props.prompt) return <CodeBlockContent wrap lineNumbers lines={lines} className="max-h-64" />
+  const input = (line: ReactNode, index: number) => (
+    <>
+      {index === 0 ? <span className="text-muted-foreground select-none">$ </span> : null}
+      {line}
+    </>
+  )
+  return <CodeBlockContent wrap className="max-h-48 shrink-0" lines={lines.map(input)} />
+}
+
+export function ToolBlock(props: Result & { heading?: "Input" | "Output" | "Error"; quotable?: string }) {
+  const { heading, command, output } = props
+  const failed = props.status === "failed" || heading === "Error"
+  const color = failed ? "text-destructive" : "text-muted-foreground"
   return (
-    <CodeBlock size="sm">
-      <CodeBlockContent wrap className="max-h-48 shrink-0">
-        {lines.map((line, index) => (
-          // oxlint-disable-next-line react/no-array-index-key -- a line's position is its identity in highlighted code
-          <CodeBlockLine key={index}>
-            {index === 0 ? <span className="text-muted-foreground select-none">$ </span> : null}
-            {line}
-          </CodeBlockLine>
-        ))}
-      </CodeBlockContent>
-      {props.output ? (
+    <CodeBlock size="sm" variant={failed && !command ? "destructive" : "default"}>
+      {heading ? (
+        <CodeBlockHeader>
+          <CodeBlockTitle>{heading}</CodeBlockTitle>
+          <CodeBlockActions>
+            <CodeBlockCopyButton value={command ?? output ?? ""} aria-label={`Copy ${heading.toLowerCase()}`} />
+          </CodeBlockActions>
+        </CodeBlockHeader>
+      ) : null}
+      {command !== undefined ? <CommandLines command={command} prompt={!heading} /> : null}
+      {output !== undefined ? (
         <CodeBlockContent
           wrap
+          className={heading ? "max-h-[50dvh]" : cn("max-h-64", command && ["pt-0", color])}
           data-quotable={props.quotable}
-          className={cn("max-h-64 pt-0 text-muted-foreground", props.failed && "text-destructive")}
         >
-          {props.output}
+          {output}
         </CodeBlockContent>
       ) : null}
     </CodeBlock>
   )
 }
 
-function StepDetail(props: {
-  quotable: string
-  command: string | undefined
-  output: string | undefined
-  failed: boolean | undefined
-  images: ReadonlyArray<SessionMessage.ToolFileContent>
-}) {
-  const images = props.images
-  if (props.command)
-    return (
-      <CommandOutput command={props.command} output={props.output} failed={props.failed} quotable={props.quotable} />
-    )
+function outputOf(row: TraceProps) {
+  const images = (row.content ?? []).flatMap((item) =>
+    !row.command && item.type === "file" && item.mime.startsWith("image/") ? [item] : [],
+  )
+  const show = row.command || (row.output && !(images.length && row.output === "Image read successfully"))
+  if (!show && !images.length) return null
+  const source = row.subject ?? row.command ?? row.title
   return (
     <>
       {images.map((image) => (
@@ -160,458 +210,204 @@ function StepDetail(props: {
           className="max-h-64 w-fit max-w-full rounded-md border bg-muted object-contain"
         />
       ))}
-      {props.output && !(images.length > 0 && props.output === "Image read successfully") ? (
-        <Output text={props.output} failed={props.failed} quotable={props.quotable} />
-      ) : null}
+      {show ? <ToolBlock {...row} output={row.output || undefined} quotable={`the output of ${source}`} /> : null}
     </>
   )
 }
 
-function StepRow(props: {
-  icon: ReactNode
-  verb: string
-  subject?: string | undefined
-  running?: boolean
-  failed?: boolean
-  command?: string | undefined
-  output?: string | undefined
-  images?: ReadonlyArray<SessionMessage.ToolFileContent> | undefined
-}) {
-  const images = props.images ?? []
-  const detail =
-    props.command || props.output || images.length > 0 ? (
-      <StepDetail
-        command={props.command}
-        output={props.output}
-        failed={props.failed}
-        images={images}
-        quotable={`the output of ${props.subject ?? props.verb}`}
-      />
-    ) : undefined
-  return (
-    <Trace>
-      <Expandable content={detail} className="flex flex-col gap-2">
-        <TraceLine status={traceStatus(props)}>
-          <TraceIcon>{props.running ? <Spinner /> : props.icon}</TraceIcon>
-          <TraceTitle className="shrink-0">{props.verb}</TraceTitle>
-          {props.subject ? (
-            <TraceDescription
-              className={cn(
-                "min-w-0 shrink truncate font-mono text-xs",
-                props.command && "group-aria-expanded/trace-collapsible-trigger:hidden",
-              )}
-            >
-              {props.subject}
-            </TraceDescription>
-          ) : null}
-        </TraceLine>
-      </Expandable>
-    </Trace>
-  )
+export function ToolDiffs(props: { files: ReturnType<typeof toolChanges>; open?: ContextType<typeof OpenPanel> }) {
+  const open = props.open
+  return props.files.map((file) => {
+    const action = open ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-mr-2 text-muted-foreground"
+        onClick={() => open({ kind: "changes", path: workspacePath(file.path) })}
+      >
+        Open in Changes
+      </Button>
+    ) : null
+    return <DiffFile key={file.path} view={file.view} action={action} />
+  })
 }
 
-function DiffStep(props: { tool: SessionMessage.Tool; icon: ReactNode; files: ReadonlyArray<PatchFiles.File> }) {
-  const openPanel = use(OpenPanel)
-  const additions = props.files.reduce((total, file) => total + file.additions, 0)
-  const deletions = props.files.reduce((total, file) => total + file.deletions, 0)
-  const open = use(OpenContext)
-  return (
-    <Trace>
-      <TraceCollapsible key={String(open)} defaultOpen={open}>
-        <TraceCollapsibleTrigger>
-          <TraceLine>
-            <TraceIcon>{props.icon}</TraceIcon>
-            <TraceTitle className="shrink-0">{ToolDisplay.label(props.tool)}</TraceTitle>
-            <TraceDescription className="min-w-0 shrink truncate font-mono text-xs">
-              {ToolDisplay.subtitle(props.tool)}
-            </TraceDescription>
-            <TraceDescription>
-              +{additions} −{deletions}
-            </TraceDescription>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="flex flex-col gap-2">
-          {props.files.map((file) => (
-            <DiffFile
-              key={file.path}
-              view={file.view}
-              capped
-              action={
-                openPanel ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="-mr-2 text-muted-foreground"
-                    onClick={() => openPanel({ kind: "changes", path: workspacePath(file.path) })}
-                  >
-                    Open in Changes
-                  </Button>
-                ) : undefined
-              }
-            />
-          ))}
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
-  )
+function ToolStep({ tool }: { tool: SessionMessage.Tool }) {
+  const shellID = ToolState.liveShellID(tool)
+  if (shellID) return <LiveShell tool={tool} shellID={shellID} />
+  const kind = ToolDisplay.kind(tool)
+  if (kind === "agent") return <SubagentStep tool={tool} />
+  const row = { expand: tool, icon: kind, title: ToolDisplay.label(tool), status: ToolDisplay.status(tool) }
+  const subject = ToolDisplay.subtitle(tool)
+  const files = toolChanges(tool)
+  if (files.length)
+    return (
+      <StepTrace key="changes" {...row} detail={<ToolDiffs files={files} open={use(OpenPanel)} />}>
+        <TraceDescription className={mono}>{subject}</TraceDescription>
+        <TraceDescription>{changeSummary(files)}</TraceDescription>
+      </StepTrace>
+    )
+  const description = [subject, ToolDisplay.matches(tool)].filter(Boolean).join(" · ")
+  return <StepTrace {...row} {...toolResult(tool)} subject={description || undefined} />
 }
 
-function LiveShell(props: { tool: SessionMessage.Tool; shellID: Shell.ID }) {
+function LiveShell({ tool, shellID }: { tool: SessionMessage.Tool; shellID: Shell.ID }) {
   const view = useTimeline().view
-  const pending = props.tool.state.status === "streaming" || props.tool.state.status === "running"
-  const live = ChatReact.useShellRunning(view.root, props.shellID)
-  const running = pending || live
-  const streamed = AsyncResult.getOrElse(
-    ChatReact.useShellOutput({ ...view, shellID: props.shellID, running }),
-    () => "",
-  )
-  const failed = !running && ToolDisplay.status(props.tool) === "failed"
+  const status = ChatReact.useShellRunning(view.root, shellID) ? "running" : ToolDisplay.status(tool)
+  const running = status === "running"
+  const streamed = AsyncResult.getOrElse(ChatReact.useShellOutput({ ...view, shellID, running }), () => "")
   return (
-    <StepRow
-      icon={<toolIcons.command />}
-      verb={ToolDisplay.shellLabel(props.tool, { running })}
-      subject={ToolDisplay.subtitle(props.tool)}
-      command={ToolDisplay.command(props.tool)}
-      running={running}
-      failed={failed}
-      output={streamed ? TimelineText.shellOutput(streamed) : ToolDisplay.output(props.tool)}
+    <StepTrace
+      icon="command"
+      expand={tool}
+      title={ToolDisplay.shellLabel(tool, { running })}
+      command={ToolDisplay.command(tool)}
+      status={status}
+      output={streamed ? TimelineText.shellOutput(streamed) : ToolDisplay.output(tool)}
     />
   )
 }
 
-type Card = ReturnType<typeof ChatReact.useSubagentCard>
-
-function subagentState(card: Card, tool: SessionMessage.Tool) {
-  const failed = card.status === "failed"
-  return {
-    child: card.child?.startsWith("ses_") ? Session.ID.make(card.child) : undefined,
-    running: card.status === "running" || card.status === "delegating",
-    failed,
-    error: failed ? (ToolDisplay.error(tool) ?? ToolDisplay.output(tool)) : undefined,
-  }
-}
-
-function SubagentError(props: { error: string; onOpen: (() => void) | undefined }) {
-  return (
+function SubagentStep({ tool }: { tool: SessionMessage.Tool }) {
+  const timeline = useTimeline()
+  const card = agentView(ChatReact.useSubagentCard(timeline.view, tool))
+  const child = card.child
+  const open = child ? () => timeline.onOpenChild(child) : undefined
+  const status = statusOf({ running: card.running, failed: card.status === "failed" })
+  const error = status === "failed" ? toolResult(tool).output : undefined
+  const link = traceLink(`Open ${card.title}`, error ? undefined : open)
+  const detail = error ? (
     <>
-      <Output text={props.error} failed />
-      {props.onOpen ? (
-        <Button variant="link" size="sm" className="px-0" onClick={props.onOpen}>
+      <ToolBlock output={error} status={status} />
+      {open ? (
+        <Button variant="link" size="sm" className="px-0" onClick={open}>
           Open subagent
         </Button>
       ) : null}
     </>
-  )
-}
-
-function Opener(props: { label: string; onOpen: (() => void) | undefined; children: ReactNode }) {
-  if (!props.onOpen) return props.children
+  ) : null
+  const title = Family.subagentTitle(card)
   return (
-    // oxlint-disable-next-line react/forbid-elements -- the whole trace line opens the subagent, and Trace styles its button
-    <button type="button" aria-label={props.label} onClick={props.onOpen}>
-      {props.children}
-    </button>
-  )
-}
-
-function SubagentStep(props: { tool: SessionMessage.Tool }) {
-  const timeline = useTimeline()
-  const card = ChatReact.useSubagentCard(timeline.view, props.tool)
-  const state = subagentState(card, props.tool)
-  const child = state.child
-  const open = child ? () => timeline.onOpenChild(child) : undefined
-  const error = state.error
-  const running = state.running
-  return (
-    <Trace>
-      <Opener label={`Open ${card.title}`} onOpen={error ? undefined : open}>
-        <Expandable
-          content={error ? <SubagentError error={error} onOpen={open} /> : undefined}
-          className="flex flex-col items-start gap-2"
-        >
-          <TraceLine status={traceStatus(state)}>
-            <TraceIcon>{running ? <Spinner /> : <toolIcons.agent />}</TraceIcon>
-            <TraceTitle className="shrink-0">{Family.subagentTitle(card)}</TraceTitle>
-            <TraceDescription className="min-w-0 shrink truncate">{card.description ?? card.title}</TraceDescription>
-            {card.activity && running ? (
-              <TraceDescription className="min-w-0 shrink truncate font-mono text-xs">{card.activity}</TraceDescription>
-            ) : null}
-            {open && !error ? (
-              <TraceIcon>
-                <IconChevronRight />
-              </TraceIcon>
-            ) : null}
-          </TraceLine>
-        </Expandable>
-      </Opener>
-    </Trace>
-  )
-}
-
-function ToolStep(props: { tool: SessionMessage.Tool }) {
-  const tool = props.tool
-  const shellID = ToolState.liveShellID(tool)
-  if (shellID) return <LiveShell tool={tool} shellID={shellID} />
-  const status = ToolDisplay.status(tool)
-  const error = ToolDisplay.error(tool)
-  const Icon = toolIcons[ToolDisplay.kind(tool)]
-  if (tool.name === "subagent" || tool.name === "task") return <SubagentStep tool={tool} />
-  const changed =
-    PatchFiles.isFileChange(tool) && status === "completed" ? PatchFiles.patchFiles(PatchFiles.toolFiles(tool)) : []
-  if (changed.length > 0) return <DiffStep tool={tool} icon={<Icon />} files={changed} />
-  return (
-    <StepRow
-      icon={<Icon />}
-      verb={ToolDisplay.label(tool)}
-      subject={[ToolDisplay.subtitle(tool), ToolDisplay.matches(tool)].filter(Boolean).join(" · ") || undefined}
-      command={ToolDisplay.command(tool)}
-      running={status === "running"}
-      failed={status === "failed"}
-      output={error ?? ToolDisplay.output(tool)}
-      images={
-        "content" in tool.state
-          ? tool.state.content.filter(
-              (item): item is SessionMessage.ToolFileContent => item.type === "file" && item.mime.startsWith("image/"),
-            )
-          : []
-      }
-    />
-  )
-}
-
-function ReasoningStep(props: { step: Extract<Step, { kind: "reasoning" }> }) {
-  const text = props.step.content.text.trim()
-  return (
-    <Trace>
-      <Expandable content={text ? <Markdown className="text-sm/relaxed">{text}</Markdown> : undefined}>
-        <TraceLine status={props.step.running ? "running" : undefined}>
-          <TraceIcon>
-            <IconBrain />
-          </TraceIcon>
-          <TraceTitle>{props.step.running ? "Thinking" : "Thought"}</TraceTitle>
-        </TraceLine>
-      </Expandable>
-    </Trace>
-  )
-}
-
-function ShellStep(props: { message: SessionMessage.Shell }) {
-  const message = props.message
-  const error = TimelineText.shellError(message)
-  return (
-    <StepRow
-      icon={<toolIcons.command />}
-      verb={message.status === "running" ? "Running" : "Ran"}
-      subject={message.command}
-      command={message.command}
-      running={message.status === "running"}
-      failed={Boolean(error)}
-      output={message.output?.output ? TimelineText.shellOutput(message.output.output) : (error ?? "No output")}
-    />
+    <StepTrace icon="agent" title={title} status={status} expand={tool} link={link} detail={detail}>
+      <TraceDescription className="min-w-0 shrink truncate">{card.description}</TraceDescription>
+      {card.activity && card.running ? <TraceDescription className={mono}>{card.activity}</TraceDescription> : null}
+      {link ? (
+        <TraceIcon>
+          <IconChevronRight />
+        </TraceIcon>
+      ) : null}
+    </StepTrace>
   )
 }
 
 const shellNotice = /^<shell\b[^>]*>\n?([\s\S]*?)\n?<\/shell>\s*$/u
 
-function ShellNoticeLink(props: { verb: string; command: string | undefined; failed: boolean; onOpen: () => void }) {
-  return (
-    <Trace>
-      {/* oxlint-disable-next-line react/forbid-elements -- the whole trace line opens the command in Activity, and Trace styles its button */}
-      <button type="button" aria-label={`Open ${props.command ?? "the command"} in Activity`} onClick={props.onOpen}>
-        <TraceLine status={traceStatus({ failed: props.failed })}>
-          <TraceIcon>
-            <toolIcons.command />
-          </TraceIcon>
-          <TraceTitle className="shrink-0">{props.verb}</TraceTitle>
-          {props.command ? (
-            <TraceDescription className="min-w-0 shrink truncate font-mono text-xs">{props.command}</TraceDescription>
-          ) : null}
-        </TraceLine>
-      </button>
-    </Trace>
-  )
-}
-
-export function ShellNoticeStep(props: { message: SessionMessage.Synthetic }) {
-  const message = props.message
+export function ShellNoticeStep({ message }: { message: SessionMessage.Synthetic }) {
   const metadata = message.metadata ?? {}
   const command = message.description?.trim() || undefined
   const end = TimelineText.shellEnd(metadata)
-  const verb = `Background command ${end.text.toLowerCase()}`
   const output = TimelineText.shellOutput(message.text.match(shellNotice)?.[1] ?? message.text).trim()
   const openPanel = useOpenActivity()
-  const shell = metadata.shellID
-  if (openPanel && shell)
-    return (
-      <ShellNoticeLink
-        verb={verb}
-        command={command}
-        failed={end.failed}
-        onOpen={() =>
-          openPanel({
-            kind: "activity",
-            shell: { id: shell, command: command ?? "", ended: end.text, failed: end.failed, output },
-          })
-        }
-      />
-    )
+  const id = metadata.shellID
+  const shell = id && { id, command: command ?? "", ended: end.text, failed: end.failed, output }
+  const open = openPanel && shell ? () => openPanel({ kind: "activity", shell }) : undefined
   return (
-    <StepRow
-      icon={<toolIcons.command />}
-      verb={verb}
-      subject={command}
+    <StepTrace
+      icon="command"
+      title={`Background command ${end.text.toLowerCase()}`}
       command={command}
-      failed={end.failed}
       output={output || "No output"}
+      status={statusOf(end)}
+      link={traceLink(`Open ${command ?? "the command"} in Activity`, open)}
     />
   )
 }
 
-function NoticeStep(props: { message: SessionMessage.Info }) {
-  if (isShellNotice(props.message)) return <ShellNoticeStep message={props.message} />
-  const notice = TimelineText.notice(props.message)
+const groupIcons = { context: IconTool, read: IconFolder, file: IconPencil }
+const stepItem = (step: Step) => <StepItem key={step.key} step={step} />
+
+function StepItem({ step }: { step: Step }): ReactNode {
+  if (step.kind === "text") return null
+  if (step.kind === "tool") return <ToolStep tool={step.tool} />
+  if (step.kind === "group") {
+    const items = TranscriptBlocks.groupItems(step)
+    if (ToolDisplay.standsAlone(items)) return step.steps.map(stepItem)
+    return (
+      <StepTrace
+        icon={groupIcons[step.type]}
+        title={TranscriptBlocks.groupTitle(step, items)}
+        expand={step.type === "file" ? "edit" : undefined}
+        status={statusOf({ running: TranscriptBlocks.leaves(step.steps).some(TranscriptBlocks.running) })}
+        steps={step.steps}
+      />
+    )
+  }
+  if (step.kind === "reasoning") {
+    const text = step.content.text.trim()
+    return (
+      <StepTrace
+        icon={IconBrain}
+        title={step.running ? "Thinking" : "Thought"}
+        status={statusOf(step)}
+        expand={step.content}
+        detail={text ? <Markdown className="text-sm/relaxed">{text}</Markdown> : null}
+      />
+    )
+  }
+  return messageStep(step)
+}
+
+function messageStep(step: Extract<Step, { kind: "shell" | "notice" }>) {
+  if (step.kind === "shell") {
+    const message = step.message
+    const error = TimelineText.shellError(message)
+    const running = TranscriptBlocks.running(step)
+    return (
+      <StepTrace
+        icon="command"
+        expand="shell"
+        title={running ? "Running" : "Ran"}
+        command={message.command}
+        status={statusOf({ running, failed: Boolean(error) })}
+        output={message.output?.output ? TimelineText.shellOutput(message.output.output) : (error ?? "No output")}
+      />
+    )
+  }
+  if (isShellNotice(step.message)) return <ShellNoticeStep message={step.message} />
+  const notice = TimelineText.notice(step.message)
   if (!notice) return null
   return (
-    <Trace>
-      <TraceLine>
-        <TraceIcon>
-          <IconInfoCircle />
-        </TraceIcon>
-        <TraceTitle>{notice.title}</TraceTitle>
-        {notice.detail ? (
-          <TraceDescription className="min-w-0 shrink truncate">{notice.detail}</TraceDescription>
-        ) : null}
-      </TraceLine>
-    </Trace>
-  )
-}
-
-function stepOpen(step: Exclude<Step, { kind: "group" | "text" }>, detail: TimelineDetail.Detail) {
-  if (step.kind === "reasoning") return TimelineOpen.defaultOpen(step.content, detail)
-  if (step.kind === "tool") return TimelineOpen.defaultOpen(step.tool, detail)
-  return step.kind === "shell" && detail.shell.details === "expanded"
-}
-
-function StepBody(props: { step: Exclude<Step, { kind: "group" | "text" }> }) {
-  const step = props.step
-  if (step.kind === "reasoning") return <ReasoningStep step={step} />
-  if (step.kind === "tool") return <ToolStep tool={step.tool} />
-  if (step.kind === "shell") return <ShellStep message={step.message} />
-  return <NoticeStep message={step.message} />
-}
-
-function StepItem(props: { step: Step }) {
-  const step = props.step
-  const detail = useTimeline().detail
-  if (step.kind === "group") return <GroupStep step={step} />
-  if (step.kind === "text") return null
-  return (
-    <OpenContext value={stepOpen(step, detail)}>
-      <StepBody step={step} />
-    </OpenContext>
+    <StepTrace icon={IconInfoCircle} title={notice.title}>
+      {notice.detail ? <TraceDescription className="min-w-0 shrink truncate">{notice.detail}</TraceDescription> : null}
+    </StepTrace>
   )
 }
 
 export function StepRuns(props: { steps: ReadonlyArray<Step> }) {
-  const timeline = useTimeline()
-  const runs = props.steps.reduce<Array<{ key: string; text?: Extract<Step, { kind: "text" }>; steps: Step[] }>>(
-    (all, step) => {
-      const last = all.at(-1)
-      if (step.kind === "text") all.push({ key: step.key, text: step, steps: [] })
-      else if (last && !last.text) last.steps.push(step)
-      else all.push({ key: step.key, steps: [step] })
-      return all
-    },
-    [],
-  )
-  return runs.map((run) =>
-    run.text ? (
-      <SmoothMarkdown
-        key={run.key}
-        text={run.text.text}
-        streaming={run.text.streaming}
-        root={timeline.view.root}
-        files={timeline.files}
-        className="text-sm/relaxed text-foreground"
-      />
-    ) : (
-      <Trace key={run.key}>
-        {run.steps.map((step) => (
-          <StepItem key={step.key} step={step} />
-        ))}
-      </Trace>
-    ),
-  )
+  const runs = Iterable.groupWith(props.steps, (a, b) => a.kind !== "text" && b.kind !== "text")
+  return Array.from(runs, (run) => {
+    const first = run[0]
+    if (first.kind !== "text") return <Trace key={first.key}>{run.map(stepItem)}</Trace>
+    const { key, text, streaming } = first
+    return <SmoothMarkdown key={key} text={text} streaming={streaming} className="text-sm/relaxed text-foreground" />
+  })
 }
-
-function GroupStep(props: { step: Extract<Step, { kind: "group" }> }) {
-  const detail = useTimeline().detail
-  const steps = props.step.steps
-  const items = TranscriptBlocks.groupItems(props.step)
-  const Icon = { context: IconTool, read: IconFolder, file: IconPencil }[props.step.type]
-  const open = props.step.type === "file" && detail.edit.details === "expanded"
-  if (ToolDisplay.standsAlone(items)) return steps.map((step) => <StepItem key={step.key} step={step} />)
-  return (
-    <Trace>
-      <TraceCollapsible key={String(open)} defaultOpen={open}>
-        <TraceCollapsibleTrigger>
-          <TraceLine status={leaves(steps).some(TranscriptBlocks.running) ? "running" : undefined}>
-            <TraceIcon>
-              <Icon />
-            </TraceIcon>
-            <TraceTitle>{TranscriptBlocks.groupTitle(props.step, items)}</TraceTitle>
-          </TraceLine>
-        </TraceCollapsibleTrigger>
-        <TraceCollapsibleContent className="flex flex-col gap-3">
-          <StepRuns steps={steps} />
-        </TraceCollapsibleContent>
-      </TraceCollapsible>
-    </Trace>
-  )
-}
-
-const workedTitle = (workedFor: string | undefined) => (workedFor ? `Worked for ${workedFor}` : "Worked")
-
-const stepCount = (count: number) => (count === 1 ? "1 step" : `${count} steps`)
 
 export function Steps(props: {
   steps: ReadonlyArray<Step>
   workedFor: string | undefined
   onOpen?: (() => void) | undefined
 }) {
-  const steps = props.steps
-  const count = TranscriptBlocks.count(steps)
+  if (!props.steps.length) return <Trace />
   return (
-    <Trace>
-      {steps.length > 0 && props.onOpen ? (
-        // oxlint-disable-next-line react/forbid-elements -- the whole trace line opens the turn in Activity, and Trace styles its button
-        <button type="button" aria-label="Open this turn in Activity" onClick={props.onOpen}>
-          <TraceLine>
-            <TraceIcon>
-              <IconClock />
-            </TraceIcon>
-            <TraceTitle>{workedTitle(props.workedFor)}</TraceTitle>
-            <TraceDescription>{stepCount(count)}</TraceDescription>
-          </TraceLine>
-        </button>
-      ) : null}
-      {steps.length > 0 && !props.onOpen ? (
-        <TraceCollapsible>
-          <TraceCollapsibleTrigger>
-            <TraceLine>
-              <TraceIcon>
-                <IconClock />
-              </TraceIcon>
-              <TraceTitle>{workedTitle(props.workedFor)}</TraceTitle>
-              <TraceDescription>{stepCount(count)}</TraceDescription>
-            </TraceLine>
-          </TraceCollapsibleTrigger>
-          <TraceCollapsibleContent className="flex flex-col gap-3">
-            <StepRuns steps={steps} />
-          </TraceCollapsibleContent>
-        </TraceCollapsible>
-      ) : null}
-    </Trace>
+    <StepTrace
+      icon={IconClock}
+      title={props.workedFor ? `Worked for ${props.workedFor}` : "Worked"}
+      link={traceLink("Open this turn in Activity", props.onOpen)}
+      steps={props.steps}
+    >
+      <TraceDescription>{plural(TranscriptBlocks.count(props.steps), "step")}</TraceDescription>
+    </StepTrace>
   )
 }
 
@@ -625,10 +421,12 @@ export function SmoothMarkdown(props: {
   images?: ReadonlyMap<string, string> | undefined
 }) {
   const text = useSmoothText(props.text, { streaming: props.streaming })
-  const root = props.root
+  const timeline = use(TimelineContext)
+  const root = props.root ?? timeline?.view.root
+  const files = props.files ?? timeline?.files
   return (
     <Markdown
-      streaming={props.streaming || text.length < props.text.length}
+      streaming={props.streaming}
       apps={props.apps}
       className={props.className}
       workspaceImage={
@@ -639,7 +437,7 @@ export function SmoothMarkdown(props: {
           : undefined
       }
       fileReference={
-        root && props.files && !props.streaming
+        root && files && !props.streaming
           ? (text, code) => <InlineFile root={root} text={text} code={code} />
           : undefined
       }

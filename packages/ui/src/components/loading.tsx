@@ -1,20 +1,8 @@
 import type { ReactNode } from "react"
-import { Skeleton, SkulletProvider } from "skullet/react"
 
-const skeletonDelay = 150
-const reveal = {
-  order: "together",
-  hold: skeletonDelay,
-  choose: (context: { readonly waited: number }) => (context.waited < skeletonDelay ? { duration: 0 } : {}),
-} as const
-
-export function LoadingProvider(props: { children: ReactNode }) {
-  return <SkulletProvider reveal={reveal}>{props.children}</SkulletProvider>
-}
-
+// oxlint-disable-next-line ren/no-comments -- While loading, the children are the section's skeleton: the real components with placeholder content, so it takes the space the content will. `[data-loading]` in styles/index.css draws it as quiet bars, with no measuring and no script.
 export function Loading(props: {
   children: ReactNode
-  id?: string | undefined
   loading?: boolean | undefined
   label?: string | undefined
   className?: string | undefined
@@ -28,9 +16,9 @@ export function Loading(props: {
           {label}
         </span>
       ) : null}
-      <Skeleton {...(props.id ? { id: props.id } : {})} loading={loading} className={props.className ?? ""}>
+      <div data-slot="loading" data-loading={loading ? "" : undefined} inert={loading} className={props.className}>
         {props.children}
-      </Skeleton>
+      </div>
     </>
   )
 }

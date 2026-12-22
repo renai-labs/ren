@@ -19,7 +19,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { ConfirmDialog } from "../../components/confirm-dialog.js"
 import { EditableText } from "../../components/editable-text.js"
 import { EmptyState } from "../../components/empty-state.js"
-import { Page, useShapeId } from "../../components/page.js"
+import { Page } from "../../components/page.js"
 import { ProviderMark } from "../../components/provider-mark.js"
 import { StatusBadge } from "../../components/status-badge.js"
 import { SubscriptionLimits } from "../../components/subscription-limits.js"
@@ -218,7 +218,6 @@ function Models(props: { providerId: string; name: string; provider: ProviderInf
   const update = useMutation(api.provider.models.update.mutationOptions())
   const [filter, setFilter] = useState<Filter>("All")
   const [typeChoice, setTypeChoice] = useState<string>()
-  const shapeId = useShapeId("provider-models")
   const data = list.data ?? sample
   const types = ModelTypes.labels.filter((each) => data.models.some((model) => model.type === each[0]))
   const type = typeChoice && types.some((each) => each[0] === typeChoice) ? typeChoice : (types.at(0)?.[0] ?? "chat")
@@ -230,7 +229,7 @@ function Models(props: { providerId: string; name: string; provider: ProviderInf
         <h2 className="text-sm font-medium">Models your subscriptions serve ({data.models.length})</h2>
       ) : null}
       <ModelFilters filter={filter} type={type} types={types} onFilter={setFilter} onType={setTypeChoice} />
-      <Loading id={shapeId} loading={list.isPending} label="Loading models">
+      <Loading loading={list.isPending} label="Loading models">
         {(list.isError || shown.length === 0) && !list.isPending ? (
           <EmptyState>{list.isError ? errorMessage(list.error) : emptyText(props.name, type, filter)}</EmptyState>
         ) : (

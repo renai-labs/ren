@@ -6,13 +6,13 @@ export function formatUsdRate(value: number): string {
   return `$${rateFormat.format(value)}`
 }
 
-export function formatUsd(value: number): string {
-  if (value >= 10_000) return `$${Math.round(value / 1000)}k`
+export function formatUsd(value: number, options = { compact: true }): string {
+  if (options.compact && value >= 10_000) return `$${Math.round(value / 1000)}k`
   return `$${usdFormat.format(value)}`
 }
 
 export function formatTokens(value: number): string {
-  if (value >= 1_000_000) {
+  if (value >= 999_500) {
     const millions = value / 1_000_000
     return `${millions >= 10 ? Math.round(millions) : Math.round(millions * 10) / 10}M`
   }

@@ -1,53 +1,83 @@
+import { useEffect, useEffectEvent, useState } from "react"
+import type { DocumentWorker } from "./document-worker.js"
+import type { PreviewProps } from "./preview.js"
+
 export const workerTimeoutMs = 30_000
 
-type Reply = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: string }
-
-export function workerCalls(create: () => Worker) {
-  const worker = create()
-  const pending = new Map<
-    number,
-    { resolve: (value: unknown) => void; reject: (error: Error) => void; drop: () => void }
-  >()
-  const state = { next: 0, closed: false }
-  const fail = (error: Error) => {
-    state.closed = true
+function workerCalls(worker: Worker) {
+  let queue: Promise<unknown> = Promise.resolve()
+  let pending: PromiseWithResolvers<unknown> | undefined
+  let closed = false
+  const close = (error = new Error("The worker is closed")) => {
+    closed = true
     worker.terminate()
-    for (const entry of pending.values()) entry.reject(error)
-    pending.clear()
+    pending?.reject(error)
   }
-  worker.addEventListener("message", (event: MessageEvent<Reply>) => {
-    const entry = pending.get(event.data.id)
-    pending.delete(event.data.id)
-    if (event.data.ok) entry?.resolve(event.data.value)
-    else entry?.reject(new Error(event.data.error))
+  worker.addEventListener("message", ({ data }: MessageEvent<DocumentWorker.Response>) => {
+    if (closed) return
+    if (data.ok) pending?.resolve(data.value)
+    else pending?.reject(new Error(data.error))
   })
-  worker.addEventListener("error", () => fail(new Error("The worker crashed")))
-  worker.addEventListener("messageerror", () => fail(new Error("The worker sent an unreadable reply")))
+  worker.addEventListener("error", () => close(new Error("The worker crashed")))
+  worker.addEventListener("messageerror", () => close(new Error("The worker sent an unreadable reply")))
   return {
-    call(message: object, transfer: Transferable[] = []) {
-      if (state.closed) return Promise.reject(new Error("The worker is closed"))
-      const id = state.next++
-      return new Promise<unknown>((resolve, reject) => {
-        const timer = setTimeout(() => fail(new Error("The worker timed out")), workerTimeoutMs)
-        pending.set(id, {
-          resolve: (value) => {
-            clearTimeout(timer)
-            resolve(value)
-          },
-          reject: (error) => {
-            clearTimeout(timer)
-            reject(error)
-          },
-          drop: () => clearTimeout(timer),
+    close,
+    call: (message: DocumentWorker.Message, transfer: Transferable[] = []) => {
+      const run = queue.then(() => {
+        if (closed) throw new Error("The worker is closed")
+        pending = Promise.withResolvers<unknown>()
+        worker.postMessage(message, transfer)
+        const timer = setTimeout(() => close(new Error("The worker timed out")), workerTimeoutMs)
+        return pending.promise.finally(() => {
+          clearTimeout(timer)
+          pending = undefined
         })
-        worker.postMessage({ ...message, id }, transfer)
       })
-    },
-    close() {
-      state.closed = true
-      worker.terminate()
-      for (const entry of pending.values()) entry.drop()
-      pending.clear()
+      queue = run.catch(() => undefined)
+      return run
     },
   }
+}
+
+export function useRead<Source extends object | string, Value>(
+  [source, key]: readonly [Source | undefined, (number | string | boolean | undefined)?],
+  read: (source: Source, signal: AbortSignal, cleanup: (dispose: () => void) => void) => Promise<Value>,
+  options?: { onError?: () => void; apply?: (value: Value) => void | Promise<void> },
+) {
+  const [result, setResult] = useState<Value>()
+  const finish = useEffectEvent((value: Value) => {
+    if (options?.apply) return options.apply(value)
+    if (value !== undefined) setResult(() => value)
+  })
+  const fail = useEffectEvent(() => options?.onError?.())
+  const start = useEffectEvent(async (input: Source, signal: AbortSignal) =>
+    read(input, signal, (dispose) => signal.addEventListener("abort", dispose, { once: true })),
+  )
+  useEffect(() => {
+    if (source === undefined) return
+    const controller = new AbortController()
+    const signal = controller.signal
+    void start(source, signal)
+      .then((value) => (signal.aborted ? undefined : finish(value)))
+      .catch(() => {
+        if (!signal.aborted) fail()
+      })
+    return () => controller.abort()
+  }, [source, key])
+  return result
+}
+
+export function useDocumentWorker<A>(props: PreviewProps, create: () => Worker, decode: (value: unknown) => A) {
+  return useRead(
+    [props.bytes],
+    async (source, signal, cleanup) => {
+      const worker = workerCalls(create())
+      cleanup(() => worker.close())
+      const bytes = structuredClone(source)
+      const opened = await worker.call({ type: "open", bytes }, [bytes])
+      signal.throwIfAborted()
+      return { data: decode(opened), call: worker.call }
+    },
+    props,
+  )
 }

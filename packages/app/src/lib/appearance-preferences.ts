@@ -1,11 +1,16 @@
 export * as AppearancePreferences from "./appearance-preferences.js"
 
-import { Schema } from "effect"
 import { Preference } from "./preference.js"
 
 export const themes = ["system", "light", "dark"] as const
 
-export const layout = Preference.make("appearance.layout.v1", Schema.Literals(["sidebar", "tabs"]), "sidebar")
+export const newChatBackground = Preference.choice(
+  "appearance.new-chat-background.v1",
+  ["default", "artwork"],
+  "default",
+)
+
+export const layout = Preference.choice("appearance.layout.v1", ["sidebar", "tabs"], "sidebar")
 
 export const uiFonts = [
   { value: "sf-pro", label: "SF Pro", family: "SF Pro Variable" },
@@ -21,10 +26,10 @@ export const codeFonts = [
 ] as const
 
 export const uiSizes = [
-  { value: 15, label: "Small" },
-  { value: 16, label: "Default" },
-  { value: 17, label: "Large" },
-  { value: 18, label: "Larger" },
+  { value: 15, label: "Small", fontSize: "14px" },
+  { value: 16, label: "Default", fontSize: "" },
+  { value: 17, label: "Large", fontSize: "17px" },
+  { value: 18, label: "Larger", fontSize: "18px" },
 ] as const
 
 export const codeSizes = [
@@ -35,17 +40,17 @@ export const codeSizes = [
 ] as const
 
 const valuesOf = <V extends string | number>(options: ReadonlyArray<{ readonly value: V }>) =>
-  Schema.Literals(options.map((option) => option.value))
+  options.map((option) => option.value)
 
-export const theme = Preference.make("theme.v1", Schema.Literals(themes), "dark")
+export const theme = Preference.choice("theme.v1", themes, "dark")
 
-export const uiFont = Preference.make("appearance.ui-font.v2", valuesOf(uiFonts), "sf-pro")
+export const uiFont = Preference.choice("appearance.ui-font.v2", valuesOf(uiFonts), "inter")
 
-export const uiSize = Preference.make("appearance.ui-size.v1", valuesOf(uiSizes), 16)
+export const uiSize = Preference.choice("appearance.ui-size.v1", valuesOf(uiSizes), 16)
 
-export const codeFont = Preference.make("appearance.code-font.v2", valuesOf(codeFonts), "ibm-plex-mono")
+export const codeFont = Preference.choice("appearance.code-font.v2", valuesOf(codeFonts), "ibm-plex-mono")
 
-export const codeSize = Preference.make("appearance.code-size.v1", valuesOf(codeSizes), 1)
+export const codeSize = Preference.choice("appearance.code-size.v1", valuesOf(codeSizes), 1)
 
 const familyOf = (fonts: ReadonlyArray<{ readonly value: string; readonly family: string }>, chosen: string) =>
   fonts.find((font) => font.value === chosen)?.family
@@ -59,8 +64,8 @@ export function apply(
     codeSize: (typeof codeSizes)[number]["value"]
   },
 ) {
-  root.style.setProperty("--user-font-sans", `"${familyOf(uiFonts, values.uiFont)}",`)
+  root.style.setProperty("--user-font-sans", `"${familyOf(uiFonts, values.uiFont)}"`)
   root.style.setProperty("--user-font-mono", `"${familyOf(codeFonts, values.codeFont)}",`)
   root.style.setProperty("--code-scale", String(values.codeSize))
-  root.style.fontSize = values.uiSize === 16 ? "" : `${values.uiSize}px`
+  root.style.fontSize = uiSizes.find((option) => option.value === values.uiSize)?.fontSize ?? ""
 }

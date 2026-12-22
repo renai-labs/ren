@@ -1,6 +1,7 @@
 export * as ChatDatabase from "./chat-database.js"
 
-import { Option, Schema } from "effect"
+import { IndexedStore } from "./indexed-store.js"
+import { Schema } from "effect"
 import type { Platform } from "./platform.js"
 
 const meta = "meta"
@@ -20,118 +21,69 @@ const Meta = Schema.Struct({
 })
 type Meta = typeof Meta.Type
 
-const Metas = Schema.Array(Meta)
+const decodeMeta = IndexedStore.decoder(Meta)
+const decodeMetas = IndexedStore.decoder(Schema.Array(Meta))
+const decodeBody = IndexedStore.decoder(Schema.String)
 
-const result = <A>(request: IDBRequest<A>) =>
-  new Promise<A>((resolve, reject) => {
-    request.addEventListener("success", () => resolve(request.result))
-    request.addEventListener("error", () => reject(request.error ?? new Error("The chat cache request failed")))
-  })
+const metas = (transaction: IDBTransaction) =>
+  IndexedStore.result(transaction.objectStore(meta).getAll()).then((all) => decodeMetas(all) ?? [])
 
-const done = (transaction: IDBTransaction) =>
-  new Promise<void>((resolve, reject) => {
-    transaction.addEventListener("complete", () => resolve())
-    transaction.addEventListener("error", () => reject(transaction.error ?? new Error("The chat cache write failed")))
-    transaction.addEventListener("abort", () => reject(transaction.error ?? new Error("The chat cache write failed")))
-  })
-
-const evictions = (entries: ReadonlyArray<Meta>, limit: number) => {
-  const order = entries.toSorted((a, b) => b.tier - a.tier || a.usedAt - b.usedAt)
-  const total = entries.reduce((sum, entry) => sum + entry.bytes, 0)
-  return order.reduce<{ readonly left: number; readonly removed: ReadonlyArray<Meta> }>(
-    (state, entry) =>
-      state.left > limit ? { left: state.left - entry.bytes, removed: [...state.removed, entry] } : state,
-    { left: total, removed: [] },
-  ).removed
+function drop(transaction: IDBTransaction, entry: Pick<Meta, "userId" | "sessionID">) {
+  const key = [entry.userId, entry.sessionID]
+  transaction.objectStore(meta).delete(key)
+  transaction.objectStore(bodies).delete(key)
 }
 
 export function open(): Promise<Platform.ChatCache | undefined> {
-  if (typeof indexedDB === "undefined") return Promise.resolve(undefined)
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("ren-chats", version)
-    request.addEventListener("upgradeneeded", () => {
-      request.result.createObjectStore(meta)
-      request.result.createObjectStore(bodies)
-    })
-    request.addEventListener("blocked", () => reject(new Error("Another tab holds an older chat cache")))
-    void result(request).then(resolve, reject)
+  return IndexedStore.open<Platform.ChatCache>("ren-chats", version, [meta, bodies], (database) => {
+    let off = false
+    const guard = <A>(work: (transaction: IDBTransaction) => Promise<A> | A): Promise<A | void> => {
+      if (off) return Promise.resolve()
+      return database.write(work).catch(() => {
+        off = true
+      })
+    }
+    return {
+      read: (userId, sessionID) =>
+        guard(async (transaction) => {
+          const key = [userId, sessionID]
+          const known = decodeMeta(await IndexedStore.result(transaction.objectStore(meta).get(key)))
+          const body = decodeBody(await IndexedStore.result(transaction.objectStore(bodies).get(key)))
+          if (known?.version !== version || body === undefined) {
+            if (known) drop(transaction, known)
+            return
+          }
+          transaction.objectStore(meta).put({ ...known, usedAt: Date.now() }, key)
+          return body
+        }),
+      write: (userId, sessionID, entry) =>
+        guard(async (transaction) => {
+          const all = await metas(transaction)
+          const previous = all.find((each) => each.userId === userId && each.sessionID === sessionID)
+          const next = {
+            userId,
+            sessionID,
+            tier: Math.min(entry.tier, previous?.tier ?? entry.tier),
+            usedAt: Date.now(),
+            bytes: entry.body.length,
+            version,
+          }
+          transaction.objectStore(meta).put(next, [userId, sessionID])
+          transaction.objectStore(bodies).put(entry.body, [userId, sessionID])
+          const entries = [...all.filter((each) => each !== previous), next]
+          let bytes = entries.reduce((sum, each) => sum + each.bytes, 0)
+          if (bytes <= totalBytes) return
+          for (const each of entries.toSorted((a, b) => b.tier - a.tier || a.usedAt - b.usedAt)) {
+            drop(transaction, each)
+            bytes -= each.bytes
+            if (bytes <= totalBytes) break
+          }
+        }),
+      remove: (userId, sessionID) => guard((transaction) => drop(transaction, { userId, sessionID })),
+      forget: (keep) =>
+        guard(async (transaction) => {
+          for (const entry of await metas(transaction)) if (entry.userId !== keep) drop(transaction, entry)
+        }),
+    }
   })
-    .then((database): Platform.ChatCache => {
-      database.addEventListener("versionchange", () => database.close())
-      const state = { off: false }
-      const guard = <A>(work: () => Promise<A>) =>
-        state.off
-          ? Promise.resolve()
-          : work().then(
-              (value) => value,
-              () => {
-                state.off = true
-              },
-            )
-      const metas = (transaction: IDBTransaction) =>
-        result(transaction.objectStore(meta).getAll()).then((all) =>
-          Option.getOrElse(Schema.decodeUnknownOption(Metas)(all), () => []),
-        )
-      const drop = (transaction: IDBTransaction, entries: ReadonlyArray<Meta>) => {
-        for (const entry of entries) {
-          transaction.objectStore(meta).delete([entry.userId, entry.sessionID])
-          transaction.objectStore(bodies).delete([entry.userId, entry.sessionID])
-        }
-      }
-      return {
-        read: (userId, sessionID) =>
-          guard(async () => {
-            const transaction = database.transaction([meta, bodies], "readwrite")
-            const known = Schema.decodeUnknownOption(Meta)(
-              await result(transaction.objectStore(meta).get([userId, sessionID])),
-            )
-            const body = Schema.decodeUnknownOption(Schema.String)(
-              await result<unknown>(transaction.objectStore(bodies).get([userId, sessionID])),
-            )
-            if (Option.isNone(known) || Option.isNone(body) || known.value.version !== version) {
-              if (Option.isSome(known)) drop(transaction, [known.value])
-              await done(transaction)
-              return
-            }
-            transaction.objectStore(meta).put({ ...known.value, usedAt: Date.now() }, [userId, sessionID])
-            await done(transaction)
-            return body.value
-          }),
-        write: (userId, sessionID, entry) =>
-          guard(async () => {
-            const transaction = database.transaction([meta, bodies], "readwrite")
-            const all = await metas(transaction)
-            const previous = all.find((each) => each.userId === userId && each.sessionID === sessionID)
-            const next = {
-              userId,
-              sessionID,
-              tier: Math.min(entry.tier, previous?.tier ?? entry.tier),
-              usedAt: Date.now(),
-              bytes: entry.body.length,
-              version,
-            }
-            transaction.objectStore(meta).put(next, [userId, sessionID])
-            transaction.objectStore(bodies).put(entry.body, [userId, sessionID])
-            drop(transaction, evictions([...all.filter((each) => each !== previous), next], totalBytes))
-            await done(transaction)
-          }),
-        remove: (userId, sessionID) =>
-          guard(async () => {
-            const transaction = database.transaction([meta, bodies], "readwrite")
-            transaction.objectStore(meta).delete([userId, sessionID])
-            transaction.objectStore(bodies).delete([userId, sessionID])
-            await done(transaction)
-          }),
-        forget: (keep) =>
-          guard(async () => {
-            const transaction = database.transaction([meta, bodies], "readwrite")
-            drop(
-              transaction,
-              (await metas(transaction)).filter((each) => each.userId !== keep),
-            )
-            await done(transaction)
-          }),
-      }
-    })
-    .catch(() => undefined)
 }

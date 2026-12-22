@@ -1,0 +1,362 @@
+html:root [class~="text-md"] {
+  line-height: 1.5;
+}
+
+html:root :is(strong, b, [data-slot="dialog-title"]) {
+  font-weight: var(--font-weight-semibold);
+}
+
+html:root :is(#root > *, body > :not(#root)) {
+  @apply [font-weight:var(--font-weight-normal)] [text-rendering:optimizeLegibility];
+}
+
+html:root body :where(:not(#root)) {
+  letter-spacing: var(--tw-tracking, var(--type-track));
+}
+
+html:root [class~="tracking-tight"]:is([class~="text-sm"], [class~="text-xs"]) {
+  --tw-tracking: 0;
+}
+
+html:root :is(code, pre, kbd, samp, [class~="font-mono"], [class*="--term-font-family"], [class~="uppercase"]) {
+  --type-track: 0;
+}
+
+html:root :is([data-slot="markdown"], [data-slot="bubble-content"], .tiptap) {
+  @apply ui-leading-body text-pretty [&_:is(p,li,td,a)]:wrap-anywhere;
+}
+
+html:root :is([data-slot="markdown"], .tiptap) {
+  & :is(h1, h2, h3, h4, h5, h6) {
+    @apply leading-[calc(4/3)] ui-weight-semibold text-balance wrap-anywhere;
+  }
+  @apply [&_h1]:text-[1.25rem] [&_h1]:tracking-snug [&_h2]:text-(length:--ui-large) [&_h3]:ui-text-regular;
+
+  & :is(h4, h5, h6) {
+    @apply ui-label;
+  }
+}
+
+html:root a {
+  @apply [text-underline-position:from-font] [text-decoration-thickness:from-font];
+}
+
+html:root [data-slot="markdown-table"] table {
+  font-variant-numeric: normal;
+}
+
+html:root :is([class~="text-2xl"], [class~="text-3xl"]) {
+  --tw-tracking: -0.015em;
+}
+
+html:root :is(h1, h2, h3, [data-slot="dialog-title"], [data-slot="sheet-title"]) {
+  text-wrap: balance;
+}
+
+html:root {
+  scrollbar-color: var(--ui-scroll-thumb) transparent;
+  --sidebar-width-icon: 3rem;
+  --sidebar-inset-collapsed: calc(var(--sidebar-width-icon) + --spacing(4));
+  --c-image-outline: rgb(var(--ui-ink-rgb) / 0.1);
+  --c-primary-hover: color-mix(in oklab, var(--ui-accent) 90%, black);
+  --c-danger-tint: color-mix(in srgb, var(--destructive) 12%, transparent);
+  --c-danger-tint-hover: color-mix(in srgb, var(--destructive) 18%, transparent);
+  --c-chip-hover: color-mix(in srgb, var(--ui-chip), var(--ui-contrast-mix) 5%);
+  --c-chip-active: color-mix(in srgb, var(--ui-chip), var(--ui-contrast-mix) 9%);
+  --c-box-edge: color-mix(in srgb, var(--ui-text-4), var(--ui-text-3) 35%);
+  --ov-edge: rgb(var(--ui-ink-rgb) / 0.075);
+  --ov-palette: var(--ui-dialog-palette);
+  --ov-backdrop: rgb(var(--ui-scrim-rgb) / 0.45);
+  --ov-backdrop-sheet: rgb(var(--ui-scrim-rgb) / 0.25);
+  --ov-sep: rgb(var(--ui-ink-rgb) / 0.07);
+  --ov-dialog-top: 13vh;
+}
+
+html:root:not([style*="font-size"]) {
+  font-size: 15px;
+}
+
+html:root ::selection {
+  background-color: rgb(148 149 151 / 0.36);
+}
+
+html:root
+  :is(
+    [data-slot="markdown"],
+    [data-slot="message-content"],
+    [data-slot="input-group-control"],
+    [data-slot="textarea"]
+  ) {
+  color: var(--ui-text-2);
+}
+
+html:root [data-slot="markdown"] :is(h1, h2, h3, h4, strong) {
+  color: var(--foreground);
+}
+
+html:root :is([data-slot="input"], [data-slot="textarea"]):not(:focus-visible) {
+  border-color: var(--ui-edge-field);
+}
+
+html:root [data-slot="input-group"][data-layout="editor"] {
+  @apply ui-editor-surface rounded-[10px] not-focus-within:ui-contact-shadow focus-within:ui-editor-focused;
+  --tw-shadow: var(--ui-contact);
+}
+
+html:root svg[data-outline] {
+  stroke-width: 1.5px;
+  @apply **:[vector-effect:non-scaling-stroke];
+}
+
+html:root [class~="group/button"] {
+  @apply ui-weight-medium duration-100 focus-visible:ui-focus-ring aria-invalid:border-(--destructive);
+  @apply [border-color:var(--button-edge,transparent)] [background-color:var(--button-bg,transparent)] [color:var(--button-ink,var(--ui-text-3))] [box-shadow:var(--button-shadow,none)];
+  -webkit-tap-highlight-color: transparent;
+  @apply [&.h-8[class]]:h-(--ui-ctl) [&.size-8]:size-(--ui-ctl);
+  @apply [&:is(.h-6,.h-6\.5)]:h-(--ui-ctl-sm) [&:is(.size-6,.size-6\.5)]:size-(--ui-ctl-sm);
+  @apply [&:is(.text-sm,.text-xs)]:ui-text-mini [&:is(.text-sm,.text-xs)]:ui-leading-none;
+
+  &:is(.rounded-lg, [class~="rounded-[calc(var(--radius)-3px)]"]) {
+    @apply [&:is(.h-8,.h-6,.h-6\.5,.size-8,.size-6,.size-6\.5)]:ui-round;
+  }
+  @apply [&.rounded-lg:is(.w-full,.justify-start)]:rounded-(--ui-r);
+
+  &.px-3 {
+    @apply gap-[6px] px-[10px];
+    --icon-inset: 8px;
+  }
+  &:is(.px-2, .px-1\.5) {
+    @apply gap-[4px] px-[8px];
+    --icon-inset: 6px;
+  }
+  &:is(.px-3, .px-2, .px-1\.5) {
+    &:has(> :is(svg, [data-slot="spinner"]):first-child:not([data-icon="inline-end"]), > [data-icon="inline-start"]) {
+      padding-inline-start: var(--icon-inset);
+    }
+    @apply has-[>[data-icon=inline-end]]:pe-[8px];
+  }
+  @apply [&>svg:not([class*=size-])]:size-[14px] [&>[data-slot=spinner]]:size-[14px] [&.size-8>svg:not([class*=size-])]:size-[16px];
+}
+
+html:root :is([class~="group/button"], [data-slot="tabs-trigger"])[class~="truncate"],
+html:root :is([class~="group/button"], [data-slot="tabs-trigger"]):has([class~="truncate"]) {
+  line-height: 1.25;
+}
+
+@utility ren-button-primary {
+  --button-bg: color-mix(in oklab, var(--ui-accent) 94%, black);
+  --button-hover: var(--c-primary-hover);
+  --button-open: var(--c-primary-hover);
+  --button-ink: var(--ui-accent-fg);
+  --button-shadow: var(--ui-contact);
+}
+
+@utility ren-button-neutral {
+  --button-bg: var(--control-surface, var(--ui-control));
+  --button-hover: var(--control-hover, var(--ui-control-hover));
+  --button-open: var(--control-active, var(--ui-control-active));
+  --button-ink: var(--ui-text-2);
+  --button-hover-ink: var(--ui-text);
+  --button-open-ink: var(--ui-text);
+  --button-edge: var(--ui-edge);
+  --button-shadow: var(--ui-contact);
+}
+
+:is([data-slot="dialog-content"], [data-slot="sheet-content"], [data-slot="popover-content"], [data-slot="card"])
+  .ren-button-neutral {
+  --control-surface: var(--ui-chip);
+  --control-hover: var(--c-chip-hover);
+  --control-active: var(--c-chip-active);
+}
+
+@utility ren-button-ghost {
+  --button-hover: var(--ui-hover);
+  --button-hover-ink: var(--ui-text-2);
+  --button-open: var(--ui-selected);
+  --button-open-ink: var(--ui-text);
+}
+
+@utility ren-button-destructive {
+  --button-bg: var(--c-danger-tint);
+  --button-hover: var(--c-danger-tint-hover);
+  --button-ink: var(--destructive);
+}
+
+@utility ren-button-link {
+  --button-ink: var(--ui-accent-text);
+  text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  html:root [class~="group/button"]:hover {
+    @apply [background-color:var(--button-hover,var(--button-bg,transparent))] [color:var(--button-hover-ink,var(--button-ink,var(--ui-text-3)))];
+  }
+
+  .ren-button-link:hover {
+    text-decoration-line: underline;
+  }
+}
+
+html:root [class~="group/button"]:is([data-popup-open], [aria-haspopup][aria-expanded="true"]) {
+  @apply [background-color:var(--button-open,var(--button-bg,transparent))] [color:var(--button-open-ink,var(--button-ink,var(--ui-text-3)))];
+}
+
+html:root [class~="group/button"].ren-button-neutral[aria-pressed="true"] {
+  @apply bg-(--button-open) text-(--button-open-ink);
+}
+
+html:root [class~="group/button"][role="radio"] {
+  @apply [&>span:first-child]:border-(--ui-edge) aria-checked:ui-ink-primary;
+  &[aria-checked="true"] > span:first-child {
+    @apply ui-flat border-(--ui-accent) [outline:1px_solid_var(--ui-accent)];
+  }
+}
+
+html:root :is([data-slot="tabs-list"], [data-slot="toggle-group"]) {
+  @apply ui-flat bg-transparent h-auto gap-[4px] p-[0] rounded-[0] [border:0];
+}
+
+html:root [data-slot="tabs-list"] {
+  @apply [&[data-orientation=horizontal][class]]:p-[3px] [&[data-orientation=horizontal][class]]:m-[-3px] data-vertical:items-stretch;
+}
+
+html:root
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="card"],
+    [data-slot="item"],
+    [data-slot="dialog-content"],
+    [data-slot="toggle-group"][data-size="sm"]
+  )
+  :is([data-slot="tabs-trigger"], [data-slot="toggle-group-item"]:not([class~="p-0"]))[class][class][class] {
+  @apply h-(--ui-ctl-sm) px-[8px];
+}
+
+html:root :is([data-slot="tabs-trigger"], [data-slot="toggle-group-item"]:not([class~="p-0"])) {
+  @apply ui-tab ui-leading-none gap-[6px] duration-100 min-w-0 focus-visible:border-(--ui-edge);
+  @apply has-[>svg:first-child]:ps-[8px] [&>svg:not([class*=size-])]:size-[14px];
+}
+
+html:root
+  [class~="group/button"]:is(
+    [role="tab"],
+    [aria-pressed]:not([class~="size-8"], [class~="size-6.5"], [class~="size-6"], [class~="size-7"], [class~="size-5"])
+  ):not(#deep-switcher) {
+  @apply border-(--ui-edge) ui-weight-medium ui-ink-muted ui-round ui-contact-shadow bg-(--ui-control);
+  @apply hover:ui-ink-secondary hover:bg-(--ui-control-hover);
+
+  &:is([aria-selected="true"], [aria-pressed="true"]) {
+    @apply ui-ink-primary bg-(--ui-control-active) ui-flat;
+  }
+}
+
+html:root [data-slot="toggle-group-item"][class~="p-0"] {
+  @apply border-transparent ui-round bg-transparent ui-flat;
+}
+
+html:root [data-slot="toggle-group-item"][class~="p-0"][data-pressed],
+html:root [class~="group/button"][class~="aria-pressed:ring-2"][aria-pressed="true"] {
+  @apply [outline:2px_solid_var(--ui-accent)] outline-offset-[1px] ui-flat;
+}
+
+html:root :is([data-slot="input"], [data-slot="textarea"]) {
+  &:not([class~="border-0"], [class~="bg-transparent"]) {
+    @apply border-(--ui-line-3) ui-body ui-ink-secondary rounded-(--ui-r) bg-(--ui-control) ui-flat focus-visible:border-(--ui-accent);
+    &:focus-visible[aria-invalid="true"] {
+      @apply border-(--destructive) ui-focus-ring;
+    }
+    @apply data-[slot=input]:ui-leading-tight data-[slot=textarea]:ui-leading-normal data-[slot=textarea]:p-[8px_12px];
+  }
+  @apply aria-invalid:ui-flat aria-invalid:border-(--destructive) disabled:bg-(--ui-control);
+}
+
+html:root [data-slot="input"][class~="h-8"][class],
+html:root [data-slot="input-group"][class~="h-8"][class]:not([data-layout="editor"]) {
+  height: var(--ui-ctl-lg);
+}
+
+html:root [data-slot="input"][class~="px-3"]:not([class~="border-0"]) {
+  padding-inline: 12px;
+}
+
+html:root :is([data-slot="input"], [data-slot="textarea"], [data-slot="input-group-control"])::placeholder {
+  @apply ui-weight-normal ui-ink-muted opacity-[1];
+}
+
+html:root
+  [data-slot="input-group"]:not([data-layout="editor"], [data-slot="command"] *, [data-slot="combobox-content"] *) {
+  @apply border-(--ui-line-3) rounded-(--ui-r) bg-(--ui-control) ui-flat focus-within:border-(--ui-accent);
+}
+
+html:root [data-slot="input-group"][class~="h-8"][class]:has(> [data-align^="block"]) {
+  height: auto;
+}
+
+html:root [data-slot="input-group"]:has([data-slot][aria-invalid="true"]) {
+  @apply ui-flat border-(--destructive);
+}
+
+html:root [data-slot="input-group"]:not([data-layout="editor"]) > input[data-slot="input-group-control"] {
+  @apply ui-body ui-ink-secondary ui-leading-tight;
+}
+
+html:root [data-slot="input-group"]:not([data-layout="editor"]) > [data-slot="input-group-addon"] {
+  @apply ui-ink-muted data-[align=inline-start]:ps-[10px] data-[align=inline-end]:pe-[4px] [&>svg:not([class*=size-])]:size-[14px];
+}
+
+html:root [data-slot="select-trigger"] {
+  &[data-size] {
+    @apply ui-body ui-ink-secondary ui-contact-shadow gap-[6px] rounded-(--ui-r) bg-(--ui-control-hover) px-[10px_8px] border-(--ui-edge) [transition-duration:100ms] [&:not(:focus-visible)]:ui-contact-shadow;
+    @apply hover:ui-ink-primary hover:bg-(--ui-control-active) focus-visible:border-(--ui-accent) aria-invalid:border-(--destructive);
+  }
+  @apply [&[data-size=default][class]]:h-(--ui-ctl-lg) data-[size=sm]:ui-text-mini data-[size=sm]:h-(--ui-ctl) [&[data-size]>svg]:ui-ink-muted [&[data-size]>svg]:size-[14px] [&[data-size][data-placeholder]]:ui-ink-muted;
+}
+
+html:root [data-slot="select-trigger"][data-size]:is([aria-expanded="true"], [data-popup-open]) {
+  @apply ui-ink-primary bg-(--ui-control-active);
+}
+
+html:root [data-slot="toggle"] {
+  @apply [border:1px_solid_transparent] ui-caption ui-weight-medium ui-flat ui-round bg-transparent duration-100 focus-visible:ui-focus-ring;
+  @apply data-[variant=outline]:border-(--ui-line-3) [&>svg:not([class*=size-])]:size-[14px];
+  @apply data-[size=default]:h-(--ui-ctl) data-[size=default]:min-w-(--ui-ctl);
+  @apply data-[size=sm]:h-(--ui-ctl-sm) data-[size=sm]:min-w-(--ui-ctl-sm) data-[size=sm]:px-[8px];
+  @apply not-data-pressed:hover:ui-ink-secondary not-data-pressed:hover:bg-(--ui-hover);
+  @apply data-pressed:ui-ink-primary data-pressed:bg-(--ui-control-active) data-pressed:border-(--ui-edge);
+}
+
+html:root [data-slot="badge"][data-variant="outline"] {
+  @apply ui-caption ui-weight-normal ui-round gap-[6px] h-(--ui-ctl-sm) bg-transparent p-[0_8px] border-(--ui-line-3);
+  @apply has-[>[data-slot=color-dot]:first-child]:ps-[7px] [&:is(a)]:hover:ui-ink-secondary [&:is(a)]:hover:bg-(--ui-hover);
+}
+
+html:root [data-slot="badge"]:is([data-variant="default"], [data-variant="secondary"], [data-variant="destructive"]) {
+  @apply ui-weight-normal ui-text-mini h-auto min-h-[20px] rounded-[3px] ui-leading-compact p-[2px_6px] border-transparent;
+}
+
+html:root [data-slot="badge"] {
+  @apply [&_[data-slot=color-dot]]:size-[8px] [&>svg]:size-[14px];
+  @apply data-[variant=default]:bg-(--ui-accent-tint) data-[variant=default]:text-(--ui-accent-text) data-[variant=secondary]:ui-ink-secondary data-[variant=secondary]:bg-(--ui-selected);
+}
+
+html:root :is([data-slot="badge"][data-variant="destructive"], [data-slot="badge"][data-tone="error"]) {
+  @apply bg-(--c-danger-tint) text-(--destructive);
+}
+
+html:root [data-slot="badge"]:is([data-tone="ok"], [data-tone="warn"]) {
+  @apply data-[tone=ok]:[--tone:var(--chart-2)] data-[tone=warn]:[--tone:var(--chart-3)];
+  color: var(--tone);
+  background-color: color-mix(in srgb, var(--tone) 12%, transparent);
+}
+
+html:root :is([data-slot="link"], [data-slot="badge"]):focus-visible {
+  @apply ui-focus-ring ui-flat;
+}
+
+html:root [data-slot="avatar"][class~="@container"] > [data-slot="avatar-fallback"] {
+  @apply ui-tracking-normal text-(length:--ui-micro) @[1.75rem]:ui-text-mini @[2rem]:ui-text-small;
+  @container (width >= 2.25rem) {
+    font-size: var(--ui-regular);
+  }
+}

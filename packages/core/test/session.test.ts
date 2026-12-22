@@ -42,6 +42,7 @@ const picker = testEffect(
                       ...endpoint,
                       models: [
                         ...endpoint.models,
+                        { id: "ren/free", type: "chat" as const, protocol: "openai-chat" as const, free: true },
                         { id: "image", type: "image" as const, protocol: "openai-images" as const },
                       ],
                     })),
@@ -101,12 +102,12 @@ const listed = (actor: Actor.Info, input: Partial<ListInput> = {}) =>
   )
 
 describe("Session", () => {
-  picker.live("the chat model picker excludes media models on a shared endpoint", () =>
+  picker.live("the chat model picker keeps free models marked and excludes media on a shared endpoint", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()
       const sessions = yield* Session.Service
       const listed = (yield* sessions.models(actorOf(owner), yield* Seed.session(owner))).models
-      expect(listed.length).toBeGreaterThan(0)
+      expect(listed.find((model) => model.id === "ren/free")?.free).toBe(true)
       expect(listed.some((model) => model.id === "image")).toBe(false)
     }),
   )

@@ -29,7 +29,7 @@
         "@betteroffice/xlsx": "0.3.0",
         "@bufbuild/cel": "catalog:",
         "@effect/atom-react": "catalog:",
-        "@paper-design/shaders-react": "0.0.80",
+        "@pierre/theme": "catalog:",
         "@ren/chat": "workspace:*",
         "@ren/client": "workspace:*",
         "@ren/schema": "workspace:*",
@@ -587,7 +587,6 @@
         "input-otp": "catalog:",
         "react-day-picker": "catalog:",
         "shadcn": "catalog:",
-        "skullet": "catalog:",
         "sonner": "catalog:",
         "tailwindcss": "catalog:",
         "tw-animate-css": "catalog:",
@@ -683,6 +682,7 @@
     "@opencode/util": "2.2.7",
     "@pierre/diffs": "1.6.4",
     "@pierre/highlights": "0.4.0",
+    "@pierre/theme": "2.0.0",
     "@pierre/trees": "1.0.0-beta.6",
     "@playwright/test": "1.63.0",
     "@rn-primitives/slot": "1.5.2",
@@ -771,7 +771,6 @@
     "remark-breaks": "4.0.0",
     "shadcn": "4.22.1",
     "sharp": "0.34.5",
-    "skullet": "0.0.3",
     "sonner": "2.0.8",
     "standardwebhooks": "1.1.1",
     "streamdown": "2.7.0",
@@ -1864,10 +1863,6 @@
     "@oxlint/binding-win32-x64-msvc": ["@oxlint/binding-win32-x64-msvc@1.93.0", "", { "os": "win32", "cpu": "x64" }, "sha512-ZzzIIVs/Qkm8trUWYKF0OYub5ALlv50/3gsEZbKAvWgz+yNJX6uRmQ8ySPXU2Q0/Y9m4JCOjhpmC8XUYbPHX5Q=="],
 
     "@oxlint/plugins": ["@oxlint/plugins@1.93.0", "", {}, "sha512-bKWQI1g9jn8bWUZsvhbOLfgva576Fbp1KwoTNSUCMdT9tlTAvQS2JkifX1UrhPPdyN4GHvM20HhvIMqqU1yotQ=="],
-
-    "@paper-design/shaders": ["@paper-design/shaders@0.0.80", "", {}, "sha512-pcabvt5xDlFoEhpjUj4b1tGJMfqb0i5mXifWMNQf6z7FoOJYxYDo7F8R6k0JAh5D/7ouxjX5+N0cIq5WURyQ1Q=="],
-
-    "@paper-design/shaders-react": ["@paper-design/shaders-react@0.0.80", "", { "dependencies": { "@paper-design/shaders": "0.0.80" }, "peerDependencies": { "@types/react": "^18 || ^19", "react": "^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-Y1oxUeh5D2AECo05O+4UYRbaMfQzKKYH3Q5jcvirOcoX0hTPYbezCLn5g94nvcuzxy5LN/uqwsL3jDUp8r3E+A=="],
 
     "@parcel/watcher": ["@parcel/watcher@2.5.1", "", { "dependencies": { "detect-libc": "^1.0.3", "is-glob": "^4.0.3", "micromatch": "^4.0.5", "node-addon-api": "^7.0.0" }, "optionalDependencies": { "@parcel/watcher-android-arm64": "2.5.1", "@parcel/watcher-darwin-arm64": "2.5.1", "@parcel/watcher-darwin-x64": "2.5.1", "@parcel/watcher-freebsd-x64": "2.5.1", "@parcel/watcher-linux-arm-glibc": "2.5.1", "@parcel/watcher-linux-arm-musl": "2.5.1", "@parcel/watcher-linux-arm64-glibc": "2.5.1", "@parcel/watcher-linux-arm64-musl": "2.5.1", "@parcel/watcher-linux-x64-glibc": "2.5.1", "@parcel/watcher-linux-x64-musl": "2.5.1", "@parcel/watcher-win32-arm64": "2.5.1", "@parcel/watcher-win32-ia32": "2.5.1", "@parcel/watcher-win32-x64": "2.5.1" } }, "sha512-dfUnCxiN9H4ap84DvD2ubjw+3vUNpstxa0TneY/Paat8a3R4uQZDLSvWjmznAY/DoahqTHl9V46HF/Zs3F29pg=="],
 

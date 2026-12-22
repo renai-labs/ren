@@ -1,0 +1,152 @@
+@theme inline {
+  --ui-focus-inset: -1px;
+  --ui-focus-ring: 2px;
+  --ui-font-mini: var(--ui-mini);
+  --ui-font-small: var(--ui-small);
+  --ui-font-regular: var(--ui-regular);
+  --ui-ink-muted: var(--ui-text-3);
+  --ui-ink-secondary: var(--ui-text-2);
+  --ui-ink-primary: var(--ui-text);
+  --ui-leading-tight: 1.25;
+  --ui-leading-normal: 1.5;
+  --ui-leading-body: 1.6;
+  --ui-leading-compact: 1.4;
+  --ui-leading-none: 1;
+}
+
+@utility size-avatar-glyph {
+  @apply size-[70%] @max-[24px]:size-full;
+}
+
+@utility ui-focus-* {
+  outline: 1px solid var(--ui-accent);
+  outline-offset: --value(--ui-focus-*);
+}
+
+@utility ui-interactive {
+  transition:
+    background-color 100ms ease-out,
+    color 100ms ease-out;
+}
+
+@utility ui-control-edge {
+  border: 1px solid var(--ui-edge);
+}
+
+@utility ui-chip-edge {
+  border: 1px solid var(--ui-line-3);
+}
+
+@utility ui-chip-action {
+  @apply ui-ink-secondary ui-contact-shadow bg-(--ui-chip) border-(--ui-edge) hover:bg-(--c-chip-hover) hover:ui-ink-primary;
+}
+
+@utility ui-tab {
+  @apply ui-caption ui-weight-medium ui-contact-shadow ui-round h-(--ui-ctl) p-[0_10px] bg-(--ui-control) ui-control-edge focus-visible:ui-focus-ring;
+  &:is([data-active], [data-pressed]) {
+    @apply ui-ink-primary bg-(--ui-control-active) ui-flat;
+  }
+  &:not([data-active], [data-pressed]) {
+    @apply hover:ui-ink-secondary hover:bg-(--ui-control-hover);
+  }
+}
+
+@utility ui-understated-edge {
+  border: 1px solid var(--ui-edge-faint);
+}
+
+@utility ui-icon-button {
+  @apply size-(--ui-ctl-sm) ui-round;
+}
+
+@utility ui-caption {
+  @apply ui-text-mini ui-ink-muted;
+}
+
+@utility ui-label {
+  @apply ui-text-small ui-weight-medium;
+}
+
+@utility ui-heading {
+  @apply text-(length:--ui-title) leading-[calc(4/3)] tracking-[-0.01rem] wrap-anywhere;
+}
+
+@utility ui-body {
+  @apply ui-text-small ui-weight-normal;
+}
+
+@utility ui-prose {
+  @apply ui-weight-normal ui-ink-secondary ui-text-regular ui-leading-body;
+}
+
+@utility ui-hint {
+  @apply ui-caption ui-weight-normal ui-leading-compact;
+}
+
+@utility ui-editor {
+  @apply ui-editor-surface ui-contact-shadow rounded-(--ui-r-card) focus-within:ui-editor-focused;
+}
+
+@utility ui-weight-* {
+  font-weight: --value(--font-weight-*);
+}
+
+@utility ui-text-* {
+  font-size: --value(--ui-font-*);
+}
+
+@utility ui-ink-* {
+  color: --value(--ui-ink-*);
+}
+
+@utility ui-leading-* {
+  line-height: --value(--ui-leading-*);
+}
+
+@utility ui-round {
+  border-radius: var(--ui-r-pill);
+}
+
+@utility ui-contact-shadow {
+  box-shadow: var(--ui-contact);
+}
+
+@utility ui-surface-card {
+  @apply ui-understated-edge ui-contact-shadow rounded-(--ui-r-card);
+}
+
+@utility ui-menu-surface {
+  border: 1px solid var(--ui-line-menu);
+  background-color: var(--ui-menu);
+  box-shadow: var(--ui-shadow-menu);
+}
+
+@utility ui-pill {
+  @apply ui-round ui-text-mini h-(--ui-ctl-sm);
+}
+
+@utility ui-editor-surface {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--ui-raised), var(--ui-raised)) padding-box,
+    var(--ui-editor-edge) border-box;
+}
+
+@utility ui-editor-focused {
+  background:
+    linear-gradient(var(--ui-raised), var(--ui-raised)) padding-box,
+    var(--ui-editor-edge-focus) border-box;
+}
+
+@utility ui-borderless {
+  border: 0;
+  background: none;
+}
+
+@utility ui-flat {
+  box-shadow: none;
+}
+
+@utility ui-tracking-normal {
+  letter-spacing: 0;
+}

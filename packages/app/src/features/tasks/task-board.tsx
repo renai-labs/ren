@@ -1,96 +1,89 @@
-import { useState, type ComponentType } from "react"
+// oxlint-disable-next-line no-restricted-imports -- a drag moves across columns without changing most cards
+import { memo, useState, type ComponentProps } from "react"
 import { useScrollEdges } from "../../lib/use-scroll-edges.js"
 import type { TaskInfo } from "@ren/client"
-import { IconCalendarDue, IconHandStop, IconPlus } from "@tabler/icons-react"
-import { IconAgent } from "@ren/ui/heroicons"
-import { Badge } from "@ren/ui/badge"
+import { IconCalendarDue, IconHandStop, IconPlayerPlay, IconPlus } from "@tabler/icons-react"
 import { Button } from "@ren/ui/button"
 import { cn } from "cn"
 import { NewTaskDialog } from "../../components/new-task-dialog.js"
-import { PersonAvatar } from "../../components/person-avatar.js"
-import { LabelBadge, PriorityIcon, SpaceBadge, StatusIcon, UnassignedIcon } from "../../components/task-meta.js"
+import type { GroupHeader } from "../../components/group-header.js"
+import { PriorityIcon, SpaceBadge, StatusGlyph } from "../../components/task-meta.js"
 import { formatShortDate } from "@ren/ui/time"
-import { useAgents } from "../../lib/use-agents.js"
-import { useMembers } from "../../lib/use-members.js"
-import { useSpaces } from "../../lib/use-spaces.js"
+import { TaskBatches, TaskAssignees, TaskLabels, TaskTitle } from "./task-row.js"
+import { TaskView } from "./task-view.js"
 import { LinkChip } from "./task-links.js"
-import { TaskCardActions } from "./task-card-actions.js"
+import { ActionButton } from "../../components/action-form.js"
 import { TaskActions } from "./task-actions.js"
-import { RowContextMenu } from "../../components/row-menu.js"
-import { TaskLink } from "./task-scope.js"
+import { RowCheck } from "../../components/row-selection.js"
+import { RowContextMenu, RowMenu, type RowMenuItem } from "../../components/row-menu.js"
+import { TaskScopeContext } from "./task-scope-context.js"
 
-export type BoardGroup = {
+export type BoardGroup = Pick<ComponentProps<typeof GroupHeader>, "label" | "icon"> & {
   readonly id: string
-  readonly label: string
-  readonly icon: ComponentType<{ className?: string }>
   readonly spaceId: string | undefined
   readonly tasks: ReadonlyArray<TaskInfo>
 }
 
 const dragType = "application/x-ren-task"
+export type Move = { taskId: string; groupId: string }
 
-const shownLabels = 3
-
-function BoardAssignee(props: { task: TaskInfo }) {
-  const agent = useAgents().agent(props.task.agentId)
-  const owner = useMembers().member(props.task.ownerId)
-  if (!props.task.agentId && !owner) return <UnassignedIcon />
+export function GroupAction({ group, className }: { group: BoardGroup; className?: string }) {
+  const label = `New task in ${group.label}`
+  const classes = cn("text-muted-foreground", className)
   return (
-    <span className="flex items-center gap-1">
-      {props.task.agentId ? <IconAgent className="size-4" aria-label={agent?.name ?? "Agent"} /> : null}
-      {owner ? <PersonAvatar name={owner.name} image={owner.image} /> : null}
+    <NewTaskDialog
+      spaceId={group.spaceId}
+      trigger={<Button variant="ghost" size="icon-sm" className={classes} aria-label={label} />}
+    >
+      <IconPlus className="size-3.5" />
+    </NewTaskDialog>
+  )
+}
+
+function TaskCardActions(props: { task: TaskInfo; actions: ReadonlyArray<RowMenuItem> }) {
+  const scope = TaskScopeContext.useOpen()
+  const task = props.task
+  const start = TaskActions.useStart(task.id, (session) => scope.task(task.id, session))
+  return (
+    <span className="absolute right-2.5 bottom-2.5 z-10 flex items-center gap-1 rounded-md bg-card opacity-0 transition-opacity duration-150 ease-out group-hover/card:opacity-100 focus-within:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100">
+      <RowMenu label={`Actions for ${task.title}`} className="flex text-muted-foreground" items={props.actions} />
+      {task.agentId ? (
+        <ActionButton
+          variant="outline"
+          size="sm"
+          aria-label={`Start ${task.title}`}
+          pending={start.pending}
+          onClick={() => start.run("new")}
+        >
+          {start.pending ? null : <IconPlayerPlay data-icon="inline-start" />}
+          Start
+        </ActionButton>
+      ) : null}
     </span>
   )
 }
 
-function CardLabels(props: { labels: TaskInfo["labels"] }) {
-  const labels = props.labels
-  return (
-    <>
-      {labels.map((label, index) => (
-        <LabelBadge
-          key={label.id}
-          name={label.name}
-          color={label.color}
-          className={cn(
-            index >= shownLabels && "hidden group-focus-within/card:inline-flex group-hover/card:inline-flex",
-          )}
-        />
-      ))}
-      {labels.length > shownLabels ? (
-        <Badge
-          variant="outline"
-          title={labels
-            .slice(shownLabels)
-            .map((label) => label.name)
-            .join(", ")}
-          className="h-6 rounded-full bg-muted tabular-nums group-focus-within/card:hidden group-hover/card:hidden"
-        >
-          +{labels.length - shownLabels}
-        </Badge>
-      ) : null}
-    </>
-  )
-}
+type Card = TaskView.NamedTask & { show: (property: string) => boolean; preview?: boolean }
 
-function CardFooter(props: { task: TaskInfo; show: (property: string) => boolean }) {
-  const task = props.task
-  const show = props.show
-  const spaces = useSpaces()
-  const space = show("space") ? <SpaceBadge name={spaces.spaceName(task.spaceId)} /> : null
+function CardFooter({ task, show, spaceName, preview }: Card) {
   const labels = show("labels") ? task.labels : []
   const priority = show("priority") ? task.priority : null
   const due = show("due") ? task.dueAt : null
-  if (!space && labels.length === 0 && !priority && !due) return null
+  if (![show("space"), labels.length, priority, due].some(Boolean)) return null
+  if (preview && ![labels.length, due].some(Boolean))
+    return show("space") ? <span className="h-(--ui-ctl-sm) truncate">{spaceName}</span> : <span className="h-5" />
   return (
     <div
-      className={cn(
-        "flex min-h-5 flex-wrap items-center gap-1.5 [&_[data-slot=badge]]:text-muted-foreground",
-        show("status") && "pl-6",
-      )}
+      data-slot="board-card-footer"
+      className="flex min-h-5 flex-wrap items-center gap-(--ui-space-xs) pl-6 ui-text-mini"
     >
-      {space}
-      <CardLabels labels={labels} />
+      {show("space") ? <SpaceBadge name={spaceName} /> : null}
+      <TaskLabels
+        labels={labels}
+        limit={3}
+        reveal="hidden group-focus-within/card:inline-flex group-hover/card:inline-flex"
+        overflow="group-focus-within/card:hidden group-hover/card:hidden"
+      />
       <span className="grow" />
       {due ? (
         <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
@@ -103,96 +96,82 @@ function CardFooter(props: { task: TaskInfo; show: (property: string) => boolean
   )
 }
 
-function BoardCard(props: {
-  task: TaskInfo
-  show: (property: string) => boolean
-  dragging: boolean
-  onDrag: (taskId: string) => void
-}) {
-  const task = props.task
-  const show = props.show
+const cardStyle =
+  "group/card relative flex cursor-grab flex-col gap-(--ui-space-lg) rounded-(--ui-r) bg-card px-(--ui-space-xl) pt-(--ui-space-lg) pb-(--ui-space-xl) text-sm ui-contact-shadow transition-[opacity,background-color] duration-100 ease-out ui-understated-edge hover:bg-(--ui-control-hover) active:cursor-grabbing"
+
+function CardBody(props: Card) {
+  const { task, show } = props
   const link = task.links.find((each) => each.kind === "github_pr") ?? task.links.at(0)
-  const actions = TaskActions.useItems(task)
+  const title = "line-clamp-2 min-w-0 grow ui-leading-compact"
+  const body = (
+    <>
+      <div className="flex items-start gap-2">
+        <span className="relative flex h-5 w-4 shrink-0 items-center justify-center">
+          {props.preview ? null : <RowCheck id={task.id} name={task.title} />}
+          {show("status") ? (
+            <span data-row-icon="">
+              <StatusGlyph status={task.status} />
+            </span>
+          ) : null}
+        </span>
+        {props.preview ? (
+          <span className={cn(title, "font-medium")}>{task.title}</span>
+        ) : (
+          <TaskTitle task={task} draggable={false} className={title} />
+        )}
+        <span className="flex h-5 shrink-0 items-center gap-1.5">
+          {task.humanReview ? <IconHandStop aria-label="Needs your review" className="size-4 text-chart-3" /> : null}
+          {link ? <LinkChip link={link} /> : null}
+          {show("assignee") ? <TaskAssignees {...props} /> : null}
+        </span>
+      </div>
+      <CardFooter {...props} />
+    </>
+  )
+  return props.preview ? <div className={cardStyle}>{body}</div> : body
+}
+
+const BoardCard = memo((props: Card & { dragging: boolean; onDrag: (taskId: string) => void }) => {
+  const task = props.task
+  const actions = TaskActions.useMenu(task, TaskActions.useEdit(task.id).set("status"))
   return (
     <RowContextMenu
       items={actions}
       render={
         <div
+          data-slot="board-card"
           draggable
           onDragStart={(event) => {
             event.dataTransfer.setData(dragType, task.id)
             event.dataTransfer.effectAllowed = "move"
             props.onDrag(task.id)
           }}
-          className={cn(
-            "group/card relative flex cursor-grab flex-col gap-2.5 rounded-xl border bg-card p-3.5 text-sm transition-[opacity,background-color] duration-150 ease-out hover:bg-muted/50 active:cursor-grabbing",
-            props.dragging && "opacity-40",
-          )}
+          className={cn(cardStyle, props.dragging && "opacity-40")}
         />
       }
     >
-      <div className="flex items-start gap-2">
-        {show("status") ? (
-          <span className="flex h-5 shrink-0 items-center">
-            <StatusIcon task={task} />
-          </span>
-        ) : null}
-        <TaskLink
-          taskId={task.id}
-          draggable={false}
-          className="line-clamp-2 min-w-0 grow font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring/50"
-        >
-          {task.title}
-        </TaskLink>
-        <span className="flex h-5 shrink-0 items-center gap-1.5">
-          {task.humanReview ? <IconHandStop aria-label="Needs your review" className="size-4 text-chart-3" /> : null}
-          {link ? <LinkChip link={link} /> : null}
-          {show("assignee") ? <BoardAssignee task={task} /> : null}
-        </span>
-      </div>
-      <CardFooter task={task} show={show} />
+      <CardBody {...props} />
       <TaskCardActions task={task} actions={actions} />
     </RowContextMenu>
   )
-}
+})
 
 export function TaskBoard(props: {
   groups: ReadonlyArray<BoardGroup>
   properties: ReadonlyArray<string>
-  stale: boolean
-  onMove: (input: { taskId: string; groupId: string }) => Promise<unknown>
+  onMove: (input: Move) => void
 }) {
+  const names = TaskView.useNames()
   const [dragging, setDragging] = useState<string>()
   const [over, setOver] = useState<string>()
-  const [pending, setPending] = useState<Readonly<Record<string, string>>>({})
-  const everyTask = new Map(props.groups.flatMap((group) => group.tasks.map((task) => [task.id, task] as const)))
-  const groups = props.groups.map((group) => ({
-    ...group,
-    tasks: [
-      ...Object.entries(pending).flatMap((entry) => {
-        const task = everyTask.get(entry[0])
-        return entry[1] === group.id && task && !group.tasks.includes(task) ? [task] : []
-      }),
-      ...group.tasks.filter((task) => (pending[task.id] ?? group.id) === group.id),
-    ],
-  }))
-  const move = (taskId: string, groupId: string) => {
-    setPending((current) => ({ ...current, [taskId]: groupId }))
-    void props
-      .onMove({ taskId, groupId })
-      .finally(() =>
-        setPending((current) => Object.fromEntries(Object.entries(current).filter((entry) => entry[0] !== taskId))),
-      )
+  const endDrag = () => {
+    setDragging(undefined)
+    setOver(undefined)
   }
-  const show = (property: string) => props.properties.includes(property)
+  const card = { show: (property: string) => props.properties.includes(property), onDrag: setDragging }
   const [boardRef, edges] = useScrollEdges()
   return (
-    <div
-      className={cn(
-        "relative -mx-2 h-[calc(100svh-var(--spacing)*28)] min-h-80 transition-opacity",
-        props.stale && "opacity-60",
-      )}
-    >
+    <div className="relative -mx-2 h-[calc(100svh-var(--spacing)*28)] min-h-80">
       <div
         ref={boardRef}
         className={cn(
@@ -201,17 +180,16 @@ export function TaskBoard(props: {
           edges.start && !edges.end && "mask-l-from-94%",
           !edges.start && edges.end && "mask-r-from-94%",
         )}
-        onDragEnd={() => {
-          setDragging(undefined)
-          setOver(undefined)
-        }}
+        onDragEnd={endDrag}
       >
         <div className="flex min-h-full w-max gap-3 px-2 pb-16">
-          {groups.map((group) => (
+          {props.groups.map((group, index) => (
             // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- a drop target for dragged cards; the selection bar moves tasks by keyboard
             <section
               key={group.id}
               aria-label={group.label}
+              data-slot="board-column"
+              data-over={over === group.id || undefined}
               onDragEnter={(event) => {
                 if (event.dataTransfer.types.includes(dragType)) setOver(group.id)
               }}
@@ -223,46 +201,30 @@ export function TaskBoard(props: {
               onDrop={(event) => {
                 event.preventDefault()
                 const taskId = event.dataTransfer.getData(dragType)
-                setOver(undefined)
-                setDragging(undefined)
-                if (taskId && !group.tasks.some((task) => task.id === taskId)) move(taskId, group.id)
+                endDrag()
+                if (taskId && !group.tasks.some((task) => task.id === taskId))
+                  props.onMove({ taskId, groupId: group.id })
               }}
-              className={cn(
-                "flex w-80 shrink-0 flex-col gap-2 rounded-xl p-1 transition-colors duration-150 ease-out",
-                over === group.id && "bg-muted/40",
-              )}
+              className="flex w-(--ui-board-column) shrink-0 flex-col gap-(--ui-space-sm) rounded-(--ui-r-card) p-0 transition-colors duration-150 ease-out data-over:bg-(--ui-hover) data-over:outline data-over:outline-ring/60 data-over:outline-dashed"
             >
-              <header className="flex h-8 items-center gap-2 px-1 text-sm">
+              <header className="flex h-(--ui-toolbar) items-center gap-(--ui-gutter) ps-(--ui-gutter) pe-(--ui-space-xs) text-sm">
                 <group.icon className="size-4 text-muted-foreground" />
-                <h2 className="truncate font-medium">{group.label}</h2>
-                <span className="text-xs text-muted-foreground tabular-nums">{group.tasks.length}</span>
-                <NewTaskDialog
-                  spaceId={group.spaceId}
-                  trigger={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="ml-auto text-muted-foreground"
-                      aria-label={`New task in ${group.label}`}
-                    />
-                  }
-                >
-                  <IconPlus className="size-3.5" />
-                </NewTaskDialog>
+                <h2 className="truncate ui-leading-tight font-medium ui-ink-primary">{group.label}</h2>
+                <span className="text-sm/[1.4] text-muted-foreground tabular-nums">{group.tasks.length}</span>
+                <GroupAction group={group} className="ml-auto" />
               </header>
               <div className="flex min-h-16 flex-1 flex-col gap-2">
-                {over === group.id && dragging && !group.tasks.some((task) => task.id === dragging) ? (
-                  <div aria-hidden className="h-20 shrink-0 rounded-xl border border-dashed border-ring/60 bg-ring/5" />
-                ) : null}
-                {group.tasks.map((task) => (
-                  <BoardCard
-                    key={task.id}
-                    task={task}
-                    show={show}
-                    dragging={dragging === task.id}
-                    onDrag={setDragging}
-                  />
-                ))}
+                <TaskBatches
+                  items={group.tasks}
+                  size={8}
+                  first={index === 0}
+                  className="flex flex-col gap-2"
+                  preview={(task) => <CardBody key={task.id} {...names.task(task)} show={card.show} preview />}
+                >
+                  {(task) => (
+                    <BoardCard key={task.id} {...names.task(task)} {...card} dragging={dragging === task.id} />
+                  )}
+                </TaskBatches>
               </div>
             </section>
           ))}

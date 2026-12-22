@@ -1,6 +1,5 @@
-import { useState } from "react"
+import { Struct } from "effect"
 import type { WebhookInfo } from "@ren/client"
-import { Link } from "@tanstack/react-router"
 import {
   IconAlertTriangle,
   IconArrowsExchange,
@@ -9,93 +8,40 @@ import {
   IconClock,
   IconWebhook,
   IconCopy,
-  IconKey,
   IconPlus,
-  IconSettings,
+  IconRefresh,
   IconTrash,
 } from "@tabler/icons-react"
 import { Alert, AlertDescription } from "@ren/ui/alert"
-import { cn } from "cn"
-import { Button, buttonVariants } from "@ren/ui/button"
+import { actionButton, InputField, textInput } from "../../components/action-form.js"
+import { Tip } from "@ren/ui/tooltip"
+import { OptionSelect } from "../../components/option-select.js"
+import { Picker } from "../../components/picker.js"
+import { Button, IconButton } from "@ren/ui/button"
 import { Calendar } from "@ren/ui/calendar"
 import {
-  DropdownMenu,
-  DropdownMenuContent,
+  Dropdown,
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@ren/ui/dropdown-menu"
-import { Field, FieldDescription, FieldLabel } from "@ren/ui/field"
 import { Input } from "@ren/ui/input"
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemSeparator } from "@ren/ui/item"
-import { Popover, PopoverContent, PopoverTrigger } from "@ren/ui/popover"
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@ren/ui/select"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@ren/ui/tooltip"
 import { formatDate } from "@ren/ui/time"
-import {
-  dateKey,
-  dateOfKey,
-  formatRun,
-  monthDays,
-  weekdays,
-  type Cadence,
-  type Frequency,
-} from "../../lib/schedules.js"
+import { Schedules, type Cadence, type Frequency } from "../../lib/schedules.js"
 import { Automations } from "../../lib/automations.js"
+import { feedback } from "../../lib/errors.js"
+import { RouterContext } from "../../lib/router-context.js"
 import type { AppPreset } from "../../lib/use-automations.js"
+import { useCopy } from "../../lib/use-copy.js"
 import { Webhooks } from "../../lib/webhooks.js"
 import { useNow } from "../../lib/use-now.js"
 
-const scheduleChoices: ReadonlyArray<{ readonly frequency: Frequency; readonly label: string }> = [
-  { frequency: "hourly", label: "Hourly" },
-  { frequency: "daily", label: "Daily" },
-  { frequency: "weekdays", label: "Weekdays" },
-  { frequency: "weekly", label: "Weekly" },
-  { frequency: "monthly", label: "Monthly" },
-  { frequency: "once", label: "Once" },
-  { frequency: "custom", label: "Custom (cron)" },
-]
-
-function InlineSelect(props: {
-  label: string
-  value: string
-  items: ReadonlyArray<{ readonly value: string; readonly label: string }>
-  onChange: (value: string) => void
-}) {
-  return (
-    <Select items={props.items} value={props.value} onValueChange={(value) => props.onChange(String(value))}>
-      <SelectTrigger size="sm" aria-label={props.label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectGroup>
-          {props.items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
-  )
-}
-
-function TimeSelect(props: { value: string; onChange: (time: string) => void }) {
-  return (
-    <Input
-      type="time"
-      aria-label="Time"
-      value={props.value}
-      onChange={(event) => {
-        if (event.target.value) props.onChange(event.target.value)
-      }}
-      className="h-8 w-auto"
-    />
-  )
-}
+const scheduleOptions = Struct.keys(Schedules.frequencies)
+const invalidCron = "This expression never runs. Use five fields, for example 0 9 * * 1-5."
+const small = { variant: "outline", size: "sm" } as const
 
 export function DatePicker(props: {
   label: string
@@ -103,171 +49,75 @@ export function DatePicker(props: {
   value: string
   onChange: (date: string) => void
 }) {
-  const [open, setOpen] = useState(false)
   const now = useNow()
-  const selected = dateOfKey(props.value)
+  const selected = Schedules.dateOfKey(props.value)
+  const label = selected ? formatDate(selected) : props.placeholder
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            variant="outline"
-            size="sm"
-            className="font-normal"
-            aria-label={`${props.label}: ${selected ? formatDate(selected) : props.placeholder}`}
-          />
-        }
-      >
-        <IconCalendar data-icon="inline-start" />
-        {selected ? formatDate(selected) : props.placeholder}
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 gap-2 p-3">
+    <Picker.Popup
+      trigger={<Button {...small} className="font-normal" aria-label={`${props.label}: ${label}`} />}
+      className="w-72 gap-2 p-3"
+      onChange={props.onChange}
+      content={(select) => (
         <Calendar
           mode="single"
           selected={selected}
           disabled={{ before: new Date(now) }}
-          onSelect={(day: Date | undefined) => {
-            props.onChange(day ? dateKey(day) : "")
-            setOpen(false)
-          }}
+          onSelect={(day: Date | undefined) => select(day ? Schedules.dateKey(day) : "")}
           className="w-full p-0"
         />
-      </PopoverContent>
-    </Popover>
+      )}
+    >
+      <IconCalendar data-icon="inline-start" />
+      {label}
+    </Picker.Popup>
   )
 }
 
-function CronEditor(props: { cadence: Cadence; onChange: (cron: string) => void }) {
-  const now = useNow()
-  const runs = Automations.nextRuns(props.cadence, 3, now)
+type ScheduleFields = { cadence: Cadence; onChange: (patch: Partial<Cadence>) => void }
+
+function cronInput({ cadence, onChange }: ScheduleFields, runs: readonly string[]) {
+  const content = () => (
+    <InputField
+      label={`Cron expression (${cadence.timeZone})`}
+      id="automation-cron"
+      value={cadence.cron}
+      onValueChange={(cron) => onChange({ cron })}
+      className="font-mono"
+      aria-invalid={!runs.length}
+      hint={runs.join(" · ") || invalidCron}
+    />
+  )
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button variant="outline" size="sm" className="font-mono">
-            {props.cadence.cron || "Set cron"}
-            <IconChevronDown data-icon="inline-end" />
-          </Button>
-        }
-      />
-      <PopoverContent align="start" className="w-72">
-        <Field data-invalid={runs.length === 0}>
-          <FieldLabel htmlFor="automation-cron">Cron expression ({props.cadence.timeZone})</FieldLabel>
-          <Input
-            id="automation-cron"
-            value={props.cadence.cron}
-            onChange={(event) => props.onChange(event.target.value)}
-            className="font-mono"
-            aria-invalid={runs.length === 0}
-          />
-          <FieldDescription>
-            {runs.length > 0
-              ? runs.map((run) => formatRun(run, props.cadence.timeZone)).join(" · ")
-              : "This expression never runs. Use five fields, for example 0 9 * * 1-5."}
-          </FieldDescription>
-        </Field>
-      </PopoverContent>
-    </Popover>
+    <Picker.Popup trigger={<Button {...small} className="font-mono" />} className="w-72" content={content}>
+      {cadence.cron || "Set cron"}
+      <IconChevronDown data-icon="inline-end" />
+    </Picker.Popup>
   )
 }
 
-function ScheduleSentence(props: { cadence: Cadence; onChange: (patch: Partial<Cadence>) => void }) {
-  const cadence = props.cadence
-  const time = <TimeSelect value={cadence.time} onChange={(next) => props.onChange({ time: next })} />
-  if (cadence.frequency === "hourly") return <span>Every hour</span>
-  if (cadence.frequency === "daily")
-    return (
-      <>
-        <span>Every day at</span>
-        {time}
-      </>
-    )
-  if (cadence.frequency === "weekdays")
-    return (
-      <>
-        <span>Every weekday at</span>
-        {time}
-      </>
-    )
-  if (cadence.frequency === "weekly")
-    return (
-      <>
-        <span>Every week on</span>
-        <InlineSelect
-          label="Day"
-          value={cadence.weekday.split(",")[0] ?? "1"}
-          items={weekdays}
-          onChange={(weekday) => props.onChange({ weekday })}
-        />
-        <span>at</span>
-        {time}
-      </>
-    )
-  if (cadence.frequency === "monthly")
-    return (
-      <>
-        <span>Every month on</span>
-        <InlineSelect
-          label="Day of the month"
-          value={cadence.monthDay}
-          items={monthDays}
-          onChange={(monthDay) => props.onChange({ monthDay })}
-        />
-        <span>at</span>
-        {time}
-      </>
-    )
-  if (cadence.frequency === "once")
-    return (
-      <>
-        <span>Once on</span>
-        <DatePicker
-          label="Date"
-          placeholder="Pick a date"
-          value={cadence.date}
-          onChange={(date) => props.onChange({ date })}
-        />
-        <span>at</span>
-        {time}
-      </>
-    )
-  return (
-    <>
-      <span>Custom schedule</span>
-      <CronEditor cadence={cadence} onChange={(cron) => props.onChange({ cron })} />
-    </>
-  )
-}
+const actionClass =
+  "text-muted-foreground opacity-0 transition-opacity duration-150 group-focus-within/item:opacity-100 group-hover/item:opacity-100"
 
-function RemoveButton(props: { label: string; onRemove: () => void }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={props.label}
-            onClick={props.onRemove}
-            className="text-muted-foreground opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100"
-          >
-            <IconTrash />
-          </Button>
-        }
-      />
-      <TooltipContent>{props.label}</TooltipContent>
-    </Tooltip>
-  )
-}
+type Removable = { onRemove: (() => void) | undefined }
 
-function TriggerRow(props: { kind: "schedule" | "webhook"; actions: React.ReactNode; children: React.ReactNode }) {
+function TriggerRow(
+  props: Removable & { kind: Automations.Trigger["kind"]; actions?: React.ReactNode; children: React.ReactNode },
+) {
+  const remove = `Remove ${props.kind}`
   return (
     <Item size="sm" className="min-h-10 py-1.5 hover:bg-muted/50">
       <ItemMedia variant="icon" className="text-muted-foreground">
         {props.kind === "schedule" ? <IconClock /> : <IconWebhook />}
       </ItemMedia>
       <ItemContent className="min-w-0 flex-row flex-wrap items-center gap-x-2 gap-y-1">{props.children}</ItemContent>
-      <ItemActions>{props.actions}</ItemActions>
+      <ItemActions>
+        {props.actions}
+        {props.onRemove ? (
+          <Tip label={remove}>
+            <IconButton icon={IconTrash} aria-label={remove} onClick={props.onRemove} className={actionClass} />
+          </Tip>
+        ) : null}
+      </ItemActions>
     </Item>
   )
 }
@@ -275,7 +125,7 @@ function TriggerRow(props: { kind: "schedule" | "webhook"; actions: React.ReactN
 // oxlint-disable-next-line ren/no-comments -- The one trigger of an automation in a card, and the button that adds or changes it under a line.
 export function TriggerList(props: { children: React.ReactNode; add: React.ReactNode }) {
   return (
-    <ItemGroup className="gap-0 rounded-xl border bg-card p-1 has-data-[size=sm]:gap-0">
+    <ItemGroup surface="card" className="p-1">
       {props.children}
       {props.children ? <ItemSeparator className="my-1" /> : null}
       {props.add}
@@ -283,128 +133,79 @@ export function TriggerList(props: { children: React.ReactNode; add: React.React
   )
 }
 
-export function ScheduleTrigger(props: {
-  cadence: Cadence
-  active: boolean
-  onChange: (patch: Partial<Cadence>) => void
-  onRemove: (() => void) | undefined
-}) {
-  const now = useNow()
-  const next = Automations.nextRuns(props.cadence, 1, now)[0]
+export function ScheduleTrigger(props: ScheduleFields & Removable & { active: boolean }) {
+  const { cadence, onChange } = props
+  const { frequency, date, monthDay, weekday } = cadence
+  const { phrase, day } = Schedules.frequencies[frequency]
+  const runs = Schedules.preview(props, useNow())
+  const next = props.active && runs[0]
+  const picker = () => {
+    if (!day) return null
+    if (day === "date")
+      return <DatePicker label="Date" placeholder="Pick a date" value={date} onChange={(date) => onChange({ date })} />
+    const value = day.key === "weekday" ? (weekday.split(",")[0] ?? "1") : monthDay
+    const change = (value: string) => onChange({ [day.key]: value })
+    return <OptionSelect aria-label={day.label} items={day.items} value={value} onValueChange={change} size="sm" />
+  }
+  const time = textInput("Time", cadence.time, (time) => time && onChange({ time }))
+  const custom = frequency === "custom"
   return (
-    <TriggerRow
-      kind="schedule"
-      actions={props.onRemove ? <RemoveButton label="Remove schedule" onRemove={props.onRemove} /> : null}
-    >
-      <ScheduleSentence cadence={props.cadence} onChange={props.onChange} />
-      {next && props.active ? (
-        <span className="text-muted-foreground">Next run {formatRun(next, props.cadence.timeZone)}</span>
-      ) : null}
+    <TriggerRow kind="schedule" onRemove={props.onRemove}>
+      <span>{phrase}</span>
+      {picker()}
+      {day ? <span>at</span> : null}
+      {custom ? cronInput(props, runs) : null}
+      {custom || frequency === "hourly" ? null : <Input type="time" {...time} className="h-8 w-auto" />}
+      {next ? <span className="text-muted-foreground">Next run {next}</span> : null}
     </TriggerRow>
   )
 }
 
-function WebhookSettingsLink(props: { spaceId: string; webhook: WebhookInfo }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Link
-            to="/spaces/$spaceId/automations/webhooks/$webhookId"
-            params={{ spaceId: props.spaceId, webhookId: props.webhook.id }}
-            aria-label="Requests and parser"
-            className={buttonVariants({
-              variant: "ghost",
-              size: "icon-sm",
-              className:
-                "text-muted-foreground opacity-0 group-focus-within/item:opacity-100 group-hover/item:opacity-100",
-            })}
-          >
-            <IconSettings />
-          </Link>
-        }
-      />
-      <TooltipContent>Requests and parser</TooltipContent>
-    </Tooltip>
-  )
-}
-
-export function WebhookTrigger(props: {
-  webhook: WebhookInfo | undefined
-  label: string
-  spaceId: string
-  onCopyUrl: (webhook: WebhookInfo) => void
-  onCopyAuthHeader: (webhook: WebhookInfo) => void
-  onRemove: (() => void) | undefined
-}) {
+export function WebhookTrigger(props: Removable & { webhook: WebhookInfo | undefined; label: string }) {
   const webhook = props.webhook
-  const signed = webhook?.parser?.signature?.kind === "header" && webhook.hasSigningSecret
-  return (
-    <TriggerRow
-      kind="webhook"
-      actions={
-        <>
-          {webhook ? <WebhookSettingsLink spaceId={props.spaceId} webhook={webhook} /> : null}
-          {props.onRemove ? <RemoveButton label="Remove webhook" onRemove={props.onRemove} /> : null}
-        </>
-      }
-    >
+  const copy = useCopy()
+  const rotate = RouterContext.useAction((api) => api.webhook.rotateUrl)
+  const row = (body: React.ReactNode, actions?: React.ReactNode) => (
+    <TriggerRow kind="webhook" onRemove={props.onRemove} actions={actions}>
       <span>{props.label}</span>
-      {webhook ? (
-        <>
-          <Button
-            variant="outline"
-            size="sm"
-            className="max-w-64 min-w-0 font-normal"
-            onClick={() => props.onCopyUrl(webhook)}
-            title={`Copy ${webhook.url}`}
-          >
-            <span className="truncate">{webhook.url}</span>
-            <IconCopy data-icon="inline-end" />
-          </Button>
-          {webhook.preset ? (
-            <Link
-              to="/spaces/$spaceId/automations/webhooks/$webhookId"
-              params={{ spaceId: props.spaceId, webhookId: webhook.id }}
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }))}
-            >
-              Setup steps
-            </Link>
-          ) : (
-            <Button variant="outline" size="sm" onClick={() => props.onCopyAuthHeader(webhook)}>
-              <IconKey data-icon="inline-start" />
-              {signed ? "Copy auth header" : "Generate auth header"}
-            </Button>
-          )}
-        </>
-      ) : (
-        <span className="text-muted-foreground">Save to get its URL</span>
-      )}
+      {body}
     </TriggerRow>
+  )
+  if (!webhook) return row(<span className="text-muted-foreground">Save to get its URL</span>)
+  const replace = () =>
+    rotate.mutate(
+      { id: webhook.id },
+      feedback("URL replaced. Paste the new one in the other app.", "Couldn’t replace the URL"),
+    )
+  return row(
+    <Button
+      {...small}
+      className="max-w-64 min-w-0 font-normal"
+      title={`Copy ${webhook.url}`}
+      disabled={!copy}
+      onClick={() => copy?.(webhook.url, "URL copied")}
+    >
+      <span className="truncate">{webhook.url}</span>
+      <IconCopy data-icon="inline-end" />
+    </Button>,
+    <Tip label="Rotate URL">
+      <IconButton
+        icon={IconRefresh}
+        aria-label="Rotate URL"
+        disabled={rotate.isPending}
+        onClick={replace}
+        className={actionClass}
+      />
+    </Tip>,
   )
 }
 
-function PresetItem(props: { preset: AppPreset; current: boolean; onPick: (preset: AppPreset) => void }) {
-  const preset = props.preset
-  return (
-    // ast-grep-ignore: require-item-group -- rows render inside the trigger menu's DropdownMenuGroup
-    <DropdownMenuItem
-      disabled={props.current || preset.turnedOn}
-      onClick={() => props.onPick(preset)}
-      className="items-start gap-2.5"
-    >
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate">
-          {preset.appName} · {preset.name}
-        </span>
-        <span className="text-xs text-muted-foreground">{preset.description}</span>
-      </span>
-      {props.current || preset.turnedOn ? (
-        <span className="ml-auto text-xs">{props.current ? "Current" : "On"}</span>
-      ) : null}
-    </DropdownMenuItem>
-  )
-}
+const submenu = (label: string, items: React.ReactNode, className?: string) => (
+  <DropdownMenuSub>
+    <DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+    <DropdownMenuSubContent className={className}>{items}</DropdownMenuSubContent>
+  </DropdownMenuSub>
+)
 
 // oxlint-disable-next-line ren/no-comments -- current is "schedule", "webhook" or the key of an app’s preset. A saved schedule passes only "schedule": its kind is set when it is made, and only how often it runs can change.
 export function AddTrigger(props: {
@@ -416,69 +217,62 @@ export function AddTrigger(props: {
   onPreset: (preset: AppPreset) => void
 }) {
   const label = props.current ? "Change trigger" : "Add trigger"
+  const webhookOption = (preset?: AppPreset) => {
+    const key = preset ? Automations.presetKey(preset) : "webhook"
+    const status = key === props.current ? "Current" : preset?.turnedOn && "On"
+    const onClick = preset ? () => props.onPreset(preset) : props.onWebhook
+    const item = { disabled: Boolean(status), onClick, className: preset && "items-start gap-2.5" }
+    return (
+      // ast-grep-ignore: require-item-group -- both custom and preset webhooks render in the group below
+      <DropdownMenuItem key={key} {...item}>
+        {preset ? (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate">{Automations.presetLabel(preset)}</span>
+            <span className="text-xs text-muted-foreground">{preset.description}</span>
+          </span>
+        ) : (
+          "Webhook"
+        )}
+        {status ? <span className="ml-auto text-xs">{status}</span> : null}
+      </DropdownMenuItem>
+    )
+  }
+  const trigger = actionButton(props.only ? "Change schedule" : label, undefined, {
+    icon: props.current ? IconArrowsExchange : IconPlus,
+    className:
+      "h-10 w-full justify-start gap-2.5 px-3 font-normal text-muted-foreground has-data-[icon=inline-start]:pl-3",
+  })
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            className="h-10 w-full justify-start gap-2.5 px-3 font-normal text-muted-foreground has-data-[icon=inline-start]:pl-3"
-          />
-        }
-      >
-        {props.current ? <IconArrowsExchange data-icon="inline-start" /> : <IconPlus data-icon="inline-start" />}
-        {props.only ? "Change schedule" : label}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-56">
-        <DropdownMenuGroup>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>Schedule</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              {scheduleChoices.map((choice) => (
-                <DropdownMenuItem key={choice.frequency} onClick={() => props.onSchedule(choice.frequency)}>
-                  {choice.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          {props.only ? null : (
-            <DropdownMenuItem disabled={props.current === "webhook"} onClick={props.onWebhook}>
-              Webhook
-              {props.current === "webhook" ? <span className="ml-auto text-xs">Current</span> : null}
+    <Dropdown trigger={trigger} className="w-56">
+      <DropdownMenuGroup>
+        {submenu(
+          "Schedule",
+          scheduleOptions.map((frequency) => (
+            <DropdownMenuItem key={frequency} onClick={() => props.onSchedule(frequency)}>
+              {Schedules.frequencies[frequency].label}
             </DropdownMenuItem>
-          )}
-          {props.presets.length > 0 && !props.only ? (
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>From an app</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-72">
-                {props.presets.map((preset) => (
-                  <PresetItem
-                    key={Automations.presetKey(preset)}
-                    preset={preset}
-                    current={props.current === Automations.presetKey(preset)}
-                    onPick={props.onPreset}
-                  />
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-          ) : null}
-        </DropdownMenuGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
+          )),
+        )}
+        {props.only ? null : webhookOption()}
+        {props.presets.length > 0 && !props.only
+          ? submenu("From an app", props.presets.map(webhookOption), "w-72")
+          : null}
+      </DropdownMenuGroup>
+    </Dropdown>
   )
 }
 
-export function TriggerWarning(props: { webhook: WebhookInfo | undefined; active: boolean }) {
+export function TriggerWarning(props: { webhook: WebhookInfo | undefined }) {
   const webhook = props.webhook
   if (!webhook) return null
-  const reason = webhook.modeReason ? Webhooks.modeReasons[webhook.modeReason] : undefined
-  const blocked = props.active && webhook.mode === "listening" && !Webhooks.canGoLive(webhook)
+  const reason = Webhooks.modeReason(webhook)
+  const blocked = webhook.mode === "listening" && !Webhooks.canGoLive(webhook)
   if (!reason && !blocked) return null
   return (
     <Alert>
       <IconAlertTriangle />
       <AlertDescription>
-        {reason ?? "The webhook needs its signing secret before it can run. Open its settings to paste it."}
+        {reason ?? "The webhook needs its signing secret before it can run. Set it under Signature below."}
       </AlertDescription>
     </Alert>
   )

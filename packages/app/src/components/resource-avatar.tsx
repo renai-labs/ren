@@ -8,6 +8,7 @@ import { ResourceIcons } from "../lib/resource-icons.js"
 export function ResourceAvatar(props: {
   icon: string | null | undefined
   fallback: ReactNode
+  person?: boolean
   size?: "default" | "sm" | "lg" | undefined
   title?: string | undefined
   className?: string | undefined
@@ -21,12 +22,9 @@ export function ResourceAvatar(props: {
       className={cn("@container after:hidden", props.className)}
     >
       {face?.type === "image" ? <AvatarImage src={face.url} alt="" className="rounded-[inherit]" /> : null}
-      {face?.type === "tile" ? (
-        <span
-          className={cn("flex size-full items-center justify-center rounded-[inherit]", face.className)}
-          aria-hidden
-        >
-          <face.Icon className="size-3/5" />
+      {face?.type === "glyph" ? (
+        <span className={cn("grid size-full place-items-center", face.className)} aria-hidden>
+          <face.Icon className="size-avatar-glyph" />
         </span>
       ) : null}
       {face?.type === "emoji" ? (
@@ -34,8 +32,10 @@ export function ResourceAvatar(props: {
           {face.emoji}
         </span>
       ) : null}
-      {face?.type === "tile" || face?.type === "emoji" ? null : (
-        <AvatarFallback className={cn("rounded-[inherit]", props.fallbackClassName)}>{props.fallback}</AvatarFallback>
+      {face?.type === "glyph" || face?.type === "emoji" ? null : (
+        <AvatarFallback data-person={props.person} className={cn("rounded-[inherit]", props.fallbackClassName)}>
+          {props.fallback}
+        </AvatarFallback>
       )}
     </Avatar>
   )
@@ -61,12 +61,5 @@ export function SpaceAvatar(props: {
 }
 
 export function AgentAvatar(props: { icon: string | null | undefined; className?: string | undefined }) {
-  return (
-    <ResourceAvatar
-      icon={props.icon}
-      fallback={<IconAgent />}
-      className={props.className}
-      fallbackClassName={glyphTile}
-    />
-  )
+  return <ResourceAvatar {...props} fallback={<IconAgent />} fallbackClassName={glyphTile} />
 }

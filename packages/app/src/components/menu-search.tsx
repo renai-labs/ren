@@ -9,9 +9,9 @@ export function MenuSearch(props: {
   separator?: boolean | undefined
 }) {
   return (
-    <div className="sticky -top-1 z-10 -mx-1 -mt-1 bg-popover px-1 pt-1">
+    <div data-slot="menu-search" className="sticky -top-1 z-10 -mx-1 -mt-1 bg-popover px-1 pt-1">
       <div className="relative">
-        <IconSearch className="absolute top-1/2 left-2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <IconSearch className="absolute top-1/2 left-2 size-(--ui-icon-sm) -translate-y-1/2 ui-ink-muted" />
         <Input
           value={props.value}
           onChange={(event) => props.onChange(event.target.value)}

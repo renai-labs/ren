@@ -408,11 +408,7 @@ const AuthedShellTasksTaskIdIndexRoute =
     id: "/tasks/$taskId/",
     path: "/tasks/$taskId/",
     getParentRoute: () => AuthedShellRoute,
-  } as any).lazy(() =>
-    import("./routes/_authed/_shell/tasks/$taskId/index.lazy").then(
-      (d) => d.Route,
-    ),
-  )
+  } as any)
 const AuthedShellSettingsProvidersIdIndexRoute =
   AuthedShellSettingsProvidersIdIndexRouteImport.update({
     id: "/settings/providers/$id/",
@@ -472,11 +468,7 @@ const AuthedShellSpacesSpaceIdTasksTaskIdIndexRoute =
     id: "/tasks/$taskId/",
     path: "/tasks/$taskId/",
     getParentRoute: () => AuthedShellSpacesSpaceIdRouteRoute,
-  } as any).lazy(() =>
-    import("./routes/_authed/_shell/spaces/$spaceId/tasks/$taskId/index.lazy").then(
-      (d) => d.Route,
-    ),
-  )
+  } as any)
 const AuthedShellSpacesSpaceIdAutomationsSchedulesScheduleIdIndexRoute =
   AuthedShellSpacesSpaceIdAutomationsSchedulesScheduleIdIndexRouteImport.update(
     {

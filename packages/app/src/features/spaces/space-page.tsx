@@ -1,94 +1,69 @@
 import { Suspense } from "react"
-import { SpaceSectionSkeleton, spaceSections } from "../../components/route-skeleton.js"
-import { useMutation } from "@tanstack/react-query"
+import { Breadcrumb } from "../../components/breadcrumb.js"
+import { SpaceSectionSkeleton } from "../../components/route-skeleton.js"
+import { spacePage } from "../../lib/page-layout.js"
 import { Outlet } from "@tanstack/react-router"
+import { DriveViews } from "../../components/file-table.js"
 import type { SpaceInfo } from "@ren/client"
-import { Button } from "@ren/ui/button"
-import { Spinner } from "@ren/ui/spinner"
-import { toast } from "@ren/ui/sonner"
 import { EmptyState } from "../../components/empty-state.js"
 import { Page } from "../../components/page.js"
-import { errorMessage } from "../../lib/errors.js"
-import { isSoftwareFactory } from "../../lib/factory.js"
-import { RouterContext } from "../../lib/router-context.js"
-import { useMe } from "../../lib/use-me.js"
-import { AskToJoin } from "./ask-to-join.js"
+import { JoinSpace } from "./spaces-page.js"
+import { isJoined } from "../../lib/use-spaces.js"
 import { useSpace } from "./use-space.js"
 import { Routing } from "../../lib/routing.js"
+import { SpaceFrame } from "./space-frame.js"
 
-const sharedReason = (space: SpaceInfo) => {
+const reason = (space: SpaceInfo) => {
+  if (space.kind === "private") return "Only its owner can open it."
   if (space.canJoin) return "Join to see its chats, tasks, files and apps."
   if (space.joinRequestId) return "Your request is waiting for a member of this space to answer."
   if (space.canRequestJoin) return "Ask to join to see its chats, tasks, files and apps."
   return "Its chats, tasks, files and apps are visible to its members."
 }
 
-function NotJoined(props: { space: SpaceInfo }) {
-  const { api } = RouterContext.useRouterContext()
-  const me = useMe()
-  const join = useMutation(api["space-member"].create.mutationOptions())
-  const space = props.space
-  const reason = space.kind === "private" ? "Only its owner can open it." : sharedReason(space)
+function NotJoined({ space }: { space: SpaceInfo }) {
   return (
     <Page title={space.name} description={space.description ?? undefined}>
       <EmptyState
         title={space.kind === "private" ? "This is a private space" : "You’re not in this space"}
-        action={
-          space.canJoin ? (
-            <Button
-              disabled={join.isPending}
-              onClick={() =>
-                join.mutate(
-                  { payload: { spaceId: space.id, userId: me.user.id } },
-                  {
-                    onSuccess: () => toast.success(`Joined ${space.name}`),
-                    onError: (error) => toast.error("Could not join the space", { description: errorMessage(error) }),
-                  },
-                )
-              }
-            >
-              {join.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Join space
-            </Button>
-          ) : (
-            <AskToJoin space={space} />
-          )
-        }
+        action={<JoinSpace space={space} />}
       >
-        {reason}
+        {reason(space)}
       </EmptyState>
     </Page>
   )
 }
 
-const ownPages = new Set(["tasks"])
-
 export function SpaceLayout() {
   const space = useSpace()
   const path = Routing.useRenderedPath().split("/")
+  if (!isJoined(space)) return <NotJoined space={space} />
   const tab = path.at(3) ?? "inbox"
-  const factory = tab === "overview" && isSoftwareFactory(space)
-  const section = spaceSections[tab] ?? spaceSections.inbox
-  if (space.membershipId === null) return <NotJoined space={space} />
-  if (factory)
+  const view = path.at(4)
+  const outlet = (
+    <Suspense fallback={<SpaceSectionSkeleton />}>
+      <Outlet />
+    </Suspense>
+  )
+  const detail = ["automations", "agents"].includes(tab) && view !== undefined
+  const screen = `space-${tab}${detail ? "-detail" : ""}`
+  const crumb = <SpaceFrame.Crumb space={space} />
+  if (tab === "tasks" || detail)
     return (
-      <div className="flex min-h-0 w-full flex-1 flex-col px-8 pt-2">
-        <Suspense fallback={<SpaceSectionSkeleton />}>
-          <Outlet />
-        </Suspense>
-      </div>
+      <SpaceFrame name={screen}>
+        <Breadcrumb.Prefix value={crumb}>{outlet}</Breadcrumb.Prefix>
+      </SpaceFrame>
     )
-  if (ownPages.has(tab) || ((tab === "automations" || tab === "agents") && path.at(4) !== undefined))
-    return (
-      <Suspense fallback={<SpaceSectionSkeleton />}>
-        <Outlet />
-      </Suspense>
-    )
+  const { bar, page } = spacePage(tab, space.name)
+  const drive =
+    tab === "drive" ? (
+      <DriveViews home={{ kind: "space", spaceId: space.id }} page={view === "artifacts" ? "artifacts" : "files"} />
+    ) : undefined
   return (
-    <Page title={section.title} description={section.description?.(space.name)} width={section.width}>
-      <Suspense fallback={<SpaceSectionSkeleton />}>
-        <Outlet />
-      </Suspense>
-    </Page>
+    <SpaceFrame name={screen} view={view}>
+      <Page {...page} back={bar ? crumb : undefined} tabs={drive ?? (bar ? null : undefined)}>
+        {outlet}
+      </Page>
+    </SpaceFrame>
   )
 }

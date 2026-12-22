@@ -1,115 +1,92 @@
-import { createContext, use, useEffect, useId, useRef, useState } from "react"
-import type { ReactNode } from "react"
-import { ImageViewer } from "./image-viewer.js"
+import { createContext, use, useId, useState, type ComponentProps, type ReactNode } from "react"
+import { ImageViewer, type Item } from "./image-viewer.js"
 import { MediaUnavailable } from "./media-unavailable.js"
-import type { Item } from "./image-viewer.js"
+import { blockImage, inlineImage } from "./markdown-image.js"
 
 interface Entry extends Item {
   readonly element: HTMLElement
 }
 
-interface Context {
+const ImageSetContext = createContext<{
   readonly register: (entry: Entry) => () => void
   readonly open: (key: string) => void
-}
-
-const ImageSetContext = createContext<Context | null>(null)
+} | null>(null)
 
 export function ImageSet(props: { children: ReactNode }) {
-  const [entries, setEntries] = useState<ReadonlyArray<Entry>>([])
-  const [current, setCurrent] = useState<string>()
-  const context: Context = {
-    register: (entry) => {
-      setEntries((all) => [...all.filter((other) => other.key !== entry.key), entry])
-      return () => setEntries((all) => all.filter((other) => other.key !== entry.key))
-    },
-    open: setCurrent,
-  }
-  const items =
-    current === undefined
-      ? []
-      : entries.toSorted((left, right) =>
-          left.element.compareDocumentPosition(right.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
-        )
+  const [viewer, setViewer] = useState<{ current: string; items: Entry[] }>()
+  // oxlint-disable-next-line react/hook-use-state -- The registry must keep its identity for the lifetime of the mounted triggers.
+  const [group] = useState(() => {
+    const entries = new Set<Entry>()
+    let current: string | undefined
+    const open = (key?: string) => {
+      current = key
+      if (key === undefined) return setViewer(undefined)
+      const items = [...entries].toSorted((left, right) =>
+        left.element.compareDocumentPosition(right.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      )
+      setViewer({ current: key, items })
+    }
+    const register = (entry: Entry) => {
+      entries.add(entry)
+      if (current !== undefined) open(current)
+      return () => {
+        entries.delete(entry)
+        if (current !== undefined) open(current)
+      }
+    }
+    return { register, open }
+  })
   return (
-    <ImageSetContext value={context}>
+    <ImageSetContext value={group}>
       {props.children}
-      {current === undefined ? null : (
-        <ImageViewer items={items} current={current} onCurrent={setCurrent} onClose={() => setCurrent(undefined)} />
-      )}
+      {viewer ? <ImageViewer {...viewer} onCurrent={group.open} onClose={() => group.open()} /> : null}
     </ImageSetContext>
   )
 }
 
-interface TriggerProps {
-  readonly src: string
-  readonly name: string
-  readonly download?: (() => void) | undefined
-  readonly children: ReactNode
+interface TriggerProps extends Omit<Item, "key"> {
+  readonly children?: ReactNode
   readonly className?: string | undefined
+  readonly image?: Pick<ComponentProps<"img">, "className" | "onError">
 }
 
 export function ImageTrigger(props: TriggerProps) {
   const set = use(ImageSetContext)
+  const key = useId()
+  const { name, src, download } = props
   if (!set)
     return (
       <ImageSet>
         <ImageTrigger {...props} />
       </ImageSet>
     )
-  return <Trigger set={set} {...props} />
-}
-
-function Trigger(props: TriggerProps & { set: Context }) {
-  const key = useId()
-  const element = useRef<HTMLButtonElement>(null)
-  const latestDownload = useRef(props.download)
-  useEffect(() => {
-    latestDownload.current = props.download
-  })
-  const hasDownload = props.download !== undefined
-  const register = props.set.register
-  useEffect(() => {
-    if (!element.current) return
-    return register({
-      key,
-      src: props.src,
-      name: props.name,
-      download: hasDownload ? () => latestDownload.current?.() : undefined,
-      element: element.current,
-    })
-  }, [register, key, props.src, props.name, hasDownload])
   return (
     // oxlint-disable-next-line react/forbid-elements -- the thumbnail is the button; Button would restyle it
     <button
-      ref={element}
+      ref={(element) => (element ? set.register({ key, name, src, download, element }) : undefined)}
       type="button"
       data-slot="image-trigger"
-      aria-label={`Open ${props.name || "image"}`}
+      aria-label={`Open ${name || "image"}`}
       className={props.className ?? "block w-fit max-w-full cursor-zoom-in rounded-md"}
-      onClick={() => props.set.open(key)}
+      onClick={() => set.open(key)}
     >
-      {props.children}
+      {props.children === undefined ? <img src={src} alt={name} {...props.image} /> : props.children}
     </button>
   )
 }
 
-export function ImageThumbnail(props: { src: string; name: string; className: string }) {
-  const [attempt, setAttempt] = useState(0)
-  const [failed, setFailed] = useState(false)
-  if (failed)
-    return (
-      <MediaUnavailable
-        reason="Couldn't load"
-        onRetry={() => {
-          setFailed(false)
-          setAttempt(attempt + 1)
-        }}
-      />
+export function ImageThumbnail(props: { src: string; name: string; className?: string; inline?: boolean }) {
+  const [failed, setFailed] = useState<string>()
+  if (failed === props.src)
+    return props.inline ? (
+      <span className="text-muted-foreground">{props.name}</span>
+    ) : (
+      <MediaUnavailable reason="Couldn't load" onRetry={() => setFailed(undefined)} />
     )
-  return (
-    <ImageTrigger src={props.src} name={props.name}>
-      <img key={attempt} src={props.src} alt={props.name} onError={() => setFailed(true)} className={props.className} />
-    </ImageTrigger>
-  )
+  const image = {
+    onError: () => setFailed(props.src),
+    className: props.className ?? (props.inline ? inlineImage : blockImage),
+  }
+  if (props.inline) return <img src={props.src} alt={props.name} {...image} />
+  return <ImageTrigger src={props.src} name={props.name} image={image} />
 }

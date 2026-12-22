@@ -1,14 +1,13 @@
-import { type ReactNode, useCallback, useMemo } from "react"
-// ast-grep-ignore: no-import-alias -- the React Virtualizer component below has the same name
-import { Virtualizer as WindowVirtualizer } from "@pierre/diffs"
-import { MultiFileDiff, PatchDiff, Virtualizer, VirtualizerContext, WorkerPoolContext } from "@pierre/diffs/react"
-import type { FileDiffStyle } from "../components/file-diff.js"
-import { longLine } from "./highlighter.js"
-import { preferredHighlighter, theme, workerPool } from "./worker-pool.js"
+import type { BaseDiffOptions, ThemeTypes } from "@pierre/diffs"
+import { MultiFileDiff, PatchDiff } from "@pierre/diffs/react"
+import { viewOptions, Viewport } from "./file-view.js"
+import { highlighterOptions } from "./worker-pool.js"
 
 export type Source =
   | { readonly kind: "contents"; readonly before: string; readonly after: string; readonly cacheKey: string }
   | { readonly kind: "patch"; readonly patch: string }
+
+export type FileDiffStyle = NonNullable<BaseDiffOptions["diffStyle"]>
 
 const css = `
 * { --diffs-bg: var(--background) !important; }
@@ -19,84 +18,41 @@ const css = `
 }
 `
 
-const shared = {
-  theme,
-  preferredHighlighter,
-  diffStyle: "unified",
-  diffIndicators: "bars",
-  lineDiffType: "word-line",
-  maxLineDiffLength: longLine,
-  tokenizeMaxLineLength: longLine,
-  overflow: "wrap",
-  disableFileHeader: true,
-  expansionLineCount: 20,
-  unsafeCSS: css,
-} as const
-
-const scrollable = (value: string) => value === "auto" || value === "scroll" || value === "overlay"
-
-function InheritedWindow(props: { children: ReactNode }) {
-  const virtualizer = useMemo(() => (typeof window === "undefined" ? undefined : new WindowVirtualizer()), [])
-  const ref = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (!node) {
-        virtualizer?.cleanUp()
-        return
-      }
-      let root = node.parentElement
-      while (root && !scrollable(getComputedStyle(root).overflowY)) root = root.parentElement
-      virtualizer?.setup(root ?? document)
-    },
-    [virtualizer],
-  )
-  return (
-    <VirtualizerContext.Provider value={virtualizer}>
-      <div ref={ref}>{props.children}</div>
-    </VirtualizerContext.Provider>
-  )
+export interface DiffSettings {
+  theme: ThemeTypes
+  diffStyle: FileDiffStyle
 }
 
-function Windowed(props: { capped: boolean; windowed: boolean; children: ReactNode }) {
-  if (props.windowed && props.capped)
-    return <Virtualizer className="max-h-120 overflow-auto overscroll-contain">{props.children}</Virtualizer>
-  if (props.windowed) return <InheritedWindow>{props.children}</InheritedWindow>
-  if (props.capped) return <div className="max-h-120 overflow-y-auto overscroll-contain">{props.children}</div>
-  return props.children
-}
+export const diffOptions = (props: DiffSettings & { wrap?: boolean; source?: Source }, unsafeCSS = css) =>
+  ({
+    ...viewOptions(props, unsafeCSS),
+    ...highlighterOptions,
+    disableFileHeader: props.source !== undefined,
+    diffStyle: props.diffStyle,
+    diffIndicators: "bars",
+    hunkSeparators: props.source?.kind === "patch" ? "simple" : "line-info-basic",
+    expansionLineCount: 20,
+  }) satisfies BaseDiffOptions
 
-const contents = (path: string, source: Extract<Source, { kind: "contents" }>) => {
-  const oldFile = { name: path, contents: source.before, cacheKey: `${source.cacheKey}:before` }
-  const newFile = { name: path, contents: source.after, cacheKey: `${source.cacheKey}:after` }
+export const contents = (name: string, source: Extract<Source, { kind: "contents" }>, key = source.cacheKey) => {
+  const oldFile = { name, contents: source.before, cacheKey: `${key}:before` }
+  const newFile = { name, contents: source.after, cacheKey: `${key}:after` }
   if (!source.before) return { oldFile: null, newFile }
   return source.after ? { oldFile, newFile } : { oldFile, newFile: null }
 }
 
-export function PierreDiff(props: {
-  path: string
-  source: Source
-  theme: "system" | "light" | "dark"
-  diffStyle: FileDiffStyle
-  capped: boolean
-  windowed: boolean
-}) {
+export function PierreDiff(props: DiffSettings & { path: string; source: Source; windowed: boolean }) {
   const source = props.source
-  const className = "bg-transparent!"
-  const options = { ...shared, themeType: props.theme, diffStyle: props.diffStyle }
+  const shared = { className: "bg-transparent!", options: diffOptions(props) }
   const diff =
     source.kind === "patch" ? (
-      <PatchDiff className={className} patch={source.patch} options={{ ...options, hunkSeparators: "simple" }} />
+      <PatchDiff {...shared} patch={source.patch} />
     ) : (
-      <MultiFileDiff
-        className={className}
-        {...contents(props.path, source)}
-        options={{ ...options, hunkSeparators: "line-info-basic" }}
-      />
+      <MultiFileDiff {...shared} {...contents(props.path, source)} />
     )
   return (
-    <WorkerPoolContext.Provider value={workerPool()}>
-      <Windowed capped={props.capped} windowed={props.windowed}>
-        {diff}
-      </Windowed>
-    </WorkerPoolContext.Provider>
+    <Viewport windowed={props.windowed} className="max-h-120 overflow-auto overscroll-contain">
+      {diff}
+    </Viewport>
   )
 }

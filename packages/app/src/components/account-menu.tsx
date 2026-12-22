@@ -1,133 +1,138 @@
-import { useState } from "react"
-import { useMutation } from "@tanstack/react-query"
-import { IconLinkOff, IconTrash } from "@tabler/icons-react"
-import type { AppProfileInfo, Apps } from "@ren/client"
-import { toast } from "@ren/ui/sonner"
+import { IconBuilding, IconChevronDown, IconCube, IconLinkOff, IconTrash } from "@tabler/icons-react"
+import { Apps, type AppProfileInfo } from "@ren/client"
 import { Button } from "@ren/ui/button"
-import { ConfirmDialog, type Confirmation } from "./confirm-dialog.js"
+import {
+  Dropdown,
+  DropdownMenuCheckboxItem,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from "@ren/ui/dropdown-menu"
+import { ConfirmButton, useConfirmation } from "./confirm-dialog.js"
 import { RowMenu, type RowMenuItem } from "./row-menu.js"
-import { toastRemoved } from "./space-removal.js"
-import { lastSpaceWarning, listNames, listsSpace, reachedSpaces, statusOf, type CatalogApp } from "../lib/apps.js"
-import { errorMessage } from "../lib/errors.js"
+import { useAccountAccess } from "./space-removal.js"
+import { canRemoveFromSpace, lastSpaceWarning, reachedSpaces } from "../lib/apps.js"
+import { feedback } from "../lib/errors.js"
 import { RouterContext } from "../lib/router-context.js"
 import { useAppProfiles } from "../lib/use-app-profiles.js"
+import { useSpaces } from "../lib/use-spaces.js"
 
-type AppProfile = AppProfileInfo
-type From = Apps.From
+type Account = { profile: AppProfileInfo; app: Pick<Apps.CatalogApp, "mcps"> }
+type Accounts = { accounts: readonly AppProfileInfo[] }
 
-function useRemoveFromSpace(profile: AppProfile, from: From | undefined) {
-  const { api } = RouterContext.useRouterContext()
-  const access = useMutation(api["app-profile"].access.mutationOptions())
-  if (
-    !from ||
-    profile.kind === "private" ||
-    profile.allSpaces ||
-    !profile.spaces.some((space) => space.id === from.spaceId) ||
-    !profile.canRemove.some((shape) => shape === "joined" || shape === "shared")
-  )
-    return
-  const others = reachedSpaces(profile).filter((name) => name !== from.name)
+function useDeleteAccount({ profile, app, onDeleted, accounts }: Account & Accounts & { onDeleted?: () => void }) {
+  const remove = RouterContext.useAction((api) => api["app-profile-reach"]["app-profile"].delete)
+  const others = accounts.filter((each) => each.id !== profile.id && each.kind === "shared")
+  const spaces = profile.kind === "shared" && !profile.allSpaces ? profile.spaces : []
+  const unready = spaces.flatMap((space) => {
+    const remaining = others.filter((each) => Apps.listsSpace(each, space.id))
+    return Apps.statusOf(app, remaining) === "missing" ? [space.name] : []
+  })
+  const warning = unready.length ? `${Apps.listNames(unready)} will show Not connected. ` : ""
+  const result = feedback(`${profile.name} deleted`, `Couldn’t delete ${profile.name}`, onDeleted)
   return {
-    label: `Remove from ${from.name}`,
-    icon: IconLinkOff,
-    destructive: false,
-    confirm: {
-      title: `Remove ${profile.name} from ${from.name}?`,
-      description: others.length > 0 ? `It stays in ${listNames(others)}.` : lastSpaceWarning(profile),
-      action: "Remove",
-      tone: "default",
+    confirmation: {
+      title: `Delete ${profile.name}?`,
+      description: `${warning}You can’t undo this.`,
+      action: "Delete",
+      working: "Deleting…",
     },
-    onSelect: () =>
-      access.mutateAsync(
-        { id: profile.id, remove: [from.spaceId] },
-        {
-          onSuccess: (info) =>
-            toastRemoved(info, from.name, {
-              onUndo: () => access.mutateAsync({ id: profile.id, add: [from.spaceId] }),
-            }),
-          onError: (error) =>
-            toast.error(`Couldn’t remove ${profile.name}`, { description: errorMessage(error), duration: Infinity }),
-        },
-      ),
-  } satisfies RowMenuItem
-}
-
-function useDeleteAccount(profile: AppProfile, app: Pick<CatalogApp, "mcps">, onDeleted: () => void) {
-  const { api } = RouterContext.useRouterContext()
-  const remove = useMutation(api["app-profile-reach"]["app-profile"].delete.mutationOptions())
-  const others = useAppProfiles([profile.appId])
-    .of(profile.appId)
-    .filter((each) => each.id !== profile.id && each.kind === "shared")
-  const unready =
-    profile.kind === "shared" && !profile.allSpaces
-      ? profile.spaces.filter(
-          (space) =>
-            statusOf(
-              app,
-              others.filter((each) => listsSpace(each, space.id)),
-            ) === "missing",
-        )
-      : []
-  const confirmation: Confirmation = {
-    title: `Delete ${profile.name}?`,
-    description:
-      unready.length > 0
-        ? `${listNames(unready.map((space) => space.name))} will show Not connected. You can’t undo this.`
-        : "You can’t undo this.",
-    action: "Delete",
-    working: "Deleting…",
-  }
-  return {
-    confirmation,
-    remove: () =>
-      remove.mutateAsync(
-        { id: profile.id },
-        {
-          onSuccess: () => {
-            toast.success(`${profile.name} deleted`)
-            onDeleted()
-          },
-          onError: (error) =>
-            toast.error(`Couldn’t delete ${profile.name}`, { description: errorMessage(error), duration: Infinity }),
-        },
-      ),
+    onConfirm: () => remove.mutateAsync({ id: profile.id }, result),
   }
 }
 
-export function AccountMenu(props: { profile: AppProfile; app: Pick<CatalogApp, "mcps">; from?: From | undefined }) {
-  const removal = useRemoveFromSpace(props.profile, props.from)
-  const deletion = useDeleteAccount(props.profile, props.app, () => undefined)
+export function AccountRowMenu(props: Account & Accounts & { from?: Apps.From | undefined }) {
+  const { profile, from } = props
+  const { remove } = useAccountAccess(profile.id, `Couldn’t remove ${profile.name}`)
+  const deletion = useDeleteAccount(props)
+  const items: RowMenuItem[] = []
+  if (from && canRemoveFromSpace(profile, from.spaceId)) {
+    const others = reachedSpaces(profile).filter((name) => name !== from.name)
+    items.push({
+      label: `Remove from ${from.name}`,
+      icon: IconLinkOff,
+      destructive: false,
+      confirm: {
+        title: `Remove ${profile.name} from ${from.name}?`,
+        description: others.length ? `It stays in ${Apps.listNames(others)}.` : lastSpaceWarning(profile),
+        action: "Remove",
+        tone: "default",
+      },
+      onSelect: () => remove(from.spaceId, from.name),
+    })
+  }
+  items.push({ label: "Delete", icon: IconTrash, onSelect: deletion.onConfirm, confirm: deletion.confirmation })
+  const label = `${profile.name} actions`
+  return <RowMenu label={label} items={items} className="relative z-10 -my-1 flex text-muted-foreground" />
+}
+
+export function DeleteAccount(props: Account & { onDeleted: () => void }) {
+  const accounts = useAppProfiles([props.profile.appId]).of(props.profile.appId)
+  const deletion = useDeleteAccount({ ...props, accounts })
   return (
-    <RowMenu
-      label={`${props.profile.name} actions`}
-      items={[
-        ...(removal ? [removal] : []),
-        { label: "Delete", icon: IconTrash, onSelect: deletion.remove, confirm: deletion.confirmation },
-      ]}
-      className="relative z-10 -my-1 flex text-muted-foreground"
-    />
+    <ConfirmButton {...deletion} variant="ghost" className="h-10 w-full text-muted-foreground hover:text-destructive">
+      Delete account
+    </ConfirmButton>
   )
 }
 
-export function DeleteAccount(props: { profile: AppProfile; app: Pick<CatalogApp, "mcps">; onDeleted: () => void }) {
-  const deletion = useDeleteAccount(props.profile, props.app, props.onDeleted)
-  const [confirming, setConfirming] = useState(false)
+export function useAccountSpaces(profile: AppProfileInfo) {
+  const spaces = useSpaces().joined
+  const listed = new Set(profile.spaces.map((space) => space.id))
+  return { spaces, listed, shared: profile.kind === "shared" && profile.canAccess }
+}
+
+export function AccountAccess({ profile }: { profile: AppProfileInfo }) {
+  const { spaces, listed, shared } = useAccountSpaces(profile)
+  const { id, name, allSpaces } = profile
+  const { remove, change } = useAccountAccess(id, "Couldn’t change the spaces")
+  const [ask, dialog] = useConfirmation<(typeof spaces)[number]>((space) => ({
+    confirmation: {
+      title: `Remove ${name} from its last space?`,
+      description: lastSpaceWarning(profile),
+      action: "Remove from space",
+    },
+    onConfirm: () => remove(space.id, space.name),
+  }))
+  if (!shared) return null
+  const trigger = (
+    <Button variant="outline" size="sm" aria-label={`Spaces that use ${name}`}>
+      Spaces
+      <IconChevronDown className="text-muted-foreground" />
+    </Button>
+  )
+  const option = (space?: (typeof spaces)[number]) => {
+    const onCheckedChange = (checked: boolean) => {
+      if (!space) return void change({ allSpaces: checked })
+      if (checked) return void change({ add: [space.id] })
+      if (!allSpaces && listed.size === 1) return ask(space)
+      void remove(space.id, space.name).catch(() => undefined)
+    }
+    const Icon = space ? IconCube : IconBuilding
+    const checked = space ? allSpaces || listed.has(space.id) : allSpaces
+    const control = { checked, onCheckedChange, disabled: space && allSpaces }
+    return (
+      <DropdownMenuCheckboxItem key={space?.id} {...control}>
+        <Icon />
+        {space?.name ?? "Every space"}
+      </DropdownMenuCheckboxItem>
+    )
+  }
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        className="h-10 w-full text-muted-foreground hover:text-destructive"
-        onClick={() => setConfirming(true)}
-      >
-        Delete account
-      </Button>
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        confirmation={deletion.confirmation}
-        onConfirm={deletion.remove}
-      />
+      <Dropdown trigger={trigger} align="end" className="w-48">
+        {profile.canShareEverySpace ? (
+          <>
+            {option()}
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Spaces</DropdownMenuLabel>
+          {spaces.map(option)}
+        </DropdownMenuGroup>
+      </Dropdown>
+      {dialog}
     </>
   )
 }

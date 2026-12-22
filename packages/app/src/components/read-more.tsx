@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useId, useRef, useState, type ReactNode } from "react"
+import { Size } from "@ren/ui/size"
 import { Button } from "@ren/ui/button"
 import { cn } from "cn"
 
@@ -7,18 +8,29 @@ export function ReadMore(props: { children: ReactNode; className?: string | unde
   const [open, setOpen] = useState(false)
   const [long, setLong] = useState(false)
   const text = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const element = text.current
-    if (!element || open) return
-    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1)
-    // ast-grep-ignore: no-manual-scroll -- measures whether the clamped text hides lines, not a chat
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [open])
+  const id = useId()
+  Size.useMeasure(
+    text,
+    (element) => {
+      if (!open) setLong(element.scrollHeight > element.clientHeight + 1)
+    },
+    open,
+  )
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      <div ref={text} className={cn(props.className, !open && "line-clamp-5")}>
+    <div
+      data-slot="read-more"
+      className="flex min-w-0 flex-col items-start gap-1 in-data-[screen=app]:gap-(--ui-space-xs)"
+    >
+      <div
+        ref={text}
+        id={id}
+        data-state={open ? "open" : "closed"}
+        className={cn(
+          props.className,
+          "in-data-[screen=app]:max-w-[70ch] in-data-[screen=app]:ui-body in-data-[screen=app]:ui-leading-body in-data-[screen=app]:text-pretty in-data-[screen=app]:ui-ink-secondary",
+          !open && "line-clamp-5 in-data-[screen=app]:line-clamp-3",
+        )}
+      >
         {props.children}
       </div>
       {long || open ? (
@@ -26,7 +38,9 @@ export function ReadMore(props: { children: ReactNode; className?: string | unde
           variant="link"
           size="sm"
           aria-expanded={open}
-          className="h-auto px-0 text-foreground"
+          aria-controls={id}
+          data-slot="read-more-toggle"
+          className="h-auto px-0 text-foreground in-data-[screen=app]:-ms-(--ui-gutter) in-data-[screen=app]:ui-pill in-data-[screen=app]:px-(--ui-gutter)"
           onClick={() => setOpen((current) => !current)}
         >
           {open ? "Show less" : "Read more"}

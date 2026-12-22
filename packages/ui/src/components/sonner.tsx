@@ -25,17 +25,17 @@ function Toaster(props: ToasterProps) {
         unstyled: true,
         classNames: {
           toast:
-            "flex w-(--width) items-start gap-2.5 rounded-xl border bg-sidebar py-3 pr-10 pl-3.5 text-sm text-foreground shadow-lg",
-          icon: "mt-0.5 flex shrink-0 [&_svg]:size-4",
+            "flex w-(--width) items-start gap-[10px] rounded-(--ui-r-panel) border border-(--ui-line-menu) bg-(--ui-card) p-[12px_40px_12px_12px] ui-text-small leading-(--text-sm--line-height) ui-ink-secondary [box-shadow:var(--ui-shadow-dialog)]!",
+          icon: "relative mt-0.5 flex size-4 shrink-0 [&_svg]:size-[16px]",
           content: "flex min-w-0 flex-1 flex-col gap-0.5",
-          title: "font-medium",
-          description: "text-muted-foreground",
+          title: "ui-label ui-leading-compact ui-ink-primary",
+          description: "ui-caption ui-leading-compact ui-weight-normal",
           closeButton:
-            "absolute top-2.5 right-2.5 flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+            "absolute top-[10px] right-[10px] flex ui-icon-button items-center justify-center ui-ink-muted ui-interactive! hover:bg-(--ui-control-hover) hover:ui-ink-primary focus-visible:[outline:1px_solid_var(--ui-accent)] focus-visible:outline-offset-[1px]",
           actionButton:
-            "h-7 shrink-0 self-center rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/80",
+            "h-(--ui-ctl) shrink-0 self-center ui-round bg-(--ui-accent) p-[0_10px] ui-text-mini leading-(--text-xs--line-height) ui-weight-medium text-(--ui-accent-fg)",
           cancelButton:
-            "h-7 shrink-0 self-center rounded-md px-2.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
+            "h-(--ui-ctl) shrink-0 self-center ui-round ui-control-edge bg-(--ui-chip) p-[0_10px] ui-text-mini leading-(--text-xs--line-height) ui-weight-medium ui-ink-secondary ui-contact-shadow hover:bg-(--ui-control-hover) hover:ui-ink-primary",
         },
       }}
       {...props}

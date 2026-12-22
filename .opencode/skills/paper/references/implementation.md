@@ -1,0 +1,24 @@
+# React and theme reference for Ren web UI
+
+## Translate slots and state
+
+Paper slots are editable regions. React `children`, component props, context and DOM `data-slot` selectors serve different roles. Use the public parts and preserve their markup. A CSS selector alone does not establish a React prop.
+
+| Paper                                            | Ren implementation                                                                                                                                                                                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PageBar.title and actions                        | Supply `Page` title and actions or use `PageActions` from a descendant.                                                                                                                                                                                   |
+| PageToolbar.tabs and tools                       | Use `Page` tabs or `PageTabs` and render `PageTools` inside the page. The toolbar depends on mounted tabs. See [page.tsx](../../../../packages/app/src/components/page.tsx) and [Drive](../../../../packages/app/src/features/drive/drive-artifacts.tsx). |
+| RenTab.active                                    | The parent Tabs value selects a TabsTrigger. Use the trigger value and the page's existing navigation state.                                                                                                                                              |
+| Button.leading, label and trailing               | Render children in order. Use default or sm for text actions. Large auth actions use a local height class. IconButton requires an icon component reference and an accessible label.                                                                       |
+| StatusBadge.tone                                 | Map success → ok, warning → warn, danger → error and neutral → neutral. Pass label as children.                                                                                                                                                           |
+| BoardColumn.heading and cards                    | TaskBoard renders groups and TaskBatches. TaskRow regions derive from task data, visibility and picker callbacks. Retain selection and drag behavior.                                                                                                     |
+| PermissionRequest, QuestionCard and AccessPrompt | [ChatRequests](../../../../packages/app/src/features/session/requests.tsx) chooses the branch from the request. Preserve reply, expiry and dismissal handling.                                                                                            |
+| Skeleton                                         | Render the pending layout with Loading or PageSkeleton. The text bars come from styling the placeholder content.                                                                                                                                          |
+
+## Apply the theme
+
+- **CSS, Dark, Light** identify CSS variables. For example, Paper `--color-ui-panel` and `--color-light-ui-panel` both map to `--ui-panel`. The app switches values through `:root` and `.dark`. Use the component's semantic utility where available. In Paper set the instance's light prop where supported and check the tokens of supplied children separately.
+- **Derived** identifies a recipe, context or calculated value. **Sample** identifies a measured reference without a general app variable. Avoid creating CSS variables from either category solely to reproduce a screenshot.
+- The default root is 15px. Paper `--text-ui-body` resolves from CSS `--ui-regular` at 0.9375rem. Paper `--text-ui-regular` is a smaller chat sample at 0.875rem. UI normal weight is 450. The 700 sample in code and diff views differs from the UI bold weight of 600. Keep user font and scale preferences.
+- [Theme](../../../../packages/ui/src/styles/index.css) defines semantic colors, shadows and type. [Controls](../../../../packages/ui/src/styles/controls.css) defines button surfaces and icon strokes. [App design styles](../../../../packages/app/src/styles/design/index.css) define spacing, icon sizes and feature layout. Use full shadow recipes in code. Use the app's Tabler alias and FileIcon resolver for icons.
+- [Chat](../../../../packages/app/src/styles/design/chat.css) uses an 820px column plus two 24px gutters by default. [Wide mode](../../../../packages/app/src/main.css) changes the container. Check the computed style at the target viewport before adopting a Paper measurement.

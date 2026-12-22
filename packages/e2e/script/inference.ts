@@ -108,11 +108,14 @@ const freeModel: Models.Info = {
 
 const groq = [{ id: "llama-5", type: "chat", name: "Llama 5", protocol: "openai-chat", gateway: "groq/llama-5" }]
 
+const Access = Schema.Struct({ org: Schema.String, credits: Schema.Int, providers: Schema.Array(Schema.String) })
+
 export const start = (
   stub: string,
   options: { readonly models: () => ReadonlyArray<Models.Info>; readonly key?: string },
 ) => {
   const keys: Key[] = []
+  const accounts = new Map<string, typeof Access.Type>()
   const freeUsed = new Map<string, number>()
   const organizations = new Set<string>()
   const settings = new Map<string, Record<string, ProviderSettings>>()
@@ -173,6 +176,21 @@ export const start = (
       ])
       return new Response(null, { status: 204 })
     },
+    "POST /billing/v1/customers": () => new Response(null, { status: 204 }),
+    "GET /billing/v1/entitlements": () => Response.json({ credit: "ok", flags: { models: "all", managedApps: true } }),
+    "GET /billing/v1/summary": ({ claims }) => {
+      const credits = accounts.get(claims?.org ?? "")?.credits ?? 0
+      return Response.json({
+        plan: "free",
+        planStatus: null,
+        renewsAt: null,
+        pendingPlan: null,
+        availableMicroUsd: credits,
+        grantedMicroUsd: credits,
+      })
+    },
+    "GET /billing/v1/plans": () => Response.json([]),
+    "GET /billing/v1/invoices": () => Response.json({ invoices: [], nextPage: null }),
     "POST /v1/keys": (input) => {
       if (input.claims?.org) organizations.add(input.claims.org)
       return Response.json({ key: options.key ?? "stub-key" })
@@ -341,6 +359,27 @@ export const start = (
   })
   return {
     url: `http://127.0.0.1:${server.port}`,
+    setAccess: (input: unknown) => {
+      const account = Schema.decodeUnknownSync(Access)(input)
+      accounts.set(account.org, account)
+      seats.set(
+        account.org,
+        account.providers.map((providerName) => ({
+          id: providerName,
+          label: "Team plan",
+          providerName,
+          providerId: providerName.toLowerCase(),
+          iconUrl: "",
+          status: { tone: "ok", label: "Active" },
+          availability: "ready",
+          availableAt: null,
+          canReconnect: false,
+          canManage: true,
+          connectedBy: null,
+          limits: [],
+        })),
+      )
+    },
     setFreeUsed: (org: string, used: number) => void freeUsed.set(org, used),
     stop: () => server.stop(true),
   }

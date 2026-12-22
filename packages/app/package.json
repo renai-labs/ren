@@ -21,7 +21,7 @@
     "@betteroffice/xlsx": "0.3.0",
     "@bufbuild/cel": "catalog:",
     "@effect/atom-react": "catalog:",
-    "@paper-design/shaders-react": "0.0.80",
+    "@pierre/theme": "catalog:",
     "@ren/chat": "workspace:*",
     "@ren/client": "workspace:*",
     "@ren/schema": "workspace:*",

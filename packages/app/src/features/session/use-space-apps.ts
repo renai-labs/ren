@@ -1,24 +1,14 @@
-import type { AppProfileInfo } from "@ren/client"
 import { SpaceApps } from "@ren/client/react"
 import type { ProfileTarget } from "../../components/profile-dialog.js"
-import type { Status } from "../../lib/apps.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { RouterContext } from "../../lib/router-context.js"
 
 export function useSpaceApps(spaceId: string | undefined, appIds: ReadonlyArray<string> = []) {
   const { api } = RouterContext.useRouterContext()
-  return SpaceApps.useSpace(api, { spaceId, space: useSpaces().space(spaceId), appIds })
-}
-
-export const connectTarget = (
-  input: { appId: string; status: Status; here: ReadonlyArray<AppProfileInfo> },
-  from: NonNullable<ProfileTarget["from"]>,
-): ProfileTarget => {
-  if (input.status === "expired")
-    return {
-      appId: input.appId,
-      profileId: input.here.find((profile) => profile.items.some((item) => item.status === "reconnect"))?.id,
-      from,
-    }
-  return { appId: input.appId, from }
+  const apps = SpaceApps.useSpace(api, { spaceId, space: useSpaces().space(spaceId), appIds })
+  const target = (appId: string, from: NonNullable<ProfileTarget["from"]>): ProfileTarget => {
+    const expired = apps.here(appId).find((profile) => profile.items.some((item) => item.status === "reconnect"))
+    return { appId, from, profileId: expired?.id }
+  }
+  return { ...apps, target }
 }

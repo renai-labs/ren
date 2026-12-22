@@ -5,12 +5,29 @@ import {
   appOrigin,
   createOrganization,
   createUser,
+  hold,
   lastEmail,
   password,
   serverURL,
   signIn,
   uniqueEmail,
 } from "../lib/servers.js"
+
+test("shared settings stay put while admin permissions load", async ({ page }) => {
+  await createOrganization(page.request, { name: "Grace Hopper" })
+  const release = await hold(page, (url) => url.pathname.endsWith("/has-permission"))
+  await page.goto("/settings/providers")
+  const providers = page.getByRole("link", { name: "Providers", exact: true })
+  const body = page.locator("[data-slot=page-body]")
+  await expect(providers).toBeVisible()
+  const before = await providers.boundingBox()
+  const top = (await body.boundingBox())?.y
+  release()
+  await expect(page.getByRole("link", { name: "Members", exact: true })).toBeVisible()
+  await expect(page.getByRole("link", { name: "Inference keys" })).toBeVisible()
+  expect(await providers.boundingBox()).toEqual(before)
+  expect((await body.boundingBox())?.y).toBe(top)
+})
 
 test("renames the account and picks a theme", async ({ page }) => {
   await createUser(page.request, { name: "Ada Lovelace", email: uniqueEmail("rename") })
@@ -176,7 +193,11 @@ test("picks the code font and interface size, then resets every preference", asy
   await page.getByRole("combobox", { name: "Code font" }).click()
   await page.getByRole("option", { name: "JetBrains Mono" }).click()
   await expect(page.locator("html")).toHaveCSS("--user-font-mono", /JetBrains Mono/)
-  await page.getByRole("combobox", { name: "Interface size" }).click()
+  const size = page.getByRole("combobox", { name: "Interface size" })
+  await size.click()
+  await page.getByRole("option", { name: "Small" }).click()
+  await expect(page.locator("html")).toHaveCSS("font-size", "14px")
+  await size.click()
   await page.getByRole("option", { name: "Large", exact: true }).click()
   await expect(page.locator("html")).toHaveCSS("font-size", "17px")
   await page.getByRole("radio", { name: "Light" }).click()
@@ -186,7 +207,7 @@ test("picks the code font and interface size, then resets every preference", asy
   await expect(page.locator("html")).toHaveCSS("--user-font-mono", /JetBrains Mono/)
 
   await reset.click()
-  await expect(page.locator("html")).toHaveCSS("font-size", "16px")
+  await expect(page.locator("html")).toHaveCSS("font-size", "15px")
   await expect(page.locator("html")).not.toHaveCSS("--user-font-mono", /JetBrains Mono/)
   await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked()
   await expect(reset).toBeDisabled()

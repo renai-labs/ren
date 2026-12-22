@@ -1,38 +1,21 @@
-import { Apps, type AppProfileInfo, type CredentialInfo } from "@ren/client"
+import { Apps } from "@ren/client"
+import type { AppProfileInfo as AppProfile, CredentialInfo as Credential } from "@ren/client"
 import { Slug } from "@ren/util/slug"
 
-type AppProfile = AppProfileInfo
-type Credential = CredentialInfo
-type CredentialOwner = CredentialInfo["owner"]
-
-export type Status = Apps.Status
 export type CatalogApp = Apps.CatalogApp
 
-export const statusLabel = Apps.statusLabel
-export const statusAction = Apps.statusAction
-export const gaps = Apps.gaps
-export const hasManaged = Apps.hasManaged
-export const isBundle = Apps.isBundle
-export const waitsForUser = Apps.waitsForUser
-export const listNames = Apps.listNames
-export const statusOf = Apps.statusOf
-export const signsIn = Apps.signsIn
-export const fromApp = Apps.fromApp
-export const fromRegistry = Apps.fromRegistry
+export const needsAttention = (profiles: ReadonlyArray<AppProfile>) =>
+  profiles.some((profile) => Apps.gaps(profile).length > 0)
 
-const countGaps = (profiles: ReadonlyArray<AppProfile>) =>
-  profiles.reduce((total, profile) => total + gaps(profile).length, 0)
-
-export const needsAttention = (profiles: ReadonlyArray<AppProfile>) => countGaps(profiles) > 0
-
-export const reachedSpaces = (profile: AppProfile) => {
+const spaceNames = (profile: AppProfile, options?: { hidden: boolean }) => {
   if (profile.kind === "private") return ["Personal"]
   if (profile.allSpaces) return ["Every space"]
-  return [
-    ...profile.spaces.map((space) => space.name),
-    ...(profile.hiddenSpaces ? [`${profile.hiddenSpaces} more`] : []),
-  ]
+  const names = profile.spaces.map((space) => space.name)
+  if (options?.hidden && profile.hiddenSpaces) names.push(`${profile.hiddenSpaces} more`)
+  return names
 }
+
+export const reachedSpaces = (profile: AppProfile) => spaceNames(profile, { hidden: true })
 
 export const source = (profile: AppProfile, spaceId: string) => {
   if (profile.kind === "private") return "Personal"
@@ -58,7 +41,11 @@ export const replacesManaged = (app: Pick<CatalogApp, "mcps">, profiles: Readonl
 
 export const categoryLabel = (slug: string) => slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll("-", " ")
 
-export const listsSpace = Apps.listsSpace
+export const canRemoveFromSpace = (profile: AppProfile, spaceId: string) =>
+  profile.kind === "shared" &&
+  !profile.allSpaces &&
+  Apps.listsSpace(profile, spaceId) &&
+  profile.canRemove.some((shape) => shape === "joined" || shape === "shared")
 
 export const lastSpaceWarning = (profile: AppProfile) =>
   `No other space uses “${profile.name}”. Ren keeps it in Settings while it has a sign-in, and deletes it if it has none.`
@@ -66,7 +53,7 @@ export const lastSpaceWarning = (profile: AppProfile) =>
 export const slugOf = (name: string) => Slug.of(name, 32)
 
 export const ownerLabel = (
-  owner: CredentialOwner,
+  owner: Credential["owner"],
   spaces: ReadonlyArray<{ id: string; name: string }>,
   userId: string,
 ) => {
@@ -76,20 +63,18 @@ export const ownerLabel = (
   return owner.userId === userId ? "You" : "Personal"
 }
 
+export const canRotate = (credential: Credential) => credential.type === "key" && !credential.account
+
 export const canCopy = (credential: Credential) =>
   (credential.type === "key" || credential.type === "basic" || credential.type === "fields") && !credential.account
 
-export const anyHost = "*"
+const anyHost = "*"
 
 export const hostsLabel = (hosts: ReadonlyArray<string>) => (hosts.includes(anyHost) ? "Any website" : hosts.join(", "))
 
 export const usedIn = (profiles: ReadonlyArray<AppProfile>) => {
   if (profiles.some((profile) => profile.allSpaces)) return "Every space"
-  const names = new Set(
-    profiles.flatMap((profile) =>
-      profile.kind === "private" ? ["Personal"] : profile.spaces.map((space) => space.name),
-    ),
-  )
+  const names = new Set(profiles.flatMap((profile) => spaceNames(profile)))
   return names.size ? [...names].join(", ") : "Not in any space"
 }
 

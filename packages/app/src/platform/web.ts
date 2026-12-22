@@ -1,20 +1,36 @@
-import { Option, Result, Schema } from "effect"
-import { ProductEvents } from "../lib/product-events.js"
+import { Schema, Option } from "effect"
+import type { ChatHost } from "@ren/chat"
 import { Analytics } from "./analytics.js"
 import { DraftStore } from "./draft-store.js"
+import { Listeners } from "./listeners.js"
 import { Notifications } from "./notifications.js"
 import type { Platform } from "./platform.js"
 
+const decodeVersion = Schema.decodeUnknownOption(Schema.Struct({ version: Schema.String }))
 const prefix = "ren."
-const draftPrefix = "ren.draft."
 const externalProtocols = new Set(["http:", "https:", "mailto:"])
 
-const decodeShared = Schema.decodeUnknownOption(
-  Schema.Struct({ key: Schema.String, value: Schema.UndefinedOr(Schema.String) }),
-)
-const decodeVersion = Schema.decodeUnknownOption(Schema.Struct({ version: Schema.String }))
-
 const readMethods = new Set(["GET", "HEAD"])
+
+function storage(area: "localStorage" | "sessionStorage", notify?: (key: string) => void): ChatHost.Storage {
+  return {
+    get: (key) => window[area].getItem(prefix + key) ?? undefined,
+    set: (key, value) => {
+      window[area].setItem(prefix + key, value)
+      notify?.(key)
+    },
+    remove: (key) => {
+      window[area].removeItem(prefix + key)
+      notify?.(key)
+    },
+  }
+}
+
+function blank(name: string, features?: string) {
+  const tab = window.open("", name, features)
+  if (tab) tab.opener = null
+  return tab
+}
 
 // oxlint-disable-next-line ren/no-comments -- The server tags its logs with the request's session replay. A custom header costs reads a CORS preflight (a full extra round trip), so only writes carry it: they send JSON and are preflighted anyway.
 function replayHeaders(
@@ -33,28 +49,25 @@ function replayHeaders(
 export function createWebPlatform(stores: {
   readonly large?: DraftStore.Large | undefined
   readonly chatCache?: Platform.ChatCache | undefined
+  readonly queryStore?: Platform.QueryStore | undefined
 }): Platform.Info {
   const notifications = Notifications.make()
   const channel = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel("ren-drafts")
   const posthogKey = import.meta.env.VITE_POSTHOG_KEY
   const posthogUiHost = import.meta.env.VITE_POSTHOG_UI_HOST
-  const listeners = new Set<(key: string | null) => void>()
-  const notify = (key: string | null) => {
-    for (const listener of listeners) listener(key)
-  }
+  const changes = Listeners.make<[string | null]>()
   window.addEventListener("storage", (event) => {
     if (event.storageArea !== localStorage) return
-    if (event.key === null) notify(null)
-    else if (event.key.startsWith(prefix)) notify(event.key.slice(prefix.length))
+    if (event.key === null) changes.emit(null)
+    else if (event.key.startsWith(prefix)) changes.emit(event.key.slice(prefix.length))
   })
-  const serverUrl = import.meta.env.VITE_REN_API_URL ?? window.location.origin
   const version = import.meta.env.VITE_REN_VERSION
+  const serverUrl = import.meta.env.VITE_REN_API_URL ?? window.location.origin
   const analytics = posthogKey
     ? Analytics.make({
         key: posthogKey,
         apiHost: import.meta.env.VITE_POSTHOG_HOST || "https://us.i.posthog.com",
         ...(posthogUiHost && { uiHost: posthogUiHost }),
-        autocaptureUrls: ProductEvents.autocaptureUrls,
       })
     : undefined
   return {
@@ -77,45 +90,11 @@ export function createWebPlatform(stores: {
       const response = await globalThis.fetch(form.uploadUrl, { method: "POST", body, signal: options.signal })
       if (!response.ok) throw new Error(`The upload failed (${response.status}).`)
     },
-    windowStorage: {
-      get: (key) => sessionStorage.getItem(prefix + key) ?? undefined,
-      set: (key, value) => sessionStorage.setItem(prefix + key, value),
-      remove: (key) => sessionStorage.removeItem(prefix + key),
-    },
-    storage: {
-      get: (key) => localStorage.getItem(prefix + key) ?? undefined,
-      set: (key, value) => {
-        localStorage.setItem(prefix + key, value)
-        notify(key)
-      },
-      remove: (key) => {
-        localStorage.removeItem(prefix + key)
-        notify(key)
-      },
-      subscribe: (listener) => {
-        listeners.add(listener)
-        return () => listeners.delete(listener)
-      },
-    },
+    windowStorage: storage("sessionStorage"),
+    storage: { ...storage("localStorage", changes.emit), subscribe: changes.subscribe },
     ...(stores.chatCache && { chatCache: stores.chatCache }),
-    drafts: DraftStore.make({
-      storage: Result.getOrUndefined(Result.try(() => window.localStorage)),
-      prefix: draftPrefix,
-      large: stores.large,
-      watch: (handler) => {
-        const changed = (event: StorageEvent) => handler(event.key)
-        window.addEventListener("storage", changed)
-        return () => window.removeEventListener("storage", changed)
-      },
-      share: channel && {
-        post: (message) => channel.postMessage(message),
-        listen: (handler) => {
-          const received = (event: MessageEvent) => Option.map(decodeShared(event.data), handler)
-          channel.addEventListener("message", received)
-          return () => channel.removeEventListener("message", received)
-        },
-      },
-    }),
+    ...(stores.queryStore && { queryStore: stores.queryStore }),
+    drafts: DraftStore.make(stores.large, channel),
     openExternal: (url) => {
       if (!externalProtocols.has(new URL(url).protocol)) return
       window.open(url, "_blank", "noopener,noreferrer")
@@ -124,19 +103,13 @@ export function createWebPlatform(stores: {
       if (!externalProtocols.has(new URL(url).protocol)) return
       window.location.assign(url)
     },
-    blankTab: () => {
-      const tab = window.open("", "_blank")
-      if (tab) tab.opener = null
-      return tab
-    },
+    blankTab: () => blank("_blank"),
     blankPopup: () => {
       const width = Math.min(560, window.screen.availWidth)
       const height = Math.min(720, window.screen.availHeight)
       const left = Math.round(window.screenX + (window.outerWidth - width) / 2)
       const top = Math.round(window.screenY + (window.outerHeight - height) / 2)
-      const popup = window.open("", "ren-sign-in", `popup,width=${width},height=${height},left=${left},top=${top}`)
-      if (popup) popup.opener = null
-      return popup
+      return blank("ren-sign-in", `popup,width=${width},height=${height},left=${left},top=${top}`)
     },
     notify: notifications.notify,
     notificationPermission: notifications.permission,
@@ -145,7 +118,10 @@ export function createWebPlatform(stores: {
       if (Notification.permission !== "default") return Notification.permission === "granted"
       return (await Notification.requestPermission().catch(() => "denied")) === "granted"
     },
-    writeClipboardText: (text) => navigator.clipboard.writeText(text),
+    ...("clipboard" in navigator &&
+      typeof navigator.clipboard.writeText === "function" && {
+        writeClipboardText: (text: string) => navigator.clipboard.writeText(text),
+      }),
     copyImage: (src) =>
       navigator.clipboard.write([
         new ClipboardItem({
@@ -174,41 +150,37 @@ export function createWebPlatform(stores: {
       link.click()
     },
     onLifecycle: (listener) => {
+      const controller = new AbortController()
       const visibility = () => {
         if (document.visibilityState === "visible") listener("foreground")
       }
-      const online = () => listener("online")
-      document.addEventListener("visibilitychange", visibility)
-      window.addEventListener("online", online)
+      document.addEventListener("visibilitychange", visibility, controller)
+      window.addEventListener("online", () => listener("online"), controller)
+      return () => controller.abort()
+    },
+    onUpdate: (listener) => {
+      if (!version) return () => undefined
+      const check = () => {
+        void globalThis
+          .fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-cache" })
+          .then((response) => response.json())
+          .then((body) => {
+            if (Option.exists(decodeVersion(body), (latest) => latest.version !== version)) listener()
+          })
+          .catch(() => undefined)
+      }
+      const restored = (event: PageTransitionEvent) => {
+        if (event.persisted) check()
+      }
+      const timer = setInterval(check, 10 * 60_000)
+      window.addEventListener("focus", check)
+      window.addEventListener("pageshow", restored)
       return () => {
-        document.removeEventListener("visibilitychange", visibility)
-        window.removeEventListener("online", online)
+        clearInterval(timer)
+        window.removeEventListener("focus", check)
+        window.removeEventListener("pageshow", restored)
       }
     },
-    ...(version && {
-      onUpdate: (listener: () => void) => {
-        const check = () => {
-          void globalThis
-            .fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-cache" })
-            .then((response) => response.json())
-            .then((body) => {
-              if (Option.exists(decodeVersion(body), (latest) => latest.version !== version)) listener()
-            })
-            .catch(() => undefined)
-        }
-        const restored = (event: PageTransitionEvent) => {
-          if (event.persisted) check()
-        }
-        const timer = setInterval(check, 10 * 60_000)
-        window.addEventListener("focus", check)
-        window.addEventListener("pageshow", restored)
-        return () => {
-          clearInterval(timer)
-          window.removeEventListener("focus", check)
-          window.removeEventListener("pageshow", restored)
-        }
-      },
-    }),
     markSignedIn: (signedIn) => {
       const secure = window.location.protocol === "https:" ? "; Secure" : ""
       document.cookie = `ren_signed_in=1; Path=/; Max-Age=${signedIn ? 7_776_000 : 0}; SameSite=Lax${secure}`
