@@ -25,8 +25,6 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ap
 
 type AppRow = typeof Database.Schema.app.$inferSelect
 
-const hash = (value: unknown) => new Bun.CryptoHasher("sha256").update(AppValidation.canonical(value)).digest("hex")
-
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -54,7 +52,6 @@ export const layer = Layer.effect(
             .select({
               profileId: Database.Schema.credential.profile_id,
               label: Database.Schema.credential.label,
-              id: Database.Schema.credential.id,
               hosts: Database.Schema.credential.hosts,
             })
             .from(Database.Schema.credential)
@@ -88,24 +85,6 @@ export const layer = Layer.effect(
       const managedApps = (yield* billing.entitlements(scope.organizationId)).flags.managedApps
       return { reached, claims, connected, egress, available, integrationsUrl, managedApps }
     })
-
-    const fingerprintOf = (found: Effect.Success<ReturnType<typeof inputs>>) =>
-      hash({
-        reached: found.reached,
-        apps: [...found.claims.members.values()].map((member) => [
-          member.row.id,
-          member.row.revision,
-          member.row.name,
-          member.row.updated_at.toISOString(),
-        ]),
-        connected: found.connected
-          .map((row) => `${row.profileId}/${row.label}/${row.id}`)
-          .toSorted((left, right) => left.localeCompare(right)),
-        egress: found.egress,
-        available: found.available,
-        integrationsUrl: Option.getOrNull(Option.map(found.integrationsUrl, (url) => url.href)),
-        managedApps: found.managedApps,
-      })
 
     // oxlint-disable-next-line ren/no-comments -- Each reached profile gives one server per connected MCP item (`<mcp>__<slug>`) and its local MCPs whose required keys are connected; an MCP with auth none is one server per app. An item without a credential is absent. A part that an older app in the org names is skipped. Without a provider layer or an egress, a credential-backed server is listed as unavailable.
     const build = (found: Effect.Success<ReturnType<typeof inputs>>): AppCatalog.Catalog => {
@@ -284,7 +263,10 @@ export const layer = Layer.effect(
     return Service.of({
       forScope: Effect.fn("AppResolve.forScope")(function* (scope) {
         const found = yield* inputs(scope).pipe(Effect.catchTag("EffectDrizzleQueryError", Effect.die))
-        return { fingerprint: fingerprintOf(found), catalog: build(found) }
+        const catalog = build(found)
+        // oxlint-disable-next-line ren/no-comments -- A brain that holds this fingerprint does not get the catalog again, so it hashes the catalog itself: a new input, or a new version of `build`, can never be missed.
+        const fingerprint = new Bun.CryptoHasher("sha256").update(AppValidation.canonical(catalog)).digest("hex")
+        return { fingerprint, catalog }
       }),
     })
   }),

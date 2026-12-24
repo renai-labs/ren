@@ -631,7 +631,10 @@ export const layer = Layer.effect(
         return {
           publicKeys: client.publicKeys,
           ...Option.match(providers, { onNone: () => ({}), onSome: (found) => ({ providers: found }) }),
-          ...Option.match(apps, { onNone: () => ({}), onSome: (catalog) => ({ apps: catalog }) }),
+          ...Option.match(apps, {
+            onNone: () => ({}),
+            onSome: (catalog) => (catalog.fingerprint === request.appsFingerprint ? {} : { apps: catalog }),
+          }),
           channels,
           layers: pulled.layers,
           memory: yield* Memory.roots(database.db, host).pipe(Effect.orDie),

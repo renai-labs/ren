@@ -126,12 +126,14 @@ const empty: AppCatalog.Info = {
 }
 
 const open = Effect.fnUntraced(function* (
-  options: { readonly active?: boolean; readonly pullIntervalMs?: number } = {},
+  options: { readonly active?: boolean; readonly pullIntervalMs?: number; readonly saved?: AppCatalog.Info } = {},
 ) {
   const directory = yield* Effect.acquireRelease(
     Effect.promise(() => mkdtemp(join(tmpdir(), "ren-hot-reload-"))),
     (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
   )
+  const saved = options.saved
+  if (saved) yield* Effect.promise(() => Bun.write(join(directory, "ren:apps"), JSON.stringify(saved)))
   const writes: Array<string> = []
   const failing = new Set<string>()
   const storage = Layer.succeed(BrainStorage.Service, {
@@ -337,7 +339,11 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
     const written = opened.writes.length
     yield* opened.reload.pull
     expect(opened.writes.slice(written).filter((key) => key !== "ren:public-keys")).toEqual([])
-    expect(opened.requests.at(-1)).toEqual({ version: "test", keyIds: expect.any(Array), sessions: [], roots: [] })
+    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [] }
+    expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
+    opened.answer(undefined, { env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } } })
+    yield* opened.reload.pull
+    expect(yield* opened.saved).toEqual(catalog)
     opened.answer(empty)
     yield* opened.reload.pull
     expect(yield* opened.saved).toEqual(empty)
@@ -407,7 +413,31 @@ it.live("a failed catalog save still applies the rest of the pull and is retried
     yield* Effect.promise(() => rm(opened.path, { recursive: true }))
     yield* opened.reload.pull
     expect(yield* opened.saved).toEqual(catalog)
+    opened.failNextWrite("ren:apps")
+    opened.answer(empty)
+    yield* opened.reload.pull
+    expect(yield* opened.saved).toEqual(catalog)
+    yield* opened.reload.pull
+    expect(yield* opened.saved).toEqual(empty)
+    expect(opened.requests.map((request) => request.appsFingerprint)).toEqual([
+      undefined,
+      undefined,
+      catalog.fingerprint,
+      catalog.fingerprint,
+    ])
   }),
+)
+
+it.live(
+  "a brain that starts with a saved catalog asks for the full one, because an older brain may have saved it",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* open({ saved: catalog })
+      opened.answer(catalog)
+      yield* opened.reload.pull
+      yield* opened.reload.pull
+      expect(opened.requests.map((request) => request.appsFingerprint)).toEqual([undefined, catalog.fingerprint])
+    }),
 )
 
 it.live("a pull that dies on a storage write does not stop later pushes from pulling", () =>
