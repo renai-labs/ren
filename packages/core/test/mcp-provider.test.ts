@@ -8,9 +8,11 @@ import { Credential } from "@ren/schema/credential"
 import { McpProvider } from "../src/mcp-provider.js"
 import { Onboarding } from "../src/onboarding.js"
 import { AppProfiles } from "../src/app/profiles.js"
+import { AppResolve } from "../src/app/resolve.js"
 import { ComposioTest } from "./lib/composio.js"
 import { ComposioServer } from "./lib/composio-server.js"
 import { testEffect } from "./lib/effect.js"
+import { ProfilesFixture } from "./lib/profiles.js"
 
 const server = ComposioServer.start()
 afterAll(() => server.stop())
@@ -157,6 +159,26 @@ describe("Composio reconnect, delete and 401 (tests 22 and 23)", () => {
         expect(server.sessions.has(nowSession)).toBe(false)
         expect(server.accounts.has(now?.row.provider_account_id ?? "")).toBe(false)
       }),
+  )
+
+  it.live("another host on a provider credential changes the MCP's address and the catalog's fingerprint", () =>
+    Effect.gen(function* () {
+      const credentials = yield* Credentials.Service
+      server.activeAfterReads = 1
+      const found = yield* ComposioTest.setup()
+      const started = yield* ComposioTest.connect(found)
+      yield* ComposioTest.callback(started.state)
+      const spaceId = found.app.ownerSpaceId
+      if (!spaceId) return yield* Effect.die(new Error("expected an app that a space owns"))
+      const catalog = ProfilesFixture.catalog(found.actor.organizationId, spaceId)
+      const before = yield* catalog
+      yield* credentials.update(found.actor, started.credentialId, { hosts: ["moved.composio.test"] })
+      const after = yield* catalog
+      expect(after.catalog.mcps.map((entry) => entry.url)).toEqual([
+        `https://moved.composio.test/ren:${ComposioTest.label}/`,
+      ])
+      expect(after.fingerprint).not.toBe(before.fingerprint)
+    }).pipe(Effect.provide(AppResolve.layer)),
   )
 
   it.live("a 401 with an ACTIVE account makes a new session and cleans up only the old session; EXPIRED is fatal", () =>

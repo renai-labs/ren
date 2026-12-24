@@ -262,7 +262,7 @@ describe("BrainHost calls to a brain", () => {
 })
 
 describe("BrainHost pull", () => {
-  it.live("every pull sends the full catalog, also to a brain that sends the fingerprint it has (HR9)", () =>
+  it.live("a pull leaves the catalog out only while the brain holds the current one", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
       const actor = { userId: subject.owner.createdBy, organizationId: subject.owner.organizationId, roles: ["owner"] }
@@ -291,8 +291,11 @@ describe("BrainHost pull", () => {
       expect(first.catalog.apps.map((entry) => entry.appId)).toEqual([app.id])
       const legacy = { ...request, models: "models-1", layers: { agents: {} }, apps: first.fingerprint, env: "env-1" }
       expect((yield* brain.pull(host, legacy)).apps).toEqual(first)
+      expect((yield* brain.pull(host, { ...request, appsFingerprint: "stale" })).apps).toEqual(first)
+      const held = { ...request, appsFingerprint: first.fingerprint }
+      expect(yield* brain.pull(host, held)).not.toHaveProperty("apps")
       yield* profiles.delete(actor, use.id)
-      const removed = yield* brain.pull(host, legacy)
+      const removed = yield* brain.pull(host, held)
       expect(removed.apps?.fingerprint).not.toBe(first.fingerprint)
       expect(removed.apps?.catalog.apps).toEqual([])
     }).pipe(

@@ -212,7 +212,7 @@ it.live(
         apps.update(root, app.id, {
           requiredCredentials: current.requiredCredentials,
           mcps: { gmail: ProfilesFixture.remote("Mail") },
-          skills: {},
+          skills: { triage: Seed.skill("Triage") },
           webhooks: {},
           dependsOn: ["base"],
           expectedRevision: current.revision,

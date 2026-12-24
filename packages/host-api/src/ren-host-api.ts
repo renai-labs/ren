@@ -76,6 +76,10 @@ export const PullRequest = Schema.Struct({
   roots: Schema.optionalKey(Schema.Array(Session.ID)).annotate({
     description: "The root chats the brain’s harness holds. Ren names the ones it deleted in `deleted`.",
   }),
+  appsFingerprint: Schema.optionalKey(Schema.String).annotate({
+    description:
+      "The fingerprint of the app catalog that the brain got from Ren since it started, and saved. Omitted before that, and by an older brain: Ren then sends the catalog.",
+  }),
 }).annotate({ identifier: "Host.PullRequest" })
 
 export interface PullEnv extends Schema.Schema.Type<typeof PullEnv> {}
@@ -134,7 +138,8 @@ export const PullReply = Schema.Struct({
       "The organization’s model list: one entry per provider that is on and connected, with its models and the inference service’s address, without keys. The brain gets its key from `models.refresh`. Omitted when the list is unavailable; the brain keeps its last providers.",
   }),
   apps: Schema.optionalKey(PullApps).annotate({
-    description: "The resolved app catalog. Omitted when unsupported or unavailable.",
+    description:
+      "The resolved app catalog. Omitted when unsupported, unavailable or equal to the request’s `appsFingerprint`; the brain keeps the one it has.",
   }),
   channels: Schema.optionalKey(
     Schema.Array(Channel.Provider).annotate({
@@ -168,7 +173,7 @@ const PullGroup = HttpApiGroup.make("pull")
         identifier: "pull",
         summary: "Pull a brain’s settings, env vars and app catalog",
         description:
-          "Send the state of the brain’s chats. The reply sends each settings layer, env vars, app catalog and the organization’s model list. The brain applies the changes.",
+          "Send the state of the brain’s chats. The reply sends each settings layer, env vars and the organization’s model list in full, and the app catalog when the brain does not hold the current one. The brain applies the changes.",
       }),
     ),
   )
