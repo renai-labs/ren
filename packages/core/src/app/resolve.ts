@@ -264,7 +264,6 @@ export const layer = Layer.effect(
       forScope: Effect.fn("AppResolve.forScope")(function* (scope) {
         const found = yield* inputs(scope).pipe(Effect.catchTag("EffectDrizzleQueryError", Effect.die))
         const catalog = build(found)
-        // oxlint-disable-next-line ren/no-comments -- A brain that holds this fingerprint does not get the catalog again, so it hashes the catalog itself: a new input, or a new version of `build`, can never be missed.
         const fingerprint = new Bun.CryptoHasher("sha256").update(AppValidation.canonical(catalog)).digest("hex")
         return { fingerprint, catalog }
       }),

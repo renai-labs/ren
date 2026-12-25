@@ -55,10 +55,8 @@ export const layer = Layer.effect(
     )
     const pulls = yield* Semaphore.make(1)
     const computeRevision = yield* Ref.make(Option.none<number>())
-    // oxlint-disable-next-line ren/no-comments -- The catalog this process got and saved. It starts empty also when the store has one: an older brain may have saved that one without the fields it did not know.
     const receivedFingerprint = yield* Ref.make(Option.none<string>())
     const storage = yield* BrainStorage.Service
-    // oxlint-disable-next-line ren/no-comments -- What pulls saved and the open harness has not got: a pull can end between the two, and the next one then finds nothing new to save.
     const unapplied = yield* Ref.make({ apps: false, channels: false, memory: false })
     const deletedSince = Effect.promise(() => storage.get(deletedKey)).pipe(
       Effect.map((text) =>
@@ -101,7 +99,7 @@ export const layer = Layer.effect(
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
       yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
-      // oxlint-disable-next-line ren/no-comments -- Ren sends the full state, but no app catalog when the brain holds the current one. Each store compares its part with what it has, and the harness gets only the parts that changed.
+      // oxlint-disable-next-line ren/no-comments -- Each store compares its part with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps.save(reply.apps).pipe(
             Effect.tap(Ref.set(receivedFingerprint, Option.some(reply.apps.fingerprint))),
