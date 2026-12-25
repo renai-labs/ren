@@ -139,7 +139,7 @@ export const PullReply = Schema.Struct({
   }),
   apps: Schema.optionalKey(PullApps).annotate({
     description:
-      "The resolved app catalog. Omitted when unsupported, unavailable or equal to the request’s `appsFingerprint`; the brain keeps the one it has.",
+      "The resolved app catalog. Omitted when unsupported or unavailable, and when its fingerprint equals the request’s `appsFingerprint`; the brain keeps the one it has.",
   }),
   channels: Schema.optionalKey(
     Schema.Array(Channel.Provider).annotate({

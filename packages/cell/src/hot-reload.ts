@@ -56,7 +56,7 @@ export const layer = Layer.effect(
     const pulls = yield* Semaphore.make(1)
     const computeRevision = yield* Ref.make(Option.none<number>())
     // oxlint-disable-next-line ren/no-comments -- The catalog this process got and saved. It starts empty also when the store has one: an older brain may have saved that one without the fields it did not know.
-    const appsFingerprint = yield* Ref.make(Option.none<string>())
+    const receivedFingerprint = yield* Ref.make(Option.none<string>())
     const storage = yield* BrainStorage.Service
     const deletedSince = Effect.promise(() => storage.get(deletedKey)).pipe(
       Effect.map((text) =>
@@ -80,7 +80,7 @@ export const layer = Layer.effect(
         const named = new Set(sessions.flatMap((session) => (all.has(session.id) ? [session.id] : [])))
         return [named, new Set([...all].filter((id) => !named.has(id)))]
       })
-      const held = yield* Ref.get(appsFingerprint)
+      const received = yield* Ref.get(receivedFingerprint)
       const reply = yield* host.pull
         .pull({
           payload: {
@@ -94,7 +94,7 @@ export const layer = Layer.effect(
               ...(touched.has(session.id) && { touched: true }),
             })),
             roots: sessions.filter((session) => session.root).map((session) => Session.ID.make(session.id)),
-            ...(Option.isSome(held) && { appsFingerprint: held.value }),
+            ...(Option.isSome(received) && { appsFingerprint: received.value }),
           },
         })
         .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
@@ -102,7 +102,7 @@ export const layer = Layer.effect(
       // oxlint-disable-next-line ren/no-comments -- Ren sends the full state, but no app catalog when the brain holds the current one. Each store compares its part with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps
         ? yield* apps.save(reply.apps).pipe(
-            Effect.tap(Ref.set(appsFingerprint, Option.some(reply.apps.fingerprint))),
+            Effect.tap(Ref.set(receivedFingerprint, Option.some(reply.apps.fingerprint))),
             Effect.catch((error) =>
               Effect.logWarning("The brain keeps its last app catalog", error).pipe(Effect.as(false)),
             ),

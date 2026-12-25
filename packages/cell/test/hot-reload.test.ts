@@ -339,16 +339,24 @@ it.live("a pull with the same full state writes nothing and keeps the harness cl
     const written = opened.writes.length
     yield* opened.reload.pull
     expect(opened.writes.slice(written).filter((key) => key !== "ren:public-keys")).toEqual([])
-    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [] }
-    expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
-    opened.answer(undefined, { env: { variables: {}, placeholders: { NOTES_KEY: "ren:NOTES_KEY" } } })
-    yield* opened.reload.pull
-    expect(yield* opened.saved).toEqual(catalog)
     opened.answer(empty)
     yield* opened.reload.pull
     expect(yield* opened.saved).toEqual(empty)
     expect((yield* opened.env.current).placeholders).toEqual({})
     expect(yield* opened.harness.state).toEqual({ isOpen: false, holders: 0 })
+  }),
+)
+
+it.live("a pull names the catalog the brain got, and a reply without one keeps it", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    opened.answer(catalog)
+    yield* opened.reload.pull
+    opened.answer()
+    yield* opened.reload.pull
+    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [] }
+    expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
+    expect(yield* opened.saved).toEqual(catalog)
   }),
 )
 
