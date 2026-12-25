@@ -3,7 +3,8 @@ export * as OAuthFetch from "./oauth-fetch.js"
 import { lookup } from "node:dns/promises"
 import { request } from "node:https"
 import { BlockList, isIP } from "node:net"
-import { Context, Layer } from "effect"
+import { Context, Effect, Layer, Option } from "effect"
+import { Integrations } from "./integrations.js"
 
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
 
@@ -62,55 +63,61 @@ for (const [network, prefix] of [
 const isBlocked = (address: { readonly address: string; readonly family: number }) =>
   address.family === 4 ? blocked.ipv4.check(address.address, "ipv4") : blocked.ipv6.check(address.address, "ipv6")
 
-// oxlint-disable-next-line ren/no-comments -- HTTPS to a public address only, the connection pinned to the address Ren checked (no DNS rebinding), no redirect followed, 10 s, at most 1 MiB. `@better-auth/cimd/node` does the same for GET only, so it cannot send token requests.
-const fetchPublic: Fetch = async (input, init) => {
-  const sent = input instanceof Request ? new Request(input, init) : new Request(input.toString(), init)
-  const url = new URL(sent.url)
-  if (url.protocol !== "https:") throw new Error("Sign-in requests need HTTPS")
-  if (url.username || url.password) throw new Error("Sign-in addresses cannot hold a user name or password")
-  const hostname = url.hostname.replaceAll(/^\[|\]$/gu, "")
-  const literal = isIP(hostname)
-  const addresses = literal === 0 ? await lookup(hostname, { all: true }) : [{ address: hostname, family: literal }]
-  const target = addresses.at(0)
-  if (!target) throw new Error(`No address found for ${hostname}`)
-  if (addresses.some(isBlocked)) throw new Error(`${hostname} has a private or reserved address`)
-  const body = sent.body ? Buffer.from(await sent.arrayBuffer()) : undefined
-  const signal = AbortSignal.any([sent.signal, AbortSignal.timeout(timeoutMillis)])
-  return new Promise<Response>((resolve, reject) => {
-    const outgoing = request(
-      url,
-      {
-        method: sent.method,
-        headers: Object.fromEntries(sent.headers),
-        signal,
-        lookup: (_hostname, options, callback) =>
-          options.all
-            ? callback(null, [{ address: target.address, family: target.family }])
-            : callback(null, target.address, target.family),
-      },
-      (incoming) => {
-        const chunks: Array<Buffer> = []
-        let size = 0
-        incoming.on("data", (chunk: Buffer) => {
-          size += chunk.length
-          if (size > maximumBytes) incoming.destroy(new Error("The answer is larger than 1 MiB"))
-          else chunks.push(chunk)
-        })
-        incoming.on("error", reject)
-        incoming.on("end", () => {
-          const headers = new Headers()
-          for (const [name, value] of Object.entries(incoming.headers))
-            for (const item of [value ?? []].flat()) headers.append(name, item)
-          resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode ?? 502, headers }))
-        })
-      },
-    )
-    outgoing.on("error", reject)
-    outgoing.end(body)
-  })
-}
+// oxlint-disable-next-line ren/no-comments -- HTTPS, the connection pinned to the address Ren checked (no DNS rebinding), no redirect followed, 10 s, at most 1 MiB. `@better-auth/cimd/node` does the same for GET only, so it cannot send token requests.
+const fetchPublic =
+  (privateOrigin: Option.Option<string>): Fetch =>
+  async (input, init) => {
+    const sent = input instanceof Request ? new Request(input, init) : new Request(input.toString(), init)
+    const url = new URL(sent.url)
+    if (url.protocol !== "https:") throw new Error("Sign-in requests need HTTPS")
+    if (url.username || url.password) throw new Error("Sign-in addresses cannot hold a user name or password")
+    const hostname = url.hostname.replaceAll(/^\[|\]$/gu, "")
+    const literal = isIP(hostname)
+    const addresses = literal === 0 ? await lookup(hostname, { all: true }) : [{ address: hostname, family: literal }]
+    const target = addresses.at(0)
+    if (!target) throw new Error(`No address found for ${hostname}`)
+    if (!Option.contains(privateOrigin, url.origin) && addresses.some(isBlocked))
+      throw new Error(`${hostname} has a private or reserved address`)
+    const body = sent.body ? Buffer.from(await sent.arrayBuffer()) : undefined
+    const signal = AbortSignal.any([sent.signal, AbortSignal.timeout(timeoutMillis)])
+    return new Promise<Response>((resolve, reject) => {
+      const outgoing = request(
+        url,
+        {
+          method: sent.method,
+          headers: Object.fromEntries(sent.headers),
+          signal,
+          lookup: (_hostname, options, callback) =>
+            options.all
+              ? callback(null, [{ address: target.address, family: target.family }])
+              : callback(null, target.address, target.family),
+        },
+        (incoming) => {
+          const chunks: Array<Buffer> = []
+          let size = 0
+          incoming.on("data", (chunk: Buffer) => {
+            size += chunk.length
+            if (size > maximumBytes) incoming.destroy(new Error("The answer is larger than 1 MiB"))
+            else chunks.push(chunk)
+          })
+          incoming.on("error", reject)
+          incoming.on("end", () => {
+            const headers = new Headers()
+            for (const [name, value] of Object.entries(incoming.headers))
+              for (const item of [value ?? []].flat()) headers.append(name, item)
+            resolve(new Response(Buffer.concat(chunks), { status: incoming.statusCode ?? 502, headers }))
+          })
+        },
+      )
+      outgoing.on("error", reject)
+      outgoing.end(body)
+    })
+  }
 
-export const layerPublic = Layer.succeed(Service, Service.of({ fetch: fetchPublic }))
+export const layerPublic = Layer.effect(
+  Service,
+  Effect.map(Integrations.url, (url) => Service.of({ fetch: fetchPublic(Option.map(url, (found) => found.origin)) })),
+)
 
 // oxlint-disable-next-line ren/no-comments -- Local development and tests: OAuth servers on 127.0.0.1 over HTTP. Redirects are still not followed, and the time limit stays.
 export const layerUnchecked = Layer.succeed(
