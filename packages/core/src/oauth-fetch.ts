@@ -63,7 +63,6 @@ for (const [network, prefix] of [
 const isBlocked = (address: { readonly address: string; readonly family: number }) =>
   address.family === 4 ? blocked.ipv4.check(address.address, "ipv4") : blocked.ipv6.check(address.address, "ipv6")
 
-// oxlint-disable-next-line ren/no-comments -- HTTPS, the connection pinned to the address Ren checked (no DNS rebinding), no redirect followed, 10 s, at most 1 MiB. `@better-auth/cimd/node` does the same for GET only, so it cannot send token requests.
 const fetchPublic =
   (privateOrigin: Option.Option<string>): Fetch =>
   async (input, init) => {
