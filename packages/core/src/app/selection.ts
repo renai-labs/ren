@@ -7,7 +7,7 @@ import { ProfileLabel } from "./profile-label.js"
 
 export type Candidate = Pick<AppCatalog.McpEntry, "appId" | "appSlug" | "slug" | "declaration">
 
-// oxlint-disable-next-line ren/no-comments -- A managed MCP is on until a connected official server of its app replaces it. The fingerprint hashes the catalog this selects, so a change reaches the brain in one pull.
+// oxlint-disable-next-line ren/no-comments -- A managed MCP is on until a connected official server of its app replaces it.
 export const select = (input: {
   readonly resolved: ReadonlyArray<AppCatalog.McpEntry>
   readonly declared: ReadonlyArray<Candidate>
