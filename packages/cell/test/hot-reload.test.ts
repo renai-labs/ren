@@ -466,6 +466,27 @@ it.live("a pull that dies on a storage write does not stop later pushes from pul
   }),
 )
 
+it.live("a catalog that a pull saved but could not apply reaches the open chat at the next pull", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    opened.answer(empty)
+    yield* opened.reload.pull
+    const harness = yield* opened.harness.get
+    const sessionId = Session.ID.create()
+    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    const applied = Effect.map(
+      harness.configuration,
+      (all) => all.find((location) => location.directory.endsWith(sessionId))?.appFingerprint,
+    )
+    opened.failNextWrite("ren:settings-layers")
+    opened.answer(catalog, { layers: TestSettings.layers({ ren: { instructions: "Changed." } }) })
+    yield* opened.reload.pull
+    expect([yield* opened.saved, yield* applied]).toEqual([catalog, Option.some(empty.fingerprint)])
+    yield* opened.reload.pull
+    expect(yield* applied).toEqual(Option.some(catalog.fingerprint))
+  }),
+)
+
 it.live("a retired generation fences itself on its pull and applies nothing after that", () =>
   Effect.gen(function* () {
     const opened = yield* open()

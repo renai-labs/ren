@@ -58,6 +58,8 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- The catalog this process got and saved. It starts empty also when the store has one: an older brain may have saved that one without the fields it did not know.
     const receivedFingerprint = yield* Ref.make(Option.none<string>())
     const storage = yield* BrainStorage.Service
+    // oxlint-disable-next-line ren/no-comments -- What pulls saved and the open harness has not got: a pull can end between the two, and the next one then finds nothing new to save.
+    const unapplied = yield* Ref.make({ apps: false, channels: false, memory: false })
     const deletedSince = Effect.promise(() => storage.get(deletedKey)).pipe(
       Effect.map((text) =>
         Option.getOrElse(Schema.decodeUnknownOption(Since)(text ?? "{}"), (): Readonly<Record<string, number>> => ({})),
@@ -124,6 +126,11 @@ export const layer = Layer.effect(
               ),
             )
         : false
+      const changed = yield* Ref.updateAndGet(unapplied, (found) => ({
+        apps: found.apps || appsChanged,
+        channels: found.channels || channelsChanged,
+        memory: found.memory || memoryChanged,
+      }))
       // oxlint-disable-next-line ren/no-comments -- Ren applied another hand at the brain's wake: each session asks for its hand again, so no call reaches the one it used before.
       const revision = Option.fromNullishOr(reply.computeRevision)
       const previous = yield* Ref.getAndSet(computeRevision, revision)
@@ -139,10 +146,11 @@ export const layer = Layer.effect(
           if (Option.isNone(current)) return
           const opened = current.value
           yield* opened.configure({
-            ...(appsChanged && { apps: yield* apps.current }),
-            ...(channelsChanged && { channels: yield* channels.current }),
-            ...(memoryChanged && { memory: yield* memory.current }),
+            ...(changed.apps && { apps: yield* apps.current }),
+            ...(changed.channels && { channels: yield* channels.current }),
+            ...(changed.memory && { memory: yield* memory.current }),
           })
+          yield* Ref.set(unapplied, { apps: false, channels: false, memory: false })
           yield* opened.refreshModels
           // oxlint-disable-next-line ren/no-comments -- A chat Ren deleted leaves the harness at once; a busy one is interrupted first. Its folder goes after 7 days of Ren naming it deleted.
           yield* Effect.forEach(
