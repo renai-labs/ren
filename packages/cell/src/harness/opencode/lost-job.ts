@@ -1,38 +1,96 @@
 export * as LostJob from "./lost-job.js"
 
-import type { Sync } from "@ren/schema/sync"
+import type { SessionInbox } from "@opencode/schema/session-inbox"
+import type { SessionMessage } from "@opencode/schema/session-message"
+import { Predicate } from "effect"
 
-const subjectOf = (job: Sync.OpenCodeJobRow) => {
-  if (job.kind === "shell") return `The background command \`${job.title ?? job.id}\``
-  if (job.kind === "subagent") return `The subagent “${job.title ?? job.id}”`
-  return `The background ${job.kind} job${job.title ? ` for ${job.title}` : ""}`
+interface Job {
+  readonly id: string
+  readonly source: string
+  readonly name: string
 }
 
-const endOf = (job: Sync.OpenCodeJobRow) => {
-  if (job.status === "running")
-    return {
-      state: "interrupted",
-      text: "was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
-    }
-  if (job.status === "completed")
-    return { state: job.status, text: "finished before the chat moved to a new machine.", result: job.output }
-  if (job.status === "error")
-    return { state: job.status, text: "failed before the chat moved to a new machine.", result: job.error }
-  return { state: job.status, text: "was cancelled before the chat moved to a new machine." }
+type Metadata = Readonly<Record<string, unknown>> | undefined
+
+const text = (value: unknown) => (Predicate.isString(value) ? value : undefined)
+
+// oxlint-disable-next-line ren/no-comments -- For each tool that starts background work: where its result has the job's ID, and where the job's name is.
+const tools: Readonly<
+  Partial<
+    Record<
+      string,
+      (
+        metadata: Record<string, unknown>,
+        input: Record<string, unknown>,
+      ) => { readonly id: unknown; readonly name: unknown }
+    >
+  >
+> = {
+  shell: (metadata, input) => ({ id: metadata.status === "running" && metadata.shellID, name: input.command }),
+  subagent: (metadata, input) => ({
+    id: metadata.status === "running" && metadata.sessionID,
+    name: input.description,
+  }),
+  generate_image: (metadata) => ({ id: metadata.jobID, name: metadata.path }),
 }
 
-// oxlint-disable-next-line ren/no-comments -- The metadata and a command's description are those of OpenCode's own report for the job's kind, because clients end the work they show as running when they read them.
-export const notice = (job: Sync.OpenCodeJobRow) => {
-  const end = endOf(job)
-  const summary = `${subjectOf(job)} ${end.text}`
-  return {
-    text: end.result ? `${summary}\n\n${end.result}` : summary,
-    description: job.kind === "shell" ? (job.title ?? job.id) : summary,
-    metadata: {
-      source: job.kind,
-      jobID: job.id,
-      ...(job.child_session_id && { childID: job.child_session_id }),
-      state: end.state,
-    },
+const record = (value: unknown) => (Predicate.isObject(value) ? value : {})
+
+const startedBy = (tool: unknown, input: unknown, metadata: unknown): Job | undefined => {
+  const source = text(tool) ?? ""
+  const found = tools[source]?.(record(metadata), record(input))
+  const id = text(found?.id)
+  return id ? { id, source, name: text(found?.name) ?? id } : undefined
+}
+
+const startedIn = (message: SessionMessage.Assistant) =>
+  message.content.flatMap((part) => {
+    if (part.type !== "tool" || part.state.status !== "completed") return []
+    const metadata = part.state.metadata
+    // oxlint-disable-next-line ren/no-comments -- A Code Mode script's calls are in the metadata of its `execute` call.
+    const calls = Array.isArray(metadata?.toolCalls) ? metadata.toolCalls.filter(Predicate.isObject) : []
+    return [
+      startedBy(part.name, part.state.input, metadata),
+      ...calls.map((call) => startedBy(call.tool, call.input, call.metadata)),
+    ].filter(Predicate.isNotUndefined)
+  })
+
+const reportedBy = (metadata: Metadata) =>
+  text(metadata?.source === "subagent" ? metadata.childID : (metadata?.jobID ?? metadata?.shellID))
+
+// oxlint-disable-next-line ren/no-comments -- The background work a chat started and has no report of. A subagent that got more work after its report is started again.
+const unreported = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) => {
+  const jobs = new Map<string, Job>()
+  const end = (metadata: Metadata) => jobs.delete(reportedBy(metadata) ?? "")
+  for (const message of messages) {
+    if (message.type === "synthetic") end(message.metadata)
+    if (message.type === "assistant")
+      for (const job of startedIn(message)) {
+        jobs.delete(job.id)
+        jobs.set(job.id, job)
+      }
   }
+  for (const item of inbox) if (item.type === "synthetic") end(item.payload.metadata)
+  return [...jobs.values()]
 }
+
+const subjectOf = (job: Job) => {
+  if (job.source === "shell") return `The background command \`${job.name}\``
+  if (job.source === "subagent") return `The subagent “${job.name}”`
+  return `The image for ${job.name}`
+}
+
+// oxlint-disable-next-line ren/no-comments -- What a restored chat is told about each job lost with its machine. The metadata and a command's description are those of OpenCode's own report, because clients end the work they show as running when they read them.
+export const notices = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) =>
+  unreported(messages, inbox).map((job) => {
+    const told = `${subjectOf(job)} was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.`
+    return {
+      text: told,
+      description: job.source === "shell" ? job.name : told,
+      metadata: {
+        source: job.source,
+        ...(job.source === "subagent" ? { childID: job.id } : { jobID: job.id }),
+        state: "interrupted",
+      },
+    }
+  })

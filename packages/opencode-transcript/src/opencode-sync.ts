@@ -46,7 +46,6 @@ export interface Remote {
       readonly seq: number
       readonly ids: ReadonlyArray<string>
       readonly inbox: ReadonlyArray<Sync.OpenCodeInboxRow>
-      readonly jobs: ReadonlyArray<Sync.OpenCodeJobRow>
       readonly revertMessageId: string | null
       readonly harnessVersion: string
     },
@@ -108,14 +107,11 @@ const sessionColumns = Object.keys(Sync.OpenCodeSessionRow.fields)
 
 const messageColumns = Object.keys(Sync.OpenCodeMessageRow.fields)
 
-const jobColumns = Object.keys(Sync.OpenCodeJobRow.fields)
-
 const tables = [
   { name: "session_v2", columns: sessionColumns },
   { name: "session_message", columns: messageColumns },
   { name: "session_part", columns: ["message_id", "ordinal", "data"] },
   { name: "event_sequence", columns: ["aggregate_id", "seq"] },
-  { name: "job", columns: jobColumns },
 ]
 
 const Local = Schema.Struct({
@@ -139,7 +135,6 @@ const Snapshot = Schema.Struct({
   seq: Schema.Array(Schema.Struct({ seq: Schema.Int })),
   ids: Schema.Array(Schema.Struct({ id: Schema.String })),
   inbox: Schema.Array(Sync.OpenCodeInboxRow),
-  jobs: Schema.Array(Sync.OpenCodeJobRow),
   revert: Schema.Array(Schema.Struct({ revert: Schema.NullOr(Schema.String) })),
 })
 
@@ -260,12 +255,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           session.id,
         ),
       ],
-      jobs: [
-        ...query(
-          `select ${jobColumns.join(", ")} from job where session_id = ? order by time_created, notification_id`,
-          session.id,
-        ),
-      ].map(withoutNul),
       revert: [...query("select revert from session_v2 where id = ?", session.id)],
     })).pipe(Effect.flatMap((rows) => decode(Snapshot, rows)))
     const latest = snapshot.seq.at(0)
@@ -283,7 +272,6 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       seq: latest.seq,
       ids: sent,
       inbox: snapshot.inbox,
-      jobs: snapshot.jobs,
       revertMessageId: staged
         ? Option.getOrNull(Option.map(Schema.decodeUnknownOption(Revert)(staged), (found) => found.messageID))
         : null,

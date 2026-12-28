@@ -10,7 +10,7 @@ import { TestAccess } from "@ren/brain/testing"
 import { Sync } from "@ren/schema/sync"
 import { testEffect } from "@ren/executor/testing"
 import { Session } from "@ren/schema/session"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream, Struct } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -431,7 +431,7 @@ it.live(
 )
 
 it.live(
-  "a restore tells a chat once about each lost job: an interrupted one with an unknown outcome, a finished one with its result, and starts no turn",
+  "a restore tells a chat once about each command, subagent and image that had not reported, and starts no turn",
   () =>
     Effect.gen(function* () {
       const source = yield* open()
@@ -445,30 +445,62 @@ it.live(
         )).at(0),
       )
       const messages = yield* synced(source.database, source.id)
-      const child = Session.ID.create()
-      const job = (kind: string, status: string, title: string, result: { output?: string; error?: string } = {}) => ({
-        notification_id: SessionMessage.ID.create(),
-        id: `job_${kind}`,
+      const lost = Session.ID.create()
+      const again = Session.ID.create()
+      const row = (type: string, data: object): Sync.OpenCodeMessageRow => ({
+        id: SessionMessage.ID.create(),
         session_id: source.id,
-        child_session_id: kind === "subagent" ? child : null,
-        kind,
-        title,
-        status,
-        output: result.output ?? null,
-        error: result.error ?? null,
-        time_created: Date.now(),
+        type,
+        seq: 1000,
+        data: JSON.stringify({ time: { created: 1, completed: 2 }, ...data }),
       })
-      const jobs = [
-        job("shell", "running", "npm run build"),
-        job("subagent", "completed", "Look", { output: "the child found it" }),
-        job("image", "error", "logo.png", { error: "the provider refused" }),
-        job("codemode", "cancelled", "Code Mode script"),
-      ]
+      const started = (name: string, input: object, metadata: object) => ({
+        type: "tool",
+        id: `call_${crypto.randomUUID()}`,
+        name,
+        state: { status: "completed", input, metadata, content: [{ type: "text", text: "started" }] },
+        time: { created: 1, completed: 2 },
+      })
+      const work = (...content: ReadonlyArray<object>) =>
+        row("assistant", { agent: "build", model: { id: "stub-model", providerID: "stub" }, content })
+      const report = (metadata: object) => ({ text: "done", metadata: { ...metadata, state: "completed" } })
+      const shell = (shellID: string, command: string) =>
+        started("shell", { command }, { status: "running", shellID, truncated: false })
+      const subagent = (sessionID: string, description: string) =>
+        started("subagent", { agent: "general", description, prompt: "look" }, { status: "running", sessionID })
+      const image = (jobID: string, path: string) => ({
+        tool: "generate_image",
+        status: "completed",
+        input: { prompt: "A dot" },
+        metadata: { path, model: "ren/image", jobID },
+      })
+      const restoredMessages = [
+        ...messages,
+        work(
+          shell("sh_done", "echo done"),
+          shell("sh_lost", "npm run build"),
+          subagent(lost, "Look"),
+          subagent(again, "Search"),
+          started("shell", { command: "ls" }, { status: "completed", exit: 0, truncated: false }),
+        ),
+        row("synthetic", report({ source: "shell", shellID: "sh_done", jobID: "sh_done" })),
+        row("synthetic", report({ source: "subagent", childID: again, agent: "general" })),
+        work(
+          started(
+            "execute",
+            { code: "images" },
+            { toolCalls: [image("image_done", "/tmp/a"), image("image_lost", "/tmp/b")] },
+          ),
+          subagent(again, "Search more"),
+          shell("sh_waiting", "sleep 1"),
+        ),
+        row("synthetic", report({ source: "generate_image", jobID: "image_done", path: "/tmp/a" })),
+      ].map((message, index) => Struct.assign(message, { seq: index + 1 }))
       const target = yield* open(source.id)
       const restored = { ...session, directory: target.directory }
       yield* target.transcript.restore({
         session: restored,
-        messages,
+        messages: restoredMessages,
         chat: {
           id: source.id,
           harness: "opencode",
@@ -476,44 +508,36 @@ it.live(
           parentId: null,
           revertMessageId: null,
           session: restored,
-          inbox: [],
-          jobs,
+          inbox: [
+            {
+              id: SessionMessage.ID.create(),
+              session_id: source.id,
+              type: "synthetic",
+              payload: JSON.stringify(report({ source: "shell", shellID: "sh_waiting", jobID: "sh_waiting" })),
+              delivery: "steer",
+              enqueued_seq: 1,
+              time_created: 1,
+            },
+          ],
         },
       })
       const inbox = yield* Schema.decodeUnknownEffect(
         Schema.Array(
           Schema.Struct({
-            id: Schema.String,
-            type: Schema.String,
-            payload: Schema.Struct({
-              text: Schema.String,
-              metadata: Schema.Struct({
-                source: Schema.String,
-                jobID: Schema.String,
-                childID: Schema.optionalKey(Schema.String),
-                state: Schema.String,
-              }),
-            }),
+            payload: Schema.Struct({ text: Schema.String, metadata: Schema.Record(Schema.String, Schema.String) }),
           }),
         ),
       )(yield* target.opencode.session.inbox.list({ sessionID: SessionID.make(source.id) }))
-      expect<ReadonlyArray<ReadonlyArray<unknown>>>(
-        inbox.map((item) => [item.id, item.type, item.payload.metadata]),
-      ).toEqual([
-        [jobs[0]?.notification_id, "synthetic", { source: "shell", jobID: "job_shell", state: "interrupted" }],
+      const unknown =
+        "was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it."
+      expect(inbox.slice(1).map((item) => [item.payload.text, item.payload.metadata])).toEqual([
         [
-          jobs[1]?.notification_id,
-          "synthetic",
-          { source: "subagent", jobID: "job_subagent", childID: child, state: "completed" },
+          `The background command \`npm run build\` ${unknown}`,
+          { source: "shell", jobID: "sh_lost", state: "interrupted" },
         ],
-        [jobs[2]?.notification_id, "synthetic", { source: "image", jobID: "job_image", state: "error" }],
-        [jobs[3]?.notification_id, "synthetic", { source: "codemode", jobID: "job_codemode", state: "cancelled" }],
-      ])
-      expect(inbox.map((item) => item.payload.text)).toEqual([
-        "The background command `npm run build` was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
-        "The subagent “Look” finished before the chat moved to a new machine.\n\nthe child found it",
-        "The background image job for logo.png failed before the chat moved to a new machine.\n\nthe provider refused",
-        "The background codemode job for Code Mode script was cancelled before the chat moved to a new machine.",
+        [`The subagent “Look” ${unknown}`, { source: "subagent", childID: lost, state: "interrupted" }],
+        [`The image for /tmp/b ${unknown}`, { source: "generate_image", jobID: "image_lost", state: "interrupted" }],
+        [`The subagent “Search more” ${unknown}`, { source: "subagent", childID: again, state: "interrupted" }],
       ])
       expect(Object.keys(yield* target.opencode.session.active())).toEqual([])
     }),

@@ -63,28 +63,6 @@ export const OpenCodeInboxRow = Schema.Struct({
 })
 export interface OpenCodeInboxRow extends Schema.Schema.Type<typeof OpenCodeInboxRow> {}
 
-export const OpenCodeJobRow = Schema.Struct({
-  notification_id: Schema.String.annotate({
-    description: "The ID of the message that reports the job’s end. The report is admitted once under this ID.",
-  }),
-  id: Schema.String,
-  session_id: Session.ID.annotate({ description: "The chat that is told when the job ends." }),
-  child_session_id: Schema.NullOr(Session.ID).annotate({ description: "The subagent’s chat, for a subagent job." }),
-  kind: Schema.String.annotate({ description: "What the job runs, such as shell, subagent or image." }),
-  title: Schema.NullOr(Schema.String).annotate({
-    description: "The command, the subagent’s description or the file path.",
-  }),
-  status: Schema.String.annotate({ description: "running, or how it ended before its report was admitted." }),
-  output: Schema.NullOr(Schema.String),
-  error: Schema.NullOr(Schema.String),
-  time_created: EpochMillis,
-}).annotate({
-  identifier: "Sync.OpenCodeJobRow",
-  description:
-    "Background work of an OpenCode chat whose report the chat has not received yet: a row of OpenCode’s `job` table without its recovery data.",
-})
-export interface OpenCodeJobRow extends Schema.Schema.Type<typeof OpenCodeJobRow> {}
-
 export const RestoredChat = Schema.Struct({
   id: Session.ID,
   harness: Session.Harness,
@@ -98,9 +76,6 @@ export const RestoredChat = Schema.Struct({
     description: "Present when the chat has no transcript: the start input, with the first message.",
   }),
   inbox: Schema.Array(OpenCodeInboxRow).annotate({ description: "The chat’s queued messages, in order." }),
-  jobs: Schema.optionalKey(Schema.Array(OpenCodeJobRow)).annotate({
-    description: "The chat’s background work that had not reported, in the order it started.",
-  }),
   directory: Schema.optionalKey(Schema.String).annotate({
     description:
       "The top chat’s folder on the hand its brain applied. With `start`, as a start from Ren would give it; with `session`, the workspace the chat gets back, also when it had none before.",

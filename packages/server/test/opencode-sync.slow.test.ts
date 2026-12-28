@@ -196,7 +196,6 @@ describe("OpenCodeSync", () => {
                     seq: 1,
                     ids: chat.messages.map((message) => message.id),
                     inbox: chat.inbox,
-                    jobs: [],
                     revertMessageId: null,
                     harnessVersion: recording.version,
                   })
