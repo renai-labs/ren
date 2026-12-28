@@ -48,7 +48,6 @@ export interface Interface {
       readonly seq: number
       readonly ids: ReadonlyArray<string>
       readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
-      readonly jobs?: ReadonlyArray<Sync.OpenCodeJobRow>
       readonly revertMessageId?: string | null
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
@@ -204,7 +203,6 @@ export const layer = Layer.effect(
           readonly seq: number
           readonly ids: ReadonlyArray<string>
           readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
-          readonly jobs?: ReadonlyArray<Sync.OpenCodeJobRow>
           readonly revertMessageId?: string | null
           readonly harnessVersion?: string
         },
@@ -218,10 +216,6 @@ export const layer = Layer.effect(
             if (input.inbox) {
               if (input.inbox.some((row) => row.session_id !== sessionId)) return yield* forbidden
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)
-            }
-            if (input.jobs) {
-              if (input.jobs.some((row) => row.session_id !== sessionId)) return yield* forbidden
-              yield* OpenCodeStore.keepJobs(transaction, sessionId, input.jobs)
             }
             const reset = yield* OpenCodeStore.filesResetAt(transaction, sessionId)
             yield* transaction
@@ -266,10 +260,6 @@ export const layer = Layer.effect(
               transaction,
               tree.map((chat) => chat.id),
             )
-            const pending = yield* OpenCodeStore.jobs(
-              transaction,
-              tree.map((chat) => chat.id),
-            )
             const rows = new Map(
               (yield* OpenCodeStore.sessions(
                 transaction,
@@ -294,7 +284,6 @@ export const layer = Layer.effect(
                     revertMessageId: chat.revertMessageId,
                     session,
                     inbox: queued.filter((row) => row.session_id === chat.id),
-                    jobs: pending.filter((row) => row.session_id === chat.id),
                   }
                   // oxlint-disable-next-line ren/no-comments -- A top chat gets its folder on the hand its brain applied, also when it had none before: it then gets a workspace there. A subagent's chat uses its parent's.
                   const directory = chat.parentId ? Option.none<string>() : yield* directoryOf(chat.id)

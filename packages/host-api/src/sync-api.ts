@@ -77,9 +77,6 @@ const SyncGroup = HttpApiGroup.make("sync")
         inbox: Schema.optionalKey(Schema.Array(Sync.OpenCodeInboxRow)).annotate({
           description: "The session’s queued messages. Ren replaces the ones it has.",
         }),
-        jobs: Schema.optionalKey(Schema.Array(Sync.OpenCodeJobRow)).annotate({
-          description: "The session’s background work that has not reported. Ren replaces the rows it has.",
-        }),
         harnessVersion: Schema.optionalKey(Schema.String).annotate({
           description: "The version of the harness that wrote the rows. Ren keeps the last one sent.",
         }),

@@ -241,14 +241,6 @@ describe("OpenCodeSync", () => {
               time_updated: "Message times live in the message's data",
             },
           },
-          {
-            name: "job",
-            synced: Object.keys(Sync.OpenCodeJobRow.fields),
-            omitted: {
-              recovery: "It names processes of the old host, which a restore never resumes",
-              time_updated: "A restore reports the job once, whenever it last changed",
-            },
-          },
         ]
         for (const table of storage) {
           const actual = host.db

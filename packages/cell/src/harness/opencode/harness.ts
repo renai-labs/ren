@@ -862,16 +862,13 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               }),
               { discard: true },
             )
-            // oxlint-disable-next-line ren/no-comments -- Background work that had not reported is lost with the old machine: its chat is told once, under the job's own report ID, and nothing runs it again.
+            // oxlint-disable-next-line ren/no-comments -- Background work that had not reported is lost with the old machine: its chat is told once, and nothing runs it again.
             yield* Effect.forEach(
-              data.chat.jobs ?? [],
-              (job) =>
-                server.sessions.synthetic({
-                  sessionID: info.id,
-                  id: SessionMessage.ID.make(job.notification_id),
-                  ...LostJob.notice(job),
-                  resume: false,
-                }),
+              LostJob.notices(
+                messages,
+                inbox.map((queued) => queued.item),
+              ),
+              (notice) => server.sessions.synthetic({ sessionID: info.id, ...notice, resume: false }),
               { discard: true },
             )
             if (isLost)
