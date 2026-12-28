@@ -24,46 +24,29 @@ export const Token = Schema.Struct({ start: Schema.Number, end: Schema.Number, i
 
 export const key = (item: Item) => `${item.kind}:${item.id}`
 
-export const fromRenAgent = (agent: {
-  readonly id: string
-  readonly name: string
-  readonly description?: string | null
-}): Item => ({
-  kind: "ren-agent",
-  id: agent.id,
-  label: agent.name,
-  handle: agent.name,
-  ...(agent.description && { description: agent.description }),
-  sent: `@${agent.name} (agent)`,
-})
-
-export interface Addressee {
-  readonly agentId: string | null
-}
-
 const addressed = /^\s*@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/u
 
-// oxlint-disable-next-line ren/no-comments -- The one agent a message is for: picked from the menu, or typed as its first word. A name typed further on, as in pasted code, only names the agent. Null is Ren, whose name no other agent can take.
+// oxlint-disable-next-line ren/no-comments -- The one agent a message is for: picked from the menu, or typed as its first word. A name typed further on, as in pasted code, only names the agent. Without an agentId it is Ren, whose name no other agent can take.
 export const addressee = (
   input: string,
   found: ReadonlyArray<Token>,
   agents: ReadonlyArray<Item>,
-): Addressee | undefined => {
+): { readonly agentId?: string } | undefined => {
   const typed = addressed.exec(input)?.at(1)
   const picked = new Set(found.flatMap((token) => (token.item.kind === "ren-agent" ? [token.item.id] : [])))
   const named = agents.filter((agent) => picked.has(agent.id) || agent.handle === typed)
   const agent = named.length === 1 ? named.at(0) : undefined
-  return agent && { agentId: agent.handle === "ren" ? null : agent.id }
+  return agent && (agent.handle === "ren" ? {} : { agentId: agent.id })
 }
-
-// oxlint-disable-next-line ren/no-comments -- The agent of a chat that a message starts. Ren's chat names none.
-export const starter = (to: Addressee | undefined) => (to?.agentId ? { agentId: to.agentId } : {})
 
 // oxlint-disable-next-line ren/no-comments -- Whether a message hands its chat to the agent it is for. A chat that a task, a schedule, a webhook or a channel started keeps its agent, and the message goes to that one.
 export const handover = (
   chat: { readonly agentId: string | null; readonly origin: string } | undefined,
-  to: Addressee | undefined,
-) => (chat?.origin === "chat" && to && to.agentId !== chat.agentId ? to : undefined)
+  to: ReturnType<typeof addressee>,
+) => {
+  const agentId = to?.agentId ?? null
+  return chat?.origin === "chat" && to && agentId !== chat.agentId ? { agentId } : undefined
+}
 
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({
   kind: "agent",

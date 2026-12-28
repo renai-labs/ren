@@ -70,6 +70,13 @@ function useChatSuggestions(input: {
 }) {
   const { api } = RouterContext.useRouterContext()
   const assign = useMutation(api.session.assign.mutationOptions())
+  const handOver =
+    (to: { readonly agentId: string | null }, prompt: (request: ChatSession.PromptInput) => Promise<unknown>) =>
+    async (request: ChatSession.PromptInput) => {
+      if (input.running) throw new Error("This chat is still working. Stop it or wait until it ends.")
+      await assign.mutateAsync({ id: input.root, ...to })
+      return prompt(request)
+    }
   const compact = ChatReact.useAction(input.root, (opened, next: SessionModel.Ref | undefined) => opened.compact(next))
   const revert = ChatReact.useAction(input.root, (opened, id: SessionMessage.ID) => opened.revert(id))
   const redo = ChatReact.useAction(input.root, (opened) => opened.redo)
@@ -127,23 +134,16 @@ function useChatSuggestions(input: {
       const presentation = request.presentation
       const display = presentation?.displayText ?? request.text
       const resolved = suggestions.resolve(display)
-      const text = presentation
-        ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
-        : resolved.text
-      const send = () =>
-        prompt({
-          ...request,
-          ...resolved,
-          text,
-          ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
-        })
-      const handover = Mentions.handover(input.session, suggestions.addressee(display))
-      if (!handover) return send()
-      if (input.running)
-        return Promise.reject(
-          new Error("This chat is still working. Stop it or wait until it ends, then hand it to another agent."),
-        )
-      return assign.mutateAsync({ id: input.root, ...handover }).then(send)
+      const to = Mentions.handover(input.session, suggestions.addressee(display))
+      const send = to ? handOver(to, prompt) : prompt
+      return send({
+        ...request,
+        ...resolved,
+        text: presentation
+          ? [resolved.text, ...presentation.comments.map(Composer.formatQuoteComment)].filter(Boolean).join("\n")
+          : resolved.text,
+        ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
+      })
     },
   }
 }

@@ -309,36 +309,9 @@ function UsesRow(
   )
 }
 
-function MemoryRow(props: { entry: Template.Entry; fresh: boolean }) {
-  const files = Object.keys(props.entry.fragment.memory).filter((path) => props.fresh || path.includes("/"))
-  const names = [...new Set(files.map((path) => (path.includes("/") ? `${path.split("/").at(0)}/` : path)))]
-  if (!names.length) return null
-  return (
-    <GridRow label="Memory">
-      <Item
-        name={names.join(", ")}
-        meta={props.fresh ? "Memory for the new space" : "The agent adds it during setup"}
-      />
-    </GridRow>
-  )
-}
-
-function OfferedRow(props: { entry: Template.Entry }) {
-  const schedules = Object.entries(props.entry.fragment.schedules).map(([slug, schedule]) => schedule.name ?? slug)
-  const webhooks = Object.entries(props.entry.fragment.webhooks).map(([slug, hook]) =>
-    "app" in hook ? slug : (hook.name ?? slug),
-  )
-  const names = [...schedules, ...webhooks]
-  if (!names.length) return null
-  return (
-    <GridRow label={names.length === 1 ? "Automation" : "Automations"}>
-      <Item name={names.join(", ")} meta="The agent offers to add them during setup" />
-    </GridRow>
-  )
-}
-
-function SettingsRow(props: { entry: Template.Entry }) {
+function NewSpaceRows(props: { entry: Template.Entry }) {
   const fragment = props.entry.fragment
+  const files = Object.keys(fragment.memory)
   const settings = [
     fragment.settings.instructions ? "Instructions" : undefined,
     fragment.settings.model ? "A model" : undefined,
@@ -349,11 +322,42 @@ function SettingsRow(props: { entry: Template.Entry }) {
       ? `${fragment.settings.references.length} ${fragment.settings.references.length === 1 ? "reference" : "references"}`
       : undefined,
   ].filter((part) => part !== undefined)
-  if (!settings.length) return null
   return (
-    <GridRow label="Settings">
-      <Item name={settings.join(", ")} meta="Copied into the new space" />
-    </GridRow>
+    <>
+      {files.length ? (
+        <GridRow label="Memory">
+          <Item name={files.join(", ")} meta="Memory for the new space" />
+        </GridRow>
+      ) : null}
+      {settings.length ? (
+        <GridRow label="Settings">
+          <Item name={settings.join(", ")} meta="Copied into the new space" />
+        </GridRow>
+      ) : null}
+    </>
+  )
+}
+
+function SetupRows(props: { entry: Template.Entry }) {
+  const fragment = props.entry.fragment
+  const folder = Object.keys(fragment.memory).find((path) => path.includes("/"))
+  const automations = [
+    ...Object.entries(fragment.schedules).map(([slug, schedule]) => schedule.name ?? slug),
+    ...Object.keys(fragment.webhooks),
+  ]
+  return (
+    <>
+      {folder ? (
+        <GridRow label="Memory">
+          <Item name={`${folder.split("/").at(0)}/`} meta="The agent adds it during setup" />
+        </GridRow>
+      ) : null}
+      {automations.length ? (
+        <GridRow label="Automations">
+          <Item name={automations.join(", ")} meta="The agent offers to add them during setup" />
+        </GridRow>
+      ) : null}
+    </>
   )
 }
 
@@ -649,12 +653,11 @@ function InstallRows(
         <AgentsRow {...props} />
         {fresh ? <FactoryRow entry={props.entry} /> : null}
         <UsesRow {...props} />
-        <MemoryRow entry={props.entry} fresh={fresh} />
-        {fresh ? <SettingsRow entry={props.entry} /> : null}
+        {fresh ? <NewSpaceRows entry={props.entry} /> : null}
         {kinds.map((kind) => (
           <ChannelRow key={kind} {...props} kind={kind} />
         ))}
-        {fresh ? <AutomationRows {...props} appName={appName} /> : <OfferedRow entry={props.entry} />}
+        {fresh ? <AutomationRows {...props} appName={appName} /> : <SetupRows entry={props.entry} />}
       </dl>
     </div>
   )

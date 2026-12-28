@@ -518,11 +518,7 @@ export const layer = Layer.effect(
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const where = eq(Database.Schema.agent_session.id, id)
-            const row = yield* find(transaction, actor, where)
-            if (
-              !access.isAllowed({ actor, action: actions.assign, resource: SessionPolicy.resource(row.membershipId) })
-            )
-              return yield* new Primitive.Forbidden({ message: "You cannot change this chat’s agent." })
+            const row = yield* find(transaction, actor, where, actions.assign)
             if (row.session.origin !== "chat" || row.session.parent_id || row.session.archived_at)
               return yield* new Primitive.Conflict({
                 message: "Only an open chat that a person started changes its agent.",
