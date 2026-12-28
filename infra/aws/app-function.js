@@ -12,6 +12,28 @@ var site = [
   "/vs",
   "/why",
 ]
+var moved = {
+  blueprints: "apps",
+  "channels/email": "channels",
+  "channels/linear": "channels",
+  "channels/telegram": "channels",
+  "channels/whatsapp": "channels",
+  "custom-mcps": "apps",
+  environments: "machines",
+  faq: "index",
+  "guides/integrate/github": "channels/github",
+  organisation: "organization",
+  organizations: "organization",
+  overview: "index",
+  projects: "spaces",
+  schedules: "automations",
+  skills: "apps",
+  storage: "drive",
+  "surfaces/cli": "developers/cli",
+  "surfaces/mcp": "developers/mcp",
+  "surfaces/sdk": "developers/api",
+  "surfaces/web-app": "chats",
+}
 var hint = "ren_signed_in"
 
 function query(querystring) {
@@ -23,6 +45,17 @@ function query(querystring) {
     })
   })
   return pairs.length === 0 ? "" : "?" + pairs.join("&")
+}
+
+// oxlint-disable-next-line ren/no-comments -- CloudFront Functions run plain JavaScript, so JSDoc is the only way to type the path
+/** @param {string} uri */
+function movedDocs(uri) {
+  if (uri.startsWith("/docs/migrate/")) return "/docs/developers/import-agent/"
+  var match = /^\/docs\/(concepts\/)?(.+?)\/?$/.exec(uri)
+  if (!match) return undefined
+  var page = Object.keys(moved).indexOf(match[2]) === -1 ? match[1] && match[2] : moved[match[2]]
+  if (!page) return undefined
+  return page === "index" ? "/docs/" : "/docs/" + page + "/"
 }
 
 // oxlint-disable-next-line ren/no-comments -- CloudFront Functions run plain JavaScript, so JSDoc is the only way to type the event
@@ -51,6 +84,14 @@ function handler(event) {
   }
   if (uri.startsWith("/ren/") || file) {
     return request
+  }
+  var docs = movedDocs(uri)
+  if (docs) {
+    return {
+      statusCode: 301,
+      statusDescription: "Moved Permanently",
+      headers: { location: { value: docs + query(request.querystring) } },
+    }
   }
   if (uri === "/templates" || uri.startsWith("/templates/")) {
     request.uri = "/templates/index.html"
