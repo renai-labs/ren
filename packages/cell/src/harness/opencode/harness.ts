@@ -172,14 +172,12 @@ const restoredDirectory = (
 }
 
 const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(function* (
-  client: OpenCodeClient,
+  server: OpenCodeServer.Instance,
   model: Model | undefined,
 ) {
   if (
     model &&
-    !(yield* client.model.list().pipe(Effect.orDie)).data.some(
-      (item) => item.providerID === model.endpointId && item.id === model.modelId,
-    )
+    !(yield* server.models).some((item) => item.providerID === model.endpointId && item.id === model.modelId)
   )
     return yield* new BrainRejectedError({ message: `Unknown model: ${model.endpointId}/${model.modelId}` })
 })
@@ -248,20 +246,19 @@ const overrideOf = (session: Option.Option<Session.Info>, input: StartBody) => {
   }
 }
 
-const readModelLookup = (client: OpenCodeClient) =>
-  client.model.list().pipe(
-    Effect.orDie,
+const readModelLookup = (server: OpenCodeServer.Instance) =>
+  server.models.pipe(
     Effect.map(
       (models): BrainSettings.Lookup =>
         (model) =>
           Option.fromUndefinedOr(
-            models.data.find((item) => item.providerID === model.endpointId && item.id === model.modelId),
+            models.find((item) => item.providerID === model.endpointId && item.id === model.modelId),
           ).pipe(Option.map((item) => ({ variants: item.variants.map((variant) => variant.id) }))),
     ),
   )
 
 const resolve = (
-  client: OpenCodeClient,
+  server: OpenCodeServer.Instance,
   settings: Option.Option<ChatSettings.Interface>,
   sessionId: Session.ID,
   override: Model | null,
@@ -271,9 +268,9 @@ const resolve = (
   },
 ) =>
   Option.match(settings, {
-    onNone: () => rejectUnknownModel(client, override ?? undefined).pipe(Effect.as(undefined)),
+    onNone: () => rejectUnknownModel(server, override ?? undefined).pipe(Effect.as(undefined)),
     onSome: (chats) =>
-      readModelLookup(client).pipe(
+      readModelLookup(server).pipe(
         Effect.flatMap((lookup) => chats.resolve(sessionId, Option.fromNullishOr(override), lookup, defaults)),
         Effect.catchTag("BrainSettings.Unconfigured", (error) => Effect.fail(rejected(error))),
       ),
@@ -323,13 +320,13 @@ const pick = Effect.fnUntraced(function* (
 ) {
   if (Option.isNone(settings)) {
     if (Option.isNone(model)) return
-    yield* rejectUnknownModel(client, model.value)
+    yield* rejectUnknownModel(server, model.value)
     yield* client.session.switchModel({ sessionID, model: RenPlugin.modelRef(model.value) }).pipe(Effect.orDie)
     return
   }
-  if (Option.isSome(model) && Option.isNone((yield* readModelLookup(client))(model.value)))
+  if (Option.isSome(model) && Option.isNone((yield* readModelLookup(server))(model.value)))
     return yield* new BrainRejectedError({ message: `Unknown model: ${model.value.endpointId}/${model.value.modelId}` })
-  const resolved = yield* resolve(client, settings, sessionID, Option.getOrNull(model), {
+  const resolved = yield* resolve(server, settings, sessionID, Option.getOrNull(model), {
     models: options.defaultModels,
     catalog: options.catalog,
   })
@@ -350,7 +347,7 @@ const start = Effect.fn("OpenCodeHarness.start")(function* (
   const session = yield* findSession(client, sessionID)
   const start = input.model ?? null
   const override = overrideOf(session, input)
-  const resolved = yield* resolve(client, settings, sessionID, override.model, {
+  const resolved = yield* resolve(server, settings, sessionID, override.model, {
     models: override.defaultModels,
     catalog,
   })
@@ -625,7 +622,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
     const pending = desired.chats.filter((chat) => !Equal.equals(lastApplied.chats.get(chat.id), chat))
     if (pending.length === 0) return false
     const openCodeChats = new Map((yield* rootSessions(client)).map((info) => [info.id, info]))
-    const openCodeModelLookup = yield* readModelLookup(client)
+    const openCodeModelLookup = yield* readModelLookup(server)
     const renEndpointIds = new Set([...state.models, ...models].map((endpoint) => endpoint.id))
     const findRenModel = Models.lookup({ endpoints: models })
     const chatModelLookup: BrainSettings.Lookup = (model) => {

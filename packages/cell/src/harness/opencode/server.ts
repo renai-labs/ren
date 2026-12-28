@@ -276,18 +276,20 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   // oxlint-disable-next-line ren/no-comments -- The first request boots OpenCode's location, and the Ren plugin loads after it; a start before that sees an incomplete agent list.
   yield* Effect.promise(() => fetch(new Request("http://opencode/api/agent")))
   yield* Deferred.await(loaded)
-  // oxlint-disable-next-line ren/no-comments -- OpenCode's routes no longer wait for a location's plugins, so a model read right after the boot would miss the models Ren's plugin adds.
-  const booted = Context.get(services, LocationServiceMap.Service)
-  yield* Effect.forEach(
-    yield* booted.keys,
+  // oxlint-disable-next-line ren/no-comments -- OpenCode's model route does not wait for a location's plugins, and OpenCode unloads a location after 60 minutes without use. A read of the models loads the boot location again if needed and waits for its plugins, so it never misses the models Ren's plugin adds.
+  const locationServices = Context.get(services, LocationServiceMap.Service)
+  const bootLocations = yield* locationServices.keys
+  const activated = Effect.forEach(
+    bootLocations,
     (ref) =>
-      booted.contextEffect(ref).pipe(
+      locationServices.contextEffect(ref).pipe(
         Effect.flatMap((context) => Plugin.awaitActivation.pipe(Effect.provide(context))),
         Effect.scoped,
         Effect.orDie,
       ),
     { discard: true },
   )
+  yield* activated
   yield* synced
   const resuming = runtime.runFork(
     Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
@@ -298,6 +300,11 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   return {
     fetch,
     client: api,
+    models: activated.pipe(
+      Effect.andThen(api.model.list()),
+      Effect.orDie,
+      Effect.map((page) => page.data),
+    ),
     shells: (sessionId, use) => located(sessionId, Shell.Service).pipe(Effect.flatMap(use)),
     environment: (sessionId, use) =>
       located(
@@ -377,6 +384,7 @@ interface Hand {
 export interface Instance {
   readonly fetch: (request: Request) => Promise<Response>
   readonly client: OpenCodeClient
+  readonly models: Effect.Effect<Effect.Success<ReturnType<OpenCodeClient["model"]["list"]>>["data"]>
   readonly shells: <A, E>(
     sessionId: string,
     use: (shell: Shell.Interface) => Effect.Effect<A, E>,

@@ -1,12 +1,13 @@
 export * as SettingsHarness from "./settings-harness.js"
 
 import { OpenCode, Session } from "@opencode/client/effect"
+import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 // ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
 import { Session as RenSession } from "@ren/schema/session"
 import type { SessionSettings } from "@ren/schema/session/settings"
 import type { Models } from "@ren/schema/models"
-import { Context, Effect, Layer, Option, Schema, Struct } from "effect"
+import { Context, Deferred, Effect, Layer, Option, Schema, Struct } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -62,6 +63,7 @@ export const open = Effect.fnUntraced(function* (
   const endpoints = Option.isSome(cached)
     ? [...access.endpoints, ...(yield* ModelCatalog.endpoints(cached.value, refreshKey))]
     : access.endpoints
+  const booted = yield* Deferred.make<LocationServiceMap.Service["Service"]>()
   const server = yield* OpenCodeServer.make(
     (replacements) =>
       createEmbeddedRoutes(
@@ -76,7 +78,10 @@ export const open = Effect.fnUntraced(function* (
           fs: { filewatcher: false, fff: false },
         },
         replacements,
-      ).pipe(Layer.provide(HttpServer.layerServices)),
+      ).pipe(
+        Layer.tap((services) => Deferred.succeed(booted, Context.get(services, LocationServiceMap.Service))),
+        Layer.provide(HttpServer.layerServices),
+      ),
     endpoints,
     refreshKey,
     Option.none(),
@@ -125,5 +130,10 @@ export const open = Effect.fnUntraced(function* (
       })
       yield* Shared.appsSettled(harness)
     })
-  return { server, harness, settings, client, sessionId, sessionID, turn, pull, directory, access }
+  // oxlint-disable-next-line ren/no-comments -- What OpenCode does to each location that had no use for 60 minutes.
+  const unloadLocations = Effect.gen(function* () {
+    const locations = yield* Deferred.await(booted)
+    yield* Effect.forEach(yield* locations.keys, locations.invalidate, { discard: true })
+  })
+  return { server, harness, settings, client, sessionId, sessionID, turn, pull, directory, access, unloadLocations }
 })

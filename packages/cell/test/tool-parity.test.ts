@@ -48,12 +48,17 @@ const localHarness = Effect.gen(function* () {
   const services = yield* runtime.contextEffect
   const fetch = HttpEffect.toWebHandler(Context.get(services, HttpRouter.HttpRouter).asHttpEffect())
   yield* Effect.promise(() => fetch(new Request("http://opencode/api/agent")))
+  const client = yield* OpenCodeServer.client(fetch)
   return {
     root,
     harness: yield* OpenCodeHarness.make(
       {
         fetch,
-        client: yield* OpenCodeServer.client(fetch),
+        client,
+        models: client.model.list().pipe(
+          Effect.orDie,
+          Effect.map((page) => page.data),
+        ),
         shells: () => Effect.die(new Error("The tool parity host has no shells")),
         agents: () => Effect.die(new Error("The tool parity host has no agents")),
         skills: () => Effect.die(new Error("The tool parity host has no skills")),
