@@ -90,7 +90,7 @@ export const open = Effect.fn("OpenCodeServer.open")(function* (
       createEmbeddedRoutes(ServerWorkerd.serverOptions(serverOptions), [
         ...replacements,
         ...ServerWorkerd.replacements(serverOptions),
-        // oxlint-disable-next-line ren/no-comments -- OpenCode moves the Durable Object's only alarm to 20 minutes after a workspace's last use. That alarm is the cell's, for sync and crash recovery, and Ren's workspace driver does nothing when a workspace is idle.
+        // oxlint-disable-next-line ren/no-comments -- OpenCode would move the cell's only alarm, which runs sync and crash recovery.
         Workspace.node.replace(Workspace.configured({ keepWarm: 0, pollInterval: null })),
         ...Option.match(connections, {
           onNone: () => [],
@@ -278,7 +278,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   // oxlint-disable-next-line ren/no-comments -- The first request boots OpenCode's location, and the Ren plugin loads after it; a start before that sees an incomplete agent list.
   yield* Effect.promise(() => fetch(new Request("http://opencode/api/agent")))
   yield* Deferred.await(loaded)
-  // oxlint-disable-next-line ren/no-comments -- OpenCode's model route does not wait for a location's plugins, and OpenCode unloads a location after 60 minutes without use. A read of the models loads the boot location again if needed and waits for its plugins, so it never misses the models Ren's plugin adds.
+  // oxlint-disable-next-line ren/no-comments -- OpenCode's model route does not wait for plugins, and an unused location unloads.
   const locationServices = Context.get(services, LocationServiceMap.Service)
   const bootLocations = yield* locationServices.keys
   const activated = Effect.forEach(

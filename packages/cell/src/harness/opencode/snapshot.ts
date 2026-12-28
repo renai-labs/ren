@@ -78,7 +78,7 @@ restore)
 esac
 `
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode takes snapshots only in a local environment, and a chat's workspace is never one. A revert reads and restores the chat's files with git on the hand, or on the brain's machine for a co-located brain, whose disk is the hand's, so a turn with no tool call never reaches the hand. The config's "snapshots" switch still turns them off.
+// oxlint-disable-next-line ren/no-comments -- OpenCode takes snapshots only in a local environment, which a chat's workspace never is.
 const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
   Layer.effect(
     Snapshot.Service,

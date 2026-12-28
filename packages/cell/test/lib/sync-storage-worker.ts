@@ -130,7 +130,6 @@ class SyncStorageCell extends SessionCell {
           .filter((entry) => entry[0].startsWith("ren:"))
           .map((entry) => this.ctx.storage.put(entry[0], entry[1])),
       )
-      // oxlint-disable-next-line ren/no-comments -- The alarm can hold the harness open, and only an opening reads the keys above.
       await this.runtime.runPromise(
         Effect.flatMap(Harness.Service, (harness) =>
           harness.close.pipe(

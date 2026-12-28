@@ -130,7 +130,6 @@ export const open = Effect.fnUntraced(function* (
       })
       yield* Shared.appsSettled(harness)
     })
-  // oxlint-disable-next-line ren/no-comments -- What OpenCode does to each location that had no use for 60 minutes.
   const unloadLocations = Effect.gen(function* () {
     const locations = yield* Deferred.await(booted)
     yield* Effect.forEach(yield* locations.keys, locations.invalidate, { discard: true })

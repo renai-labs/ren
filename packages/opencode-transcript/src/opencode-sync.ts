@@ -201,7 +201,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     let rows: Array<Sync.OpenCodeMessageRow> = []
     let bytes = envelopeBytes
     for (const message of ids) {
-      // oxlint-disable-next-line ren/no-comments -- One read, so OpenCode writes nothing between a message and its parts.
+      // oxlint-disable-next-line ren/no-comments -- One read, so a message and its parts match.
       const found = yield* read((query) => ({
         rows: [
           ...query(
