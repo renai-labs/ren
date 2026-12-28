@@ -424,7 +424,7 @@ it.live(
       yield* turn(target, `${next.marker} next`)
       expect(roles(yield* Effect.promise(() => next.called())).slice(-3)).toEqual([
         { role: "assistant", tools: ["question"] },
-        { role: "tool", content: expect.stringContaining("new machine") },
+        { role: "tool", content: expect.stringContaining("updated or replaced") },
         { role: "user", content: expect.stringContaining(`${next.marker} next`) },
       ])
     }),

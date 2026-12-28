@@ -10,36 +10,24 @@ interface Job {
   readonly name: string
 }
 
-type Metadata = Readonly<Record<string, unknown>> | undefined
+type Fields = Readonly<Record<string, unknown>>
 
 const text = (value: unknown) => (Predicate.isString(value) ? value : undefined)
 
-const tools: Readonly<
-  Partial<
-    Record<
-      string,
-      (
-        metadata: Record<string, unknown>,
-        input: Record<string, unknown>,
-      ) => { readonly id: unknown; readonly name: unknown }
-    >
-  >
-> = {
-  shell: (metadata, input) => ({ id: metadata.status === "running" && metadata.shellID, name: input.command }),
-  subagent: (metadata, input) => ({
-    id: metadata.status === "running" && metadata.sessionID,
-    name: input.description,
-  }),
-  generate_image: (metadata) => ({ id: metadata.jobID, name: metadata.path }),
-}
+const fields = (value: unknown): Fields => (Predicate.isObject(value) ? value : {})
 
-const record = (value: unknown) => (Predicate.isObject(value) ? value : {})
+const describe = (tool: string, input: Fields, metadata: Fields) => {
+  const isRunning = metadata.status === "running"
+  if (tool === "shell" && isRunning) return { id: metadata.shellID, name: input.command }
+  if (tool === "subagent" && isRunning) return { id: metadata.sessionID, name: input.description }
+  return tool === "generate_image" ? { id: metadata.jobID, name: metadata.path } : undefined
+}
 
 const startedBy = (tool: unknown, input: unknown, metadata: unknown): Job | undefined => {
   const source = text(tool) ?? ""
-  const found = tools[source]?.(record(metadata), record(input))
-  const id = text(found?.id)
-  return id ? { id, source, name: text(found?.name) ?? id } : undefined
+  const job = describe(source, fields(input), fields(metadata))
+  const id = text(job?.id)
+  return id ? { id, source, name: text(job?.name) ?? id } : undefined
 }
 
 const startedIn = (message: SessionMessage.Assistant) =>
@@ -53,12 +41,12 @@ const startedIn = (message: SessionMessage.Assistant) =>
     ].filter(Predicate.isNotUndefined)
   })
 
-const reportedBy = (metadata: Metadata) =>
+const reportedBy = (metadata: Fields | undefined) =>
   text(metadata?.source === "subagent" ? metadata.childID : (metadata?.jobID ?? metadata?.shellID))
 
 const unreported = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) => {
   const jobs = new Map<string, Job>()
-  const end = (metadata: Metadata) => jobs.delete(reportedBy(metadata) ?? "")
+  const end = (metadata: Fields | undefined) => jobs.delete(reportedBy(metadata) ?? "")
   for (const message of messages) {
     if (message.type === "synthetic") end(message.metadata)
     if (message.type === "assistant")

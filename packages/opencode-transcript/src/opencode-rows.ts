@@ -8,7 +8,7 @@ import { SessionLegacy } from "@opencode/schema/session-legacy"
 import { SessionMessage } from "@opencode/schema/session-message"
 import { WorkspaceID } from "@opencode/schema/workspace-id"
 import { Sync } from "@ren/schema/sync"
-import { Effect, Exit, Option, Record, Schema } from "effect"
+import { Effect, Exit, Option, Record, Schema, Struct } from "effect"
 
 const JsonColumn = <S extends Schema.Top>(schema: S) => Schema.NullOr(Schema.fromJsonString(schema))
 
@@ -82,13 +82,9 @@ export const withParts = Effect.fnUntraced(function* (
   if (parts.length === 0) return row
   const data = yield* Schema.decodeUnknownEffect(StoredData)(row.data)
   const content = yield* Effect.forEach(parts, (part) => Schema.decodeUnknownEffect(Part)(part))
-  return {
-    id: row.id,
-    session_id: row.session_id,
-    type: row.type,
-    seq: row.seq,
+  return Struct.assign(row, {
     data: JSON.stringify(Record.set(data, "content", [...content, ...(data.content ?? [])])),
-  }
+  })
 })
 
 export const tooLarge = "Output too large, not saved."
