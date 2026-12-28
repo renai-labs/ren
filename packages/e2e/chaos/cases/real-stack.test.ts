@@ -132,7 +132,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     test("the full output of a long command is in the container at the path OpenCode names", async () => {
       const session = await stack().session()
       const saved = savedTo(await session.tool("shell", { command: "seq 1 30000" }))
-      expect(saved).toStartWith("/tmp/opencode/data/shell/")
+      expect(saved).toStartWith("/tmp/opencode-shell-")
       expect(await session.tool("shell", { command: `tail -n 1 ${saved}; grep -c . ${saved}` })).toBe("30000\n30000\n")
       expect(await session.tool("read", { path: saved, offset: 15000, limit: 1 })).toContain("15000")
     }, 600_000)

@@ -176,7 +176,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     const savedTo = (result: string) =>
       result.match(/(?:full output saved to|Output is streaming to:) ([^\]\\"]+)/)?.[1] ?? ""
     const foreground = savedTo(lastToolResult(await session.turn(stub.script(shell("seq 1 30000")))))
-    expect(foreground).toStartWith("/tmp/opencode/data/shell/")
+    expect(foreground).toStartWith("/tmp/opencode-shell-")
     expect(await pwdOf(session)).toContain(session.sessionId)
     expect(
       lastToolResult(await session.turn(stub.script(shell(`tail -n 1 ${foreground}; grep -c . ${foreground}`)))),
@@ -185,7 +185,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(lastToolResult(await session.turn(read))).toContain("15000")
     const job = stub.script({ tool: { name: "shell", input: { command: "seq 1 30000; sleep 1", background: true } } })
     const background = savedTo(lastToolResult(await session.turn(job)))
-    expect(background).toStartWith("/tmp/opencode/data/shell/")
+    expect(background).toStartWith("/tmp/opencode-shell-")
     // oxlint-disable-next-line ren/no-comments -- An idle cell parks after 2 seconds here and cancels its background jobs, so a foreground command keeps it awake.
     await session.send(stub.script(shell("sleep 4")))
     await stub.waitFor((call) => JSON.stringify(call.body.messages).includes('state=\\"completed\\"'))

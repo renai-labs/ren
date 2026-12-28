@@ -569,6 +569,7 @@ it.live("the Chat API lists the shells that still run, reads a shell's output fr
     )
     yield* session.turn(
       stub.script({ tool: { name: "shell", input: { command: "printf 'hello world'", background: true } } }),
+      1,
     )
     yield* Fiber.join(notified)
     const [printed] = yield* shellIDs
