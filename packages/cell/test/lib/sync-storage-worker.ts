@@ -83,7 +83,7 @@ const sizes = (sql: SqlStorage, sessionId: string) => ({
   ),
   messages: Schema.decodeUnknownSync(Schema.Array(Size))([
     ...sql.exec(
-      "select id, type, seq, length(cast(data as blob)) as bytes from session_message where session_id = ? order by seq, id",
+      "select m.id, m.type, m.seq, max(length(cast(m.data as blob)), coalesce((select max(length(cast(p.data as blob))) from session_part p where p.message_id = m.id), 0)) as bytes from session_message m where m.session_id = ? order by m.seq, m.id",
       sessionId,
     ),
   ]),

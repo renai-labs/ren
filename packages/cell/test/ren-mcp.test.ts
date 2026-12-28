@@ -131,10 +131,19 @@ it.live("the first turn has Ren MCP's tools and the brain's artifact tools side 
     const sessionId = yield* opened.chat()
     const script = McpPeer.execute("ren.marker")
     yield* opened.prompt(sessionId, `${script.marker} read the marker`)
-    // oxlint-disable-next-line ren/no-comments -- OpenCode 2.2.7 lists part of a namespace in Code Mode and finds the rest with `search`; the call below reaches Ren MCP's tool in the same namespace.
-    expect(script.calls.at(0)?.system).toMatch(/- ren \(\d+ tools/u)
-    expect(script.calls.at(0)?.system).toContain("tools.ren.artifact_create(")
+    expect(script.calls.at(0)?.system).toMatch(/^- ren\b/mu)
     expect(McpPeer.result(script)).toBe("first")
+    const listed = stub.script({
+      tools: [
+        {
+          name: "execute",
+          input: { code: 'return (await search({ namespace: "ren", limit: 100 })).items.map((item) => item.path)' },
+        },
+      ],
+    })
+    yield* opened.prompt(sessionId, `${listed.marker} list the ren tools`)
+    expect(McpPeer.result(listed)).toContain("tools.ren.marker")
+    expect(McpPeer.result(listed)).toContain("tools.ren.artifact_create")
   }),
 )
 

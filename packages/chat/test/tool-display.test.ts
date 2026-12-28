@@ -54,6 +54,22 @@ describe("tool display", () => {
     expect(ToolDisplay.subtitle(tool("experimental_image_generate", "running", { path: input.path }))).toBeUndefined()
   })
 
+  test("presents the renamed native image tool and its newer submission text the same way", () => {
+    const input = { prompt: "Mount Fuji at sunrise", path: "/workspace/images/fuji.png" }
+    const completed = tool("generate_image", "completed", input, {
+      output:
+        "Image job image_123 started in the background with ren/ren/gpt-image-2.5-flare. It will be saved as /workspace/images/fuji",
+    })
+    expect(ToolDisplay.label(tool("generate_image", "running", input))).toBe("Creating image")
+    expect(ToolDisplay.label(completed)).toBe("Image generation started")
+    expect(ToolDisplay.name(completed)).toBe("Image generation")
+    expect(ToolDisplay.subtitle(completed)).toBe("Mount Fuji at sunrise")
+    expect(ToolDisplay.output(completed)).toBe("Image generation started")
+    expect(ToolDisplay.label(tool("generate_image", "error", {}, { error: "Image provider unavailable" }))).toBe(
+      "Failed to create image",
+    )
+  })
+
   test("preserves native image generation failures and other tool receipts", () => {
     const failed = tool("experimental_image_generate", "error", {}, { error: "Image provider unavailable" })
     expect(ToolDisplay.label(failed)).toBe("Failed to create image")

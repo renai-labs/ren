@@ -14,6 +14,7 @@ export type GroupItem = SessionMessage.Content | { readonly type: "shell" } | { 
 
 const actions: Readonly<Record<string, string>> = {
   experimental_image_generate: "Creating image",
+  generate_image: "Creating image",
   shell: "Running",
   bash: "Running",
   execute: "Executing",
@@ -76,6 +77,7 @@ const actions: Readonly<Record<string, string>> = {
 
 const results: Readonly<Record<string, string>> = {
   experimental_image_generate: "Image generation started",
+  generate_image: "Image generation started",
   shell: "Ran",
   bash: "Ran",
   read: "Read",
@@ -100,6 +102,7 @@ const results: Readonly<Record<string, string>> = {
 
 const failures: Readonly<Record<string, string>> = {
   experimental_image_generate: "Failed to create image",
+  generate_image: "Failed to create image",
   shell: "Failed to run",
   bash: "Failed to run",
   execute: "Failed to execute",
@@ -144,6 +147,7 @@ const kinds: Readonly<Record<string, Kind>> = {
 
 const names: Readonly<Record<string, string>> = {
   experimental_image_generate: "Image generation",
+  generate_image: "Image generation",
   read: "Read",
   list: "List",
   glob: "Glob",
@@ -258,6 +262,7 @@ const delegated: Subject = (input, metadata) => text(input.description) ?? text(
 
 const subjects: Readonly<Record<string, Subject>> = {
   experimental_image_generate: (input) => text(input.prompt),
+  generate_image: (input) => text(input.prompt),
   shell: shellCommand,
   bash: shellCommand,
   execute: (input) => text(input.code)?.split("\n").at(0),
@@ -292,7 +297,11 @@ export const command = (tool: SessionMessage.Tool) =>
 
 export const output = (tool: SessionMessage.Tool) => {
   const value = ToolState.output(tool)
-  if (tool.name === "experimental_image_generate" && value && /^Image job \S+ started in background\b/u.test(value))
+  if (
+    (tool.name === "generate_image" || tool.name === "experimental_image_generate") &&
+    value &&
+    /^Image job \S+ started in (?:the )?background\b/u.test(value)
+  )
     return "Image generation started"
   return value && kind(tool) === "command" ? TimelineText.shellOutput(value) : value
 }

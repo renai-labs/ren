@@ -1,6 +1,7 @@
 export * as RenVcs from "./vcs.js"
 
 import { Location } from "@opencode/core/location"
+import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { Vcs } from "@opencode/core/vcs"
 import { VcsPatch } from "@opencode/core/vcs/patch"
 import type { FileDiff } from "@opencode/schema/file-diff"
@@ -9,7 +10,7 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Effect, Layer, Option } from "effect"
-import { ChildProcess, type ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 // oxlint-disable-next-line ren/no-comments -- One run on the hand answers both the branches and the diff. Output: "git" (or "error" and a message, or nothing outside a repository), the current branch, the default branch, each ended by NUL, then the patch. A copy of the index takes the untracked files as intent-to-add, so a diff against the working tree shows them as added and the chat's own index stays as it is.
 const script = `
@@ -52,14 +53,14 @@ const statusOf = (chunk: string): FileDiff.Info["status"] => {
 }
 
 export const diffsOf = (text: string) =>
-  VcsPatch.splitGitPatch({
-    text,
-    truncated: new TextEncoder().encode(text).length > VcsPatch.MAX_TOTAL_PATCH_BYTES,
-  }).flatMap((chunk): ReadonlyArray<FileDiff.Info> => {
-    const file = VcsPatch.fileFromPatchChunk(chunk)
-    if (!file) return []
+  [
+    ...VcsPatch.chunksByFile(
+      { text, truncated: new TextEncoder().encode(text).length > VcsPatch.MAX_TOTAL_PATCH_BYTES },
+      () => undefined,
+    ),
+  ].map(([file, chunk]): FileDiff.Info => {
     const counts = VcsPatch.countPatch(chunk)
-    return [{ file, patch: chunk, additions: counts.additions, deletions: counts.deletions, status: statusOf(chunk) }]
+    return { file, patch: chunk, additions: counts.additions, deletions: counts.deletions, status: statusOf(chunk) }
   })
 
 type Spawner = ChildProcessSpawner.ChildProcessSpawner["Service"]
@@ -111,14 +112,15 @@ export const projects = Effect.fn("RenVcs.projects")(function* (spawner: Spawner
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode's git provider runs git on the brain's machine (`vcs.ts:261`). With a remote hand, the workspace panel's branch and diff come from git on the hand. Plugins add no providers here, so `transform` keeps nothing, as in OpenCode's workerd profile.
-const layer = (spawnerOf: (workspaceId: Workspace.ID) => Spawner) =>
+// oxlint-disable-next-line ren/no-comments -- OpenCode's git provider runs only in a local environment, and a chat's workspace is never one. The workspace panel's branch and diff come from git on the hand, or on the brain's machine for a co-located brain, whose disk is the hand's. Plugins add no providers here, so `transform` keeps nothing, as in OpenCode's workerd profile.
+const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
   Layer.effect(
     Vcs.Service,
     Effect.gen(function* () {
       const location = yield* Location.Service
+      const host = yield* ChildProcessSpawner.ChildProcessSpawner
       const repository = Option.map(Option.fromNullishOr(location.workspaceID), (workspaceId) =>
-        make(spawnerOf(workspaceId), location.directory),
+        make(handSpawnerOf ? handSpawnerOf(workspaceId) : host, location.directory),
       )
       return Vcs.Service.of({
         transform: () => Effect.succeed({ dispose: Effect.void }),
@@ -134,10 +136,10 @@ const layer = (spawnerOf: (workspaceId: Workspace.ID) => Spawner) =>
     }),
   )
 
-export const node = (spawnerOf: (workspaceId: Workspace.ID) => Spawner) =>
+export const node = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
   LayerNode.make({
     service: Vcs.Service,
     tag: tags.values.location,
-    layer: layer(spawnerOf),
-    deps: [Location.node],
+    layer: layer(handSpawnerOf),
+    deps: [Location.node, CrossSpawnSpawner.node],
   })

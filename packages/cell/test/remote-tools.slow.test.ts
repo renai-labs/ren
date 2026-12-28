@@ -12,7 +12,7 @@ const stub = Shared.stub()
 const it = testEffect(RemoteHost.served)
 
 it.live(
-  "an interrupt during a command on a frozen sandbox ends in the kill's limit and leaves the session idle",
+  "an interrupt during a command on a frozen sandbox ends within 15 seconds, OpenCode's stop grace and the kill's answer limit, and leaves the session idle",
   () =>
     Effect.gen(function* () {
       const opened = yield* RemoteHost.open()
@@ -27,10 +27,10 @@ it.live(
       if (!own) return
       const startedAt = performance.now()
       yield* own.interrupt.pipe(
-        Effect.andThen(own.wait(12_000)),
+        Effect.andThen(own.wait(20_000)),
         Effect.ensuring(Effect.sync(() => void Bun.spawnSync(["kill", "-9", String(pid)]))),
       )
-      expect(performance.now() - startedAt).toBeLessThan(10_000)
+      expect(performance.now() - startedAt).toBeLessThan(15_000)
       expect(yield* RemoteHost.idle(opened, session.sessionId)).toBe(true)
     }),
   60_000,

@@ -184,7 +184,9 @@ it.live("a Claude model on an Anthropic endpoint gets OpenCode's instructions, s
     yield* chat.send(script.marker)
     const call = yield* Effect.promise(() => script.called())
     yield* chat.idle
-    expect(call.system).toContain("## Code Mode tools (call only inside `execute`)")
+    expect(call.system).toContain(
+      "# Code Mode\n\nThe tools and namespaces below, and `search`, cannot be called directly",
+    )
   }),
 )
 

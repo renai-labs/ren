@@ -186,6 +186,9 @@ describe("OpenCodeSync", () => {
           "worktree",
           "instruction_blob",
           "instruction_state",
+          "kv",
+          "space",
+          "session_part",
         ])
         const filled = host.db
           .query<{ name: string }, []>("select name from sqlite_master where type = 'table'")
@@ -198,14 +201,15 @@ describe("OpenCodeSync", () => {
             name: "session_v2",
             synced: Object.keys(Sync.OpenCodeSessionRow.fields),
             omitted: {
-              fork_session_id: "Import flattens forks",
-              fork_boundary: "Import flattens forks",
+              fork_session_id: "A restored chat does not keep its fork lineage",
+              fork_boundary: "A restored chat does not keep its fork lineage",
               share_url: "OpenCode sharing is not exposed by Ren",
               summary_diffs: "Whole patches are not part of the saved transcript",
               revert: "Synced separately as revertMessageId",
               time_compacting: "In-flight compaction is restarted",
               time_busy: "When the running turn started belongs to the running host",
               resume_attempts: "Retry accounting belongs to the running host",
+              doorbell: "A restored chat comes back quiet: its queue waits for the next prompt",
             },
           },
           {
@@ -216,11 +220,34 @@ describe("OpenCodeSync", () => {
               time_updated: "Message times live in data",
             },
           },
-          { name: "session_inbox", synced: Object.keys(Sync.OpenCodeInboxRow.fields), omitted: {} },
+          {
+            name: "session_inbox",
+            synced: Object.keys(Sync.OpenCodeInboxRow.fields),
+            omitted: { wake_on_restart: "OpenCode no longer reads it; the session's doorbell replaced it" },
+          },
           {
             name: "event_sequence",
             synced: ["aggregate_id", "seq"],
             omitted: { owner_id: "The new host owns the restored aggregate" },
+          },
+          {
+            name: "session_part",
+            synced: ["message_id", "ordinal", "data"],
+            omitted: {
+              session_id: "Its message names the session",
+              type: "The part's data has its type",
+              call_id: "The part's data has its call",
+              time_created: "Message times live in the message's data",
+              time_updated: "Message times live in the message's data",
+            },
+          },
+          {
+            name: "job",
+            synced: Object.keys(Sync.OpenCodeJobRow.fields),
+            omitted: {
+              recovery: "It names processes of the old host, which a restore never resumes",
+              time_updated: "A restore reports the job once, whenever it last changed",
+            },
           },
         ]
         for (const table of storage) {

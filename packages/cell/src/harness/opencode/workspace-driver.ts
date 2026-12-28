@@ -1,25 +1,31 @@
 export * as RenWorkspaceDriver from "./workspace-driver.js"
 
+import { Environment } from "@opencode/core/environment/index"
+import { execSpawnToFile } from "@opencode/core/environment/exec-defaults"
+import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
 import { FileSystem } from "@opencode/core/filesystem"
+import { Location } from "@opencode/core/location"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
-import { Shell } from "@opencode/core/shell"
 import { Snapshot } from "@opencode/core/snapshot"
 import { ToolOutput } from "@opencode/core/tool-output"
 import { Vcs } from "@opencode/core/vcs"
 import { WorkspaceDriver } from "@opencode/core/workspace/driver"
 import { Workspace } from "@opencode/schema/workspace"
 import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
-import type { LayerNode } from "@opencode/util/effect/layer-node"
+import { tags } from "@opencode/util/effect/app-node"
+import { LayerNode } from "@opencode/util/effect/layer-node"
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Signal } from "@ren/hand-api/signal"
 import type { HandConnections } from "@ren/brain/hand/connections"
 import { HandSession } from "@ren/brain/hand/session"
+import { HandSpawner } from "@ren/brain/hand/session/spawner"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
-import { Effect, Layer } from "effect"
+import { Effect, Layer, Stream } from "effect"
+import { ChildProcess } from "effect/process"
+import path from "node:path"
 import { RenFileSystem } from "./filesystem.js"
-import { RenShell } from "./shell.js"
 import { RenSnapshot } from "./snapshot.js"
 import { RenToolOutput } from "./tool-output.js"
 import { RenVcs } from "./vcs.js"
@@ -32,7 +38,8 @@ export const sessionIdOf = (workspaceId: Workspace.ID) => Session.ID.make(`ses_$
 
 const killedBySignal = (signal: Signal.Name) => new CrossSpawnSpawner.KilledBySignal(signal)
 
-const files = (environment: HandSession.Files): EnvironmentFiles.FilesImpl => {
+const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
+  const environment = session.files
   const fileError = (path: string) => (cause: unknown) =>
     new EnvironmentFiles.Failed({
       path,
@@ -78,15 +85,40 @@ const files = (environment: HandSession.Files): EnvironmentFiles.FilesImpl => {
     remove: (path) => environment.remove(path).pipe(Effect.mapError(fileError(path))),
     move: (from, to) => environment.move(from, to).pipe(Effect.mapError(fileLookupError(from))),
     mkdir: (path) => environment.mkdir(path).pipe(Effect.mapError(fileError(path))),
+    append: (path, bytes) =>
+      session.spawner
+        .exitCode(ChildProcess.make("sh", ["-c", 'cat >> "$1"', "ren-append", path], { stdin: Stream.make(bytes) }))
+        .pipe(
+          Effect.mapError(fileError(path)),
+          Effect.filterOrFail(
+            (code) => code === 0,
+            (code) => fileError(path)(new Error(`Appending to ${path} exited with code ${code}`)),
+          ),
+          Effect.asVoid,
+        ),
   }
 }
 
 export const session = (connections: HandConnections.Interface, sessionId: Session.ID) => {
   const environment = HandSession.make(connections, sessionId, killedBySignal)
-  return { spawner: environment.spawner, spawnerWith: environment.spawnerWith, overrides: files(environment.files) }
+  return {
+    spawner: environment.spawner,
+    spawnToFile: (input: Parameters<ReturnType<typeof execSpawnToFile>>[0]) =>
+      connections.connect(sessionId).pipe(
+        Effect.mapError(HandSpawner.childProcessError("spawn")),
+        Effect.flatMap((connection) =>
+          execSpawnToFile(
+            environment.spawner,
+            path.posix,
+          )({ ...input, command: HandSpawner.commandToRun(input.command, input.args, connection.hello.shells) }),
+        ),
+      ),
+    overrides: files(environment),
+    options: { shell: "bash" },
+  }
 }
 
-// oxlint-disable-next-line ren/no-comments -- A brain with a remote hand also moves OpenCode's saved tool output, workspace panel files, git and snapshots to the hand, because they use the brain's disk. A co-located brain keeps OpenCode's own: its disk is the hand's.
+// oxlint-disable-next-line ren/no-comments -- Ren runs git and snapshots itself: OpenCode runs them only in a local environment, and a hand is never one. A brain with a remote hand also moves OpenCode's saved tool output and workspace panel files to the hand, because they use the brain's disk; a co-located brain keeps OpenCode's own, since its disk is the hand's.
 export const replacements = (
   connections: HandConnections.Interface,
   options: { readonly isRemoteHand?: boolean } = {},
@@ -97,10 +129,33 @@ export const replacements = (
       ? [
           ToolOutput.node.replace(RenToolOutput.node((workspaceId) => environmentOf(workspaceId).overrides)),
           FileSystem.node.replace(RenFileSystem.node((workspaceId) => environmentOf(workspaceId).overrides)),
-          Vcs.node.replace(RenVcs.node((workspaceId) => environmentOf(workspaceId).spawner)),
-          Snapshot.node.replace(RenSnapshot.node((workspaceId) => environmentOf(workspaceId).spawner)),
         ]
       : []),
+    Vcs.node.replace(
+      RenVcs.node(options.isRemoteHand ? (workspaceId) => environmentOf(workspaceId).spawner : undefined),
+    ),
+    Snapshot.node.replace(
+      RenSnapshot.node(options.isRemoteHand ? (workspaceId) => environmentOf(workspaceId).spawner : undefined),
+    ),
+    // oxlint-disable-next-line ren/no-comments -- A location without a workspace has no hand, so nothing it runs or reads reaches the brain's machine: it has no execution plane, as in OpenCode's workerd profile.
+    Environment.node.replace(
+      LayerNode.make({
+        service: Environment.Service,
+        tag: tags.values.location,
+        layer: Layer.effect(
+          Environment.Service,
+          Effect.gen(function* () {
+            const location = yield* Location.Service
+            const connector = yield* WorkspaceConnector.Service
+            if (!location.workspaceID) return Environment.Service.of(Environment.bare())
+            return Environment.Service.of(
+              Environment.workspace(location.workspaceID, yield* connector.connect(location.workspaceID)),
+            )
+          }),
+        ),
+        deps: [Location.node, WorkspaceConnector.node],
+      }),
+    ),
     WorkspaceDriver.node.replace(
       WorkspaceDriver.registryNode({
         [provider]: WorkspaceDriver.make({
@@ -112,8 +167,10 @@ export const replacements = (
       }),
     ),
     RipgrepBinary.node.replace(
-      Layer.succeed(RipgrepBinary.Service, RipgrepBinary.Service.of({ filepath: Effect.succeed("rg") })),
+      Layer.succeed(
+        RipgrepBinary.Service,
+        RipgrepBinary.Service.of({ filepath: Effect.succeed("rg"), installed: Effect.succeed("rg") }),
+      ),
     ),
-    Shell.node.replace(RenShell.node(environmentOf)),
   ]
 }

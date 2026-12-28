@@ -1,0 +1,307 @@
+{
+  "version": "2.6.7",
+  "chats": [
+    {
+      "session": {
+        "id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+        "parent_id": null,
+        "project_id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+        "workspace_id": null,
+        "slug": "kind-knight",
+        "directory": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+        "path": "",
+        "title": "Stub title",
+        "version": "unknown",
+        "summary_additions": null,
+        "summary_deletions": null,
+        "summary_files": null,
+        "metadata": "{\"ren\":{\"start\":null,\"model\":null,\"defaultModels\":{},\"interactive\":true}}",
+        "cost": 0,
+        "tokens_input": 70,
+        "tokens_output": 35,
+        "tokens_reasoning": 0,
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
+        "permission": "[]",
+        "agent": null,
+        "model": null,
+        "time_created": 1798462945500,
+        "time_updated": 1798462946387,
+        "time_idle": 1798462946421,
+        "time_viewed": null,
+        "idle_outcome": "succeeded",
+        "time_archived": null,
+        "time_suspended": null
+      },
+      "messages": [
+        {
+          "id": "msg_01MAYBXE75A8NBCXX8DQQZXC4W",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 4,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462945857},\"text\":\"stub_13f1cc068d5c\"}"
+        },
+        {
+          "id": "msg_2bcbeba6a0014JM1lUUQlT6gO9",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 7,
+          "data": "{\"time\":{\"created\":1798462945908,\"firstToken\":1798462945950,\"streamed\":1798462945969,\"completed\":1798462945995},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"Planning the look\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462945953,\"completed\":1798462945962}},{\"type\":\"tool\",\"id\":\"call_c3fb5f90\",\"name\":\"subagent\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"agent\":\"general\",\"description\":\"Look\",\"prompt\":\"stub_74f4695b32b3 look\"},\"content\":[{\"type\":\"text\",\"text\":\"The subagent is working in the background (sessionID: ses_d43414546ffe6qQuPGrfW7nJJ1). You will receive a <background-result kind=\\\"subagent\\\"> message when it goes idle, and again after each later round of work.\\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.\"}],\"metadata\":{\"sessionID\":\"ses_d43414546ffe6qQuPGrfW7nJJ1\",\"status\":\"running\",\"truncated\":false}},\"time\":{\"created\":1798462945958,\"ran\":1798462945966,\"completed\":1798462945992}}],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebad8001miEqWrrZOU4R70",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 17,
+          "data": "{\"time\":{\"created\":1798462946014,\"firstToken\":1798462946044,\"streamed\":1798462946054,\"completed\":1798462946055},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"Planning the look\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462946046,\"completed\":1798462946051}},{\"type\":\"text\",\"text\":\"stub reply\"}],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb0f001mwh6YIDJEobe9Q",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 25,
+          "data": "{\"time\":{\"created\":1798462946063},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXERP178FS7X393QW4V1W",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 29,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462946127},\"text\":\"stub_c261c07d1a11\"}"
+        },
+        {
+          "id": "msg_2bcbebac5001gG6lM6NdpiQXG5",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 30,
+          "data": "{\"metadata\":{\"source\":\"subagent\",\"childID\":\"ses_d43414546ffe6qQuPGrfW7nJJ1\",\"agent\":\"General\",\"state\":\"completed\"},\"time\":{\"created\":1798462946130},\"text\":\"<background-result kind=\\\"subagent\\\" sessionID=\\\"ses_d43414546ffe6qQuPGrfW7nJJ1\\\" state=\\\"completed\\\" description=\\\"Look\\\">\\nstub reply\\n</background-result>\",\"description\":\"Look\"}"
+        },
+        {
+          "id": "msg_2bcbebb59001kQbtGYJ2HjwWLV",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 31,
+          "data": "{\"time\":{\"created\":1798462946142,\"firstToken\":1798462946148,\"streamed\":1798462946153,\"completed\":1798462946155},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"text\",\"text\":\"stub reply\"}],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb70001ZyxSXFxlB2lTRQ",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 37,
+          "data": "{\"time\":{\"created\":1798462946160},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXEVKNCVCYE95S238M79X",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 40,
+          "data": "{\"metadata\":{\"userID\":\"user_1\",\"channel\":{\"provider\":\"slack\",\"place\":\"C0RECORD\",\"sender\":\"U0RECORD\"}},\"time\":{\"created\":1798462946180},\"text\":\"stub_0abbfd3a44e2\"}"
+        },
+        {
+          "id": "msg_2bcbebb89001zKHcSvlSANmW5s",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 41,
+          "data": "{\"time\":{\"created\":1798462946190,\"firstToken\":1798462946196,\"streamed\":1798462946201,\"completed\":1798462946203},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"text\",\"text\":\"stub reply\"}],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb9f001ET4ERgbPmDF7Cl",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 47,
+          "data": "{\"time\":{\"created\":1798462946207},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_2bcbebbe6002xgiMl1Zck1v65u",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "shell",
+          "seq": 48,
+          "data": "{\"metadata\":{\"background\":true},\"time\":{\"created\":1798462946278,\"completed\":1798462946285},\"shellID\":\"sh_2bcbebba6001hZ31vBEgNXMEU5\",\"command\":\"echo recorded\",\"status\":\"exited\",\"exit\":0,\"output\":{\"output\":\"recorded\\n\",\"cursor\":9,\"size\":9,\"truncated\":false}}"
+        },
+        {
+          "id": "msg_2bcbebbf0001DjKKw3JLi0jIgm",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 53,
+          "data": "{\"metadata\":{\"source\":\"shell\",\"shellID\":\"sh_2bcbebba6001hZ31vBEgNXMEU5\",\"state\":\"completed\",\"truncated\":false,\"exit\":0},\"time\":{\"created\":1798462946302},\"text\":\"The following shell command was executed by the user:\\n<background-result kind=\\\"shell\\\" id=\\\"sh_2bcbebba6001hZ31vBEgNXMEU5\\\" state=\\\"completed\\\" command=\\\"echo recorded\\\">\\nrecorded\\n\\n</background-result>\"}"
+        },
+        {
+          "id": "msg_2bcbebbf40013kb0DnXc6fGeP3",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 54,
+          "data": "{\"metadata\":{\"source\":\"ren.files-reset\"},\"time\":{\"created\":1798462946303},\"text\":\"stub_8f2f5d7839de The chat's workspace files were lost.\"}"
+        },
+        {
+          "id": "msg_2bcbebc04001w6sx2aR53yViS4",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 55,
+          "data": "{\"time\":{\"created\":1798462946314,\"firstToken\":1798462946322,\"streamed\":1798462946327,\"completed\":1798462946328},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"text\",\"text\":\"stub reply\"}],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebc1d001o0X11qzR879fB4",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 61,
+          "data": "{\"time\":{\"created\":1798462946333},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXF10ZDNEXK7HP7NHQ8MQ",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 64,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462946354},\"text\":\"stub_08ff1600c358\"}"
+        },
+        {
+          "id": "msg_2bcbebc38001jO0XYlM3JeJNnk",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 65,
+          "data": "{\"time\":{\"created\":1798462946366,\"completed\":1798462946378},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"error\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"stub model status 400\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"stub model status 400\\\",\\\"type\\\":\\\"stub_error\\\",\\\"code\\\":null}}\"}}}"
+        },
+        {
+          "id": "msg_2bcbebc4d001cA4qyBBqnZbl62",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 67,
+          "data": "{\"time\":{\"created\":1798462946381},\"outcome\":\"failed\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"stub model status 400\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"stub model status 400\\\",\\\"type\\\":\\\"stub_error\\\",\\\"code\\\":null}}\"}}}"
+        },
+        {
+          "id": "msg_2bcbebc52001NrxHeuYaNpLhIt",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "compaction",
+          "seq": 71,
+          "data": "{\"metadata\":{\"keepID\":\"msg_01MAYBXF10ZDNEXK7HP7NHQ8MQ\"},\"time\":{\"created\":1798462946393},\"status\":\"completed\",\"reason\":\"manual\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"summary\":\"## Objective\\n- the summary\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebc75001uEoOF4RQ65LrgM",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 74,
+          "data": "{\"time\":{\"created\":1798462946421},\"outcome\":\"succeeded\"}"
+        }
+      ],
+      "inbox": []
+    },
+    {
+      "session": {
+        "id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+        "parent_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+        "project_id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+        "workspace_id": null,
+        "slug": "happy-forest",
+        "directory": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+        "path": "",
+        "title": "Look",
+        "version": "unknown",
+        "summary_additions": null,
+        "summary_deletions": null,
+        "summary_files": null,
+        "metadata": "{\"ren\":{\"start\":null,\"model\":null,\"defaultModels\":{},\"interactive\":true}}",
+        "cost": 0,
+        "tokens_input": 10,
+        "tokens_output": 5,
+        "tokens_reasoning": 0,
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
+        "permission": "[]",
+        "agent": "general",
+        "model": null,
+        "time_created": 1798462945981,
+        "time_updated": 1798462946092,
+        "time_idle": 1798462946100,
+        "time_viewed": null,
+        "idle_outcome": "succeeded",
+        "time_archived": null,
+        "time_suspended": null
+      },
+      "messages": [
+        {
+          "id": "msg_2bcbebabf0020lEgCtTdGGTE14",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "user",
+          "seq": 4,
+          "data": "{\"time\":{\"created\":1798462946027},\"text\":\"You are a subagent spawned by another session.\\nstub_74f4695b32b3 look\"}"
+        },
+        {
+          "id": "msg_2bcbebaf4001nfF0z6SDbT26es",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "assistant",
+          "seq": 5,
+          "data": "{\"time\":{\"created\":1798462946040,\"firstToken\":1798462946082,\"streamed\":1798462946091,\"completed\":1798462946092},\"agent\":\"general\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[{\"type\":\"reasoning\",\"text\":\"Reading the files\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462946084,\"completed\":1798462946088}},{\"type\":\"text\",\"text\":\"stub reply\"}],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb34001duBVBsZo1ZQhMz",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "idle",
+          "seq": 13,
+          "data": "{\"time\":{\"created\":1798462946100},\"outcome\":\"succeeded\"}"
+        }
+      ],
+      "inbox": []
+    },
+    {
+      "session": {
+        "id": "ses_d43414384ffeKEarVDsmwIz0MA",
+        "parent_id": null,
+        "project_id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+        "workspace_id": null,
+        "slug": "tidy-panda",
+        "directory": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+        "path": "",
+        "title": "Stub title",
+        "version": "unknown",
+        "summary_additions": null,
+        "summary_deletions": null,
+        "summary_files": null,
+        "metadata": null,
+        "cost": 0,
+        "tokens_input": 10,
+        "tokens_output": 5,
+        "tokens_reasoning": 0,
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
+        "permission": null,
+        "agent": null,
+        "model": null,
+        "time_created": 1798462946429,
+        "time_updated": 1798462946489,
+        "time_idle": null,
+        "time_viewed": null,
+        "idle_outcome": null,
+        "time_archived": null,
+        "time_suspended": 1798462946436
+      },
+      "messages": [
+        {
+          "id": "msg_2bcbebc80001jL9BEpnHY5Kyn8",
+          "session_id": "ses_d43414384ffeKEarVDsmwIz0MA",
+          "type": "user",
+          "seq": 4,
+          "data": "{\"time\":{\"created\":1798462946444},\"text\":\"stub_878b8dda4307\"}"
+        }
+      ],
+      "inbox": [
+        {
+          "id": "msg_2bcbebcb4001boi6P2a37VSf3Z",
+          "session_id": "ses_d43414384ffeKEarVDsmwIz0MA",
+          "type": "user",
+          "payload": "{\"text\":\"Queued while busy\"}",
+          "delivery": "queue",
+          "enqueued_seq": 7,
+          "time_created": 1798462946486
+        },
+        {
+          "id": "msg_2bcbebcb80011c77uD1waXdF89",
+          "session_id": "ses_d43414384ffeKEarVDsmwIz0MA",
+          "type": "synthetic",
+          "payload": "{\"text\":\"The chat's workspace files were lost.\",\"metadata\":{\"source\":\"ren.files-reset\"}}",
+          "delivery": "steer",
+          "enqueued_seq": 8,
+          "time_created": 1798462946489
+        }
+      ]
+    }
+  ]
+}

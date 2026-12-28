@@ -372,7 +372,10 @@ describe("settings in the cell", () => {
           )
           yield* opened.turn(
             stub.script({
-              tool: { name: "experimental_image_generate", input: { prompt: "A logo", path: "logo.png" } },
+              tool: {
+                name: "execute",
+                input: { code: 'return await tools.generate_image({ prompt: "A logo", path: "logo.png" })' },
+              },
             }),
           )
           return Option.getOrThrow(yield* Fiber.join(notified))
@@ -421,9 +424,10 @@ describe("settings in the cell", () => {
       const offered = Effect.gen(function* () {
         const script = stub.script()
         yield* opened.turn(script)
-        return script.calls.find((call) => call.kind === "turn")?.tools ?? []
+        const call = script.calls.find((each) => each.kind === "turn")
+        return `${call?.system ?? ""}${JSON.stringify(call?.body.messages ?? [])}`
       })
-      expect(yield* offered).not.toContain("experimental_image_generate")
+      expect(yield* offered).not.toContain("generate_image")
       yield* opened.pull(layers, {
         models: opened.access.endpoints.map((endpoint) =>
           Struct.evolve(endpoint, {
@@ -434,7 +438,7 @@ describe("settings in the cell", () => {
           }),
         ),
       })
-      expect(yield* offered).toContain("experimental_image_generate")
+      expect(yield* offered).toContain("generate_image")
     }),
   )
   it.live("a pull during a step reaches the next step: the child and the queued message use the new config", () =>
@@ -749,15 +753,17 @@ describe("settings in the cell", () => {
       const denied = McpPeer.execute("docs.marker")
       yield* opened.turn(denied)
       const system = denied.calls.at(0)?.system
-      expect(system).toContain("tools.notes.marker()")
-      expect(system).not.toContain("tools.notes.second()")
-      expect(system).not.toContain("tools.docs.")
+      expect(system).toMatch(/^- notes\b/mu)
+      expect(system).not.toMatch(/^- docs\b/mu)
       expect(system).not.toContain('<server name="docs">')
       expect(McpPeer.result(denied)).toContain("Unknown tool 'docs.marker'")
       expect((yield* Queue.clear(docs.requests)).map((request) => request.method)).not.toContain("tools/call")
       const allowed = McpPeer.execute("notes.marker")
       yield* opened.turn(allowed)
       expect(McpPeer.result(allowed)).toBe("first")
+      const second = McpPeer.execute("notes.second")
+      yield* opened.turn(second)
+      expect(McpPeer.result(second)).toContain("Unknown tool 'notes.second'")
     }),
   )
 

@@ -55,7 +55,12 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
       Effect.forkScoped({ startImmediately: true }),
     )
     yield* opened.turn(
-      stub.script({ tool: { name: "experimental_image_generate", input: { prompt: "A logo", path: "logo.png" } } }),
+      stub.script({
+        tool: {
+          name: "execute",
+          input: { code: 'return await tools.generate_image({ prompt: "A logo", path: "logo.png" })' },
+        },
+      }),
     )
     yield* Fiber.join(notified)
     expect(calls).toHaveLength(1)
@@ -74,7 +79,7 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
     const outsideTurn = stub.script()
     yield* opened.client.session.prompt({ sessionID: outside.id, text: `${outsideTurn.marker} go` })
     yield* opened.client.experimental.session.wait({ sessionID: outside.id })
-    expect(outsideTurn.calls.at(0)?.tools).not.toContain("experimental_image_generate")
+    expect(outsideTurn.calls.at(0)?.system).not.toContain("tools.generate_image(")
     yield* opened.pull(
       TestSettings.layers({
         ren: { defaultModels: { image_generation: { providerId: "ren", modelId: "first" } } },
@@ -91,7 +96,9 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
       Stream.runHead,
       Effect.forkScoped({ startImmediately: true }),
     )
-    const child = stub.script({ tool: { name: "experimental_image_generate", input: { prompt: "A child's logo" } } })
+    const child = stub.script({
+      tool: { name: "execute", input: { code: `return await tools.generate_image({ prompt: "A child's logo" })` } },
+    })
     yield* opened.turn(
       stub.script({
         tool: { name: "subagent", input: { agent: "explore", description: "Draw", prompt: `${child.marker} draw` } },
@@ -106,16 +113,22 @@ it.live("the native image tool uses the configured endpoint, model and key, and 
       TestSettings.layers({
         ren: {
           defaultModels: { image_generation: { providerId: "ren", modelId: "chosen" } },
-          permissions: [{ action: "experimental_image_generate", resource: "ren/chosen", effect: "deny" }],
+          permissions: [{ action: "generate_image", resource: "ren/chosen", effect: "deny" }],
         },
       }),
     )
-    const denied = stub.script({ tool: { name: "experimental_image_generate", input: { prompt: "Denied" } } })
+    const denied = stub.script({
+      tool: { name: "execute", input: { code: 'return await tools.generate_image({ prompt: "Denied" })' } },
+    })
     yield* opened.turn(denied)
     expect(JSON.stringify(denied.calls.at(-1)?.body.messages)).toContain("Permission denied")
     expect(calls).toHaveLength(2)
     yield* opened.pull(layers, { models: opened.access.endpoints })
-    yield* opened.turn(stub.script({ tool: { name: "experimental_image_generate", input: { prompt: "A logo" } } }))
+    yield* opened.turn(
+      stub.script({
+        tool: { name: "execute", input: { code: 'return await tools.generate_image({ prompt: "A logo" })' } },
+      }),
+    )
     expect(calls).toHaveLength(2)
   }),
 )

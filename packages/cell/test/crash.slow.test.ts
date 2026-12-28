@@ -54,14 +54,16 @@ const users = (call: StubModel.Call) =>
   call.body.messages.filter((message) => message.role === "user").map((message) => message.content)
 
 describe("crash recovery", () => {
-  test("killed after a prompt is queued behind a running turn: both prompts are answered with no client request", async () => {
+  test("killed after a prompt is queued behind a running turn: the turn resumes, then the queued prompt is answered, with no client request", async () => {
     const opened = await started()
     const first = stub.script({ hold: true, reply: "cut off" })
     const second = stub.script({ reply: "after the crash" })
     await opened.prompt(`first ${first.marker}`)
     await first.called()
     await opened.prompt(`second ${second.marker}`, { delivery: "queue" })
+    first.set({ reply: "resumed" })
     await restart()
+    expect(users(await first.called(2))).toEqual([`first ${first.marker}`, StubModel.restarted])
     expect(users(await second.called())).toEqual([
       `first ${first.marker}`,
       StubModel.restarted,
@@ -70,8 +72,8 @@ describe("crash recovery", () => {
     expect(await opened.ended()).toEqual(TestCell.idle)
     expect(await opened.outcome()).toBe("succeeded")
     expect((await opened.messages()).filter((message) => message.type === "user")).toHaveLength(2)
-    expect((await opened.answers()).at(-1)).toBe("after the crash")
-    expect([first.calls.length, second.calls.length]).toEqual([1, 1])
+    expect((await opened.answers()).slice(-2)).toEqual(["resumed", "after the crash"])
+    expect([first.calls.length, second.calls.length]).toEqual([2, 1])
     first.release()
   })
 

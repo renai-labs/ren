@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from "bun:test"
 import { Credential } from "@opencode/core/credential"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
-import { EnvironmentLocal } from "@opencode/core/environment/local"
+import { Environment } from "@opencode/core/environment/index"
 import { RipgrepBinary } from "@opencode/core/ripgrep/binary"
 // ast-grep-ignore: no-import-alias -- Ren's Session is imported too, and both are values
 import { Session as OpenCodeSession } from "@opencode/core/session"
@@ -35,7 +35,10 @@ const localHarness = Effect.gen(function* () {
       ManagedRuntime.make(
         RemoteHost.embedded([
           RipgrepBinary.node.replace(
-            Layer.succeed(RipgrepBinary.Service, RipgrepBinary.Service.of({ filepath: Effect.succeed("rg") })),
+            Layer.succeed(
+              RipgrepBinary.Service,
+              RipgrepBinary.Service.of({ filepath: Effect.succeed("rg"), installed: Effect.succeed("rg") }),
+            ),
           ),
         ]),
       ),
@@ -272,12 +275,12 @@ test.each<[string, Parity]>([
     "J21 no output, only stderr and ANSI colors read the same as on the local shell",
     {
       steps: tools(sh("true"), sh("echo err >&2"), sh("printf '\\033[31mred\\033[0m\\n'")),
-      shows: ["(no output)", "err", "\\u001b[31mred"],
+      shows: ["(no output, exit code 0)", "err", "\\u001b[31mred"],
     },
   ],
   [
     "J22 a cd in one call does not change the folder of the next call, as on the local shell",
-    { steps: tools(sh("cd /tmp"), sh("pwd")), shows: ["(no output)", '"<dir>\\n"'] },
+    { steps: tools(sh("cd /tmp"), sh("pwd")), shows: ["(no output, exit code 0)", '"<dir>\\n"'] },
   ],
   [
     "J25 read and cat with nothing on stdin end at once",
@@ -310,7 +313,10 @@ test.each<[string, Parity]>([
       shows: ["greater than or equal to 0", "Expected an integer", "big"],
     },
   ],
-  ["J33 an empty command is the same as on the local shell", { steps: tools(sh("")), shows: ["(no output)"] }],
+  [
+    "J33 an empty command is the same as on the local shell",
+    { steps: tools(sh("")), shows: ["(no output, exit code 0)"] },
+  ],
   [
     "J35 a read with offset 0, an offset after the end or a limit of 0 gives what the local files give",
     {
@@ -488,34 +494,36 @@ test.each<[string, Parity]>([
   ),
 )
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode's own files on the host disk: the same driver that a session without an environment uses.
-const localFiles = (spawner: Parameters<typeof EnvironmentLocal.makeLocalDriver>[0]): EnvironmentFiles.FilesImpl => {
-  const overrides = EnvironmentLocal.makeLocalDriver(spawner).overrides
-  const missing = Effect.die(new Error("OpenCode's local driver has no such file operation"))
-  return {
-    read: (path, range) => overrides?.read?.(path, range) ?? missing,
-    write: (path, bytes) => overrides?.write?.(path, bytes) ?? missing,
-    stat: (path) => overrides?.stat?.(path) ?? missing,
-    list: (path) => overrides?.list?.(path) ?? missing,
-    remove: (path) => overrides?.remove?.(path) ?? missing,
-    move: (from, to) => overrides?.move?.(from, to) ?? missing,
-    mkdir: (path) => overrides?.mkdir?.(path) ?? missing,
-  }
-}
-
-it.live("J23 a shell timeout says so, and the command and its child stop on the sandbox", () =>
+it.live("J23 a background command's timeout stops it and its child on the sandbox", () =>
   Effect.gen(function* () {
     const session = yield* RemoteHost.begin(yield* Remote)
     const dir = yield* RemoteHost.scratch()
     const answer = yield* session.turn(
       stub.script(
-        RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60 & echo $! > ${dir}/child; wait`, { timeout: 100 }),
+        RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60 & echo $! > ${dir}/child; wait`, {
+          timeout: 100,
+          background: true,
+        }),
       ),
     )
-    expect(RemoteHost.lastToolResult(answer)).toContain("Command timed out after 0.1 seconds")
+    expect(RemoteHost.lastToolResult(answer)).toContain("background")
     const pids = yield* Effect.forEach(["main", "child"], (name) => Pid.read(join(dir, name)))
     expect(yield* Effect.forEach(pids, (pid) => RemoteHost.stops(pid, 30))).toEqual([true, true])
   }),
+)
+
+it.live(
+  "J53 a foreground command that outlasts its wait moves to the background and keeps running on the sandbox",
+  () =>
+    Effect.gen(function* () {
+      const session = yield* RemoteHost.begin(yield* Remote)
+      const dir = yield* RemoteHost.scratch()
+      const answer = yield* session.turn(
+        stub.script(RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60`, { timeout: 100 })),
+      )
+      expect(RemoteHost.lastToolResult(answer)).toContain("moved to the background")
+      expect(Processes.running(yield* Pid.read(join(dir, "main")))).toBe(true)
+    }),
 )
 
 it.live("a shell removed on the sandbox while it runs reports one exit, killed, before it is deleted", () =>
@@ -828,6 +836,10 @@ const fileOperations: ReadonlyArray<
   ["write through a link to a file", (files, at) => files.write(at("link-file"), encode("through"))],
   ["write under a file", (files, at) => files.write(at("f.txt/child"), encode("x"))],
   ["write over a folder", (files, at) => files.write(at("dir"), encode("x"))],
+  ["append to a file", (files, at) => files.append(at("f.txt"), encode(" and more"))],
+  ["append to a new file", (files, at) => files.append(at("new/a.txt"), encode("first"))],
+  ["append in a missing folder", (files, at) => files.append(at("nowhere/a.txt"), encode("x"))],
+  ["append to a folder", (files, at) => files.append(at("dir"), encode("x"))],
   ["read back after the writes", (files, at) => files.read(at("f.txt")).pipe(Effect.map(bytesOf))],
   ["make a folder in new folders", (files, at) => files.mkdir(at("made/a/b"))],
   ["make a folder that exists", (files, at) => files.mkdir(at("dir"))],
@@ -871,7 +883,7 @@ it.live(
       const realLocal = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-files-"))))
       const subjects = {
         remote: { files: driver.overrides, root: RemoteHost.folder(sessionId), real: RemoteHost.folder(sessionId) },
-        local: { files: localFiles(driver.spawner), root: realLocal, real: realLocal },
+        local: { files: Environment.localFiles, root: realLocal, real: realLocal },
       }
       yield* Effect.promise(() => mkdir(subjects.remote.real, { recursive: true }))
       const setup = async (dir: string) => {

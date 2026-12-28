@@ -241,16 +241,13 @@ it.live("the native image tool saves its default output in the chat's environmen
       Stream.runHead,
       Effect.forkScoped({ startImmediately: true }),
     )
-    yield* session.turn(stub.script({ tool: { name: "experimental_image_generate", input: { prompt: "A dot" } } }))
+    const started = yield* session.turn(
+      stub.script({
+        tool: { name: "execute", input: { code: 'return await tools.generate_image({ prompt: "A dot" })' } },
+      }),
+    )
     yield* Fiber.join(notified)
-    const page = yield* opened.harness.chat.messages(session.sessionId, {})
-    const generated = page.items
-      .flatMap((message) => (message.type === "assistant" ? message.content : []))
-      .find((part) => part.type === "tool" && part.name === "experimental_image_generate")
-    const stem =
-      generated?.type === "tool" && generated.state.status === "completed"
-        ? Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String }))(generated.state.metadata).path
-        : ""
+    const stem = /It will be saved as (\S+) with/u.exec(lastToolResult(started))?.[1] ?? ""
     expect(stem.startsWith(`${folder(session.sessionId)}/`)).toBe(true)
     const file = `${stem}.png`
     yield* session.turn(stub.script({ tool: { name: "read", input: { path: file } } }), 1)
@@ -378,7 +375,7 @@ it.live("runs a subagent's tools on its parent session's sandbox", () =>
         },
       }),
     )
-    expect(child.calls.length).toBeGreaterThanOrEqual(2)
+    yield* Effect.promise(() => child.called(2))
     expect(yield* text(join(folder(session.sessionId), file))).toBe("42\n")
   }),
 )
@@ -491,16 +488,18 @@ it.live(
     }),
 )
 
-it.live("a long command's notice names its last lines and a file on the sandbox that has the full output", () =>
-  Effect.gen(function* () {
-    const opened = yield* open()
-    const session = yield* begin(opened)
-    const result = lastToolResult(yield* session.turn(stub.script(shell("seq 1 30000"))))
-    const file = /full output saved to ([^\]\\]+)\]/.exec(result)?.[1] ?? ""
-    expect(result).toContain("[showing lines 28001-30000 of 30000; full output saved to ")
-    const saved = yield* text(file)
-    expect([saved.split("\n").length - 1, saved.endsWith("29999\n30000\n")]).toEqual([30000, true])
-  }),
+it.live(
+  "a long command's notice keeps its first and last lines and names a file on the sandbox that has the full output",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* open()
+      const session = yield* begin(opened)
+      const result = lastToolResult(yield* session.turn(stub.script(shell("seq 1 30000"))))
+      const file = /full output saved to ([^\]\\]+)\]/.exec(result)?.[1] ?? ""
+      expect(result).toContain("[lines 1001-29000 of 30000 cut")
+      const saved = yield* text(file)
+      expect([saved.split("\n").length - 1, saved.endsWith("29999\n30000\n")]).toEqual([30000, true])
+    }),
 )
 
 it.live("a background command's output file on the sandbox grows while the command runs", () =>
@@ -832,7 +831,9 @@ it.live(
         ),
       )
       const marker = join(workspace, `${crypto.randomUUID()}.ran`)
-      expect((yield* client.shell.create({ command: `touch ${marker}` }).pipe(Effect.flip))._tag).toBe("ClientError")
+      expect((yield* client.shell.create({ command: `touch ${marker}` }).pipe(Effect.flip))._tag).toBe(
+        "ServiceUnavailableError",
+      )
       expect(yield* Effect.promise(() => Bun.file(marker).exists())).toBe(false)
     }),
 )

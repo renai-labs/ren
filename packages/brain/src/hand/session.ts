@@ -44,7 +44,6 @@ export interface Files {
 
 export interface Interface {
   readonly spawner: ChildProcessSpawner.ChildProcessSpawner["Service"]
-  readonly spawnerWith: (options: HandSpawner.SpawnOptions) => ChildProcessSpawner.ChildProcessSpawner["Service"]
   readonly files: Files
 }
 
@@ -55,25 +54,22 @@ export const make = (
 ): Interface => {
   const withConnection = <A, E>(use: (connection: HandConnections.Connection) => Effect.Effect<A, E>) =>
     connections.connect(sessionId).pipe(Effect.flatMap(use), Effect.scoped)
-  const sessionSpawner = (options: HandSpawner.SpawnOptions = {}) =>
-    ChildProcessSpawner.make((command) =>
-      Effect.all({
-        connection: connections.connect(sessionId),
-        env: connections.env ?? Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {} }),
-      }).pipe(
-        Effect.mapError(HandSpawner.childProcessError("spawn")),
-        Effect.flatMap((found) =>
-          HandSpawner.make(found.connection, killedBySignal, {
-            ...options,
-            variables: { ...found.env.variables, ...(found.connection.egress && found.env.placeholders) },
-            ...(found.connection.egress && found.env.decryptList && { decryptList: found.env.decryptList }),
-          }).spawn(command),
-        ),
+  const spawner = ChildProcessSpawner.make((command) =>
+    Effect.all({
+      connection: connections.connect(sessionId),
+      env: connections.env ?? Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {} }),
+    }).pipe(
+      Effect.mapError(HandSpawner.childProcessError("spawn")),
+      Effect.flatMap((found) =>
+        HandSpawner.make(found.connection, killedBySignal, {
+          variables: { ...found.env.variables, ...(found.connection.egress && found.env.placeholders) },
+          ...(found.connection.egress && found.env.decryptList && { decryptList: found.env.decryptList }),
+        }).spawn(command),
       ),
-    )
+    ),
+  )
   return {
-    spawner: sessionSpawner(),
-    spawnerWith: sessionSpawner,
+    spawner,
     files: {
       read: Effect.fn("HandSession.read")((path: string, range?: HandApi.Range) =>
         withConnection((connection) => connection.client["files.read"]({ path, ...(range && { range }) })),

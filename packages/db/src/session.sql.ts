@@ -146,6 +146,26 @@ export const opencode_inbox = pgTable(
   (table) => [primaryKey({ columns: [table.session_id, table.id] })],
 )
 
+export const opencode_job = pgTable(
+  "opencode_job",
+  {
+    notification_id: text().notNull(),
+    id: text().notNull(),
+    session_id: text()
+      .$type<Session.ID>()
+      .notNull()
+      .references(() => agent_session.id, { onDelete: "cascade" }),
+    child_session_id: text().$type<Session.ID>(),
+    kind: text().notNull(),
+    title: text(),
+    status: text().notNull(),
+    output: text(),
+    error: text(),
+    time_created: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.session_id, table.notification_id] })],
+)
+
 export const sessionRelations = defineRelationsPart(
   { organization, user, space, agent, agent_session, opencode_session, opencode_message },
   (r) => ({

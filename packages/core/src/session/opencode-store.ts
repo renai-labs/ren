@@ -142,6 +142,15 @@ export const keepInbox = Effect.fnUntraced(function* (
   if (rows.length > 0) yield* transaction.insert(Database.Schema.opencode_inbox).values([...rows])
 })
 
+export const keepJobs = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  sessionId: Session.ID,
+  rows: ReadonlyArray<Sync.OpenCodeJobRow>,
+) {
+  yield* transaction.delete(Database.Schema.opencode_job).where(eq(Database.Schema.opencode_job.session_id, sessionId))
+  if (rows.length > 0) yield* transaction.insert(Database.Schema.opencode_job).values([...rows])
+})
+
 // oxlint-disable-next-line ren/no-comments -- A chat is busy while its harness session is suspended mid-turn.
 export const isBusy = (sessionId: AnyPgColumn) =>
   sql<boolean>`exists (select 1 from ${chat} where ${chat.session_id} = ${sessionId} and ${chat.time_suspended} is not null)`
@@ -248,6 +257,13 @@ export const inbox = (transaction: Database.Transaction, ids: ReadonlyArray<Sess
     .from(Database.Schema.opencode_inbox)
     .where(inArray(Database.Schema.opencode_inbox.session_id, [...ids]))
     .orderBy(asc(Database.Schema.opencode_inbox.enqueued_seq))
+
+export const jobs = (transaction: Database.Transaction, ids: ReadonlyArray<Session.ID>) =>
+  transaction
+    .select()
+    .from(Database.Schema.opencode_job)
+    .where(inArray(Database.Schema.opencode_job.session_id, [...ids]))
+    .orderBy(asc(Database.Schema.opencode_job.time_created), asc(Database.Schema.opencode_job.notification_id))
 
 export const sessions = (transaction: Database.Transaction, ids: ReadonlyArray<Session.ID>) =>
   transaction

@@ -183,7 +183,15 @@ export const layer = Layer.effect(
                   reason: "unreachable",
                   message: `The environment at ${access.url} does not answer: ${cause.message}`,
                 })
+          // oxlint-disable-next-line ren/no-comments -- A connection lost on the way, such as a kept-alive one that the other side closed, is asked again once at once, so one lost connection is not an environment that does not answer.
           const hello = yield* client["executor.hello"]().pipe(
+            Effect.retry({
+              times: 1,
+              while: (error) =>
+                error._tag === "RpcClientError" &&
+                error.reason._tag === "HttpError" &&
+                error.reason.kind === "TransportError",
+            }),
             Effect.mapError(unreachableBecause),
             Effect.tapError((error) =>
               error.reason === "unreachable" ? Effect.sync(() => unanswered.add(sessionId)) : Effect.void,
