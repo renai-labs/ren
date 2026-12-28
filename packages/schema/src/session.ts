@@ -292,7 +292,7 @@ export interface AssignInput extends Schema.Schema.Type<typeof AssignInput> {}
 export const AssignInput = Schema.Struct({
   agentId: Schema.NullOr(AgentIdentity.ID).annotate({
     description:
-      "The main agent of the chat’s space that answers from the next message on, in this chat and with its history. Null or a global agent: Ren.",
+      "The main agent of the chat’s space that answers from the next message on, in this chat and with its history. Null: Ren.",
   }),
 }).annotate({ identifier: "Session.AssignInput" })
 

@@ -172,8 +172,9 @@ function ChatComposer(props: {
     void mentions
       .prepare()
       .then(async () => {
-        const agentId = Mentions.handover(props.info?.agentId, mentions.target(text))
-        if (agentId) await assign.mutateAsync({ id: props.id, agentId })
+        const handover = Mentions.handover(props.info, mentions.addressee(text))
+        if (handover && props.running) throw new Error(Mentions.handoverWaits)
+        if (handover) await assign.mutateAsync({ id: props.id, ...handover })
         await prompt({
           id: messageID,
           delivery: submission.delivery,

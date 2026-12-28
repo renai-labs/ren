@@ -51,7 +51,8 @@ export interface WorkspaceCommands {
 
 function useChatSuggestions(input: {
   root: Session.ID
-  agentId: string | null | undefined
+  session: SessionInfo | undefined
+  running: boolean
   capabilities: SessionInfo["capabilities"] | undefined
   messages: ReadonlyArray<SessionMessage.Info>
   reverted: boolean
@@ -136,8 +137,10 @@ function useChatSuggestions(input: {
           text,
           ...(presentation && { presentation: { displayText: resolved.text, comments: presentation.comments } }),
         })
-      const agentId = Mentions.handover(input.agentId, suggestions.target(display))
-      return agentId ? assign.mutateAsync({ id: input.root, agentId }).then(send) : send()
+      const handover = Mentions.handover(input.session, suggestions.addressee(display))
+      if (!handover) return send()
+      if (input.running) return Promise.reject(new Error(Mentions.handoverWaits))
+      return assign.mutateAsync({ id: input.root, ...handover }).then(send)
     },
   }
 }
@@ -332,7 +335,7 @@ export function useChat(
     root,
     child,
     title,
-    agentId: stored.data?.agentId,
+    session: stored.data,
     spaceId,
     spaceName,
     viewer: viewerOf(me.user),
@@ -528,7 +531,8 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
   const switchTo = Composer.switching(draft, chat.chatModel)
   const suggestions = useChatSuggestions({
     root: chat.root,
-    agentId: chat.agentId,
+    session: chat.session,
+    running: chat.running,
     capabilities: chat.capabilities,
     messages: chat.messages,
     reverted: chat.reverted,

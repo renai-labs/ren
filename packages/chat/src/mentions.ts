@@ -37,18 +37,35 @@ export const fromRenAgent = (agent: {
   sent: `@${agent.name} (agent)`,
 })
 
-export const target = (input: string, found: ReadonlyArray<Token>, agents: ReadonlyArray<Item>) => {
-  const picked = found.filter((token) => token.item.kind === "ren-agent").map((token) => token.item.id)
-  const typed = new Set(
-    Array.from(input.matchAll(/(?:^|\s)@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/gu), (match) => match.at(1)),
-  )
-  const ids = new Set([...picked, ...agents.filter((agent) => typed.has(agent.handle)).map((agent) => agent.id)])
-  return ids.size === 1 ? agents.find((agent) => ids.has(agent.id))?.id : undefined
+export interface Addressee {
+  readonly agentId: string | null
 }
 
-// oxlint-disable-next-line ren/no-comments -- The agent a message hands its chat to: the one it mentions, unless that one answers already.
-export const handover = (current: string | null | undefined, mentioned: string | undefined) =>
-  mentioned && mentioned !== current ? mentioned : undefined
+const addressed = /^\s*@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/u
+
+// oxlint-disable-next-line ren/no-comments -- The one agent a message is for: picked from the menu, or typed as its first word. A name typed further on, as in pasted code, only names the agent. Null is Ren, whose name no other agent can take.
+export const addressee = (
+  input: string,
+  found: ReadonlyArray<Token>,
+  agents: ReadonlyArray<Item>,
+): Addressee | undefined => {
+  const typed = addressed.exec(input)?.at(1)
+  const picked = new Set(found.flatMap((token) => (token.item.kind === "ren-agent" ? [token.item.id] : [])))
+  const named = agents.filter((agent) => picked.has(agent.id) || agent.handle === typed)
+  const agent = named.length === 1 ? named.at(0) : undefined
+  return agent && { agentId: agent.handle === "ren" ? null : agent.id }
+}
+
+// oxlint-disable-next-line ren/no-comments -- The agent of a chat that a message starts. Ren's chat names none.
+export const starter = (to: Addressee | undefined) => (to?.agentId ? { agentId: to.agentId } : {})
+
+export const handoverWaits = "This chat is still working. Stop it or wait until it ends, then hand it to another agent."
+
+// oxlint-disable-next-line ren/no-comments -- Whether a message hands its chat to the agent it is for. A chat that a task, a schedule, a webhook or a channel started keeps its agent, and the message goes to that one.
+export const handover = (
+  chat: { readonly agentId: string | null; readonly origin: string } | undefined,
+  to: Addressee | undefined,
+) => (chat?.origin === "chat" && to && to.agentId !== chat.agentId ? to : undefined)
 
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({
   kind: "agent",

@@ -124,7 +124,7 @@ export function useMentions(input: {
       setSelection({ start: inserted.cursor, end: inserted.cursor })
       setClosed(true)
     },
-    target: (text: string) => Mentions.target(text, tokens(text), agents),
+    addressee: (text: string) => Mentions.addressee(text, tokens(text), agents),
     resolve: (text: string) => Mentions.resolve(text, tokens(text)),
     prepare: async () => {
       const from = status.from

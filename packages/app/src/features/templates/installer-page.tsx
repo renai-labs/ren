@@ -10,6 +10,9 @@ import { Spinner } from "@ren/ui/spinner"
 import { Switch } from "@ren/ui/switch"
 import { toast } from "@ren/ui/sonner"
 import { localTimeZone } from "@ren/ui/time"
+import { Session } from "@ren/schema/session"
+import { SessionMessage } from "@ren/schema/session/message"
+import { Space } from "@ren/schema/space"
 import { Template } from "@ren/schema/template"
 import { cn } from "cn"
 import { DateTime, Schema } from "effect"
@@ -19,10 +22,13 @@ import { ConnectButton } from "../../components/channel-connect-button.js"
 import { ChannelMark } from "../../components/channel-mark.js"
 import { ProfileFlow } from "../../components/profile-dialog.js"
 import { SpacePicker } from "../../components/space-picker.js"
+import { Platform } from "../../platform/platform.js"
+import { startChat } from "../../lib/chat.js"
 import { Channels } from "../../lib/channels.js"
 import { errorMessage, errorStatus } from "../../lib/errors.js"
 import { RouterContext } from "../../lib/router-context.js"
 import { describe } from "../../lib/schedules.js"
+import { useMe } from "../../lib/use-me.js"
 import { usePersonalSpace, useSpaces } from "../../lib/use-spaces.js"
 import { ChannelBindingField, GridRow, Item, TemplateGlyph } from "./installer-fields.js"
 import { TemplateInstaller } from "./installer.js"
@@ -303,38 +309,31 @@ function UsesRow(
   )
 }
 
-function SpaceRows(props: FormProps) {
-  const fragment = props.entry.fragment
-  const files = Object.keys(fragment.memory)
-  const folders = [...new Set(files.map((path) => (path.includes("/") ? `${path.split("/").at(0)}/` : path)))]
-  const kept = props.plan?.changes.filter((change) => change.kind === "memory" && change.action === "skip") ?? []
-  const skipped = props.plan?.changes.filter(
-    (change) => change.action === "skip" && (change.kind === "schedule" || change.kind === "webhook"),
-  )
+function MemoryRow(props: { entry: Template.Entry; fresh: boolean }) {
+  const files = Object.keys(props.entry.fragment.memory).filter((path) => props.fresh || path.includes("/"))
+  const names = [...new Set(files.map((path) => (path.includes("/") ? `${path.split("/").at(0)}/` : path)))]
+  if (!names.length) return null
   return (
-    <>
-      {files.length ? (
-        <GridRow label="Memory">
-          <Item
-            name={folders.join(", ")}
-            meta={
-              kept.length
-                ? `Keeps ${kept.length} of ${files.length} files that this space already has`
-                : `${files.length} ${files.length === 1 ? "file" : "files"}`
-            }
-          />
-        </GridRow>
-      ) : null}
-      {skipped?.length ? (
-        <GridRow label="Automations">
-          <Item
-            name="The agent offers to add them during setup"
-            meta={skipped.map((change) => change.name).join(", ")}
-          />
-        </GridRow>
-      ) : null}
-      {props.draft.destination === "new" ? <SettingsRow entry={props.entry} /> : null}
-    </>
+    <GridRow label="Memory">
+      <Item
+        name={names.join(", ")}
+        meta={props.fresh ? "Memory for the new space" : "The agent adds it during setup"}
+      />
+    </GridRow>
+  )
+}
+
+function OfferedRow(props: { entry: Template.Entry }) {
+  const schedules = Object.entries(props.entry.fragment.schedules).map(([slug, schedule]) => schedule.name ?? slug)
+  const webhooks = Object.entries(props.entry.fragment.webhooks).map(([slug, hook]) =>
+    "app" in hook ? slug : (hook.name ?? slug),
+  )
+  const names = [...schedules, ...webhooks]
+  if (!names.length) return null
+  return (
+    <GridRow label={names.length === 1 ? "Automation" : "Automations"}>
+      <Item name={names.join(", ")} meta="The agent offers to add them during setup" />
+    </GridRow>
   )
 }
 
@@ -600,14 +599,33 @@ function ProfilePanel(props: {
   )
 }
 
-function useOpenChat() {
+function useOpenChat(entry: Template.Entry, draft: TemplateInstaller.Draft) {
+  const context = RouterContext.useRouterContext()
+  const chat = useMutation(context.api.session.create.mutationOptions())
+  const platform = Platform.usePlatform()
+  const me = useMe()
   const navigate = useNavigate()
-  return (result: TemplateInstallReceipt) =>
-    void navigate(
-      result.onboardingSessionId
-        ? { to: "/sessions/$sessionId", params: { sessionId: result.onboardingSessionId }, replace: true }
-        : { ...destinationOf(result), replace: true },
-    )
+  return (result: TemplateInstallReceipt, approved: TemplateInstallPreview) => {
+    const start = TemplateInstaller.chatOf(entry, result, approved, {
+      link: TemplateInstaller.linkOf(entry, draft),
+      appUrl: platform.appUrl,
+    })
+    if (!start) return void navigate({ ...destinationOf(result), replace: true })
+    const sessionId = Session.ID.create()
+    const message = { id: SessionMessage.ID.create(), text: start.text }
+    const created = chat.mutateAsync({
+      id: sessionId,
+      spaceId: Space.ID.make(result.spaceId),
+      ...(start.agentId && { agentId: start.agentId }),
+      message,
+    })
+    startChat(platform, me.user.id, sessionId, { spaceId: result.spaceId, created, message })
+    void navigate({ to: "/sessions/$sessionId", params: { sessionId }, replace: true })
+    created.catch((error: unknown) => {
+      toast.error("Couldn’t start the chat", { description: errorMessage(error) })
+      void navigate({ ...destinationOf(result), replace: true })
+    })
+  }
 }
 
 function TemplateCover(props: { entry: Template.Entry }) {
@@ -631,11 +649,12 @@ function InstallRows(
         <AgentsRow {...props} />
         {fresh ? <FactoryRow entry={props.entry} /> : null}
         <UsesRow {...props} />
-        <SpaceRows {...props} />
+        <MemoryRow entry={props.entry} fresh={fresh} />
+        {fresh ? <SettingsRow entry={props.entry} /> : null}
         {kinds.map((kind) => (
           <ChannelRow key={kind} {...props} kind={kind} />
         ))}
-        {fresh ? <AutomationRows {...props} appName={appName} /> : null}
+        {fresh ? <AutomationRows {...props} appName={appName} /> : <OfferedRow entry={props.entry} />}
       </dl>
     </div>
   )
@@ -754,7 +773,7 @@ function Installer(props: { entry: Template.Entry; onClose: () => void }) {
     setChosen(change)
     apply.reset()
   }
-  const openChat = useOpenChat()
+  const openChat = useOpenChat(entry, draft)
   const submit = () => {
     setSubmitted(true)
     if (preview.invalid || state.busy) return
@@ -769,7 +788,7 @@ function Installer(props: { entry: Template.Entry; onClose: () => void }) {
           {
             onSuccess: (result) => {
               toast.success(`${entry.name} added`)
-              openChat(result)
+              openChat(result, approved)
             },
           },
         )

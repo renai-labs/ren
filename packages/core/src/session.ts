@@ -2,7 +2,6 @@ export * as Session from "./session.js"
 
 import { BrainSettings } from "@ren/brain/settings"
 import { Database } from "@ren/db/database"
-import { Postgres } from "@ren/db/postgres"
 import { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
 import { SessionCapabilities } from "@ren/schema/session/capabilities"
@@ -444,15 +443,6 @@ export const layer = Layer.effect(
           )
         )
           return yield* modelNotFound
-        // oxlint-disable-next-line ren/no-comments -- A global agent is Ren, which a chat without an agent runs.
-        const global = input.agentId
-          ? (yield* database.db
-              .select({ id: Database.Schema.agent.id })
-              .from(Database.Schema.agent)
-              .where(and(eq(Database.Schema.agent.id, input.agentId), isNull(Database.Schema.agent.organization_id)))
-              .pipe(Effect.orDie)).length > 0
-          : false
-        const agentId = global ? undefined : input.agentId
         const start: Omit<Session.StartInput, "hand"> = {
           sessionId: input.id,
           harness: "opencode",
@@ -477,7 +467,7 @@ export const layer = Layer.effect(
           .create(
             { organizationId: actor.organizationId, spaceId: input.spaceId, createdBy: actor.userId, origin: "chat" },
             start,
-            agentId ? { agentId } : {},
+            input.agentId ? { agentId: input.agentId } : {},
           )
           .pipe(
             Effect.catchTag("SessionRunner.AlreadyExists", () =>
@@ -523,51 +513,42 @@ export const layer = Layer.effect(
           }),
         )
       }),
-      // oxlint-disable-next-line ren/no-comments -- The chat keeps its history; its brain pulls the new agent before the next message, so that message gets the agent's instructions, permissions and model. A global agent is Ren, stored as none.
+      // oxlint-disable-next-line ren/no-comments -- The chat keeps its history; its brain pulls the new agent before the next message. A running turn reads its agent at every step, so a busy chat is refused: its turn would go on as the new agent.
       assign: Effect.fn("Session.assign")(function* (actor: Actor.Info, id: Session.ID, input: Session.AssignInput) {
-        yield* database.transaction((transaction) =>
+        return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const row = yield* find(transaction, actor, eq(Database.Schema.agent_session.id, id))
+            const where = eq(Database.Schema.agent_session.id, id)
+            const row = yield* find(transaction, actor, where)
             if (
               !access.isAllowed({ actor, action: actions.assign, resource: SessionPolicy.resource(row.membershipId) })
             )
               return yield* new Primitive.Forbidden({ message: "You cannot change this chat’s agent." })
             if (row.session.origin !== "chat" || row.session.parent_id || row.session.archived_at)
               return yield* new Primitive.Conflict({
-                message:
-                  "Only an open chat that a person started changes its agent. Assign a task’s agent on the task.",
+                message: "Only an open chat that a person started changes its agent.",
               })
-            const agent = Database.Schema.agent
-            const found = input.agentId
-              ? (yield* transaction
-                  .select({ organizationId: agent.organization_id })
-                  .from(agent)
-                  .where(
-                    and(
-                      eq(agent.id, input.agentId),
-                      eq(agent.is_subagent, false),
-                      isNull(agent.archived_at),
-                      or(
-                        isNull(agent.organization_id),
-                        and(
-                          eq(agent.organization_id, actor.organizationId),
-                          AgentQueries.isInSpace(row.session.space_id),
-                        ),
-                      ),
-                    ),
-                  )).at(0)
-              : undefined
-            if (input.agentId && !found) return yield* new Primitive.NotFound({ message: "Agent not found." })
-            yield* transaction
-              .update(Database.Schema.agent_session)
-              .set({ agent_id: found?.organizationId ? input.agentId : null })
-              .where(eq(Database.Schema.agent_session.id, id))
-            yield* transaction.execute(
-              sql`select pg_notify(${Postgres.brainsChannel}, ${`space:${row.session.space_id}`})`,
+            if (row.opencode?.timeSuspended)
+              return yield* new Primitive.Conflict({
+                message: "This chat is still working. Stop it or wait until it ends, then change its agent.",
+              })
+            if (
+              input.agentId &&
+              (yield* transaction
+                .select({ id: Database.Schema.agent.id })
+                .from(Database.Schema.agent)
+                .where(
+                  and(
+                    eq(Database.Schema.agent.id, input.agentId),
+                    eq(Database.Schema.agent.organization_id, actor.organizationId),
+                    AgentQueries.isUsableIn(row.session.space_id, actor.organizationId),
+                  ),
+                )).length === 0
             )
+              return yield* new Primitive.NotFound({ message: "Agent not found." })
+            yield* transaction.update(Database.Schema.agent_session).set({ agent_id: input.agentId }).where(where)
+            return toInfo(yield* find(transaction, actor, where))
           }),
         )
-        return toInfo(yield* read(actor, id))
       }),
       messages: Effect.fn("Session.messages")(function* (actor, id, query) {
         const admitted = yield* Effect.uninterruptibleMask((restore) =>

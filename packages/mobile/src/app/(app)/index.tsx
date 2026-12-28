@@ -1,4 +1,4 @@
-import { Composer, ModelChoice } from "@ren/chat"
+import { Composer, Mentions, ModelChoice } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import type { SpaceInfo } from "@ren/client"
 import { Session } from "@ren/schema/session"
@@ -90,7 +90,6 @@ export default function NewChat() {
     const id = Composer.messageID(draft) ?? SessionMessage.ID.create()
     const chosen = Equal.equals(model, catalog?.default) ? undefined : model
     const text = mentions.resolve(trimmed).text
-    const agentId = mentions.target(trimmed)
     setError("")
     setPreparing(true)
     void mentions
@@ -100,7 +99,7 @@ export default function NewChat() {
           {
             id: sessionId,
             spaceId,
-            ...(agentId && { agentId }),
+            ...Mentions.starter(mentions.addressee(trimmed)),
             message: {
               id,
               text,

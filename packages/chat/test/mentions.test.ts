@@ -65,16 +65,22 @@ describe("Mentions tokens", () => {
     expect(Mentions.resolve(text, Mentions.tokens(text, [chat]))).toEqual({ text: "Read ses_1 first" })
   })
 
-  test("routes picked and typed space agents without routing other mentions or handle prefixes", () => {
+  test("a message is for the agent picked in it or typed first, and a name further on only names one", () => {
     const agent = Mentions.fromRenAgent({ name: "reviewer", id: "agt_1" })
     const other = Mentions.fromRenAgent({ name: "reviewer-2", id: "agt_2" })
-    const target = (text: string) =>
-      Mentions.target(text, Mentions.tokens(text, [agent, other, general]), [agent, other])
-    expect(target("Ask @  reviewer for help")).toBe("agt_1")
-    expect(target("@reviewer-2, check this")).toBe("agt_2")
-    expect(target("@reviewer-3 or me@reviewer or @  General")).toBeUndefined()
-    expect(target("@reviewer and @reviewer-2")).toBeUndefined()
-    expect(Mentions.target("@  reviewer", Mentions.tokens("@  reviewer", [agent]), [other])).toBeUndefined()
+    const ren = Mentions.fromRenAgent({ name: "ren", id: "agt_ren" })
+    const agents = [agent, other, ren]
+    const to = (text: string) => Mentions.addressee(text, Mentions.tokens(text, [...agents, general]), agents)
+    expect(to("Ask @  reviewer for help")).toEqual({ agentId: "agt_1" })
+    expect(to("@reviewer-2, check this")).toEqual({ agentId: "agt_2" })
+    expect(to("@ren go on")).toEqual({ agentId: null })
+    expect(Mentions.starter(to("@reviewer go on"))).toEqual({ agentId: "agt_1" })
+    expect(Mentions.starter(to("@ren go on"))).toEqual({})
+    expect(to("@reviewer-3 or me@reviewer or @  General")).toBeUndefined()
+    expect(to("@  reviewer and @  reviewer-2")).toBeUndefined()
+    expect(to("Do not ping @reviewer")).toBeUndefined()
+    expect(to("Why does this fail?\n```\n* @reviewer\n```")).toBeUndefined()
+    expect(Mentions.addressee("@  reviewer", Mentions.tokens("@  reviewer", [agent]), [other])).toBeUndefined()
   })
 
   test("finds the mentions in a sent message by the text the composer sent for each", () => {
@@ -99,11 +105,16 @@ describe("Mentions tokens", () => {
     ])
   })
 
-  test("a message hands its chat to the agent it mentions, unless that agent answers already", () => {
-    expect(Mentions.handover("agt_1", "agt_2")).toBe("agt_2")
-    expect(Mentions.handover(null, "agt_2")).toBe("agt_2")
-    expect(Mentions.handover("agt_2", "agt_2")).toBeUndefined()
-    expect(Mentions.handover("agt_1", undefined)).toBeUndefined()
+  test("a message hands a person's chat to another agent, and any other chat keeps its own", () => {
+    const chat = { agentId: "agt_1", origin: "chat" }
+    expect(Mentions.handover(chat, { agentId: "agt_2" })).toEqual({ agentId: "agt_2" })
+    expect(Mentions.handover(chat, { agentId: null })).toEqual({ agentId: null })
+    expect(Mentions.handover(chat, { agentId: "agt_1" })).toBeUndefined()
+    expect(Mentions.handover({ ...chat, agentId: null }, { agentId: null })).toBeUndefined()
+    expect(Mentions.handover(chat, undefined)).toBeUndefined()
+    expect(Mentions.handover(undefined, { agentId: "agt_2" })).toBeUndefined()
+    for (const origin of ["task", "schedule", "webhook", "slack", "github"])
+      expect(Mentions.handover({ ...chat, origin }, { agentId: "agt_2" })).toBeUndefined()
   })
 
   test("keeps each picked mention's item through edits, so two chats with one title stay apart", () => {

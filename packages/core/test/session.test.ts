@@ -242,7 +242,7 @@ describe("Session", () => {
   )
 
   it.live(
-    "a chat hands over to another main agent of its space and back to Ren, and a task's chat keeps its agent",
+    "a chat hands over to another main agent of its space and back to Ren, and a busy chat or a task's chat keeps its agent",
     () =>
       Effect.gen(function* () {
         const sessions = yield* Session.Service
@@ -255,7 +255,6 @@ describe("Session", () => {
           "outsider",
           { isSubagent: false },
         )
-        const global = yield* Seed.globalAgent(`main-${crypto.randomUUID().slice(0, 8)}`, { isSubagent: false })
         const id = Session.ID.create()
         yield* sessions.create(actor, { id, spaceId: owner.spaceId })
 
@@ -265,16 +264,16 @@ describe("Session", () => {
             _tag: "Primitive.NotFound",
           })
         expect((yield* sessions.get(actor, id)).agentId).toBe(expert)
-        expect((yield* sessions.assign(actor, id, { agentId: global })).agentId).toBeNull()
-        const started = yield* sessions.create(actor, {
-          id: Session.ID.create(),
-          spaceId: owner.spaceId,
-          agentId: global,
-        })
-        expect(started.agentId).toBeNull()
+        expect((yield* sessions.assign(actor, id, { agentId: null })).agentId).toBeNull()
 
-        const task = yield* chat(owner, "2026-01-01", { origin: "task", agent_id: expert })
-        expect((yield* Effect.flip(sessions.assign(actor, task, { agentId: null })))._tag).toBe("Primitive.Conflict")
+        const busy = yield* chat(owner, "2026-01-01", {}, { time_suspended: 1 })
+        const task = yield* chat(owner, "2026-01-01", { origin: "task" })
+        for (const refused of [busy, task]) {
+          expect((yield* Effect.flip(sessions.assign(actor, refused, { agentId: expert })))._tag).toBe(
+            "Primitive.Conflict",
+          )
+          expect((yield* sessions.get(actor, refused)).agentId).toBeNull()
+        }
       }),
   )
 

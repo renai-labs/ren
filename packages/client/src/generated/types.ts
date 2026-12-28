@@ -1001,11 +1001,7 @@ export type InfraUses = { apps?: Array<PrimitiveSlug>; agents?: Array<AgentName>
 
 export type TemplateInstallProblem = { code: TemplateInstallProblemCode; message: string; subject?: string }
 
-export type TemplateInstallReceipt = {
-  spaceId: SpaceID
-  onboardingSessionId?: SessionID
-  created: Array<TemplateInstallCreated>
-}
+export type TemplateInstallReceipt = { spaceId: SpaceID; created: Array<TemplateInstallCreated> }
 
 export type TaskEventStarted = { _tag: "started"; agentId: AgentID; sessionId: SessionID; mode: TaskStartMode }
 
