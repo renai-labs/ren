@@ -67,6 +67,7 @@ export const make = (
     OpenCodeServer.Instance,
     | "fetch"
     | "client"
+    | "models"
     | "shells"
     | "agents"
     | "skills"
@@ -141,13 +142,13 @@ export const make = (
       Object.fromEntries(ids.map((id): [string, SessionStatus.Info] => [id, { type: "busy" }])),
     ),
     models: Effect.gen(function* () {
-      const page = yield* api.model.list().pipe(Effect.orDie)
+      const available = yield* host.models
       const listed = (yield* catalog).endpoints
       const endpoints = new Map(listed.map((endpoint) => [endpoint.id, endpoint]))
       const renModels = new Map(
         listed.flatMap((endpoint) => endpoint.models.map((model) => [`${endpoint.id}/${model.id}`, model] as const)),
       )
-      return page.data
+      return available
         .filter((model) => model.enabled)
         .map((model) => {
           const endpoint = endpoints.get(model.providerID)

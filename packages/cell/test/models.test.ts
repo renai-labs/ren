@@ -62,6 +62,25 @@ it.live("Ren's catalog reaches OpenCode when it changes, and stays when a pull b
   }),
 )
 
+it.live(
+  "after OpenCode unloads its idle locations, the model list, a model change and a new chat still find Ren's models",
+  () =>
+    Effect.gen(function* () {
+      const opened = yield* SettingsHarness.open(TestSettings.layers())
+      const listed = Effect.map(opened.harness.chat.models, (models) => models.map((model) => model.id))
+      yield* opened.unloadLocations
+      expect(yield* listed).toContain("stub-model")
+      yield* opened.unloadLocations
+      yield* opened.harness.setModel(opened.sessionId, Option.some({ endpointId: "stub", modelId: "stub-other" }))
+      yield* opened.unloadLocations
+      const sessionId = RenSession.ID.create()
+      yield* opened.harness.start({ sessionId, harness: "opencode", interactive: true })
+      expect(yield* opened.client.session.get({ sessionID: Session.ID.make(sessionId) })).toMatchObject({
+        model: { providerID: "stub", id: "stub-model" },
+      })
+    }),
+)
+
 const ada = Auth.MemberID.create()
 
 const grace = Auth.MemberID.create()
