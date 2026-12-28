@@ -112,7 +112,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       ),
     )
     const session = await stack.session()
-    expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output)")
+    expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
     expect(await session.tool("shell", { command: "rm kept.txt" })).toContain("Permission denied: shell")
     expect(await session.tool("shell", { command: "cat kept.txt" })).toBe("kept\n")
   }, 600_000)

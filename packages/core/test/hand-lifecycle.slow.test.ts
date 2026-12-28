@@ -337,7 +337,7 @@ describe("environments of chats on a local sandbox brain", () => {
     const one = await started()
     const two = await started()
     await turn(one, "echo one > mine.txt")
-    expect(await turn(two, "ls")).toBe(JSON.stringify("(no output)"))
+    expect(await turn(two, "ls")).toBe(JSON.stringify("(no output, exit code 0)"))
     expect(await Bun.file(join(remote, one, "mine.txt")).text()).toBe("one\n")
   })
 

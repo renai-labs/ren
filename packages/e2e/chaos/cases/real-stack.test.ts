@@ -250,7 +250,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     test("a cell that crashes during a command: the command stops within the orphan time, and a start without the environment keeps it", async () => {
       const session = await stack().session()
-      expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output)")
+      expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.turn([ModelProvider.tool("shell", { command: "echo $$ > crash.pid; exec sleep 120" })])
       const pid = await pidOf(session, "crash.pid")
       const crashedAt = Date.now()
@@ -467,7 +467,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     // oxlint-disable-next-line ren/no-comments -- OpenCode's import API takes only a directory, so a restored session has no workspace yet (the TODO in the cell's OpenCode harness).
     test.todo("P5-08 a session with an environment whose cell lost its storage restores, and its next tool call runs in the same container folder", async () => {
       const session = await stack().session()
-      expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output)")
+      expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.synced()
       await stack().loseCellStorage()
       expect(await session.tool("shell", { command: "cat kept.txt; pwd" })).toBe(
