@@ -171,6 +171,20 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(ren.accessCalls(session.sessionId)).toBe(1)
   })
 
+  test("the cell keeps its own alarm while a command runs, so a crash then is recovered with no request", async () => {
+    const session = await begin()
+    const pidFile = join(first.directory, `${crypto.randomUUID()}.pid`)
+    const running = stub.script(shell(`echo $$ > ${pidFile}; sleep 4`))
+    await session.send(running)
+    await Effect.runPromise(Pid.read(pidFile))
+    // ast-grep-ignore: no-test-sleep -- OpenCode moves the alarm at a time that the test cannot see
+    await Bun.sleep(1_500)
+    const at = (await session.opened.state()).nextReconcileAt
+    await running.called(2)
+    expect(at).not.toBeNull()
+    expect((at ?? 0) - Date.now()).toBeLessThan(5_000)
+  })
+
   test("the full output of a long command, in the foreground or the background, is on the sandbox at the path OpenCode names", async () => {
     const session = await begin()
     const savedTo = (result: string) =>
