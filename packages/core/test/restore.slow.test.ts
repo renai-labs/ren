@@ -524,7 +524,7 @@ it.live(
           "synthetic",
           "interrupted",
           expect.stringMatching(
-            /^The subagent “Look” was interrupted when the chat moved to a new machine\. Its outcome is unknown: .* Check before retrying it\.$/,
+            /^The subagent “Look” was interrupted when the chat’s machine was updated or replaced\. Its outcome is unknown: .* Check before retrying it\.$/,
           ),
         ],
       ])

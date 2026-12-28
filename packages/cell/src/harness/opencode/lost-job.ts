@@ -83,7 +83,7 @@ const subjectOf = (job: Job) => {
 // oxlint-disable-next-line ren/no-comments -- What a restored chat is told about each job lost with its machine. The metadata and a command's description are those of OpenCode's own report, because clients end the work they show as running when they read them.
 export const notices = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) =>
   unreported(messages, inbox).map((job) => {
-    const told = `${subjectOf(job)} was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.`
+    const told = `${subjectOf(job)} was interrupted when the chat’s machine was updated or replaced. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.`
     return {
       text: told,
       description: job.source === "shell" ? job.name : told,

@@ -529,7 +529,7 @@ it.live(
         ),
       )(yield* target.opencode.session.inbox.list({ sessionID: SessionID.make(source.id) }))
       const unknown =
-        "was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it."
+        "was interrupted when the chat’s machine was updated or replaced. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it."
       expect(inbox.slice(1).map((item) => [item.payload.text, item.payload.metadata])).toEqual([
         [
           `The background command \`npm run build\` ${unknown}`,
