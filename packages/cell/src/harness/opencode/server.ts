@@ -90,6 +90,8 @@ export const open = Effect.fn("OpenCodeServer.open")(function* (
       createEmbeddedRoutes(ServerWorkerd.serverOptions(serverOptions), [
         ...replacements,
         ...ServerWorkerd.replacements(serverOptions),
+        // oxlint-disable-next-line ren/no-comments -- OpenCode moves the Durable Object's only alarm to 20 minutes after a workspace's last use. That alarm is the cell's, for sync and crash recovery, and Ren's workspace driver does nothing when a workspace is idle.
+        Workspace.node.replace(Workspace.configured({ keepWarm: 0, pollInterval: null })),
         ...Option.match(connections, {
           onNone: () => [],
           onSome: RenWorkspaceDriver.replacements,
