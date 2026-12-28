@@ -25,7 +25,7 @@ import {
 import { ChildProcessSpawner } from "effect/process"
 import type { HandConnections } from "../connections.js"
 
-const disconnectedNotice = new TextEncoder().encode("\n[environment disconnected: the command did not finish]\n")
+const disconnected = "[environment disconnected: the command did not finish]"
 
 const lostNotice = (bytes: number) =>
   new TextEncoder().encode(`\n[environment reconnected: ${bytes} bytes of output were lost]\n`)
@@ -180,16 +180,17 @@ export const make = (
         Effect.mapError(childProcessError("output")),
         Effect.onExit((exit) =>
           Effect.gen(function* () {
-            const disconnected =
+            const isDisconnected =
               !(yield* Deferred.isDone(exitReported)) && (Exit.isSuccess(exit) || !Cause.hasInterruptsOnly(exit.cause))
-            if (disconnected) yield* Queue.offer(stderrChunks, disconnectedNotice)
+            if (isDisconnected) yield* Queue.offer(stderrChunks, new TextEncoder().encode(`\n${disconnected}\n`))
             yield* Queue.end(stdoutChunks)
             yield* Queue.end(stderrChunks)
-            yield* Deferred.failCause(
+            // oxlint-disable-next-line ren/no-comments -- OpenCode shows the model this message as the reason the command ended.
+            yield* Deferred.fail(
               exitResult,
-              exit._tag === "Failure" && Cause.hasFails(exit.cause)
-                ? exit.cause
-                : Cause.fail(childProcessError("output")(new Error("The output ended before the process exited"))),
+              childProcessError("output")(
+                new Error(disconnected, { ...(Exit.isFailure(exit) && { cause: Cause.squash(exit.cause) }) }),
+              ),
             )
           }),
         ),
