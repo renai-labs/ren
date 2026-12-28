@@ -148,6 +148,7 @@ export const shellEnd = (shell: {
   readonly timeout?: boolean | undefined
 }) => {
   if (shell.state === "cancelled") return { text: "Stopped", failed: false }
+  if (shell.state === "interrupted") return { text: "Interrupted", failed: false }
   if (shell.timeout) return { text: "Timed out", failed: true }
   if (shell.exit) return { text: `Exited with code ${shell.exit}`, failed: true }
   if (shell.state === "error") return { text: "Failed", failed: true }

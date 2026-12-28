@@ -226,6 +226,44 @@ test("background work leaves out what a completion notice reports, and blocking 
   ])
 })
 
+test("a report that waits for the next prompt, as after a restore, already ends its background work", () => {
+  const shell = {
+    type: "tool",
+    id: "call_shell",
+    name: "shell",
+    state: {
+      status: "completed",
+      input: { command: "npm run build" },
+      metadata: { status: "running", shellID: "sh_lost" },
+      content: [{ type: "text", text: "started" }],
+    },
+    time: { created: 1 },
+  }
+  const loaded = transcript(sessions([{ id: "ses_root" }, { id: "ses_child", parentID: "ses_root" }]), "ses_root", [
+    assistant("msg_a", [subagent("call_child", "completed", { status: "running", sessionID: "ses_child" }), shell], 2),
+  ])
+  expect(Family.background(loaded, "ses_root").tasks.map((task) => task.id)).toEqual(["ses_child", "sh_lost"])
+  const report = (id: string, metadata: object) =>
+    Fixture.inbox({
+      id,
+      sessionID: "ses_root",
+      type: "synthetic",
+      delivery: "steer",
+      payload: { text: "interrupted", metadata: { ...metadata, state: "interrupted" } },
+      time: { created: 3 },
+    })
+  const restored: ChatState.State = {
+    ...loaded,
+    pending: {
+      ses_root: [
+        report("msg_b", { source: "subagent", childID: "ses_child" }),
+        report("msg_c", { source: "shell", jobID: "sh_lost" }),
+      ],
+    },
+  }
+  expect(Family.background(restored, "ses_root").tasks).toEqual([])
+})
+
 test("a blocking subagent without child metadata takes its id from the child titled by its description", () => {
   const family = sessions([
     { id: "ses_root" },

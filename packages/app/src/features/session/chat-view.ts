@@ -80,15 +80,11 @@ export function useWork(root: Session.ID) {
       ? message.content.filter((content): content is SessionMessage.Tool => content.type === "tool")
       : [],
   )
+  const ended = Family.reports(state, root)
   const reports = new Map<string | undefined, Report>(
-    messages.flatMap((message) =>
-      message.type === "synthetic" && message.metadata?.source === "subagent" && message.metadata.childID
-        ? [
-            [
-              message.metadata.childID,
-              { time: message.time.created, failed: message.metadata.state === "error" },
-            ] as const,
-          ]
+    ended.flatMap((report) =>
+      report.metadata.source === "subagent" && report.metadata.childID
+        ? [[report.metadata.childID, { time: report.created, failed: report.metadata.state === "error" }] as const]
         : [],
     ),
   )
@@ -140,17 +136,17 @@ export function useWork(root: Session.ID) {
       : [],
   )
   const exits = new Map(
-    messages.flatMap((message) =>
-      message.type === "synthetic" && message.metadata?.source === "shell"
-        ? [message.metadata.shellID, message.metadata.jobID].filter(Predicate.isString).map(
+    ended.flatMap((report) =>
+      report.metadata.source === "shell"
+        ? [report.metadata.shellID, report.metadata.jobID].filter(Predicate.isString).map(
             (id) =>
               [
                 id,
                 {
-                  at: millis(message.time.created),
-                  exit: message.metadata?.exit,
-                  state: message.metadata?.state,
-                  timeout: message.metadata?.timeout === true,
+                  at: millis(report.created),
+                  exit: report.metadata.exit,
+                  state: report.metadata.state,
+                  timeout: report.metadata.timeout === true,
                 },
               ] as const,
           )

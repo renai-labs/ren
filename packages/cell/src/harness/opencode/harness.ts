@@ -55,6 +55,7 @@ import { OpenCodeChat } from "./chat.js"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import type { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
+import { LostJob } from "./lost-job.js"
 import { OpenCodeServer } from "./server.js"
 import { InstructionEntries } from "./instruction-entries.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
@@ -183,8 +184,6 @@ const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(funct
 })
 
 const filesReset = "ren.files-reset"
-
-const lostJob = "ren.lost-job"
 
 const rejected = (error: { readonly message: string }) => new BrainRejectedError({ message: error.message })
 
@@ -866,33 +865,13 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
             // oxlint-disable-next-line ren/no-comments -- Background work that had not reported is lost with the old machine: its chat is told once, under the job's own report ID, and nothing runs it again.
             yield* Effect.forEach(
               data.chat.jobs ?? [],
-              (job) => {
-                const subjects: Readonly<Partial<Record<string, string>>> = {
-                  shell: `The background command \`${job.title ?? job.id}\``,
-                  subagent: `The subagent “${job.title ?? job.id}”`,
-                }
-                const what =
-                  subjects[job.kind] ?? `The background ${job.kind} job${job.title ? ` for ${job.title}` : ""}`
-                const endings: Readonly<Partial<Record<string, string>>> = {
-                  running:
-                    "was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
-                  completed: `finished before the chat moved to a new machine.${job.output ? `\n\n${job.output}` : ""}`,
-                  error: `failed before the chat moved to a new machine.${job.error ? `\n\n${job.error}` : ""}`,
-                }
-                const ended = endings[job.status] ?? "was cancelled before the chat moved to a new machine."
-                return server.sessions.synthetic({
+              (job) =>
+                server.sessions.synthetic({
                   sessionID: info.id,
                   id: SessionMessage.ID.make(job.notification_id),
-                  text: `${what} ${ended}`,
-                  description: `${what} ${ended.split("\n").at(0) ?? ended}`,
-                  metadata: {
-                    source: lostJob,
-                    jobID: job.id,
-                    state: job.status === "running" ? "interrupted" : job.status,
-                  },
+                  ...LostJob.notice(job),
                   resume: false,
-                })
-              },
+                }),
               { discard: true },
             )
             if (isLost)

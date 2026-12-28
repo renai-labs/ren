@@ -135,15 +135,30 @@ const isWork = (part: SessionMessage.Content): part is SessionMessage.Tool =>
 
 const started = (part: SessionMessage.Tool) => DateTime.toEpochMillis(part.time.ran ?? part.time.created)
 
+export interface Report {
+  readonly metadata: SessionMessage.SyntheticMetadata
+  readonly created: DateTime.Utc
+}
+
+// oxlint-disable-next-line ren/no-comments -- The reports of ended background work. One that still waits in the inbox counts too: after a restore it waits for the next prompt.
+export const reports = (state: ChatState.State, sessionID: string): ReadonlyArray<Report> =>
+  [...ChatState.messages(state, sessionID), ...ChatState.pending(state, sessionID)].flatMap((item) => {
+    if (item.type !== "synthetic") return []
+    const metadata = "payload" in item ? item.payload.metadata : item.metadata
+    return metadata?.source === "subagent" || metadata?.source === "shell"
+      ? [{ metadata, created: item.time.created }]
+      : []
+  })
+
 export const background = (state: ChatState.State, sessionID: string): Background => {
   const messages = ChatState.messages(state, sessionID)
   const completed = new Set(
-    messages.flatMap((message) => {
-      if (message.type !== "synthetic" || !message.metadata) return []
-      if (message.metadata.source === "subagent") return message.metadata.childID ? [message.metadata.childID] : []
-      if (message.metadata.source !== "shell") return []
-      return [message.metadata.shellID, message.metadata.jobID].filter(Predicate.isString)
-    }),
+    reports(state, sessionID).flatMap((report) =>
+      (report.metadata.source === "subagent"
+        ? [report.metadata.childID]
+        : [report.metadata.shellID, report.metadata.jobID]
+      ).filter(Predicate.isString),
+    ),
   )
   const running = messages.flatMap((message) =>
     message.type === "assistant"

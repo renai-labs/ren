@@ -445,11 +445,12 @@ it.live(
         )).at(0),
       )
       const messages = yield* synced(source.database, source.id)
+      const child = Session.ID.create()
       const job = (kind: string, status: string, title: string, result: { output?: string; error?: string } = {}) => ({
         notification_id: SessionMessage.ID.create(),
         id: `job_${kind}`,
         session_id: source.id,
-        child_session_id: null,
+        child_session_id: kind === "subagent" ? child : null,
         kind,
         title,
         status,
@@ -486,18 +487,27 @@ it.live(
             type: Schema.String,
             payload: Schema.Struct({
               text: Schema.String,
-              metadata: Schema.Struct({ source: Schema.String, state: Schema.String }),
+              metadata: Schema.Struct({
+                source: Schema.String,
+                jobID: Schema.String,
+                childID: Schema.optionalKey(Schema.String),
+                state: Schema.String,
+              }),
             }),
           }),
         ),
       )(yield* target.opencode.session.inbox.list({ sessionID: SessionID.make(source.id) }))
       expect<ReadonlyArray<ReadonlyArray<unknown>>>(
-        inbox.map((item) => [item.id, item.type, item.payload.metadata.source, item.payload.metadata.state]),
+        inbox.map((item) => [item.id, item.type, item.payload.metadata]),
       ).toEqual([
-        [jobs[0]?.notification_id, "synthetic", "ren.lost-job", "interrupted"],
-        [jobs[1]?.notification_id, "synthetic", "ren.lost-job", "completed"],
-        [jobs[2]?.notification_id, "synthetic", "ren.lost-job", "error"],
-        [jobs[3]?.notification_id, "synthetic", "ren.lost-job", "cancelled"],
+        [jobs[0]?.notification_id, "synthetic", { source: "shell", jobID: "job_shell", state: "interrupted" }],
+        [
+          jobs[1]?.notification_id,
+          "synthetic",
+          { source: "subagent", jobID: "job_subagent", childID: child, state: "completed" },
+        ],
+        [jobs[2]?.notification_id, "synthetic", { source: "image", jobID: "job_image", state: "error" }],
+        [jobs[3]?.notification_id, "synthetic", { source: "codemode", jobID: "job_codemode", state: "cancelled" }],
       ])
       expect(inbox.map((item) => item.payload.text)).toEqual([
         "The background command `npm run build` was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
