@@ -511,13 +511,21 @@ it.live(
       const restored = yield* chat.read
       yield* chat.idle
       const inbox = Schema.decodeUnknownSync(
-        Schema.Array(Schema.Struct({ type: Schema.String, payload: Schema.Struct({ text: Schema.String }) })),
+        Schema.Array(
+          Schema.Struct({
+            type: Schema.String,
+            payload: Schema.Struct({ text: Schema.String, metadata: Schema.Struct({ state: Schema.String }) }),
+          }),
+        ),
       )(yield* chat.chat("/inbox"))
       expect(restored.children).toHaveLength(1)
-      expect(inbox.map((item) => [item.type, item.payload.text])).toEqual([
+      expect(inbox.map((item) => [item.type, item.payload.metadata.state, item.payload.text])).toEqual([
         [
           "synthetic",
-          expect.stringMatching(/^The subagent “Look” was interrupted when the chat moved to a new machine/),
+          "interrupted",
+          expect.stringMatching(
+            /^The subagent “Look” was interrupted when the chat moved to a new machine\. Its outcome is unknown: .* Check before retrying it\.$/,
+          ),
         ],
       ])
       expect([parent.calls.length, child.calls.length]).toEqual(calls)

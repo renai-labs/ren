@@ -878,7 +878,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                   subjects[job.kind] ?? `The background ${job.kind} job${job.title ? ` for ${job.title}` : ""}`
                 const endings: Readonly<Partial<Record<string, string>>> = {
                   running:
-                    "was interrupted when the chat moved to a new machine. It did not finish and does not run again.",
+                    "was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
                   completed: `finished before the chat moved to a new machine.${job.output ? `\n\n${job.output}` : ""}`,
                   error: `failed before the chat moved to a new machine.${job.error ? `\n\n${job.error}` : ""}`,
                 }
@@ -888,7 +888,11 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                   id: SessionMessage.ID.make(job.notification_id),
                   text: `${what} ${ended}`,
                   description: `${what} ${ended.split("\n").at(0) ?? ended}`,
-                  metadata: { source: lostJob, jobID: job.id, kind: job.kind, status: job.status },
+                  metadata: {
+                    source: lostJob,
+                    jobID: job.id,
+                    state: job.status === "running" ? "interrupted" : job.status,
+                  },
                   resume: false,
                 })
               },
