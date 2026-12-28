@@ -6,7 +6,7 @@ import { BrainToken } from "@ren/host-api/brain-token"
 import { Sync } from "@ren/schema/sync"
 import { Seed } from "@ren/core/testing"
 import { Brain } from "@ren/schema/brain"
-import { Deferred, Duration, Effect, Fiber, Layer } from "effect"
+import { Deferred, Duration, Effect, Fiber, Layer, Schema } from "effect"
 import { TestClock } from "effect/testing"
 import { join } from "node:path"
 import { OpenCodeSyncTest } from "./lib/opencode-sync.js"
@@ -254,6 +254,42 @@ describe("OpenCodeSync", () => {
           })
         }
       }),
+  )
+
+  it.live("a message that OpenCode finishes during a pass syncs with the parts of the same moment", () =>
+    Effect.gen(function* () {
+      const host = yield* OpenCodeSyncTest.setup()
+      yield* host.turn(host.root)
+      const message = host.db.query<{ id: string }, []>("select id from session_message where type = 'assistant'").get()
+      if (!message) return yield* Effect.die(new Error("The turn has no answer"))
+      const written = { count: 0 }
+      const sync = yield* host.sync({
+        reader: {
+          read: (evaluate) => {
+            const value = host.reader.read(evaluate)
+            written.count += 1
+            host.db.run("update session_message set data = json_set(data, '$.finish', ?) where id = ?", [
+              `write ${written.count}`,
+              message.id,
+            ])
+            host.db.run("update session_part set data = json_set(data, '$.text', ?) where message_id = ?", [
+              `write ${written.count}`,
+              message.id,
+            ])
+            return value
+          },
+        },
+      })
+      yield* sync.step()
+      const synced = (yield* SyncTest.remote(host.root)).messages.find((row) => row.id === message.id)
+      const data = Schema.decodeUnknownSync(
+        Schema.fromJsonString(
+          Schema.Struct({ finish: Schema.String, content: Schema.Array(Schema.Struct({ text: Schema.String })) }),
+        ),
+      )(synced?.data)
+      expect(data.finish).toStartWith("write ")
+      expect(data.content.map((part) => part.text)).toEqual([data.finish])
+    }),
   )
 
   it.live("a commit records the OpenCode version that wrote the rows", () =>

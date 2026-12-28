@@ -140,7 +140,10 @@ const Snapshot = Schema.Struct({
 
 const Revert = Schema.fromJsonString(Schema.Struct({ messageID: Schema.String }))
 
-const Parts = Schema.Array(Schema.Struct({ data: Schema.String }))
+const StoredMessage = Schema.Struct({
+  rows: Schema.Array(Sync.OpenCodeMessageRow),
+  parts: Schema.Array(Schema.Struct({ data: Schema.String })),
+})
 
 const inboxColumns = Object.keys(Sync.OpenCodeInboxRow.fields)
 
@@ -198,22 +201,22 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
     let rows: Array<Sync.OpenCodeMessageRow> = []
     let bytes = envelopeBytes
     for (const message of ids) {
-      const row = yield* first(
-        Sync.OpenCodeMessageRow,
-        `select ${messageColumns.join(", ")} from session_message where session_id = ? and id = ?`,
-        params.id,
-        message.id,
-      )
-      if (Option.isNone(row)) continue
-      const parts =
-        row.value.type === "assistant"
-          ? yield* read((query) => [
-              ...query("select data from session_part where message_id = ? order by ordinal", message.id),
-            ]).pipe(Effect.flatMap((rows) => decode(Parts, rows)))
-          : []
+      // oxlint-disable-next-line ren/no-comments -- One read, so OpenCode writes nothing between a message and its parts.
+      const found = yield* read((query) => ({
+        rows: [
+          ...query(
+            `select ${messageColumns.join(", ")} from session_message where session_id = ? and id = ?`,
+            params.id,
+            message.id,
+          ),
+        ].map(withoutNul),
+        parts: [...query("select data from session_part where message_id = ? order by ordinal", message.id)],
+      })).pipe(Effect.flatMap((value) => decode(StoredMessage, value)))
+      const row = found.rows.at(0)
+      if (!row) continue
       const stored = yield* OpenCodeRows.withParts(
-        row.value,
-        parts.map((part) => part.data),
+        row,
+        found.parts.map((part) => part.data),
       ).pipe(
         Effect.mapError(
           (error) => new SyncError({ reason: "read", message: `A host database row is invalid: ${error.message}` }),
