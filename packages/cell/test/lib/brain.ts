@@ -96,6 +96,7 @@ export const make = Effect.fnUntraced(function* (
         HotReload.Service.of({
           pull: Ref.update(pulls, (count) => count + 1),
           push: Ref.update(pulls, (count) => count + 1),
+          ensureChat: () => Effect.succeed(true),
           tick: Effect.void,
         }),
       ),
@@ -125,6 +126,7 @@ export const make = Effect.fnUntraced(function* (
           closedIdle: Ref.make(false),
           pulledAt: Ref.make(Option.none<DateTime.Utc>()),
           touched: Ref.make<ReadonlySet<string>>(new Set()),
+          inFlight: Ref.make<ReadonlyArray<Session.ID>>([]),
         }),
       ),
       Layer.effect(Sync.Service, Sync.make(Option.none())),

@@ -28,6 +28,7 @@ export interface Interface {
   readonly pull: Effect.Effect<void>
   readonly push: Effect.Effect<void>
   readonly tick: Effect.Effect<void>
+  readonly ensureChat: (chat: Session.ID) => Effect.Effect<boolean>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/cell/HotReload") {}
@@ -49,7 +50,13 @@ export const layer = Layer.effect(
     const catalog = yield* ModelCatalog.Service
     const connections = yield* Effect.serviceOption(HandConnections.Service)
     const url = info.vars.REN_URL
-    if (!url) return Service.of({ pull: Effect.void, push: Effect.void, tick: Effect.void })
+    if (!url)
+      return Service.of({
+        pull: Effect.void,
+        push: Effect.void,
+        tick: Effect.void,
+        ensureChat: () => Effect.succeed(true),
+      })
     const host = yield* HostToken.client(url).pipe(
       Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
     )
@@ -68,13 +75,19 @@ export const layer = Layer.effect(
       if (yield* fence.isRetired) return
       const token = yield* hostToken.current
       if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid host token; it skips a pull")
-      const sessions = yield* Effect.scoped(
+      const inFlight = yield* Ref.get(activity.inFlight)
+      const held = yield* Effect.scoped(
         Effect.gen(function* () {
           const opened = yield* harness.getIfOpen
-          if (Option.isNone(opened)) return []
-          return yield* opened.value.sessions
+          return Option.isNone(opened) ? Option.none() : Option.some(yield* opened.value.sessions)
         }),
       )
+      const sessions = Option.getOrElse(held, () => [])
+      const roots = sessions.filter((session) => session.root).map((session) => Session.ID.make(session.id))
+      const loaded = yield* Option.match(held, {
+        onNone: () => Effect.map(settings.chats, (chats) => chats.map((chat) => chat.id)),
+        onSome: () => Effect.succeed(roots),
+      })
       // oxlint-disable-next-line ren/no-comments -- A chat that the harness does not hold now is named at a later pull, when it does.
       const touched = yield* Ref.modify(activity.touched, (all) => {
         const named = new Set(sessions.flatMap((session) => (all.has(session.id) ? [session.id] : [])))
@@ -93,7 +106,8 @@ export const layer = Layer.effect(
               background: session.background,
               ...(touched.has(session.id) && { touched: true }),
             })),
-            roots: sessions.filter((session) => session.root).map((session) => Session.ID.make(session.id)),
+            roots,
+            chatsNeeded: [...new Set([...inFlight, ...loaded])],
             ...(Option.isSome(received) && { appsFingerprint: received.value }),
           },
         })
@@ -178,6 +192,7 @@ export const layer = Layer.effect(
     )
 
     const locked = pulls.withPermit(pull)
+    const isKnown = (chat: Session.ID) => Effect.map(settings.chats, (chats) => chats.some((each) => each.id === chat))
     const scope = yield* Effect.scope
     // oxlint-disable-next-line ren/no-comments -- A push during a running pull marks one more pull, which starts when the running one ends; more pushes in that time add nothing. The caller never waits.
     const state = yield* Ref.make({ running: false, again: false })
@@ -210,6 +225,14 @@ export const layer = Layer.effect(
           return
         yield* push
       }),
+      ensureChat: (chat) =>
+        pulls.withPermit(
+          Effect.gen(function* () {
+            if (yield* isKnown(chat)) return true
+            yield* pull
+            return yield* isKnown(chat)
+          }),
+        ),
     })
   }),
 )

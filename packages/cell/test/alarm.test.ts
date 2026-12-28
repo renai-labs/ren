@@ -18,6 +18,7 @@ import {
 } from "effect"
 import { TestClock } from "effect/testing"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
+import type { Session } from "@ren/schema/session"
 import { Cell } from "../src/cell.js"
 import { Harness } from "../src/harness/harness.js"
 import { OpenCodeChat } from "../src/harness/opencode/chat.js"
@@ -46,6 +47,7 @@ const setup = Effect.gen(function* () {
     closedIdle: yield* Ref.make(false),
     pulledAt: yield* Ref.make(Option.none<DateTime.Utc>()),
     touched: yield* Ref.make<ReadonlySet<string>>(new Set()),
+    inFlight: yield* Ref.make<ReadonlyArray<Session.ID>>([]),
   })
   const sync = yield* Sync.make(
     Option.some({

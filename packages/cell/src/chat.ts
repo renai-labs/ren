@@ -432,6 +432,8 @@ const handlers = Layer.mergeAll(
                   Effect.catchTags({
                     BrainRejectedError: (error) => Effect.fail(new InvalidRequestError({ message: error.message })),
                     SessionNotStartedError: (error) => Effect.fail(new NotFoundError({ message: error.message })),
+                    SyncUnavailableError: (error) =>
+                      Effect.fail(new UnavailableError({ message: error.message, retryAfterMs: 2000 })),
                   }),
                 )
             }),

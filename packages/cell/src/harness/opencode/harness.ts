@@ -273,7 +273,7 @@ const resolve = (
     onSome: (chats) =>
       readModelLookup(client).pipe(
         Effect.flatMap((lookup) => chats.resolve(sessionId, Option.fromNullishOr(override), lookup, defaults)),
-        Effect.mapError(rejected),
+        Effect.catchTag("BrainSettings.Unconfigured", (error) => Effect.fail(rejected(error))),
       ),
   })
 

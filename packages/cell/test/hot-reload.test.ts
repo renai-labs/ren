@@ -12,7 +12,7 @@ import { App } from "@ren/schema/app"
 import { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
-import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Tracer } from "effect"
+import { Context, Effect, Fiber, Layer, Option, Ref, Schedule, Schema, Struct, Tracer } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -160,6 +160,7 @@ const open = Effect.fnUntraced(function* (
     reply: PullReply
     hold?: { readonly entered: PromiseWithResolvers<void>; readonly release: PromiseWithResolvers<void> }
     retired?: boolean
+    down?: boolean
   } = { reply }
   const token = yield* Effect.promise(() => FakeRen.hostToken())
   const server = yield* Effect.acquireRelease(
@@ -170,7 +171,9 @@ const open = Effect.fnUntraced(function* (
         fetch: async (request) => {
           if (new URL(request.url).pathname !== "/host/pull") return new Response(null, { status: 404 })
           if (request.headers.get("authorization") !== `Bearer ${token}`) return new Response(null, { status: 401 })
-          requests.push(Schema.decodeUnknownSync(PullRequest)(await request.json()))
+          const payload = Schema.decodeUnknownSync(PullRequest)(await request.json())
+          requests.push(payload)
+          if (state.down) return new Response("Ren is down", { status: 503 })
           if (state.retired)
             return Response.json(
               Schema.encodeSync(GenerationRetiredError)(
@@ -184,7 +187,9 @@ const open = Effect.fnUntraced(function* (
             hold.entered.resolve()
             await hold.release.promise
           }
-          return Response.json(Schema.encodeSync(Schema.toCodecJson(PullReply))(state.reply))
+          const answered = state.reply
+          const chats = FakeRen.chatsOf(payload, answered)
+          return Response.json(Schema.encodeSync(Schema.toCodecJson(PullReply))(Struct.assign(answered, { chats })))
         },
       }),
     ),
@@ -299,15 +304,34 @@ const open = Effect.fnUntraced(function* (
   )
   yield* Context.get(services, ModelStore.Service).keepHostToken(token)
   const path = join(directory, "ren:apps")
+  const activity = Context.get(services, Cell.Activity)
+  const reload = Context.get(services, HotReload.Service)
+  const harness = Context.get(services, Harness.Service)
+  const holdInFlight = (chat: Session.ID) =>
+    Cell.holdInFlight(chat).pipe(Effect.provideService(Cell.Activity, activity))
   return {
     path,
     directory,
     requests,
     writes,
     resets,
-    activity: Context.get(services, Cell.Activity),
-    reload: Context.get(services, HotReload.Service),
-    harness: Context.get(services, Harness.Service),
+    activity,
+    reload,
+    harness,
+    holdInFlight,
+    settings: Context.get(services, ChatSettings.Service),
+    start: (sessionId: Session.ID) =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          yield* holdInFlight(sessionId)
+          yield* reload.pull
+          const instance = yield* harness.get
+          yield* instance.start({ sessionId, harness: "opencode", interactive: true })
+        }),
+      ),
+    setDown: (down: boolean) => {
+      state.down = down
+    },
     holdNextPull: () => {
       const hold = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() }
       state.hold = hold
@@ -354,7 +378,7 @@ it.live("a pull names the catalog the brain got, and a reply without one keeps i
     yield* opened.reload.pull
     opened.answer()
     yield* opened.reload.pull
-    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [] }
+    const request = { version: "test", keyIds: expect.any(Array), sessions: [], roots: [], chatsNeeded: [] }
     expect(opened.requests).toEqual([request, { ...request, appsFingerprint: catalog.fingerprint }])
     expect(yield* opened.saved).toEqual(catalog)
   }),
@@ -473,7 +497,7 @@ it.live("a catalog that a pull saved but could not apply reaches the open chat a
     yield* opened.reload.pull
     const harness = yield* opened.harness.get
     const sessionId = Session.ID.create()
-    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    yield* opened.start(sessionId)
     const applied = Effect.map(
       harness.configuration,
       (all) => all.find((location) => location.directory.endsWith(sessionId))?.appFingerprint,
@@ -530,7 +554,7 @@ it.live(
       yield* opened.reload.pull
       const harness = yield* opened.harness.get
       const sessionId = Session.ID.create()
-      yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+      yield* opened.start(sessionId)
       const client = yield* OpenCodeServer.client(harness.fetch)
       const sessionID = SessionID.make(sessionId)
       expect(
@@ -579,7 +603,7 @@ it.live(
       yield* opened.reload.pull
       const harness = yield* opened.harness.get
       const sessionId = Session.ID.create()
-      yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+      yield* opened.start(sessionId)
       const client = yield* OpenCodeServer.client(harness.fetch)
       const sessionID = SessionID.make(sessionId)
       const turn = Effect.fnUntraced(function* () {
@@ -623,14 +647,17 @@ it.live(
       })
       const opened = yield* open({ active: true })
       yield* opened.reload.pull
-      const harness = yield* opened.harness.get
+      yield* opened.harness.get
       const held = Session.ID.create()
-      yield* harness.start({ sessionId: held, harness: "opencode", interactive: true })
+      yield* opened.start(held)
       const chat = (id: Session.ID) => ({ id, agent: null, archived: false })
       const chats = [chat(held), ...Array.from({ length: 20 }, () => chat(Session.ID.create()))]
+      yield* Effect.forEach(chats, (each) => opened.holdInFlight(each.id), { discard: true })
       opened.answer(undefined, { chats })
       yield* opened.reload.pull
-      const added = [...chats, chat(Session.ID.create())]
+      const late = Session.ID.create()
+      yield* opened.holdInFlight(late)
+      const added = [...chats, chat(late)]
       const changed = TestSettings.layers({ ren: { instructions: "Changed." } })
       const applied = Effect.fnUntraced(function* (update: Partial<Omit<PullReply, "apps">>) {
         opened.answer(undefined, update)
@@ -667,9 +694,9 @@ it.live("a chat that could not get its settings gets them at the next pull, also
   Effect.gen(function* () {
     const opened = yield* open({ active: true })
     yield* opened.reload.pull
-    const harness = yield* opened.harness.get
+    yield* opened.harness.get
     const sessionId = Session.ID.create()
-    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    yield* opened.start(sessionId)
     opened.answer(undefined, {
       chats: [{ id: sessionId, agent: null, archived: false }],
       layers: TestSettings.layers({ ren: { instructions: "Changed." } }),
@@ -693,6 +720,7 @@ it.live("a chat that Ren changed while OpenCode did not hold it gets the change 
     const session = { ...recorded.session, directory: join(opened.directory, recorded.session.id) }
     yield* Effect.promise(() => mkdir(session.directory, { recursive: true }))
     const chats = [{ id: Session.ID.make(session.id), agent: null, archived: false }]
+    yield* opened.holdInFlight(Session.ID.make(session.id))
     opened.answer(undefined, { chats, layers: TestSettings.layers({ ren: { instructions: "Before restore." } }) })
     yield* opened.reload.pull
     const harness = yield* opened.harness.get
@@ -726,7 +754,7 @@ it.live("a busy chat that Ren deleted is interrupted and dropped, and its model 
     yield* opened.reload.pull
     const harness = yield* opened.harness.get
     const sessionId = Session.ID.create()
-    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    yield* opened.start(sessionId)
     const client = yield* OpenCodeServer.client(harness.fetch)
     const sessionID = SessionID.make(sessionId)
     const held = Shared.stub().script({ hold: true, tools: [{ name: "todowrite", input: { todos: [] } }] })
@@ -747,7 +775,7 @@ it.live("a pull names only root chats, so Ren never deletes a running subagent t
     yield* opened.reload.pull
     const harness = yield* opened.harness.get
     const sessionId = Session.ID.create()
-    yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+    yield* opened.start(sessionId)
     const client = yield* OpenCodeServer.client(harness.fetch)
     const stub = Shared.stub()
     const child = stub.script({ hold: true })
@@ -760,7 +788,82 @@ it.live("a pull names only root chats, so Ren never deletes a running subagent t
       .pipe(Effect.orDie)
     yield* Effect.promise(() => child.called())
     yield* opened.reload.pull
-    expect(opened.requests.at(-1)?.roots).toEqual([sessionId])
+    expect(opened.requests.at(-1)).toMatchObject({ roots: [sessionId], chatsNeeded: [sessionId] })
+  }),
+)
+
+const agents = TestSettings.layers({
+  agents: [
+    TestSettings.agent("ren", {}, { isSubagent: false }),
+    TestSettings.agent("build", {}, { isSubagent: false }),
+  ],
+})
+
+it.live("a chat that starts keeps its agent through every pull until its last start ends", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const sessionId = Session.ID.create()
+    opened.answer(undefined, { layers: agents, chats: [{ id: sessionId, agent: "build", archived: false }] })
+    const harness = yield* opened.harness.get
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* opened.holdInFlight(sessionId)
+        yield* Effect.scoped(opened.holdInFlight(sessionId).pipe(Effect.andThen(opened.reload.pull)))
+        yield* opened.reload.pull
+        yield* harness.start({ sessionId, harness: "opencode", interactive: true })
+      }),
+    )
+    expect((yield* harness.chat.get(sessionId)).agent).toBe("build")
+    expect(yield* Ref.get(opened.activity.inFlight)).toEqual([])
+  }),
+)
+
+it.live("a start whose pull failed starts nothing and can be tried again; the retry runs the chat's agent", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    const sessionId = Session.ID.create()
+    opened.answer(undefined, { layers: agents, chats: [{ id: sessionId, agent: "build", archived: false }] })
+    yield* opened.reload.pull
+    const harness = yield* opened.harness.get
+    opened.setDown(true)
+    expect((yield* opened.start(sessionId).pipe(Effect.flip))._tag).toBe("SyncUnavailableError")
+    expect(yield* harness.transcript.has(sessionId)).toBe(false)
+    opened.setDown(false)
+    yield* opened.start(sessionId)
+    expect((yield* harness.chat.get(sessionId)).agent).toBe("build")
+  }),
+)
+
+it.live("a chat that opens during a pull that does not name it still gets its settings", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    yield* opened.harness.get
+    const sessionId = Session.ID.create()
+    yield* opened.settings.save(agents, [{ id: sessionId, agent: "build", archived: false }])
+    opened.answer(undefined, { layers: agents, chats: [{ id: sessionId, agent: "build", archived: false }] })
+    const hold = opened.holdNextPull()
+    yield* Effect.addFinalizer(() => Effect.sync(hold.release))
+    const pulling = yield* opened.reload.pull.pipe(Effect.forkScoped)
+    yield* hold.entered
+    yield* opened.holdInFlight(sessionId)
+    const ensured = yield* opened.reload.ensureChat(sessionId).pipe(Effect.forkScoped({ startImmediately: true }))
+    hold.release()
+    yield* Fiber.join(pulling)
+    expect(yield* Fiber.join(ensured)).toBe(true)
+    expect((yield* opened.settings.chats).map((chat) => [chat.id, chat.agent])).toEqual([[sessionId, "build"]])
+    expect(opened.requests.map((request) => request.chatsNeeded)).toEqual([[], [sessionId]])
+  }),
+)
+
+it.live("chats that open together share one pull", () =>
+  Effect.gen(function* () {
+    const opened = yield* open({ active: true })
+    yield* opened.harness.get
+    const chats = Array.from({ length: 5 }, () => Session.ID.create())
+    yield* Effect.forEach(chats, opened.holdInFlight, { discard: true })
+    const ensured = yield* Effect.forEach(chats, opened.reload.ensureChat, { concurrency: "unbounded" })
+    expect(ensured).toEqual(chats.map(() => true))
+    expect(opened.requests.map((request) => request.chatsNeeded)).toEqual([chats])
   }),
 )
 
@@ -768,15 +871,7 @@ it.live("a pull that finishes after the harness closes does not reopen it to off
   Effect.gen(function* () {
     const opened = yield* open({ active: true })
     yield* opened.reload.pull
-    yield* Effect.scoped(
-      Effect.flatMap(opened.harness.get, (harness) =>
-        harness.start({
-          sessionId: Session.ID.create(),
-          harness: "opencode",
-          interactive: true,
-        }),
-      ),
-    )
+    yield* opened.start(Session.ID.create())
     const hold = opened.holdNextPull()
     yield* Effect.addFinalizer(() => Effect.sync(hold.release))
     const pulling = yield* opened.reload.pull.pipe(Effect.forkScoped)
@@ -796,11 +891,7 @@ it.live("a pull while the harness is closed reaches the chat when the harness op
     const chats = [{ id: sessionId, agent: null, archived: false }]
     opened.answer(undefined, { layers: TestSettings.layers({ ren: { instructions: "Before close." } }), chats })
     yield* opened.reload.pull
-    yield* Effect.scoped(
-      Effect.flatMap(opened.harness.get, (harness) =>
-        harness.start({ sessionId, harness: "opencode", interactive: true }),
-      ),
-    )
+    yield* opened.start(sessionId)
     yield* opened.harness.close
     opened.answer(undefined, {
       layers: TestSettings.layers({ ren: { instructions: "While closed." } }),

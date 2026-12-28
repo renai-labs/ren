@@ -159,7 +159,7 @@ interface Transcript {
   readonly has: (chat: Session.ID) => Effect.Effect<boolean>
   readonly start: (
     input: Omit<Session.StartInput, "hand"> & { readonly directory?: string },
-  ) => Effect.Effect<void, BrainRejectedError>
+  ) => Effect.Effect<void, BrainRejectedError | SyncUnavailableError>
   readonly restore: (data: {
     readonly chat: Sync.RestoredChat
     readonly session: Sync.OpenCodeSessionRow
@@ -183,7 +183,7 @@ export interface Instance {
   readonly setModel: (
     sessionId: string,
     model: Option.Option<Session.Model>,
-  ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError>
+  ) => Effect.Effect<void, BrainRejectedError | SessionNotStartedError | SyncUnavailableError>
   readonly sessions: Effect.Effect<ReadonlyArray<SessionState>>
   readonly onTurn: (hooks: {
     readonly started: (sessionId: string) => Effect.Effect<void>

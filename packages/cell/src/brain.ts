@@ -99,6 +99,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
+            yield* Cell.holdInFlight(request.payload.sessionId)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
             yield* configured
@@ -121,6 +122,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
         handle(
           Effect.gen(function* () {
             yield* admitted
+            yield* Cell.holdInFlight(request.params.id)
             const hotReload = yield* HotReload.Service
             yield* hotReload.pull
             yield* configured
@@ -142,6 +144,7 @@ export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
       .handle("brain.setModel", (request) =>
         handle(
           Effect.gen(function* () {
+            yield* Cell.holdInFlight(request.params.id)
             yield* configured
             const restore = yield* Restore.Service
             yield* restore

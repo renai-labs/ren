@@ -1,6 +1,7 @@
 export * as Settings from "./settings.js"
 
 import { Database } from "@ren/db/database"
+import type { Agent } from "@ren/schema/agent"
 import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
 import { SessionSettings } from "@ren/schema/session/settings"
@@ -23,7 +24,7 @@ export interface Pulled {
 }
 
 export interface Interface {
-  readonly pull: (brainId: Brain.ID) => Effect.Effect<Pulled, NotFound>
+  readonly pull: (brainId: Brain.ID, chatsNeeded?: ReadonlyArray<Session.ID>) => Effect.Effect<Pulled, NotFound>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Settings") {}
@@ -39,7 +40,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
 
     return Service.of({
-      pull: Effect.fn("Settings.pull")(function* (brainId: Brain.ID) {
+      pull: Effect.fn("Settings.pull")(function* (brainId: Brain.ID, chatsNeeded?: ReadonlyArray<Session.ID>) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             const brain = (yield* transaction
@@ -50,6 +51,10 @@ export const layer = Layer.effect(
               .from(Database.Schema.brain)
               .where(eq(Database.Schema.brain.id, brainId))).at(0)
             if (!brain) return yield* new NotFound({ message: `Brain ${brainId} not found.` })
+            const isRootOfBrain = and(
+              eq(Database.Schema.agent_session.brain_id, brainId),
+              isNull(Database.Schema.agent_session.parent_id),
+            )
             const sessions = yield* transaction
               .select({
                 id: Database.Schema.agent_session.id,
@@ -57,14 +62,13 @@ export const layer = Layer.effect(
                 archivedAt: Database.Schema.agent_session.archived_at,
               })
               .from(Database.Schema.agent_session)
-              .where(
-                and(
-                  eq(Database.Schema.agent_session.brain_id, brainId),
-                  isNull(Database.Schema.agent_session.parent_id),
-                ),
-              )
+              .where(and(isRootOfBrain, chatsNeeded && inArray(Database.Schema.agent_session.id, [...chatsNeeded])))
               .orderBy(asc(Database.Schema.agent_session.created_at), asc(Database.Schema.agent_session.id))
-            const owned = sessions.flatMap((session) => (session.agentId ? [session.agentId] : []))
+            const agentIds = (yield* transaction
+              .selectDistinct({ agentId: Database.Schema.agent_session.agent_id })
+              .from(Database.Schema.agent_session)
+              .where(isRootOfBrain)).map((row) => row.agentId)
+            const owned = agentIds.flatMap((agentId) => (agentId ? [agentId] : []))
             const rows = yield* transaction
               .select({
                 ownerId: Database.Schema.settings.owner_id,
@@ -111,12 +115,9 @@ export const layer = Layer.effect(
             const primaries = new Map(
               agents.flatMap((agent) => (agent.isSubagent ? [] : [[agent.id, agent.name] as const])),
             )
-            const chats = sessions.map((session) => ({
-              id: session.id,
-              agent: (session.agentId && primaries.get(session.agentId)) ?? globalPrimary?.name ?? null,
-              archived: Boolean(session.archivedAt),
-            }))
-            const used = new Set(chats.flatMap((chat) => (chat.agent ? [chat.agent] : [])))
+            const nameOf = (agentId: Agent.ID | null) =>
+              (agentId && primaries.get(agentId)) ?? globalPrimary?.name ?? null
+            const used = new Set(agentIds.map(nameOf))
             const layer = (ownerId: string) => {
               const row = rows.find((each) => each.ownerId === ownerId)
               return row ? withSettings({ hash: row.hash }, row.settings) : Effect.succeed({ hash: null })
@@ -140,7 +141,11 @@ export const layer = Layer.effect(
                     ),
                 ),
               } satisfies SessionSettings.Layers,
-              chats,
+              chats: sessions.map((session) => ({
+                id: session.id,
+                agent: nameOf(session.agentId),
+                archived: Boolean(session.archivedAt),
+              })),
             }
           }),
         )

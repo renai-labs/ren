@@ -60,10 +60,9 @@ export const open = Effect.fnUntraced(function* (
     yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage()))),
     ChatSettings.Service,
   )
-  yield* settings.save(
-    TestSettings.layers({ ren }),
-    drives ? [{ id: sessionId, agent: null, archived: false, drives }] : [],
-  )
+  yield* settings.save(TestSettings.layers({ ren }), [
+    { id: sessionId, agent: null, archived: false, ...(drives && { drives }) },
+  ])
   const endpoints = Shared.access(undefined, stub.url).endpoints
   const host = yield* OpenCodeServer.make(
     (replacements) =>

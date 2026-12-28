@@ -6,6 +6,7 @@ import { Shared, type StubModel, TestToken } from "@ren/cell/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { OpenCodeTranscript } from "@ren/opencode-transcript/transcript"
+import type { Agent } from "@ren/schema/agent"
 import { Auth } from "@ren/schema/auth"
 import { SessionMessage } from "@ren/schema/session/message"
 import { eq } from "drizzle-orm"
@@ -66,11 +67,18 @@ const subagent = (child: StubModel.Script) =>
 const Page = Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) })
 const Children = Schema.Array(Schema.Struct({ id: Schema.String }))
 
-const opened = Effect.fnUntraced(function* (text: string, options: { readonly hasTools?: boolean } = {}) {
+const opened = Effect.fnUntraced(function* (
+  text: string,
+  options: {
+    readonly hasTools?: boolean
+    readonly owner?: Effect.Success<ReturnType<typeof Seed.owner>>
+    readonly agentId?: Agent.ID
+  } = {},
+) {
   const sessions = yield* SessionRunner.Service
   const brains = yield* Brains.Service
   const database = yield* Database.Service
-  const owner = yield* Seed.owner()
+  const owner = options.owner ?? (yield* Seed.owner())
   if (options.hasTools === false)
     yield* database.db
       .update(Database.Schema.space)
@@ -78,12 +86,16 @@ const opened = Effect.fnUntraced(function* (text: string, options: { readonly ha
       .where(eq(Database.Schema.space.id, owner.spaceId))
   const sessionId = Session.ID.create()
   const messageId = Session.MessageID.create()
-  yield* sessions.create(owner, {
-    sessionId,
-    harness: "opencode",
-    interactive: true,
-    initialMessage: { messageId, prompt: { text }, sender: { userId: owner.createdBy } },
-  })
+  yield* sessions.create(
+    owner,
+    {
+      sessionId,
+      harness: "opencode",
+      interactive: true,
+      initialMessage: { messageId, prompt: { text }, sender: { userId: owner.createdBy } },
+    },
+    { ...(options.agentId && { agentId: options.agentId }) },
+  )
   const brainId = (yield* database.db
     .select({ brainId: Database.Schema.agent_session.brain_id })
     .from(Database.Schema.agent_session)
@@ -394,6 +406,77 @@ it.live(
       expect(JSON.stringify(answered.body.messages.findLast((message) => message.role === "tool")?.content)).toContain(
         `/workspace/${chat.sessionId}`,
       )
+    }),
+)
+
+it.live(
+  "older chats that open together, an archived one and a subagent's link too, come back with their history and agent after one pull",
+  () =>
+    Effect.gen(function* () {
+      const outage = yield* Host.Outage
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const agentId = yield* Seed.agent(owner, "build", { isSubagent: false })
+      const child = stub.script()
+      const chats = yield* Effect.forEach([0, 1, 2, 3, 4], (index) =>
+        Effect.gen(function* () {
+          const script = index === 0 ? subagent(child) : stub.script()
+          const chat = yield* opened(`open ${script.marker}`, { owner, ...(index % 2 === 0 && { agentId }) })
+          yield* Effect.promise(() => script.called())
+          yield* chat.idle
+          return { ...chat, before: yield* chat.read, agent: index % 2 === 0 ? "build" : "ren" }
+        }),
+      )
+      const linked = chats[0]
+      const archived = chats[1]
+      const childId = linked?.before.children[0]
+      if (!linked || !archived || !childId) return yield* Effect.die(new Error("The chats did not start"))
+      yield* linked.synced
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ archived_at: new Date() })
+        .where(eq(Database.Schema.agent_session.id, archived.sessionId))
+      yield* Host.forgetHarness(linked.brainId)
+      yield* Effect.sync(() => HarnessDb.brainKey(linked.home, "ren:chats")).pipe(
+        Effect.repeat({ until: (stored) => stored === "[]", schedule: Schedule.spaced("50 millis") }),
+        Effect.timeout("30 seconds"),
+      )
+      const host = yield* BrainHost.Service
+      const client = yield* BrainClient.Service
+      const target = yield* host.target(linked.brainId).pipe(Effect.orDie)
+      const link = yield* client.clientToken(target, {
+        sid: Session.ID.make(childId),
+        sub: owner.createdBy,
+        member: owner.memberId,
+      })
+      const asked = outage.paths.length
+      const statuses = yield* Effect.all(
+        [
+          Effect.promise(() =>
+            fetch(`${target.url}/chat/session/${childId}/message`, {
+              headers: { authorization: TestToken.basic(link.token) },
+            }).then((response) => response.status),
+          ),
+          ...chats.slice(1).map((chat) => Effect.map(chat.raw("/message"), (response) => response.status)),
+        ],
+        { concurrency: "unbounded" },
+      )
+      expect(statuses).toEqual([200, 200, 200, 200, 200])
+      expect(outage.paths.slice(asked).filter((path) => path === "/host/pull").length).toBeLessThanOrEqual(2)
+      yield* Effect.forEach(chats, (chat) =>
+        Effect.gen(function* () {
+          expect(yield* chat.read).toEqual(chat.before)
+          expect((yield* chat.raw("")).body).toMatchObject({ agent: chat.agent })
+        }),
+      )
+      const next = stub.script()
+      yield* linked.chat("/prompt", {
+        method: "POST",
+        body: JSON.stringify({ id: SessionMessage.ID.create(), text: next.marker, delivery: "steer" }),
+      })
+      yield* Effect.promise(() => next.called())
+      yield* linked.idle
+      expect((yield* linked.raw("")).body).toMatchObject({ agent: "build" })
     }),
 )
 

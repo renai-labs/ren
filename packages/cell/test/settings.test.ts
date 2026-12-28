@@ -950,10 +950,13 @@ describe("settings in the cell", () => {
   )
   it.live("a model list change during a busy turn reaches every Location at once", () =>
     Effect.gen(function* () {
-      const opened = yield* open(
-        TestSettings.layers({ agents: [TestSettings.agent("ren", {}, { isSubagent: false })] }),
-      )
+      const layers = TestSettings.layers({ agents: [TestSettings.agent("ren", {}, { isSubagent: false })] })
+      const opened = yield* open(layers)
       const other = RenSession.ID.create()
+      yield* opened.settings.save(
+        layers,
+        [opened.sessionId, other].map((id) => ({ id, agent: null, archived: false })),
+      )
       yield* opened.harness.start({ sessionId: other, harness: "opencode", interactive: true })
       const held = stub.script({ hold: true })
       yield* opened.harness

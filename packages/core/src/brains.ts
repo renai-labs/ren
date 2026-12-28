@@ -577,7 +577,7 @@ export const layer = Layer.effect(
               ),
             )
         const pulled = yield* settings
-          .pull(host.brainId)
+          .pull(host.brainId, request.chatsNeeded)
           .pipe(
             Effect.catchTag("Settings.NotFound", (error) =>
               Effect.fail(new ForbiddenError({ message: error.message })),

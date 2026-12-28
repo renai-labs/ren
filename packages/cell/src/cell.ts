@@ -1,6 +1,7 @@
 export * as Cell from "./cell.js"
 
 import { Brain } from "@ren/schema/brain"
+import type { Session } from "@ren/schema/session"
 import {
   Clock,
   Context,
@@ -59,6 +60,7 @@ export class Activity extends Context.Service<
     readonly pulledAt: Ref.Ref<Option.Option<DateTime.Utc>>
     // oxlint-disable-next-line ren/no-comments -- The chats whose files or diff a person asked for since the last pull: Ren keeps their place on their hands.
     readonly touched: Ref.Ref<ReadonlySet<string>>
+    readonly inFlight: Ref.Ref<ReadonlyArray<Session.ID>>
   }
 >()("@ren/cell/Cell/Activity") {}
 
@@ -82,6 +84,14 @@ export const acquire = Effect.gen(function* () {
     yield* Effect.promise(() => info.storage.setAlarm(now + info.vars.ALARM_INTERVAL_MS))
   }
   return yield* harness.get
+})
+
+export const holdInFlight = Effect.fnUntraced(function* (chat: Session.ID) {
+  const activity = yield* Activity
+  yield* Effect.acquireRelease(
+    Ref.update(activity.inFlight, (chats) => [...chats, chat]),
+    () => Ref.update(activity.inFlight, (chats) => chats.toSpliced(chats.indexOf(chat), 1)),
+  )
 })
 
 export const state = Effect.gen(function* () {
@@ -211,6 +221,7 @@ export const activityLayer = Layer.effect(
     closedIdle: Ref.make(false),
     pulledAt: Ref.make(Option.none<DateTime.Utc>()),
     touched: Ref.make<ReadonlySet<string>>(new Set()),
+    inFlight: Ref.make<ReadonlyArray<Session.ID>>([]),
   }),
 )
 

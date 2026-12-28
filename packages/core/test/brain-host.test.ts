@@ -8,6 +8,7 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { StartBody } from "@ren/host-api/brain-api"
 import { BrainToken } from "@ren/host-api/brain-token"
+import type { PullRequest } from "@ren/host-api/ren-host-api"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
@@ -371,6 +372,28 @@ describe("BrainHost pull", () => {
         .set({ hand: { placement: "none" } })
         .where(eq(Database.Schema.brain.id, brainId))
       expect([before, pending, yield* hasHand]).toEqual([true, true, false])
+    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+  )
+
+  it.live("a pull that names the chats it needs gets only those; an older brain names none and gets all", () =>
+    Effect.gen(function* () {
+      const subject = yield* seeded
+      const brain = yield* Brains.Service
+      const brainId = Brain.ofSession(subject.sessionId)
+      const second = yield* Seed.session({ ...subject.owner, brainId })
+      const host = {
+        brainId,
+        organizationId: subject.owner.organizationId,
+        spaceId: subject.owner.spaceId,
+        generation: 1,
+      }
+      const request = { version: "test", keyIds: [], sessions: [] }
+      const chatsOf = (named: Partial<PullRequest>) =>
+        Effect.map(brain.pull(host, { ...request, ...named }), (reply) => reply.chats.map((chat) => chat.id))
+      expect([yield* chatsOf({ chatsNeeded: [second] }), yield* chatsOf({})]).toEqual([
+        [second],
+        [subject.sessionId, second],
+      ])
     }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
   )
 
