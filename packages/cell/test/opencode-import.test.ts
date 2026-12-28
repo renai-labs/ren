@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite"
 import { expect, setDefaultTimeout } from "bun:test"
-import { AbsolutePath, OpenCode, type OpenCodeClient } from "@opencode/client/effect"
+import { AbsolutePath, OpenCode, type OpenCodeClient, SessionMessage } from "@opencode/client/effect"
 import { Location } from "@opencode/schema/location"
 import { SessionID } from "@opencode/schema/session-id"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
@@ -427,6 +427,85 @@ it.live(
         { role: "tool", content: expect.stringContaining("new machine") },
         { role: "user", content: expect.stringContaining(`${next.marker} next`) },
       ])
+    }),
+)
+
+it.live(
+  "a restore tells a chat once about each lost job: an interrupted one with an unknown outcome, a finished one with its result, and starts no turn",
+  () =>
+    Effect.gen(function* () {
+      const source = yield* open()
+      yield* source.start()
+      yield* turn(source, `${stub.script().marker} first`)
+      const session = yield* Schema.decodeUnknownEffect(Sync.OpenCodeSessionRow)(
+        (yield* all(
+          source.database,
+          `select ${Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")} from session_v2 where id = ?`,
+          source.id,
+        )).at(0),
+      )
+      const messages = yield* synced(source.database, source.id)
+      const job = (kind: string, status: string, title: string, result: { output?: string; error?: string } = {}) => ({
+        notification_id: SessionMessage.ID.create(),
+        id: `job_${kind}`,
+        session_id: source.id,
+        child_session_id: null,
+        kind,
+        title,
+        status,
+        output: result.output ?? null,
+        error: result.error ?? null,
+        time_created: Date.now(),
+      })
+      const jobs = [
+        job("shell", "running", "npm run build"),
+        job("subagent", "completed", "Look", { output: "the child found it" }),
+        job("image", "error", "logo.png", { error: "the provider refused" }),
+        job("codemode", "cancelled", "Code Mode script"),
+      ]
+      const target = yield* open(source.id)
+      const restored = { ...session, directory: target.directory }
+      yield* target.transcript.restore({
+        session: restored,
+        messages,
+        chat: {
+          id: source.id,
+          harness: "opencode",
+          harnessVersion: null,
+          parentId: null,
+          revertMessageId: null,
+          session: restored,
+          inbox: [],
+          jobs,
+        },
+      })
+      const inbox = yield* Schema.decodeUnknownEffect(
+        Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            type: Schema.String,
+            payload: Schema.Struct({
+              text: Schema.String,
+              metadata: Schema.Struct({ source: Schema.String, state: Schema.String }),
+            }),
+          }),
+        ),
+      )(yield* target.opencode.session.inbox.list({ sessionID: SessionID.make(source.id) }))
+      expect<ReadonlyArray<ReadonlyArray<unknown>>>(
+        inbox.map((item) => [item.id, item.type, item.payload.metadata.source, item.payload.metadata.state]),
+      ).toEqual([
+        [jobs[0]?.notification_id, "synthetic", "ren.lost-job", "interrupted"],
+        [jobs[1]?.notification_id, "synthetic", "ren.lost-job", "completed"],
+        [jobs[2]?.notification_id, "synthetic", "ren.lost-job", "error"],
+        [jobs[3]?.notification_id, "synthetic", "ren.lost-job", "cancelled"],
+      ])
+      expect(inbox.map((item) => item.payload.text)).toEqual([
+        "The background command `npm run build` was interrupted when the chat moved to a new machine. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.",
+        "The subagent “Look” finished before the chat moved to a new machine.\n\nthe child found it",
+        "The background image job for logo.png failed before the chat moved to a new machine.\n\nthe provider refused",
+        "The background codemode job for Code Mode script was cancelled before the chat moved to a new machine.",
+      ])
+      expect(Object.keys(yield* target.opencode.session.active())).toEqual([])
     }),
 )
 
