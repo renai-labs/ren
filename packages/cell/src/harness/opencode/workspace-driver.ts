@@ -1,7 +1,7 @@
 export * as RenWorkspaceDriver from "./workspace-driver.js"
 
 import { Environment } from "@opencode/core/environment/index"
-import { execSpawnToFile } from "@opencode/core/environment/exec-defaults"
+import { execDefaults, execSpawnToFile } from "@opencode/core/environment/exec-defaults"
 import { WorkspaceConnector } from "@opencode/core/environment/workspace-connector"
 import { EnvironmentFiles } from "@opencode/core/environment/files"
 import { FileSystem } from "@opencode/core/filesystem"
@@ -22,8 +22,7 @@ import { HandSession } from "@ren/brain/hand/session"
 import { HandSpawner } from "@ren/brain/hand/session/spawner"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
-import { Effect, Layer, Stream } from "effect"
-import { ChildProcess } from "effect/process"
+import { Effect, Layer } from "effect"
 import path from "node:path"
 import { RenFileSystem } from "./filesystem.js"
 import { RenSnapshot } from "./snapshot.js"
@@ -85,17 +84,7 @@ const files = (session: HandSession.Interface): EnvironmentFiles.FilesImpl => {
     remove: (path) => environment.remove(path).pipe(Effect.mapError(fileError(path))),
     move: (from, to) => environment.move(from, to).pipe(Effect.mapError(fileLookupError(from))),
     mkdir: (path) => environment.mkdir(path).pipe(Effect.mapError(fileError(path))),
-    append: (path, bytes) =>
-      session.spawner
-        .exitCode(ChildProcess.make("sh", ["-c", 'cat >> "$1"', "ren-append", path], { stdin: Stream.make(bytes) }))
-        .pipe(
-          Effect.mapError(fileError(path)),
-          Effect.filterOrFail(
-            (code) => code === 0,
-            (code) => fileError(path)(new Error(`Appending to ${path} exited with code ${code}`)),
-          ),
-          Effect.asVoid,
-        ),
+    append: execDefaults(session.spawner).append,
   }
 }
 
