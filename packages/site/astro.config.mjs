@@ -17,7 +17,7 @@ export default defineConfig({
   vite: { plugins: [tailwind()] },
   integrations: [
     react(),
-    sitemap(),
+    sitemap({ filter: (page) => !page.endsWith("/delete-account/") }),
     agentMarkdown(),
     mdx({
       syntaxHighlight: false,

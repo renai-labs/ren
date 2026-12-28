@@ -3,6 +3,7 @@ layout: ../layouts/legal.astro
 title: Delete your Ren account
 description: "How to delete your Ren AI account, which data we delete and keep, and how long deletion takes."
 updated: November 17, 2026
+noindex: true
 ---
 
 Ren is made by Ren AI. You can delete your Ren account at any time, on the web or in the Ren mobile app.

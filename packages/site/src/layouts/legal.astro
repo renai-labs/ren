@@ -2,11 +2,15 @@
 import Layout from "./layout.astro"
 
 interface Props {
-  frontmatter: { title: string; description: string; updated: string }
+  frontmatter: { title: string; description: string; updated: string; noindex?: boolean }
 }
 ---
 
-<Layout title={Astro.props.frontmatter.title} description={Astro.props.frontmatter.description}>
+<Layout
+  title={Astro.props.frontmatter.title}
+  description={Astro.props.frontmatter.description}
+  noindex={Astro.props.frontmatter.noindex}
+>
   <main>
     <div class="mx-auto max-w-3xl px-4 py-12">
       <a href="/" class="mb-8 inline-flex items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">

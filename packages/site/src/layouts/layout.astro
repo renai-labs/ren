@@ -12,6 +12,7 @@ interface Props {
   themed?: boolean
   theme?: "dark" | "light" | undefined
   ogImagePath?: string | undefined
+  noindex?: boolean | undefined
 }
 
 const site = import.meta.env.SITE
@@ -32,6 +33,7 @@ const ogImage = `${site}${Astro.props.ogImagePath ?? "/og-image.png"}`
       content={`width=device-width, initial-scale=1${Astro.props.themed ? ", viewport-fit=cover" : ""}`}
     />
     <meta name="theme-color" content="#090909" />
+    {Astro.props.noindex && <meta name="robots" content="noindex" />}
     <title>{title}</title>
     <meta name="description" content={Astro.props.description} />
     <link rel="canonical" href={`${site}${Astro.url.pathname}`} />
