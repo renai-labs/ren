@@ -174,6 +174,7 @@ describe("timeline text", () => {
 
   test("names how a background command ended, with a stop before its exit code", () => {
     expect(TimelineText.shellEnd({ state: "cancelled", exit: 130 })).toEqual({ text: "Stopped", failed: false })
+    expect(TimelineText.shellEnd({ state: "interrupted" })).toEqual({ text: "Interrupted", failed: false })
     expect(TimelineText.shellEnd({ timeout: true })).toEqual({ text: "Timed out", failed: true })
     expect(TimelineText.shellEnd({ state: "error", exit: 2 })).toEqual({ text: "Exited with code 2", failed: true })
     expect(TimelineText.shellEnd({ state: "error" })).toEqual({ text: "Failed", failed: true })
