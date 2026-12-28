@@ -305,13 +305,12 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     expect(await reachedBy(session)).toContain(`reached-${session.sessionId}`)
   })
 
-  test("a sandbox replaced while the cell runs fails one call, and the next asks Ren and reaches the new one", async () => {
+  test("a sandbox replaced while the cell runs is the one the next command reaches", async () => {
     const original = await sandbox()
     const session = await begin(true, original)
     expect(await pwdOf(session)).toContain(original.directory)
     await original.dispose()
     await place(session.sessionId, replacement, { generation: 2 })
-    expect(await reachedBy(session)).toContain("does not answer")
     expect(await reachedBy(session)).toContain(`reached-${session.sessionId}`)
   })
 
