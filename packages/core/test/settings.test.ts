@@ -250,6 +250,34 @@ describe("Settings.pull", () => {
         expect(yield* settings.pull(s.brainId)).toEqual(first)
       }),
   )
+
+  it.live("a brain that names chats gets those of its own chats, an archived one too, and the layers of all", () =>
+    Effect.gen(function* () {
+      const settings = yield* Settings.Service
+      const database = yield* Database.Service
+      const s = yield* setup
+      const owner = { organizationId: s.organizationId, spaceId: s.factory.id, createdBy: s.ada.userId }
+      const archived = yield* Seed.session({ ...owner, brainId: s.brainId })
+      const foreign = yield* Seed.session(owner)
+      const build = yield* s.create("build")
+      yield* s.useAgent(build.id)
+      yield* database.db
+        .update(Database.Schema.agent_session)
+        .set({ archived_at: new Date() })
+        .where(eq(Database.Schema.agent_session.id, archived))
+      const all = yield* settings.pull(s.brainId)
+      expect(all.chats).toEqual([
+        { id: s.sessionId, agent: "build", archived: false },
+        { id: archived, agent: "ren", archived: true },
+      ])
+      expect(names(all.layers)).toContain("build")
+      expect(yield* settings.pull(s.brainId, [archived, foreign])).toEqual({
+        layers: all.layers,
+        chats: [{ id: archived, agent: "ren", archived: true }],
+      })
+      expect(yield* settings.pull(s.brainId, [])).toEqual({ layers: all.layers, chats: [] })
+    }),
+  )
 })
 
 const empty = { permissions: [], references: [] }

@@ -76,6 +76,10 @@ export const PullRequest = Schema.Struct({
   roots: Schema.optionalKey(Schema.Array(Session.ID)).annotate({
     description: "The root chats the brain’s harness holds. Ren names the ones it deleted in `deleted`.",
   }),
+  chatsNeeded: Schema.optionalKey(Schema.Array(Session.ID)).annotate({
+    description:
+      "The chats whose settings the brain needs: those its harness holds, and those it starts or opens now. An older brain leaves it out and gets every root chat.",
+  }),
   appsFingerprint: Schema.optionalKey(Schema.String).annotate({
     description:
       "The fingerprint of the app catalog that the brain got from Ren since it started, and saved. Omitted before that, and by an older brain: Ren then sends the catalog.",
@@ -149,7 +153,10 @@ export const PullReply = Schema.Struct({
   ),
   layers: SessionSettings.Layers,
   memory: Schema.optionalKey(PullMemory).annotate({ description: "Omitted by a Ren that has no memory yet." }),
-  chats: Schema.Array(PullChat),
+  chats: Schema.Array(PullChat).annotate({
+    description:
+      "The root chats of the brain that the request names in `chatsNeeded`, archived ones too. All of them when the request leaves it out, and by an older Ren.",
+  }),
   computeRevision: Schema.optionalKey(Schema.Int).annotate({
     description:
       "The space setting that the brain applied at its last start or wake. When it changes, the brain drops its connections to its hands, so no call reaches the hand it used before. Omitted by an older Ren.",
@@ -173,7 +180,7 @@ const PullGroup = HttpApiGroup.make("pull")
         identifier: "pull",
         summary: "Pull a brain’s settings, env vars and app catalog",
         description:
-          "Send the state of the brain’s chats. The reply sends each settings layer, env vars and the organization’s model list in full, and the app catalog when the brain does not hold the current one. The brain applies the changes.",
+          "Send the state of the brain’s chats. The reply sends each settings layer, env vars and the organization’s model list in full, the settings of the chats the brain needs, and the app catalog when the brain does not hold the current one. The brain applies the changes.",
       }),
     ),
   )

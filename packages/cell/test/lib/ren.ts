@@ -77,6 +77,17 @@ export const hostToken = (
     }),
   )
 
+export const chatsOf = (
+  request: PullRequest,
+  ren: { readonly chats: ReadonlyArray<PullChat>; readonly deleted: ReadonlyArray<Session.ID> },
+) => {
+  const known = new Map(ren.chats.map((chat) => [chat.id, chat]))
+  const deleted = new Set(ren.deleted)
+  return (request.chatsNeeded ?? [])
+    .filter((id) => !deleted.has(id))
+    .map((id): PullChat => known.get(id) ?? { id, agent: null, archived: false })
+}
+
 const Manifest = Schema.fromJsonString(Schema.Struct({ durableObjects: Artifact.DurableObjects }))
 
 const unpacked = async (archive: Uint8Array): Promise<Record<string, Uint8Array>> =>
@@ -308,7 +319,7 @@ export const start = (options: { readonly hostname?: string; readonly port?: num
               ...(state.apps && { apps: state.apps }),
               env: { variables: {}, placeholders: state.env },
               layers: state.settings,
-              chats: state.chats,
+              chats: chatsOf(request.payload, { chats: state.chats, deleted: [...state.deleted] }),
               deleted: (request.payload.roots ?? []).filter((id) => state.deleted.has(id)),
             }
           }),

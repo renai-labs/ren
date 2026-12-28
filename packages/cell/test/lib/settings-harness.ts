@@ -56,7 +56,8 @@ export const open = Effect.fnUntraced(function* (
     yield* Layer.build(ChatSettings.layer.pipe(Layer.provide(ModelsTest.storage(options.stored)))),
     ChatSettings.Service,
   )
-  if (!options.restore) yield* settings.save(initial, [])
+  const sessionId = options.sessionId ?? RenSession.ID.create()
+  if (!options.restore) yield* settings.save(initial, [{ id: sessionId, agent: null, archived: false }])
   const cached = options.catalog ? yield* options.catalog.current : Option.none()
   const endpoints = Option.isSome(cached)
     ? [...access.endpoints, ...(yield* ModelCatalog.endpoints(cached.value, refreshKey))]
@@ -102,7 +103,6 @@ export const open = Effect.fnUntraced(function* (
       ),
     ),
   )
-  const sessionId = options.sessionId ?? RenSession.ID.create()
   const sessionID = Session.ID.make(sessionId)
   if (options.start !== false)
     yield* harness.start({ sessionId, harness: "opencode", interactive: options.interactive ?? true })
@@ -125,5 +125,5 @@ export const open = Effect.fnUntraced(function* (
       })
       yield* Shared.appsSettled(harness)
     })
-  return { server, harness, client, sessionId, sessionID, turn, pull, directory, access }
+  return { server, harness, settings, client, sessionId, sessionID, turn, pull, directory, access }
 })
