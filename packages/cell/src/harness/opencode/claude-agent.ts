@@ -85,7 +85,11 @@ const widen =
         )
       : hook(name, callback, options)
 
-const connectionOf = (options: Record<string, unknown>, headers: Record<string, string | undefined> = {}) => {
+const connectionOf = (
+  options: Record<string, unknown>,
+  contextWindow: number | undefined,
+  headers: Record<string, string | undefined> = {},
+) => {
   const key = Predicate.isString(options.apiKey) ? options.apiKey : undefined
   const keyHeader = Predicate.isString(options.keyHeader) ? options.keyHeader : undefined
   const own = Predicate.isObject(options.headers) ? options.headers : {}
@@ -108,6 +112,7 @@ const connectionOf = (options: Record<string, unknown>, headers: Record<string, 
     }),
     CLAUDE_CODE_OAUTH_TOKEN: key ?? Models.placeholderKey,
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+    ...(contextWindow && { CLAUDE_CODE_MAX_CONTEXT_TOKENS: String(contextWindow) }),
   }
 }
 
@@ -118,10 +123,15 @@ export const make = () => {
     effect: (context) =>
       Effect.gen(function* () {
         const claude = new Set<string>()
+        const contextWindows = new Map<string, number>()
         yield* context.model.transform((editor) => {
           claude.clear()
+          contextWindows.clear()
           for (const model of editor.list())
-            if (model.package === runtime.package) claude.add(`${model.providerID}/${model.id}`)
+            if (model.package === runtime.package) {
+              claude.add(`${model.providerID}/${model.id}`)
+              contextWindows.set(model.modelID, model.limit.context)
+            }
         })
         const onClaude = (model: Listed) => claude.has(`${model.providerID}/${model.id}`)
         const directory = join(homedir(), ".ren-claude")
@@ -161,7 +171,12 @@ export const make = () => {
             const options = event.options
             event.sdk = {
               languageModel: (modelID: string) => {
-                const fixed = new ClaudeAgentLanguageModel.Model(modelID, dependencies, connectionOf(options))
+                const contextWindow = contextWindows.get(modelID)
+                const fixed = new ClaudeAgentLanguageModel.Model(
+                  modelID,
+                  dependencies,
+                  connectionOf(options, contextWindow),
+                )
                 return {
                   specificationVersion: fixed.specificationVersion,
                   provider: fixed.provider,
@@ -172,7 +187,7 @@ export const make = () => {
                     new ClaudeAgentLanguageModel.Model(
                       modelID,
                       dependencies,
-                      connectionOf(options, call.headers ?? {}),
+                      connectionOf(options, contextWindow, call.headers),
                     ).doStream(call),
                 }
               },

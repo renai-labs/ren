@@ -80,6 +80,14 @@ const endpoints = (): ReadonlyArray<Models.Endpoint> => [
         runtime: "claude",
         limit: { context: 100_000, output: 4000 },
       },
+      {
+        id: "claude-stub-wide",
+        type: "chat",
+        protocol: "anthropic-messages",
+        gateway: "seat/anthropic/claude-stub-wide",
+        runtime: "claude",
+        limit: { context: 1_000_000, output: 4000 },
+      },
     ],
   },
 ]
@@ -186,6 +194,23 @@ it.live("a Claude model on an Anthropic endpoint gets OpenCode's instructions, s
     yield* chat.idle
     expect(call.system).toContain("## Code Mode tools (call only inside `execute`)")
   }),
+)
+
+it.live(
+  "a Claude model that `claude` does not know uses the context window Ren lists, not the 200k `claude` assumes",
+  () =>
+    Effect.gen(function* () {
+      const chat = yield* chatOn("anthropic", "claude-stub-wide")
+      const long = stub.script({ reply: "a long chat", inputTokens: 250_000 })
+      yield* chat.send(long.marker)
+      yield* Effect.promise(() => long.called())
+      yield* chat.idle
+      const next = stub.script({ reply: "still room" })
+      yield* chat.send(next.marker)
+      yield* chat.idle
+      expect(next.calls.map((call) => call.body.model)).toEqual(["seat/anthropic/claude-stub-wide"])
+      expect(JSON.stringify(yield* chat.harness.chat.messages(chat.sessionId, {}))).toContain("still room")
+    }),
 )
 
 it.live("a model's client settings reach OpenCode, as a ChatGPT seat model carries them", () =>

@@ -18,6 +18,7 @@ interface Behaviour {
   readonly parallelTools?: ReadonlyArray<{ readonly name: string; readonly input: unknown }>
   readonly summary?: string
   readonly reasoning?: string
+  readonly inputTokens?: number
 }
 
 export interface Call {
@@ -163,7 +164,7 @@ const usage = frame({
 const event = (data: { readonly type: string } & Record<string, unknown>) =>
   encoder.encode(`event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`)
 
-async function* messages(text: string) {
+async function* messages(text: string, inputTokens: number) {
   yield event({
     type: "message_start",
     message: {
@@ -172,7 +173,7 @@ async function* messages(text: string) {
       role: "assistant",
       model: "stub",
       content: [],
-      usage: { input_tokens: 10, output_tokens: 0 },
+      usage: { input_tokens: inputTokens, output_tokens: 0 },
     },
   })
   yield event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } })
@@ -280,7 +281,7 @@ const endpoints: Readonly<Record<string, Endpoint>> = {
         messages: [{ role: "system", content: body.system }, ...body.messages],
         tools: body.tools.map((tool) => ({ function: { name: tool.name } })),
       })),
-    stream: (_body, behaviour) => messages(behaviour.reply ?? "stub reply"),
+    stream: (_body, behaviour) => messages(behaviour.reply ?? "stub reply", behaviour.inputTokens ?? 10),
   },
 }
 
