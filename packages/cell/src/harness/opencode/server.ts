@@ -281,7 +281,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   // oxlint-disable-next-line ren/no-comments -- OpenCode's model route does not wait for plugins, and an unused location unloads.
   const locationServices = Context.get(services, LocationServiceMap.Service)
   const bootLocations = yield* locationServices.keys
-  const activated = Effect.forEach(
+  const pluginsActivated = Effect.forEach(
     bootLocations,
     (ref) =>
       locationServices.contextEffect(ref).pipe(
@@ -291,7 +291,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
       ),
     { discard: true },
   )
-  yield* activated
+  yield* pluginsActivated
   yield* synced
   const resuming = runtime.runFork(
     Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
@@ -302,7 +302,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   return {
     fetch,
     client: api,
-    models: activated.pipe(
+    models: pluginsActivated.pipe(
       Effect.andThen(api.model.list()),
       Effect.orDie,
       Effect.map((page) => page.data),

@@ -23,7 +23,7 @@ import { HandSpawner } from "@ren/brain/hand/session/spawner"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
 import { Effect, Layer } from "effect"
-import path from "node:path"
+import { posix } from "node:path"
 import { RenFileSystem } from "./filesystem.js"
 import { RenSnapshot } from "./snapshot.js"
 import { RenToolOutput } from "./tool-output.js"
@@ -98,7 +98,7 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
         Effect.flatMap((connection) =>
           execSpawnToFile(
             environment.spawner,
-            path.posix,
+            posix,
           )({ ...input, command: HandSpawner.commandToRun(input.command, input.args, connection.hello.shells) }),
         ),
       ),
@@ -113,6 +113,9 @@ export const replacements = (
   options: { readonly isRemoteHand?: boolean } = {},
 ): LayerNode.Replacements => {
   const environmentOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
+  const handSpawnerOf = options.isRemoteHand
+    ? (workspaceId: Workspace.ID) => environmentOf(workspaceId).spawner
+    : undefined
   return [
     ...(options.isRemoteHand
       ? [
@@ -120,12 +123,8 @@ export const replacements = (
           FileSystem.node.replace(RenFileSystem.node((workspaceId) => environmentOf(workspaceId).overrides)),
         ]
       : []),
-    Vcs.node.replace(
-      RenVcs.node(options.isRemoteHand ? (workspaceId) => environmentOf(workspaceId).spawner : undefined),
-    ),
-    Snapshot.node.replace(
-      RenSnapshot.node(options.isRemoteHand ? (workspaceId) => environmentOf(workspaceId).spawner : undefined),
-    ),
+    Vcs.node.replace(RenVcs.node(handSpawnerOf)),
+    Snapshot.node.replace(RenSnapshot.node(handSpawnerOf)),
     // oxlint-disable-next-line ren/no-comments -- Without a workspace there is no hand, so nothing may run on the brain's machine.
     Environment.node.replace(
       LayerNode.make({

@@ -172,6 +172,35 @@ const restoredDirectory = (
   return data.chat.directory ?? (data.session.workspace_id ? saved : undefined)
 }
 
+const interrupted = { type: "aborted", message: "Interrupted when the chat’s machine was updated or replaced." }
+
+// oxlint-disable-next-line ren/no-comments -- OpenCode's import drops a turn or shell that still runs, so it comes back ended.
+const interruptUnfinished = (message: SessionMessage.Info): SessionMessage.Info => {
+  if (message.type === "shell" && message.status === "running")
+    return Struct.assign(message, {
+      status: "killed" as const,
+      time: { ...message.time, completed: message.time.created },
+    })
+  if (message.type !== "assistant" || message.time.completed) return message
+  const completed = message.time.streamed ?? message.time.firstToken ?? message.time.created
+  return Struct.assign(message, {
+    error: interrupted,
+    time: { ...message.time, completed },
+    content: message.content.map((part) =>
+      part.type !== "tool" || part.state.status === "completed" || part.state.status === "error"
+        ? part
+        : Struct.assign(part, {
+            state: {
+              status: "error" as const,
+              input: part.state.status === "running" ? part.state.input : {},
+              error: interrupted,
+            },
+            time: { ...part.time, completed },
+          }),
+    ),
+  })
+}
+
 const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(function* (
   server: OpenCodeServer.Instance,
   model: Model | undefined,
@@ -763,36 +792,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         mutations.withPermit(
           Effect.gen(function* () {
             const info = OpenCodeRows.session(data.session)
-            const interrupted = { type: "aborted", message: "Interrupted when the chat moved to a new machine." }
-            // oxlint-disable-next-line oxc/no-map-spread -- OpenCode's import drops a running turn, so each comes back as a new, interrupted message.
-            const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map((message) => {
-              if (message.type === "shell" && message.status === "running")
-                return {
-                  ...message,
-                  status: "killed" as const,
-                  time: { ...message.time, completed: message.time.created },
-                }
-              if (message.type !== "assistant" || message.time.completed) return message
-              const completed = message.time.streamed ?? message.time.firstToken ?? message.time.created
-              return {
-                ...message,
-                error: interrupted,
-                time: { ...message.time, completed },
-                content: message.content.map((part) =>
-                  part.type !== "tool" || part.state.status === "completed" || part.state.status === "error"
-                    ? part
-                    : {
-                        ...part,
-                        state: {
-                          status: "error" as const,
-                          input: part.state.status === "running" ? part.state.input : {},
-                          error: interrupted,
-                        },
-                        time: { ...part.time, completed },
-                      },
-                ),
-              }
-            })
+            const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map(interruptUnfinished)
             const inbox = yield* Effect.forEach(data.chat.inbox, (row) =>
               Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(row.payload).pipe(
                 Effect.flatMap((payload) =>
