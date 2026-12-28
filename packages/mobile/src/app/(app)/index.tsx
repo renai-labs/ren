@@ -1,4 +1,4 @@
-import { Composer, Mentions, ModelChoice } from "@ren/chat"
+import { Composer, ModelChoice } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import type { SpaceInfo } from "@ren/client"
 import { Session } from "@ren/schema/session"
@@ -99,7 +99,6 @@ export default function NewChat() {
           {
             id: sessionId,
             spaceId,
-            ...Mentions.starter(mentions.addressee(trimmed)),
             message: {
               id,
               text,

@@ -139,7 +139,10 @@ function useChatSuggestions(input: {
         })
       const handover = Mentions.handover(input.session, suggestions.addressee(display))
       if (!handover) return send()
-      if (input.running) return Promise.reject(new Error(Mentions.handoverWaits))
+      if (input.running)
+        return Promise.reject(
+          new Error("This chat is still working. Stop it or wait until it ends, then hand it to another agent."),
+        )
       return assign.mutateAsync({ id: input.root, ...handover }).then(send)
     },
   }

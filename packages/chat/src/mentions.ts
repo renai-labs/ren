@@ -59,8 +59,6 @@ export const addressee = (
 // oxlint-disable-next-line ren/no-comments -- The agent of a chat that a message starts. Ren's chat names none.
 export const starter = (to: Addressee | undefined) => (to?.agentId ? { agentId: to.agentId } : {})
 
-export const handoverWaits = "This chat is still working. Stop it or wait until it ends, then hand it to another agent."
-
 // oxlint-disable-next-line ren/no-comments -- Whether a message hands its chat to the agent it is for. A chat that a task, a schedule, a webhook or a channel started keeps its agent, and the message goes to that one.
 export const handover = (
   chat: { readonly agentId: string | null; readonly origin: string } | undefined,
@@ -141,20 +139,18 @@ export const rank = <A>(entries: ReadonlyArray<A>, itemOf: (entry: A) => Item, q
 
 const groupSize = 5
 
-export type Group = "Apps" | "Repositories" | "Files" | "Agents"
+export type Group = "Apps" | "Repositories" | "Files"
 
 export const group = (
   query: string,
   lists: {
     readonly apps: ReadonlyArray<Item>
-    readonly agents?: ReadonlyArray<Item>
     readonly repositories: ReadonlyArray<Item>
     readonly files: ReadonlyArray<Item>
   },
 ): ReadonlyArray<{ readonly item: Item; readonly group: Group }> => {
   const listed = (items: ReadonlyArray<Item>) => items.filter((item) => named(item, query)).slice(0, groupSize)
   return [
-    ...listed(lists.agents ?? []).map((item) => ({ item, group: "Agents" as const })),
     ...listed(lists.apps).map((item) => ({ item, group: "Apps" as const })),
     ...listed(lists.repositories).map((item) => ({ item, group: "Repositories" as const })),
     ...lists.files.slice(0, groupSize).map((item) => ({ item, group: "Files" as const })),
