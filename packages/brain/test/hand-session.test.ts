@@ -144,6 +144,8 @@ it.live("loses no output and keeps the exit code when the connection drops mid-c
   }),
 )
 
+const disconnected = "[environment disconnected: the command did not finish]"
+
 it.live("says the environment lost the command when a restarted executor no longer knows it", () =>
   Effect.gen(function* () {
     const through = yield* throughRelay
@@ -154,8 +156,9 @@ it.live("says the environment lost the command when a restarted executor no long
     yield* firstLine(handle.stdout)
     yield* through.relay.target(Relay.portOf(restarted))
     yield* through.relay.cut
-    yield* handle.exitCode.pipe(Effect.flip, Effect.timeout(10_000))
-    expect(yield* text(handle.stderr)).toContain("[environment disconnected: the command did not finish]")
+    const error = yield* handle.exitCode.pipe(Effect.flip, Effect.timeout(10_000))
+    expect(error.cause).toMatchObject({ message: disconnected })
+    expect(yield* text(handle.stderr)).toContain(disconnected)
   }),
 )
 
@@ -609,8 +612,6 @@ const lossy = Effect.fnUntraced(function* (command: ChildProcess.Command) {
   }
 })
 
-const disconnected = "[environment disconnected: the command did not finish]"
-
 it.effect(
   "a connection lost for 25 seconds comes back and the command lives, and one lost for 35 seconds ends with a notice",
   () =>
@@ -628,7 +629,7 @@ it.effect(
       const long = yield* lossy(ChildProcess.make("cat", []))
       yield* long.lose
       yield* Probe.advance(Duration.seconds(35))
-      yield* long.handle.exitCode.pipe(Effect.flip)
+      expect((yield* long.handle.exitCode.pipe(Effect.flip)).cause).toMatchObject({ message: disconnected })
       expect(yield* text(long.handle.stderr)).toContain(disconnected)
       expect(yield* Processes.exits(long.handle.pid)).toBe(true)
     }),
