@@ -46,6 +46,7 @@ export interface Remote {
       readonly seq: number
       readonly ids: ReadonlyArray<string>
       readonly inbox: ReadonlyArray<Sync.OpenCodeInboxRow>
+      readonly jobs: ReadonlyArray<Sync.OpenCodeJobRow>
       readonly revertMessageId: string | null
       readonly harnessVersion: string
     },
@@ -107,10 +108,14 @@ const sessionColumns = Object.keys(Sync.OpenCodeSessionRow.fields)
 
 const messageColumns = Object.keys(Sync.OpenCodeMessageRow.fields)
 
+const jobColumns = Object.keys(Sync.OpenCodeJobRow.fields)
+
 const tables = [
   { name: "session_v2", columns: sessionColumns },
   { name: "session_message", columns: messageColumns },
+  { name: "session_part", columns: ["message_id", "ordinal", "data"] },
   { name: "event_sequence", columns: ["aggregate_id", "seq"] },
+  { name: "job", columns: jobColumns },
 ]
 
 const Local = Schema.Struct({
@@ -134,10 +139,13 @@ const Snapshot = Schema.Struct({
   seq: Schema.Array(Schema.Struct({ seq: Schema.Int })),
   ids: Schema.Array(Schema.Struct({ id: Schema.String })),
   inbox: Schema.Array(Sync.OpenCodeInboxRow),
+  jobs: Schema.Array(Sync.OpenCodeJobRow),
   revert: Schema.Array(Schema.Struct({ revert: Schema.NullOr(Schema.String) })),
 })
 
 const Revert = Schema.fromJsonString(Schema.Struct({ messageID: Schema.String }))
+
+const Parts = Schema.Array(Schema.Struct({ data: Schema.String }))
 
 const inboxColumns = Object.keys(Sync.OpenCodeInboxRow.fields)
 
@@ -202,7 +210,21 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
         message.id,
       )
       if (Option.isNone(row)) continue
-      const full = encoder.encode(JSON.stringify(row.value)).length
+      const parts =
+        row.value.type === "assistant"
+          ? yield* read((query) => [
+              ...query("select data from session_part where message_id = ? order by ordinal", message.id),
+            ]).pipe(Effect.flatMap((rows) => decode(Parts, rows)))
+          : []
+      const stored = yield* OpenCodeRows.withParts(
+        row.value,
+        parts.map((part) => part.data),
+      ).pipe(
+        Effect.mapError(
+          (error) => new SyncError({ reason: "read", message: `A host database row is invalid: ${error.message}` }),
+        ),
+      )
+      const full = encoder.encode(JSON.stringify(stored)).length
       const isTooLarge = envelopeBytes + full > Sync.maxBodyBytes
       if (isTooLarge) {
         yield* Metric.update(oversizedRows, 1)
@@ -210,7 +232,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           `A message is more than the ${Sync.maxBodyBytes} bytes as JSON that Ren accepts. It syncs as a stand-in.`,
         ).pipe(Effect.annotateLogs({ "ren.message.id": message.id, bytes: full }))
       }
-      const synced = isTooLarge ? OpenCodeRows.standIn(row.value) : row.value
+      const synced = isTooLarge ? OpenCodeRows.standIn(stored) : stored
       const size = isTooLarge ? encoder.encode(JSON.stringify(synced)).length : full
       if (rows.length >= batchRows || (rows.length > 0 && bytes + 1 + size > batchBytes)) {
         yield* send(rows)
@@ -238,6 +260,12 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
           session.id,
         ),
       ],
+      jobs: [
+        ...query(
+          `select ${jobColumns.join(", ")} from job where session_id = ? order by time_created, notification_id`,
+          session.id,
+        ),
+      ].map(withoutNul),
       revert: [...query("select revert from session_v2 where id = ?", session.id)],
     })).pipe(Effect.flatMap((rows) => decode(Snapshot, rows)))
     const latest = snapshot.seq.at(0)
@@ -255,6 +283,7 @@ export const make = Effect.fn("OpenCodeSync.make")(function* (options: Options) 
       seq: latest.seq,
       ids: sent,
       inbox: snapshot.inbox,
+      jobs: snapshot.jobs,
       revertMessageId: staged
         ? Option.getOrNull(Option.map(Schema.decodeUnknownOption(Revert)(staged), (found) => found.messageID))
         : null,

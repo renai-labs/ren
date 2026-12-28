@@ -7,7 +7,7 @@ import { SessionMessage } from "@opencode/schema/session-message"
 import { Shell } from "@opencode/schema/shell"
 import { Session } from "@ren/schema/session"
 import { SessionEvent } from "@ren/schema/session/event"
-import { Effect, Option, Queue, Schema, Stream } from "effect"
+import { Effect, Option, Queue, Schedule, Schema, Stream } from "effect"
 import { OpenCodeChat } from "../src/harness/opencode/chat.js"
 import { OpenCodeEvents } from "../src/harness/opencode/events.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
@@ -90,6 +90,14 @@ test("every allowlisted event, message, inbox item, permission and form OpenCode
         tool: { name: "subagent", input: { agent: "general", description: "look around", prompt: child.marker } },
       }),
     )
+    yield* brain.opencode.message.list({ sessionID, order: "desc", limit: 20 }).pipe(
+      Effect.map((page) =>
+        page.data.some((message) => message.type === "synthetic" && message.text.includes('state="completed"')),
+      ),
+      Effect.repeat({ until: Boolean, schedule: Schedule.spaced("100 millis") }),
+      Effect.timeout("30 seconds"),
+    )
+    yield* brain.opencode.experimental.session.wait({ sessionID })
 
     yield* brain.opencode.session.update({
       sessionID,

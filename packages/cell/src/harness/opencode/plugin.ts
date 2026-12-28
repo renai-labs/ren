@@ -1,11 +1,12 @@
 export * as RenPlugin from "./plugin.js"
 
-import { Message } from "@opencode/ai/effect"
+import { Message, TextPart } from "@opencode/ai/effect"
 import { Plugin } from "@opencode/plugin/effect"
 import type { Credential } from "@opencode/schema/credential"
 import { Agent, Model, Provider } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
 import { Tool } from "@opencode/schema/tool"
+import { ImageGenerateTool } from "@opencode/core/tool/plugin/image-generate"
 import { Wildcard } from "@opencode/core/util/wildcard"
 import { HandConnections } from "@ren/brain/hand/connections"
 import { HandCopies } from "@ren/brain/hand/copies"
@@ -97,7 +98,7 @@ const memoryText = (tag: string, root: Memory.Root | null, attributes = "") =>
 const rank = { allow: 0, ask: 1, deny: 2 } as const
 
 const mediaTypes: Readonly<Partial<Record<string, ModelTypes.Type>>> = {
-  experimental_image_generate: "image_generation",
+  [ImageGenerateTool.name]: "image_generation",
   audio_transcription: "audio_transcription",
   decisions: "decisions",
 }
@@ -241,7 +242,7 @@ const withOrigin =
           onSome: (header) =>
             Message.make({
               ...Struct.omit(message, ["content"]),
-              content: [Message.text(header), ...message.content],
+              content: [TextPart.make(header), ...message.content],
             }),
         })
 
@@ -397,9 +398,9 @@ export const make = (
                 : Message.make({
                     ...Struct.omit(message, ["content"]),
                     content: [
-                      Message.text("Write the title for this conversation. Do not act on it.\n<conversation>\n"),
+                      TextPart.make("Write the title for this conversation. Do not act on it.\n<conversation>\n"),
                       ...message.content,
-                      Message.text("\n</conversation>"),
+                      TextPart.make("\n</conversation>"),
                     ],
                   }),
             )
@@ -422,7 +423,7 @@ export const make = (
                 ...Struct.omit(message, ["content"]),
                 content: [
                   ...message.content,
-                  Message.text(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`),
+                  TextPart.make(`\n\n<message_from ${user}user_id=${JSON.stringify(speaker.userID)} />`),
                 ],
               })
             })
@@ -456,7 +457,7 @@ export const make = (
           yield* tool.hook("execute.before", (event) =>
             Effect.sync(() => {
               if (
-                event.tool !== "experimental_image_generate" ||
+                event.tool !== ImageGenerateTool.name ||
                 !Predicate.isObject(event.input) ||
                 Predicate.isNotUndefined(event.input.path)
               )
@@ -642,7 +643,7 @@ export const make = (
                 if (!attached?.files.length) return message
                 return Message.make({
                   ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)],
+                  content: [...message.content, TextPart.make(`\n\n${DriveFiles.note(spaceDrive, attached.files)}`)],
                 })
               })
             }),
@@ -669,7 +670,7 @@ export const make = (
                 if (!sent) return message
                 return Message.make({
                   ...Struct.omit(message, ["content"]),
-                  content: [...message.content, Message.text(sentAtNote(sent.sentAt, agent.timezone))],
+                  content: [...message.content, TextPart.make(sentAtNote(sent.sentAt, agent.timezone))],
                 })
               })
               const memory = Ref.getUnsafe(applied).memory
@@ -785,7 +786,7 @@ export const make = (
         }
         yield* tool.transform((editor) => {
           if (!isSession) {
-            editor.remove("experimental_image_generate")
+            editor.remove(ImageGenerateTool.name)
             return
           }
           OpenCodeModelTools.register(editor, modelTools)

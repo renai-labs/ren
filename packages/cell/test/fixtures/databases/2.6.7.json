@@ -1,0 +1,1033 @@
+{
+  "version": "2.6.7",
+  "root": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+  "tables": [
+    {
+      "name": "account_state",
+      "sql": "CREATE TABLE `account_state` (\n          `id` integer PRIMARY KEY,\n          `active_account_id` text,\n          `active_org_id` text,\n          CONSTRAINT `fk_account_state_active_account_id_account_id_fk` FOREIGN KEY (`active_account_id`) REFERENCES `account`(`id`) ON DELETE SET NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "account",
+      "sql": "CREATE TABLE `account` (\n          `id` text PRIMARY KEY,\n          `email` text NOT NULL,\n          `url` text NOT NULL,\n          `access_token` text NOT NULL,\n          `refresh_token` text NOT NULL,\n          `token_expiry` integer,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "control_account",
+      "sql": "CREATE TABLE `control_account` (\n          `email` text NOT NULL,\n          `url` text NOT NULL,\n          `access_token` text NOT NULL,\n          `refresh_token` text NOT NULL,\n          `token_expiry` integer,\n          `active` integer NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `control_account_pk` PRIMARY KEY(`email`, `url`)\n        )",
+      "rows": []
+    },
+    {
+      "name": "artifact",
+      "sql": "CREATE TABLE `artifact` (\n          `id` text PRIMARY KEY,\n          `project_id` text NOT NULL,\n          `session_id` text,\n          `directory` text NOT NULL,\n          `provider` text NOT NULL,\n          `title` text NOT NULL,\n          `entry` text NOT NULL,\n          `url` text NOT NULL,\n          `visibility` text,\n          `destination` text,\n          `manifest` text DEFAULT '{\"spa\":false,\"bindings\":[],\"crons\":[]}' NOT NULL,\n          `receipt` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "automation",
+      "sql": "CREATE TABLE `automation` (\n          `id` text PRIMARY KEY,\n          `project_id` text NOT NULL,\n          `session_id` text,\n          `directory` text NOT NULL,\n          `name` text NOT NULL,\n          `trigger` text NOT NULL,\n          `tz` text NOT NULL,\n          `action` text NOT NULL,\n          `status` text DEFAULT 'active' NOT NULL,\n          `next_due_at` integer,\n          `expires_at` integer,\n          `run_count` integer DEFAULT 0 NOT NULL,\n          `failures` integer DEFAULT 0 NOT NULL,\n          `last_run_at` integer,\n          `last_message_id` text,\n          `last_outcome` text,\n          `last_output` text,\n          `timeout` text,\n          `retry_at` integer,\n          `state` text,\n          `event_position` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "blob_v2",
+      "sql": "CREATE TABLE `blob_v2` (\n          `id` text PRIMARY KEY,\n          `session_id` text,\n          `hash` text NOT NULL,\n          `mime` text NOT NULL,\n          `bytes` integer NOT NULL,\n          `name` text,\n          `width` integer,\n          `height` integer,\n          `duration_ms` integer,\n          `metadata` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "codemode_repl_blob_ref",
+      "sql": "CREATE TABLE `codemode_repl_blob_ref` (\n          `session_id` text NOT NULL,\n          `hash` text NOT NULL,\n          CONSTRAINT `codemode_repl_blob_ref_pk` PRIMARY KEY(`session_id`, `hash`),\n          CONSTRAINT `fk_codemode_repl_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "codemode_repl_blob",
+      "sql": "CREATE TABLE `codemode_repl_blob` (\n          `hash` text PRIMARY KEY,\n          `bytes` integer NOT NULL,\n          `data` blob NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "codemode_repl_session",
+      "sql": "CREATE TABLE `codemode_repl_session` (\n          `session_id` text PRIMARY KEY,\n          `visible_seq` integer NOT NULL,\n          `root_blob` blob NOT NULL,\n          `bytes` integer NOT NULL,\n          `metadata` text,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `fk_codemode_repl_session_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "credential",
+      "sql": "CREATE TABLE `credential` (\n          `id` text PRIMARY KEY,\n          `integration_id` text,\n          `label` text NOT NULL,\n          `value` text NOT NULL,\n          `connector_id` text,\n          `method_id` text,\n          `active` integer,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "env_secret",
+      "sql": "CREATE TABLE `env_secret` (\n          `id` text PRIMARY KEY,\n          `name` text NOT NULL,\n          `scope` text NOT NULL,\n          `scope_key` text NOT NULL,\n          `project_id` text,\n          `value` text NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `fk_env_secret_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "event_sequence",
+      "sql": "CREATE TABLE `event_sequence` (\n          `aggregate_id` text PRIMARY KEY,\n          `seq` integer NOT NULL,\n          `owner_id` text\n        )",
+      "rows": [
+        {
+          "aggregate_id": "01486b03c0b40e3cf4a02b98892c4891be40427a",
+          "seq": 0,
+          "owner_id": null
+        },
+        {
+          "aggregate_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "seq": 74,
+          "owner_id": null
+        },
+        {
+          "aggregate_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "seq": 13,
+          "owner_id": null
+        }
+      ]
+    },
+    {
+      "name": "event",
+      "sql": "CREATE TABLE `event` (\n          `id` text PRIMARY KEY,\n          `aggregate_id` text NOT NULL,\n          `seq` integer NOT NULL,\n          `created` integer DEFAULT 0 NOT NULL,\n          `type` text NOT NULL,\n          `data` text NOT NULL,\n          CONSTRAINT `fk_event_aggregate_id_event_sequence_aggregate_id_fk` FOREIGN KEY (`aggregate_id`) REFERENCES `event_sequence`(`aggregate_id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "job",
+      "sql": "CREATE TABLE `job` (\n          `notification_id` text PRIMARY KEY,\n          `id` text NOT NULL,\n          `session_id` text NOT NULL,\n          `child_session_id` text,\n          `kind` text NOT NULL,\n          `title` text,\n          `status` text NOT NULL,\n          `output` text,\n          `error` text,\n          `recovery` text NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "kv",
+      "sql": "CREATE TABLE `kv` (\n          `key` text PRIMARY KEY,\n          `value` text NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL\n        )",
+      "rows": [
+        {
+          "key": "project.icon.discovery_version",
+          "value": "2",
+          "time_created": 1798462944522,
+          "time_updated": 1798462944522
+        }
+      ]
+    },
+    {
+      "name": "machine",
+      "sql": "CREATE TABLE `machine` (\n          `id` text PRIMARY KEY,\n          `key` text,\n          `time_created` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "permission",
+      "sql": "CREATE TABLE `permission` (\n          `id` text PRIMARY KEY,\n          `project_id` text NOT NULL,\n          `action` text NOT NULL,\n          `resource` text NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `fk_permission_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "project_directory",
+      "sql": "CREATE TABLE `project_directory` (\n          `project_id` text NOT NULL,\n          `directory` text NOT NULL,\n          `type` text,\n          `strategy` text,\n          `time_created` integer NOT NULL,\n          CONSTRAINT `project_directory_pk` PRIMARY KEY(`project_id`, `directory`),\n          CONSTRAINT `fk_project_directory_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "project",
+      "sql": "CREATE TABLE `project` (\n          `id` text PRIMARY KEY,\n          `worktree` text NOT NULL,\n          `vcs` text,\n          `name` text,\n          `icon_url` text,\n          `icon_url_override` text,\n          `icon_color` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          `time_initialized` integer,\n          `time_active` integer DEFAULT 0 NOT NULL,\n          `time_archived` integer,\n          `sandboxes` text NOT NULL,\n          `commands` text\n        )",
+      "rows": [
+        {
+          "id": "01486b03c0b40e3cf4a02b98892c4891be40427a",
+          "worktree": "/home/user/workspace/ses_01MAY5V4XNPDX1AZPRM0BQYH3X/ren",
+          "vcs": "git",
+          "name": null,
+          "icon_url": "data:image/png;base64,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",
+          "icon_url_override": null,
+          "icon_color": null,
+          "time_created": 1798462944708,
+          "time_updated": 1798462944847,
+          "time_initialized": null,
+          "time_active": 1798462944741,
+          "time_archived": null,
+          "sandboxes": "[]",
+          "commands": null
+        },
+        {
+          "id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+          "worktree": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+          "vcs": null,
+          "name": null,
+          "icon_url": null,
+          "icon_url_override": null,
+          "icon_color": null,
+          "time_created": 1798462945499,
+          "time_updated": 1798462945499,
+          "time_initialized": null,
+          "time_active": 1798462945529,
+          "time_archived": null,
+          "sandboxes": "[]",
+          "commands": null
+        }
+      ]
+    },
+    {
+      "name": "blob_ref_v2",
+      "sql": "CREATE TABLE `blob_ref_v2` (\n          `session_id` text NOT NULL,\n          `message_id` text NOT NULL,\n          `blob_id` text NOT NULL,\n          `seq` integer NOT NULL,\n          CONSTRAINT `blob_ref_v2_pk` PRIMARY KEY(`session_id`, `message_id`, `blob_id`),\n          CONSTRAINT `fk_blob_ref_v2_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,\n          CONSTRAINT `fk_blob_ref_v2_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "instruction_blob",
+      "sql": "CREATE TABLE `instruction_blob` (\n          `hash` text PRIMARY KEY,\n          `value` text\n        )",
+      "rows": [
+        {
+          "hash": "a651d4d24153dfbb3fa2a52a59d15fe16947cbbf4f792d9f5a0ef9791f9283b6",
+          "value": "{\"header\":\"# Code Mode\\n\\nThe tools and namespaces below, and `search`, cannot be called directly: they only work as JavaScript inside `execute`. Every other tool you have is a normal tool call: call it directly, never inside `execute`.\\n\\nTools with signatures below are ready to call on `tools` with `await`. For any other tool (standalone tools without signatures, or tools in a namespace) call `search(...)` first and use the exact `path` and `signature` it returns, for example `await tools.github.get_issue({ ... })`. Search before saying you can't do something. Never guess names or arguments.\\n\\n- search(query: string | {\\n  query?: string,\\n  namespace?: string,\\n  /** @integer @exclusiveMinimum 0 */\\n  limit?: number,\\n  /** @integer @minimum 0 */\\n  offset?: number,\\n}): {\\n  items: Array<{\\n      path: string,\\n      description: string,\\n      signature: string,\\n    }>,\\n  /** @integer @minimum 0 */\\n  remaining: number,\\n  next: {\\n      /** @integer @minimum 0 */\\n      offset: number,\\n    } | null,\\n}\",\"blocks\":[{\"_tag\":\"tool\",\"path\":[\"generate_image\"],\"text\":\"- tools.generate_image({\\n  /**\\n   * Always set this. For the person watching: what this call does for them, as a short present-tense phrase of 3 to 7 words, such as “Searching GitHub issues” or “Checking which tests fail”. Plain words: no code, paths, flags or tool names.\\n   */\\n  activity?: string,\\n  /**\\n   * What to create, or for edits, what to change. Be specific about subject, style, composition and any text that should appear in the image.\\n   * @minLength 1\\n   */\\n  prompt: string,\\n  /**\\n   * Images to edit, or to use as references for style and subject when creating a new image, in order (up to 16). Local file paths (relative to the session directory or absolute) or http(s) URLs.\\n   * @minItems 1 @maxItems 16\\n   * Each item: @minLength 1\\n   */\\n  images?: Array<string>,\\n  /** Aspect ratio as \\\"width:height\\\", such as \\\"16:9\\\" or \\\"1:1\\\". */\\n  aspect?: string,\\n  /** Output size tier, such as \\\"1K\\\", \\\"2K\\\", or \\\"4K\\\". */\\n  resolution?: string,\\n  /**\\n   * NEVER set this unless the user explicitly asks for a particular image model or variant. The value is written as \\\"providerID/modelID\\\", or \\\"providerID/modelID#variant\\\" to include a variant. Do not guess the ID: look it up with the models tool using type: \\\"image\\\", filtering to your own provider first.\\n   */\\n  model?: string,\\n  /**\\n   * Where to save the image, relative to the session directory or absolute. The extension is replaced with the image's real format, and existing files are overwritten. Further images from the same request go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder.\\n   */\\n  path?: string,\\n}): Promise<string> // Generates a new image, or edits existing ones.\\n  // Only call this when the user asks you to create or edit an image. If you think an image would help but the user didn't ask for one, ask them first instead of generating it.\\n  // Images you pass are used as the source to edit, or as references for style and subject.\\n  // Each call makes one image. For several images, call it once per image.\\n  // It runs in the background: the call starts a job and returns right away, and you are notified automatically when the image is saved, with its path. Never poll, sleep, or check for the file while you wait.\\n  // Don't repeat a request unless the user asks.\"},{\"_tag\":\"tool\",\"path\":[\"generate_video\"],\"text\":\"- tools.generate_video({\\n  /**\\n   * Always set this. For the person watching: what this call does for them, as a short present-tense phrase of 3 to 7 words, such as “Searching GitHub issues” or “Checking which tests fail”. Plain words: no code, paths, flags or tool names.\\n   */\\n  activity?: string,\\n  /**\\n   * What happens in the video. Describe the subject, action, camera movement, style and, when sound is on, any dialogue or sound.\\n   * @minLength 1\\n   */\\n  prompt: string,\\n  /**\\n   * Image the video starts on exactly. A local file path (relative to the session directory or absolute) or an http(s) URL.\\n   * @minLength 1\\n   */\\n  start?: string,\\n  /** Image the video ends on exactly. A local file path or an http(s) URL. @minLength 1 */\\n  end?: string,\\n  /**\\n   * Images, videos or audio that guide the subject, style, motion or voice without being shown as-is. Local file paths or http(s) URLs.\\n   * @minItems 1\\n   * Each item: @minLength 1\\n   */\\n  references?: Array<string>,\\n  /** Length in seconds. @integer @exclusiveMinimum 0 */\\n  duration?: number,\\n  /** Aspect ratio as \\\"width:height\\\", such as \\\"16:9\\\" or \\\"9:16\\\", or \\\"auto\\\" to follow the start image. */\\n  aspect?: string,\\n  /** Output resolution, such as \\\"480p\\\", \\\"720p\\\", \\\"1080p\\\" or \\\"4k\\\". */\\n  resolution?: string,\\n  /** Whether the video has generated sound. Unset uses the model's default. */\\n  sound?: boolean,\\n  /**\\n   * NEVER set this unless the user explicitly asks for a particular video model or variant. The value is written as \\\"providerID/modelID\\\", or \\\"providerID/modelID#variant\\\" to include a variant. Do not guess the ID: look it up with the models tool using type: \\\"video\\\", filtering to your own provider first.\\n   */\\n  model?: string,\\n  /**\\n   * Where to save the video, relative to the session directory or absolute, usually ending in .mp4. An existing file is overwritten. Further videos from the same job go next to it with -1, -2, … before the extension. Defaults to a new file in the session's temp folder.\\n   */\\n  path?: string,\\n}): Promise<string> // Generates a video from a prompt, optionally starting or ending on given images and guided by reference images, videos or audio.\\n  // Only call this when the user asks for a video: videos are slow and expensive.\\n  // It runs in the background, and you are notified with every saved file when it finishes. Never poll, sleep, or check for the file while you wait.\"},{\"_tag\":\"other\",\"text\":\"Other tools (look up the signature with `search(...)` before calling):\"},{\"_tag\":\"unlisted\",\"path\":[\"classify\"],\"text\":\"- tools.classify // A fast classifier: labels content, answers yes/no and rates on a scale, with probabilities instead of text.\"},{\"_tag\":\"namespace\",\"path\":[\"opencode\"],\"text\":\"- opencode // Tools for managing OpenCode itself, such as working with sessions and worktrees, searching the available models, and reading MCP resources. (more: search)\"},{\"_tag\":\"tool\",\"path\":[\"opencode\",\"session\",\"create\"],\"text\":\"  - tools.opencode.session.create({\\n    /** @minLength 1 */\\n    title?: string,\\n    /**\\n     * Existing directory for the new session, relative to this session's directory or absolute. Supports ~.\\n     * @minLength 1\\n     */\\n    directory?: string,\\n    /** @minLength 1 */\\n    agent?: string,\\n    /** Model reference: \\\"providerID/modelID\\\" or \\\"providerID/modelID#variant\\\". Defaults to this session's. @minLength 1 */\\n    model?: string,\\n    /** @minLength 1 */\\n    prompt?: string,\\n  }): Promise<{\\n    /** @pattern ^ses */\\n    sessionID: string,\\n    directory: string,\\n  }> // Create independent sessions in existing directories only when explicitly requested by the user. Use the built-in subagent tool for ordinary delegation; subagents return results through their normal final response, not session prompting tools.\"},{\"_tag\":\"tool\",\"path\":[\"opencode\",\"session\",\"move\"],\"text\":\"  - tools.opencode.session.move({\\n    /** Omit to move the current session. @pattern ^ses */\\n    sessionID?: string,\\n    /** Destination directory, relative to the target session's directory or absolute. Supports ~. @minLength 1 */\\n    directory: string,\\n  }): Promise<{\\n    /** @pattern ^ses */\\n    sessionID: string,\\n    directory: string,\\n  }> // Move a session to another directory, or omit sessionID to move the current session. The current session moves at the next safe boundary; do not run destination-dependent tools in the same execute call.\"},{\"_tag\":\"tool\",\"path\":[\"opencode\",\"worktree_create\"],\"text\":\"  - tools.opencode.worktree_create({\\n    name: string,\\n  }): Promise<{\\n    directory: string,\\n  }> // Create a named worktree. Returns its directory.\"},{\"_tag\":\"tool\",\"path\":[\"opencode\",\"worktree_list\"],\"text\":\"  - tools.opencode.worktree_list(): Promise<{\\n    worktrees: Array<{\\n        directory: string,\\n        strategy?: string,\\n      }>,\\n  }> // List a repository's worktrees.\"},{\"_tag\":\"tool\",\"path\":[\"opencode\",\"worktree_remove\"],\"text\":\"  - tools.opencode.worktree_remove({\\n    /** Absolute path of the worktree to remove. @minLength 1 */\\n    directory: string,\\n    /** Discard modified and untracked files. Only set this when the user has confirmed forced removal. */\\n    force?: boolean,\\n  }): Promise<{\\n    directory: string,\\n    removed: boolean,\\n  }> // Remove a worktree. The repository location selects configuration; directory identifies the worktree to remove.\"}]}"
+        },
+        {
+          "hash": "8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9",
+          "value": "[{\"id\":\"opencode\",\"name\":\"OpenCode\",\"description\":\"Use this skill for any question about OpenCode itself, including how OpenCode works, using or configuring it, migrating from V1 to V2, troubleshooting it, developing plugins or integrations, using the OpenCode SDK, clients, server, or API, and contributing to the OpenCode codebase. Also use it for OpenCode agents, commands, skills, tools, permissions, MCP servers, providers, models, themes, keybinds, formatters, the CLI, TUI, desktop app, and web app.\"},{\"id\":\"report\",\"name\":\"Report\",\"description\":\"Use when the user wants to report an opencode issue or bug. Collect standard diagnostics, add user-specific reproduction context, and publish the issue with GitHub CLI.\"}]"
+        },
+        {
+          "hash": "0cc4e73d8f3ca64a0bfa2c907368677e395231b2fdabde7a147bd6ebe574a074",
+          "value": "\"Mon Dec 28 2026\""
+        },
+        {
+          "hash": "b74ff56d86485724fb5656f43f8d401ee7fed6a32c51b20ac0ea981f6ca0f31f",
+          "value": "\"<env>\\n  Working directory: /tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK\\n  Workspace root folder: /tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK\\n  Is directory a git repo: no\\n  Platform: linux\\n</env>\""
+        },
+        {
+          "hash": "f591c059e4cfec4fc981a91c49d06cf516f4fb1fbddbc76513a7ce88f8ca28fa",
+          "value": "\"/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/opencode\""
+        }
+      ]
+    },
+    {
+      "name": "instruction_entry",
+      "sql": "CREATE TABLE `instruction_entry` (\n          `session_id` text NOT NULL,\n          `key` text NOT NULL,\n          `value` text,\n          `removed` integer DEFAULT false NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `instruction_entry_pk` PRIMARY KEY(`session_id`, `key`),\n          CONSTRAINT `fk_instruction_entry_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "instruction_state",
+      "sql": "CREATE TABLE `instruction_state` (\n          `session_id` text PRIMARY KEY,\n          `epoch_start` integer NOT NULL,\n          `through_seq` integer NOT NULL,\n          `initial_values` text NOT NULL,\n          `current_values` text NOT NULL,\n          CONSTRAINT `fk_instruction_state_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": [
+        {
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "epoch_start": 73,
+          "through_seq": 73,
+          "initial_values": "{\"core/codemode\":\"a651d4d24153dfbb3fa2a52a59d15fe16947cbbf4f792d9f5a0ef9791f9283b6\",\"core/skill-guidance\":\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\",\"core/date\":\"0cc4e73d8f3ca64a0bfa2c907368677e395231b2fdabde7a147bd6ebe574a074\",\"core/environment\":\"b74ff56d86485724fb5656f43f8d401ee7fed6a32c51b20ac0ea981f6ca0f31f\",\"core/temp-dir\":\"f591c059e4cfec4fc981a91c49d06cf516f4fb1fbddbc76513a7ce88f8ca28fa\"}",
+          "current_values": "{\"core/codemode\":\"a651d4d24153dfbb3fa2a52a59d15fe16947cbbf4f792d9f5a0ef9791f9283b6\",\"core/skill-guidance\":\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\",\"core/date\":\"0cc4e73d8f3ca64a0bfa2c907368677e395231b2fdabde7a147bd6ebe574a074\",\"core/environment\":\"b74ff56d86485724fb5656f43f8d401ee7fed6a32c51b20ac0ea981f6ca0f31f\",\"core/temp-dir\":\"f591c059e4cfec4fc981a91c49d06cf516f4fb1fbddbc76513a7ce88f8ca28fa\"}"
+        },
+        {
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "epoch_start": 3,
+          "through_seq": 3,
+          "initial_values": "{\"core/codemode\":\"a651d4d24153dfbb3fa2a52a59d15fe16947cbbf4f792d9f5a0ef9791f9283b6\",\"core/skill-guidance\":\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\",\"core/date\":\"0cc4e73d8f3ca64a0bfa2c907368677e395231b2fdabde7a147bd6ebe574a074\",\"core/environment\":\"b74ff56d86485724fb5656f43f8d401ee7fed6a32c51b20ac0ea981f6ca0f31f\",\"core/temp-dir\":\"f591c059e4cfec4fc981a91c49d06cf516f4fb1fbddbc76513a7ce88f8ca28fa\"}",
+          "current_values": "{\"core/codemode\":\"a651d4d24153dfbb3fa2a52a59d15fe16947cbbf4f792d9f5a0ef9791f9283b6\",\"core/skill-guidance\":\"8394362d28c82fa4d13c7a9f5568c05680f6687e07db8f426a0e3c92f3027dc9\",\"core/date\":\"0cc4e73d8f3ca64a0bfa2c907368677e395231b2fdabde7a147bd6ebe574a074\",\"core/environment\":\"b74ff56d86485724fb5656f43f8d401ee7fed6a32c51b20ac0ea981f6ca0f31f\",\"core/temp-dir\":\"f591c059e4cfec4fc981a91c49d06cf516f4fb1fbddbc76513a7ce88f8ca28fa\"}"
+        }
+      ]
+    },
+    {
+      "name": "blob_ref",
+      "sql": "CREATE TABLE `blob_ref` (\n          `session_id` text NOT NULL,\n          `message_id` text NOT NULL,\n          `hash` text NOT NULL,\n          `seq` integer NOT NULL,\n          CONSTRAINT `blob_ref_pk` PRIMARY KEY(`session_id`, `message_id`, `hash`),\n          CONSTRAINT `fk_blob_ref_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,\n          CONSTRAINT `fk_blob_ref_hash_blob_hash_fk` FOREIGN KEY (`hash`) REFERENCES `blob`(`hash`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "blob",
+      "sql": "CREATE TABLE `blob` (\n          `hash` text PRIMARY KEY,\n          `mime` text NOT NULL,\n          `bytes` integer NOT NULL,\n          `width` integer,\n          `height` integer,\n          `data` blob NOT NULL,\n          `time_created` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "session_asset",
+      "sql": "CREATE TABLE `session_asset` (\n          `id` text PRIMARY KEY,\n          `session_id` text NOT NULL,\n          `message_id` text NOT NULL,\n          `seq` integer NOT NULL,\n          `position` integer NOT NULL,\n          `call_id` text,\n          `source` text NOT NULL,\n          `type` text NOT NULL,\n          `mime` text NOT NULL,\n          `name` text,\n          `key` text NOT NULL,\n          `blob_id` text,\n          `path` text,\n          `environment_id` text,\n          `bytes` integer,\n          `width` integer,\n          `height` integer,\n          `duration_ms` integer,\n          `text` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          CONSTRAINT `fk_session_asset_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE,\n          CONSTRAINT `fk_session_asset_blob_id_blob_v2_id_fk` FOREIGN KEY (`blob_id`) REFERENCES `blob_v2`(`id`) ON DELETE SET NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "session_inbox",
+      "sql": "CREATE TABLE `session_inbox` (\n          `id` text PRIMARY KEY,\n          `session_id` text NOT NULL,\n          `type` text NOT NULL,\n          `payload` text NOT NULL,\n          `delivery` text NOT NULL,\n          `wake_on_restart` integer DEFAULT false NOT NULL,\n          `enqueued_seq` integer NOT NULL,\n          `time_created` integer NOT NULL,\n          CONSTRAINT `fk_session_inbox_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": []
+    },
+    {
+      "name": "session_message",
+      "sql": "CREATE TABLE `session_message` (\n          `id` text PRIMARY KEY,\n          `session_id` text NOT NULL,\n          `type` text NOT NULL,\n          `seq` integer NOT NULL,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          `data` text NOT NULL,\n          CONSTRAINT `fk_session_message_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": [
+        {
+          "id": "msg_01MAYBXE75A8NBCXX8DQQZXC4W",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 4,
+          "time_created": 1798462945857,
+          "time_updated": 1798462945858,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462945857},\"text\":\"stub_13f1cc068d5c\"}"
+        },
+        {
+          "id": "msg_2bcbeba6a0014JM1lUUQlT6gO9",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 7,
+          "time_created": 1798462945908,
+          "time_updated": 1798462945996,
+          "data": "{\"time\":{\"created\":1798462945908,\"firstToken\":1798462945950,\"streamed\":1798462945969,\"completed\":1798462945995},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"tool-calls\",\"rawFinish\":\"tool_calls\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebabf0020lEgCtTdGGTE14",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "user",
+          "seq": 4,
+          "time_created": 1798462946027,
+          "time_updated": 1798462946028,
+          "data": "{\"time\":{\"created\":1798462946027},\"text\":\"You are a subagent spawned by another session.\\nstub_74f4695b32b3 look\"}"
+        },
+        {
+          "id": "msg_2bcbebad8001miEqWrrZOU4R70",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 17,
+          "time_created": 1798462946014,
+          "time_updated": 1798462946056,
+          "data": "{\"time\":{\"created\":1798462946014,\"firstToken\":1798462946044,\"streamed\":1798462946054,\"completed\":1798462946055},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb0f001mwh6YIDJEobe9Q",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 25,
+          "time_created": 1798462946063,
+          "time_updated": 1798462946066,
+          "data": "{\"time\":{\"created\":1798462946063},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_2bcbebaf4001nfF0z6SDbT26es",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "assistant",
+          "seq": 5,
+          "time_created": 1798462946040,
+          "time_updated": 1798462946093,
+          "data": "{\"time\":{\"created\":1798462946040,\"firstToken\":1798462946082,\"streamed\":1798462946091,\"completed\":1798462946092},\"agent\":\"general\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb34001duBVBsZo1ZQhMz",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "type": "idle",
+          "seq": 13,
+          "time_created": 1798462946100,
+          "time_updated": 1798462946101,
+          "data": "{\"time\":{\"created\":1798462946100},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXERP178FS7X393QW4V1W",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 29,
+          "time_created": 1798462946127,
+          "time_updated": 1798462946128,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462946127},\"text\":\"stub_c261c07d1a11\"}"
+        },
+        {
+          "id": "msg_2bcbebac5001gG6lM6NdpiQXG5",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 30,
+          "time_created": 1798462946130,
+          "time_updated": 1798462946131,
+          "data": "{\"metadata\":{\"source\":\"subagent\",\"childID\":\"ses_d43414546ffe6qQuPGrfW7nJJ1\",\"agent\":\"General\",\"state\":\"completed\"},\"time\":{\"created\":1798462946130},\"text\":\"<background-result kind=\\\"subagent\\\" sessionID=\\\"ses_d43414546ffe6qQuPGrfW7nJJ1\\\" state=\\\"completed\\\" description=\\\"Look\\\">\\nstub reply\\n</background-result>\",\"description\":\"Look\"}"
+        },
+        {
+          "id": "msg_2bcbebb59001kQbtGYJ2HjwWLV",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 31,
+          "time_created": 1798462946142,
+          "time_updated": 1798462946155,
+          "data": "{\"time\":{\"created\":1798462946142,\"firstToken\":1798462946148,\"streamed\":1798462946153,\"completed\":1798462946155},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb70001ZyxSXFxlB2lTRQ",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 37,
+          "time_created": 1798462946160,
+          "time_updated": 1798462946161,
+          "data": "{\"time\":{\"created\":1798462946160},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXEVKNCVCYE95S238M79X",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 40,
+          "time_created": 1798462946180,
+          "time_updated": 1798462946180,
+          "data": "{\"metadata\":{\"userID\":\"user_1\",\"channel\":{\"provider\":\"slack\",\"place\":\"C0RECORD\",\"sender\":\"U0RECORD\"}},\"time\":{\"created\":1798462946180},\"text\":\"stub_0abbfd3a44e2\"}"
+        },
+        {
+          "id": "msg_2bcbebb89001zKHcSvlSANmW5s",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 41,
+          "time_created": 1798462946190,
+          "time_updated": 1798462946203,
+          "data": "{\"time\":{\"created\":1798462946190,\"firstToken\":1798462946196,\"streamed\":1798462946201,\"completed\":1798462946203},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebb9f001ET4ERgbPmDF7Cl",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 47,
+          "time_created": 1798462946207,
+          "time_updated": 1798462946208,
+          "data": "{\"time\":{\"created\":1798462946207},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_2bcbebbe6002xgiMl1Zck1v65u",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "shell",
+          "seq": 48,
+          "time_created": 1798462946278,
+          "time_updated": 1798462946287,
+          "data": "{\"metadata\":{\"background\":true},\"time\":{\"created\":1798462946278,\"completed\":1798462946285},\"shellID\":\"sh_2bcbebba6001hZ31vBEgNXMEU5\",\"command\":\"echo recorded\",\"status\":\"exited\",\"exit\":0,\"output\":{\"output\":\"recorded\\n\",\"cursor\":9,\"size\":9,\"truncated\":false}}"
+        },
+        {
+          "id": "msg_2bcbebbf0001DjKKw3JLi0jIgm",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 53,
+          "time_created": 1798462946302,
+          "time_updated": 1798462946303,
+          "data": "{\"metadata\":{\"source\":\"shell\",\"shellID\":\"sh_2bcbebba6001hZ31vBEgNXMEU5\",\"state\":\"completed\",\"truncated\":false,\"exit\":0},\"time\":{\"created\":1798462946302},\"text\":\"The following shell command was executed by the user:\\n<background-result kind=\\\"shell\\\" id=\\\"sh_2bcbebba6001hZ31vBEgNXMEU5\\\" state=\\\"completed\\\" command=\\\"echo recorded\\\">\\nrecorded\\n\\n</background-result>\"}"
+        },
+        {
+          "id": "msg_2bcbebbf40013kb0DnXc6fGeP3",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "synthetic",
+          "seq": 54,
+          "time_created": 1798462946303,
+          "time_updated": 1798462946304,
+          "data": "{\"metadata\":{\"source\":\"ren.files-reset\"},\"time\":{\"created\":1798462946303},\"text\":\"stub_8f2f5d7839de The chat's workspace files were lost.\"}"
+        },
+        {
+          "id": "msg_2bcbebc04001w6sx2aR53yViS4",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 55,
+          "time_created": 1798462946314,
+          "time_updated": 1798462946329,
+          "data": "{\"time\":{\"created\":1798462946314,\"firstToken\":1798462946322,\"streamed\":1798462946327,\"completed\":1798462946328},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"stop\",\"rawFinish\":\"stop\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebc1d001o0X11qzR879fB4",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 61,
+          "time_created": 1798462946333,
+          "time_updated": 1798462946334,
+          "data": "{\"time\":{\"created\":1798462946333},\"outcome\":\"succeeded\"}"
+        },
+        {
+          "id": "msg_01MAYBXF10ZDNEXK7HP7NHQ8MQ",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "user",
+          "seq": 64,
+          "time_created": 1798462946354,
+          "time_updated": 1798462946355,
+          "data": "{\"metadata\":{\"userID\":\"user_1\"},\"time\":{\"created\":1798462946354},\"text\":\"stub_08ff1600c358\"}"
+        },
+        {
+          "id": "msg_2bcbebc38001jO0XYlM3JeJNnk",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "assistant",
+          "seq": 65,
+          "time_created": 1798462946366,
+          "time_updated": 1798462946379,
+          "data": "{\"time\":{\"created\":1798462946366,\"completed\":1798462946378},\"agent\":\"build\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"content\":[],\"finish\":\"error\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"stub model status 400\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"stub model status 400\\\",\\\"type\\\":\\\"stub_error\\\",\\\"code\\\":null}}\"}}}"
+        },
+        {
+          "id": "msg_2bcbebc4d001cA4qyBBqnZbl62",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 67,
+          "time_created": 1798462946381,
+          "time_updated": 1798462946382,
+          "data": "{\"time\":{\"created\":1798462946381},\"outcome\":\"failed\",\"error\":{\"type\":\"provider.invalid-request\",\"message\":\"stub model status 400\",\"status\":400,\"response\":{\"body\":\"{\\\"error\\\":{\\\"message\\\":\\\"stub model status 400\\\",\\\"type\\\":\\\"stub_error\\\",\\\"code\\\":null}}\"}}}"
+        },
+        {
+          "id": "msg_2bcbebc52001NrxHeuYaNpLhIt",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "compaction",
+          "seq": 71,
+          "time_created": 1798462946393,
+          "time_updated": 1798462946419,
+          "data": "{\"metadata\":{\"keepID\":\"msg_01MAYBXF10ZDNEXK7HP7NHQ8MQ\"},\"time\":{\"created\":1798462946393},\"status\":\"completed\",\"reason\":\"manual\",\"model\":{\"id\":\"stub-model\",\"providerID\":\"stub\"},\"summary\":\"## Objective\\n- the summary\",\"cost\":0,\"tokens\":{\"input\":10,\"output\":5,\"reasoning\":0,\"cache\":{\"read\":0,\"write\":0}}}"
+        },
+        {
+          "id": "msg_2bcbebc75001uEoOF4RQ65LrgM",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "type": "idle",
+          "seq": 74,
+          "time_created": 1798462946421,
+          "time_updated": 1798462946422,
+          "data": "{\"time\":{\"created\":1798462946421},\"outcome\":\"succeeded\"}"
+        }
+      ]
+    },
+    {
+      "name": "session_part",
+      "sql": "CREATE TABLE `session_part` (\n          `message_id` text NOT NULL,\n          `session_id` text NOT NULL,\n          `ordinal` integer NOT NULL,\n          `type` text NOT NULL,\n          `call_id` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          `data` text NOT NULL,\n          CONSTRAINT `session_part_pk` PRIMARY KEY(`message_id`, `ordinal`),\n          CONSTRAINT `fk_session_part_message_id_session_message_id_fk` FOREIGN KEY (`message_id`) REFERENCES `session_message`(`id`) ON DELETE CASCADE,\n          CONSTRAINT `fk_session_part_session_id_session_v2_id_fk` FOREIGN KEY (`session_id`) REFERENCES `session_v2`(`id`) ON DELETE CASCADE\n        )",
+      "rows": [
+        {
+          "message_id": "msg_2bcbeba6a0014JM1lUUQlT6gO9",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 0,
+          "type": "reasoning",
+          "call_id": null,
+          "time_created": 1798462945953,
+          "time_updated": 1798462945962,
+          "data": "{\"type\":\"reasoning\",\"text\":\"Planning the look\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462945953,\"completed\":1798462945962}}"
+        },
+        {
+          "message_id": "msg_2bcbeba6a0014JM1lUUQlT6gO9",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 1,
+          "type": "tool",
+          "call_id": "call_c3fb5f90",
+          "time_created": 1798462945958,
+          "time_updated": 1798462945992,
+          "data": "{\"type\":\"tool\",\"id\":\"call_c3fb5f90\",\"name\":\"subagent\",\"executed\":false,\"state\":{\"status\":\"completed\",\"input\":{\"agent\":\"general\",\"description\":\"Look\",\"prompt\":\"stub_74f4695b32b3 look\"},\"content\":[{\"type\":\"text\",\"text\":\"The subagent is working in the background (sessionID: ses_d43414546ffe6qQuPGrfW7nJJ1). You will receive a <background-result kind=\\\"subagent\\\"> message when it goes idle, and again after each later round of work.\\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.\"}],\"metadata\":{\"sessionID\":\"ses_d43414546ffe6qQuPGrfW7nJJ1\",\"status\":\"running\",\"truncated\":false}},\"time\":{\"created\":1798462945958,\"ran\":1798462945966,\"completed\":1798462945992}}"
+        },
+        {
+          "message_id": "msg_2bcbebad8001miEqWrrZOU4R70",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 0,
+          "type": "reasoning",
+          "call_id": null,
+          "time_created": 1798462946046,
+          "time_updated": 1798462946051,
+          "data": "{\"type\":\"reasoning\",\"text\":\"Planning the look\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462946046,\"completed\":1798462946051}}"
+        },
+        {
+          "message_id": "msg_2bcbebad8001miEqWrrZOU4R70",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 1,
+          "type": "text",
+          "call_id": null,
+          "time_created": 1798462946048,
+          "time_updated": 1798462946053,
+          "data": "{\"type\":\"text\",\"text\":\"stub reply\"}"
+        },
+        {
+          "message_id": "msg_2bcbebaf4001nfF0z6SDbT26es",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "ordinal": 0,
+          "type": "reasoning",
+          "call_id": null,
+          "time_created": 1798462946084,
+          "time_updated": 1798462946088,
+          "data": "{\"type\":\"reasoning\",\"text\":\"Reading the files\",\"native\":{\"reasoningField\":\"reasoning_content\"},\"time\":{\"created\":1798462946084,\"completed\":1798462946088}}"
+        },
+        {
+          "message_id": "msg_2bcbebaf4001nfF0z6SDbT26es",
+          "session_id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "ordinal": 1,
+          "type": "text",
+          "call_id": null,
+          "time_created": 1798462946085,
+          "time_updated": 1798462946089,
+          "data": "{\"type\":\"text\",\"text\":\"stub reply\"}"
+        },
+        {
+          "message_id": "msg_2bcbebb59001kQbtGYJ2HjwWLV",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 0,
+          "type": "text",
+          "call_id": null,
+          "time_created": 1798462946149,
+          "time_updated": 1798462946151,
+          "data": "{\"type\":\"text\",\"text\":\"stub reply\"}"
+        },
+        {
+          "message_id": "msg_2bcbebb89001zKHcSvlSANmW5s",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 0,
+          "type": "text",
+          "call_id": null,
+          "time_created": 1798462946197,
+          "time_updated": 1798462946200,
+          "data": "{\"type\":\"text\",\"text\":\"stub reply\"}"
+        },
+        {
+          "message_id": "msg_2bcbebc04001w6sx2aR53yViS4",
+          "session_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "ordinal": 0,
+          "type": "text",
+          "call_id": null,
+          "time_created": 1798462946323,
+          "time_updated": 1798462946325,
+          "data": "{\"type\":\"text\",\"text\":\"stub reply\"}"
+        }
+      ]
+    },
+    {
+      "name": "session_v2",
+      "sql": "CREATE TABLE `session_v2` (\n          `id` text PRIMARY KEY,\n          `project_id` text NOT NULL,\n          `workspace_id` text,\n          `parent_id` text,\n          `fork_session_id` text,\n          `fork_boundary` text,\n          `slug` text NOT NULL,\n          `directory` text NOT NULL,\n          `path` text,\n          `title` text,\n          `version` text NOT NULL,\n          `share_url` text,\n          `summary_additions` integer,\n          `summary_deletions` integer,\n          `summary_files` integer,\n          `summary_diffs` text,\n          `metadata` text,\n          `cost` real DEFAULT 0 NOT NULL,\n          `tokens_input` integer DEFAULT 0 NOT NULL,\n          `tokens_output` integer DEFAULT 0 NOT NULL,\n          `tokens_reasoning` integer DEFAULT 0 NOT NULL,\n          `tokens_cache_read` integer DEFAULT 0 NOT NULL,\n          `tokens_cache_write` integer DEFAULT 0 NOT NULL,\n          `revert` text,\n          `permission` text,\n          `agent` text,\n          `model` text,\n          `time_created` integer NOT NULL,\n          `time_updated` integer NOT NULL,\n          `time_busy` integer,\n          `time_idle` integer,\n          `time_viewed` integer,\n          `idle_outcome` text,\n          `time_compacting` integer,\n          `time_archived` integer,\n          `time_suspended` integer,\n          `resume_attempts` integer DEFAULT 0 NOT NULL,\n          `doorbell` integer DEFAULT false NOT NULL,\n          CONSTRAINT `fk_session_v2_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE\n        )",
+      "rows": [
+        {
+          "id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "project_id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+          "workspace_id": null,
+          "parent_id": null,
+          "fork_session_id": null,
+          "fork_boundary": null,
+          "slug": "kind-knight",
+          "directory": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+          "path": "",
+          "title": "Stub title",
+          "version": "unknown",
+          "share_url": null,
+          "summary_additions": null,
+          "summary_deletions": null,
+          "summary_files": null,
+          "summary_diffs": null,
+          "metadata": "{\"ren\":{\"start\":null,\"model\":null,\"defaultModels\":{},\"interactive\":true}}",
+          "cost": 0,
+          "tokens_input": 70,
+          "tokens_output": 35,
+          "tokens_reasoning": 0,
+          "tokens_cache_read": 0,
+          "tokens_cache_write": 0,
+          "revert": null,
+          "permission": "[]",
+          "agent": null,
+          "model": null,
+          "time_created": 1798462945500,
+          "time_updated": 1798462946387,
+          "time_busy": 1798462946390,
+          "time_idle": 1798462946421,
+          "time_viewed": null,
+          "idle_outcome": "succeeded",
+          "time_compacting": null,
+          "time_archived": null,
+          "time_suspended": null,
+          "resume_attempts": 0,
+          "doorbell": 0
+        },
+        {
+          "id": "ses_d43414546ffe6qQuPGrfW7nJJ1",
+          "project_id": "87ea9e717f8c3c86dda4a3d027bc577ed216c91d",
+          "workspace_id": null,
+          "parent_id": "ses_01MAYBXD3WY9CYYAAX8HG7Q4T0",
+          "fork_session_id": null,
+          "fork_boundary": null,
+          "slug": "happy-forest",
+          "directory": "/tmp/tmp.C3oGNC4VdB/file-TIqfLJ/tmp/ren-brain-3JfENK",
+          "path": "",
+          "title": "Look",
+          "version": "unknown",
+          "share_url": null,
+          "summary_additions": null,
+          "summary_deletions": null,
+          "summary_files": null,
+          "summary_diffs": null,
+          "metadata": "{\"ren\":{\"start\":null,\"model\":null,\"defaultModels\":{},\"interactive\":true}}",
+          "cost": 0,
+          "tokens_input": 10,
+          "tokens_output": 5,
+          "tokens_reasoning": 0,
+          "tokens_cache_read": 0,
+          "tokens_cache_write": 0,
+          "revert": null,
+          "permission": "[]",
+          "agent": "general",
+          "model": null,
+          "time_created": 1798462945981,
+          "time_updated": 1798462946092,
+          "time_busy": 1798462946018,
+          "time_idle": 1798462946100,
+          "time_viewed": null,
+          "idle_outcome": "succeeded",
+          "time_compacting": null,
+          "time_archived": null,
+          "time_suspended": null,
+          "resume_attempts": 0,
+          "doorbell": 0
+        }
+      ]
+    },
+    {
+      "name": "space",
+      "sql": "CREATE TABLE `space` (\n          `space` text NOT NULL,\n          `key` text NOT NULL,\n          `value` text,\n          `revision` integer NOT NULL,\n          CONSTRAINT `space_pk` PRIMARY KEY(`space`, `key`)\n        )",
+      "rows": [
+        {
+          "space": "",
+          "key": "epoch",
+          "value": "1d169900-45aa-4ec2-bf0b-8d2a0146e672",
+          "revision": 0
+        }
+      ]
+    },
+    {
+      "name": "workspace",
+      "sql": "CREATE TABLE `workspace` (\n          `id` text PRIMARY KEY,\n          `provider` text NOT NULL,\n          `binding` text,\n          `created_at` integer NOT NULL,\n          `last_used_at` integer NOT NULL\n        )",
+      "rows": []
+    },
+    {
+      "name": "worktree",
+      "sql": "CREATE TABLE `worktree` (\n          `project_id` text NOT NULL,\n          `directory` text NOT NULL,\n          `strategy` text,\n          `time_created` integer NOT NULL,\n          CONSTRAINT `worktree_pk` PRIMARY KEY(`project_id`, `directory`),\n          CONSTRAINT `fk_worktree_project_id_project_id_fk` FOREIGN KEY (`project_id`) REFERENCES `project`(`id`) ON DELETE CASCADE\n        )",
+      "rows": [
+        {
+          "project_id": "01486b03c0b40e3cf4a02b98892c4891be40427a",
+          "directory": "/home/user/workspace/ses_01MAY5V4XNPDX1AZPRM0BQYH3X/ren",
+          "strategy": null,
+          "time_created": 1798462944716
+        }
+      ]
+    },
+    {
+      "name": "migration",
+      "sql": "CREATE TABLE \"migration\" (id TEXT PRIMARY KEY, time_completed INTEGER NOT NULL)",
+      "rows": [
+        {
+          "id": "20260127222353_familiar_lady_ursula",
+          "time_completed": 1798462944464
+        },
+        {
+          "id": "20260211171708_add_project_commands",
+          "time_completed": 1798462944464
+        },
+        {
+          "id": "20260213144116_wakeful_the_professor",
+          "time_completed": 1798462944464
+        },
+        {
+          "id": "20260225215848_workspace",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260227213759_add_session_workspace_id",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260228203230_blue_harpoon",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260303231226_add_workspace_fields",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260309230000_move_org_to_state",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260312043431_session_message_cursor",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260323234822_events",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260410174513_workspace-name",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260413175956_chief_energizer",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260423070820_add_icon_url_override",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260427172553_slow_nightmare",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260428004200_add_session_path",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260501142318_next_venus",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260504145000_add_sync_owner",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260507164347_add_workspace_time",
+          "time_completed": 1798462944465
+        },
+        {
+          "id": "20260510033149_session_usage",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260511000411_data_migration_state",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260511173437_session-metadata",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260601010001_normalize_storage_paths",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260601202201_amazing_prowler",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260602002951_lowly_union_jack",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260602182828_add_project_directories",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260603001617_session_message_projection_indexes",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260603040000_session_message_projection_order",
+          "time_completed": 1798462944466
+        },
+        {
+          "id": "20260603141458_session_input_inbox",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260603160727_jittery_ezekiel_stane",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260604172448_event_sourced_session_input",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260605003541_add_session_context_snapshot",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260605042240_add_context_epoch_agent",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260611035744_credential",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260611192811_lush_chimera",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260612174303_project_dir_strategy",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260622142730_simplify_session_context_epoch",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260622170816_reset_v2_session_state",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260622202450_simplify_session_input",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260804233008_loose_psylocke",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260805200742_import_legacy_credentials",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260808023530_workspace_domain",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260811161259_execution_claim_attempts",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260812181746_session_inbox",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260812213948_worktree",
+          "time_completed": 1798462944467
+        },
+        {
+          "id": "20260819222447_session_viewed_state",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20260823191254_nullable_workspace_binding",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20260910120000_clear_v1_session_permission",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20260923013825_project_time_active",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261007190000_azure_cli_external_credential",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261010180456_project_time_archived",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261024002554_session_allowance",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261024175301_drop_session_allowance",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261025123711_blob",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261025154125_drop_session_pending",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261026223005_schedule",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261029002625_session_part",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261029073502_session_time_busy",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261029165540_schedule_checks",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261030054400_job",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261116043204_automation",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261116181958_automation_event_position",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261116213417_automation_active_index",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261119211416_machine",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261120004954_machine-key",
+          "time_completed": 1798462944468
+        },
+        {
+          "id": "20261123115523_space",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261125001949_artifact",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261125002931_artifact-provider",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261130201611_blob_catalog",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261201211559_inbox_wake_on_restart",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261202041631_blob_hash",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261202051500_blob_hash_cleanup",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261203211648_session_parent_time_updated",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261206024613_codemode_repl",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261206082423_codemode_repl_metadata",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261209143635_add_env_secret",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261209191917_session_media_blobs",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261210063519_automation_timeout",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261211112203_session_asset",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261218030000_session_doorbell",
+          "time_completed": 1798462944469
+        },
+        {
+          "id": "20261220221803_clear_env_secret",
+          "time_completed": 1798462944469
+        }
+      ]
+    }
+  ],
+  "indexes": [
+    "CREATE INDEX `artifact_project_idx` ON `artifact` (`project_id`,`time_updated`)",
+    "CREATE INDEX `artifact_session_idx` ON `artifact` (`session_id`)",
+    "CREATE INDEX `automation_project_idx` ON `automation` (`project_id`)",
+    "CREATE INDEX `automation_session_idx` ON `automation` (`session_id`)",
+    "CREATE INDEX `automation_active_idx` ON `automation` (`next_due_at`) WHERE \"automation\".\"status\" = 'active'",
+    "CREATE INDEX `blob_v2_hash_idx` ON `blob_v2` (`hash`)",
+    "CREATE INDEX `blob_v2_session_hash_idx` ON `blob_v2` (`session_id`,`hash`)",
+    "CREATE INDEX `blob_v2_session_idx` ON `blob_v2` (`session_id`,`time_created`) WHERE \"blob_v2\".\"session_id\" is not null",
+    "CREATE INDEX `codemode_repl_blob_ref_hash_idx` ON `codemode_repl_blob_ref` (`hash`)",
+    "CREATE UNIQUE INDEX `env_secret_scope_key_name_idx` ON `env_secret` (`scope_key`,`name`)",
+    "CREATE UNIQUE INDEX `event_aggregate_seq_idx` ON `event` (`aggregate_id`,`seq`)",
+    "CREATE INDEX `event_aggregate_type_seq_idx` ON `event` (`aggregate_id`,`type`,`seq`)",
+    "CREATE INDEX `job_session_idx` ON `job` (`session_id`)",
+    "CREATE INDEX `job_child_session_idx` ON `job` (`child_session_id`)",
+    "CREATE INDEX `job_id_idx` ON `job` (`id`)",
+    "CREATE UNIQUE INDEX `machine_key_idx` ON `machine` (`key`)",
+    "CREATE UNIQUE INDEX `permission_project_action_resource_idx` ON `permission` (`project_id`,`action`,`resource`)",
+    "CREATE INDEX `blob_ref_v2_blob_idx` ON `blob_ref_v2` (`blob_id`)",
+    "CREATE INDEX `blob_ref_v2_session_seq_idx` ON `blob_ref_v2` (`session_id`,`seq`)",
+    "CREATE INDEX `blob_ref_hash_idx` ON `blob_ref` (`hash`)",
+    "CREATE INDEX `blob_ref_session_seq_idx` ON `blob_ref` (`session_id`,`seq`)",
+    "CREATE INDEX `session_asset_session_seq_idx` ON `session_asset` (`session_id`,`seq`,`position`)",
+    "CREATE INDEX `session_asset_session_key_idx` ON `session_asset` (`session_id`,`key`)",
+    "CREATE INDEX `session_asset_blob_idx` ON `session_asset` (`blob_id`)",
+    "CREATE INDEX `session_inbox_session_delivery_seq_idx` ON `session_inbox` (`session_id`,`delivery`,`enqueued_seq`)",
+    "CREATE UNIQUE INDEX `session_inbox_session_enqueued_seq_idx` ON `session_inbox` (`session_id`,`enqueued_seq`)",
+    "CREATE UNIQUE INDEX `session_message_session_seq_idx` ON `session_message` (`session_id`,`seq`)",
+    "CREATE INDEX `session_message_session_type_seq_idx` ON `session_message` (`session_id`,`type`,`seq`)",
+    "CREATE INDEX `session_message_session_time_created_id_idx` ON `session_message` (`session_id`,`time_created`,`id`)",
+    "CREATE INDEX `session_message_time_created_idx` ON `session_message` (`time_created`)",
+    "CREATE INDEX `session_part_session_message_idx` ON `session_part` (`session_id`,`message_id`,`ordinal`)",
+    "CREATE INDEX `session_v2_project_idx` ON `session_v2` (`project_id`)",
+    "CREATE INDEX `session_v2_workspace_idx` ON `session_v2` (`workspace_id`)",
+    "CREATE INDEX `session_v2_parent_time_updated_idx` ON `session_v2` (`parent_id`,`time_updated`)",
+    "CREATE INDEX `session_v2_time_suspended_idx` ON `session_v2` (`time_suspended`) WHERE \"session_v2\".\"time_suspended\" is not null",
+    "CREATE INDEX `session_v2_doorbell_idx` ON `session_v2` (`id`) WHERE \"session_v2\".\"doorbell\" = 1",
+    "CREATE INDEX `space_revision_idx` ON `space` (`space`,`revision`)",
+    "CREATE INDEX `space_live_idx` ON `space` (`space`,`revision`) WHERE \"space\".\"value\" is not null",
+    "CREATE INDEX `space_tombstone_idx` ON `space` (`space`,`revision`,`value`) WHERE \"space\".\"value\" is null"
+  ]
+}

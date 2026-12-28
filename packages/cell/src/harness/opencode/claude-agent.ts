@@ -6,6 +6,7 @@ import { mkdir } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
+import { Config } from "@opencode/core/config"
 import { ClaudeInstructions } from "@opencode/core/plugin/provider/claude-agent/instructions"
 import { ClaudeIO } from "@opencode/core/plugin/provider/claude-agent/claude/io"
 import { ClaudeQueryOptions } from "@opencode/core/plugin/provider/claude-agent/claude/query-options"
@@ -20,7 +21,7 @@ import { Plugin } from "@opencode/plugin/effect"
 import type { ModelHooks } from "@opencode/plugin/effect/registration"
 import { Models } from "@ren/schema/models"
 import { Usage } from "@ren/schema/usage"
-import { Effect, Predicate, Schema, Stream } from "effect"
+import { Effect, Option, Predicate, Schema, Stream } from "effect"
 
 export const runtime = { package: Provider.aisdk(ClaudeProvider.PACKAGE), canonical: ClaudeProvider.ID }
 
@@ -140,17 +141,35 @@ export const make = () => {
               }),
               ...(Predicate.isBoolean(record.interrupted) && { interrupted: record.interrupted }),
             }),
+          remove: context.storage.remove,
+          scan: context.storage.scan,
         }
         const sessions = yield* registry.attach({ io, status, storage, directory })
         yield* context.event
           .subscribe({
-            types: ["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"],
+            types: [
+              "session.execution.succeeded",
+              "session.execution.failed",
+              "session.execution.interrupted",
+              "session.deleted",
+            ],
           })
           .pipe(
-            Stream.runForEach((event) => sessions.idle(event.data.sessionID)),
+            Stream.runForEach((event) =>
+              event.type === "session.deleted"
+                ? sessions.remove(event.data.sessionID)
+                : sessions.idle(event.data.sessionID),
+            ),
             Effect.withErrorReporting,
             Effect.forkScoped({ startImmediately: true }),
           )
+        yield* context.session.hook("experimental.idle", (event) =>
+          Effect.gen(function* () {
+            if (event.background.length > 0) return
+            const session = yield* context.session.get({ sessionID: event.sessionID }).pipe(Effect.option)
+            if (Option.isSome(session) && session.value.parentID) yield* sessions.retire(event.sessionID)
+          }),
+        )
         const run = Effect.runPromiseWith(yield* Effect.context())
         const dependencies = {
           run: (request: ClaudeSessions.Request, signal: AbortSignal) => run(sessions.run(request), { signal }),
@@ -183,7 +202,13 @@ export const make = () => {
           ...context,
           session: { ...context.session, hook: widen(context.session.hook, onClaude) },
         }
-        yield* ClaudeSessionHooks.register(widened)
+        // oxlint-disable-next-line ren/no-comments -- The hooks read config documents only for a Claude model's output limit, and Ren sets its models' limits through its provider plugin, never in a document; OpenCode gives a plugin of the SDK no Config.
+        yield* ClaudeSessionHooks.register(widened).pipe(
+          Effect.provideService(
+            Config.Service,
+            Config.Service.of({ entries: () => Effect.succeed([]), changes: () => Stream.empty }),
+          ),
+        )
         yield* ClaudeInstructions.register(widened)
       }),
   })

@@ -70,8 +70,11 @@ it.live("two profiles of one app are two servers, each with its own placeholder;
     yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
     expect(McpPeer.result(script)).toBe("globex")
     const system = script.calls.at(0)?.system ?? ""
-    for (const tool of ["gmail__acme.marker", "gmail__globex.marker", "docs.marker"])
-      expect(system).toContain(`tools.${tool}()`)
+    yield* test.tools((all) =>
+      ["gmail__acme_marker", "gmail__globex_marker", "docs_marker"].every((id) => all.some((tool) => tool.id === id)),
+    )
+    for (const namespace of ["gmail__acme", "gmail__globex", "docs"])
+      expect(system).toMatch(new RegExp(`^- ${namespace}\\b`, "mu"))
     expect(system).toContain("Docs for the profile “Acme client”")
     expect(system).not.toContain("unavailable")
     expect(acme.headers.at(0)?.get("authorization")).toBe("Bearer ren:MCP_GMAIL__ACME")
@@ -322,8 +325,11 @@ it.live("two app MCPs at one URL stay distinct, list every tool page and follow 
     const script = McpPeer.execute("shared.second")
     yield* test.prompt(`${script.marker} read the marker`)
     yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
-    for (const tool of ["docs.marker", "docs.second", "shared.marker", "shared.second"])
-      expect(script.calls.at(0)?.system).toContain(`tools.${tool}()`)
+    yield* test.tools((all) =>
+      ["docs_marker", "docs_second", "shared_marker", "shared_second"].every((id) =>
+        all.some((tool) => tool.id === id),
+      ),
+    )
     expect(McpPeer.result(script)).toBe("first")
     expect(script.calls.at(0)?.system).toContain("Use the test tools")
 
@@ -339,12 +345,17 @@ it.live("two app MCPs at one URL stay distinct, list every tool page and follow 
       Effect.mapError(() => new Error("No tools list request after notification")),
     )
     yield* test.tools((all) => all.some((tool) => tool.id === "docs_marker" && tool.description === "changed"))
-    const changed = Shared.stub().script()
+    const changed = Shared.stub().script({
+      tools: [
+        {
+          name: "execute",
+          input: { code: `return (await search({ namespace: "docs" })).items.map((item) => item.description)` },
+        },
+      ],
+    })
     yield* test.prompt(`${changed.marker} check the tool list`)
     yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
-    expect(JSON.stringify(changed.calls.at(0)?.body.messages)).toContain(
-      "tools.docs.marker(): Promise&lt;unknown&gt; // changed",
-    )
+    expect(McpPeer.result(changed)).toContain("changed")
   }),
 )
 
@@ -415,7 +426,7 @@ it.live("a tool call whose reply stream closes and cannot be resumed fails at on
     const script = McpPeer.execute("docs.marker")
     yield* test.prompt(`${script.marker} read the marker`)
     yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
-    expect(McpPeer.result(script)).toContain("Response stream ended before the response arrived")
+    expect(McpPeer.result(script)).toContain("lost its reply before it finished. It may already have run")
     expect((yield* Queue.clear(peer.requests)).filter((request) => request.method === "tools/call")).toHaveLength(1)
   }),
 )
@@ -465,7 +476,9 @@ it.live(
       yield* test.brain.opencode.experimental.session.wait({ sessionID: test.sessionID })
       const ended = JSON.stringify((yield* test.brain.opencode.message.list({ sessionID: test.sessionID })).data)
       expect(ended).toContain('"toolCalls":[{"tool":"held.marker","status":"completed"}]')
-      expect(ended).toContain("tools.added.marker()")
+      expect(ended).toContain(
+        JSON.stringify("Added or updated namespaces (replaces any earlier entry):\n- added").slice(1, -1),
+      )
       expect(call.calls).toHaveLength(1)
       const next = McpPeer.execute("added.marker")
       yield* test.prompt(`${next.marker} read the added marker`)

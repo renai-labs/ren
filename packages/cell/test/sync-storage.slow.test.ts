@@ -55,9 +55,9 @@ const fetched = (bytes: number) => ({
 })
 
 describe("S4-04: large message rows in a Durable Object", () => {
-  test("a tool output of 3,000,000 bytes leaves a small row, because OpenCode cuts each tool output over 50 KB", async () => {
+  test("a tool output of 3,000,000 bytes leaves a row of about 50 KB, because OpenCode keeps only the ends of a tool output over 50 KB", async () => {
     const sizes = await large(fetched(3_000_000))
-    expect({ outcome: sizes.session.idle_outcome, small: largest(sizes) < 2_000 }).toEqual({
+    expect({ outcome: sizes.session.idle_outcome, small: largest(sizes) < 60_000 }).toEqual({
       outcome: "succeeded",
       small: true,
     })

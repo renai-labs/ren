@@ -3,7 +3,7 @@ import { TestGitHub } from "@ren/brain/testing"
 import { DriveHand, testEffect } from "@ren/executor/testing"
 import type { Drive } from "@ren/schema/drive"
 import { SessionMessage } from "@ren/schema/session/message"
-import { Effect, Fiber, Layer, Redacted, Schedule, Schema, Stream } from "effect"
+import { Effect, Fiber, Layer, Redacted, Schedule, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { ReferenceChat } from "./lib/reference-chat.js"
 import { Shared } from "./lib/shared.js"
@@ -138,15 +138,12 @@ describe.skipIf(!DriveHand.hasDocker)("drive files", () => {
           Stream.runHead,
           Effect.forkScoped({ startImmediately: true }),
         )
-        yield* chat.tool("experimental_image_generate", { prompt: "A dot" })
+        const started = yield* chat.tool("execute", { code: 'return await tools.generate_image({ prompt: "A dot" })' })
         yield* Fiber.join(notified)
-        const generated = (yield* chat.transcript).items
-          .flatMap((message) => (message.type === "assistant" ? message.content : []))
-          .find((part) => part.type === "tool" && part.name === "experimental_image_generate")
         const stem =
-          generated?.type === "tool" && generated.state.status === "completed"
-            ? Schema.decodeUnknownSync(Schema.Struct({ path: Schema.String }))(generated.state.metadata).path
-            : ""
+          /It will be saved as (\S+) with/u.exec(
+            JSON.stringify(started.body.messages.findLast((message) => message.role === "tool")?.content ?? ""),
+          )?.[1] ?? ""
         expect(stem).toStartWith(`/tmp/chats/${chat.sessionId}/.ren/images/`)
         const name = `${stem.split("/").at(-1)}.png`
         const path = `chats/${chat.sessionId}/outputs/${name}`

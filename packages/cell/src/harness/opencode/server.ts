@@ -8,6 +8,7 @@ import { FileSystemSearch } from "@opencode/core/filesystem/search"
 // ast-grep-ignore: no-import-alias -- this module declares the cell's own Instance, and OpenCode's is a value
 import { Instance as OpenCodeInstance } from "@opencode/core/instance/service"
 import { Location } from "@opencode/core/location"
+import { LocationServiceMap } from "@opencode/core/location-service-map"
 import { Plugin } from "@opencode/core/plugin"
 import { SdkPlugins } from "@opencode/core/plugin/sdk"
 import { Session } from "@opencode/core/session"
@@ -54,7 +55,6 @@ import { OpenCodeArtifacts } from "./artifacts.js"
 import { GitSources } from "../../git-sources.js"
 import { RenWorkspaceDriver } from "./workspace-driver.js"
 import { OpenCodeExecution } from "./execution.js"
-import { Watchdog } from "./watchdog.js"
 import type { LayerNode } from "@opencode/util/effect/layer-node"
 import type { HarnessConfig } from "../config.js"
 
@@ -146,6 +146,7 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     | SessionTransfer.Service
     | Workspace.Service
     | OpenCodeInstance.Service
+    | LocationServiceMap.Service
     | HttpRouter.HttpRouter,
     Error
   >,
@@ -275,25 +276,19 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
   // oxlint-disable-next-line ren/no-comments -- The first request boots OpenCode's location, and the Ren plugin loads after it; a start before that sees an incomplete agent list.
   yield* Effect.promise(() => fetch(new Request("http://opencode/api/agent")))
   yield* Deferred.await(loaded)
+  // oxlint-disable-next-line ren/no-comments -- OpenCode's routes no longer wait for a location's plugins, so a model read right after the boot would miss the models Ren's plugin adds.
+  const booted = Context.get(services, LocationServiceMap.Service)
+  yield* Effect.forEach(
+    yield* booted.keys,
+    (ref) =>
+      booted.contextEffect(ref).pipe(
+        Effect.flatMap((context) => Plugin.awaitActivation.pipe(Effect.provide(context))),
+        Effect.scoped,
+        Effect.orDie,
+      ),
+    { discard: true },
+  )
   yield* synced
-  if (Option.isSome(connections))
-    yield* Watchdog.run({
-      events: api.event.subscribe().pipe(Stream.orDie),
-      shells: (sessionId) =>
-        located(sessionId, Shell.Service).pipe(
-          Effect.flatMap((shell) => shell.list()),
-          Effect.orElseSucceed(() => []),
-        ),
-      background: (sessionId) => sessions.background(SessionID.make(sessionId)).pipe(Effect.orDie),
-      notify: (notice) =>
-        sessions
-          .synthetic({
-            sessionID: SessionID.make(notice.sessionID),
-            text: notice.text,
-            description: notice.description,
-          })
-          .pipe(Effect.orDie),
-    })
   const resuming = runtime.runFork(
     Context.get(services, SessionRestart.Service).resumeSuspendedSessions.pipe(
       Effect.catchCause((cause) => Effect.logError("Resuming the suspended sessions failed", cause)),
@@ -337,7 +332,10 @@ export const make = Effect.fn("OpenCodeServer.make")(function* (
     skills: (sessionId) => located(sessionId, Skill.Service).pipe(Effect.flatMap((skills) => skills.list())),
     commands: (sessionId) => located(sessionId, Command.Service).pipe(Effect.flatMap((commands) => commands.list())),
     findFiles: (sessionId, input) =>
-      located(sessionId, FileSystemSearch.Service).pipe(Effect.flatMap((search) => search.find(input))),
+      located(sessionId, FileSystemSearch.Service).pipe(
+        Effect.flatMap((search) => search.find(input)),
+        Effect.catchTag("FileSystem.UnavailableError", () => Effect.succeed([])),
+      ),
     credentials,
     sessions,
     transfer: Context.get(services, SessionTransfer.Service),

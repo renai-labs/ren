@@ -1,6 +1,7 @@
 export * as RenSnapshot from "./snapshot.js"
 
 import { Location } from "@opencode/core/location"
+import { CrossSpawnSpawner } from "@opencode/util/cross-spawn-spawner"
 import { RelativePath } from "@opencode/core/schema"
 import { Snapshot } from "@opencode/core/snapshot"
 import { State } from "@opencode/core/state"
@@ -9,7 +10,7 @@ import type { Workspace } from "@opencode/schema/workspace"
 import { tags } from "@opencode/util/effect/app-node"
 import { LayerNode } from "@opencode/util/effect/layer-node"
 import { Effect, Layer, Option } from "effect"
-import { ChildProcess, type ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { posix } from "node:path"
 import { RenVcs } from "./vcs.js"
 
@@ -77,12 +78,13 @@ restore)
 esac
 `
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode's snapshots run git on the brain's machine (`snapshot.ts:77-96`). With a remote hand, a revert reads and restores the chat's files on the hand. The config's "snapshots" switch still turns them off.
-const layer = (spawnerOf: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+// oxlint-disable-next-line ren/no-comments -- OpenCode takes snapshots only in a local environment, and a chat's workspace is never one. A revert reads and restores the chat's files with git on the hand, or on the brain's machine for a co-located brain, whose disk is the hand's, so a turn with no tool call never reaches the hand. The config's "snapshots" switch still turns them off.
+const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
   Layer.effect(
     Snapshot.Service,
     Effect.gen(function* () {
       const location = yield* Location.Service
+      const host = yield* ChildProcessSpawner.ChildProcessSpawner
       const state = State.create<{ enabled: boolean }, Snapshot.Editor>({
         name: "snapshot",
         initial: () => ({ enabled: true }),
@@ -92,7 +94,9 @@ const layer = (spawnerOf: (workspaceId: Workspace.ID) => ChildProcessSpawner.Chi
           },
         }),
       })
-      const spawner = Option.map(Option.fromNullishOr(location.workspaceID), spawnerOf)
+      const spawner = Option.map(Option.fromNullishOr(location.workspaceID), (workspaceId) =>
+        handSpawnerOf ? handSpawnerOf(workspaceId) : host,
+      )
       const run = (operation: Snapshot.Error["operation"], args: ReadonlyArray<string>) =>
         Option.isNone(spawner)
           ? Effect.succeed([])
@@ -152,10 +156,12 @@ const layer = (spawnerOf: (workspaceId: Workspace.ID) => ChildProcessSpawner.Chi
     }),
   )
 
-export const node = (spawnerOf: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"]) =>
+export const node = (
+  handSpawnerOf?: (workspaceId: Workspace.ID) => ChildProcessSpawner.ChildProcessSpawner["Service"],
+) =>
   LayerNode.make({
     service: Snapshot.Service,
     tag: tags.values.location,
-    layer: layer(spawnerOf),
-    deps: [Location.node],
+    layer: layer(handSpawnerOf),
+    deps: [Location.node, CrossSpawnSpawner.node],
   })

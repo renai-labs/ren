@@ -480,6 +480,50 @@ it.live(
     }),
 )
 
+it.live(
+  "a background subagent lost with its brain: the parent gets one notice that it was interrupted, both chats come back, and nothing runs again",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const child = stub.script({ hold: true })
+      yield* Effect.addFinalizer(() => Effect.sync(child.release))
+      const parent = subagent(child)
+      const chat = yield* opened(`open ${parent.marker}`)
+      yield* Effect.promise(() => child.called())
+      yield* database.db
+        .select({ id: Database.Schema.opencode_session.session_id, idle: Database.Schema.opencode_session.time_idle })
+        .from(Database.Schema.opencode_session)
+        .innerJoin(
+          Database.Schema.agent_session,
+          eq(Database.Schema.agent_session.id, Database.Schema.opencode_session.session_id),
+        )
+        .where(eq(Database.Schema.agent_session.root_id, chat.sessionId))
+        .pipe(
+          Effect.repeat({
+            until: (rows) => rows.length === 2 && Boolean(rows.find((row) => row.id === chat.sessionId)?.idle),
+            schedule: Schedule.spaced("100 millis"),
+          }),
+          Effect.timeout("30 seconds"),
+        )
+      const calls = [parent.calls.length, child.calls.length]
+      yield* Host.forgetHarness(chat.brainId)
+      child.release()
+      const restored = yield* chat.read
+      yield* chat.idle
+      const inbox = Schema.decodeUnknownSync(
+        Schema.Array(Schema.Struct({ type: Schema.String, payload: Schema.Struct({ text: Schema.String }) })),
+      )(yield* chat.chat("/inbox"))
+      expect(restored.children).toHaveLength(1)
+      expect(inbox.map((item) => [item.type, item.payload.text])).toEqual([
+        [
+          "synthetic",
+          expect.stringMatching(/^The subagent “Look” was interrupted when the chat moved to a new machine/),
+        ],
+      ])
+      expect([parent.calls.length, child.calls.length]).toEqual(calls)
+    }),
+)
+
 it.live("queued messages of a chat come back with it, in order, after its harness database is lost", () =>
   Effect.gen(function* () {
     const script = stub.script()

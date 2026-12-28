@@ -38,7 +38,7 @@ const posixShells = new Set(["sh", "bash", "zsh", "dash", "ksh"])
 
 const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 
-const commandToRun = (command: string, args: ReadonlyArray<string>, shells: ReadonlyArray<string> = []) => {
+export const commandToRun = (command: string, args: ReadonlyArray<string>, shells: ReadonlyArray<string> = []) => {
   const isShellScript = args.at(0) === "-c" && posixShells.has(baseName(command))
   if (!isShellScript || shells.some((shell) => baseName(shell) === baseName(command))) return command
   return shells.at(0) ?? command
@@ -60,11 +60,8 @@ export const childProcessError = (method: string) => (cause: unknown) =>
 export type KilledBySignal = (signal: Signal.Name) => unknown
 
 export interface SpawnOptions {
-  readonly outputFile?: string
   readonly variables?: Readonly<Record<string, string>>
   readonly decryptList?: Credential.DecryptList
-  readonly window?: HandApi.OutputWindow
-  readonly onSkip?: (skipped: { readonly length: number; readonly newlines: number }) => void
 }
 
 export const make = (
@@ -95,7 +92,7 @@ export const make = (
         variables: { ...options.variables, ...Record.filter(command.options.env ?? {}, Predicate.isString) },
         ...(command.options.cwd && { directory: command.options.cwd }),
         ...(Predicate.isNotUndefined(command.options.shell) && { shell: command.options.shell }),
-        ...Struct.pick(options, ["outputFile", "decryptList"]),
+        ...Struct.pick(options, ["decryptList"]),
       }).pipe(Effect.mapError(childProcessError("spawn")))
       const writeStdin = (bytes: Uint8Array, options: { readonly end: boolean }) =>
         executor["process.write"]({ id: remoteProcess.id, data: bytes, end: options.end }).pipe(
@@ -136,7 +133,6 @@ export const make = (
           const end = event.offset + event.length
           if (end <= reached) return
           yield* Ref.set(position, end)
-          options.onSkip?.({ length: end - Math.max(reached, event.offset), newlines: event.newlines })
           return
         }
         if (event.type === "exit") {
@@ -154,13 +150,7 @@ export const make = (
         yield* Queue.offer(event.type === "stdout" ? stdoutChunks : stderrChunks, bytes)
       })
       yield* Stream.unwrap(
-        Effect.map(Ref.get(position), (cursor) =>
-          executor["process.output"]({
-            id: remoteProcess.id,
-            cursor,
-            ...Struct.pick(options, ["window"]),
-          }),
-        ),
+        Effect.map(Ref.get(position), (cursor) => executor["process.output"]({ id: remoteProcess.id, cursor })),
       ).pipe(
         Stream.timeoutOrElse({
           duration: HandApi.stallAfter,

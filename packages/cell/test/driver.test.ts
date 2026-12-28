@@ -11,7 +11,7 @@ import { Brain } from "@ren/schema/brain"
 import { Hand } from "@ren/schema/hand"
 // ast-grep-ignore: no-import-alias -- OpenCode's Session is imported too, and both are values
 import { Session as RenSession } from "@ren/schema/session"
-import { Context, Deferred, Effect, Layer, ManagedRuntime, Option, type Scope, Stream } from "effect"
+import { Context, Deferred, Effect, Layer, ManagedRuntime, Option, Schedule, type Scope, Stream } from "effect"
 import { FetchHttpClient, HttpEffect, HttpRouter, HttpServer } from "effect/http"
 import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -245,8 +245,18 @@ describe("OpenCode facts the Ren driver relies on", () => {
       yield* opened.turn(session.id, parent)
       expect(description(parent.calls[0], "subagent")).not.toContain("- late:")
       expect(description(parent.calls[1], "subagent")).toContain("- late: The late subagent")
+      yield* Effect.promise(() => child.called())
       expect(child.calls).toHaveLength(1)
-      expect(toolResults(parent.calls).at(-1)).toContain("late child done")
+      const reported = opened.client.message.list({ sessionID: session.id, order: "asc", limit: 200 }).pipe(
+        Effect.orDie,
+        Effect.map((page) => JSON.stringify(page.data)),
+      )
+      expect(
+        yield* reported.pipe(
+          Effect.repeat({ until: (text) => text.includes("late child done"), schedule: Schedule.spaced("100 millis") }),
+          Effect.timeout("30 seconds"),
+        ),
+      ).toContain("late child done")
     }),
   )
 

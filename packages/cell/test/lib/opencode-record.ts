@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite"
 import { SessionID } from "@opencode/schema/session-id"
+import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { Sync } from "@ren/schema/sync"
 import { Effect, Schema } from "effect"
@@ -110,25 +111,39 @@ const record = Effect.gen(function* () {
   const sessions = Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeSessionRow))(
     sqlite.query(`select ${columns(Sync.OpenCodeSessionRow)} from session_v2 order by time_created, id`).all(),
   )
+  const parts = sqlite.query<{ data: string }, [string]>(
+    "select data from session_part where message_id = ? order by ordinal",
+  )
   const recording = Schema.encodeSync(OpenCodeFixtures.Recording)({
     version: OpenCodeVersion.installed,
-    chats: sessions.map((session) => ({
-      session,
-      messages: Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))(
-        sqlite
-          .query(
-            `select ${columns(Sync.OpenCodeMessageRow)} from session_message where session_id = ? order by seq, id`,
-          )
-          .all(session.id),
-      ),
-      inbox: Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeInboxRow))(
-        sqlite
-          .query(
-            `select ${columns(Sync.OpenCodeInboxRow)} from session_inbox where session_id = ? order by enqueued_seq`,
-          )
-          .all(session.id),
-      ),
-    })),
+    chats: yield* Effect.forEach(sessions, (session) =>
+      Effect.gen(function* () {
+        return {
+          session,
+          messages: yield* Effect.forEach(
+            Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))(
+              sqlite
+                .query(
+                  `select ${columns(Sync.OpenCodeMessageRow)} from session_message where session_id = ? order by seq, id`,
+                )
+                .all(session.id),
+            ),
+            (message) =>
+              OpenCodeRows.withParts(
+                message,
+                parts.all(message.id).map((part) => part.data),
+              ),
+          ),
+          inbox: Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeInboxRow))(
+            sqlite
+              .query(
+                `select ${columns(Sync.OpenCodeInboxRow)} from session_inbox where session_id = ? order by enqueued_seq`,
+              )
+              .all(session.id),
+          ),
+        }
+      }),
+    ),
   })
   sqlite.close()
   yield* Effect.promise(() => Bun.write(file, `${JSON.stringify(recording, null, 2)}\n`))

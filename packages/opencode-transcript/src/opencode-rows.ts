@@ -8,7 +8,7 @@ import { SessionLegacy } from "@opencode/schema/session-legacy"
 import { SessionMessage } from "@opencode/schema/session-message"
 import { WorkspaceID } from "@opencode/schema/workspace-id"
 import { Sync } from "@ren/schema/sync"
-import { Exit, Option, Schema } from "effect"
+import { Effect, Exit, Option, Record, Schema } from "effect"
 
 const JsonColumn = <S extends Schema.Top>(schema: S) => Schema.NullOr(Schema.fromJsonString(schema))
 
@@ -48,6 +48,7 @@ export const session = (row: unknown) =>
     time_compacting: null,
     time_busy: null,
     resume_attempts: 0,
+    doorbell: false,
   })
 
 const input = (row: typeof Sync.OpenCodeMessageRow.Type, data: typeof MessageData.Type) => ({
@@ -64,6 +65,31 @@ export const message = (row: typeof Sync.OpenCodeMessageRow.Type) =>
     onFailure: Exit.failCause,
     onSuccess: (data) => Schema.decodeUnknownExit(SessionMessage.Info)(input(row, data)),
   })
+
+const StoredData = Schema.fromJsonString(
+  Schema.StructWithRest(Schema.Struct({ content: Schema.optional(Schema.Array(Schema.Json)) }), [
+    Schema.Record(Schema.String, Schema.Json),
+  ]),
+)
+
+const Part = Schema.fromJsonString(Schema.Json)
+
+// oxlint-disable-next-line ren/no-comments -- OpenCode keeps an assistant message's content in session_part rows and leaves the message row's content empty. A whole message has its parts in ordinal order, then any content an older build wrote to the row, as OpenCode reads it (history.ts withParts).
+export const withParts = Effect.fnUntraced(function* (
+  row: Sync.OpenCodeMessageRow,
+  parts: ReadonlyArray<string>,
+): Effect.fn.Return<Sync.OpenCodeMessageRow, Schema.SchemaError> {
+  if (parts.length === 0) return row
+  const data = yield* Schema.decodeUnknownEffect(StoredData)(row.data)
+  const content = yield* Effect.forEach(parts, (part) => Schema.decodeUnknownEffect(Part)(part))
+  return {
+    id: row.id,
+    session_id: row.session_id,
+    type: row.type,
+    seq: row.seq,
+    data: JSON.stringify(Record.set(data, "content", [...content, ...(data.content ?? [])])),
+  }
+})
 
 export const tooLarge = "Output too large, not saved."
 

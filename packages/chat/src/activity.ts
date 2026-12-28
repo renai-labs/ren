@@ -216,6 +216,7 @@ const builtIns: Readonly<Record<string, (input: Input) => string | undefined>> =
   skill: () => "Using a skill",
 
   experimental_image_generate: () => "Creating an image",
+  generate_image: () => "Creating an image",
 }
 
 const fallbackOf = (tool: SessionMessage.Tool, input: Input): Line | undefined => {

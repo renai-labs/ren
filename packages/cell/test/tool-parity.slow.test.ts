@@ -15,22 +15,24 @@ const it = testEffect(RemoteHost.served)
 const live = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof RemoteHost.served> | Scope.Scope>) =>
   body.pipe(Effect.scoped, Effect.provide(RemoteHost.served), Effect.runPromise)
 
-it.live("J24 a command that ignores SIGTERM is killed with SIGKILL 3 seconds after the time-out", () =>
+it.live("J24 a background command that ignores SIGTERM is killed with SIGKILL 3 seconds after its timeout", () =>
   Effect.gen(function* () {
     const opened = yield* RemoteHost.open()
     const session = yield* RemoteHost.begin(opened)
     const dir = yield* RemoteHost.scratch()
     const started = Date.now()
-    const answer = yield* session.turn(
+    yield* session.turn(
       stub.script(
-        RemoteHost.shellWith(`trap '' TERM; echo $$ > ${dir}/main; while true; do sleep 1; done`, { timeout: 2000 }),
+        RemoteHost.shellWith(`trap '' TERM; echo $$ > ${dir}/main; while true; do sleep 1; done`, {
+          timeout: 2000,
+          background: true,
+        }),
       ),
     )
+    expect(yield* RemoteHost.stops(yield* Pid.read(join(dir, "main")), 30)).toBe(true)
     const took = Date.now() - started
-    expect(RemoteHost.lastToolResult(answer)).toContain("Command exceeded timeout of 2000 ms")
     expect(took).toBeGreaterThanOrEqual(4800)
     expect(took).toBeLessThan(15_000)
-    expect(yield* RemoteHost.stops(yield* Pid.read(join(dir, "main")), 30)).toBe(true)
   }),
 )
 

@@ -186,6 +186,8 @@ const rejectUnknownModel = Effect.fn("OpenCodeHarness.rejectUnknownModel")(funct
 
 const filesReset = "ren.files-reset"
 
+const lostJob = "ren.lost-job"
+
 const rejected = (error: { readonly message: string }) => new BrainRejectedError({ message: error.message })
 
 const create = Effect.fn("OpenCodeHarness.create")(function* (
@@ -765,7 +767,36 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
         mutations.withPermit(
           Effect.gen(function* () {
             const info = OpenCodeRows.session(data.session)
-            const messages = yield* Effect.forEach(data.messages, OpenCodeRows.message)
+            const interrupted = { type: "aborted", message: "Interrupted when the chat moved to a new machine." }
+            // oxlint-disable-next-line ren/no-comments, oxc/no-map-spread -- OpenCode's import drops a turn or chat shell that was still running; the lost machine cannot finish it, so it comes back interrupted, as OpenCode settles one after a restart. Each lost message becomes a new settled message.
+            const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map((message) => {
+              if (message.type === "shell" && message.status === "running")
+                return {
+                  ...message,
+                  status: "killed" as const,
+                  time: { ...message.time, completed: message.time.created },
+                }
+              if (message.type !== "assistant" || message.time.completed) return message
+              const completed = message.time.streamed ?? message.time.firstToken ?? message.time.created
+              return {
+                ...message,
+                error: interrupted,
+                time: { ...message.time, completed },
+                content: message.content.map((part) =>
+                  part.type !== "tool" || part.state.status === "completed" || part.state.status === "error"
+                    ? part
+                    : {
+                        ...part,
+                        state: {
+                          status: "error" as const,
+                          input: part.state.status === "running" ? part.state.input : {},
+                          error: interrupted,
+                        },
+                        time: { ...part.time, completed },
+                      },
+                ),
+              }
+            })
             const inbox = yield* Effect.forEach(data.chat.inbox, (row) =>
               Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(row.payload).pipe(
                 Effect.flatMap((payload) =>
@@ -833,6 +864,34 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
                   })
                 }
               }),
+              { discard: true },
+            )
+            // oxlint-disable-next-line ren/no-comments -- Background work that had not reported is lost with the old machine: its chat is told once, under the job's own report ID, and nothing runs it again.
+            yield* Effect.forEach(
+              data.chat.jobs ?? [],
+              (job) => {
+                const subjects: Readonly<Partial<Record<string, string>>> = {
+                  shell: `The background command \`${job.title ?? job.id}\``,
+                  subagent: `The subagent “${job.title ?? job.id}”`,
+                }
+                const what =
+                  subjects[job.kind] ?? `The background ${job.kind} job${job.title ? ` for ${job.title}` : ""}`
+                const endings: Readonly<Partial<Record<string, string>>> = {
+                  running:
+                    "was interrupted when the chat moved to a new machine. It did not finish and does not run again.",
+                  completed: `finished before the chat moved to a new machine.${job.output ? `\n\n${job.output}` : ""}`,
+                  error: `failed before the chat moved to a new machine.${job.error ? `\n\n${job.error}` : ""}`,
+                }
+                const ended = endings[job.status] ?? "was cancelled before the chat moved to a new machine."
+                return server.sessions.synthetic({
+                  sessionID: info.id,
+                  id: SessionMessage.ID.make(job.notification_id),
+                  text: `${what} ${ended}`,
+                  description: `${what} ${ended.split("\n").at(0) ?? ended}`,
+                  metadata: { source: lostJob, jobID: job.id, kind: job.kind, status: job.status },
+                  resume: false,
+                })
+              },
               { discard: true },
             )
             if (isLost)

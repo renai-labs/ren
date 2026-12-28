@@ -10,7 +10,7 @@ import { TestAccess } from "@ren/brain/testing"
 import { Sync } from "@ren/schema/sync"
 import { testEffect } from "@ren/executor/testing"
 import { Session } from "@ren/schema/session"
-import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema, Stream } from "effect"
+import { Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schedule, Schema, Stream } from "effect"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -43,8 +43,7 @@ const stored = (database: string, sessionID: string) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Stored)),
   )
 
-const exported = Effect.fnUntraced(function* (database: string, sessionID: string) {
-  const row = (yield* all(database, "select * from session_v2 where id = ?", sessionID)).at(0)
+const synced = Effect.fnUntraced(function* (database: string, sessionID: string) {
   const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Sync.OpenCodeMessageRow))(
     yield* all(
       database,
@@ -52,6 +51,22 @@ const exported = Effect.fnUntraced(function* (database: string, sessionID: strin
       sessionID,
     ),
   )
+  return yield* Effect.forEach(rows, (row) =>
+    all(database, "select data from session_part where message_id = ? order by ordinal", row.id).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ data: Schema.String })))),
+      Effect.flatMap((parts) =>
+        OpenCodeRows.withParts(
+          row,
+          parts.map((part) => part.data),
+        ),
+      ),
+    ),
+  )
+})
+
+const exported = Effect.fnUntraced(function* (database: string, sessionID: string) {
+  const row = (yield* all(database, "select * from session_v2 where id = ?", sessionID)).at(0)
+  const rows = yield* synced(database, sessionID)
   return {
     info: OpenCodeRows.session(row),
     messages: yield* Effect.forEach(rows, OpenCodeRows.message),
@@ -82,6 +97,12 @@ const delegated = Effect.gen(function* () {
     tool: { name: "subagent", input: { agent: "general", description: "Look", prompt: `${child.marker} look` } },
   })
   yield* turn(source, `${parent.marker} delegate`)
+  yield* all(source.database, "select data from session_message where session_id = ?", source.id).pipe(
+    Effect.map((rows) => JSON.stringify(rows)),
+    Effect.repeat({ until: (rows) => rows.includes(answer), schedule: Schedule.spaced("100 millis") }),
+    Effect.timeout("30 seconds"),
+  )
+  yield* source.opencode.experimental.session.wait({ sessionID: SessionID.make(source.id) })
   const children = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: SessionID })))(
     yield* all(source.database, "select id from session_v2 where parent_id = ?", source.id),
   )
@@ -319,6 +340,97 @@ const roles = (call: StubModel.Call) =>
     )
 
 it.live(
+  "a turn lost with its brain restores interrupted: its running question and chat shell settle once, and the next turn runs",
+  () =>
+    Effect.gen(function* () {
+      const source = yield* open()
+      yield* source.start()
+      const sessionID = SessionID.make(source.id)
+      yield* turn(source, `${stub.script().marker} first`)
+      const connected = yield* Deferred.make<void>()
+      const events = source.opencode.event
+        .subscribe()
+        .pipe(
+          Stream.tap((event) =>
+            event.type === "server.connected" ? Deferred.succeed(connected, undefined) : Effect.void,
+          ),
+        )
+      const asked = yield* events.pipe(
+        Stream.filter((event) => event.type === "form.created"),
+        Stream.runHead,
+        Effect.forkScoped,
+      )
+      yield* Deferred.await(connected)
+      yield* source.send(
+        stub.script({
+          tool: {
+            name: "question",
+            input: { questions: [{ question: "Which?", header: "Pick", options: [{ label: "A", description: "a" }] }] },
+          },
+        }).marker,
+      )
+      yield* Fiber.join(asked)
+      const finish = join(yield* folder, "finish")
+      Bun.spawnSync(["mkfifo", finish])
+      const running = yield* events.pipe(
+        Stream.filter((event) => event.type === "session.shell.started"),
+        Stream.runHead,
+        Effect.forkScoped,
+      )
+      yield* source.opencode.session.shell({ sessionID, command: `cat ${finish}` }).pipe(Effect.forkScoped)
+      yield* Fiber.join(running)
+      const session = yield* Schema.decodeUnknownEffect(Sync.OpenCodeSessionRow)(
+        (yield* all(
+          source.database,
+          `select ${Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")} from session_v2 where id = ?`,
+          source.id,
+        )).at(0),
+      )
+      const messages = yield* synced(source.database, source.id)
+      yield* Effect.promise(() => writeFile(finish, ""))
+      const lost = (yield* Effect.forEach(messages, OpenCodeRows.message)).filter(
+        (message) =>
+          (message.type === "assistant" && message.time.completed === undefined) ||
+          (message.type === "shell" && message.status === "running"),
+      )
+      expect(lost.map((message) => message.type).toSorted()).toEqual(["assistant", "shell"])
+      const target = yield* open(source.id)
+      const restored = { ...session, directory: target.directory }
+      yield* target.transcript.restore({
+        session: restored,
+        messages,
+        chat: {
+          id: source.id,
+          harness: "opencode",
+          harnessVersion: null,
+          parentId: null,
+          revertMessageId: null,
+          session: restored,
+          inbox: [],
+        },
+      })
+      const after = (yield* target.opencode.message.list({ sessionID, order: "asc", limit: 200 })).data
+      expect<ReadonlyArray<string>>(after.map((message) => message.id)).toEqual(messages.map((message) => message.id))
+      expect(after.filter((message) => lost.some((each) => each.id === message.id))).toMatchObject([
+        {
+          type: "assistant",
+          error: { type: "aborted" },
+          time: { completed: expect.anything() },
+          content: [{ type: "tool", name: "question", state: { status: "error", error: { type: "aborted" } } }],
+        },
+        { type: "shell", status: "killed", time: { completed: expect.anything() } },
+      ])
+      const next = stub.script()
+      yield* turn(target, `${next.marker} next`)
+      expect(roles(yield* Effect.promise(() => next.called())).slice(-3)).toEqual([
+        { role: "assistant", tools: ["question"] },
+        { role: "tool", content: expect.stringContaining("new machine") },
+        { role: "user", content: expect.stringContaining(`${next.marker} next`) },
+      ])
+    }),
+)
+
+it.live(
   "a parent with a tool call and its child import into an empty database with their message IDs, and the next turn sends the whole history",
   () =>
     Effect.gen(function* () {
@@ -339,7 +451,9 @@ it.live(
       expect(roles(yield* Effect.promise(() => next.called()))).toEqual([
         { role: "user", content: `${tree.parent.marker} delegate` },
         { role: "assistant", tools: ["subagent"] },
-        { role: "tool", content: expect.stringContaining(tree.answer) },
+        { role: "tool", content: expect.stringContaining("The subagent is working in the background") },
+        { role: "assistant", content: "stub reply" },
+        { role: "user", content: expect.stringContaining(tree.answer) },
         { role: "assistant", content: "stub reply" },
         { role: "user", content: `${next.marker} next` },
       ])
@@ -371,7 +485,7 @@ it.live("the next turn after the import of a compacted session sends the summary
   }),
 )
 
-it.live("an imported session has no staged revert and no fork lineage", () =>
+it.live("an imported session keeps its fork lineage and has no staged revert", () =>
   Effect.gen(function* () {
     const source = yield* open()
     yield* source.start()
@@ -386,14 +500,14 @@ it.live("an imported session has no staged revert and no fork lineage", () =>
     expect(data.info).toMatchObject({ fork: { sessionID: source.id }, revert: { messageID: last.id } })
     const target = yield* open()
     const imported = yield* target.opencode.experimental.session.import({ ...data, location: data.info.location })
-    expect([imported.fork, imported.revert]).toEqual([undefined, undefined])
+    expect<ReadonlyArray<unknown>>([imported.fork?.sessionID, imported.revert]).toEqual([source.id, undefined])
     expect(
       yield* all(
         target.database,
         "select fork_session_id, fork_boundary, revert from session_v2 where id = ?",
         fork.id,
       ),
-    ).toEqual([{ fork_session_id: null, fork_boundary: null, revert: null }])
+    ).toMatchObject([{ fork_session_id: source.id, revert: null }])
     expect((yield* stored(target.database, fork.id)).map((row) => row.id)).toEqual(
       data.messages.map((message) => message.id),
     )

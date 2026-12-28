@@ -12,7 +12,7 @@ import { StubModel } from "./lib/stub-model.js"
 
 interface Write {
   readonly n: number
-  readonly tbl: "session_v2" | "session_message" | "event_sequence"
+  readonly tbl: "session_v2" | "session_message" | "session_part" | "event_sequence"
   readonly op: "insert" | "update" | "delete"
   readonly sid: string
   readonly old: Record<string, unknown> | null
@@ -40,6 +40,7 @@ const record = (db: Database) => {
   const watched = {
     session_v2: { sid: "id", names: columns(db, "session_v2") },
     session_message: { sid: "session_id", names: ["id", "type", "seq"] },
+    session_part: { sid: "session_id", names: ["message_id", "ordinal", "type"] },
     event_sequence: { sid: "aggregate_id", names: ["seq"] },
   }
   db.run(
@@ -104,7 +105,7 @@ const analyze = (log: ReadonlyArray<Write>) => {
   }
   flush()
   return {
-    messages: uncovered.filter((write) => write.tbl === "session_message"),
+    messages: uncovered.filter((write) => write.tbl === "session_message" || write.tbl === "session_part"),
     sessions: uncovered
       .filter((write) => write.tbl === "session_v2")
       .map((write) => ({ op: write.op, columns: changed(write) })),
@@ -112,7 +113,7 @@ const analyze = (log: ReadonlyArray<Write>) => {
   }
 }
 
-const allowed = new Set(["time_suspended", "resume_attempts"])
+const allowed = new Set(["time_suspended", "resume_attempts", "doorbell"])
 
 const expectCovered = (log: ReadonlyArray<Write>) => {
   const result = analyze(log)
@@ -335,7 +336,7 @@ const operations: ReadonlyArray<readonly [string, (opened: Opened) => Effect.Eff
 
 describe("OpenCode checkpoint", () => {
   it.live(
-    "the resume of a turn after a crash: each message write changes E, and a session write that leaves E the same changes only time_suspended and resume_attempts",
+    "the resume of a turn after a crash: each message write changes E, and a session write that leaves E the same changes only time_suspended, resume_attempts and doorbell",
     () =>
       Effect.gen(function* () {
         const file = join(yield* folder, "opencode.db")
@@ -360,7 +361,7 @@ describe("OpenCode checkpoint", () => {
         const db = new Database(file)
         yield* Effect.addFinalizer(() => Effect.sync(() => db.close()))
         const log = record(db)
-        const resumed = stub.waitFor((call) => call.text === StubModel.restarted)
+        const resumed = stub.waitFor((call) => JSON.stringify(call.body.messages).includes(StubModel.restarted))
         const brain = yield* BrainTest.make({ database: file })
         yield* Effect.promise(() => resumed)
         yield* brain.opencode.experimental.session.wait({ sessionID }).pipe(Effect.orDie)
@@ -372,7 +373,7 @@ describe("OpenCode checkpoint", () => {
 
   for (const operation of operations)
     it.live(
-      `${operation[0]}: each message write changes E of its session, and a session write that leaves E the same changes only time_suspended and resume_attempts`,
+      `${operation[0]}: each message write changes E of its session, and a session write that leaves E the same changes only time_suspended, resume_attempts and doorbell`,
       () =>
         Effect.gen(function* () {
           const opened = yield* Effect.promise(() => shared.runPromise(SharedBrain))

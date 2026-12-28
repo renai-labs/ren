@@ -33,6 +33,7 @@ export const Vars = Schema.Struct({
       decode: SchemaGetter.transform((config) => ({
         ...config,
         plugins: [...(config.plugins ?? []), "-opencode.plan", "-opencode.tool.artifact"],
+        automations: false,
       })),
       encode: SchemaGetter.passthrough(),
     }),
@@ -40,7 +41,7 @@ export const Vars = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("{}")),
   ).annotate({
     description:
-      "OpenCode’s config as JSON. Ren removes OpenCode’s Plan plugin, which puts any agent named plan in read-only Plan mode, and OpenCode’s artifact tools, which Ren’s own plugin replaces in Ren MCP’s ren namespace.",
+      "OpenCode’s config as JSON. Ren removes OpenCode’s Plan plugin, which puts any agent named plan in read-only Plan mode, and OpenCode’s artifact tools, which Ren’s own plugin replaces in Ren MCP’s ren namespace. It turns off OpenCode’s automations, which would run prompts on a schedule inside the brain.",
   }),
   REN_URL: Schema.optional(Schema.String),
   REN_EGRESS: Schema.optional(Schema.Literal("1")).annotate({

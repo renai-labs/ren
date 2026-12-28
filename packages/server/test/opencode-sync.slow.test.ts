@@ -5,7 +5,7 @@ import { OpenCodeFixtures } from "@ren/opencode-transcript/testing"
 import { Sync } from "@ren/schema/sync"
 import { SyncClient } from "@ren/cell/testing"
 import type { Session as RenSession } from "@ren/schema/session"
-import { Deferred, Effect, Metric, Schema, Stream } from "effect"
+import { Deferred, Effect, Metric, Schedule, Schema, Stream } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { OpenCodeSyncTest } from "./lib/opencode-sync.js"
 import { SyncTest } from "./lib/sync.js"
@@ -35,6 +35,17 @@ describe("OpenCodeSync", () => {
           }),
         )
         yield* Effect.promise(() => child.called())
+        yield* Effect.sync(() =>
+          host.db
+            .query<{ id: string }, [string]>(
+              `select id from session_message where session_id = ? and type = 'synthetic' and data like '%state=\\"completed\\"%'`,
+            )
+            .get(host.root),
+        ).pipe(
+          Effect.repeat({ until: (row) => row !== null, schedule: Schedule.spaced("100 millis") }),
+          Effect.timeout("30 seconds"),
+        )
+        yield* host.driver.wait(host.root)
         const retry = OpenCodeSyncTest.stub.script({ status: 503 })
         yield* host.driver.prompt(host.root, retry.marker)
         yield* Effect.promise(() => retry.called())
@@ -185,6 +196,7 @@ describe("OpenCodeSync", () => {
                     seq: 1,
                     ids: chat.messages.map((message) => message.id),
                     inbox: chat.inbox,
+                    jobs: [],
                     revertMessageId: null,
                     harnessVersion: recording.version,
                   })
@@ -337,7 +349,7 @@ describe("OpenCodeSync", () => {
           .map((column) => column.name)
         const largest = host.db
           .query<{ id: string; seq: number }, [string]>(
-            "select id, seq from session_message where session_id = ? order by length(data) desc limit 1",
+            "select m.id, m.seq from session_message m where m.session_id = ? order by length(m.data) + coalesce((select sum(length(p.data)) from session_part p where p.message_id = m.id), 0) desc limit 1",
           )
           .get(host.root)
         const last = host.db
@@ -353,6 +365,14 @@ describe("OpenCodeSync", () => {
         host.db.transaction(() => {
           host.db.run(
             `insert into session_message (${columns.join(", ")}) with recursive copies(n) as (select 1 union all select n + 1 from copies where n < 20) select ${copied} from session_message, copies where id = ?`,
+            [largest.id],
+          )
+          const parts = host.db
+            .query<{ name: string }, []>("pragma table_info(session_part)")
+            .all()
+            .map((column) => column.name)
+          host.db.run(
+            `insert into session_part (${parts.join(", ")}) with recursive copies(n) as (select 1 union all select n + 1 from copies where n < 20) select ${parts.map((column) => (column === "message_id" ? "'msg_copy_' || printf('%04d', n)" : column)).join(", ")} from session_part, copies where message_id = ?`,
             [largest.id],
           )
           host.db.run("update event_sequence set seq = ? where aggregate_id = ?", [last.seq + 20, host.root])

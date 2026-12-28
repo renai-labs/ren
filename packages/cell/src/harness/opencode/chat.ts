@@ -348,13 +348,15 @@ export const make = (
       host
         .environment(sessionId, (environment) =>
           environment.files.list({ ...(path && { path }) }).pipe(
-            Effect.catchTag("FileSystem.NotFoundError", () =>
-              Effect.fail(
-                new Harness.NotFound({
-                  message: `${path ?? "The session’s folder"} is not a folder on the environment`,
-                }),
-              ),
-            ),
+            Effect.catchTags({
+              "FileSystem.NotFoundError": () =>
+                Effect.fail(
+                  new Harness.NotFound({
+                    message: `${path ?? "The session’s folder"} is not a folder on the environment`,
+                  }),
+                ),
+              "FileSystem.UnavailableError": (error) => Effect.fail(new Harness.Rejected({ message: error.message })),
+            }),
           ),
         )
         .pipe(
@@ -364,9 +366,11 @@ export const make = (
     readFile: (sessionId, path) =>
       host.environment(sessionId, (environment) =>
         environment.files.read({ path: RelativePath.make(path) }).pipe(
-          Effect.catchTag("FileSystem.NotFoundError", () =>
-            Effect.fail(new Harness.NotFound({ message: `${path} is not a file on the environment` })),
-          ),
+          Effect.catchTags({
+            "FileSystem.NotFoundError": () =>
+              Effect.fail(new Harness.NotFound({ message: `${path} is not a file on the environment` })),
+            "FileSystem.UnavailableError": (error) => Effect.fail(new Harness.Rejected({ message: error.message })),
+          }),
           Effect.flatMap((file) =>
             (file.size === 0
               ? Effect.succeed(new Uint8Array())

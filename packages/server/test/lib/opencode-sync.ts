@@ -2,6 +2,7 @@ export * as OpenCodeSyncTest from "./opencode-sync.js"
 
 import { expect } from "bun:test"
 import { Database } from "bun:sqlite"
+import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import { SqliteReader } from "@ren/opencode-transcript/sqlite-reader"
 import { Shared, type StubModel, SyncClient } from "@ren/cell/testing"
@@ -54,7 +55,21 @@ const local = (db: Database, root: RenSession.ID) => {
     messages: SyncTest.sortRows(
       Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))(
         db.query(`select ${messageColumns} from session_message`).all(),
-      ).filter((message) => scoped.has(message.session_id)),
+      )
+        .filter((message) => scoped.has(message.session_id))
+        .map((message) =>
+          Effect.runSync(
+            OpenCodeRows.withParts(
+              message,
+              db
+                .query<{ data: string }, [string]>(
+                  "select data from session_part where message_id = ? order by ordinal",
+                )
+                .all(message.id)
+                .map((part) => part.data),
+            ),
+          ),
+        ),
       SyncTest.messageKey,
     ),
   }
