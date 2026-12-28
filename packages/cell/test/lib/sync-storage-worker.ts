@@ -1,5 +1,5 @@
 import { Sync } from "@ren/schema/sync"
-import { Effect, Exit, Result, Schema } from "effect"
+import { Effect, Exit, Result, Schedule, Schema } from "effect"
 import { Harness } from "../../src/harness/harness.js"
 import { SessionCell } from "../../src/session-cell.js"
 import worker from "../../src/worker.js"
@@ -116,7 +116,6 @@ class SyncStorageCell extends SessionCell {
       return new Response(null, { status: 204 })
     }
     if (url.pathname === "/test/older-harness") {
-      await this.runtime.runPromise(Effect.flatMap(Harness.Service, (harness) => harness.close))
       for (const statement of [
         'create table if not exists linked_ref (session_id text references "linked session"(id) on delete cascade, hash text references linked_blob(hash) on delete cascade)',
         "create table if not exists linked_blob (hash text primary key)",
@@ -130,6 +129,15 @@ class SyncStorageCell extends SessionCell {
         [...url.searchParams]
           .filter((entry) => entry[0].startsWith("ren:"))
           .map((entry) => this.ctx.storage.put(entry[0], entry[1])),
+      )
+      // oxlint-disable-next-line ren/no-comments -- The alarm can hold the harness open, and only an opening reads the keys above.
+      await this.runtime.runPromise(
+        Effect.flatMap(Harness.Service, (harness) =>
+          harness.close.pipe(
+            Effect.andThen(harness.state),
+            Effect.repeat({ until: (state) => !state.isOpen, schedule: Schedule.spaced("20 millis") }),
+          ),
+        ),
       )
       const isKept = await this.runtime.runPromise(
         Effect.scoped(Effect.flatMap(Harness.Service, (harness) => harness.get)).pipe(

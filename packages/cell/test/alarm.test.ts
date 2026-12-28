@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { Agent } from "@opencode/client/effect"
+import { Model, Provider } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
 import { testEffect } from "@ren/executor/testing"
 import {
@@ -87,6 +87,7 @@ const setup = Effect.gen(function* () {
       {
         fetch,
         client: yield* OpenCodeServer.client(fetch),
+        models: Effect.die(new Error("alarm must not read models")),
         shells: () => Effect.die(new Error("alarm must not read shells")),
         agents: () => Effect.die(new Error("alarm must not read agents")),
         skills: () => Effect.die(new Error("alarm must not read skills")),
@@ -319,7 +320,7 @@ const question = {
 
 const closed = { isOpen: false, holders: 0, waitingSince: null, nextReconcileAt: null }
 
-opencode.effect("a running child session keeps the harness open while the root session is idle", () =>
+opencode.effect("a running child session and the root turn that reads its report keep the harness open", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.Service
     yield* brain.start()
@@ -337,6 +338,7 @@ opencode.effect("a running child session keeps the harness open while the root s
     script.release()
     yield* Fiber.join(alarm)
     expect(yield* brain.state).toMatchObject({ isOpen: true, waitingSince: null })
+    yield* brain.opencode.experimental.session.wait({ sessionID: SessionID.make(brain.id) })
     yield* brain.alarm
     expect(yield* brain.state).toMatchObject(closed)
   }),
@@ -416,11 +418,18 @@ opencode.effect(
       yield* brain.opencode.experimental.session.wait({ sessionID })
       yield* Effect.forEach(
         Array.from({ length: 60 }),
-        () => brain.opencode.session.switchAgent({ sessionID, agent: Agent.ID.make("build") }),
+        (_, index) =>
+          brain.opencode.session.switchModel({
+            sessionID,
+            model: {
+              providerID: Provider.ID.make("stub"),
+              id: Model.ID.make(index % 2 === 0 ? "stub-other" : "stub-model"),
+            },
+          }),
         { discard: true },
       )
       const page = yield* brain.opencode.message.list({ sessionID, order: "desc", limit: 50 })
-      expect(page.data.every((message) => message.type === "agent-switched")).toBe(true)
+      expect(page.data.every((message) => message.type === "model-switched")).toBe(true)
       yield* brain.alarm
       expect(yield* brain.state).toMatchObject(closed)
     }),
