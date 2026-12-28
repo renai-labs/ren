@@ -112,7 +112,7 @@ export const projects = Effect.fn("RenVcs.projects")(function* (spawner: Spawner
   })
 })
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode's git provider runs only in a local environment, and a chat's workspace is never one. The workspace panel's branch and diff come from git on the hand, or on the brain's machine for a co-located brain, whose disk is the hand's. Plugins add no providers here, so `transform` keeps nothing, as in OpenCode's workerd profile.
+// oxlint-disable-next-line ren/no-comments -- OpenCode runs git only in a local environment, which a chat's workspace never is.
 const layer = (handSpawnerOf?: (workspaceId: Workspace.ID) => Spawner) =>
   Layer.effect(
     Vcs.Service,

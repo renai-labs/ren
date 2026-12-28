@@ -177,7 +177,7 @@ describe.skipIf(process.env.CELL_RUNTIME !== "wrangler")("environments across a 
     const running = stub.script(shell(`echo $$ > ${pidFile}; sleep 4`))
     await session.send(running)
     await Effect.runPromise(Pid.read(pidFile))
-    // ast-grep-ignore: no-test-sleep -- OpenCode moves the alarm at a time that the test cannot see
+    // ast-grep-ignore: no-test-sleep -- the test cannot see OpenCode move the alarm
     await Bun.sleep(1_500)
     const at = (await session.opened.state()).nextReconcileAt
     await running.called(2)

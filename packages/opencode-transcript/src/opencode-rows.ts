@@ -74,7 +74,7 @@ const StoredData = Schema.fromJsonString(
 
 const Part = Schema.fromJsonString(Schema.Json)
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode keeps an assistant message's content in session_part rows and leaves the message row's content empty. A whole message has its parts in ordinal order, then any content an older build wrote to the row, as OpenCode reads it (history.ts withParts).
+// oxlint-disable-next-line ren/no-comments -- OpenCode's order: part rows, then content an older build wrote inline.
 export const withParts = Effect.fnUntraced(function* (
   row: Sync.OpenCodeMessageRow,
   parts: ReadonlyArray<string>,

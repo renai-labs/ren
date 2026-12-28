@@ -107,7 +107,7 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- Ren runs git and snapshots itself: OpenCode runs them only in a local environment, and a hand is never one. A brain with a remote hand also moves OpenCode's saved tool output and workspace panel files to the hand, because they use the brain's disk; a co-located brain keeps OpenCode's own, since its disk is the hand's.
+// oxlint-disable-next-line ren/no-comments -- OpenCode runs git and snapshots only in a local environment, and saves tool output on the brain's disk.
 export const replacements = (
   connections: HandConnections.Interface,
   options: { readonly isRemoteHand?: boolean } = {},
@@ -126,7 +126,7 @@ export const replacements = (
     Snapshot.node.replace(
       RenSnapshot.node(options.isRemoteHand ? (workspaceId) => environmentOf(workspaceId).spawner : undefined),
     ),
-    // oxlint-disable-next-line ren/no-comments -- A location without a workspace has no hand, so nothing it runs or reads reaches the brain's machine: it has no execution plane, as in OpenCode's workerd profile.
+    // oxlint-disable-next-line ren/no-comments -- Without a workspace there is no hand, so nothing may run on the brain's machine.
     Environment.node.replace(
       LayerNode.make({
         service: Environment.Service,

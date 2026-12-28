@@ -764,7 +764,7 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
           Effect.gen(function* () {
             const info = OpenCodeRows.session(data.session)
             const interrupted = { type: "aborted", message: "Interrupted when the chat moved to a new machine." }
-            // oxlint-disable-next-line ren/no-comments, oxc/no-map-spread -- OpenCode's import drops a turn or chat shell that was still running; the lost machine cannot finish it, so it comes back interrupted, as OpenCode settles one after a restart. Each lost message becomes a new settled message.
+            // oxlint-disable-next-line oxc/no-map-spread -- OpenCode's import drops a running turn, so each comes back as a new, interrupted message.
             const messages = (yield* Effect.forEach(data.messages, OpenCodeRows.message)).map((message) => {
               if (message.type === "shell" && message.status === "running")
                 return {
@@ -862,7 +862,6 @@ export const make = Effect.fn("OpenCodeHarness.make")(function* (
               }),
               { discard: true },
             )
-            // oxlint-disable-next-line ren/no-comments -- Background work that had not reported is lost with the old machine: its chat is told once, and nothing runs it again.
             yield* Effect.forEach(
               LostJob.notices(
                 messages,

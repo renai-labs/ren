@@ -185,7 +185,7 @@ export const make = (
             if (isDisconnected) yield* Queue.offer(stderrChunks, new TextEncoder().encode(`\n${disconnected}\n`))
             yield* Queue.end(stdoutChunks)
             yield* Queue.end(stderrChunks)
-            // oxlint-disable-next-line ren/no-comments -- OpenCode shows the model this message as the reason the command ended.
+            // oxlint-disable-next-line ren/no-comments -- OpenCode shows the model this message.
             yield* Deferred.fail(
               exitResult,
               childProcessError("output")(

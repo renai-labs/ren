@@ -202,7 +202,7 @@ export const make = () => {
           ...context,
           session: { ...context.session, hook: widen(context.session.hook, onClaude) },
         }
-        // oxlint-disable-next-line ren/no-comments -- The hooks read config documents only for a Claude model's output limit, and Ren sets its models' limits through its provider plugin, never in a document; OpenCode gives a plugin of the SDK no Config.
+        // oxlint-disable-next-line ren/no-comments -- A plugin gets no Config, and Ren sets model limits in its provider plugin.
         yield* ClaudeSessionHooks.register(widened).pipe(
           Effect.provideService(
             Config.Service,

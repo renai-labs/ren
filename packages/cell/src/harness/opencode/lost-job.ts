@@ -14,7 +14,6 @@ type Metadata = Readonly<Record<string, unknown>> | undefined
 
 const text = (value: unknown) => (Predicate.isString(value) ? value : undefined)
 
-// oxlint-disable-next-line ren/no-comments -- For each tool that starts background work: where its result has the job's ID, and where the job's name is.
 const tools: Readonly<
   Partial<
     Record<
@@ -47,7 +46,6 @@ const startedIn = (message: SessionMessage.Assistant) =>
   message.content.flatMap((part) => {
     if (part.type !== "tool" || part.state.status !== "completed") return []
     const metadata = part.state.metadata
-    // oxlint-disable-next-line ren/no-comments -- A Code Mode script's calls are in the metadata of its `execute` call.
     const calls = Array.isArray(metadata?.toolCalls) ? metadata.toolCalls.filter(Predicate.isObject) : []
     return [
       startedBy(part.name, part.state.input, metadata),
@@ -58,7 +56,6 @@ const startedIn = (message: SessionMessage.Assistant) =>
 const reportedBy = (metadata: Metadata) =>
   text(metadata?.source === "subagent" ? metadata.childID : (metadata?.jobID ?? metadata?.shellID))
 
-// oxlint-disable-next-line ren/no-comments -- The background work a chat started and has no report of. A subagent that got more work after its report is started again.
 const unreported = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) => {
   const jobs = new Map<string, Job>()
   const end = (metadata: Metadata) => jobs.delete(reportedBy(metadata) ?? "")
@@ -80,7 +77,7 @@ const subjectOf = (job: Job) => {
   return `The image for ${job.name}`
 }
 
-// oxlint-disable-next-line ren/no-comments -- What a restored chat is told about each job lost with its machine. The metadata and a command's description are those of OpenCode's own report, because clients end the work they show as running when they read them.
+// oxlint-disable-next-line ren/no-comments -- Clients read this metadata to end the job they show as running.
 export const notices = (messages: ReadonlyArray<SessionMessage.Info>, inbox: ReadonlyArray<SessionInbox.Item>) =>
   unreported(messages, inbox).map((job) => {
     const told = `${subjectOf(job)} was interrupted when the chat’s machine was updated or replaced. Its outcome is unknown: it may have finished or changed something outside the chat. Check before retrying it.`

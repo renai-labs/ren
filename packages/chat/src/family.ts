@@ -140,7 +140,6 @@ export interface Report {
   readonly created: DateTime.Utc
 }
 
-// oxlint-disable-next-line ren/no-comments -- The reports of ended background work. One that still waits in the inbox counts too: after a restore it waits for the next prompt.
 export const reports = (state: ChatState.State, sessionID: string): ReadonlyArray<Report> =>
   [...ChatState.messages(state, sessionID), ...ChatState.pending(state, sessionID)].flatMap((item) => {
     if (item.type !== "synthetic") return []
