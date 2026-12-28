@@ -71,10 +71,12 @@ describe("Mentions tokens", () => {
     const other = named("reviewer-2", "agt_2")
     const ren = named("ren", "agt_ren")
     const agents = [agent, other, ren]
-    const to = (text: string) => Mentions.addressee(text, Mentions.tokens(text, [...agents, general]), agents)
-    expect(to("Ask @  reviewer for help")).toEqual({ agentId: "agt_1" })
-    expect(to("@reviewer-2, check this")).toEqual({ agentId: "agt_2" })
-    expect(to("@ren go on")).toEqual({})
+    const to = (text: string) => Mentions.addressee(text, Mentions.tokens(text, [...agents, general]), agents)?.id
+    expect(to("Ask @  reviewer for help")).toBe("agt_1")
+    expect(to("@reviewer-2, check this")).toBe("agt_2")
+    expect(to("@ren go on")).toBe("agt_ren")
+    expect(to("@ren's answer was wrong")).toBeUndefined()
+    expect(to("@ren’s answer was wrong")).toBeUndefined()
     expect(to("@reviewer-3 or me@reviewer or @  General")).toBeUndefined()
     expect(to("@  reviewer and @  reviewer-2")).toBeUndefined()
     expect(to("Do not ping @reviewer")).toBeUndefined()
@@ -105,15 +107,33 @@ describe("Mentions tokens", () => {
   })
 
   test("a message hands a person's chat to another agent, and any other chat keeps its own", () => {
-    const chat = { agentId: "agt_1", origin: "chat" }
-    expect(Mentions.handover(chat, { agentId: "agt_2" })).toEqual({ agentId: "agt_2" })
-    expect(Mentions.handover(chat, {})).toEqual({ agentId: null })
-    expect(Mentions.handover(chat, { agentId: "agt_1" })).toBeUndefined()
-    expect(Mentions.handover({ ...chat, agentId: null }, {})).toBeUndefined()
-    expect(Mentions.handover(chat, undefined)).toBeUndefined()
-    expect(Mentions.handover(undefined, { agentId: "agt_2" })).toBeUndefined()
+    const named = (name: string, id: string) => ({ kind: "ren-agent" as const, id, label: name, handle: name })
+    const expert = named("expert", "agt_1")
+    const ren = named("ren", "agt_ren")
+    const chat = (agent: string | undefined, agentId: string | null, running = false) => ({
+      session: { agentId, origin: "chat" },
+      agent,
+      running,
+    })
+    expect(Mentions.handover(chat("ren", null), expert)).toEqual({ agentId: "agt_1" })
+    expect(Mentions.handover(chat("expert", "agt_1"), ren)).toEqual({ agentId: null })
+    expect(Mentions.handover(chat("expert", "agt_1"), expert)).toBeUndefined()
+    expect(Mentions.handover(chat("ren", null), ren)).toBeUndefined()
+    expect(Mentions.handover(chat("ren", null), undefined)).toBeUndefined()
+    expect(Mentions.handover({ ...chat("ren", null), session: undefined }, expert)).toBeUndefined()
     for (const origin of ["task", "schedule", "webhook", "slack", "github"])
-      expect(Mentions.handover({ ...chat, origin }, { agentId: "agt_2" })).toBeUndefined()
+      expect(Mentions.handover({ ...chat("ren", null), session: { agentId: null, origin } }, expert)).toBeUndefined()
+  })
+
+  test("a chat that someone else handed over is handed back, and a handover that did not arrive yet is undone", () => {
+    const named = (name: string, id: string) => ({ kind: "ren-agent" as const, id, label: name, handle: name })
+    const expert = named("expert", "agt_1")
+    const ren = named("ren", "agt_ren")
+    const stale = { session: { agentId: null, origin: "chat" }, agent: "expert", running: false }
+    expect(Mentions.handover(stale, ren)).toEqual({ agentId: null })
+    expect(Mentions.handover({ ...stale, running: true }, expert)).toBeUndefined()
+    const ahead = { session: { agentId: "agt_1", origin: "chat" }, agent: "ren", running: false }
+    expect(Mentions.handover(ahead, ren)).toEqual({ agentId: null })
   })
 
   test("keeps each picked mention's item through edits, so two chats with one title stay apart", () => {

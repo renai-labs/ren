@@ -24,28 +24,35 @@ export const Token = Schema.Struct({ start: Schema.Number, end: Schema.Number, i
 
 export const key = (item: Item) => `${item.kind}:${item.id}`
 
-const addressed = /^\s*@([a-z0-9-]+)(?![\p{L}\p{N}_/-])/u
+const addressed = /^\s*@([a-z0-9-]+)(?![\p{L}\p{N}_/'’-])/u
 
-// oxlint-disable-next-line ren/no-comments -- The one agent a message is for: picked from the menu, or typed as its first word. A name typed further on, as in pasted code, only names the agent. Without an agentId it is Ren, whose name no other agent can take.
+// oxlint-disable-next-line ren/no-comments -- The one agent a message is for: picked from the menu, or typed as its first word. A name typed further on, as in pasted code, only names the agent, and so does “@ren's answer”.
 export const addressee = (
   input: string,
   found: ReadonlyArray<Token>,
   agents: ReadonlyArray<Item>,
-): { readonly agentId?: string } | undefined => {
+): Item | undefined => {
   const typed = addressed.exec(input)?.at(1)
   const picked = new Set(found.flatMap((token) => (token.item.kind === "ren-agent" ? [token.item.id] : [])))
   const named = agents.filter((agent) => picked.has(agent.id) || agent.handle === typed)
-  const agent = named.length === 1 ? named.at(0) : undefined
-  return agent && (agent.handle === "ren" ? {} : { agentId: agent.id })
+  return named.length === 1 ? named.at(0) : undefined
 }
 
-// oxlint-disable-next-line ren/no-comments -- Whether a message hands its chat to the agent it is for. A chat that a task, a schedule, a webhook or a channel started keeps its agent, and the message goes to that one.
+// oxlint-disable-next-line ren/no-comments -- The agent of a chat that a message starts. Ren's chat names none, and no other agent can have Ren's name.
+export const starter = (to: Item | undefined) => (to && to.handle !== "ren" ? { agentId: to.id } : {})
+
+// oxlint-disable-next-line ren/no-comments -- Whether a message hands its chat to the agent it is for. A chat that a task, a schedule, a webhook or a channel started keeps its agent. `agent` is the name of the agent that answers now; `session` can be older when someone else handed the chat over, and newer when a handover has not reached the brain, so an idle chat keeps its agent only when both name it.
 export const handover = (
-  chat: { readonly agentId: string | null; readonly origin: string } | undefined,
-  to: ReturnType<typeof addressee>,
+  chat: {
+    readonly session: { readonly agentId: string | null; readonly origin: string } | undefined
+    readonly agent: string | undefined
+    readonly running: boolean
+  },
+  to: Item | undefined,
 ) => {
-  const agentId = to?.agentId ?? null
-  return chat?.origin === "chat" && to && agentId !== chat.agentId ? { agentId } : undefined
+  if (chat.session?.origin !== "chat" || !to) return
+  const agentId = starter(to).agentId ?? null
+  return to.handle !== chat.agent || (!chat.running && agentId !== chat.session.agentId) ? { agentId } : undefined
 }
 
 export const fromAgent = (agent: SessionCatalog.Agent): Item => ({

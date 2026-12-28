@@ -52,6 +52,7 @@ export interface WorkspaceCommands {
 function useChatSuggestions(input: {
   root: Session.ID
   session: SessionInfo | undefined
+  agent: string | undefined
   running: boolean
   capabilities: SessionInfo["capabilities"] | undefined
   messages: ReadonlyArray<SessionMessage.Info>
@@ -134,7 +135,7 @@ function useChatSuggestions(input: {
       const presentation = request.presentation
       const display = presentation?.displayText ?? request.text
       const resolved = suggestions.resolve(display)
-      const to = Mentions.handover(input.session, suggestions.addressee(display))
+      const to = Mentions.handover(input, suggestions.addressee(display))
       const send = to ? handOver(to, prompt) : prompt
       return send({
         ...request,
@@ -339,6 +340,7 @@ export function useChat(
     child,
     title,
     session: stored.data,
+    agent: info?.agent,
     spaceId,
     spaceName,
     viewer: viewerOf(me.user),
@@ -535,6 +537,7 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
   const suggestions = useChatSuggestions({
     root: chat.root,
     session: chat.session,
+    agent: chat.agent,
     running: chat.running,
     capabilities: chat.capabilities,
     messages: chat.messages,

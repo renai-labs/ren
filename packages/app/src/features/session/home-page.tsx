@@ -5,7 +5,7 @@ import { ModelPicker } from "../../components/model-picker.js"
 import { WorkingIn } from "../../components/working-in.js"
 import { RepositoriesPicker } from "./repositories-picker.js"
 import { useState } from "react"
-import { Composer, ModelChoice } from "@ren/chat"
+import { Composer, Mentions, ModelChoice } from "@ren/chat"
 import { useMutation } from "@tanstack/react-query"
 import { getRouteApi, useNavigate, useRouter } from "@tanstack/react-router"
 import { Session } from "@ren/schema/session"
@@ -90,7 +90,7 @@ export function HomePage(props: {
     const created = (options.alternative ? createInBackground : create).mutateAsync({
       id: sessionId,
       spaceId,
-      ...mentions.addressee(trimmed),
+      ...Mentions.starter(mentions.addressee(trimmed)),
       message,
       ...(model && { model }),
     })
