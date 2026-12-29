@@ -29,7 +29,7 @@ import { Process } from "./process.js"
 import { ModelProvider } from "./provider/model.js"
 import { Wait } from "./wait.js"
 
-const root = path.resolve(import.meta.dir, "../../../..")
+export const root = path.resolve(import.meta.dir, "../../../..")
 
 const model = { providerID: "ren", id: "stub/stub-model" }
 
@@ -44,7 +44,7 @@ const brainSource = "packages/brain/src/process/main.ts"
 const Entrypoints = Schema.Struct({ brain: Schema.String, executor: Schema.String })
 
 // oxlint-disable-next-line ren/no-comments -- A folder with the code of any version names its own programs of a machine.
-const entriesOf = async (folder: string): Promise<Entries> => {
+export const entriesOf = async (folder: string): Promise<Entries> => {
   const [file] = await Array.fromAsync(new Bun.Glob("packages/*/machine/entrypoints.ts").scan({ cwd: folder }))
   if (!file) throw new Error(`${folder} names no program of a brain's machine`)
   // ast-grep-ignore: no-dynamic-import-path -- the folder is a checkout of another version, known only at run time
