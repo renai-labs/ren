@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test"
-import type { Permission } from "@ren/schema/permission"
-import type { ModelTypes } from "@ren/schema/model-types"
-import type { Models } from "@ren/schema/models"
-import type { Session } from "@ren/schema/session"
-import type { SessionSettings } from "@ren/schema/session/settings"
-import { Settings } from "@ren/schema/settings"
+import type { Permission } from "../src/permission.js"
+import type { ModelTypes } from "../src/model-types.js"
+import type { Models } from "../src/models.js"
+import type { Session } from "../src/session.js"
+import type { SessionSettings } from "../src/session/settings.js"
+import { Settings } from "../src/settings.js"
 import { Option, Result, Struct } from "effect"
-import { BrainSettings } from "../src/settings.js"
+import { BrainSettings } from "../src/brain-settings.js"
 
 const layer = (settings: Partial<Settings.Info>): Settings.Info => ({ permissions: [], references: [], ...settings })
 

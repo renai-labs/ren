@@ -1,6 +1,6 @@
 export * as Session from "./session.js"
 
-import { BrainSettings } from "@ren/brain/settings"
+import { BrainSettings } from "@ren/schema/brain-settings"
 import { Database } from "@ren/db/database"
 import { Channel } from "@ren/schema/channel"
 import { Session } from "@ren/schema/session"
