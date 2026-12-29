@@ -8,6 +8,7 @@ import { sql } from "drizzle-orm"
 import type { Schema } from "effect"
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core"
 import { organization } from "./auth.sql.js"
+import { machine } from "./machine.sql.js"
 import { space } from "./space.sql.js"
 
 export const brain = pgTable(
@@ -23,6 +24,10 @@ export const brain = pgTable(
       .notNull()
       .references(() => space.id, { onDelete: "cascade" }),
     scope: text().$type<Brain.Scope>().notNull(),
+    // oxlint-disable-next-line ren/no-comments -- The row of machine that has a copy of the machine columns below. Null only between the two writes of one insert.
+    machine_id: text()
+      .$type<Machine.ID>()
+      .references(() => machine.id),
     key_ids: text()
       .array()
       .notNull()
