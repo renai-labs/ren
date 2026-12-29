@@ -81,11 +81,12 @@ export interface Instance {
     readonly down: (isDown: boolean) => void
   }
   readonly calls: ReadonlyArray<Call>
-  readonly script: (steps?: ReadonlyArray<Step>) => Script
+  readonly script: (steps?: ReadonlyArray<Step>, options?: { readonly waitForTools: boolean }) => Script
   readonly stop: () => Promise<void>
 }
 
 interface Entry {
+  readonly waitForTools: boolean
   readonly steps: ReadonlyArray<Step>
   readonly calls: Array<Call>
   gate: PromiseWithResolvers<void>
@@ -238,11 +239,15 @@ export const start = async (): Promise<Instance> => {
     }
     const call = toCall(decoded.value, request.headers.authorization ?? "", (marker) => scripts.has(marker))
     const entry = scripts.get(call.marker ?? "") ?? {
+      waitForTools: false,
       steps: [text(call.kind === "title" ? "Chaos title" : "done")],
       calls: [],
       gate: settled,
     }
-    const step = entry.steps[entry.calls.length] ?? text("done")
+    const messages = decoded.value.messages
+    const lastPrompt = messages.findLastIndex((message) => flatten(message.content).includes(call.marker ?? ""))
+    const results = messages.slice(lastPrompt + 1).filter((message) => message.role === "tool").length
+    const step = entry.steps[entry.waitForTools ? results : entry.calls.length] ?? text("done")
     calls.push(call)
     entry.calls.push(call)
     if (step.type !== "status") return send(response, respond(step, entry.gate.promise))
@@ -269,9 +274,14 @@ export const start = async (): Promise<Instance> => {
       },
     },
     calls,
-    script: (steps = [text("done")]) => {
+    script: (steps = [text("done")], options) => {
       const marker = `chaos_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`
-      const entry: Entry = { steps, calls: [], gate: Promise.withResolvers<void>() }
+      const entry: Entry = {
+        steps,
+        calls: [],
+        gate: Promise.withResolvers<void>(),
+        waitForTools: options?.waitForTools ?? false,
+      }
       scripts.set(marker, entry)
       return {
         marker,
@@ -285,7 +295,7 @@ export const start = async (): Promise<Instance> => {
           ),
         release: () => {
           entry.gate.resolve()
-          entry.gate = Promise.withResolvers<void>()
+          if (!entry.waitForTools) entry.gate = Promise.withResolvers<void>()
         },
       }
     },
