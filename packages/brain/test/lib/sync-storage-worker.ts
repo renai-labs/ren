@@ -89,6 +89,27 @@ const sizes = (sql: SqlStorage, sessionId: string) => ({
   ]),
 })
 
+const Parts = Schema.Array(Schema.Struct({ data: Schema.String }))
+
+const rows = (sql: SqlStorage) => {
+  const hasParts = [...sql.exec("select 1 from sqlite_master where name = 'session_part'")].length > 0
+  const parts = (id: string) =>
+    hasParts ? [...sql.exec("select data from session_part where message_id = ? order by ordinal", id)] : []
+  return {
+    sessions: [...sql.exec(`select ${Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")} from session_v2`)],
+    messages: Schema.decodeUnknownSync(Schema.Array(Sync.OpenCodeMessageRow))([
+      ...sql.exec(`select ${Object.keys(Sync.OpenCodeMessageRow.fields).join(", ")} from session_message`),
+    ]).map((row) =>
+      Effect.runSync(
+        OpenCodeRows.withParts(
+          row,
+          Schema.decodeUnknownSync(Parts)(parts(row.id)).map((part) => part.data),
+        ),
+      ),
+    ),
+  }
+}
+
 class SyncStorageObject extends BrainObject {
   readonly alarmReads: Array<ReturnType<typeof read> & { readonly isOpen: boolean }> = []
   watched = ""
@@ -152,19 +173,7 @@ class SyncStorageObject extends BrainObject {
     if (url.pathname === "/test/watch") return new Response(null, { status: 204 })
     if (url.pathname === "/test/read") return Response.json(read(this.ctx.storage.sql, sessionId))
     if (url.pathname === "/test/sizes") return Response.json(sizes(this.ctx.storage.sql, sessionId))
-    if (url.pathname === "/test/rows")
-      return Response.json({
-        sessions: [
-          ...this.ctx.storage.sql.exec(
-            `select ${Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")} from session_v2`,
-          ),
-        ],
-        messages: [
-          ...this.ctx.storage.sql.exec(
-            `select ${Object.keys(Sync.OpenCodeMessageRow.fields).join(", ")} from session_message`,
-          ),
-        ],
-      })
+    if (url.pathname === "/test/rows") return Response.json(rows(this.ctx.storage.sql))
     if (url.pathname === "/test/alarm-reads") return Response.json(this.alarmReads)
     if (url.pathname === "/test/alarm") {
       await this.ctx.storage.setAlarm(Date.now())
