@@ -9,6 +9,7 @@ import {
 import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Effect, Layer, Option } from "effect"
+import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 import { Artifacts } from "../../src/artifacts.js"
 import { Brains } from "../../src/brains.js"
@@ -37,7 +38,11 @@ const handlers = (around: Around) =>
           .handle("hands.renew", (request) =>
             around(
               "hands.renew",
-              Effect.flatMap(CallingBrain, (caller) => brain.renewHand(caller, request.params.id)),
+              Effect.flatMap(CallingBrain, (caller) => brain.renewHand(caller, request.params.id)).pipe(
+                Effect.catchTag("MachineRows.Contended", () =>
+                  Effect.succeed(HttpServerResponse.empty({ status: 503 })),
+                ),
+              ),
             ),
           ),
       ),
@@ -121,7 +126,9 @@ const handlers = (around: Around) =>
         group.handle("pull", (request) =>
           around(
             "pull",
-            Effect.flatMap(CallingBrain, (caller) => brain.pull(caller, request.payload)),
+            Effect.flatMap(CallingBrain, (caller) => brain.pull(caller, request.payload)).pipe(
+              Effect.catchTag("MachineRows.Contended", () => Effect.succeed(HttpServerResponse.empty({ status: 503 }))),
+            ),
           ),
         ),
       ),
@@ -170,7 +177,9 @@ const remembering = HttpApiBuilder.group(SyncApi, "sync", (group) =>
               services.brains.directoryOf(caller, chat),
             ),
           }
-        }),
+        }).pipe(
+          Effect.catchTag("MachineRows.Contended", () => Effect.succeed(HttpServerResponse.empty({ status: 503 }))),
+        ),
       )
       .handle("sync.messages", (request) =>
         Effect.flatMap(CallingBrain, (caller) =>

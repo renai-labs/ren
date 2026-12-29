@@ -86,7 +86,7 @@ export interface Interface {
   readonly bind: (
     placement: Subject & Placement,
     version: Machine.OldVersion,
-  ) => Effect.Effect<Bound, NotFound | Changed>
+  ) => Effect.Effect<Bound, NotFound | Changed | MachineRows.Contended>
   readonly findDirectory: (subject: Subject, applied: Applied) => Effect.Effect<Option.Option<Hand.Directory>>
   readonly capabilities: (
     organizationId: Auth.OrganizationID,
@@ -109,7 +109,7 @@ export interface Interface {
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting>
   // oxlint-disable-next-line ren/no-comments -- A turn, or a file or diff request, of each chat: a chat that holds a reservation on its machine keeps it for 3 more days. An expired reservation is taken again only at the chat's next access, when the machine has room.
-  readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void>
+  readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   readonly keepAwake: (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) => Effect.Effect<void>
   readonly refreshNetworks: (spaceId: Space.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The hosts the machines of a remote hand's template answer on. A brain with a host list must reach them.

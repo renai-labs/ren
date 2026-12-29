@@ -64,10 +64,10 @@ export interface Interface {
   readonly applySettings: (
     brainId: Brain.ID,
     options: { readonly machine: "new" | "running" | "none" },
-  ) => Effect.Effect<Plan>
+  ) => Effect.Effect<Plan, MachineRows.Contended>
   readonly check: (brainId: Brain.ID) => Effect.Effect<Plan>
   // oxlint-disable-next-line ren/no-comments -- The hand the brain's chats use now, and the space revision it applied. A brain that has applied none yet applies the space's now, when its machine can run it.
-  readonly appliedOrApply: (brainId: Brain.ID) => Effect.Effect<Applied>
+  readonly appliedOrApply: (brainId: Brain.ID) => Effect.Effect<Applied, MachineRows.Contended>
 }
 
 export interface Applied {

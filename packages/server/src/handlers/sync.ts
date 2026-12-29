@@ -5,6 +5,7 @@ import { ChannelTurns } from "@ren/core/channel-turns"
 import { SessionSync } from "@ren/core/session-sync"
 import { Task } from "@ren/core/task"
 import { Effect } from "effect"
+import { HttpServerResponse } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
 
 export const SyncHandler = HttpApiBuilder.group(SyncApi, "sync", (handlers) =>
@@ -47,7 +48,9 @@ export const SyncHandler = HttpApiBuilder.group(SyncApi, "sync", (handlers) =>
           return {
             chats: yield* sync.restore(caller, request.payload.sessionId, (chat) => brains.directoryOf(caller, chat)),
           }
-        }),
+        }).pipe(
+          Effect.catchTag("MachineRows.Contended", () => Effect.succeed(HttpServerResponse.empty({ status: 503 }))),
+        ),
       )
       .handle("sync.messages", (request) =>
         Effect.gen(function* () {

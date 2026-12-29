@@ -43,6 +43,7 @@ import { DurableRunner } from "./durable-runner.js"
 import { Credentials } from "./credentials.js"
 import { Drives } from "./drives.js"
 import { Hands } from "./hands.js"
+import type { MachineRows } from "./machine-rows.js"
 import { Memory } from "./memory.js"
 import { Models } from "./models.js"
 import { Settings } from "./settings.js"
@@ -84,7 +85,10 @@ export interface Interface {
   readonly authenticateBrain: (
     brainToken: Redacted.Redacted,
   ) => Effect.Effect<CallingBrain["Service"], UnauthorizedError | ForbiddenError | GenerationRetiredError>
-  readonly pull: (caller: CallingBrain["Service"], request: PullRequest) => Effect.Effect<PullReply, ForbiddenError>
+  readonly pull: (
+    caller: CallingBrain["Service"],
+    request: PullRequest,
+  ) => Effect.Effect<PullReply, ForbiddenError | MachineRows.Contended>
   readonly refreshModels: (caller: CallingBrain["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
   readonly refreshBrainToken: (caller: CallingBrain["Service"]) => Effect.Effect<BrainToken.Refreshed>
   readonly accessHand: (
@@ -92,11 +96,14 @@ export interface Interface {
     sessionId: Session.ID,
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Hand.Access, HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError>
-  readonly renewHand: (caller: CallingBrain["Service"], sessionId: Session.ID) => Effect.Effect<void, ForbiddenError>
+  readonly renewHand: (
+    caller: CallingBrain["Service"],
+    sessionId: Session.ID,
+  ) => Effect.Effect<void, ForbiddenError | MachineRows.Contended>
   readonly directoryOf: (
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
-  ) => Effect.Effect<Option.Option<Hand.Directory>, ForbiddenError>
+  ) => Effect.Effect<Option.Option<Hand.Directory>, ForbiddenError | MachineRows.Contended>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/Brains") {}
@@ -316,7 +323,11 @@ export const layer = Layer.effect(
           ? Option.some(
               yield* hands
                 .bind({ ...subject, spaceId: placement.spaceId }, hand.version)
-                .pipe(Effect.mapError((error) => new BrainRejectedError({ message: error.message }))),
+                .pipe(
+                  Effect.catchTag(["Hands.NotFound", "Hands.Changed"], (error) =>
+                    Effect.fail(new BrainRejectedError({ message: error.message })),
+                  ),
+                ),
             )
           : Option.map(colocated, (directory) => ({ directory, isNew: false }))
       const payload = {
@@ -427,6 +438,7 @@ export const layer = Layer.effect(
       DurableRunner.supervise(
         `start:${payload.input.sessionId}`,
         startNow(payload.input, payload.placement).pipe(
+          Effect.catchTag("MachineRows.Contended", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
           Effect.catchTag("BrainFailed", (error) =>
             Effect.logWarning(
               `The brain of ${payload.input.sessionId} failed; the start waits for a Retry: ${error.reason}`,
@@ -669,7 +681,10 @@ export const layer = Layer.effect(
         options: { readonly unreachable?: boolean } = {},
       ) {
         const subject = yield* inBrain(caller, sessionId)
-        const tools = yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand)
+        const applied = yield* compute
+          .appliedOrApply(caller.brainId)
+          .pipe(Effect.mapError((error) => new HandStartingError({ message: error.message })))
+        const tools = yield* appliedOf(caller.brainId, applied.hand)
         return yield* hands.access(subject, tools, options).pipe(
           Effect.catchTags({
             "Hands.NotFound": (error) => Effect.fail(new HandNotFoundError({ message: error.message })),
