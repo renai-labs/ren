@@ -115,6 +115,68 @@ const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Se
 })
 
 describe("Hands", () => {
+  it.live("only the current hand receives a reservation or provides a directory", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      const template = yield* Seed.machineTemplate(organizationId)
+      yield* sql`insert into session_hand (id, session_id, state, template_id, reserved_until)
+        values ('shd_prior', ${session.sessionId}, 'leaving', ${template}, now() + interval '1 hour')`
+      yield* subject.hands.renew([session.sessionId])
+      expect(yield* subject.hands.findDirectory(session, { _tag: "Remote" })).toEqual(Option.none())
+      expect(yield* subject.hands.capabilities(organizationId, [session.sessionId], { _tag: "Remote" })).toEqual(
+        new Map(),
+      )
+      expect(yield* sql`select reserved_until < now() + interval '2 hours' as unchanged from session_hand`).toEqual([
+        { unchanged: true },
+      ])
+    }),
+  )
+
+  it.live("a bind during unbind leaves both servers with the same hand", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      const version = Seed.version(yield* Seed.machineTemplate(organizationId))
+      yield* subject.hands.bind(session, version)
+      yield* sql`create function pause_unbind() returns trigger language plpgsql as $$
+        begin perform pg_advisory_xact_lock(12); return null; end $$`
+      yield* sql`create trigger pause_unbind after delete on session_hand for each row execute function pause_unbind()`
+      const waiting = (count: number) =>
+        sql<{ waiting: number }>`select count(*)::int as waiting from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+          Effect.repeat({ until: (rows) => rows.at(0)?.waiting === count }),
+        )
+      const locked = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const hold = sql.withTransaction(
+        sql`select pg_advisory_xact_lock(12)`.pipe(
+          Effect.andThen(Deferred.succeed(locked, undefined)),
+          Effect.andThen(Deferred.await(release)),
+        ),
+      )
+      yield* Effect.all(
+        [
+          hold,
+          Deferred.await(locked).pipe(Effect.andThen(subject.hands.unbind(session))),
+          waiting(1).pipe(Effect.andThen(subject.hands.bind(session, version))),
+          waiting(2).pipe(Effect.andThen(Deferred.succeed(release, undefined))),
+        ],
+        { concurrency: 4 },
+      ).pipe(Effect.timeout("3 seconds"))
+      expect(
+        yield* sql`select h.template_id, o.environment_template_id from session_hand h
+        left join session_environment o using (session_id) where h.session_id = ${session.sessionId}`,
+      ).toEqual([
+        { template_id: version.environmentTemplateId, environment_template_id: version.environmentTemplateId },
+      ])
+    }),
+  )
+
   it.live("binds a session to its organization's machine template, with no hand yet", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()

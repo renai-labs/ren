@@ -6,11 +6,17 @@ import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import { and, eq, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
-import { Effect } from "effect"
+import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
+import { Cause, Effect, Option, Schedule } from "effect"
+import { SqlError } from "effect/sql"
 
 const table = Database.Schema.machine
 
-export type Values = Omit<PgUpdateSetSource<typeof table>, "id" | "kind" | "old_id" | "phase_since">
+export type Values = Omit<
+  PgUpdateSetSource<typeof table>,
+  "id" | "kind" | "old_id" | "phase_since" | "template_id" | "image_template"
+> &
+  Pick<typeof table.$inferInsert, "image_template">
 
 // oxlint-disable-next-line ren/no-comments -- What names the machine outside this table: its provider's labels, its egress login and its token. A machine from before the table keeps its old id there until Ren replaces it.
 export const workloadId = (row: Pick<typeof table.$inferSelect, "id" | "old_id">) => row.old_id ?? row.id
@@ -25,6 +31,33 @@ export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =
 export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) =>
   transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[])`)
 
+// oxlint-disable-next-line ren/no-comments -- NOWAIT on a batch of old hand rows can fail with 55P03. Roll back the entire settings or renewal transaction before trying again.
+export const writeHands = <A>(
+  database: Database.Interface,
+  write: (transaction: Database.Transaction) => Effect.Effect<A, EffectDrizzleQueryError>,
+) =>
+  database.db.transaction(write).pipe(
+    Effect.retry({
+      times: 8,
+      schedule: Schedule.exponential("5 millis"),
+      while: (error) => {
+        if (
+          !(error instanceof EffectDrizzleQueryError) ||
+          !error.query.includes("ren_lock_session_hands(") ||
+          !Cause.isCause(error.cause)
+        )
+          return false
+        const failure = Cause.findErrorOption(error.cause)
+        return (
+          Option.isSome(failure) &&
+          SqlError.isSqlError(failure.value) &&
+          failure.value.reason._tag === "LockTimeoutError"
+        )
+      },
+    }),
+    Effect.orDie,
+  )
+
 // oxlint-disable-next-line ren/no-comments -- True when the machine exists and `where` holds.
 export const update = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
@@ -37,6 +70,12 @@ export const update = Effect.fnUntraced(function* (
     .update(table)
     .set({
       ...values,
+      // oxlint-disable-next-line ren/no-comments -- A hand keeps its assigned template even when the provider builds no image. A brain follows the image it actually runs.
+      ...("image_template" in values && {
+        template_id: sql`case when ${table.kind} = 'brain' then
+          (select id from machine_template where id = ${values.image_template?.machineTemplateId ?? null})
+          else ${table.template_id} end`,
+      }),
       ...(values.phase && {
         phase_since: sql`case when ${table.phase} = ${values.phase} then ${table.phase_since} else now() end`,
       }),
