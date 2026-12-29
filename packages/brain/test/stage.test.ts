@@ -11,6 +11,24 @@ afterAll(() => rm(work, { recursive: true, force: true }))
 
 const setup = { tools: "full", size: { cpuCount: 2, memoryMB: 2048 } } as const
 
+test("a reused template needs a working seed, even when the starter in it is older", async () => {
+  const code = join(work, "code")
+  const version = "a000000000000000"
+  const starter = join(code, "starter", version)
+  const claude = join(code, "claude", version)
+  const dependencies = join(code, "dependencies", version)
+  await Bun.$`mkdir -p ${starter} ${claude} ${dependencies}/node_modules`.quiet()
+  await Bun.$`touch ${starter}/.ready ${dependencies}/.ready ${claude}/.ready`.quiet()
+  await Bun.$`cp /bin/sh ${claude}/claude`.quiet()
+  const check = () => Bun.$`sh -c ${Stage.seedChecks}`.cwd(code).quiet().nothrow()
+  expect((await check()).exitCode).not.toBe(0)
+  await Bun.write(join(starter, "start.js"), "console.log('ready')")
+  await Bun.$`cp /bin/sh ${starter}/iron-proxy`.quiet()
+  expect((await check()).exitCode).toBe(0)
+  await rm(join(dependencies, ".ready"))
+  expect((await check()).exitCode).not.toBe(0)
+})
+
 // oxlint-disable-next-line ren/no-comments -- A copy of what decides the image and of what a machine downloads, with one text changed in one of its files.
 const versionWith = async (name: string, file: string, change: (text: string) => string) => {
   const repository = join(work, name)
