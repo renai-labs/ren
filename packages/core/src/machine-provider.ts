@@ -5,6 +5,7 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import type { Packages } from "@ren/schema/packages"
 import type { Auth } from "@ren/schema/auth"
 import type { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import { ID, Info, Infos } from "@ren/schema/machine-provider"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
@@ -63,7 +64,7 @@ export interface ForwardEntry {
   readonly password: Redacted.Redacted
 }
 
-interface CreateInput<Config> {
+export interface CreateInput<Config> {
   readonly labels: Labels
   readonly config: Config
   // oxlint-disable-next-line ren/no-comments -- A template's image; none for the provider's own image.
@@ -93,8 +94,8 @@ interface Images<Config> {
   readonly status: (id: string) => Effect.Effect<BuildState, Failed>
 }
 
-export interface Created {
-  readonly binding: Schema.Json
+export interface Instance<Binding> {
+  readonly binding: Binding
   readonly url: string
 }
 
@@ -107,6 +108,49 @@ export const Launch = Schema.Struct({
 
 const decodeLaunch = Schema.decodeUnknownOption(Schema.Struct({ launch: Launch }))
 export const launchOf = (binding: Schema.Json) => Option.getOrUndefined(decodeLaunch(binding))?.launch
+
+export type Created = Instance<Schema.Json>
+
+export interface Managed<Config, Binding> {
+  readonly _tag: "Managed"
+  readonly create: (input: CreateInput<Config>) => Effect.Effect<Instance<Binding>, Failed | Capacity>
+  readonly resume: (
+    binding: Binding,
+    network: Network,
+  ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
+  readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
+  readonly status: (binding: Binding) => Effect.Effect<Status, Failed>
+  readonly list: Effect.Effect<ReadonlyArray<Workload.Info & { readonly binding: Binding }>, Failed>
+}
+
+export interface OnDemand<Binding> {
+  readonly _tag: "OnDemand"
+  readonly address: (labels: Labels) => Effect.Effect<Instance<Binding>, Failed>
+  readonly erase: (binding: Binding, retired: { readonly nextGeneration: number }) => Effect.Effect<void, Failed>
+}
+
+export interface Connected {
+  readonly _tag: "Connected"
+}
+
+export type Life<Config, Binding> = Managed<Config, Binding> | OnDemand<Binding> | Connected
+
+export const phasesOf: Readonly<Record<Life<unknown, unknown>["_tag"], ReadonlyArray<Machine.Phase>>> = {
+  Managed: [
+    "creating",
+    "booting",
+    "ready",
+    "resuming",
+    "updating",
+    "waking",
+    "replacing",
+    "failed",
+    "capacity",
+    "stopped",
+  ],
+  OnDemand: ["ready", "replacing", "failed", "stopped"],
+  Connected: ["ready", "offline"],
+}
 
 export interface Hand {
   readonly url: string
