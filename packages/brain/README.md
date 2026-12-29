@@ -1,40 +1,86 @@
 # @ren/brain
 
-Brain code that is the same on every host and harness. Today: how a brain reaches its hand (`src/hand/`), through the executor's `HandApi`.
+A session host: one Durable Object per session, on Cloudflare. Serves `BrainApi` to Ren; calls Ren's `RenHostApi`.
 
-A host (the cell in `packages/cell` today) supplies storage, alarms and a `HandAccess`; a harness adapter (the OpenCode workspace driver in `packages/cell/src/harness/opencode`) turns an `EnvironmentSession` into its tools.
+`SessionCell` delegates requests and alarms to Effect services. The internal Brain API is implemented by the OpenCode adapter. Client tokens reach only the Chat API (`/chat/*`, `src/chat.ts`), which the adapter serves by translating OpenCode (`src/harness/opencode/chat.ts`, `translate.ts`); every other route needs a server token.
 
-## What belongs here
+## Lifecycle
 
-- `src/hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` fails with `NotFound` (Ren says the session has no access) or `Unavailable` (Ren does not answer, or cannot give an environment). The cell's Ren Host API layer is the production one; `@ren/brain/testing` has fixed and in-memory layers for tests.
-- `src/hand/connections.ts`: `HandConnections`, the executor connection of each session. `release` tells Ren the session is idle and drops the connection, so the next call asks Ren again. Nothing connects before the first file or shell call. The first contact checks the executor's protocol in `hello` and makes the session's directory. An executor of another environment refuses the token, so the call fails with "token refused".
-- `src/hand/session.ts`: `HandSession`, a session's processes and files on its hand, with no harness in them: `Files` reads and changes files through the Environment API, and `make` gives a session's spawner and files. A harness adapter maps `Files` errors to its own; it never sees the RPC client. `EnvironmentConnections.failureOf` names an environment failure inside any error, for a harness to show.
-- `src/hand/session/spawner.ts`: `HandSpawner`, a `ChildProcessSpawner` whose processes run on the hand through the Hand API.
-- `src/opencode-sync.ts`: `OpenCodeSync`, the sync step. It reads the host database through a `Reader` and uploads each session that changed through a `Remote`, both of which the host gives it. The cell's `SyncClient` is the `Remote` on Ren's `SyncApi`. `exclusive` runs an effect, such as a restore, while no step runs.
-- `src/sqlite-reader.ts`: the `Reader` of a sandbox host: a read-only `bun:sqlite` connection that does each read in one read transaction. The cell bundle does not import it.
+`Harness.Service` owns one leased OpenCode instance. Concurrent acquisitions share the same open. A request holds its lease until its response body ends or the client disconnects. Reconciliation closes the host only when every session is idle, no request holds it, and no request arrived during that reconciliation.
 
-## Notes
+The alarm is persisted before waiting for running turns. A wait lasts at most the configured budget or the remaining question-park time. Interrupting an alarm interrupts its wait before releasing the host lease. A failed host disposal fails waiting and future acquisitions rather than opening another instance alongside an incompletely disposed one.
 
-- Access refresh: a token is renewed in its last five minutes (or its last third, if it lives less than 15 minutes). Concurrent calls share one refresh. When the executor refuses a token the brain still thinks is valid, the brain gets a new access once and retries; a second refusal is "token refused", with no loop.
-- Ren does not answer: the old token is used while it is valid, and Ren is asked at most once in 30 seconds. Once the token expires, calls fail with "Ren does not answer".
-- Ren says no access: the connection closes at once, and the next call fails with "no access". A command that runs keeps its connection until it ends or its token expires (a known limit).
-- The environment does not answer (a transport error or a time limit): the connection closes, so the next call asks Ren again and finds a resumed or replaced environment. The failed call is not sent again.
-- A new URL, generation or directory from a refresh closes the connection; a new token alone does not. A caller that holds the old connection keeps it until its scope closes.
-- The spawner refuses piped commands, kills a process when its scope closes, sends `process.heartbeat` every five seconds, retries stdin that the executor refuses as full, and fails `exitCode` with the harness's signal error.
-- The spawner follows a process's output from a cursor. It reconnects every second when the stream drops or goes silent for 15 seconds, and gives up when the executor no longer knows the process or has not been heard from for 30 seconds; stderr then ends with `[environment disconnected: the command did not finish]`. Lost output adds `[environment reconnected: N bytes of output were lost]`.
-- A sync step compares each local session's checkpoint `E` and `time_suspended` with Ren's copy. A pass sends every message in batches of at most 500 rows or 1 MiB, then commits the session row with `E` and the sent IDs. A row whose batch alone is larger than the `SyncApi` body limit stops its pass with no commit, logs the row and increases `opencode_sync_oversized_rows`.
-- The 5-minute limit on passes applies only while the session is busy locally and Ren already shows it busy, so a claim and a release reach Ren at the next step. The time of the last pass is kept in memory, so the first step after a restart does a pass at once.
-- A failed pass logs a warning and makes the step not `drained`; the next step starts a new upload. The step itself fails only when it cannot read the tables, the tables lack a column that sync reads, or Ren does not return the checkpoints.
-- Ren's refusal of a root session that it does not have is kept in memory, with the refusal of that root's children. A refused child whose parent is not refused is sent again by the next step.
-- The host replaces a raw NUL in a text column with U+FFFD before upload, because Postgres `text` refuses it.
+Start, send and API key changes share a semaphore. Model turns continue independently. An expiring API key replaces the stored one only when it expires later.
 
-## Dependencies
+## Models
 
-`@ren/schema`, `@ren/hand-api`, `effect`. No harness: `@opencode/*` stays out of this package. Tests start an executor from `@ren/executor`.
+`PUT /ren/models` takes a `Models.Access`: endpoints, each with a protocol, a base URL, an API key and its models. The cell stores it in Durable Object storage, so it survives a restart. If OpenCode is open, its endpoints and API keys apply at once; otherwise the next open applies them. Each endpoint becomes an OpenCode provider with the endpoint's id, and each model's efforts become its OpenCode variants. `start` and `send` answer `ModelsNotConfiguredError` (409) until access is stored, and while a stored key has expired; `BrainHost` then grants it and retries once. `DELETE /ren/models` removes the access and Ren's API keys; `BrainHost.revokeModels` calls it and revokes the keys at their source even when the cell cannot be reached.
 
-## Commands
+Access comes with a host token. When OpenCode finds an API key within five minutes of expiring, the cell posts the token to `${REN_URL}/host/models/refresh` and stores the fresh access and token it gets back, so a long turn or a re-sent message never runs on an expired key. Concurrent refreshes share one request. Without `REN_URL`, an expiring key is used until it expires. A model's variants are exactly its `efforts` from Ren's catalog: OpenCode adds none of its own, so every harness and Ren's new-chat picker show the same list.
+
+`app.version` identifies **Ren's cell package**, derived from this package's `package.json`. OpenCode dependency versions are pinned in the workspace catalog.
+
+## Sync
+
+With `REN_URL`, each alarm first uploads the sessions that changed in the OpenCode tables to Ren, then reconciles. It reads `ctx.storage.sql` directly and never opens OpenCode for this. A step that is not drained sets the next alarm at 250 ms, or when the five-minute limit for a busy session ends. A step that fails, or that has a failed upload, backs off from 1 s to 5 min with jitter. The alarm stays set until sync is drained, also after reconcile closed OpenCode. `POST /ren/sync` (`BrainHost.flush`) runs steps for up to 20 s and answers `drained`. Without `REN_URL` the alarm does not sync, and `/ren/sync` answers `drained: false`.
+
+`start` restores a session that the cell does not have from Ren's copy first. When Ren does not answer, `start` answers `SyncUnavailableError` (503) and makes no session, because an empty session would replace Ren's copy at the next sync; `BrainHost` retries it and then fails with `BrainUnavailable`.
+
+Sync uses the host token, and renews it as model refresh does. Each call from Ren carries a fresh one in `ren-host-token`; the cell keeps the token from that header only when it does not expire earlier than the stored one.
+
+## Starting with a message
+
+`BrainHost.start` and `POST /ren/sessions` accept an optional `initialMessage`:
+
+```json
+{
+  "sessionId": "ses_example",
+  "harness": "opencode",
+  "instructions": { "team": "Help the Ren team" },
+  "initialMessage": {
+    "messageId": "msg_example",
+    "prompt": { "text": "Summarize the work we should do next" },
+    "sender": { "userId": "user_1" }
+  }
+}
+```
+
+The message is submitted after applying the session configuration and instructions, using OpenCode’s default delivery. Start returns its existing `Started` response once the message is accepted, before the turn finishes. Reuse the same message ID on retries: an existing session with a missing message receives it, while an already accepted message is not submitted again. Initial files have the same limits as files in `send`.
+
+## Environments
+
+The production cell has `HandConnections` whenever `REN_URL` is set. It asks Ren for a session's access through the Ren Host API (`environments.access`, with the host token) at the first file or shell call; `start`, a wake and a continue contact neither Ren nor an environment. The cell keeps the answer in memory only: the binding is in Ren's database, in `session_environment`.
+
+`start` takes a `directory` from Ren only for a new session, which then works in that directory in a `ren` workspace. A later `start` keeps it; a `directory` for a session that started without one answers "not supported yet". Ren refuses a change of environment before it calls the cell. A session without an environment has no read, write, edit, patch, glob, grep or shell; its other tools stay, and the `ren.environment` instruction tells the model why. When the session goes idle (OpenCode's `session.idle` for the session that owns the workspace), the Ren plugin calls `EnvironmentConnections.release`, which calls the Ren Host API's `environments.release`. A tool error names its cause (no access, Ren does not answer, the environment does not answer, token refused, not compatible) through the public `execute.after` hook.
+
+A host with environments runs commands with OpenCode's own `Shell` service on the session's environment (`workspace-driver.ts`). OpenCode starts each command there with its output redirected to a file, `/tmp/opencode-shell-<project>/sh_<id>.out`, the path the model is told. The brain reads only the parts it needs from that file, so the cell's memory does not grow with the output: the model gets the first and last lines, at most 50 KB by default. A foreground command that runs longer than its timeout (2 minutes by default, 10 at most) moves to the background; a timeout on a background command stops it. Commands run in bash, or in the environment's default shell when it has no bash. A location without an environment, such as a client's `shell.create`, gets a tool error, and nothing runs in the cell.
+
+The cell renews its host token with `host.refresh` in its last five minutes. A missing or expiring host token makes `start` and `send` answer `ModelsNotConfiguredError`, so Ren configures the brain again with a fresh one.
+
+## Limits
+
+- The shared Brain contract caps decoded files at 10 MB per file and 10 MB in total per message. Invalid payloads receive 400 before acquiring the harness.
+- Core's `BRAIN_MAX_FILE_SIZE` can impose a lower per-file limit and rejects before making a host request.
+- The worker caps every request body at 16 MB and returns 413 before forwarding it to a Durable Object. It counts streamed bytes as well as checking Content-Length.
+
+## Tests
+
+Run from this package:
 
 ```sh
 bun run test
+bun run test:cloudflare
 bun typecheck
 ```
+
+- `brain-api.test.ts`: `HttpApiTest.groups` with the real Brain handlers, OpenCode adapter, in-memory SQLite and a loopback model fixture. No cell process is needed.
+- `alarm.test.ts`: the actual `Cell.alarm` under `TestClock`, first with scripted snapshots, then with the in-process OpenCode harness.
+- `remote-tools.test.ts`: the in-process OpenCode harness with tools on real executors.
+- `host-access.test.ts`: `HostAccess`, the cell's Ren Host API `HandAccess`, against a fake Ren (`test/lib/ren.ts`).
+- `workspace-driver.test.ts`: the OpenCode `ren` driver's errors and file size limits.
+- `lease.test.ts`, `reconcile.test.ts`, `credentials.test.ts`, `model-refresh.test.ts`, `sync.test.ts`: Ren's ownership, decisions and transformations.
+- `cell.test.ts`: a smoke set of authentication, routing, body limits, streams and the idle close against a Bun brain; the same suite runs under Wrangler.
+- `crash.slow.test.ts`: durable recovery of a brain killed at the critical lifecycle boundaries.
+- `hand-lifecycle-cell.slow.test.ts`: the production Worker with a fake Ren, across workerd sleep, crash and restart; it runs only under Wrangler.
+
+Integration processes are acquired and released by scoped layers.

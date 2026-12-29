@@ -239,7 +239,7 @@ local_install() {
 
   if [ "$mode" = --build ]; then
     say "Building Ren's images: about 15 minutes"
-    bun run --cwd ../packages/cell image:self-host "$images/ren-machine" >/dev/null
+    bun run --cwd ../packages/brain image:self-host "$images/ren-machine" >/dev/null
     bun run --cwd ../packages/app build >/dev/null
     docker build --quiet --file ../packages/server/Dockerfile --tag "$images/ren-server-base:$version" .. >/dev/null
     docker compose -f docker-compose.yml -f docker-compose.build.yml build

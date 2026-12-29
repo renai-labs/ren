@@ -1,4 +1,4 @@
-import { StubModel } from "@ren/cell/testing"
+import { StubModel } from "@ren/brain/testing"
 import { TestAccess } from "@ren/brain/testing"
 import { HandConnections } from "@ren/brain/hand/connections"
 import { HandSession } from "@ren/brain/hand/session"

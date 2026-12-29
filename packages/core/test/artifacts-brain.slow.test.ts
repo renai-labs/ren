@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
-import type { StubModel } from "@ren/cell/testing"
+import type { StubModel } from "@ren/brain/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { TestHand } from "@ren/executor/testing"
