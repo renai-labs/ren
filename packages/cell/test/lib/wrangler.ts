@@ -3,11 +3,15 @@ export * as Wrangler from "./wrangler.js"
 import fs from "fs/promises"
 import os from "os"
 import path from "path"
-import type { Celld } from "./celld.js"
 
 const cell = path.resolve(import.meta.dir, "../..")
 
-export interface Instance extends Celld.Instance {
+export interface Instance {
+  readonly url: string
+  readonly start: () => Promise<void>
+  readonly kill: () => Promise<void>
+  readonly logs: () => Promise<string>
+  readonly dispose: () => Promise<void>
   readonly restart: (vars: Readonly<Record<string, string>>, main?: string) => Promise<void>
   readonly crash: () => Promise<void>
   readonly loseStorage: () => Promise<void>

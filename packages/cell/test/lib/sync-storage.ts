@@ -5,8 +5,6 @@ import { TestCell } from "./test-cell.js"
 
 export const worker = "test/lib/sync-storage-worker.ts"
 
-export const wrangler = process.env.CELL_RUNTIME === "wrangler"
-
 export const turn = async (
   cell: TestCell.Target,
   behaviour: Parameters<ReturnType<typeof Shared.stub>["script"]>[0] = {},

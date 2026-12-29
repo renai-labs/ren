@@ -1,6 +1,6 @@
 # @ren/cell
 
-A session host: one Durable Object per session, on celld or Cloudflare. Serves `BrainApi` to Ren; calls Ren's `RenHostApi`.
+A session host: one Durable Object per session, on Cloudflare. Serves `BrainApi` to Ren; calls Ren's `RenHostApi`.
 
 `SessionCell` delegates requests and alarms to Effect services. The internal Brain API is implemented by the OpenCode adapter. Client tokens reach only the Chat API (`/chat/*`, `src/chat.ts`), which the adapter serves by translating OpenCode (`src/harness/opencode/chat.ts`, `translate.ts`); every other route needs a server token.
 
@@ -79,8 +79,8 @@ bun typecheck
 - `host-access.test.ts`: `HostAccess`, the cell's Ren Host API `HandAccess`, against a fake Ren (`test/lib/ren.ts`).
 - `workspace-driver.test.ts`: the OpenCode `ren` driver's errors and file size limits.
 - `lease.test.ts`, `reconcile.test.ts`, `credentials.test.ts`, `model-refresh.test.ts`, `sync.test.ts`: Ren's ownership, decisions and transformations.
-- `cell.test.ts`: a smoke set of authentication, routing, body limits, streams and the idle close against celld; the same suite runs under Wrangler.
-- `crash.slow.test.ts`: durable recovery against celld killed at the critical lifecycle boundaries.
+- `cell.test.ts`: a smoke set of authentication, routing, body limits, streams and the idle close against a Bun brain; the same suite runs under Wrangler.
+- `crash.slow.test.ts`: durable recovery of a brain killed at the critical lifecycle boundaries.
 - `hand-lifecycle-cell.slow.test.ts`: the production Worker with a fake Ren, across workerd sleep, crash and restart; it runs only under Wrangler.
 
 Integration processes are acquired and released by scoped layers.

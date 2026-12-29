@@ -24,7 +24,7 @@ const forward = (request: Request, env: Bindings) =>
     }),
   )
 
-// oxlint-disable-next-line import/no-default-export -- workerd, celld and Cloudflare load the worker's default export
+// oxlint-disable-next-line import/no-default-export -- workerd loads the worker's default export
 export default {
   fetch: (request, env) => {
     const isChat = Chat.owns(new URL(request.url).pathname)

@@ -1,7 +1,6 @@
 export * as Shared from "./shared.js"
 
 import { BunBrain } from "./bun-brain.js"
-import { Celld } from "./celld.js"
 import { FakeRen } from "./ren.js"
 import { StubModel } from "./stub-model.js"
 import { TestToken } from "./token.js"
@@ -11,29 +10,23 @@ import type { Models } from "@ren/schema/models"
 import { Context, DateTime, Effect, Layer, Redacted, Schedule } from "effect"
 import type { Harness } from "../../src/harness/harness.js"
 
-export interface Runtime extends Celld.Instance {
-  readonly kind: "bun" | "celld" | "wrangler"
+export interface Runtime extends Pick<Wrangler.Instance, "url" | "start" | "kill" | "logs" | "dispose"> {
+  readonly kind: "bun" | "wrangler"
   readonly ren: FakeRen.Instance
   readonly brain: () => Brain.ID
 }
 
 export class Service extends Context.Service<Service, Runtime>()("@ren/cell/test/Shared") {}
 
-export const kind = (): Runtime["kind"] => {
-  if (process.env.CELL_RUNTIME === "wrangler") return "wrangler"
-  if (process.env.CELL_RUNTIME === "celld") return "celld"
-  return "bun"
-}
+export const kind = (): Runtime["kind"] => (process.env.CELL_RUNTIME === "wrangler" ? "wrangler" : "bun")
 
 export const make = async (
   options: { readonly vars?: Readonly<Record<string, string>>; readonly worker?: string } = {},
 ): Promise<Runtime> => {
-  const runtime = options.worker && kind() === "bun" ? "celld" : kind()
-  const ren = FakeRen.start({ hostname: runtime === "celld" ? "0.0.0.0" : "127.0.0.1" })
-  const local = runtime === "celld" ? stub().cellUrl : stub().url
-  ren.models(access(undefined, local))
-  const renUrl = runtime === "celld" ? ren.url.replace("127.0.0.1", "host.docker.internal") : ren.url
-  const env = { ...vars(local), REN_URL: renUrl, ...options.vars }
+  const runtime = options.worker ? "wrangler" : kind()
+  const ren = FakeRen.start()
+  ren.models(access())
+  const env = { ...vars(), REN_URL: ren.url, ...options.vars }
   if (runtime === "bun") {
     const brain = Brain.ID.create()
     const instance = await BunBrain.make(env, { brain })
@@ -48,8 +41,7 @@ export const make = async (
       },
     }
   }
-  const instance =
-    runtime === "wrangler" ? await Wrangler.make(env, options.worker) : await Celld.make(env, options.worker)
+  const instance = await Wrangler.make(env, options.worker)
   return {
     ...instance,
     kind: runtime,
@@ -76,7 +68,7 @@ const state: { stub: StubModel.Server | undefined } = {
 
 export const stub = () => (state.stub ??= StubModel.start())
 
-export const vars = (baseURL = stub().cellUrl, models: Readonly<Record<string, unknown>> = {}) => ({
+export const vars = (baseURL = stub().url, models: Readonly<Record<string, unknown>> = {}) => ({
   ...TestToken.vars,
   ALARM_INTERVAL_MS: "1000",
   WAIT_BUDGET_MS: "3000",
@@ -125,7 +117,7 @@ export const apiKey = (key: string, expiresAtMs?: number): Models.ApiKey => ({
 
 export const access = (
   apiKeys: Readonly<Record<string, Models.ApiKey>> = { stub: apiKey("stub-key") },
-  baseUrl = kind() === "celld" ? stub().cellUrl : stub().url,
+  baseUrl = stub().url,
 ): Models.Access => ({
   endpoints: Object.entries(apiKeys).map((entry) => ({
     id: entry[0],
