@@ -27,7 +27,7 @@ import { SyncFixture } from "./lib/sync-fixture.js"
 
 setDefaultTimeout(60_000)
 
-const it = testEffect(ChannelFixture.cellLayer)
+const it = testEffect(ChannelFixture.cloudflareLayer)
 
 const unstored = testEffect(ChannelFixture.unstoredLayer)
 
@@ -57,8 +57,8 @@ const ownerOf = (sessionId: Session.ID) =>
 
 const started = Effect.fnUntraced(function* (owner: Effect.Success<typeof ChannelFixture.routed>["owner"]) {
   const sessionId = yield* Seed.session(owner)
-  const cell = yield* ChannelFixture.Cell
-  cell.start(sessionId)
+  const brain = yield* ChannelFixture.FakeBrain
+  brain.start(sessionId)
   return sessionId
 })
 
@@ -69,8 +69,8 @@ describe("Channels", () => {
       const sessionId = yield* started(subject.owner)
       const found = ChannelFixture.event(subject.install)
       yield* ChannelFixture.thread(subject.owner.organizationId, found, sessionId)
-      const cell = yield* ChannelFixture.Cell
-      cell.rejectSends()
+      const brain = yield* ChannelFixture.FakeBrain
+      brain.rejectSends()
       yield* ChannelFixture.receive(ChannelFixture.delivery(found))
       yield* ChannelFixture.settled(found)
       expect((yield* ChannelFixture.Outbox).sent.map((sent) => sent.text)).toEqual([
@@ -243,16 +243,16 @@ describe("Channels", () => {
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
       const sessionId = yield* started(subject.owner)
-      const cell = yield* ChannelFixture.Cell
+      const brain = yield* ChannelFixture.FakeBrain
       const found = ChannelFixture.event(subject.install)
       yield* ChannelFixture.thread(subject.owner.organizationId, found, sessionId)
-      cell.failSends(1)
+      brain.failSends(1)
       yield* ChannelFixture.receive(ChannelFixture.delivery(found))
       const accepted = yield* ChannelFixture.accepted(1)
-      expect(cell.sends).toHaveLength(2)
-      expect(cell.sends).toEqual(accepted.flatMap((message) => Array.from({ length: 2 }, () => message.messageId)))
+      expect(brain.sends).toHaveLength(2)
+      expect(brain.sends).toEqual(accepted.flatMap((message) => Array.from({ length: 2 }, () => message.messageId)))
       yield* ChannelFixture.settled(found)
-      expect(cell.accepted).toHaveLength(1)
+      expect(brain.accepted).toHaveLength(1)
     }),
   )
 
@@ -483,7 +483,7 @@ describe("ChannelTurns", () => {
       ])
       yield* turnEnded(subject, thread.sessionId, { idle: 1, outcome: "succeeded", messages: [fromChannel, answered] })
       yield* turnEnded(subject, thread.sessionId, { idle: 2, outcome: "succeeded", messages: [fromChannel, answered] })
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toHaveLength(1)
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toHaveLength(1)
       expect(outbox.progress).toEqual([
         { message: thread.found.message, status: "received" },
         { message: thread.found.message, status: "done" },
@@ -494,7 +494,7 @@ describe("ChannelTurns", () => {
         outcome: "succeeded",
         messages: [fromChannel, answered, { ...fromChannel, id: "msg_3" }, { ...answered, id: "msg_4" }],
       })
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toHaveLength(2)
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toHaveLength(2)
     }),
   )
 
@@ -510,7 +510,7 @@ describe("ChannelTurns", () => {
         })
         .where(eq(Database.Schema.intake_thread.current_session_id, thread.sessionId))
       yield* turnEnded(subject, thread.sessionId, { idle: 1, outcome: "succeeded", messages: [fromChannel, answered] })
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
     }),
   )
 
@@ -530,7 +530,7 @@ describe("ChannelTurns", () => {
       })
       yield* turnEnded(subject, sessionId, { idle: 1, outcome: "succeeded", messages: [fromChannel, answered] })
       expect((yield* ChannelFixture.Outbox).progress).toEqual([{ message: "issue:456", status: "done" }])
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
     }),
   )
 
@@ -555,7 +555,7 @@ describe("ChannelTurns", () => {
       expect(outbox.sent.map((each) => each.text)).toEqual([
         `I’m temporarily unable to respond. Please try again in a minute. [Open in Ren](${ChannelFixture.app}/sessions/${thread.sessionId})`,
       ])
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
     }),
   )
 
@@ -563,7 +563,7 @@ describe("ChannelTurns", () => {
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
       const outbox = yield* ChannelFixture.Outbox
-      ;(yield* ChannelFixture.Cell).rejectStarts()
+      ;(yield* ChannelFixture.FakeBrain).rejectStarts()
       const found = ChannelFixture.event(subject.install)
       yield* ChannelFixture.receive(ChannelFixture.delivery(found))
       yield* ChannelFixture.settled(found)
@@ -597,7 +597,7 @@ describe("ChannelTurns", () => {
         messages: [fromChannel, answered, fromApp, { ...answered, id: "msg_4" }],
       })
       expect(outbox.progress).toEqual([{ message: thread.found.message, status: "received" }])
-      expect((yield* ChannelFixture.Cell).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
+      expect((yield* ChannelFixture.FakeBrain).accepted.filter((delivered) => delivered.synthetic)).toEqual([])
     }),
   )
 })
@@ -1276,7 +1276,7 @@ const taskSession = Effect.fnUntraced(function* (
   yield* database.db
     .insert(Database.Schema.task_session)
     .values({ task_id: setup.task.id, session_id: sessionId, agent_id: agentId })
-  ;(yield* ChannelFixture.Cell).start(sessionId)
+  ;(yield* ChannelFixture.FakeBrain).start(sessionId)
   return sessionId
 })
 
@@ -1409,7 +1409,7 @@ describe("Channels and tasks", () => {
       const setup = yield* tasked
       yield* taskSession(setup)
       const before = (yield* sessionsOf(setup.subject.owner)).length
-      ;(yield* ChannelFixture.Cell).rejectSends()
+      ;(yield* ChannelFixture.FakeBrain).rejectSends()
       yield* ChannelFixture.receive(ChannelFixture.delivery(setup.found))
       yield* ChannelFixture.settled(setup.found)
       expect((yield* ChannelFixture.Outbox).sent.map((sent) => sent.text)).toEqual([

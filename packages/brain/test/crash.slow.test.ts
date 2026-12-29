@@ -3,7 +3,7 @@ import { Effect, ManagedRuntime } from "effect"
 import type { Models } from "@ren/schema/models"
 import { Shared } from "./lib/shared.js"
 import { StubModel } from "./lib/stub-model.js"
-import { TestCell } from "./lib/test-cell.js"
+import { TestBrain } from "./lib/test-brain.js"
 
 setDefaultTimeout(120_000)
 
@@ -22,7 +22,7 @@ const restart = async () => {
 }
 
 const started = async (models?: Models.Access, target = shared) => {
-  const opened = await TestCell.make(target, models)
+  const opened = await TestBrain.make(target, models)
   await opened.start()
   return {
     ...opened,
@@ -69,7 +69,7 @@ describe("crash recovery", () => {
       StubModel.restarted,
       `second ${second.marker}`,
     ])
-    expect(await opened.ended()).toEqual(TestCell.idle)
+    expect(await opened.ended()).toEqual(TestBrain.idle)
     expect(await opened.outcome()).toBe("succeeded")
     expect((await opened.messages()).filter((message) => message.type === "user")).toHaveLength(2)
     expect((await opened.answers()).slice(-2)).toEqual(["resumed", "after the crash"])
@@ -90,21 +90,21 @@ describe("crash recovery", () => {
     await shared.start()
     expect(calls).toBe(1)
     expect((await script.called(2)).text).toBe(StubModel.restarted)
-    expect(await opened.ended()).toEqual(TestCell.idle)
+    expect(await opened.ended()).toEqual(TestBrain.idle)
     expect(await opened.outcome()).toBe("succeeded")
-    expect(TestCell.kinds(await opened.messages()).slice(-3)).toEqual(["synthetic", "assistant", "idle:succeeded"])
+    expect(TestBrain.kinds(await opened.messages()).slice(-3)).toEqual(["synthetic", "assistant", "idle:succeeded"])
     expect((await opened.answers()).at(-1)).toBe("resumed")
     expect(script.calls).toHaveLength(2)
   })
 
-  test("killed with nothing running: the cell restarts with no alarm and makes no model call", async () => {
+  test("killed with nothing running: the brain restarts with no alarm and makes no model call", async () => {
     const opened = await started()
     await opened.prompt(`once ${stub.script({ reply: "done" }).marker}`)
     await opened.opencode.experimental.session.wait({ sessionID: opened.id })
     await opened.ended()
     const calls = stub.calls.length
     await restart()
-    expect(await opened.settled()).toEqual(TestCell.idle)
+    expect(await opened.settled()).toEqual(TestBrain.idle)
     expect(stub.calls).toHaveLength(calls)
   })
 
@@ -125,7 +125,7 @@ describe("crash recovery", () => {
     script.set({ reply: "after the crash" })
     await shared.start()
     await script.called(before + 1)
-    expect(await opened.ended()).toEqual(TestCell.idle)
+    expect(await opened.ended()).toEqual(TestBrain.idle)
     expect(await opened.outcome()).toBe("succeeded")
     expect((await opened.messages()).filter((message) => message.id === messageId)).toHaveLength(1)
     expect((await opened.answers()).at(-1)).toBe("after the crash")
@@ -156,7 +156,7 @@ describe("crash recovery", () => {
               text: StubModel.restarted,
               authorization: "Bearer sk-newer",
             })
-            expect(await opened.ended()).toEqual(TestCell.idle)
+            expect(await opened.ended()).toEqual(TestBrain.idle)
             expect(await opened.outcome()).toBe("succeeded")
           }),
         (target) => Effect.promise(() => target.dispose()),

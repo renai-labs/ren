@@ -30,7 +30,7 @@ describe.skipIf(Platform.wrangler !== undefined)("clients on the user link", () 
 
   // oxlint-disable-next-line ren/no-comments -- A second person reaches the brain as every client does: through the Chat API with a client token (brain/src/entry.ts:49).
   const second = (session: SessionDriver.Driver) =>
-    Ren.make({ baseUrl: stack().cellProxy.url, headers: { authorization: TestToken.basic(session.client) } })
+    Ren.make({ baseUrl: stack().brainProxy.url, headers: { authorization: TestToken.basic(session.client) } })
 
   test("two clients prompt, queue and interrupt, and both read the same transcript", async () => {
     const session = await stack().session()
@@ -77,7 +77,7 @@ describe.skipIf(Platform.wrangler !== undefined)("clients on the user link", () 
     await Wait.deadline("the subscriber to connect", 15_000, original.connected)
     const turn = await session.turn([ModelProvider.text("long answer", { hold: true })])
     await turn.script.called(1)
-    expect(stack().cellProxy.cutAll()).toBeGreaterThan(0)
+    expect(stack().brainProxy.cutAll()).toBeGreaterThan(0)
     expect(await Wait.deadline("the cut stream to end", 10_000, original.ended)).not.toBe("ended")
     const reconnected = SessionDriver.subscribe(session.opencode)
     await Wait.deadline("the subscriber to reconnect", 15_000, reconnected.connected)
@@ -91,7 +91,7 @@ describe.skipIf(Platform.wrangler !== undefined)("clients on the user link", () 
   test("aborting an accepted prompt request does not cancel the turn", async () => {
     const session = await stack().session()
     const script = stack().provider.script([ModelProvider.text("independent of the request")])
-    const held = stack().cellProxy.inject({ operation: `POST /api/session/${session.id}/prompt` }, { type: "hold" })
+    const held = stack().brainProxy.inject({ operation: `POST /api/session/${session.id}/prompt` }, { type: "hold" })
     const controller = new AbortController()
     const request = settled(
       session.opencode.session.prompt(

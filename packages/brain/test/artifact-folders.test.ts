@@ -16,7 +16,7 @@ const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-"
 const it = testEffect(TestHand.layer({ environmentId, workspace }))
 
 it.live(
-  "a chat publishes a folder with binary files from its environment and reads it back byte for byte, and the executor unpacks the cell's own archive of inline files",
+  "a chat publishes a folder with binary files from its environment and reads it back byte for byte, and the executor unpacks the brain's own archive of inline files",
   () =>
     Effect.gen(function* () {
       const ren = yield* Effect.acquireRelease(

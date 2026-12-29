@@ -15,7 +15,7 @@ import { ModelProvider } from "../lib/provider/model.js"
 import { Stack } from "../lib/stack.js"
 import { Wait } from "../lib/wait.js"
 
-describe.skipIf(Platform.wrangler !== undefined)("tools through the cell's dispatcher", () => {
+describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's dispatcher", () => {
   const lane: { stack?: Stack.Instance; environment?: Stack.Hand } = {}
 
   const current = () => {

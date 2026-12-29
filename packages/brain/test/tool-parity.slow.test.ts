@@ -4,32 +4,32 @@ import { Effect, Exit, Schedule, Scope, type Layer } from "effect"
 import { join } from "node:path"
 import { Pid } from "./lib/pid.js"
 import { Shared } from "./lib/shared.js"
-import { RemoteHost } from "./lib/remote-host.js"
+import { RemoteHand } from "./lib/remote-hand.js"
 
 setDefaultTimeout(60_000)
 
 const stub = Shared.stub()
 
-const it = testEffect(RemoteHost.served)
+const it = testEffect(RemoteHand.served)
 
-const live = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof RemoteHost.served> | Scope.Scope>) =>
-  body.pipe(Effect.scoped, Effect.provide(RemoteHost.served), Effect.runPromise)
+const live = <A, E>(body: Effect.Effect<A, E, Layer.Success<typeof RemoteHand.served> | Scope.Scope>) =>
+  body.pipe(Effect.scoped, Effect.provide(RemoteHand.served), Effect.runPromise)
 
 it.live("J24 a background command that ignores SIGTERM is killed with SIGKILL 3 seconds after its timeout", () =>
   Effect.gen(function* () {
-    const opened = yield* RemoteHost.open()
-    const session = yield* RemoteHost.begin(opened)
-    const dir = yield* RemoteHost.scratch()
+    const opened = yield* RemoteHand.open()
+    const session = yield* RemoteHand.begin(opened)
+    const dir = yield* RemoteHand.scratch()
     const started = Date.now()
     yield* session.turn(
       stub.script(
-        RemoteHost.shellWith(`trap '' TERM; echo $$ > ${dir}/main; while true; do sleep 1; done`, {
+        RemoteHand.shellWith(`trap '' TERM; echo $$ > ${dir}/main; while true; do sleep 1; done`, {
           timeout: 2000,
           background: true,
         }),
       ),
     )
-    expect(yield* RemoteHost.stops(yield* Pid.read(join(dir, "main")), 30)).toBe(true)
+    expect(yield* RemoteHand.stops(yield* Pid.read(join(dir, "main")), 30)).toBe(true)
     const took = Date.now() - started
     expect(took).toBeGreaterThanOrEqual(4800)
     expect(took).toBeLessThan(15_000)
@@ -41,10 +41,10 @@ test(
   () =>
     live(
       Effect.gen(function* () {
-        const opened = yield* RemoteHost.open()
-        const session = yield* RemoteHost.begin(opened)
-        const answer = yield* session.turn(stub.script(RemoteHost.shellWith("sleep 35; echo woke", { timeout: 0 })))
-        expect(RemoteHost.lastToolResult(answer)).toBe(JSON.stringify("woke\n"))
+        const opened = yield* RemoteHand.open()
+        const session = yield* RemoteHand.begin(opened)
+        const answer = yield* session.turn(stub.script(RemoteHand.shellWith("sleep 35; echo woke", { timeout: 0 })))
+        expect(RemoteHand.lastToolResult(answer)).toBe(JSON.stringify("woke\n"))
       }),
     ),
   90_000,
@@ -55,24 +55,24 @@ const closedHostStops = (seconds: { readonly background: number; readonly foregr
   live(
     Effect.gen(function* () {
       const scope = yield* Scope.make()
-      const opened = yield* RemoteHost.open().pipe(Effect.provideService(Scope.Scope, scope))
-      const background = yield* RemoteHost.begin(opened)
-      const foreground = yield* RemoteHost.begin(opened)
-      const dir = yield* RemoteHost.scratch()
+      const opened = yield* RemoteHand.open().pipe(Effect.provideService(Scope.Scope, scope))
+      const background = yield* RemoteHand.begin(opened)
+      const foreground = yield* RemoteHand.begin(opened)
+      const dir = yield* RemoteHand.scratch()
       const answer = yield* background.turn(
-        stub.script(RemoteHost.shellWith(`echo $$ > ${dir}/background; exec sleep 300`, { background: true })),
+        stub.script(RemoteHand.shellWith(`echo $$ > ${dir}/background; exec sleep 300`, { background: true })),
       )
-      expect(RemoteHost.lastToolResult(answer)).toContain("Command moved to the background")
+      expect(RemoteHand.lastToolResult(answer)).toContain("Command moved to the background")
       const backgroundPid = yield* Pid.read(join(dir, "background"))
-      yield* RemoteHost.idle(opened, background.sessionId).pipe(
+      yield* RemoteHand.idle(opened, background.sessionId).pipe(
         Effect.repeat({ until: Boolean, schedule: Schedule.spaced("100 millis") }),
       )
       expect(Processes.running(backgroundPid)).toBe(true)
-      yield* foreground.send(stub.script(RemoteHost.shell(`echo $$ > ${dir}/foreground; exec sleep 120`)))
+      yield* foreground.send(stub.script(RemoteHand.shell(`echo $$ > ${dir}/foreground; exec sleep 120`)))
       const foregroundPid = yield* Pid.read(join(dir, "foreground"))
       yield* Scope.close(scope, Exit.void).pipe(Effect.timeout("15 seconds"))
       const stopped = yield* Effect.all(
-        [RemoteHost.stops(backgroundPid, seconds.background), RemoteHost.stops(foregroundPid, seconds.foreground)],
+        [RemoteHand.stops(backgroundPid, seconds.background), RemoteHand.stops(foregroundPid, seconds.foreground)],
         { concurrency: "unbounded" },
       ).pipe(
         Effect.ensuring(
@@ -93,5 +93,5 @@ test(
   90_000,
 )
 
-test.todo("J28 a background job stops on the sandbox 30 seconds or less after the idle cell closes", () =>
+test.todo("J28 a background job stops on the sandbox 30 seconds or less after the idle brain closes", () =>
   closedHostStops({ background: 30, foreground: 35 }))

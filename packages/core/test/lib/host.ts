@@ -312,8 +312,8 @@ export const layer = (config: Record<string, string>, models: Layer.Layer<Models
 export const layerSynced = (config: Record<string, string>, models: Layer.Layer<Models.Service>) =>
   layerWith(config, models, noTemplates, undefined, { synced: true })
 
-// oxlint-disable-next-line ren/no-comments -- BrainHost.layerCell reaches every brain at CELL_URL, so a test can put a server that fails on purpose there.
-export const cellLayerWith =
+// oxlint-disable-next-line ren/no-comments -- BrainHost.layerCloudflare reaches every brain at CELL_URL, so a test can put a server that fails on purpose there.
+export const cloudflareLayerWith =
   <RE, RR>(runner: Layer.Layer<WorkflowEngine.WorkflowEngine, RE, RR>) =>
   <E, R>(
     config: Record<string, string>,
@@ -323,7 +323,7 @@ export const cellLayerWith =
     Layer.fresh(Brains.layer).pipe(
       Layer.provide(CredentialEnv.layerNone),
       Layer.provide(Billing.layerNone),
-      Layer.provideMerge(BrainHost.layerCell),
+      Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provideMerge(runner),
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Settings.layer),
@@ -344,25 +344,25 @@ export const cellLayerWith =
       ),
     )
 
-export const cellLayer = cellLayerWith(DurableRunner.layerMemory)
+export const cloudflareLayer = cloudflareLayerWith(DurableRunner.layerMemory)
 
-// oxlint-disable-next-line ren/no-comments -- The workerd cell (wrangler dev), started once per file. It reaches Ren on port, and trusts the cell test keys.
+// oxlint-disable-next-line ren/no-comments -- The Cloudflare brain (wrangler dev), started once per file. It reaches Ren on port, and trusts the brain test keys.
 export const wrangler = async () => {
   const port = await Effect.runPromise(freePort)
-  const cell = await Wrangler.make({ ...Shared.vars(Shared.stub().url), REN_URL: `http://127.0.0.1:${port}` })
-  return { url: cell.url, port, dispose: cell.dispose }
+  const worker = await Wrangler.make({ ...Shared.vars(Shared.stub().url), REN_URL: `http://127.0.0.1:${port}` })
+  return { url: worker.url, port, dispose: worker.dispose }
 }
 
-const cellKeys = JSON.stringify(
+const workerKeys = JSON.stringify(
   TestToken.keys.map((key) => ({ id: key.id, key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(key.key) })),
 )
 
 export const wranglerLayer = (
-  cell: { readonly url: string; readonly port: number },
+  worker: { readonly url: string; readonly port: number },
   models: Layer.Layer<Models.Service>,
 ) =>
-  Layer.mergeAll(serve(cell.port), Layer.effectDiscard(Seed.ren())).pipe(
-    Layer.provideMerge(cellLayer({ CELL_URL: cell.url, BRAIN_KEYS: cellKeys }, models, noTemplates)),
+  Layer.mergeAll(serve(worker.port), Layer.effectDiscard(Seed.ren())).pipe(
+    Layer.provideMerge(cloudflareLayer({ CELL_URL: worker.url, BRAIN_KEYS: workerKeys }, models, noTemplates)),
   )
 
 const LocalBinding = Schema.Struct({ pid: Schema.Int, home: Schema.String })

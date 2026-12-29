@@ -1,7 +1,7 @@
 import { Sync } from "@ren/schema/sync"
 import { Effect, Exit, Result, Schedule, Schema } from "effect"
 import { Harness } from "../../src/harness/harness.js"
-import { SessionCell } from "../../src/durable-object/brain-object.js"
+import { BrainObject } from "../../src/durable-object/brain-object.js"
 import worker from "../../src/durable-object/worker.js"
 import { OpenCodeRows } from "@ren/opencode-transcript/opencode-rows"
 import { OpenCodeSnapshot } from "./opencode-snapshot.js"
@@ -89,7 +89,7 @@ const sizes = (sql: SqlStorage, sessionId: string) => ({
   ]),
 })
 
-class SyncStorageCell extends SessionCell {
+class SyncStorageObject extends BrainObject {
   readonly alarmReads: Array<ReturnType<typeof read> & { readonly isOpen: boolean }> = []
   watched = ""
 
@@ -185,7 +185,7 @@ class SyncStorageCell extends SessionCell {
   }
 }
 
-export { SyncStorageCell as SessionCell }
+export { SyncStorageObject as BrainObject }
 
 // oxlint-disable-next-line import/no-default-export -- Wrangler loads the worker's default export
 export default worker

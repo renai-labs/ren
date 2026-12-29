@@ -27,11 +27,11 @@ const claims = (publicKeys: ReadonlyArray<Signature.PublicKey>, token: string) =
     ),
   )
 
-const cell = { url: "", port: 0, dispose: () => Promise.resolve() }
+const worker = { url: "", port: 0, dispose: () => Promise.resolve() }
 beforeAll(async () => {
-  Object.assign(cell, await Host.wrangler())
+  Object.assign(worker, await Host.wrangler())
 }, 180_000)
-afterAll(() => cell.dispose())
+afterAll(() => worker.dispose())
 
 const hosts = [
   {
@@ -41,11 +41,11 @@ const hosts = [
     hasHand: true,
   },
   {
-    name: "the cell host",
+    name: "the Cloudflare brain",
     it: testEffect(
       SessionRunner.layer.pipe(
         Layer.provideMerge(BrainRegistry.layer),
-        Layer.provideMerge(Layer.unwrap(Effect.sync(() => Host.wranglerLayer(cell, Configured.models)))),
+        Layer.provideMerge(Layer.unwrap(Effect.sync(() => Host.wranglerLayer(worker, Configured.models)))),
         Layer.provideMerge(Testing.layer),
       ),
     ),

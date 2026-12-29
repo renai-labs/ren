@@ -16,7 +16,7 @@
     "slack-manifest": "bun run script/slack-manifest.ts",
     "ren:settings": "bun run script/ren-settings.ts",
     "test": "bun ../../script/signoff/record.ts bun ../../script/changed.ts bun ../../script/test.ts",
-    "test:cloudflare": "CELL_RUNTIME=wrangler bun ../../script/test.ts test/brain-host.test.ts test/hand-lifecycle.test.ts",
+    "test:cloudflare": "BRAIN_RUNTIME=wrangler bun ../../script/test.ts test/brain-host.test.ts test/hand-lifecycle.test.ts",
     "lint": "oxlint -c ../../oxlint.config.ts --disable-nested-config --type-aware --deny-warnings",
     "typecheck": "tsrs -b",
     "test:all": "bun ../../script/signoff/record.ts bun ../../script/test.ts",

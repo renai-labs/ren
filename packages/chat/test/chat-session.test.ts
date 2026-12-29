@@ -41,7 +41,7 @@ const http = (brain: Brain) =>
 const access = () =>
   Effect.sync(() => ({
     status: "ready" as const,
-    url: "http://cell",
+    url: "http://brain",
     token: "a-client-token",
     expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
   }))
@@ -195,7 +195,7 @@ test("while access is starting the history comes from Ren, a page that is too la
             ready.value
               ? {
                   status: "ready" as const,
-                  url: "http://cell",
+                  url: "http://brain",
                   token: "a-client-token",
                   expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
                 }
@@ -267,7 +267,7 @@ test("a saved page that holds only the newest messages makes the brain's read st
             ready.value
               ? {
                   status: "ready" as const,
-                  url: "http://cell",
+                  url: "http://brain",
                   token: "a-client-token",
                   expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
                 }
@@ -322,7 +322,7 @@ test("a chat in the device cache paints before Ren gives access, the brain's rea
             ready.value
               ? {
                   status: "ready" as const,
-                  url: "http://cell",
+                  url: "http://brain",
                   token: "a-client-token",
                   expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
                 }
@@ -394,7 +394,7 @@ test("a message sent while access is starting outlives a rebuilt runtime and is 
             ready.value
               ? {
                   status: "ready" as const,
-                  url: "http://cell",
+                  url: "http://brain",
                   token: "a-client-token",
                   expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
                 }
@@ -493,7 +493,7 @@ test("typing while the connection is parked asks Ren for access once, which wake
             accessed.count++
             return {
               status: "ready" as const,
-              url: "http://cell",
+              url: "http://brain",
               token: "a-client-token",
               expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
             }
@@ -558,7 +558,7 @@ test("after the connection parks, a history read asks for access before any requ
             log.push("access")
             return {
               status: "ready" as const,
-              url: "http://cell",
+              url: "http://brain",
               token: "a-client-token",
               expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
             }
@@ -615,7 +615,7 @@ test("after a request to the brain gets no answer, or the sandbox proxy answers 
                   asked.push(input.unreachable)
                   return {
                     status: "ready" as const,
-                    url: "http://cell",
+                    url: "http://brain",
                     token: "a-client-token",
                     expiresAt: DateTime.makeUnsafe(Date.now() + 30_000),
                   }
@@ -668,7 +668,7 @@ test("a brain URL that takes no connection, as a paused sandbox, makes the next 
             if (input.unreachable) paused.value = false
             return {
               status: "ready" as const,
-              url: "http://cell",
+              url: "http://brain",
               token: "a-client-token",
               expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
             }

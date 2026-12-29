@@ -3,7 +3,7 @@ export * as Restore from "./restore.js"
 import { BrainRejectedError } from "@ren/brain-api/errors"
 import type { Session } from "@ren/schema/session"
 import { Context, Effect, Layer, Schema } from "effect"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Sync } from "./sync.js"
@@ -26,11 +26,11 @@ export const layer = Layer.effect(
     const sync = yield* Sync.Service
     const hotReload = yield* HotReload.Service
     const settled = Effect.fnUntraced(function* (chat: Session.ID) {
-      yield* Cell.holdInFlight(chat)
+      yield* Brain.holdInFlight(chat)
       if (!(yield* hotReload.ensureChat(chat)))
         return yield* new Unavailable({ message: "Ren did not give the chat’s settings" })
     })
-    const context = yield* Effect.context<Cell.Info | Cell.Activity | Harness.Service>()
+    const context = yield* Effect.context<Brain.Info | Brain.Activity | Harness.Service>()
     return Service.of({
       ensure: Effect.fn("Restore.ensure")(function* (
         chat: Session.ID,
@@ -38,8 +38,8 @@ export const layer = Layer.effect(
       ) {
         yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* Cell.holdInFlight(chat)
-            const harness = yield* Cell.acquire
+            yield* Brain.holdInFlight(chat)
+            const harness = yield* Brain.acquire
             yield* sync.restore({
               sessionId: chat,
               exists: harness.transcript.has,

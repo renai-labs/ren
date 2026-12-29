@@ -283,8 +283,8 @@ export interface Delivered {
   readonly synthetic?: Session.Synthetic
 }
 
-export class Cell extends Context.Service<
-  Cell,
+export class FakeBrain extends Context.Service<
+  FakeBrain,
   {
     readonly url: string
     readonly accepted: ReadonlyArray<Delivered>
@@ -294,10 +294,10 @@ export class Cell extends Context.Service<
     readonly rejectSends: () => void
     readonly rejectStarts: () => void
   }
->()("@ren/core/test/ChannelFixture/Cell") {}
+>()("@ren/core/test/ChannelFixture/FakeBrain") {}
 
-const cell = Layer.effect(
-  Cell,
+const brain = Layer.effect(
+  FakeBrain,
   Effect.gen(function* () {
     const accepted: Array<Delivered> = []
     const sends: Array<Session.MessageID> = []
@@ -343,7 +343,7 @@ const cell = Layer.effect(
       ),
       (running) => Effect.promise(() => running.stop(true)),
     )
-    return Cell.of({
+    return FakeBrain.of({
       url: server.url.origin,
       accepted,
       sends,
@@ -412,7 +412,7 @@ const core = (held: boolean) =>
     ),
   )
 
-const onCell = <A, E, R, RE, RR>(
+const onBrain = <A, E, R, RE, RR>(
   channels: Layer.Layer<A, E, R>,
   runner: Layer.Layer<WorkflowEngine.WorkflowEngine, RE, RR>,
   options: { readonly held: boolean } = { held: false },
@@ -422,12 +422,12 @@ const onCell = <A, E, R, RE, RR>(
     Layer.provideMerge(
       Layer.unwrap(
         Effect.gen(function* () {
-          const found = yield* Cell
-          return Host.cellLayerWith(runner)({ CELL_URL: found.url }, models, Host.noTemplates)
+          const found = yield* FakeBrain
+          return Host.cloudflareLayerWith(runner)({ CELL_URL: found.url }, models, Host.noTemplates)
         }),
       ),
     ),
-    Layer.provideMerge(cell),
+    Layer.provideMerge(brain),
   )
 
 const channelOrigins = Layer.mergeAll(
@@ -468,11 +468,11 @@ const intakeOf = <E, R, SE, SR>(
   )
 
 export const intakeLayer = <E, R>(origins: Layer.Layer<Intake.Receivers | Intake.Workers, E, R>) =>
-  onCell(intakeOf(origins, PersistedQueue.layerStoreSql()), DurableRunner.layerMemory).pipe(
+  onBrain(intakeOf(origins, PersistedQueue.layerStoreSql()), DurableRunner.layerMemory).pipe(
     Layer.provideMerge(Testing.layer),
   )
 
-export const cellLayer = onCell(
+export const cloudflareLayer = onBrain(
   Layer.mergeAll(
     intakeOf(channelOrigins, PersistedQueue.layerStoreSql()),
     ChannelTurns.layer.pipe(
@@ -482,12 +482,12 @@ export const cellLayer = onCell(
   DurableRunner.layerMemory,
 ).pipe(Layer.provideMerge(Testing.layer))
 
-export const unstoredLayer = onCell(intakeOf(channelOrigins, unstored), DurableRunner.layerMemory).pipe(
+export const unstoredLayer = onBrain(intakeOf(channelOrigins, unstored), DurableRunner.layerMemory).pipe(
   Layer.provideMerge(Testing.layer),
 )
 
 export const durableLayer = (options: { readonly held: boolean }) =>
-  onCell(intakeOf(channelOrigins, PersistedQueue.layerStoreSql()), DurableRunner.layerMemory, options)
+  onBrain(intakeOf(channelOrigins, PersistedQueue.layerStoreSql()), DurableRunner.layerMemory, options)
 
 export const sandboxLayer = intakeOf(channelOrigins, PersistedQueue.layerStoreSql()).pipe(
   Layer.provideMerge(core(false)),
@@ -533,12 +533,12 @@ export const settled = (found: Channel.Event) =>
 
 export const accepted = (count: number) =>
   Effect.gen(function* () {
-    const found = yield* Cell
+    const found = yield* FakeBrain
     yield* Effect.sync(() => found.accepted.length).pipe(
       Effect.repeat({ until: (length) => length >= count, schedule: Schedule.spaced("20 millis") }),
       Effect.timeoutOrElse({
         duration: "20 seconds",
-        orElse: () => Effect.die(new Error(`The cell accepted ${found.accepted.length} of ${count} messages`)),
+        orElse: () => Effect.die(new Error(`The brain accepted ${found.accepted.length} of ${count} messages`)),
       }),
     )
     return found.accepted

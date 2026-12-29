@@ -22,7 +22,7 @@ import { ChannelStore } from "../src/channel-store.js"
 import { MemoryStore } from "../src/memory-store.js"
 import { BrainKeys } from "../src/brain-keys.js"
 import { BrainStorage } from "../src/brain-storage.js"
-import { Cell } from "../src/cell.js"
+import { Brain } from "../src/brain.js"
 import { CredentialEnv } from "../src/credential-env.js"
 import { ChatSettings } from "../src/chat-settings.js"
 import { Env } from "../src/env.js"
@@ -195,7 +195,7 @@ const open = Effect.fnUntraced(function* (
     ),
     (server) => Effect.promise(() => server.stop(true)),
   )
-  const info = Layer.succeed(Cell.Info, {
+  const info = Layer.succeed(Brain.Info, {
     brainId: TestToken.brain,
     generation: 1,
     version: "test",
@@ -290,7 +290,7 @@ const open = Effect.fnUntraced(function* (
           ChannelStore.layer,
           MemoryStore.layer,
           ChatSettings.layer,
-          Cell.activityLayer,
+          Brain.activityLayer,
           CredentialEnv.layer,
           ModelCatalog.layer,
         ),
@@ -304,11 +304,11 @@ const open = Effect.fnUntraced(function* (
   )
   yield* Context.get(services, ModelStore.Service).keepHostToken(token)
   const path = join(directory, "ren:apps")
-  const activity = Context.get(services, Cell.Activity)
+  const activity = Context.get(services, Brain.Activity)
   const reload = Context.get(services, HotReload.Service)
   const harness = Context.get(services, Harness.Service)
   const holdInFlight = (chat: Session.ID) =>
-    Cell.holdInFlight(chat).pipe(Effect.provideService(Cell.Activity, activity))
+    Brain.holdInFlight(chat).pipe(Effect.provideService(Brain.Activity, activity))
   return {
     path,
     directory,

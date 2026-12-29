@@ -5,7 +5,7 @@ import { HandConnections } from "./hand/connections.js"
 import type { Session } from "@ren/schema/session"
 import { Duration, Effect, Layer, Option, Schedule } from "effect"
 import { FetchHttpClient, HttpClientError } from "effect/http"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 import { CredentialEnv } from "./credential-env.js"
 import { HostToken } from "./host-token.js"
 import { ModelStore } from "./model-store.js"
@@ -20,7 +20,7 @@ const isLost = (error: unknown) => HttpClientError.isHttpClientError(error) && e
 export const layer = Layer.effect(
   HandAccess.Service,
   Effect.gen(function* () {
-    const info = yield* Cell.Info
+    const info = yield* Brain.Info
     const hostToken = yield* HostToken.Service
     const store = yield* ModelStore.Service
     if (!info.vars.REN_URL) return yield* Effect.die(new Error("HostAccess needs REN_URL"))
@@ -28,7 +28,7 @@ export const layer = Layer.effect(
     const withHostToken = Effect.fnUntraced(function* (sessionId: Session.ID) {
       const unavailable = (message: string) => new HandAccess.Unavailable({ sessionId, message })
       const token = yield* hostToken.current
-      if (Option.isNone(token)) return yield* unavailable("the cell has no valid host token")
+      if (Option.isNone(token)) return yield* unavailable("the brain has no valid host token")
       return { token: token.value, unavailable }
     })
     return HandAccess.Service.of({
@@ -84,7 +84,7 @@ export const layer = Layer.effect(
 
 export const connections = Layer.unwrap(
   Effect.gen(function* () {
-    const info = yield* Cell.Info
+    const info = yield* Brain.Info
     if (!info.vars.REN_URL) return Layer.empty
     return Layer.effect(
       HandConnections.Service,

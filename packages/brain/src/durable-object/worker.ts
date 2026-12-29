@@ -2,12 +2,12 @@ import { Option, Effect, Schema } from "effect"
 import { Chat } from "../chat.js"
 import { Entry } from "../entry.js"
 import { Env } from "../env.js"
-import type { SessionCell } from "./brain-object.js"
+import type { BrainObject } from "./brain-object.js"
 
-export { SessionCell } from "./brain-object.js"
+export { BrainObject } from "./brain-object.js"
 
 interface Bindings {
-  readonly SESSION_CELL: DurableObjectNamespace<SessionCell>
+  readonly BRAIN_OBJECT: DurableObjectNamespace<BrainObject>
 }
 
 const forward = (request: Request, env: Bindings) =>
@@ -20,7 +20,7 @@ const forward = (request: Request, env: Bindings) =>
         generation: 1,
       })
       if (checked instanceof Response) return checked
-      return yield* Effect.promise(() => env.SESSION_CELL.getByName(checked.brain).fetch(checked.request))
+      return yield* Effect.promise(() => env.BRAIN_OBJECT.getByName(checked.brain).fetch(checked.request))
     }),
   )
 

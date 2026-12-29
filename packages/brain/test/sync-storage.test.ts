@@ -3,19 +3,19 @@ import { Sync } from "@ren/schema/sync"
 import { Schema } from "effect"
 import { Shared } from "./lib/shared.js"
 import { SyncStorage } from "./lib/sync-storage.js"
-import { TestCell } from "./lib/test-cell.js"
+import { TestBrain } from "./lib/test-brain.js"
 import { OpenCodeSnapshot } from "./lib/opencode-snapshot.js"
 
 setDefaultTimeout(120_000)
 
 const stub = Shared.stub()
-let cell: Shared.Runtime
+let brain: Shared.Runtime
 
 beforeAll(async () => {
-  cell = await Shared.make({ worker: SyncStorage.worker })
+  brain = await Shared.make({ worker: SyncStorage.worker })
 }, 180_000)
 
-afterAll(() => cell.dispose())
+afterAll(() => brain.dispose())
 
 const Step = <S extends Schema.Top>(value: S) =>
   Schema.Union([Schema.Struct({ value }), Schema.Struct({ error: Schema.String })])
@@ -39,7 +39,7 @@ const Read = Schema.Struct({
 
 const AlarmRead = Schema.Struct({ isOpen: Schema.Boolean, ...Read.fields })
 
-type Opened = Awaited<ReturnType<typeof TestCell.make>>
+type Opened = Awaited<ReturnType<typeof TestBrain.make>>
 
 const read = async (opened: Opened) =>
   Schema.decodeUnknownSync(Read)(await (await opened.request(`/test/read?session=${opened.id}`)).json())
@@ -55,7 +55,7 @@ const alarmRead = async (
   const found = reads.find(predicate)
   if (found) return found
   if (timeout <= 0) throw new Error(`No alarm read matched; last ${JSON.stringify(reads.at(-1))}`)
-  // ast-grep-ignore: no-test-sleep -- polls the reads that the cell's alarm records, as TestCell.until polls /ren/state
+  // ast-grep-ignore: no-test-sleep -- polls the reads that the brain's alarm records, as TestBrain.until polls /ren/state
   await Bun.sleep(25)
   return alarmRead(opened, predicate, timeout - 25)
 }
@@ -66,7 +66,7 @@ const snapshots = new URL("./fixtures/databases/", import.meta.url).pathname
 for (const file of new Bun.Glob("*.json").scanSync(snapshots)) {
   const snapshot = Schema.decodeUnknownSync(OpenCodeSnapshot.Snapshot)(await Bun.file(`${snapshots}${file}`).json())
   test(`a Durable Object opens the database recorded on OpenCode ${snapshot.version} and keeps its messages through a write`, async () => {
-    const opened = await TestCell.make(cell)
+    const opened = await TestBrain.make(brain)
     const seeded = await opened.request("/test/seed-database", { method: "POST", body: JSON.stringify(snapshot) })
     expect(seeded.status).toBe(204)
     const expected = snapshot.tables.find((table) => table.name === "session_message")?.rows ?? []
@@ -95,7 +95,7 @@ for (const file of new Bun.Glob("*.json").scanSync(snapshots)) {
 
 describe("the sync read of the OpenCode tables in a Durable Object", () => {
   test("S2-05: before OpenCode opens the first time, the read finds no OpenCode tables and does not fail", async () => {
-    const opened = await TestCell.make(cell)
+    const opened = await TestBrain.make(brain)
     const response = await opened.request(`/test/read?session=${opened.id}`)
     expect(response.status).toBe(200)
     expect(Schema.decodeUnknownSync(Read)(await response.json())).toEqual({ tables: { value: [] } })
@@ -103,7 +103,7 @@ describe("the sync read of the OpenCode tables in a Durable Object", () => {
   })
 
   test("S2-03: the alarm reads E and L while OpenCode is open and after OpenCode closed, and L is the message list of OpenCode", async () => {
-    const opened = await TestCell.make(cell)
+    const opened = await TestBrain.make(brain)
     expect((await opened.request(`/test/watch?session=${opened.id}`)).status).toBe(204)
     await opened.start()
     const script = stub.script({ hold: true })
@@ -130,8 +130,8 @@ describe("the sync read of the OpenCode tables in a Durable Object", () => {
     expect(closed.checkpoint).toEqual(open.checkpoint)
   })
 
-  test("E100: a cell that opens OpenCode after another harness version clears its tables only when that version flushed sync, also a table created before the tables it references", async () => {
-    const opened = await SyncStorage.turn(cell)
+  test("E100: a brain that opens OpenCode after another harness version clears its tables only when that version flushed sync, also a table created before the tables it references", async () => {
+    const opened = await SyncStorage.turn(brain)
     const older = "0.0.1-older"
     const boot = async (flushed: boolean) =>
       Schema.decodeUnknownSync(Schema.Struct({ isKept: Schema.Boolean }))(
@@ -143,12 +143,12 @@ describe("the sync read of the OpenCode tables in a Durable Object", () => {
       ).isKept
     expect(await boot(false)).toBe(true)
     const kept = await boot(true)
-    if (kept) throw new Error(await cell.logs())
+    if (kept) throw new Error(await brain.logs())
     expect(kept).toBe(false)
   })
 
   test("S5-01: the worker bundles fromRow and SessionMessage.Info, and they decode the rows that the read returns", async () => {
-    const opened = await SyncStorage.turn(cell)
+    const opened = await SyncStorage.turn(brain)
     const session = await opened.opencode.session.get({ sessionID: opened.id })
     const messages = await opened.messages()
     expect(await read(opened)).toMatchObject({

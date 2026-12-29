@@ -1,4 +1,4 @@
-export * as TestCell from "./test-cell.js"
+export * as TestBrain from "./test-brain.js"
 
 import { OpenCode } from "@opencode/client"
 import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"

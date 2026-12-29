@@ -16,7 +16,7 @@ export type Work =
   | { readonly _tag: "Running" }
   | { readonly _tag: "Unanswered" }
   | { readonly _tag: "Queued"; readonly item: Item }
-  | { readonly _tag: "Resuming" }
+  | { readonly _tag: "Unfinished" }
   | { readonly _tag: "Idle" }
 
 export const work = (snapshot: Snapshot, parkAfterMs: number): Work => {
@@ -24,5 +24,5 @@ export const work = (snapshot: Snapshot, parkAfterMs: number): Work => {
   if (snapshot.active) return { _tag: "Running" }
   const item = snapshot.inbox.find((candidate) => candidate.type === "user")
   if (item) return { _tag: "Queued", item }
-  return snapshot.unfinished ? { _tag: "Resuming" } : { _tag: "Idle" }
+  return snapshot.unfinished ? { _tag: "Unfinished" } : { _tag: "Idle" }
 }

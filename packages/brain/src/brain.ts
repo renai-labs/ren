@@ -1,4 +1,4 @@
-export * as Cell from "./cell.js"
+export * as Brain from "./brain.js"
 
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
@@ -35,6 +35,8 @@ import { Reconcile } from "./reconcile.js"
 import { Sync } from "./sync.js"
 import { RenAddress } from "./ren-address.js"
 
+export const ID = Brain.ID
+
 export interface Alarm {
   readonly getAlarm: () => Promise<number | null>
   readonly setAlarm: (time: number) => Promise<void>
@@ -49,7 +51,7 @@ export class Info extends Context.Service<
     readonly version: string
     readonly vars: Env.Vars
   }
->()("@ren/brain/Cell/Info") {}
+>()("@ren/brain/Brain/Info") {}
 
 export class Activity extends Context.Service<
   Activity,
@@ -64,17 +66,17 @@ export class Activity extends Context.Service<
     readonly touched: Ref.Ref<ReadonlySet<string>>
     readonly inFlight: Ref.Ref<ReadonlyArray<Session.ID>>
   }
->()("@ren/brain/Cell/Activity") {}
+>()("@ren/brain/Brain/Activity") {}
 
-export class BrainRoutes extends Context.Service<
-  BrainRoutes,
+export class Routes extends Context.Service<
+  Routes,
   { readonly owns: (pathname: string) => boolean; readonly fetch: (request: Request) => Promise<Response> }
->()("@ren/brain/Cell/BrainRoutes") {}
+>()("@ren/brain/Brain/Routes") {}
 
 export class Chat extends Context.Service<
   Chat,
   { readonly owns: (pathname: string) => boolean; readonly fetch: (request: Request) => Promise<Response> }
->()("@ren/brain/Cell/Chat") {}
+>()("@ren/brain/Brain/Chat") {}
 
 export const acquire = Effect.gen(function* () {
   const info = yield* Info
@@ -114,10 +116,10 @@ export const state = Effect.gen(function* () {
   } satisfies BrainApiState
 })
 
-export const fetch = Effect.fn("Cell.fetch")(function* (request: Request) {
+export const fetch = Effect.fn("Brain.fetch")(function* (request: Request) {
   const address = request.headers.get(RenAddress.header)
   if (address) yield* RenAddress.Service.use((ren) => ren.adopt(address))
-  const brain = yield* BrainRoutes
+  const brain = yield* Routes
   const chat = yield* Chat
   const pathname = new URL(request.url).pathname
   if (brain.owns(pathname)) return yield* Effect.promise(() => brain.fetch(request))
@@ -144,7 +146,7 @@ export const fetch = Effect.fn("Cell.fetch")(function* (request: Request) {
   return yield* Deferred.await(ready)
 })
 
-export const alarm = Effect.fn("Cell.alarm")(function* () {
+export const alarm = Effect.fn("Brain.alarm")(function* () {
   const info = yield* Info
   const activity = yield* Activity
   const harness = yield* Harness.Service
@@ -181,7 +183,7 @@ export const alarm = Effect.fn("Cell.alarm")(function* () {
       )
       const running = labelled.filter((entry) => entry.work._tag === "Running")
       if (running.length > 0) {
-        // oxlint-disable-next-line ren/no-comments -- The order is the crash guarantee: the next alarm is set before the wait, so a cell that dies mid-wait reopens and resumes.
+        // oxlint-disable-next-line ren/no-comments -- The order is the crash guarantee: the next alarm is set before the wait, so a brain that dies mid-wait reopens and resumes.
         yield* rearm
         // ast-grep-ignore: require-fork-error-handling, -- joined below: its failure reaches the alarm
         const fiber = yield* FiberHandle.run(
@@ -227,12 +229,12 @@ export const activityLayer = Layer.effect(
   }),
 )
 
-export const hostLayer = Layer.unwrap(
+export const servicesLayer = Layer.unwrap(
   Effect.gen(function* () {
-    const cell = yield* Info
-    const behindEgress = cell.vars.REN_EGRESS === "1"
-    return (behindEgress ? ModelRefresh.layerEgress : ModelRefresh.layer(cell.vars.REN_URL)).pipe(
-      Layer.provideMerge(behindEgress ? HostToken.layerEgress : HostToken.layer(cell.vars.REN_URL)),
+    const brain = yield* Info
+    const behindEgress = brain.vars.REN_EGRESS === "1"
+    return (behindEgress ? ModelRefresh.layerEgress : ModelRefresh.layer(brain.vars.REN_URL)).pipe(
+      Layer.provideMerge(behindEgress ? HostToken.layerEgress : HostToken.layer(brain.vars.REN_URL)),
       Layer.provideMerge(GitSources.layer),
       Layer.provideMerge(
         Layer.mergeAll(
@@ -247,7 +249,9 @@ export const hostLayer = Layer.unwrap(
       Layer.provideMerge(Fence.layer),
       Layer.provide(RenAddress.http),
       Layer.provide(FetchHttpClient.layer),
-      Layer.provideMerge(behindEgress ? RenAddress.layerFixed(cell.vars.REN_URL) : RenAddress.layer(cell.vars.REN_URL)),
+      Layer.provideMerge(
+        behindEgress ? RenAddress.layerFixed(brain.vars.REN_URL) : RenAddress.layer(brain.vars.REN_URL),
+      ),
     )
   }),
 )

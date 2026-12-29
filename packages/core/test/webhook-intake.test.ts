@@ -271,7 +271,7 @@ describe("WebhookWorker", () => {
       yield* webhooks.update(t.ada, created.id, { mode: "live" })
       yield* Effect.forEach(Array.from({ length: 5 }), () => post(created.url, "{}"))
       expect(yield* webhooks.get(t.ada, created.id)).toMatchObject({ mode: "listening", modeReason: "parser_broken" })
-      expect((yield* ChannelFixture.Cell).accepted).toEqual([])
+      expect((yield* ChannelFixture.FakeBrain).accepted).toEqual([])
     }),
   )
 })
