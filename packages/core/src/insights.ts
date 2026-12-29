@@ -5,7 +5,7 @@ import type { Auth } from "@ren/schema/auth"
 import { Insights } from "@ren/schema/insights"
 import { Models } from "@ren/schema/models"
 import { Space } from "@ren/schema/space"
-import type { Usage } from "@ren/schema/usage"
+import { Usage } from "@ren/schema/usage"
 import { and, count, countDistinct, eq, gte, inArray, isNull, lt, type SQL, type SQLWrapper, sql } from "drizzle-orm"
 import { alias } from "drizzle-orm/pg-core"
 import { Context, DateTime, Effect, Layer, Order, Predicate, Schema } from "effect"
@@ -115,11 +115,13 @@ const usageQuery = (db: Client, scope: Scope) =>
         customer: total(sql`sum(${events.cost_micro_usd}) filter (where ${events.payer} = 'customer')`),
         unpricedCalls: total(sql`count(*) filter (where ${events.cost_micro_usd} is null)`),
         models: total(sql`sum(${events.cost_micro_usd}) filter (where ${events.type} = 'model.call')`),
-        compute: total(sql`sum(${events.cost_micro_usd}) filter (where ${events.type} = 'sandbox.compute')`),
+        compute: total(
+          sql`sum(${events.cost_micro_usd}) filter (where ${inArray(events.type, [...Usage.computeTypes])})`,
+        ),
         tools: total(sql`sum(${events.cost_micro_usd}) filter (where ${events.type} = 'api.call')`),
       },
       computeMs: total(
-        sql`sum((${events.data} ->> 'duration_ms')::bigint) filter (where ${events.type} = 'sandbox.compute')`,
+        sql`sum((${events.data} ->> 'duration_ms')::bigint) filter (where ${inArray(events.type, [...Usage.computeTypes])})`,
       ),
     })
     .from(events)
@@ -134,7 +136,11 @@ const usageQuery = (db: Client, scope: Scope) =>
         scope.query.model && inArray(field("served_model"), [...scope.query.model]),
         scope.query.payer && eq(events.payer, scope.query.payer),
         scope.query.kind && eq(field("kind"), scope.query.kind),
-        scope.query.type && inArray(events.type, [...scope.query.type]),
+        scope.query.type &&
+          inArray(
+            events.type,
+            scope.query.type.flatMap((type) => (type === "sandbox.compute" ? [...Usage.computeTypes] : [type])),
+          ),
       ),
     )
     .groupBy(sql`1`)

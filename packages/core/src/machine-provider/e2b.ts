@@ -5,6 +5,7 @@ import { Bundle } from "@ren/schema/bundle"
 import { Packages } from "@ren/schema/packages"
 import { Auth } from "@ren/schema/auth"
 import { Identifier } from "@ren/schema/identifier"
+import { Machine } from "@ren/schema/machine"
 import { Space } from "@ren/schema/space"
 import { Workload } from "@ren/schema/workload"
 import { Config, DateTime, Duration, Effect, Option, Redacted, Schema } from "effect"
@@ -641,14 +642,18 @@ export const provider = Effect.gen(function* () {
         return [
           {
             id: run.id,
-            sandboxId: run.sandboxId,
             workload: workload.value,
             organizationId: tags.organization,
             spaceId: tags.space,
             endedAt: run.timestamp,
-            durationMs: execution.execution_time,
-            vcpuMs,
-            memoryMibMs,
+            compute: {
+              machine_id: Machine.ID.make(`mch_${Identifier.suffix(workload.value.id)}`),
+              instance_id: run.sandboxId,
+              part: "machine" as const,
+              duration_ms: execution.execution_time,
+              vcpu_ms: vcpuMs,
+              memory_mib_ms: memoryMibMs,
+            },
             costMicroUsd: Math.round(
               (vcpuMs / 1000) * config.vcpuSecond + (memoryMibMs / 1024 / 1000) * config.gibSecond,
             ),
