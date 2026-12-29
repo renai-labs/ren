@@ -32,13 +32,16 @@ const authenticationCheck = Effect.gen(function* () {
   const isForThis = (token: { readonly machine: Machine.ID; readonly generation?: number }) =>
     token.machine === variables.machineId &&
     (Option.isNone(variables.generation) || token.generation === variables.generation.value)
+  const isForThisHand = (claims: HandToken.Accepted) => isForThis({ ...claims, machine: HandToken.machineOf(claims) })
   return {
     brain: Effect.fnUntraced(function* (header: string | undefined) {
       const token = bearerOf(header)
       if (!token) return Option.none()
-      return Option.filter(yield* HandToken.verify(variables.publicKeys, token), (claims) =>
-        isForThis({ ...claims, machine: HandToken.machineOf(claims) }),
-      )
+      const verified = yield* HandToken.verify(variables.publicKeys, token, {
+        onExpired: (claims, now) =>
+          isForThisHand(claims) ? new HandApi.TokenExpiredError({ message: "Access token expired", now }) : undefined,
+      })
+      return Option.filter(verified, isForThisHand)
     }),
     isRefusal: Effect.fnUntraced(function* (header: string | undefined) {
       const token = bearerOf(header)
@@ -54,9 +57,13 @@ const httpAuthentication = HttpRouter.middleware()(
     return (next) =>
       Effect.gen(function* () {
         const authorization = (yield* HttpServerRequest.HttpServerRequest).headers.authorization
-        const claims = yield* check.brain(authorization)
-        const isAccepted = Option.isSome(claims)
-          ? yield* executor.accepts(claims.value)
+        const claims = yield* check.brain(authorization).pipe(Effect.result)
+        if (claims._tag === "Failure")
+          return HttpServerResponse.jsonUnsafe(Schema.encodeSync(HandApi.TokenExpiredError)(claims.failure), {
+            status: 401,
+          })
+        const isAccepted = Option.isSome(claims.success)
+          ? yield* executor.accepts(claims.success.value)
           : yield* check.isRefusal(authorization)
         if (!isAccepted)
           return HttpServerResponse.jsonUnsafe(Schema.encodeSync(HandApi.UnauthorizedError)(unauthorized), {
@@ -91,7 +98,7 @@ const rpcAuthentication = Layer.effect(
     const check = yield* authenticationCheck
     const executor = yield* Executor.Service
     return (next, request) =>
-      Effect.flatMap(check.brain(authorizationOf(request)), (claims) => {
+      Effect.flatMap(check.brain(authorizationOf(request)).pipe(Effect.mapError(() => unauthorized)), (claims) => {
         if (Option.isNone(claims)) return Effect.fail(unauthorized)
         const brain = claims.value.brain
         // oxlint-disable-next-line ren/no-comments -- The check is inside the running call: a refusal that comes after it stops the call, and one that came before it is seen here.
