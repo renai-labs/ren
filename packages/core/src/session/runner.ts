@@ -93,7 +93,9 @@ export const layer = Layer.effect(
         if (!space) return yield* new NotFound({ message: "Space not found." })
         const start = { ...input, hand: SpaceQueries.hand(space) }
         const startInput = yield* Schema.encodeEffect(Session.StartInput)(start).pipe(Effect.orDie)
-        const brainId = yield* registry.assign({ ...owner, sessionId: input.sessionId })
+        const brainId = yield* registry
+          .assign({ ...owner, sessionId: input.sessionId })
+          .pipe(Effect.mapError(() => alreadyExists))
         const created = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             if (

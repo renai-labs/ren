@@ -470,7 +470,9 @@ export const layer = Layer.effect(
           .pipe(
             Effect.catchTag("SessionRunner.AlreadyExists", () =>
               Effect.gen(function* () {
-                const existing = yield* sessions.get(input.id).pipe(Effect.orDie)
+                const existing = yield* sessions
+                  .get(input.id)
+                  .pipe(Effect.mapError(() => new Primitive.Conflict({ message: "This session ID is unavailable." })))
                 if (existing.createdBy !== actor.userId || existing.spaceId !== input.spaceId)
                   return yield* new Primitive.Conflict({ message: "A session with this ID already exists." })
                 const stored = yield* Schema.decodeUnknownEffect(Session.StartInput)(
