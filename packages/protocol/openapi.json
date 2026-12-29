@@ -17027,7 +17027,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The part of the organization that a folder manages today: organization settings and memory, environment templates, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space.",
+            "description": "The part of the organization that a folder manages today: organization settings and memory, machines, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space.",
             "content": {
               "application/json": {
                 "schema": {
@@ -21496,30 +21496,6 @@
         "required": ["name", "provider", "config"],
         "additionalProperties": false
       },
-      "EnvironmentTemplate.Declaration": {
-        "type": "object",
-        "properties": {
-          "description": {
-            "type": "string"
-          },
-          "provider": {
-            "$ref": "#/components/schemas/EnvironmentProvider.ID"
-          },
-          "config": {
-            "description": "The settings of the provider. Its schema is in the provider list."
-          },
-          "sessionsPerEnvironment": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 100
-          },
-          "networking": {
-            "$ref": "#/components/schemas/EnvironmentTemplate.Networking_1"
-          }
-        },
-        "required": ["provider", "config"],
-        "additionalProperties": false
-      },
       "EnvironmentTemplate.ID": {
         "type": "string",
         "pattern": "^tpl_"
@@ -22376,7 +22352,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Where the folder declares it: org, environments/<name>, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file>, deploy.yaml/profiles/<app>/<profile> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>."
+            "description": "Where the folder declares it: org, machines/<name>, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file>, deploy.yaml/profiles/<app>/<profile> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>."
           },
           "from": {
             "type": "string",
@@ -22470,7 +22446,7 @@
         "type": "string",
         "enum": [
           "organization",
-          "environment",
+          "machine",
           "space",
           "agent",
           "membership",
@@ -22561,6 +22537,34 @@
         "required": ["organization", "resources"],
         "additionalProperties": false,
         "description": "The lock with the version of each resource that the folder and Ren agree on."
+      },
+      "Infra.MachineDeclaration": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/EnvironmentProvider.ID"
+          },
+          "config": {
+            "description": "The settings of the provider. Its schema is in the provider list."
+          },
+          "networking": {
+            "$ref": "#/components/schemas/EnvironmentTemplate.Networking_1"
+          },
+          "chatsPerMachine": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "sessionsPerEnvironment": {
+            "not": {},
+            "description": "The old name of chatsPerMachine. Ren refuses it."
+          }
+        },
+        "required": ["provider", "config"],
+        "additionalProperties": false
       },
       "Infra.Plan": {
         "type": "object",
@@ -22742,19 +22746,19 @@
               "memory": {
                 "$ref": "#/components/schemas/Memory.Files"
               },
-              "environments": {
+              "machines": {
                 "type": "object",
                 "propertyNames": {
                   "type": "string",
                   "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
                   "minLength": 1,
                   "maxLength": 256,
-                  "description": "The name of an environment template that environments.yaml declares."
+                  "description": "The name of a machine that machines.yaml declares."
                 },
                 "additionalProperties": {
-                  "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
+                  "$ref": "#/components/schemas/Infra.MachineDeclaration"
                 },
-                "description": "The organization’s environment templates, by name."
+                "description": "The organization’s machines, by name."
               },
               "spaces": {
                 "type": "object",
@@ -22768,7 +22772,7 @@
                 }
               }
             },
-            "required": ["org", "environments", "spaces"],
+            "required": ["org", "machines", "spaces"],
             "additionalProperties": false
           },
           "lock": {
@@ -22798,7 +22802,7 @@
         },
         "required": ["bindings", "spec", "lock", "write", "remove", "conflicts"],
         "additionalProperties": false,
-        "description": "The part of the organization that a folder manages today: organization settings and memory, environment templates, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space."
+        "description": "The part of the organization that a folder manages today: organization settings and memory, machines, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space."
       },
       "Infra.PulledApp": {
         "type": "object",
@@ -23062,12 +23066,16 @@
           "provider": {
             "$ref": "#/components/schemas/EnvironmentProvider.ID_1"
           },
-          "environment": {
+          "machine": {
             "type": "string",
             "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
             "minLength": 1,
             "maxLength": 256,
-            "description": "A template of the brain provider. Without it, Ren’s system image."
+            "description": "A machine of the brain provider. Without it, Ren’s system image."
+          },
+          "environment": {
+            "not": {},
+            "description": "The old name of machine. Ren refuses it."
           }
         },
         "additionalProperties": false,
@@ -23260,15 +23268,19 @@
                 "type": "string",
                 "enum": ["remote"]
               },
-              "environment": {
+              "machine": {
                 "type": "string",
                 "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
                 "minLength": 1,
                 "maxLength": 256,
-                "description": "The name of an environment template that environments.yaml declares."
+                "description": "The name of a machine that machines.yaml declares."
+              },
+              "environment": {
+                "not": {},
+                "description": "The old name of machine. Ren refuses it."
               }
             },
-            "required": ["placement", "environment"],
+            "required": ["placement", "machine"],
             "additionalProperties": false
           },
           {
@@ -23301,19 +23313,19 @@
               "type": "string"
             }
           },
-          "environments": {
+          "machines": {
             "type": "object",
             "propertyNames": {
               "type": "string",
               "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
               "minLength": 1,
               "maxLength": 256,
-              "description": "The name of an environment template that environments.yaml declares."
+              "description": "The name of a machine that machines.yaml declares."
             },
             "additionalProperties": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
+              "$ref": "#/components/schemas/Infra.MachineDeclaration"
             },
-            "description": "The organization’s environment templates, by name."
+            "description": "The organization’s machines, by name."
           },
           "spaces": {
             "type": "object",
@@ -23346,19 +23358,19 @@
               "type": "string"
             }
           },
-          "environments": {
+          "machines": {
             "type": "object",
             "propertyNames": {
               "type": "string",
               "pattern": "^\\S[\\s\\S]*\\S$|^\\S$|^$",
               "minLength": 1,
               "maxLength": 256,
-              "description": "The name of an environment template that environments.yaml declares."
+              "description": "The name of a machine that machines.yaml declares."
             },
             "additionalProperties": {
-              "$ref": "#/components/schemas/EnvironmentTemplate.Declaration"
+              "$ref": "#/components/schemas/Infra.MachineDeclaration"
             },
-            "description": "The organization’s environment templates, by name."
+            "description": "The organization’s machines, by name."
           },
           "spaces": {
             "type": "object",

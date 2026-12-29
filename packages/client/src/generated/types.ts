@@ -568,14 +568,14 @@ export type MemoryFiles = { [x: string]: string }
 
 export type InfraSpaceHand =
   | { placement: "colocated" }
-  | { placement: "remote"; environment: string }
+  | { placement: "remote"; machine: string; environment?: never }
   | { placement: "none" }
 
 export type InfraLock = { organization: string; resources: { [x: string]: string } }
 
 export type InfraKind =
   | "organization"
-  | "environment"
+  | "machine"
   | "space"
   | "agent"
   | "membership"
@@ -1322,7 +1322,7 @@ export type InfraPulledBindings = {
   profiles?: { [x: PrimitiveSlug]: Array<AppProfileSlug> }
 }
 
-export type InfraSpaceBrain = { provider?: EnvironmentProviderID; environment?: string }
+export type InfraSpaceBrain = { provider?: EnvironmentProviderID; machine?: string; environment?: never }
 
 export type InfraFactoryEdgeDeclaration = { agent: AgentName; max?: number; else?: AgentName; start?: FactoryStartMode }
 
@@ -1435,12 +1435,13 @@ export type EnvironmentTemplateInfo = {
   archivedAt: string | null
 }
 
-export type EnvironmentTemplateDeclaration = {
+export type InfraMachineDeclaration = {
   description?: string
   provider: EnvironmentProviderID
   config: JsonValue
-  sessionsPerEnvironment?: number
   networking?: EnvironmentTemplateNetworking
+  chatsPerMachine?: number
+  sessionsPerEnvironment?: never
 }
 
 export type PermissionRuleList = Array<PermissionRule>
@@ -2226,7 +2227,7 @@ export type InfraPulled = {
   spec: {
     org: { settings: SettingsInfo }
     memory?: MemoryFiles
-    environments: { [x: string]: EnvironmentTemplateDeclaration }
+    machines: { [x: string]: InfraMachineDeclaration }
     spaces: { [x: PrimitiveSlug]: InfraPulledSpace }
   }
   lock: InfraLock
@@ -10725,12 +10726,11 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -10739,6 +10739,8 @@ export type InfraPullInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -10746,10 +10748,10 @@ export type InfraPullInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -11141,12 +11143,11 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -11155,6 +11156,8 @@ export type InfraPullInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -11162,10 +11165,10 @@ export type InfraPullInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -11557,12 +11560,11 @@ export type InfraPullInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -11571,6 +11573,8 @@ export type InfraPullInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -11578,10 +11582,10 @@ export type InfraPullInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -11978,12 +11982,11 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -11992,6 +11995,8 @@ export type InfraPlanInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -11999,10 +12004,10 @@ export type InfraPlanInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -12394,12 +12399,11 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -12408,6 +12412,8 @@ export type InfraPlanInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -12415,10 +12421,10 @@ export type InfraPlanInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -12810,12 +12816,11 @@ export type InfraPlanInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -12824,6 +12829,8 @@ export type InfraPlanInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -12831,10 +12838,10 @@ export type InfraPlanInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -13231,12 +13238,11 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -13245,6 +13251,8 @@ export type InfraApplyInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -13252,10 +13260,10 @@ export type InfraApplyInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -13649,12 +13657,11 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -13663,6 +13670,8 @@ export type InfraApplyInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -13670,10 +13679,10 @@ export type InfraApplyInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -14067,12 +14076,11 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -14081,6 +14089,8 @@ export type InfraApplyInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -14088,10 +14098,10 @@ export type InfraApplyInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -14485,12 +14495,11 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -14499,6 +14508,8 @@ export type InfraApplyInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -14506,10 +14517,10 @@ export type InfraApplyInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {
@@ -14903,12 +14914,11 @@ export type InfraApplyInput = {
         }
       }
       readonly memory?: { readonly [x: string]: string }
-      readonly environments?: {
+      readonly machines?: {
         readonly [x: string]: {
           readonly description?: string
           readonly provider: string
           readonly config: JsonValue
-          readonly sessionsPerEnvironment?: number
           readonly networking?:
             | { readonly type: "unrestricted" }
             | {
@@ -14917,6 +14927,8 @@ export type InfraApplyInput = {
                 readonly allowMcpServers: boolean
                 readonly allowedHosts: ReadonlyArray<string>
               }
+          readonly chatsPerMachine?: number
+          readonly sessionsPerEnvironment?: never
         }
       }
       readonly spaces: {
@@ -14924,10 +14936,10 @@ export type InfraApplyInput = {
           readonly name: string
           readonly description?: string
           readonly brainScope?: "session" | "space"
-          readonly brain?: { readonly provider?: string; readonly environment?: string }
+          readonly brain?: { readonly provider?: string; readonly machine?: string; readonly environment?: never }
           readonly hand?:
             | { readonly placement: "colocated" }
-            | { readonly placement: "remote"; readonly environment: string }
+            | { readonly placement: "remote"; readonly machine: string; readonly environment?: never }
             | { readonly placement: "none" }
           readonly renamedFrom?: ReadonlyArray<string>
           readonly settings?: {

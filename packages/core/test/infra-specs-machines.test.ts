@@ -4,7 +4,7 @@ import { Infra } from "@ren/schema/infra"
 import { MachineProvider } from "@ren/schema/machine-provider"
 import type { Space as SpaceSchema } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Struct } from "effect"
 import type { Actor } from "../src/actor.js"
 import { ChannelProvider } from "../src/channel-provider.js"
 import { InfraSpecs } from "../src/infra-specs.js"
@@ -17,18 +17,20 @@ const it = testEffect(InfraFixture.layer(ChannelProvider.layer(Effect.succeed([]
 
 const change = InfraFixture.change
 
-const python = {
-  provider: "test",
+const template = {
+  provider: MachineProvider.ID.make("test"),
   config: { label: "python" },
   sessionsPerEnvironment: 2,
   networking: { type: "unrestricted" },
 } as const
 
+const python = { ...Struct.omit(template, ["sessionsPerEnvironment"]), chatsPerMachine: 2 }
+
 const folder = (
   o: { readonly bindings: ReturnType<typeof InfraFixture.bindings> },
   spaces: Record<string, unknown>,
-  environments: Record<string, unknown>,
-) => ({ bindings: o.bindings, spec: InfraFixture.spec(spaces, {}, {}, environments) })
+  machines: Record<string, unknown>,
+) => ({ bindings: o.bindings, spec: InfraFixture.spec(spaces, {}, {}, machines) })
 
 const listed = Effect.fnUntraced(function* (actor: Actor.Info) {
   const templates = yield* MachineTemplates.Service
@@ -40,15 +42,15 @@ const hand = Effect.fnUntraced(function* (actor: Actor.Info, id: SpaceSchema.ID)
   return (yield* spaces.get(actor, id)).hand
 })
 
-describe("InfraSpecs environments", () => {
-  it.live("pull writes the org's environment templates and each shared space's runtime, and its plan is empty", () =>
+describe("InfraSpecs machines", () => {
+  it.live("pull writes the org's machines and each shared space's runtime, and its plan is empty", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
       const spaces = yield* Space.Service
       const infra = yield* InfraSpecs.Service
       const o = yield* InfraFixture.org
       const provider = MachineProvider.ID.make("test")
-      const made = yield* templates.create(o.admin, { ...python, provider, name: "Python", description: "Data work." })
+      const made = yield* templates.create(o.admin, { ...template, name: "Python", description: "Data work." })
       yield* spaces.update(o.admin, o.home.id, {
         brainScope: "session",
         brain: { provider, environmentTemplateId: made.id },
@@ -57,15 +59,15 @@ describe("InfraSpecs environments", () => {
 
       const pulled = yield* infra.pull(o.admin, {})
 
-      expect(Schema.encodeSync(Infra.Pulled)(pulled).spec.environments).toEqual({
+      expect(Schema.encodeSync(Infra.Pulled)(pulled).spec.machines).toEqual({
         Python: { ...python, description: "Data work." },
       })
       expect(pulled.spec.spaces["home"]).toMatchObject({
         brainScope: "session",
-        brain: { environment: "Python" },
-        hand: { placement: "remote", environment: "Python" },
+        brain: { machine: "Python" },
+        hand: { placement: "remote", machine: "Python" },
       })
-      expect(pulled.write).toContain("environments/Python")
+      expect(pulled.write).toContain("machines/Python")
       expect(yield* infra.plan(o.admin, yield* InfraFixture.replan(pulled))).toMatchObject({
         changes: [],
         problems: [],
@@ -85,7 +87,7 @@ describe("InfraSpecs environments", () => {
 
         const created = yield* infra.plan(o.admin, first)
         expect(created).toMatchObject({
-          changes: [change("create", "environment", "environments/Python")],
+          changes: [change("create", "machine", "machines/Python")],
           problems: [],
         })
         yield* infra.apply(o.admin, { ...first, digest: created.digest })
@@ -98,12 +100,12 @@ describe("InfraSpecs environments", () => {
           folder(
             o,
             { home: { name: "Home" } },
-            { Python: { ...python, config: { label: "python3" }, sessionsPerEnvironment: 4 } },
+            { Python: { ...python, config: { label: "python3" }, chatsPerMachine: 4 } },
           ),
         )
         const updated = yield* infra.plan(o.admin, second)
         expect(InfraFixture.withoutValues(updated.changes)).toEqual([
-          change("update", "environment", "environments/Python", { fields: ["config", "sessionsPerEnvironment"] }),
+          change("update", "machine", "machines/Python", { fields: ["config", "chatsPerMachine"] }),
         ])
         yield* infra.apply(o.admin, { ...second, digest: updated.digest })
         expect(yield* templates.get(o.admin, made?.id ?? "")).toMatchObject({
@@ -113,7 +115,7 @@ describe("InfraSpecs environments", () => {
 
         const third = yield* InfraFixture.current(o.admin, folder(o, { home: { name: "Home" } }, {}))
         const archived = yield* infra.plan(o.admin, third)
-        expect(archived.changes).toEqual([change("archive", "environment", "environments/Python")])
+        expect(archived.changes).toEqual([change("archive", "machine", "machines/Python")])
         yield* infra.apply(o.admin, { ...third, digest: archived.digest })
         expect(yield* listed(o.admin)).toEqual([])
       }),
@@ -125,13 +127,13 @@ describe("InfraSpecs environments", () => {
       const o = yield* InfraFixture.org
       const remote = yield* InfraFixture.current(
         o.admin,
-        folder(o, { home: { name: "Home", hand: { placement: "remote", environment: "Python" } } }, { Python: python }),
+        folder(o, { home: { name: "Home", hand: { placement: "remote", machine: "Python" } } }, { Python: python }),
       )
 
       const planned = yield* infra.plan(o.admin, remote)
       expect(planned.problems).toEqual([])
       expect(InfraFixture.withoutValues(planned.changes)).toEqual([
-        change("create", "environment", "environments/Python"),
+        change("create", "machine", "machines/Python"),
         change("update", "space", "spaces/home", { fields: ["hand"] }),
       ])
       const applied = yield* infra.apply(o.admin, { ...remote, digest: planned.digest })
@@ -146,7 +148,7 @@ describe("InfraSpecs environments", () => {
       const reverted = yield* infra.plan(o.admin, back)
       expect(InfraFixture.withoutValues(reverted.changes)).toEqual([
         change("update", "space", "spaces/home", { fields: ["hand"] }),
-        change("archive", "environment", "environments/Python"),
+        change("archive", "machine", "machines/Python"),
       ])
       yield* infra.apply(o.admin, { ...back, digest: reverted.digest })
       expect(yield* hand(o.admin, o.home.id)).toEqual({ placement: "colocated" })
@@ -167,7 +169,7 @@ describe("InfraSpecs environments", () => {
             home: {
               name: "Home",
               brain: { provider: "nope" },
-              hand: { placement: "remote", environment: "Built" },
+              hand: { placement: "remote", machine: "Built" },
             },
           },
           {
@@ -179,13 +181,13 @@ describe("InfraSpecs environments", () => {
       )
 
       expect(plan.problems).toEqual([
-        { path: "environments/Empty", message: expect.stringContaining("label") },
-        { path: "environments/Ghost", message: "This deployment has no environment provider “nope”." },
+        { path: "machines/Empty", message: expect.stringContaining("label") },
+        { path: "machines/Ghost", message: "This deployment has no machine provider “nope”." },
         { path: "spaces/home/brain", message: "This deployment has no brain provider “nope”." },
         {
           path: "spaces/home/hand",
           message:
-            "Environment template “Built” has no image until its first build is ready. Apply it without this change first, then apply again when it is built.",
+            "Machine “Built” has no image until its first build is ready. Apply it without this change first, then apply again when it is built.",
         },
       ])
     }),
@@ -198,8 +200,7 @@ describe("InfraSpecs environments", () => {
       const infra = yield* InfraSpecs.Service
       const o = yield* InfraFixture.org
       const made = yield* templates.create(o.admin, {
-        ...python,
-        provider: MachineProvider.ID.make("test"),
+        ...template,
         name: "Python",
       })
       const own = yield* InfraFixture.privateSpace(o, "own")
@@ -211,12 +212,12 @@ describe("InfraSpecs environments", () => {
 
       const plan = yield* infra.plan(o.admin, input)
 
-      expect(plan.changes).toEqual([change("archive", "environment", "environments/Python")])
+      expect(plan.changes).toEqual([change("archive", "machine", "machines/Python")])
       expect(plan.problems).toEqual([
         {
-          path: "environments/Python",
+          path: "machines/Python",
           message:
-            "Space “Team” uses this environment template, and the folder does not manage it. Pick another brain or hand for it in the app first.",
+            "Space “Team” uses this machine, and the folder does not manage it. Pick another brain or hand for it in the app first.",
         },
       ])
     }),
@@ -236,10 +237,10 @@ describe("InfraSpecs environments", () => {
       })
 
       expect((yield* infra.plan(o.admin, { ...declared, lock: applied.lock })).changes).toEqual([
-        change("update", "environment", "environments/Python", {
+        change("update", "machine", "machines/Python", {
           status: "changed",
-          fields: ["sessionsPerEnvironment"],
-          values: [{ field: "sessionsPerEnvironment", ren: "3", folder: "2" }],
+          fields: ["chatsPerMachine"],
+          values: [{ field: "chatsPerMachine", ren: "3", folder: "2" }],
         }),
       ])
       const edited = {
@@ -247,9 +248,9 @@ describe("InfraSpecs environments", () => {
         lock: applied.lock,
       }
       expect(InfraFixture.withoutValues((yield* infra.plan(o.admin, edited)).changes)).toEqual([
-        change("update", "environment", "environments/Python", {
+        change("update", "machine", "machines/Python", {
           status: "conflict",
-          fields: ["config", "sessionsPerEnvironment"],
+          fields: ["config", "chatsPerMachine"],
         }),
       ])
     }),

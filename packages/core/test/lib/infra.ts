@@ -125,8 +125,8 @@ export const spec = (
   spaces: Record<string, unknown>,
   org: Record<string, unknown> = {},
   memory: Record<string, string> = {},
-  environments: Record<string, unknown> = {},
-) => Schema.decodeUnknownSync(Infra.Spec)({ org: { settings: org }, memory, environments, spaces })
+  machines: Record<string, unknown> = {},
+) => Schema.decodeUnknownSync(Infra.Spec)({ org: { settings: org }, memory, machines, spaces })
 
 export const bindings = (
   organization: string,
