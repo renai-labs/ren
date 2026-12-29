@@ -1,6 +1,6 @@
 export * as Restore from "./restore.js"
 
-import { BrainRejectedError } from "@ren/host-api/errors"
+import { BrainRejectedError } from "@ren/brain-api/errors"
 import type { Session } from "@ren/schema/session"
 import { Context, Effect, Layer, Schema } from "effect"
 import { Cell } from "./cell.js"

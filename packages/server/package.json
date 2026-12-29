@@ -28,7 +28,7 @@
     "@better-auth/mcp": "catalog:",
     "@better-auth/oauth-provider": "catalog:",
     "@effect/platform-bun": "catalog:",
-    "@ren/host-api": "workspace:*",
+    "@ren/brain-api": "workspace:*",
     "@ren/core": "workspace:*",
     "@ren/db": "workspace:*",
     "@ren/egress-api": "workspace:*",

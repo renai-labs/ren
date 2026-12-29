@@ -21,7 +21,7 @@ COPY --from=deps /repo ./
 COPY packages/server ./packages/server
 COPY packages/core ./packages/core
 COPY packages/db ./packages/db
-COPY packages/host-api ./packages/host-api
+COPY packages/brain-api ./packages/brain-api
 COPY packages/egress-api ./packages/egress-api
 COPY packages/hand-api ./packages/hand-api
 COPY packages/opencode-transcript ./packages/opencode-transcript

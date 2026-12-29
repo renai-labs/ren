@@ -19,7 +19,7 @@ import {
   Semaphore,
 } from "effect"
 import { FetchHttpClient } from "effect/http"
-import type { State as BrainApiState } from "@ren/host-api/brain-api"
+import type { State as BrainApiState } from "@ren/brain-api/brain-api"
 import manifest from "../package.json"
 import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"

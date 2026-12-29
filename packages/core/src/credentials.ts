@@ -1,7 +1,7 @@
 export * as Credentials from "./credentials.js"
 
 import { Database } from "@ren/db/database"
-import type { PullEnv } from "@ren/host-api/ren-host-api"
+import type { PullEnv } from "@ren/brain-api/ren-api"
 import type { AppProfile } from "@ren/schema/app-profile"
 import { Auth } from "@ren/schema/auth"
 import { Hand } from "@ren/schema/hand"

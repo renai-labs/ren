@@ -9,7 +9,7 @@ const vendored = {
   message: "repos/ holds vendored reference source. Import from the package dependency instead.",
 }
 const serverOnly = {
-  regex: "^@ren/(core|db|server|host-api|hand-api)(/|$)",
+  regex: "^@ren/(core|db|server|brain-api|hand-api)(/|$)",
   message:
     "Client-side packages never import core, db, server or the internal Host and Environment APIs. Go through @ren/client.",
 }
@@ -44,7 +44,7 @@ const packageBoundaries: ReadonlyArray<{
     message: "Protocol depends only on schema.",
   },
   {
-    files: ["packages/host-api/**"],
+    files: ["packages/brain-api/**"],
     group: only(["schema"]),
     message: "The Host API depends only on schema. It holds BrainApi and RenHostApi.",
   },
@@ -57,7 +57,7 @@ const packageBoundaries: ReadonlyArray<{
   {
     files: ["packages/brain/**"],
     group: [
-      ...only(["schema", "telemetry", "host-api", "hand-api", "opencode-transcript", "executor", "protocol"]),
+      ...only(["schema", "telemetry", "brain-api", "hand-api", "opencode-transcript", "executor", "protocol"]),
       "@ren/protocol/**",
       "!@ren/protocol/chat",
       "!@ren/protocol/errors",

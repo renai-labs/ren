@@ -1,7 +1,7 @@
 export * as Routes from "./routes.js"
 
-import { RenHostApi } from "@ren/host-api/ren-host-api"
-import { SyncApi } from "@ren/host-api/sync-api"
+import { RenHostApi } from "@ren/brain-api/ren-api"
+import { SyncApi } from "@ren/brain-api/sync-api"
 import { Sync } from "@ren/schema/sync"
 import { Access } from "@ren/core/access"
 import { Artifacts } from "@ren/core/artifacts"

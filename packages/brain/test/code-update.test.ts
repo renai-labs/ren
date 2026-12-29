@@ -1,7 +1,7 @@
 import { expect } from "bun:test"
 import { BunServices } from "@effect/platform-bun"
 import { Processes, testEffect } from "@ren/executor/testing"
-import { BrainRejectedError } from "@ren/host-api/errors"
+import { BrainRejectedError } from "@ren/brain-api/errors"
 import { Context, Deferred, Effect, Fiber, FileSystem, Layer, Path } from "effect"
 import { CodeUpdate } from "../src/code-update.js"
 

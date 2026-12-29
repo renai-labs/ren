@@ -18,7 +18,7 @@
   "references": [
     { "path": "../hand-api/tsconfig.src.json" },
     { "path": "../executor/tsconfig.src.json" },
-    { "path": "../host-api/tsconfig.src.json" },
+    { "path": "../brain-api/tsconfig.src.json" },
     { "path": "../opencode-transcript/tsconfig.src.json" },
     { "path": "../protocol/tsconfig.src.json" },
     { "path": "../schema/tsconfig.src.json" },

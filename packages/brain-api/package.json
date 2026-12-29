@@ -1,6 +1,6 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
-  "name": "@ren/host-api",
+  "name": "@ren/brain-api",
   "version": "0.0.0",
   "private": true,
   "type": "module",
