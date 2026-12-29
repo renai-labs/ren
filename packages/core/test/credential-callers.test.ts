@@ -1,6 +1,7 @@
 import { describe, expect } from "bun:test"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
+import { SqlClient } from "effect/sql"
 import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { Envelope } from "../src/envelope.js"
@@ -31,6 +32,48 @@ const brain = Effect.fnUntraced(function* () {
 })
 
 describe("CredentialCallers", () => {
+  it.live("issuance requires an existing machine at the requested generation", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const callers = yield* CredentialCallers.Service
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.hand(owner.spaceId, yield* Seed.machineTemplate(owner.organizationId))
+      const issue = (generation: number) =>
+        callers.issue(
+          { workload: { kind: "hand", id, generation }, organizationId: owner.organizationId },
+          { egressMode: "proxy" },
+        )
+      yield* issue(1)
+      expect((yield* issue(2).pipe(Effect.flip))._tag).toBe("CredentialCallers.Retired")
+      yield* sql`update machine set generation = 2 where id = ${id}`
+      expect((yield* issue(1).pipe(Effect.flip))._tag).toBe("CredentialCallers.Retired")
+      yield* issue(2)
+      yield* sql`delete from machine where id = ${id}`
+      expect((yield* issue(2).pipe(Effect.flip))._tag).toBe("CredentialCallers.Retired")
+    }),
+  )
+
+  it.live("a skipped issuance returns no login", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const callers = yield* CredentialCallers.Service
+      const seeded = yield* brain()
+      const first = {
+        workload: { kind: "brain", id: seeded.brainId, generation: 1 },
+        organizationId: seeded.organizationId,
+      } as const
+      yield* callers.issue(first, { egressMode: "proxy" })
+      yield* Seed.updateMachine(seeded.brainId, { generation: 2 })
+      yield* sql`create function skip_login() returns trigger language plpgsql as $$ begin return null; end $$`
+      yield* sql`create trigger skip_login before insert on credential_caller for each row execute function skip_login()`
+      const next = { ...first, workload: { ...first.workload, generation: 2 } }
+      expect((yield* callers.issue(next, { egressMode: "proxy" }).pipe(Effect.flip))._tag).toBe(
+        "CredentialCallers.Retired",
+      )
+      expect(yield* callers.placement(next)).toEqual(Option.none())
+    }),
+  )
+
   it.live("a proxy login verifies as its workload; a wrong password or an unknown login does not", () =>
     Effect.gen(function* () {
       const callers = yield* CredentialCallers.Service
@@ -76,6 +119,7 @@ describe("CredentialCallers", () => {
         organizationId: seeded.organizationId,
       })
       const old = yield* callers.issue(caller(1), { egressMode: "proxy" })
+      yield* Seed.updateMachine(seeded.brainId, { generation: 2 })
       const current = yield* callers.issue(caller(2), { egressMode: "proxy" })
       expect(yield* callers.verify({ kind: "ProxyLogin", username: old.username, password: old.password })).toEqual({
         ok: false,
@@ -109,6 +153,7 @@ describe("CredentialCallers", () => {
         issued.username,
         Redacted.value(issued.password),
       ])
+      yield* Seed.updateMachine(seeded.brainId, { generation: 2 })
       yield* callers.issue(caller(2), { egressMode: "proxy" })
       expect(yield* callers.placement(caller(1))).toEqual(Option.none())
     }),
