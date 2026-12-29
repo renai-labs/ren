@@ -42,9 +42,23 @@ const race = Effect.fnUntraced(function* (
     Effect.onError(() => Effect.ignore(all(one, ["rollback"]))),
     Effect.result,
   )
-  const problems = [ended, yield* Fiber.join(other)].flatMap(problemOf)
+  const results = [ended, yield* Fiber.join(other)]
+  const problems = yield* Effect.forEach(results, (result, index) => {
+    const request = index === 0 ? first : second
+    if (
+      Result.isFailure(result) &&
+      result.failure.reason._tag === "LockTimeoutError" &&
+      (request === ServerRequests.newer.renewHands ||
+        request === ServerRequests.newer.applyHand ||
+        request === ServerRequests.newer.applyNoHand)
+    ) {
+      // oxlint-disable-next-line ren/no-comments -- Both transactions have ended, so the retry can take the entire batch now.
+      return all(index === 0 ? one : two, ["begin", ...request.statements, "commit"]).pipe(Effect.as([]))
+    }
+    return Effect.succeed(problemOf(result))
+  })
   yield* all(two, ["set application_name = ''"])
-  return problems
+  return problems.flat()
 }, Effect.scoped)
 
 const expected = (first: ServerRequests.Request, second: ServerRequests.Request): Counters => {

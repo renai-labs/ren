@@ -157,6 +157,13 @@ const lockHands = (ids: string) => `select ren_lock_session_hands('{${ids}}'::te
 
 export const newer = {
   ...shared,
+  progress: {
+    statements: [
+      "update brain set progress = '{}', last_pulled_at = now() where id = 'brn_b'",
+      lockBrain,
+      "update machine set last_progress_at = now() where id = 'mch_b'",
+    ],
+  },
   updateBrain: {
     statements: [lockBrain, "update machine set phase = 'booting', retries = retries + 1 where id = 'mch_b'"],
     counts: { brain_retries: 1 },
@@ -183,7 +190,7 @@ export const newer = {
     statements: [
       "insert into brain (id, organization_id, space_id, scope) values ('brn_' || pg_current_xact_id(), 'org_1', 'spc_2', 'space') on conflict (space_id) where scope = 'space' do nothing",
       "insert into machine (id, kind, organization_id, space_id, old_id) select 'mch_' || pg_current_xact_id(), 'brain', 'org_1', 'spc_2', 'env_' || pg_current_xact_id() from brain where id = 'brn_' || pg_current_xact_id() on conflict do nothing",
-      "update brain set machine_id = 'mch_' || pg_current_xact_id() where id = 'brn_' || pg_current_xact_id()",
+      "update brain b set machine_id = m.id from machine m where b.id = 'brn_' || pg_current_xact_id() and m.id = 'mch_' || pg_current_xact_id() and m.kind = 'brain' and m.space_id = b.space_id and m.organization_id = b.organization_id and b.machine_id = m.id",
     ],
   },
   startMachineOfBrain: {
@@ -195,14 +202,14 @@ export const newer = {
   },
   applyHand: {
     statements: [
-      "select 1 from brain where id = 'brn_b' for update",
+      lockBrain,
       "select 1 from space where id = 'spc_1' for share",
       template("machine_template", "share"),
       "update brain set hand = '{}', compute_revision = 1 where id = 'brn_b'",
       "select 1 from agent_session where brain_id = 'brn_b' and parent_id is null for key share",
       lockHands("ses_a,ses_b,ses_c"),
-      `delete from session_hand where session_id in ${chats} and template_id not in ('tpl_1')`,
-      `update session_hand set target = ${newTarget("image-3")} where session_id in ${chats}`,
+      `delete from session_hand where state = 'current' and session_id in ${chats} and template_id not in ('tpl_1')`,
+      `update session_hand set target = ${newTarget("image-3")} where state = 'current' and session_id in ${chats}`,
       `insert into session_hand (id, session_id, template_id, target)
        select 'shd_' || gen_random_uuid(), id, 'tpl_1', ${newTarget("image-3")} from agent_session where id in ${chats}
        on conflict (session_id) where state = 'current' do nothing`,
@@ -210,16 +217,17 @@ export const newer = {
   },
   applyNoHand: {
     statements: [
-      "select 1 from brain where id = 'brn_b' for update",
+      lockBrain,
       "select 1 from space where id = 'spc_1' for share",
       "update brain set hand = '{}', compute_revision = 1 where id = 'brn_b'",
       "select 1 from agent_session where brain_id = 'brn_b' and parent_id is null for key share",
       lockHands("ses_a,ses_b,ses_c"),
-      `delete from session_hand where session_id in ${chats}`,
+      `delete from session_hand where state = 'current' and session_id in ${chats}`,
     ],
   },
   bindChat: {
     statements: [
+      lockHands("ses_c"),
       template("machine_template", "share"),
       `insert into session_hand (id, session_id, template_id, target)
        select 'shd_' || gen_random_uuid(), id, 'tpl_1', ${newTarget()} from agent_session where id = 'ses_c'
@@ -248,7 +256,7 @@ export const newer = {
   renewHands: {
     statements: [
       lockHands("ses_a,ses_b,ses_c"),
-      `update session_hand set reserved_until = now() + interval '3 days' where session_id in ${chats} and reserved_until is not null`,
+      `update session_hand set reserved_until = now() + interval '3 days' where state = 'current' and session_id in ${chats} and reserved_until is not null`,
     ],
   },
   updateHand: {

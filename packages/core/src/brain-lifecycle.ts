@@ -757,15 +757,18 @@ export const layer = Layer.effect(
         const busy = sessions.filter((session) => session.busy)
         const progressed = busy.some((session) => previous[session.id] !== session.progress)
         const lastProgress = progressed ? at : row.last_progress_at
-        yield* database.db
-          .update(brains)
-          .set({
-            progress: Object.fromEntries(sessions.map((session) => [session.id, session.progress])),
-            last_pulled_at: at,
-          })
-          .where(eq(brains.id, brainId))
-          .pipe(Effect.orDie)
-        if (progressed) yield* update(brainId, { last_progress_at: at })
+        yield* database.transaction((transaction) =>
+          Effect.gen(function* () {
+            yield* transaction
+              .update(brains)
+              .set({
+                progress: Object.fromEntries(sessions.map((session) => [session.id, session.progress])),
+                last_pulled_at: at,
+              })
+              .where(eq(brains.id, brainId))
+            if (progressed) yield* MachineRows.update(transaction, Machine.ofBrain(brainId), { last_progress_at: at })
+          }),
+        )
         const background = sessions.filter((session) => session.background === true).map((session) => session.id)
         yield* machines.keepAwake(
           { ...row, last_progress_at: lastProgress },
