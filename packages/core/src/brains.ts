@@ -95,7 +95,10 @@ export interface Interface {
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
     options?: { readonly unreachable?: boolean },
-  ) => Effect.Effect<Hand.Access, HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError>
+  ) => Effect.Effect<
+    Hand.Access,
+    HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError | GenerationRetiredError
+  >
   readonly renewHand: (
     caller: CallingBrain["Service"],
     sessionId: Session.ID,
@@ -248,7 +251,7 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)
       if (found.length === 0)
         return yield* new ForbiddenError({ message: `Session ${sessionId} is not on brain ${caller.brainId}` })
-      return { sessionId, organizationId: caller.organizationId }
+      return { sessionId, ...caller }
     })
 
     const validatePrompt = Effect.fn("Brains.validatePrompt")(function* (prompt: Session.Prompt) {

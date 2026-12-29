@@ -227,7 +227,7 @@ export const session = Effect.fnUntraced(function* (
 export const subject = Effect.fnUntraced(function* (organizationId: Auth.OrganizationID, spaceId: Space.ID) {
   const creator = yield* user()
   const sessionId = yield* session({ organizationId, spaceId, createdBy: creator.id })
-  return { sessionId, organizationId, spaceId }
+  return { sessionId, organizationId, spaceId, brainId: Brain.ofSession(sessionId), generation: 1 }
 })
 
 export const invitation = Effect.fnUntraced(function* (input: {
