@@ -1,18 +1,15 @@
 DO $$
-DECLARE
-  previous_timeout text := current_setting('lock_timeout');
 BEGIN
   FOR attempt IN 1..120 LOOP
     BEGIN
-      PERFORM set_config('lock_timeout', CASE WHEN attempt % 10 = 0 THEN '1500ms' ELSE '500ms' END, true);
-      LOCK TABLE agent_session, brain, machine, session_hand, space, machine_template, environment, session_environment IN ACCESS EXCLUSIVE MODE;
-      PERFORM set_config('lock_timeout', previous_timeout, true);
+      LOCK TABLE brain, machine, agent_session, session_hand, space, machine_template, environment_template,
+        environment, session_environment IN ACCESS EXCLUSIVE MODE NOWAIT;
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
       END IF;
       RETURN;
-    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
-      PERFORM pg_sleep(0.5);
+    EXCEPTION WHEN lock_not_available THEN
+      IF attempt < 120 THEN PERFORM pg_sleep(0.5); END IF;
     END;
   END LOOP;
   RAISE EXCEPTION 'The tables of the machine_only migration stayed locked by other transactions in 120 tries';
