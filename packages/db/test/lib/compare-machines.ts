@@ -13,8 +13,6 @@ const Difference = Schema.Struct({ in_table: Schema.String, id: Schema.String, d
 
 export const run = Effect.fnUntraced(function* (sql: SqlClient.SqlClient) {
   const connection = yield* sql.reserve
-  const results = yield* Effect.forEach(statements, (statement) =>
-    connection.execute(statement, [], undefined),
-  )
+  const results = yield* Effect.forEach(statements, (statement) => connection.execute(statement, [], undefined))
   return Schema.decodeUnknownSync(Schema.Array(Difference))(results.flat())
 }, Effect.scoped)

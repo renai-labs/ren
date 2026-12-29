@@ -134,41 +134,43 @@ describe("Hands", () => {
     }),
   )
 
-  it.live("a hand machine from before the machine table keeps working, with its old id in its token and its labels", () =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient
-      const subject = yield* handsWith()
-      const organizationId = yield* Seed.organization()
-      const template = yield* Seed.machineTemplate(organizationId)
-      const session = yield* subjectIn(organizationId)
-      const oldId = Hand.ID.create()
-      const target = JSON.stringify(Seed.version(template))
-      // oxlint-disable-next-line ren/no-comments -- The rows as the server that made this machine wrote them.
-      yield* sql`insert into environment (id, environment_template_id, space_id, target, binding, url, phase, generation, keep_alive_until)
+  it.live(
+    "a hand machine from before the machine table keeps working, with its old id in its token and its labels",
+    () =>
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient
+        const subject = yield* handsWith()
+        const organizationId = yield* Seed.organization()
+        const template = yield* Seed.machineTemplate(organizationId)
+        const session = yield* subjectIn(organizationId)
+        const oldId = Hand.ID.create()
+        const target = JSON.stringify(Seed.version(template))
+        // oxlint-disable-next-line ren/no-comments -- The rows as the server that made this machine wrote them.
+        yield* sql`insert into environment (id, environment_template_id, space_id, target, binding, url, phase, generation, keep_alive_until)
         values (${oldId}, ${template}, ${session.spaceId}, ${target}, ${JSON.stringify({ machineId: oldId })}, 'http://old-hand.test', 'ready', 3, now() + interval '1 hour')`
-      yield* sql`insert into session_environment (session_id, space_id, environment_template_id, environment_id, target, reserved_until)
+        yield* sql`insert into session_environment (session_id, space_id, environment_template_id, environment_id, target, reserved_until)
         values (${session.sessionId}, ${session.spaceId}, ${template}, ${oldId}, ${target}, now() + interval '3 days')`
-      const access = yield* subject.hands.access(session, { _tag: "Remote" })
-      expect([access.url.href, access.generation]).toEqual(["http://old-hand.test/", 3])
-      expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))).toEqual(
-        Option.some(
-          expect.objectContaining({
-            typ: "environment",
-            environment: oldId,
-            generation: 3,
-            brain: Brain.ofSession(session.sessionId),
-          }),
-        ),
-      )
-      expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
-      yield* Ref.set(subject.probe.gone, new Set([oldId]))
-      yield* sql`update environment set keep_alive_until = null where id = ${oldId}`
-      const next = yield* subject.hands.access(session, { _tag: "Remote" })
-      expect([next.generation, yield* Ref.get(subject.probe.provisions)]).toEqual([4, [oldId]])
-      expect(yield* sql`select generation, phase from environment where id = ${oldId}`).toEqual([
-        { generation: 4, phase: "ready" },
-      ])
-    }),
+        const access = yield* subject.hands.access(session, { _tag: "Remote" })
+        expect([access.url.href, access.generation]).toEqual(["http://old-hand.test/", 3])
+        expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))).toEqual(
+          Option.some(
+            expect.objectContaining({
+              typ: "environment",
+              environment: oldId,
+              generation: 3,
+              brain: Brain.ofSession(session.sessionId),
+            }),
+          ),
+        )
+        expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
+        yield* Ref.set(subject.probe.gone, new Set([oldId]))
+        yield* sql`update environment set keep_alive_until = null where id = ${oldId}`
+        const next = yield* subject.hands.access(session, { _tag: "Remote" })
+        expect([next.generation, yield* Ref.get(subject.probe.provisions)]).toEqual([4, [oldId]])
+        expect(yield* sql`select generation, phase from environment where id = ${oldId}`).toEqual([
+          { generation: 4, phase: "ready" },
+        ])
+      }),
   )
 
   it.live("a session keeps its machine template, and another organization's machine template is not found", () =>
@@ -510,9 +512,7 @@ describe("Hands", () => {
         yield* database.db
           .update(Database.Schema.session_hand)
           .set({ reserved_until: past })
-          .where(
-            inArray(Database.Schema.session_hand.session_id, [sessions[0].sessionId, sessions[2].sessionId]),
-          )
+          .where(inArray(Database.Schema.session_hand.session_id, [sessions[0].sessionId, sessions[2].sessionId]))
         yield* database.db
           .update(Database.Schema.machine)
           .set({ keep_alive_until: null })
