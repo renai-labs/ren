@@ -53,6 +53,31 @@ const layer = (options: { readonly envelope: boolean }) =>
 const it = testEffect(layer({ envelope: true }))
 
 describe("MachineEgress", () => {
+  it.live("late retirement invalidates the previous login and leaves the new generation alone", () =>
+    Effect.gen(function* () {
+      const service = yield* MachineEgress.Service
+      const callers = yield* CredentialCallers.Service
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ID.create()
+      yield* Seed.session({ ...owner, brainId })
+      const first = { kind: "brain", id: brainId, generation: 1 } as const
+      const next = { ...first, generation: 2 }
+      const old = yield* callers.issue(
+        { workload: first, organizationId: owner.organizationId },
+        { egressMode: "proxy" },
+      )
+      yield* Seed.updateMachine(brainId, { generation: 2 })
+      const current = yield* callers.issue(
+        { workload: next, organizationId: owner.organizationId },
+        { egressMode: "proxy" },
+      )
+      invalidations.length = 0
+      yield* service.retire(first)
+      expect(invalidations).toEqual([{ login: old.username }])
+      expect((yield* callers.verify({ kind: "Login", username: current.username })).ok).toBe(true)
+    }),
+  )
+
   it.live("Ren does not start with an egress but no ENVELOPE_KEYS, so no brain waits forever in creating", () =>
     Effect.gen(function* () {
       const built = yield* Effect.promise(() =>
@@ -77,7 +102,7 @@ describe("MachineEgress", () => {
       const proxy = MachineProvider.proxyOf(traffic)
       if (Option.isNone(proxy)) return yield* Effect.die(new Error("expected a proxy"))
       invalidations.length = 0
-      yield* machineEgress.retire({ kind: "brain", id: brainId })
+      yield* machineEgress.retire({ kind: "brain", id: brainId, generation: 1 })
       expect(
         yield* callers.verify({ kind: "ProxyLogin", username: proxy.value.username, password: proxy.value.password }),
       ).toEqual({ ok: false, reason: "generation_retired" })
@@ -125,6 +150,7 @@ describe("MachineEgress", () => {
           "MachineEgress.ForwardUnavailable",
         )
 
+        yield* Seed.updateMachine(brainId, { generation: 2 })
         expect((yield* proxy.trafficFor(machine(2), can))._tag).toBe("All")
         expect((yield* split.trafficFor(machine(2), can))._tag).toBe("All")
         expect(
@@ -135,6 +161,7 @@ describe("MachineEgress", () => {
           }),
         ).toEqual({ ok: false, reason: "generation_retired" })
 
+        yield* Seed.updateMachine(brainId, { generation: 3 })
         expect((yield* split.trafficFor(machine(3), { egress: true, forward: false }))._tag).toBe("All")
         expect((yield* split.trafficFor(machine(4), { egress: false, forward: true }))._tag).toBe("None")
       }),

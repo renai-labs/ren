@@ -21,8 +21,8 @@ export interface Interface {
   readonly trafficFor: (
     machine: { readonly workload: Workload.Info; readonly organizationId: Auth.OrganizationID },
     machineCan: MachineCan,
-  ) => Effect.Effect<MachineProvider.EgressTraffic, ForwardUnavailable>
-  readonly retire: (workload: Pick<Workload.Info, "kind" | "id">) => Effect.Effect<void>
+  ) => Effect.Effect<MachineProvider.EgressTraffic, ForwardUnavailable | CredentialCallers.Retired>
+  readonly retire: (workload: Workload.Info) => Effect.Effect<void>
   readonly enabled: boolean
 }
 
@@ -72,8 +72,8 @@ export const layer = Layer.effect(
         ),
         Effect.orDie,
       )
-    const retire = Effect.fn("MachineEgress.retire")(function* (workload: Pick<Workload.Info, "kind" | "id">) {
-      const revoked = yield* callers.revoke({ kind: workload.kind, id: workload.id })
+    const retire = Effect.fn("MachineEgress.retire")(function* (workload: Workload.Info) {
+      const revoked = yield* callers.revoke(workload)
       yield* Effect.forEach(revoked.logins, (login) => control.invalidate({ login }), { discard: true })
     })
     return Service.of({
@@ -84,11 +84,7 @@ export const layer = Layer.effect(
         const kept = yield* callers.placement(machine)
         const placement = Option.isSome(kept)
           ? kept.value
-          : yield* retire(machine.workload).pipe(
-              Effect.andThen(
-                callers.issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" }),
-              ),
-            )
+          : yield* callers.issue(machine, { egressMode: mode === "split" && machineCan.forward ? "split" : "proxy" })
         const login = { username: placement.username, password: placement.password }
         if (placement.egressMode === "proxy")
           return { _tag: "All", proxy: { address, ...login, ca } } satisfies MachineProvider.EgressTraffic
