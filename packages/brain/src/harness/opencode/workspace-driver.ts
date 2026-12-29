@@ -107,22 +107,19 @@ export const session = (connections: HandConnections.Interface, sessionId: Sessi
   }
 }
 
-// oxlint-disable-next-line ren/no-comments -- OpenCode runs git and snapshots only in a local environment, and saves tool output on the brain's disk.
 export const replacements = (
   connections: HandConnections.Interface,
   options: { readonly isRemoteHand?: boolean } = {},
 ): LayerNode.Replacements => {
   const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
-  const handSpawnerOf = options.isRemoteHand ? (workspaceId: Workspace.ID) => handOf(workspaceId).spawner : undefined
+  const filesOf = (workspaceId: Workspace.ID) => handOf(workspaceId).overrides
+  const handSpawnerOf = (workspaceId: Workspace.ID) => handOf(workspaceId).spawner
   return [
-    ...(options.isRemoteHand
-      ? [
-          ToolOutput.node.replace(RenToolOutput.node((workspaceId) => handOf(workspaceId).overrides)),
-          FileSystem.node.replace(RenFileSystem.node((workspaceId) => handOf(workspaceId).overrides)),
-        ]
-      : []),
+    ToolOutput.node.replace(RenToolOutput.node(filesOf)),
+    FileSystem.node.replace(RenFileSystem.node(filesOf)),
     Vcs.node.replace(RenVcs.node(handSpawnerOf)),
-    Snapshot.node.replace(RenSnapshot.node(handSpawnerOf)),
+    // oxlint-disable-next-line ren/no-comments -- OpenCode captures a snapshot before the model answers. Opening a hand here would wake it even for a text-only turn.
+    Snapshot.node.replace(RenSnapshot.node(options.isRemoteHand ? handSpawnerOf : undefined)),
     // oxlint-disable-next-line ren/no-comments -- Without a workspace there is no hand, so nothing may run on the brain's machine.
     Environment.node.replace(
       LayerNode.make({

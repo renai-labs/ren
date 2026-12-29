@@ -170,6 +170,8 @@ const begin = Effect.fnUntraced(function* (
     readonly onHand?: boolean
     readonly agent?: string
     readonly url?: string
+    readonly machineId?: Machine.ID
+    readonly brainId?: Brain.ID
     readonly prepare?: (directory: string) => Promise<void>
     readonly folderOf?: (sessionId: Session.ID) => string
     readonly sessionId?: Session.ID
@@ -183,8 +185,8 @@ const begin = Effect.fnUntraced(function* (
       sessionId,
       yield* TestHand.access({
         url: options.url ?? (yield* TestHand.url),
-        machineId,
-        brain: Brain.ofSession(sessionId),
+        machineId: options.machineId ?? machineId,
+        brain: options.brainId ?? Brain.ofSession(sessionId),
         directory,
       }),
     )
@@ -381,6 +383,42 @@ it.live("two sessions on one sandbox work in their own folders", () =>
     expect(listed).toContain(folder(second.sessionId))
     expect(listed).not.toContain("mine.txt")
     expect(yield* text(join(folder(first.sessionId), "mine.txt"))).toBe("first\n")
+  }),
+)
+
+it.live("two chats on one brain write and browse files on their own hands", () =>
+  Effect.gen(function* () {
+    const opened = yield* open()
+    const brainId = Brain.ID.create()
+    const remoteId = Machine.ID.create()
+    const remote = yield* Layer.build(
+      TestHand.layer({ machineId: remoteId, workspace: handRoot, executor: TestHand.rooted(handRoot) }),
+    )
+    const first = yield* begin(opened, { brainId })
+    const second = yield* begin(opened, {
+      brainId,
+      machineId: remoteId,
+      url: yield* TestHand.url.pipe(Effect.provide(remote)),
+    })
+    const write = (name: string) =>
+      stub.script({
+        tools: [
+          { name: "write", input: { path: "mine.txt", content: `${name} file\n` } },
+          shell(`git init -q -b ${name} && echo ${name} shell >> mine.txt`).tool,
+        ],
+      })
+    yield* Effect.all([first.turn(write("first"), 3), second.turn(write("second"), 3)], { concurrency: 2 })
+    const firstFile = join(folder(first.sessionId), "mine.txt")
+    const secondFile = join(folder(second.sessionId), "mine.txt")
+    expect(yield* text(firstFile)).toBe("first file\nfirst shell\n")
+    expect(yield* text(onHand(secondFile))).toBe("second file\nsecond shell\n")
+    expect(yield* Effect.promise(() => Bun.file(onHand(firstFile)).exists())).toBe(false)
+    expect(yield* Effect.promise(() => Bun.file(secondFile).exists())).toBe(false)
+    const chat = opened.harness.chat
+    expect((yield* chat.readFile(first.sessionId, "mine.txt")).content).toBe("first file\nfirst shell\n")
+    expect((yield* chat.readFile(second.sessionId, "mine.txt")).content).toBe("second file\nsecond shell\n")
+    expect(yield* chat.vcs(first.sessionId, undefined)).toMatchObject({ branch: { current: "first" } })
+    expect(yield* chat.vcs(second.sessionId, undefined)).toMatchObject({ branch: { current: "second" } })
   }),
 )
 
