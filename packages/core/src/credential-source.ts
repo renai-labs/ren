@@ -178,12 +178,12 @@ export const layerMinted = Layer.effect(
         spaceId: Option.getOrNull(scope.spaceId),
       })
 
-    const hostTokens = yield* Cache.makeWith(
+    const brainTokens = yield* Cache.makeWith(
       (key: string) =>
         Effect.gen(function* () {
           const found = decodeKey(key)
           if (found.workload.kind !== "brain") return yield* Effect.die(new Error("Only a brain gets REN"))
-          const token = yield* brains.hostToken({
+          const token = yield* brains.brainToken({
             brainId: found.workload.id,
             generation: found.workload.generation,
             organizationId: Auth.OrganizationID.make(found.organizationId),
@@ -241,8 +241,8 @@ export const layerMinted = Layer.effect(
       },
     )
 
-    const cachedHostToken = (scope: Credentials.Scope) =>
-      Effect.map(Cache.get(hostTokens, keyOf(scope)), (found) => found.token)
+    const cachedBrainToken = (scope: Credentials.Scope) =>
+      Effect.map(Cache.get(brainTokens, keyOf(scope)), (found) => found.token)
     const brainKeysOf = (scope: Credentials.Scope) =>
       scope.workload.kind === "brain" && Option.isSome(scope.spaceId)
         ? modelKeys
@@ -440,7 +440,7 @@ export const layerMinted = Layer.effect(
           } satisfies Sourced)
         }
         if (candidate.label === ren) {
-          const token = yield* cachedHostToken(scope)
+          const token = yield* cachedBrainToken(scope)
           return Option.some({
             value: { type: "key", value: Redacted.make(token) },
             ...Option.match(BrainToken.expiry(token), {
@@ -482,7 +482,7 @@ export const layerMinted = Layer.effect(
           if (Option.isSome(installation)) yield* installation.value.client.forget(installation.value.installation)
           return
         }
-        if (candidate.label === ren) return yield* Cache.invalidate(hostTokens, keyOf(scope))
+        if (candidate.label === ren) return yield* Cache.invalidate(brainTokens, keyOf(scope))
         if (candidate.label === Integrations.label) return yield* Cache.invalidate(integrationTokens, keyOf(scope))
         if (scope.workload.kind === "brain" && Option.isSome(scope.spaceId))
           yield* modelKeys.forgetBrainKey(

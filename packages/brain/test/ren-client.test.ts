@@ -13,8 +13,8 @@ import { Brain } from "../src/brain.js"
 import { Env } from "../src/env.js"
 import { Fence } from "../src/fence.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
-import { HostAccess } from "../src/host-access.js"
-import { HostToken } from "../src/host-token.js"
+import { RenClient } from "../src/ren-client.js"
+import { CurrentToken } from "../src/current-token.js"
 import { RenAddress } from "../src/ren-address.js"
 import { ModelStore } from "../src/model-store.js"
 import { ModelsTest } from "./lib/models.js"
@@ -43,8 +43,8 @@ const build = Effect.fnUntraced(function* (url: string = ren.url, stored = new M
   const brainId = Brain.ID.create()
   const vars = Schema.decodeUnknownSync(Env.Vars)({ ...Shared.vars(Shared.stub().url), REN_URL: url })
   const context = yield* Layer.build(
-    HostAccess.layer.pipe(
-      Layer.provideMerge(HostToken.layer(url)),
+    RenClient.layer.pipe(
+      Layer.provideMerge(CurrentToken.layer(url)),
       Layer.provideMerge(Fence.layer),
       Layer.provideMerge(RenAddress.layer(url)),
       Layer.provide(FetchHttpClient.layer),
@@ -68,19 +68,19 @@ const build = Effect.fnUntraced(function* (url: string = ren.url, stored = new M
     sessionId,
     brainId,
     store,
-    hostToken: Context.get(context, HostToken.Service),
+    brainToken: Context.get(context, CurrentToken.Service),
     access: Context.get(context, HandAccess.Service),
-    configure: (hostToken: string) => store.write(Shared.access(undefined, Shared.stub().url), hostToken),
+    configure: (brainToken: string) => store.write(Shared.access(undefined, Shared.stub().url), brainToken),
   }
 })
 
-it.live("asks Ren once for the session of its host token and gives the access Ren names", () =>
+it.live("asks Ren once for the session of its brain token and gives the access Ren names", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     const access = yield* accessFor(subject.sessionId)
     ren.answer(subject.sessionId, () => ({ type: "access", access }))
-    const hostToken = yield* Effect.promise(() => FakeRen.hostToken(subject.brainId))
-    yield* subject.configure(hostToken)
+    const brainToken = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId))
+    yield* subject.configure(brainToken)
     const opened = yield* subject.access.open(subject.sessionId, { unreachable: false })
     expect([opened.directory, opened.url.href, opened.generation, DateTime.toEpochMillis(opened.expiresAt)]).toEqual([
       access.directory,
@@ -90,70 +90,70 @@ it.live("asks Ren once for the session of its host token and gives the access Re
     ])
     expect(ren.calls.filter((call) => call.brainId === subject.brainId)).toEqual([
       {
-        endpoint: "environments.access",
+        endpoint: "hands.access",
         brainId: subject.brainId,
         sessionId: subject.sessionId,
-        hostToken,
+        brainToken,
         status: 200,
       },
     ])
   }),
 )
 
-it.live("uses the host token that a later model configuration stored", () =>
+it.live("uses the brain token that a later model configuration stored", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     ren.answer(subject.sessionId, () => ({ type: "not_found" }))
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.ignore)
-    const newer = yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, 7200))
+    const newer = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 7200))
     yield* subject.configure(newer)
     yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.ignore)
-    expect(ren.calls.findLast((call) => call.brainId === subject.brainId)?.hostToken).toBe(newer)
+    expect(ren.calls.findLast((call) => call.brainId === subject.brainId)?.brainToken).toBe(newer)
   }),
 )
 
 test.each<[string, number | undefined, boolean]>([
-  ["without a host token", undefined, false],
+  ["without a brain token", undefined, false],
   ["after the models are removed", 7200, true],
-  ["with an expired host token", -60, false],
+  ["with an expired brain token", -60, false],
 ])("%s the access fails at once without asking Ren, and a new configuration repairs it", (_name, lifetime, removed) =>
   Effect.gen(function* () {
     const subject = yield* build()
     const access = yield* accessFor(subject.sessionId)
     ren.answer(subject.sessionId, () => ({ type: "access", access }))
     if (lifetime !== undefined)
-      yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, lifetime)))
+      yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, lifetime)))
     if (removed) yield* subject.store.remove
-    expect(yield* subject.hostToken.isValid).toBe(false)
+    expect(yield* subject.brainToken.isValid).toBe(false)
     const error = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)
-    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "the brain has no valid host token"])
+    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "the brain has no valid token"])
     expect(ren.calls.filter((call) => call.brainId === subject.brainId)).toEqual([])
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     expect([
-      yield* subject.hostToken.isValid,
+      yield* subject.brainToken.isValid,
       (yield* subject.access.open(subject.sessionId, { unreachable: false })).url.href,
     ]).toEqual([true, access.url.href])
   }).pipe(Effect.scoped, Effect.runPromise),
 )
 
-it.live("a host token that Ren refuses is not a revoke: it is Ren does not answer, and the token is dropped", () =>
+it.live("a brain token that Ren refuses is not a revoke: it is Ren does not answer, and the token is dropped", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     ren.refuseHosts(true)
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const error = yield* subject.access
       .open(subject.sessionId, { unreachable: false })
       .pipe(Effect.flip, Effect.ensuring(Effect.sync(() => ren.refuseHosts(false))))
     expect(error._tag).toBe("HandAccess.Unavailable")
-    expect(yield* subject.store.readHostToken).toEqual(Option.none())
+    expect(yield* subject.store.readBrainToken).toEqual(Option.none())
   }),
 )
 
 it.live("Ren's no access is NotFound, and a sandbox Ren cannot give is unavailable with Ren's cause", () =>
   Effect.gen(function* () {
     const subject = yield* build()
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     ren.answer(subject.sessionId, () => ({ type: "not_found" }))
     expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip))._tag).toBe(
       "HandAccess.NotFound",
@@ -169,7 +169,7 @@ it.live("a refused connection to Ren fails at once and is not NotFound", () =>
     const relay = yield* Relay.make(Relay.portOf(ren.url))
     yield* relay.refuse(true)
     const subject = yield* build(relay.url)
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     expect((yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip))._tag).toBe(
       "HandAccess.Unavailable",
     )
@@ -182,7 +182,7 @@ it.effect("while Ren answers that the hand is starting, the access asks again ev
     const access = yield* accessFor(subject.sessionId)
     const answers = [{ type: "starting" } as const, { type: "starting" } as const]
     ren.answer(subject.sessionId, () => answers.shift() ?? { type: "access", access })
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const opening = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.forkScoped)
     yield* Probe.advanceUntil(
       Effect.sync(() => opening.pollUnsafe() !== undefined),
@@ -205,7 +205,7 @@ it.live("a connection lost on the way is asked again once at once, not a Ren tha
       },
     ]
     ren.answer(subject.sessionId, () => (answers.shift() ?? (() => ({ type: "access", access }) as const))())
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const opened = yield* subject.access.open(subject.sessionId, { unreachable: false })
     expect([opened.url.href, ren.accessCalls(subject.sessionId)]).toEqual([access.url.href, 2])
   }),
@@ -224,7 +224,7 @@ it.effect("a connection lost after Ren said the hand is starting is asked again,
       },
     ]
     ren.answer(subject.sessionId, () => (answers.shift() ?? (() => ({ type: "access", access }) as const))())
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const opening = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.forkScoped)
     yield* Probe.advanceUntil(
       Effect.sync(() => opening.pollUnsafe() !== undefined),
@@ -239,13 +239,13 @@ it.effect("a hand that is still starting after 3 minutes fails the access as una
   Effect.gen(function* () {
     const subject = yield* build()
     ren.answer(subject.sessionId, () => ({ type: "starting" }))
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const opening = yield* subject.access
       .open(subject.sessionId, { unreachable: false })
       .pipe(Effect.flip, Effect.forkScoped)
     yield* Probe.advanceUntil(
       Effect.sync(() => opening.pollUnsafe() !== undefined),
-      Duration.sum(HostAccess.handStartsWithin, Duration.seconds(30)),
+      Duration.sum(RenClient.handStartsWithin, Duration.seconds(30)),
     )
     const error = yield* Fiber.join(opening)
     expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "The hand did not start within 3 minutes"])
@@ -253,13 +253,13 @@ it.effect("a hand that is still starting after 3 minutes fails the access as una
 )
 
 it.live(
-  "50 calls in the renewal window of the host token make one host.refresh and all use the new token, which is stored",
+  "50 calls in the renewal window of the brain token make one host.refresh and all use the new token, which is stored",
   () =>
     Effect.gen(function* () {
       const subject = yield* build()
       const access = yield* accessFor(subject.sessionId)
       ren.answer(subject.sessionId, () => ({ type: "access", access }))
-      const expiring = yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, 120))
+      const expiring = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 120))
       yield* subject.configure(expiring)
       const opened = yield* Effect.forEach(
         Array.from({ length: 50 }),
@@ -270,41 +270,39 @@ it.live(
       )
       const calls = ren.calls.filter((call) => call.brainId === subject.brainId)
       expect(opened).toHaveLength(50)
-      const refreshes = calls.filter((call) => call.endpoint === "host.refresh")
-      expect(refreshes.map((call) => call.hostToken)).toEqual([expiring])
-      expect(new Set(calls.map((call) => call.endpoint))).toEqual(new Set(["host.refresh", "environments.access"]))
-      const used = new Set(
-        calls.filter((call) => call.endpoint === "environments.access").map((call) => call.hostToken),
-      )
+      const refreshes = calls.filter((call) => call.endpoint === "token.refresh")
+      expect(refreshes.map((call) => call.brainToken)).toEqual([expiring])
+      expect(new Set(calls.map((call) => call.endpoint))).toEqual(new Set(["token.refresh", "hands.access"]))
+      const used = new Set(calls.filter((call) => call.endpoint === "hands.access").map((call) => call.brainToken))
       expect([used.size, used.has(expiring)]).toEqual([1, false])
-      expect(Option.getOrUndefined(yield* subject.store.readHostToken)).toBe([...used][0])
+      expect(Option.getOrUndefined(yield* subject.store.readBrainToken)).toBe([...used][0])
     }),
 )
 
-it.live("a host token configured while the host token is being renewed wins, with no failure", () =>
+it.live("a brain token configured while the brain token is being renewed wins, with no failure", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     const access = yield* accessFor(subject.sessionId)
     ren.answer(subject.sessionId, () => ({ type: "access", access }))
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, 120)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 120)))
     const gate = Promise.withResolvers<void>()
     ren.holdRefresh(() => gate.promise)
     const opening = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.forkScoped)
     yield* Effect.promise(() => ren.reached(subject.brainId))
-    const newer = yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, 7200))
+    const newer = yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 7200))
     yield* subject.configure(newer)
     gate.resolve()
     yield* Fiber.join(opening).pipe(Effect.ensuring(Effect.sync(() => ren.holdRefresh(undefined))))
-    expect(ren.calls.findLast((call) => call.endpoint === "environments.access")?.hostToken).toBe(newer)
-    expect(yield* subject.store.readHostToken).toEqual(Option.some(newer))
+    expect(ren.calls.findLast((call) => call.endpoint === "hands.access")?.brainToken).toBe(newer)
+    expect(yield* subject.store.readBrainToken).toEqual(Option.some(newer))
   }),
 )
 
-it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on one Ren Host API call", () =>
+it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on one Ren API call", () =>
   Effect.gen(function* () {
     const subject = yield* build()
     ren.answer(subject.sessionId, () => ({ type: "hold" }))
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
     const environments = Context.get(
       yield* Layer.build(
         HandConnections.layer.pipe(
@@ -321,7 +319,7 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
       { concurrency: "unbounded" },
     ).pipe(Effect.forkScoped)
     yield* Effect.promise(() => ren.reached(subject.brainId))
-    yield* TestClock.adjust(HostToken.renAnswersWithin)
+    yield* TestClock.adjust(CurrentToken.renAnswersWithin)
     const errors = yield* Fiber.join(calls)
     expect(
       errors.filter(
@@ -332,13 +330,13 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
   }),
 )
 
-it.live("the brain's own storage holds only the models and the host token, never a binding", () =>
+it.live("the brain's own storage holds only the models and the brain token, never a binding", () =>
   Effect.gen(function* () {
     const stored = new Map<string, string>()
     const subject = yield* build(ren.url, stored)
     const access = yield* accessFor(subject.sessionId)
     ren.answer(subject.sessionId, () => ({ type: "access", access }))
-    yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId, 120)))
+    yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId, 120)))
     yield* subject.access.open(subject.sessionId, { unreachable: false })
     expect([...stored.keys()].toSorted()).toEqual(["ren:host-token", "ren:models"])
     expect([...stored.values()].filter((value) => value.includes(Redacted.value(access.token)))).toEqual([])

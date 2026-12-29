@@ -42,7 +42,7 @@ import { Brain } from "../../brain.js"
 import { ChatSettings } from "../../chat-settings.js"
 import { GitSources } from "../../git-sources.js"
 import { HarnessStorage } from "../../harness-storage.js"
-import { HostToken } from "../../host-token.js"
+import { CurrentToken } from "../../current-token.js"
 import { ModelRefresh } from "../../model-refresh.js"
 import { ModelCatalog } from "../../model-catalog.js"
 import { RenAddress } from "../../ren-address.js"
@@ -487,7 +487,7 @@ type Opener = (
   apps: Option.Option<AppCatalog.Info>,
   channels: ReadonlyArray<Channel.Provider>,
   ren: Option.Option<OpenCodeMcp.RenAccess>,
-  host: { readonly egress: boolean; readonly isRemoteHand: boolean; readonly sources: GitSources.Interface },
+  options: { readonly egress: boolean; readonly isRemoteHand: boolean; readonly sources: GitSources.Interface },
 ) => Effect.Effect<OpenCodeServer.Instance, Error, Scope.Scope>
 
 export const layerWith = (opener: Opener) =>
@@ -502,12 +502,12 @@ export const layerWith = (opener: Opener) =>
       const channels = yield* Effect.serviceOption(ChannelStore.Service)
       const memory = yield* Effect.serviceOption(MemoryStore.Service)
       const address = yield* Effect.serviceOption(RenAddress.Service)
-      const hostToken = yield* Effect.serviceOption(HostToken.Service)
+      const brainToken = yield* Effect.serviceOption(CurrentToken.Service)
       const found = yield* Effect.serviceOption(GitSources.Service)
       const sources = Option.isSome(found) ? found.value : yield* GitSources.make()
       const ren =
-        brain.vars.REN_URL && Option.isSome(address) && Option.isSome(hostToken)
-          ? Option.some({ address: address.value.current, token: hostToken.value.current })
+        brain.vars.REN_URL && Option.isSome(address) && Option.isSome(brainToken)
+          ? Option.some({ address: address.value.current, token: brainToken.value.current })
           : Option.none()
       const prepare = HarnessStorage.prepare(version).pipe(
         Effect.provideService(BrainStorage.Service, yield* BrainStorage.Service),
@@ -553,16 +553,16 @@ export const layerWith = (opener: Opener) =>
   )
 
 export const layerProcess = (database: string, confinement: RenPlugin.Confinement) =>
-  layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, host) =>
+  layerWith((endpoints, refreshKey, connections, config, settings, apps, channels, ren, options) =>
     OpenCodeServer.openProcess(database, config, endpoints, refreshKey, connections, {
       saved: Option.map(settings, (each) => each.saved),
       apps,
       channels,
       ren,
-      egress: host.egress,
-      sources: host.sources,
+      egress: options.egress,
+      sources: options.sources,
       directoryOf: (sessionId) => `${confinement.workspace}/${sessionId}`,
-      isRemoteHand: host.isRemoteHand,
+      isRemoteHand: options.isRemoteHand,
       confinement: {
         workspace: confinement.workspace,
         allow: [

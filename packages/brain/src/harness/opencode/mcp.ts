@@ -5,12 +5,12 @@ import { Mcp } from "@opencode/schema/mcp"
 import { AppMcp } from "../../app-mcp.js"
 import { UsageClaims } from "../../usage-claims.js"
 import { BrainToken } from "@ren/brain-api/brain-token"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"
 import { Models } from "@ren/schema/models"
 import { Clock, Duration, Effect, Equal, FiberHandle, Option, Ref, Schedule, Semaphore } from "effect"
-import { HostToken } from "../../host-token.js"
+import { CurrentToken } from "../../current-token.js"
 import { OpenCodeChat } from "./chat.js"
 import type { OpenCodeExecution } from "./execution.js"
 
@@ -180,7 +180,10 @@ export const make = Effect.fnUntraced(function* (input: {
     Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis
       const kept = Option.filter(yield* Ref.get(presented), (token) =>
-        Option.exists(BrainToken.expiry(token), (exp) => exp * 1000 - now > Duration.toMillis(HostToken.refreshBefore)),
+        Option.exists(
+          BrainToken.expiry(token),
+          (exp) => exp * 1000 - now > Duration.toMillis(CurrentToken.refreshBefore),
+        ),
       )
       const token = Option.isSome(kept) ? kept : yield* ren.token
       yield* Ref.set(presented, token)
@@ -194,7 +197,7 @@ export const make = Effect.fnUntraced(function* (input: {
     const current = yield* Ref.get(speaker)
     const headers = {
       Authorization: `Bearer ${token.value}`,
-      [HostMcp.sessionHeader]: input.sessionId,
+      [BrainMcp.sessionHeader]: input.sessionId,
     }
     const base = address.value.replace(/\/$/u, "")
     return [
@@ -202,10 +205,10 @@ export const make = Effect.fnUntraced(function* (input: {
         name: renServer,
         config: new Mcp.RemoteConfig({
           type: "remote",
-          url: `${base}${HostMcp.path}`,
+          url: `${base}${BrainMcp.path}`,
           protocol: "2026-07-28",
           oauth: false,
-          headers: { ...headers, ...(Option.isSome(current) && { [HostMcp.userHeader]: current.value.userID }) },
+          headers: { ...headers, ...(Option.isSome(current) && { [BrainMcp.userHeader]: current.value.userID }) },
         }),
         within: 2 * openCodeTimeout,
       },
@@ -213,7 +216,7 @@ export const make = Effect.fnUntraced(function* (input: {
         name: provider,
         config: new Mcp.RemoteConfig({
           type: "remote",
-          url: `${base}${HostMcp.channelPath(provider)}`,
+          url: `${base}${BrainMcp.channelPath(provider)}`,
           protocol: "2026-07-28",
           oauth: false,
           headers,

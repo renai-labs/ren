@@ -1,7 +1,7 @@
 export * as SlackBot from "./slack-bot.js"
 
 import { Database } from "@ren/db/database"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import type { Auth } from "@ren/schema/auth"
 import { Channel } from "@ren/schema/channel"
 import { IntakeThread } from "@ren/schema/intake-thread"
@@ -288,7 +288,7 @@ const UploadUrl = Schema.Struct({ upload_url: Schema.String, file_id: Schema.Str
 
 const Ok = Schema.Struct({})
 
-const posting = HostMcp.channelServers.slack?.posting ?? []
+const posting = BrainMcp.channelServers.slack?.posting ?? []
 
 const destructive = new Set(["delete_message", "update_canvas"])
 

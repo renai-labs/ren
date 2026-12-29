@@ -33,7 +33,7 @@ const brains = await Effect.runPromise(
     const client = yield* BrainClient.Service
     return yield* Effect.forEach(rows, (row) =>
       Effect.map(
-        client.hostToken({ brainId: row.id, generation: row.generation, organizationId: row.organization_id }),
+        client.brainToken({ brainId: row.id, generation: row.generation, organizationId: row.organization_id }),
         (token) => ({ sessionId: row.session_id, token }),
       ),
     )

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test"
 import { SQL } from "bun"
-import { hostTokenHeader } from "@ren/brain-api/brain-api"
+import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Sync } from "@ren/schema/sync"
 import { OpenCodeDriver, Shared, TestToken, Wrangler } from "@ren/brain/testing"
 import { Brains } from "@ren/core/brains"
@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm"
 import { Deferred, Effect, Queue, Schema } from "effect"
 import { HttpServer } from "effect/http"
 import { SqlClient } from "effect/sql"
-import { brainKey, hostToken, sign } from "./lib/app.js"
+import { brainKey, brainToken, sign } from "./lib/app.js"
 import { Proxy } from "./lib/proxy.js"
 import { SyncTest } from "./lib/sync.js"
 
@@ -255,15 +255,15 @@ describe("brain sync", () => {
   )
 
   it.live(
-    "a brain whose host token expired cannot sync, and the next call from Ren brings a token that completes it",
+    "a brain whose brain token expired cannot sync, and the next call from Ren brings a token that completes it",
     () =>
       Effect.gen(function* () {
         const subject = yield* setup()
         yield* Seed.session(subject.owner, { sessionId: subject.id })
-        const expired = yield* hostToken(subject.brainId, subject.owner.organizationId, { exp: seconds(-120) })
+        const expired = yield* brainToken(subject.brainId, subject.owner.organizationId, { exp: seconds(-120) })
         const greeted = yield* Effect.promise(() =>
           fetch(`${wrangler().url}/ren/state`, {
-            headers: { authorization: subject.client, [hostTokenHeader]: expired },
+            headers: { authorization: subject.client, [brainTokenHeader]: expired },
           }),
         )
         expect(greeted.status).toBe(200)

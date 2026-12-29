@@ -11,7 +11,7 @@ const vendored = {
 const serverOnly = {
   regex: "^@ren/(core|db|server|brain-api|hand-api)(/|$)",
   message:
-    "Client-side packages never import core, db, server or the internal Host and Environment APIs. Go through @ren/client.",
+    "Client-side packages never import core, db, server or the internal APIs of brains and hands. Go through @ren/client.",
 }
 const platformImports = {
   regex: `^(node:|bun(:|$)|(${builtinModules.filter((name) => !name.startsWith("node:")).join("|")})(/|$))`,
@@ -46,13 +46,12 @@ const packageBoundaries: ReadonlyArray<{
   {
     files: ["packages/brain-api/**"],
     group: only(["schema"]),
-    message: "The Host API depends only on schema. It holds BrainApi and RenHostApi.",
+    message: "The brain API depends only on schema. It holds BrainApi and RenApi, the calls between Ren and a brain.",
   },
   {
     files: ["packages/hand-api/**"],
     group: only(["schema"]),
-    message:
-      "The Environment API depends only on schema. Ren signs its tokens, a brain calls it and an executor serves it.",
+    message: "The Hand API depends only on schema. Ren signs its tokens, a brain calls it and an executor serves it.",
   },
   {
     files: ["packages/brain/**"],
@@ -63,7 +62,7 @@ const packageBoundaries: ReadonlyArray<{
       "!@ren/protocol/errors",
     ],
     message:
-      "The brain depends only on schema, telemetry, the Host API, the Hand API, opencode-transcript and the Chat API; tests may start an executor.",
+      "The brain depends only on schema, telemetry, brain-api, the Hand API, opencode-transcript and the Chat API; tests may start an executor.",
   },
   {
     files: ["packages/brain/src/**"],
@@ -78,8 +77,7 @@ const packageBoundaries: ReadonlyArray<{
   {
     files: ["packages/executor/**"],
     group: only(["schema", "hand-api", "telemetry"]),
-    message:
-      "The executor runs on an environment's machine. It depends only on schema, telemetry and the Environment API.",
+    message: "The executor runs on a hand. It depends only on schema, telemetry and the Hand API.",
   },
   {
     files: ["packages/opencode-transcript/**"],

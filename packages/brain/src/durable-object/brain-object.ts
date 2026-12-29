@@ -9,7 +9,7 @@ import { Chat } from "../chat.js"
 import { ChatSettings } from "../chat-settings.js"
 import { CodeUpdate } from "../code-update.js"
 import { Env } from "../env.js"
-import { HostAccess } from "../host-access.js"
+import { RenClient } from "../ren-client.js"
 import { HotReload } from "../hot-reload.js"
 import { Restore } from "../restore.js"
 import { Sync } from "../sync.js"
@@ -56,7 +56,7 @@ export class BrainObject extends DurableObject {
           Layer.provide(DurableObjectHarnessStorage.layer(this.ctx.storage)),
         ),
       ),
-      Layer.provideMerge(HostAccess.connections),
+      Layer.provideMerge(RenClient.connections),
       Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
       Layer.provideMerge(base(this.ctx.storage, this.ctx.id.name, this.env)),
     ),

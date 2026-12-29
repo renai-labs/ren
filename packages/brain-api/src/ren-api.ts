@@ -14,38 +14,38 @@ import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
 import { Context, Effect, Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiMiddleware, HttpApiSecurity, OpenApi } from "effect/http-api"
-import { Host } from "./host.js"
+import { BrainToken } from "./brain-token.js"
 import {
   ArtifactConflictError,
   ArtifactFailedError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
-  EnvironmentNotFoundError,
-  EnvironmentStartingError,
-  EnvironmentUnavailableError,
+  HandNotFoundError,
+  HandStartingError,
+  HandUnavailableError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsUnavailableError,
   UnauthorizedError,
 } from "./errors.js"
 
-export class CurrentHost extends Context.Service<
-  CurrentHost,
+export class CallingBrain extends Context.Service<
+  CallingBrain,
   {
     readonly brainId: Brain.ID
     readonly organizationId: Auth.OrganizationID
     readonly spaceId: Space.ID
     readonly generation: number
   }
->()("@ren/brain-api/CurrentHost") {}
+>()("@ren/brain-api/CallingBrain") {}
 
-export class HostAuthentication extends HttpApiMiddleware.Service<HostAuthentication, { provides: CurrentHost }>()(
-  "@ren/brain-api/HostAuthentication",
+export class BrainAuthentication extends HttpApiMiddleware.Service<BrainAuthentication, { provides: CallingBrain }>()(
+  "@ren/brain-api/BrainAuthentication",
   {
     error: [UnauthorizedError, ForbiddenError, GenerationRetiredError],
     security: {
       bearer: HttpApiSecurity.bearer.pipe(
-        HttpApiSecurity.annotate(OpenApi.Description, "The brain's host token, signed by Ren."),
+        HttpApiSecurity.annotate(OpenApi.Description, "The brain's token, signed by Ren."),
       ),
     },
   },
@@ -66,7 +66,7 @@ export const PullSession = Schema.Struct({
     description:
       "A person asked for the chat’s files or diff since the last pull. Ren keeps the chat’s place on its hand, as for a turn. An older brain leaves it out.",
   }),
-}).annotate({ identifier: "Host.PullSession" })
+}).annotate({ identifier: "RenApi.PullSession" })
 
 export interface PullRequest extends Schema.Schema.Type<typeof PullRequest> {}
 export const PullRequest = Schema.Struct({
@@ -84,7 +84,7 @@ export const PullRequest = Schema.Struct({
     description:
       "The fingerprint of the app catalog that the brain got from Ren since it started, and saved. Omitted before that, and by an older brain: Ren then sends the catalog.",
   }),
-}).annotate({ identifier: "Host.PullRequest" })
+}).annotate({ identifier: "RenApi.PullRequest" })
 
 export interface PullEnv extends Schema.Schema.Type<typeof PullEnv> {}
 export const PullEnv = Schema.Struct({
@@ -96,15 +96,15 @@ export const PullEnv = Schema.Struct({
     .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({})))
     .annotate({
       description:
-        "Env vars that hold a ren:<LABEL> placeholder, which only the egress makes work: `LABEL=ren:LABEL` for each key that reaches the brain (A35), and the git header for GitHub. The brain gives them only to an environment behind the egress (R19).",
+        "Env vars that hold a ren:<LABEL> placeholder, which only the egress makes work: `LABEL=ren:LABEL` for each key that reaches the brain (A35), and the git header for GitHub. The brain gives them only to a hand behind the egress (R19).",
     }),
-}).annotate({ identifier: "Host.PullEnv", description: "The env vars of the brain’s processes." })
+}).annotate({ identifier: "RenApi.PullEnv", description: "The env vars of the brain’s processes." })
 
 export interface PullApps extends Schema.Schema.Type<typeof PullApps> {}
 export const PullApps = Schema.Struct({
   fingerprint: Schema.String,
   catalog: AppCatalog.Catalog,
-}).annotate({ identifier: "Host.PullApps" })
+}).annotate({ identifier: "RenApi.PullApps" })
 
 export interface PullMemory extends Schema.Schema.Type<typeof PullMemory> {}
 export const PullMemory = Schema.Struct({
@@ -112,7 +112,7 @@ export const PullMemory = Schema.Struct({
   organization: Schema.NullOr(Memory.Root).annotate({ description: "Null when the organization has no root file." }),
   space: Schema.NullOr(Memory.Root).annotate({ description: "Null when the brain’s space has no root file." }),
 }).annotate({
-  identifier: "Host.PullMemory",
+  identifier: "RenApi.PullMemory",
   description: "The root files of the organization’s memory and of the brain’s space’s memory (memory M8).",
 })
 
@@ -132,7 +132,7 @@ export const PullChat = Schema.Struct({
     description:
       "The chat’s folder on its applied hand. A chat with tools and no workspace gets one there. Omitted when the chat has no tools, and by an older Ren.",
   }),
-}).annotate({ identifier: "Host.PullChat" })
+}).annotate({ identifier: "RenApi.PullChat" })
 
 export interface PullReply extends Schema.Schema.Type<typeof PullReply> {}
 export const PullReply = Schema.Struct({
@@ -173,7 +173,7 @@ export const PullReply = Schema.Struct({
     description:
       "Where the forwarder of a sandbox in split mode reads TLS. The brain writes it for its machine’s forwarder and sends it to its hands with each command. Omitted by an older Ren.",
   }),
-}).annotate({ identifier: "Host.PullReply" })
+}).annotate({ identifier: "RenApi.PullReply" })
 
 const SessionParams = { id: Session.ID }
 
@@ -188,7 +188,7 @@ const PullGroup = HttpApiGroup.make("pull")
       }),
     ),
   )
-  .middleware(HostAuthentication)
+  .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "pull" }))
 
 const ModelsGroup = HttpApiGroup.make("models")
@@ -200,16 +200,16 @@ const ModelsGroup = HttpApiGroup.make("models")
       OpenApi.annotations({
         identifier: "models.refresh",
         summary: "Refresh a brain's models",
-        description: "Grant fresh model access for the brain named by a host token.",
+        description: "Grant fresh model access for the brain named by a brain token.",
       }),
     ),
   )
-  .middleware(HostAuthentication)
+  .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "models" }))
 
-const HandsGroup = HttpApiGroup.make("environments")
+const HandsGroup = HttpApiGroup.make("hands")
   .add(
-    HttpApiEndpoint.post("environments.access", "/host/sessions/:id/environment/access", {
+    HttpApiEndpoint.post("hands.access", "/host/sessions/:id/environment/access", {
       params: SessionParams,
       query: Schema.Struct({
         unreachable: Schema.optional(
@@ -220,30 +220,30 @@ const HandsGroup = HttpApiGroup.make("environments")
         ),
       }),
       success: Hand.Access,
-      error: [EnvironmentNotFoundError, EnvironmentUnavailableError, EnvironmentStartingError],
+      error: [HandNotFoundError, HandUnavailableError, HandStartingError],
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "environments.access",
+        identifier: "hands.access",
         summary: "Get access to a session's environment",
         description:
-          "Name the environment and directory of a session of the brain, with a fresh environment token. Ren checks that the session belongs to the brain of the host token. `EnvironmentStartingError` means the session’s machine is still starting: ask again in 2 s.",
+          "Name the environment and directory of a session of the brain, with a fresh environment token. Ren checks that the session belongs to the brain of the brain token. `HandStartingError` means the session’s machine is still starting: ask again in 2 s.",
       }),
     ),
   )
   .add(
-    HttpApiEndpoint.post("environments.release", "/host/sessions/:id/environment/release", {
+    HttpApiEndpoint.post("hands.renew", "/host/sessions/:id/environment/release", {
       params: SessionParams,
     }).annotateMerge(
       OpenApi.annotations({
-        identifier: "environments.release",
+        identifier: "hands.renew",
         summary: "Release a session's seat on its environment",
         description:
           "Say that a session of the brain is idle. Its seat stops counting toward its environment’s sessions per environment until its next access.",
       }),
     ),
   )
-  .middleware(HostAuthentication)
-  .annotateMerge(OpenApi.annotations({ title: "environments" }))
+  .middleware(BrainAuthentication)
+  .annotateMerge(OpenApi.annotations({ title: "hands" }))
 
 const ArtifactParams = { id: Artifact.ID }
 
@@ -334,33 +334,33 @@ const ArtifactsGroup = HttpApiGroup.make("artifacts")
       }),
     ),
   )
-  .middleware(HostAuthentication)
+  .middleware(BrainAuthentication)
   .annotateMerge(OpenApi.annotations({ title: "artifacts" }))
 
-const HostGroup = HttpApiGroup.make("host")
+const TokenGroup = HttpApiGroup.make("token")
   .add(
-    HttpApiEndpoint.post("host.refresh", "/host/token/refresh", { success: Host.Refreshed }).annotateMerge(
+    HttpApiEndpoint.post("token.refresh", "/host/token/refresh", { success: BrainToken.Refreshed }).annotateMerge(
       OpenApi.annotations({
-        identifier: "host.refresh",
-        summary: "Refresh a host token",
-        description: "Sign a fresh host token for the brain named by a valid host token.",
+        identifier: "token.refresh",
+        summary: "Refresh a brain token",
+        description: "Sign a fresh brain token for the brain named by a valid brain token.",
       }),
     ),
   )
-  .middleware(HostAuthentication)
-  .annotateMerge(OpenApi.annotations({ title: "host" }))
+  .middleware(BrainAuthentication)
+  .annotateMerge(OpenApi.annotations({ title: "token" }))
 
-export const RenHostApi = HttpApi.make("host")
+export const RenApi = HttpApi.make("ren")
   .add(PullGroup)
   .add(ModelsGroup)
   .add(HandsGroup)
   .add(ArtifactsGroup)
-  .add(HostGroup)
+  .add(TokenGroup)
   .annotateMerge(
     OpenApi.annotations({
-      title: "Ren Host API",
+      title: "Ren API",
       version: "0.0.0",
       description:
-        "Internal API a brain calls with its host token: to pull its settings and models, to refresh its model keys and host token, to get access to a session’s environment, and to publish artifacts.",
+        "Internal API a brain calls with its brain token: to pull its settings and models, to refresh its model keys and brain token, to get access to a session’s hand, and to publish artifacts.",
     }),
   )

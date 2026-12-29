@@ -13,7 +13,7 @@ import {
   SyncUnavailableError,
 } from "./errors.js"
 
-export const hostTokenHeader = "ren-host-token"
+export const brainTokenHeader = "ren-host-token"
 
 export const StartBody = Session.StartInput.mapFields((fields) => ({
   ...Struct.omit(fields, ["hand"]),
@@ -185,6 +185,6 @@ export const BrainApi = HttpApi.make("brain")
     OpenApi.annotations({
       title: "Ren Brain API",
       version: "0.0.0",
-      description: "Internal API between Ren and session hosts.",
+      description: "Internal API that Ren calls and a brain serves.",
     }),
   )

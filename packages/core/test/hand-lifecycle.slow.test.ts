@@ -145,7 +145,7 @@ const stackOf = async (config: CoreConfig) => {
 
 type Stack = Layer.Success<Awaited<ReturnType<typeof stackOf>>>
 
-// oxlint-disable-next-line ren/no-comments -- Ren is two parts here: the services the test calls, and the Ren Host API the brains call. The test can take the API down and keep calling Ren.
+// oxlint-disable-next-line ren/no-comments -- Ren is two parts here: the services the test calls, and the Ren API the brains call. The test can take the API down and keep calling Ren.
 const ren = {
   current: { target: machine() } as CoreConfig,
   services: undefined as ManagedRuntime.ManagedRuntime<Stack, unknown> | undefined,
@@ -157,7 +157,7 @@ const startApi = async () => {
   if (!services) throw new Error("Ren is not started")
   ren.api = ManagedRuntime.make(
     Host.serve(port, (endpoint, effect) =>
-      endpoint !== "environments.access"
+      endpoint !== "hands.access"
         ? effect
         : effect.pipe(
             Effect.tap((value) =>
@@ -327,7 +327,7 @@ describe("environments of chats on a local sandbox brain", () => {
     expect(lastToolResult(await templated.called(2))).toContain(join(remote, templatedId))
   })
 
-  test.todo("a turn longer than the environment token's lifetime continues, with new tokens from the Ren Host API (hangs: a command over about 3 s on a hand reached without the egress never returns)", async () => {
+  test.todo("a turn longer than the environment token's lifetime continues, with new tokens from the Ren API (hangs: a command over about 3 s on a hand reached without the egress never returns)", async () => {
     const sessionId = await started()
     const before = issued.length
     expect(await turn(sessionId, "sleep 30; echo outlived")).toBe(JSON.stringify("outlived\n"))

@@ -157,7 +157,7 @@ for (const host of hosts)
             brains.access(chat.sessionId, { userId: chat.owner.createdBy, memberId: Auth.MemberID.create() }),
           )
           const found = yield* brains
-            .accessEnvironment(
+            .accessHand(
               {
                 brainId: yield* brainOf(chat.sessionId),
                 organizationId: chat.owner.organizationId,

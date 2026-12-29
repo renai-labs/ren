@@ -42,7 +42,7 @@ import { FirstToken } from "../first-token.js"
 import { Harness } from "../harness/harness.js"
 import { HarnessStorage } from "../harness-storage.js"
 import { OpenCodeHarness } from "../harness/opencode/harness.js"
-import { HostAccess } from "../host-access.js"
+import { RenClient } from "../ren-client.js"
 import { HotReload } from "../hot-reload.js"
 import { Reconcile } from "../reconcile.js"
 import { Scheduler } from "../scheduler.js"
@@ -153,7 +153,7 @@ const runtime = ManagedRuntime.make(
         allow: ["/tmp/", ...caches.map((path) => `${path}/`)],
       }).pipe(Layer.provide(harnessStorage)),
     ),
-    Layer.provideMerge(HostAccess.connections),
+    Layer.provideMerge(RenClient.connections),
     Layer.provideMerge(Sync.layer(reader, vars.REN_URL)),
     Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
     Layer.provideMerge(PostHog.layer),

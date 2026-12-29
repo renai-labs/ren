@@ -596,7 +596,7 @@ export const layer = Layer.effect(
       Effect.forkScoped,
     )
 
-    // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its server token carries Ren's current address. Asleep brains learn it at their wake.
+    // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its Ren token carries Ren's current address. Asleep brains learn it at their wake.
     yield* Effect.gen(function* () {
       const running = yield* database.db
         .select()
@@ -749,7 +749,7 @@ export const layer = Layer.effect(
               ),
             ),
         })
-        // oxlint-disable-next-line ren/no-comments -- One transaction retires the generation, so the old machine's host token, pulls and late syncs fail from here, and stops the brain until new work or a person's Retry.
+        // oxlint-disable-next-line ren/no-comments -- One transaction retires the generation, so the old machine's brain token, pulls and late syncs fail from here, and stops the brain until new work or a person's Retry.
         const old = yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {

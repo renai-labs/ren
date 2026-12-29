@@ -19,7 +19,7 @@ import { Signer } from "@ren/core/signer"
 import { GitHubServer, Seed, TestDrives, testEffect } from "@ren/core/testing"
 import { Testing } from "@ren/db/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import { HandConnections } from "@ren/brain/hand/connections"
 import { HandSession } from "@ren/brain/hand/session"
 import { GitHubHost } from "@ren/brain/git/github"
@@ -75,7 +75,7 @@ const upstream = Bun.serve({
       path: url.pathname,
       query: url.search,
       authorization: request.headers.get("authorization"),
-      chat: [request.headers.get(HostMcp.sessionHeader), request.headers.get(HostMcp.userHeader)],
+      chat: [request.headers.get(BrainMcp.sessionHeader), request.headers.get(BrainMcp.userHeader)],
       body: await request.text(),
       renHeaders: [...request.headers.keys()].filter((name) => name.toLowerCase().startsWith("x-ren-")),
     })
@@ -625,7 +625,7 @@ describe("egress (iron-proxy fork) with Ren", () => {
     }),
   )
 
-  it.live("a call to Ren's host reaches Ren with the brain's host token, which the brain never holds", () =>
+  it.live("a call to Ren's host reaches Ren with the brain's token, which the brain never holds", () =>
     Effect.gen(function* () {
       const found = yield* setup()
       const reply = yield* Effect.promise(() =>
@@ -645,7 +645,7 @@ describe("egress (iron-proxy fork) with Ren", () => {
     }),
   )
 
-  it.live("a Ren MCP call reaches Ren with the brain's host token and keeps the chat headers", () =>
+  it.live("a Ren MCP call reaches Ren with the brain's token and keeps the chat headers", () =>
     Effect.gen(function* () {
       const found = yield* setup()
       yield* Effect.promise(() =>
@@ -656,9 +656,9 @@ describe("egress (iron-proxy fork) with Ren", () => {
           "-H",
           "'Authorization: Bearer ren:REN'",
           "-H",
-          `'${HostMcp.sessionHeader}: ses_chat'`,
+          `'${BrainMcp.sessionHeader}: ses_chat'`,
           "-H",
-          `'${HostMcp.userHeader}: usr_sender'`,
+          `'${BrainMcp.userHeader}: usr_sender'`,
           at("/mcp", "ren.test"),
         ]),
       )

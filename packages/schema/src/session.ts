@@ -197,14 +197,6 @@ export const ClientAccess = Schema.Union([
 ]).annotate({ identifier: "Session.ClientAccess" })
 export type ClientAccess = typeof ClientAccess.Type
 
-export interface HostState extends Schema.Schema.Type<typeof HostState> {}
-export const HostState = Schema.Struct({
-  isOpen: Schema.Boolean,
-  holders: Schema.Int,
-  waitingSince: Schema.NullOr(Schema.DateTimeUtc),
-  nextReconcileAt: Schema.NullOr(Schema.DateTimeUtc),
-}).annotate({ identifier: "Session.HostState" })
-
 export const Status = Schema.Literals(["idle", "busy"]).annotate({ identifier: "Session.Status" })
 export type Status = typeof Status.Type
 

@@ -1,10 +1,10 @@
 import { afterAll, describe, expect } from "bun:test"
 import { Seed, testEffect } from "@ren/core/testing"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import { Brain } from "@ren/schema/brain"
 import { Effect } from "effect"
 import { ApiFixture } from "./lib/api-fixture.js"
-import { config, hostToken } from "./lib/app.js"
+import { config, brainToken } from "./lib/app.js"
 import { mcp, result } from "./lib/mcp.js"
 
 const posts: Array<{ readonly blocks: ReadonlyArray<{ readonly fields?: ReadonlyArray<{ readonly text: string }> }> }> =
@@ -56,7 +56,7 @@ describe("feedback.report", () => {
       yield* Seed.ren()
       const owner = yield* Seed.owner()
       const sessionId = yield* Seed.session(owner)
-      const token = yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)
+      const token = yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)
       const answer = yield* Effect.promise(() =>
         mcp(
           api,
@@ -75,7 +75,7 @@ describe("feedback.report", () => {
           },
           {
             authorization: `Bearer ${token}`,
-            [HostMcp.sessionHeader]: sessionId,
+            [BrainMcp.sessionHeader]: sessionId,
             "mcp-protocol-version": "2026-07-28",
             "mcp-method": "tools/call",
             "mcp-name": "feedback_report",

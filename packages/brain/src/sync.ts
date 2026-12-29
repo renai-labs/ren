@@ -5,7 +5,7 @@ import { Session } from "@ren/schema/session"
 import { Clock, Context, Duration, Effect, Layer, Option, Random, Ref, Schema, type Scope } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { BrainStorage } from "./brain-storage.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { OpenCodeVersion } from "./harness/opencode/version.js"
 import { SyncClient } from "./sync-client.js"
 import { RenAddress } from "./ren-address.js"
@@ -83,13 +83,13 @@ export const layer = (reader: Effect.Effect<OpenCodeSync.Reader, never, Scope.Sc
     Service,
     Effect.gen(function* () {
       if (!url) return yield* make(Option.none())
-      const hostToken = yield* HostToken.Service
+      const brainToken = yield* CurrentToken.Service
       const storage = yield* BrainStorage.Service
       const restoring = Effect.promise(() => storage.get(restoringKey)).pipe(
         Effect.map((stored) => new Set(Schema.decodeUnknownOption(Restoring)(stored).pipe(Option.getOrElse(() => [])))),
       )
       const opened = yield* OpenCodeSync.make({
-        remote: yield* SyncClient.make(url, hostToken.current.pipe(Effect.map(Option.getOrElse(() => "")))).pipe(
+        remote: yield* SyncClient.make(url, brainToken.current.pipe(Effect.map(Option.getOrElse(() => "")))).pipe(
           Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
         ),
         reader: yield* reader,

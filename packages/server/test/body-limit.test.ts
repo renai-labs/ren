@@ -7,7 +7,7 @@ import { Brain } from "@ren/schema/brain"
 import { Effect, Layer, Schema, Stream } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http"
 import { Routes } from "../src/routes.js"
-import { config, environment, hostToken, services } from "./lib/app.js"
+import { config, environment, brainToken, services } from "./lib/app.js"
 
 const it = testEffect(
   HttpRouter.serve(Routes.layer, {
@@ -36,7 +36,7 @@ describe("body limit", () => {
         const owner = yield* Seed.owner()
         const sessionId = yield* Seed.session(owner)
         const host = {
-          authorization: `Bearer ${yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)}`,
+          authorization: `Bearer ${yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)}`,
         }
         const http = yield* HttpClient.HttpClient
         const upload = yield* http
