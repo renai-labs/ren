@@ -30,7 +30,7 @@ import {
   Schedule,
   Schema,
 } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { BrainRegistry } from "../src/brain-registry.js"
 import { CredentialCallers } from "../src/credential-callers.js"
@@ -134,6 +134,52 @@ const handIds = Effect.gen(function* () {
 })
 
 describe("Hands", () => {
+  it.live("a colocated hand holds the authenticated generation through signing and rejects a retired caller", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const session = yield* subjectIn(yield* Seed.organization())
+      const client = yield* SqlClient.SqlClient
+      const hand = {
+        brainId: session.brainId,
+        generation: session.generation,
+        hasOldId: false,
+        url: "http://localhost",
+        workspace: "/workspace",
+        egress: false,
+        canMount: false,
+      } satisfies Hands.Hand
+      const access = subject.hands.access(session, { _tag: "Own", hand: Option.some(hand) })
+      const locked = yield* Deferred.make<void>()
+      const resume = yield* Deferred.make<void>()
+      const issuing = yield* access.pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].includes("clock_timestamp()")
+            ? Deferred.succeed(locked, undefined).pipe(Effect.andThen(Deferred.await(resume)), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+        Effect.forkChild,
+      )
+      yield* Deferred.await(locked)
+      const blocked =
+        yield* client`select 1 from machine where id = ${Machine.ofBrain(session.brainId)} for update nowait`.pipe(
+          Effect.flip,
+          Effect.ensuring(Deferred.succeed(resume, undefined)),
+        )
+      expect(blocked.reason._tag).toBe("LockTimeoutError")
+      const issued = yield* Fiber.join(issuing)
+      expect(
+        Option.getOrThrow(yield* HandToken.verify([keys[0].publicKey], Redacted.value(issued.token))).brainGeneration,
+      ).toBe(1)
+      yield* Seed.updateMachine(session.brainId, { generation: 2 })
+      expect((yield* access.pipe(Effect.flip))._tag).toBe("GenerationRetiredError")
+      expect(
+        (yield* subject.hands
+          .access(session, { _tag: "Own", hand: Option.some({ ...hand, generation: 2 }) })
+          .pipe(Effect.flip))._tag,
+      ).toBe("GenerationRetiredError")
+    }),
+  )
+
   it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
     Effect.gen(function* () {
       const subject = yield* handsWith()

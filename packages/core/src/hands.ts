@@ -4,6 +4,8 @@ import { HandProvider } from "./hand-provider.js"
 import { Observability } from "@ren/schema/observability"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
+import { GenerationRetiredError } from "@ren/brain-api/errors"
+import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -50,6 +52,8 @@ interface Subject {
   readonly sessionId: Session.ID
   readonly organizationId: Auth.OrganizationID
 }
+
+type Caller = Subject & CallingBrain["Service"]
 
 export interface Placement {
   readonly organizationId: Auth.OrganizationID
@@ -105,10 +109,10 @@ export interface Interface {
   readonly workspaceOf: (provider: MachineProvider.ID) => string
   // oxlint-disable-next-line ren/no-comments -- `unreachable` when the brain could not reach the session's hand at its last URL; Ren checks that machine first.
   readonly access: (
-    subject: Subject,
+    subject: Caller,
     applied: Applied,
     options?: { readonly unreachable?: boolean },
-  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting>
+  ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError>
   // oxlint-disable-next-line ren/no-comments -- A turn, or a file or diff request, of each chat: a chat that holds a reservation on its machine keeps it for 3 more days. An expired reservation is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void, MachineRows.Contended>
   readonly keepAwake: (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) => Effect.Effect<void>
@@ -218,19 +222,48 @@ export const layer = Layer.effect(
       Effect.map((publicKeys) => ({ publicKeys })),
       Effect.orDie,
     )
-    const signToken = Effect.fnUntraced(function* (
-      machine: { readonly hasOldId: boolean },
-      subject: Omit<HandToken.Claims, "typ" | "kid" | "iat" | "exp">,
-    ) {
-      const now = yield* Clock.currentTimeMillis
-      const iat = Math.floor(now / 1000)
-      const exp = Math.floor((now + Duration.toMillis(lifetime)) / 1000)
-      const claims = { ...subject, iat, exp }
-      const token = yield* signer
-        .sign("hand", machine.hasOldId ? HandToken.oldPayload(claims) : HandToken.payload(claims))
-        .pipe(Effect.orDie)
-      return { token: Redacted.make(token), expiresAt: DateTime.makeUnsafe(exp * 1000) }
-    })
+    const retired = new GenerationRetiredError({ message: "The calling brain generation has retired." })
+    // oxlint-disable-next-line ren/no-comments -- Assignment and wake can outlast the calling brain. Lock its generation before reading the database clock and hold it through signing.
+    const signToken = (caller: Caller, machine: Machine.ID, target: Pick<Target, "hasOldId" | "generation">) =>
+      database.transaction((transaction) =>
+        Effect.gen(function* () {
+          const brain = Database.Schema.brain
+          const currentBrain = yield* transaction
+            .select({ id: brain.id })
+            .from(brain)
+            .innerJoin(table, eq(table.id, brain.machine_id))
+            .where(
+              and(
+                eq(brain.id, caller.brainId),
+                eq(brain.organization_id, caller.organizationId),
+                eq(brain.space_id, caller.spaceId),
+                eq(table.generation, caller.generation),
+              ),
+            )
+            .for("share")
+          if (!currentBrain.length) return yield* retired
+          const chat = (yield* transaction
+            .select({ now: sql<number>`extract(epoch from clock_timestamp()) * 1000`.mapWith(Number) })
+            .from(chats)
+            .where(and(eq(chats.id, caller.sessionId), eq(chats.brain_id, caller.brainId)))
+            .for("key share")).at(0)
+          if (!chat) return yield* new NotFound({ message: "The chat is no longer on this brain." })
+          const iat = Math.floor(chat.now / 1000)
+          const exp = Math.floor((chat.now + Duration.toMillis(lifetime)) / 1000)
+          const claims = {
+            machine,
+            generation: target.generation,
+            brain: caller.brainId,
+            brainGeneration: caller.generation,
+            iat,
+            exp,
+          }
+          const token = yield* signer
+            .sign("hand", target.hasOldId ? HandToken.oldPayload(claims) : HandToken.payload(claims))
+            .pipe(Effect.orDie)
+          return { token: Redacted.make(token), expiresAt: DateTime.makeUnsafe(exp * 1000) }
+        }),
+      )
 
     const handDirectory = (hand: Hand, sessionId: Session.ID) => `${hand.workspace}/${sessionId}`
 
@@ -253,7 +286,7 @@ export const layer = Layer.effect(
       return provider.value
     })
 
-    const assign = Effect.fn("Hands.assign")(function* (subject: Subject) {
+    const assign = Effect.fn("Hands.assign")(function* (subject: Caller) {
       yield* Effect.annotateCurrentSpan({
         "ren.session.id": subject.sessionId,
         "ren.organization.id": subject.organizationId,
@@ -269,16 +302,13 @@ export const layer = Layer.effect(
               machineId: sessions.machine_id,
               target: sessions.target,
               reservedUntil: sessions.reserved_until,
-              brainId: chats.brain_id,
-              brainGeneration: table.generation,
             })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
-            .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
-            .innerJoin(table, eq(table.id, Database.Schema.brain.machine_id))
             .where(
               and(
                 eq(sessions.session_id, subject.sessionId),
+                eq(chats.brain_id, subject.brainId),
                 current,
                 eq(chats.organization_id, subject.organizationId),
               ),
@@ -345,7 +375,7 @@ export const layer = Layer.effect(
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(and(eq(sessions.session_id, subject.sessionId), current))
-          return { machineId, brainId: session.brainId, brainGeneration: session.brainGeneration }
+          return machineId
         }),
       )
     }, Observability.Trace.handAssign)
@@ -607,16 +637,12 @@ export const layer = Layer.effect(
       return yield* new Starting({ message: `The environment ${machineId} is ${next.phase}` })
     })
 
-    const ownAccess = Effect.fnUntraced(function* (subject: Subject, hand: Hand) {
+    const ownAccess = Effect.fnUntraced(function* (subject: Caller, hand: Hand) {
+      if (hand.brainId !== subject.brainId || hand.generation !== subject.generation) return yield* retired
       return {
         directory: handDirectory(hand, subject.sessionId),
         url: new URL(hand.url),
-        ...(yield* signToken(hand, {
-          machine: Machine.ofBrain(hand.brainId),
-          generation: hand.generation,
-          brain: hand.brainId,
-          brainGeneration: hand.generation,
-        })),
+        ...(yield* signToken(subject, Machine.ofBrain(hand.brainId), hand)),
         generation: hand.generation,
         egress: hand.egress,
         sharedDirectory: `${hand.workspace}/.ren`,
@@ -624,10 +650,10 @@ export const layer = Layer.effect(
     })
 
     const access = Effect.fn("Hands.access")(function* (
-      subject: Subject,
+      subject: Caller,
       applied: Applied,
       options: { readonly unreachable?: boolean } = {},
-    ): Effect.fn.Return<Hand.Access, NotFound | Unavailable | Starting> {
+    ): Effect.fn.Return<Hand.Access, NotFound | Unavailable | Starting | GenerationRetiredError> {
       if (applied._tag === "None") return yield* new NotFound({ message: `Session ${subject.sessionId} has no hand` })
       if (applied._tag === "Own") {
         if (Option.isNone(applied.hand))
@@ -647,8 +673,8 @@ export const layer = Layer.effect(
         })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
-      if (options.unreachable) yield* hands.check(assigned.machineId)
-      const target = yield* ready(assigned.machineId).pipe(
+      if (options.unreachable) yield* hands.check(assigned)
+      const target = yield* ready(assigned).pipe(
         Effect.catchTag("Hands.Unavailable", (error) =>
           Effect.fail(
             new Unavailable({
@@ -660,12 +686,7 @@ export const layer = Layer.effect(
       return {
         directory: directoryOf(provider.value, subject.sessionId),
         url: new URL(target.url),
-        ...(yield* signToken(target, {
-          machine: assigned.machineId,
-          generation: target.generation,
-          brain: assigned.brainId,
-          brainGeneration: assigned.brainGeneration,
-        })),
+        ...(yield* signToken(subject, assigned, target)),
         generation: target.generation,
         egress: target.egress,
         // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.

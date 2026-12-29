@@ -8,6 +8,8 @@ import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { StartBody } from "@ren/brain-api/brain-api"
 import { BrainToken } from "@ren/brain-api/brain-token"
+import { HandToken } from "@ren/hand-api/hand-token"
+import { Hand } from "@ren/schema/hand"
 import type { PullRequest } from "@ren/brain-api/ren-api"
 import { SessionHand } from "@ren/schema/session-hand"
 import { Machine } from "@ren/schema/machine"
@@ -35,7 +37,7 @@ import {
   Schema,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { Access } from "../src/access.js"
 import { App } from "../src/app.js"
@@ -741,8 +743,11 @@ describe("BrainHost hands", () => {
     })
     return { starts, url: server.url.origin }
   })
-  const hostWith = Effect.fnUntraced(function* (brainUrl: string) {
-    const keys = yield* Signature.generate("env")
+  const hostWith = Effect.fnUntraced(function* (
+    brainUrl: string,
+    signing?: Effect.Success<ReturnType<typeof Signature.generate>>,
+  ) {
+    const keys = signing ?? (yield* Signature.generate("env"))
     const probe = yield* TestProvider.make()
     const hands = yield* Layer.build(
       Layer.fresh(
@@ -811,6 +816,66 @@ describe("BrainHost hands", () => {
 
   const remote = (environmentTemplateId: MachineTemplate.ID) =>
     ({ placement: "remote", environmentTemplateId }) as const
+
+  it.live("both hand token forms require the generation that authenticated, even if it changes during assignment", () =>
+    Effect.gen(function* () {
+      const keys = yield* Signature.generate("env")
+      const context = yield* hostWith((yield* recordingBrain()).url, keys)
+      const brain = Context.get(context, Brains.Service)
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(
+        ["environment", "hand"] as const,
+        Effect.fnUntraced(function* (typ) {
+          const subject = yield* seeded
+          const brainId = Brain.ofSession(subject.sessionId)
+          const template = yield* Seed.machineTemplate(subject.owner.organizationId)
+          const caller = { ...subject.owner, brainId, generation: 6 }
+          yield* Seed.updateMachine(brainId, { generation: caller.generation })
+          yield* sql`update brain set hand = ${JSON.stringify({ placement: "remote", version: Seed.version(template) })} where id = ${brainId}`
+          yield* Context.get(context, Hands.Service).bind(
+            { ...subject.owner, sessionId: subject.sessionId },
+            Seed.version(template),
+          )
+          const machineId = yield* Seed.hand(subject.owner.spaceId, template, {
+            ...(typ === "environment" && { old_id: Hand.ID.create() }),
+            url: "http://localhost",
+            phase: "ready",
+            generation: 3,
+            keep_alive_until: new Date(Date.now() + 60_000),
+          })
+          const assigned = yield* Latch.make()
+          const resume = yield* Latch.make()
+          const stale = brain.accessHand(caller, subject.sessionId)
+          const pending = yield* stale.pipe(
+            Effect.provideService(Statement.CurrentTransformer, (statement) =>
+              statement.compile()[0].startsWith('update "session_hand"')
+                ? assigned.open.pipe(Effect.andThen(resume.await), Effect.as(statement))
+                : Effect.succeed(statement),
+            ),
+            Effect.result,
+            Effect.forkChild,
+          )
+          yield* assigned.await
+          yield* Seed.updateMachine(brainId, { generation: 7 }).pipe(Effect.ensuring(resume.open))
+          expect(yield* Fiber.join(pending)).toMatchObject({
+            _tag: "Failure",
+            failure: { _tag: "GenerationRetiredError" },
+          })
+          expect((yield* stale.pipe(Effect.flip))._tag).toBe("GenerationRetiredError")
+          const access = yield* brain.accessHand({ ...caller, generation: 7 }, subject.sessionId)
+          const claims = Option.getOrThrow(yield* HandToken.verify([keys.publicKey], Redacted.value(access.token)))
+          expect(claims).toMatchObject({
+            typ,
+            brain: brainId,
+            brainGeneration: 7,
+            generation: 3,
+            iat: expect.any(Number),
+          })
+          expect(HandToken.machineOf(claims)).toBe(machineId)
+        }),
+      )
+    }),
+  )
 
   it.effect(
     "a start retries after cleanup holds the template through every bind attempt",
@@ -941,6 +1006,8 @@ describe("BrainHost hands", () => {
         const template = yield* Seed.machineTemplate(subject.owner.organizationId)
         const chat = {
           sessionId: subject.sessionId,
+          brainId: Brain.ofSession(subject.sessionId),
+          generation: 1,
           organizationId: subject.owner.organizationId,
           spaceId: subject.owner.spaceId,
         }
