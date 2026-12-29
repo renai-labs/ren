@@ -257,7 +257,9 @@ jobs:
           TEMPLATE: ${{ vars.E2B_TEMPLATE_NAME }}
         run: |
           set -euo pipefail
-          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          account=$(aws sts get-caller-identity --query Account --output text)
+          repository="$account.dkr.ecr.$BUNDLE_REGION.amazonaws.com/$DEPLOY-server"
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$account"
           export BUNDLE_BUCKET
           mode=server
           if [ "$PUBLISH" = true ]; then mode=forward; fi
@@ -266,21 +268,41 @@ jobs:
             [[ "$RUNNING" == *:bootstrap || ( "$GITHUB_RUN_ATTEMPT" -gt 1 && "$RUNNING" == *:"$GITHUB_SHA" ) ]] || { echo 'Initial install needs the bootstrap revision or its retry' >&2; exit 1; }
             mode=initial
           fi
-          if [ "$RELEASE" = legacy ]; then mode=legacy; fi
-          # Only a completed, versioned release can supply the original server and template.
-          previous=$(jq -r --arg family "$DEPLOY-server" --arg bucket "$BUNDLE_BUCKET" --arg name "$TEMPLATE" --slurpfile service service.json '
-            select(.family == $family and .status == "ACTIVE" and .taskDefinitionArn == $service[0].taskDefinition)
-            | select($service[0] | .desiredCount > 0 and .runningCount == .desiredCount and
+          candidate=running.json
+          if [ "$RELEASE" = legacy ]; then
+            mode=legacy
+            candidate=legacy.json
+            # Preview the revision. The publisher verifies it again before recording the rollback.
+            aws s3api get-object --bucket "$BUNDLE_BUCKET" --key bundles/current.json "$RUNNER_TEMP/manifest.json" >/dev/null
+            saved=$(jq -er .legacyServer.revision "$RUNNER_TEMP/manifest.json")
+            [[ "$saved" =~ ^[1-9][0-9]*$ ]]
+            aws ecs describe-task-definition --task-definition "$DEPLOY-server:$saved" --query taskDefinition >legacy.json
+          fi
+          # Capture and restore require the same immutable image in this deployment's repository.
+          previous=$(jq -r --arg mode "$mode" --arg repository "$repository" --arg family "$DEPLOY-server" \
+            --arg bucket "$BUNDLE_BUCKET" --arg name "$TEMPLATE" --slurpfile service service.json '
+            select(.family == $family and .status == "ACTIVE")
+            | select($mode == "legacy" or (.taskDefinitionArn == $service[0].taskDefinition and
+              ($service[0] | .desiredCount > 0 and .runningCount == .desiredCount and
                 (.deployments | length) == 1 and .deployments[0].rolloutState == "COMPLETED" and
-                .deployments[0].taskDefinition == .taskDefinition and .deployments[0].status == "PRIMARY")
-            | select(.containerDefinitions[0] | (.image | test(":[0-9a-f]{40}$")) and
+                .deployments[0].taskDefinition == .taskDefinition and .deployments[0].status == "PRIMARY")))
+            | select(.containerDefinitions[0] | (.image | split(":") | length == 2 and .[0] == $repository and (.[1] | test("^[0-9a-f]{40}$"))) and
                 any(.environment[]; .name == "BUNDLE_BUCKET" and .value == $bucket) and
                 any(.environment[]; .name == "E2B_TEMPLATE" and (.value | startswith($name + ":") and test(":[0-9a-f]{16}$"))))
-            | .revision' running.json)
+            | .revision' "$candidate")
+          if [ -n "$previous" ] && [ "$mode" != server ]; then
+            tag=$(jq -er '.containerDefinitions[0].image | split(":")[1]' "$candidate")
+            aws ecr describe-images --repository-name "$DEPLOY-server" --image-ids imageTag="$tag" \
+              | jq -e --arg tag "$tag" 'any(.imageDetails[]; .imageTags | index($tag) != null)' >/dev/null || previous=''
+          fi
+          if [ "$mode" = legacy ]; then
+            test "$previous" = "$saved"
+            revision=$(jq -er .taskDefinitionArn legacy.json)
+          fi
           target=$(bun packages/core/script/publish-bundles.ts --check "$mode" "$previous")
           if [ "$mode" = legacy ]; then
-            [[ "$target" =~ ^[1-9][0-9]*$ ]]
-            echo "legacy=$target" >>"$GITHUB_OUTPUT"
+            test "$target" = "$saved"
+            echo "legacy=$revision" >>"$GITHUB_OUTPUT"
           fi
 
       # Reuse the original task definition as a unit. The old server selects the verified `bundles` list.
@@ -289,26 +311,12 @@ jobs:
         if: inputs.release == 'legacy'
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
-          REGION: ${{ vars.AWS_REGION }}
           REVISION: ${{ steps.downloads.outputs.legacy }}
-          TEMPLATE: ${{ vars.E2B_TEMPLATE_NAME }}
         run: |
           set -euo pipefail
-          [[ "$REVISION" =~ ^[1-9][0-9]*$ ]]
-          aws ecs describe-task-definition --task-definition "$DEPLOY-server:$REVISION" --query taskDefinition >legacy.json
-          account=$(aws sts get-caller-identity --query Account --output text)
-          revision=$(jq -er --arg bucket "$DEPLOY-artifacts-$account" --arg name "$TEMPLATE" '
-            select(.status == "ACTIVE")
-            | select(.containerDefinitions[0].environment | any(.name == "BUNDLE_BUCKET" and .value == $bucket) and
-                any(.name == "E2B_TEMPLATE" and (.value | startswith($name + ":") and test(":[0-9a-f]{16}$"))))
-            | .taskDefinitionArn' legacy.json)
-          registry="$account.dkr.ecr.$REGION.amazonaws.com"
-          image=$(jq -er '.containerDefinitions[0].image' legacy.json)
-          tag=${image##*:}
-          [[ "$tag" =~ ^[0-9a-f]{40}$ && "$image" = "$registry/$DEPLOY-server:$tag" ]]
-          aws ecr describe-images --repository-name "$DEPLOY-server" --image-ids imageTag="$tag" >/dev/null
-          aws ecs update-service --cluster "$DEPLOY" --service server --task-definition "$revision" --query service.serviceName --output text
-          echo "revision=$revision" >>"$GITHUB_OUTPUT"
+          test -n "$REVISION"
+          aws ecs update-service --cluster "$DEPLOY" --service server --task-definition "$REVISION" --query service.serviceName --output text
+          echo "revision=$REVISION" >>"$GITHUB_OUTPUT"
 
       # Only the image and the template change here. Without a new template, the running one stays.
       - name: Roll out
