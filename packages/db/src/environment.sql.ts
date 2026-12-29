@@ -1,68 +1,15 @@
-import type { Auth } from "@ren/schema/auth"
-import { MachineTemplate } from "@ren/schema/machine-template"
+import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
-import type { MachineProvider } from "@ren/schema/machine-provider"
-import { Primitive } from "@ren/schema/primitive"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { defineRelationsPart, sql } from "drizzle-orm"
 import { boolean, check, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core"
 import type { Schema } from "effect"
 import { organization } from "./auth.sql.js"
+import { environment_template } from "./environment-template.js"
+import { machine_template } from "./machine-template.sql.js"
 import { space } from "./space.sql.js"
-
-export const environment_template = pgTable(
-  "environment_template",
-  {
-    id: text().$type<MachineTemplate.ID>().primaryKey(),
-    organization_id: text()
-      .$type<Auth.OrganizationID>()
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    name: text().notNull(),
-    description: text(),
-    provider: text().$type<MachineProvider.ID>().notNull(),
-    config: jsonb().$type<Schema.Json>().notNull(),
-    sessions_per_environment: integer().notNull(),
-    networking: jsonb().$type<MachineTemplate.Networking>().notNull().default({ type: "unrestricted" }),
-    build_status: text().$type<MachineTemplate.BuildStatus>().notNull().default("ready"),
-    image: text(),
-    // oxlint-disable-next-line ren/no-comments -- The config that built `image`; a machine updates in place from the config of its image.
-    image_config: jsonb().$type<Schema.Json>(),
-    // oxlint-disable-next-line ren/no-comments -- The provider's system image that `image` was built on, without its dependencies.
-    image_system: text(),
-    build_error: text(),
-    // oxlint-disable-next-line ren/no-comments -- Each saved config gets the next number; a build counts only while the template still has the config of its number.
-    config_version: integer().notNull().default(0),
-    // oxlint-disable-next-line ren/no-comments -- The provider's id of the build in progress, and the config_version it builds. Null when none runs.
-    build_id: text(),
-    build_version: integer(),
-    build_epoch: integer().notNull().default(0),
-    created_at: timestamp().defaultNow().notNull(),
-    updated_at: timestamp().defaultNow().notNull(),
-    archived_at: timestamp(),
-  },
-  (table) => [
-    index("environment_template_organization_id_created_at_id_idx").on(
-      table.organization_id,
-      table.created_at,
-      table.id,
-    ),
-    check(
-      "environment_template_name_length_check",
-      sql`char_length(${table.name}) between 1 and ${sql.raw(String(Primitive.maximumNameLength))}`,
-    ),
-    check(
-      "environment_template_build_status_check",
-      sql`${table.build_status} in ('queued', 'building', 'ready', 'failed')`,
-    ),
-    check(
-      "environment_template_sessions_per_environment_check",
-      sql`${table.sessions_per_environment} between 1 and ${sql.raw(String(MachineTemplate.maximumSessionsPerEnvironment))}`,
-    ),
-  ],
-)
 
 export const environment = pgTable(
   "environment",
@@ -71,7 +18,7 @@ export const environment = pgTable(
     environment_template_id: text()
       .$type<MachineTemplate.ID>()
       .notNull()
-      .references(() => environment_template.id, { onDelete: "cascade" }),
+      .references(() => machine_template.id, { onDelete: "cascade" }),
     // oxlint-disable-next-line ren/no-comments -- One space per environment; null on older ones.
     space_id: text()
       .$type<Space.ID>()
@@ -121,7 +68,7 @@ export const session_environment = pgTable(
     environment_template_id: text()
       .$type<MachineTemplate.ID>()
       .notNull()
-      .references(() => environment_template.id, { onDelete: "cascade" }),
+      .references(() => machine_template.id, { onDelete: "cascade" }),
     environment_id: text()
       .$type<Hand.ID>()
       .references(() => environment.id, { onDelete: "set null" }),
