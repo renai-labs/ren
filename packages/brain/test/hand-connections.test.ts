@@ -21,6 +21,7 @@ import {
   Option,
   Redacted,
   Ref,
+  Scope,
   Stream,
 } from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
@@ -428,7 +429,7 @@ it.live("keeps a connection when only its token changes", () =>
 )
 
 const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnType<HandAccess.Interface["open"]>>) {
-  const current = yield* Ref.make(initial)
+  const current = yield* Ref.make<typeof initial | HandAccess.NotFound>(initial)
   const gate = yield* Ref.make(
     Option.none<{ readonly entered: Deferred.Deferred<void>; readonly release: Deferred.Deferred<void> }>(),
   )
@@ -445,6 +446,7 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
               yield* Deferred.succeed(held.value.entered, undefined)
               yield* Deferred.await(held.value.release)
             }
+            if (snapshot instanceof HandAccess.NotFound) return yield* snapshot
             return snapshot
           }),
       }),
@@ -463,6 +465,89 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
 })
 
 const where = (hands: HandConnections.Interface) => Effect.scoped(Effect.flatMap(connect(hands), which))
+
+for (const change of ["revoked", "replaced"] as const) {
+  it.effect(`an opening turn discards its delayed access when the previous turn learns the device was ${change}`, () =>
+    Effect.gen(function* () {
+      const url = yield* TestHand.url
+      const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0, lifetimeMs: 30_000 }))
+      const first = yield* connect(subject.hands)
+      yield* subject.hands.release(sessionId)
+      yield* TestClock.adjust(Duration.seconds(21))
+      yield* Ref.set(subject.current, yield* accessAt(url, { issuedAt: yield* Clock.currentTimeMillis }))
+      const gate = yield* subject.holdNextOpen
+      const pending = yield* Effect.forkScoped(Effect.flip(connect(subject.hands)))
+      yield* Deferred.await(gate.entered)
+      const replacement = yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis })
+      yield* Ref.set(subject.current, change === "revoked" ? noAccess(sessionId) : replacement)
+      const failure = yield* Effect.flip(first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }))
+      expect(HandConnections.failureOf(failure)?.code).toBe(change === "revoked" ? "noHand" : "replaced")
+      if (change === "revoked") {
+        expect((yield* Effect.flip(connect(subject.hands))).failure.code).toBe("noHand")
+        yield* Ref.set(subject.current, replacement)
+      }
+      const fresh = yield* connect(subject.hands)
+      expect(fresh.generation).toBe(2)
+      yield* Deferred.succeed(gate.release, undefined)
+      expect((yield* Fiber.join(pending)).failure.code).toBe("noAnswer")
+      expect(yield* connect(subject.hands)).toBe(fresh)
+      expect(yield* which(fresh)).toBe(workspace)
+    }),
+  )
+}
+
+it.effect("expired requests and command scope cleanup share one renewal deadline and forget its failure", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const opens = yield* Ref.make(0)
+    const entered = yield* Deferred.make<void>()
+    const recovered = yield* Deferred.make<void>()
+    const link = yield* Probe.link
+    const hands = yield* handsWith(
+      opening(() =>
+        Effect.gen(function* () {
+          const count = yield* Ref.getAndUpdate(opens, (n) => n + 1)
+          if (count > 0) {
+            yield* Deferred.succeed(entered, undefined)
+            yield* Deferred.await(recovered)
+          }
+          return yield* accessAt(url, { issuedAt: yield* Clock.currentTimeMillis, lifetimeMs: 3_000 })
+        }),
+      ),
+      link.layer,
+    )
+    const held = yield* connect(hands)
+    const scope = yield* Scope.fork(yield* Effect.scope)
+    const handle = yield* HandSpawner.make(held, (signal) => new Error(signal))
+      .spawn(ChildProcess.make("sh", ["-c", "echo ready; exec cat"]))
+      .pipe(Scope.provide(scope))
+    yield* Stream.runHead(handle.stdout)
+    yield* TestClock.adjust(Duration.seconds(3))
+    const before = yield* Ref.get(link.requests)
+    const reads = yield* Effect.forEach([1, 2, 3], () =>
+      held.client["files.read"]({ path: "which" }).pipe(Effect.flip, Effect.forkScoped({ startImmediately: true })),
+    )
+    yield* Deferred.await(entered)
+    const closing = yield* Scope.close(scope, Exit.void).pipe(Effect.forkScoped({ startImmediately: true }))
+    yield* Effect.addFinalizer(() => Deferred.succeed(recovered, undefined))
+    yield* TestClock.adjust(Duration.seconds(9))
+    expect(closing.pollUnsafe()).toBeUndefined()
+    yield* TestClock.adjust(Duration.seconds(1))
+    const closed = closing.pollUnsafe()
+    const completed = reads.map((read) => read.pollUnsafe())
+    yield* Deferred.succeed(recovered, undefined)
+    expect(closed).toBeDefined()
+    expect(completed.every((result) => result !== undefined)).toBe(true)
+    yield* Fiber.join(closing)
+    const errors = yield* Effect.forEach(reads, (read) => Effect.map(Fiber.join(read), HandConnections.failureOf))
+    expect(new Set(errors).size).toBe(1)
+    expect(errors.at(0)?.code).toBe("renUnreachable")
+    expect(yield* Ref.get(opens)).toBe(2)
+    expect(yield* Ref.get(link.requests)).toEqual(before)
+    expect(yield* which(held)).toBe(workspace)
+    expect(yield* Ref.get(opens)).toBe(3)
+  }),
+)
 
 it.effect("a held renewal gets its own deadline before a heartbeat or a kill uses the still valid token", () =>
   Effect.gen(function* () {

@@ -19,7 +19,6 @@ import {
   type Result,
   Schema,
   Scope,
-  SynchronizedRef,
 } from "effect"
 import { HttpClient } from "effect/http"
 import { CurrentToken } from "../current-token.js"
@@ -87,13 +86,13 @@ interface Entry {
 }
 
 interface Borrowed {
-  readonly scope: Scope.Closeable
   readonly access: Hand.Access
   retired?: Unavailable
 }
 
 interface SessionEntries {
   current?: Scope.Closeable
+  revision: number
   readonly borrowed: Set<Borrowed>
 }
 
@@ -128,7 +127,7 @@ export const layer = Layer.effect(
       lookup: Effect.fn("HandConnections.lookup")(function* (sessionId: Session.ID) {
         const entryScope = yield* Effect.scope
         const attempt = yield* Scope.fork(entryScope)
-        const entries: SessionEntries = sessions.get(sessionId) ?? { borrowed: new Set() }
+        const entries: SessionEntries = sessions.get(sessionId) ?? { revision: 0, borrowed: new Set() }
         entries.current = attempt
         sessions.set(sessionId, entries)
         const isCurrent = () => sessions.get(sessionId) === entries && entries.current === attempt
@@ -139,10 +138,10 @@ export const layer = Layer.effect(
           new Unavailable({ sessionId, failure: HandError.failed("noAnswer", "The device connection changed.") })
         const retire = (borrowed: Iterable<Borrowed>, result: Result.Result<Hand.Access, HandError.Failed>) => {
           if (result._tag === "Failure" && result.failure.kind !== "final") return false
-          let changedCurrent = false
+          let retired = false
           for (const held of borrowed) {
             if (held.retired || (result._tag === "Success" && isSameHand(held.access, result.success))) continue
-            if (held.scope === entries.current) changedCurrent = true
+            retired = true
             if (result._tag === "Failure") held.retired = new Unavailable({ sessionId, failure: result.failure })
             else if (held.access.generation === result.success.generation) held.retired = changed()
             else
@@ -151,7 +150,7 @@ export const layer = Layer.effect(
                 failure: HandError.failed("replaced", "This chat has a new device. Files from the old one are gone."),
               })
           }
-          return changedCurrent
+          return retired
         }
         return yield* Effect.gen(function* () {
           yield* Effect.addFinalizer(() =>
@@ -161,12 +160,14 @@ export const layer = Layer.effect(
                 sessions.delete(sessionId)
             }),
           )
+          const openingRevision = entries.revision
           const opened = yield* openAccess(sessionId, "open").pipe(Effect.result)
-          if (!isCurrent()) return yield* changed()
+          if (!isCurrent() || entries.revision !== openingRevision) return yield* changed()
           retire(entries.borrowed, opened)
           if (opened._tag === "Failure") return yield* new Unavailable({ sessionId, failure: opened.failure })
+          entries.revision++
           const access = opened.success
-          const held: Borrowed = { scope: attempt, access }
+          const held: Borrowed = { access }
           entries.borrowed.add(held)
           yield* Effect.addFinalizer(() => Effect.sync(() => entries.borrowed.delete(held)))
           const checkRetired = Effect.suspend(() => {
@@ -178,49 +179,49 @@ export const layer = Layer.effect(
             refreshBefore,
             Duration.millis((DateTime.toEpochMillis(access.expiresAt) - receivedAtMs) / 3),
           )
-          const storedAccess = yield* SynchronizedRef.make(access)
+          const storedAccess = yield* Ref.make(access)
           const ready = yield* Ref.make(false)
           const refusedToken = yield* Ref.make<string | undefined>(undefined)
           const retryRefreshAtMs = yield* Ref.make(0)
-          const freshAccess = SynchronizedRef.updateAndGetEffect(storedAccess, (latest) =>
-            Effect.gen(function* () {
-              yield* checkRetired
-              const isRefused = (yield* Ref.get(refusedToken)) === Redacted.value(latest.token)
-              const now = yield* Clock.currentTimeMillis
-              const remainingMs = DateTime.toEpochMillis(latest.expiresAt) - now
+          const freshAccess = yield* Effect.gen(function* () {
+            yield* checkRetired
+            const latest = yield* Ref.get(storedAccess)
+            const isRefused = (yield* Ref.get(refusedToken)) === Redacted.value(latest.token)
+            const now = yield* Clock.currentTimeMillis
+            const remainingMs = DateTime.toEpochMillis(latest.expiresAt) - now
+            if (
+              !isRefused &&
+              remainingMs > 0 &&
+              (remainingMs > Duration.toMillis(refreshWindow) || now < (yield* Ref.get(retryRefreshAtMs)))
+            )
+              return latest
+            const revision = entries.revision
+            const renewed = yield* openAccess(sessionId, "refresh").pipe(Effect.result)
+            yield* checkRetired
+            if (revision !== entries.revision) retire([held], renewed)
+            else if (retire(entries.borrowed, renewed)) {
+              entries.revision++
+              delete entries.current
+              yield* RcMap.invalidate(connections, sessionId)
+            }
+            yield* checkRetired
+            if (renewed._tag === "Failure") {
+              const failedAtMs = yield* Clock.currentTimeMillis
               if (
-                !isRefused &&
-                remainingMs > 0 &&
-                (remainingMs > Duration.toMillis(refreshWindow) || now < (yield* Ref.get(retryRefreshAtMs)))
-              )
-                return latest
-              const current = entries.current
-              const renewed = yield* openAccess(sessionId, "refresh").pipe(Effect.result)
-              yield* checkRetired
-              if (retire(current === entries.current ? entries.borrowed : [held], renewed)) {
-                delete entries.current
-                yield* RcMap.invalidate(connections, sessionId)
+                (yield* Ref.get(refusedToken)) === Redacted.value(latest.token) ||
+                DateTime.toEpochMillis(latest.expiresAt) <= failedAtMs
+              ) {
+                yield* invalidateSelf
+                return yield* new Unavailable({ sessionId, failure: renewed.failure })
               }
-              yield* checkRetired
-              if (renewed._tag === "Failure") {
-                const failedAtMs = yield* Clock.currentTimeMillis
-                if (
-                  (yield* Ref.get(refusedToken)) === Redacted.value(latest.token) ||
-                  DateTime.toEpochMillis(latest.expiresAt) <= failedAtMs
-                ) {
-                  yield* invalidateSelf
-                  return yield* new Unavailable({ sessionId, failure: renewed.failure })
-                }
-                yield* Ref.set(retryRefreshAtMs, failedAtMs + Duration.toMillis(retryRenAfter))
-                yield* Effect.logWarning(
-                  `Could not refresh the access of session ${sessionId}: ${renewed.failure.what}`,
-                )
-                return latest
-              }
-              yield* Ref.set(retryRefreshAtMs, 0)
-              return renewed.success
-            }),
-          )
+              yield* Ref.set(retryRefreshAtMs, failedAtMs + Duration.toMillis(retryRenAfter))
+              yield* Effect.logWarning(`Could not refresh the access of session ${sessionId}: ${renewed.failure.what}`)
+              return latest
+            }
+            yield* Ref.set(retryRefreshAtMs, 0)
+            yield* Ref.set(storedAccess, renewed.success)
+            return renewed.success
+          }).pipe(Effect.cachedWithTTL(Duration.zero))
           const client = yield* HandClient.make({
             url: access.url,
             token: (rpc) =>
