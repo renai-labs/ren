@@ -4,7 +4,7 @@ import { HandAccess } from "../src/hand/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { Probe } from "./lib/probe.js"
 import { TestHand, Relay, testEffect } from "@ren/executor/testing"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -27,12 +27,12 @@ afterAll(() => ren.stop())
 
 const it = testEffect(Layer.empty)
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 
 const accessFor = (sessionId: Session.ID) =>
   TestHand.access({
     url: "http://127.0.0.1:9",
-    environmentId,
+    machineId,
     brain: TestToken.brain,
     directory: `/workspace/${sessionId}`,
     lifetimeMs: 900_000,
@@ -303,7 +303,7 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
     const subject = yield* build()
     ren.answer(subject.sessionId, () => ({ type: "hold" }))
     yield* subject.configure(yield* Effect.promise(() => FakeRen.brainToken(subject.brainId)))
-    const environments = Context.get(
+    const hands = Context.get(
       yield* Layer.build(
         HandConnections.layer.pipe(
           Layer.provide(Layer.succeed(HandAccess.Service, subject.access)),
@@ -312,7 +312,7 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
       ),
       HandConnections.Service,
     )
-    const driver = RenWorkspaceDriver.session(environments, subject.sessionId)
+    const driver = RenWorkspaceDriver.session(hands, subject.sessionId)
     const calls = yield* Effect.forEach(
       Array.from({ length: 20 }),
       () => driver.overrides.stat(`/workspace/${subject.sessionId}/a.ts`).pipe(Effect.flip),

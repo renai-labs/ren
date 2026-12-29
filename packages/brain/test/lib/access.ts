@@ -16,7 +16,7 @@ const found = (accesses: ReadonlyMap<Session.ID, Hand.Access>, sessionId: Sessio
 export const fixed = (accesses: ReadonlyMap<Session.ID, Hand.Access>) =>
   Layer.succeed(
     HandAccess.Service,
-    HandAccess.Service.of({ open: (sessionId) => found(accesses, sessionId), release: () => Effect.void }),
+    HandAccess.Service.of({ open: (sessionId) => found(accesses, sessionId), renew: () => Effect.void }),
   )
 
 export interface MemoryInterface {
@@ -39,7 +39,7 @@ export const memory = (initial: ReadonlyMap<Session.ID, Hand.Access>) =>
       return Context.make(
         HandAccess.Service,
         HandAccess.Service.of({
-          release: () => Effect.void,
+          renew: () => Effect.void,
           open: (sessionId) => Effect.flatMap(Ref.get(accesses), (current) => found(current, sessionId)),
         }),
       ).pipe(

@@ -4,7 +4,7 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Signature } from "@ren/schema/signature"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Deferred, Duration, Effect, Fiber, Option, Redacted, Stream } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { TestClock } from "effect/testing"
@@ -24,7 +24,7 @@ const refused = Effect.fnUntraced(function* () {
   const other = yield* Signature.generate("other")
   const impostor = yield* Signature.generate(TestHand.keys.publicKey.id)
   const claims = {
-    environment: TestServer.environmentId,
+    machine: TestServer.machineId,
     brain: TestServer.brain,
     exp: Math.floor(Date.now() / 1000) + 600,
   }
@@ -39,11 +39,11 @@ const refused = Effect.fnUntraced(function* () {
     },
     {
       name: "another token type",
-      authorization: `Bearer ${yield* Signature.sign(TestHand.keys.privateKey, { ...claims, typ: "host" })}`,
+      authorization: `Bearer ${yield* Signature.sign(TestHand.keys.privateKey, { ...HandToken.payload(claims), typ: "host" })}`,
     },
     {
-      name: "a token for another environment",
-      authorization: `Bearer ${yield* TestServer.token({ environmentId: Hand.ID.create() })}`,
+      name: "a token for another machine",
+      authorization: `Bearer ${yield* TestServer.token({ machineId: Machine.ID.create() })}`,
     },
     {
       name: "a token for another generation of the machine",
@@ -51,7 +51,7 @@ const refused = Effect.fnUntraced(function* () {
     },
     {
       name: "an expired token",
-      authorization: `Bearer ${Redacted.value((yield* TestHand.access({ url: yield* TestHand.url, environmentId: TestServer.environmentId, brain: TestServer.brain, directory: TestServer.workspace, issuedAt: Date.now() - 3_600_000 })).token)}`,
+      authorization: `Bearer ${Redacted.value((yield* TestHand.access({ url: yield* TestHand.url, machineId: TestServer.machineId, brain: TestServer.brain, directory: TestServer.workspace, issuedAt: Date.now() - 3_600_000 })).token)}`,
     },
     { name: "another scheme", authorization: `Basic ${valid}` },
   ]
@@ -77,14 +77,14 @@ it.live("answers a bad token before it decodes the payload, and gives a client t
     expect(yield* answer(invalidSpawn)).toEqual(unauthorized)
     expect(
       yield* answer(
-        invalidSpawn.pipe(HttpClientRequest.bearerToken(yield* TestServer.token({ environmentId: Hand.ID.create() }))),
+        invalidSpawn.pipe(HttpClientRequest.bearerToken(yield* TestServer.token({ machineId: Machine.ID.create() }))),
       ),
     ).toEqual(unauthorized)
     expect(yield* answer(invalidSpawn.pipe(HttpClientRequest.bearerToken("not.a-token")))).toEqual(unauthorized)
     const decoded = yield* answer(invalidSpawn.pipe(HttpClientRequest.bearerToken(yield* TestServer.token())))
     expect(decoded.status).toBe(200)
     expect(decoded.body).toContain("Die")
-    const foreign = yield* TestServer.connect(yield* TestServer.token({ environmentId: Hand.ID.create() }))
+    const foreign = yield* TestServer.connect(yield* TestServer.token({ machineId: Machine.ID.create() }))
     const empty = yield* TestServer.connect("")
     const errors = yield* Effect.forEach([foreign, empty], (api) =>
       Effect.all([
@@ -149,17 +149,17 @@ it.live("refuses a token of another type, from an unknown key or scheme, and tak
     const valid = yield* TestServer.token()
     const lowercase = yield* TestServer.post(hello, `bearer ${valid}`)
     expect(lowercase.status).toBe(200)
-    expect(lowercase.body).toContain(TestServer.environmentId)
+    expect(lowercase.body).toContain(TestServer.machineId)
   }),
 )
 
-it.live("answers a token for another environment with 401 and starts no process", () =>
+it.live("answers a token for another machine with 401 and starts no process", () =>
   Effect.gen(function* () {
     const marker = `ren-d4-${crypto.randomUUID()}`
     const spawn = TestServer.rpc("process.spawn", { command: "sh", arguments: ["-c", "sleep 30; true", marker] })
     const foreign = yield* TestServer.post(
       spawn,
-      `Bearer ${yield* TestServer.token({ environmentId: Hand.ID.create() })}`,
+      `Bearer ${yield* TestServer.token({ machineId: Machine.ID.create() })}`,
     )
     expect(foreign.status).toBe(401)
     expect(foreign.body).not.toContain("prc_")
@@ -211,7 +211,7 @@ it.effect("keeps streaming output to a reader whose token expires, and refuses t
   Effect.gen(function* () {
     const expiring = yield* TestHand.access({
       url: yield* TestHand.url,
-      environmentId: TestServer.environmentId,
+      machineId: TestServer.machineId,
       brain: TestServer.brain,
       directory: TestServer.workspace,
       issuedAt: 0,

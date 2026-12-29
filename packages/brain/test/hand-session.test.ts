@@ -4,7 +4,7 @@ import { BunServices } from "@effect/platform-bun"
 import type { HandApi } from "@ren/hand-api/hand-api"
 import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import {
   Clock,
@@ -28,16 +28,15 @@ import { mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Executor } from "@ren/executor/executor"
-import { Sandbox } from "@ren/executor/sandbox"
 import { HandAccess } from "../src/hand/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandSession } from "../src/hand/session.js"
 import { HandSpawner } from "../src/hand/session/spawner.js"
 import { Probe } from "./lib/probe.js"
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 class Killed extends Error {
   constructor(readonly signal: string) {
@@ -52,13 +51,13 @@ const sessionId = Session.ID.create()
 const accessAt = (url: string, options: { readonly egress?: boolean } = {}) =>
   TestHand.access({
     url,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: join(workspace, sessionId),
     ...options,
   })
 
-const environmentsWith = (
+const handsWith = (
   access: Layer.Layer<HandAccess.Service>,
   http: Layer.Layer<HttpClient.HttpClient> = FetchHttpClient.layer,
 ) =>
@@ -67,8 +66,8 @@ const environmentsWith = (
   )
 
 const connectTo = Effect.fnUntraced(function* (url: string, http?: Layer.Layer<HttpClient.HttpClient>) {
-  const environments = yield* environmentsWith(TestAccess.fixed(new Map([[sessionId, yield* accessAt(url)]])), http)
-  return yield* environments.connect(sessionId)
+  const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, yield* accessAt(url)]])), http)
+  return yield* hands.connect(sessionId)
 })
 
 const connect = Effect.flatMap(TestHand.url, connectTo)
@@ -146,10 +145,10 @@ it.live("loses no output and keeps the exit code when the connection drops mid-c
 
 const disconnected = "[environment disconnected: the command did not finish]"
 
-it.live("says the environment lost the command when a restarted executor no longer knows it", () =>
+it.live("says the hand lost the command when a restarted executor no longer knows it", () =>
   Effect.gen(function* () {
     const through = yield* throughRelay
-    const restarted = yield* Layer.build(Layer.fresh(TestHand.layer({ environmentId, workspace }))).pipe(
+    const restarted = yield* Layer.build(Layer.fresh(TestHand.layer({ machineId, workspace }))).pipe(
       Effect.flatMap((context) => Effect.provide(TestHand.url, context)),
     )
     const handle = yield* through.spawner.spawn(ChildProcess.make("sh", ["-c", "echo started; sleep 30"]))
@@ -223,25 +222,25 @@ it.live("runs a shell script in a shell the machine has, and leaves other comman
 const replaceable = Effect.gen(function* () {
   const access = yield* TestHand.access({
     url: yield* TestHand.url,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: join(workspace, sessionId),
     lifetimeMs: 6_000,
   })
   const context = yield* Layer.build(TestAccess.memory(new Map([[sessionId, access]])))
-  const environments = yield* environmentsWith(Layer.succeedContext(context))
-  const original = yield* Effect.scoped(environments.connect(sessionId))
+  const hands = yield* handsWith(Layer.succeedContext(context))
+  const original = yield* Effect.scoped(hands.connect(sessionId))
   const replacement = yield* Scope.make()
-  const next = yield* Layer.buildWithScope(Layer.fresh(TestHand.layer({ environmentId, workspace })), replacement).pipe(
+  const next = yield* Layer.buildWithScope(Layer.fresh(TestHand.layer({ machineId, workspace })), replacement).pipe(
     Effect.flatMap((built) => Effect.provide(TestHand.url, built)),
   )
   return {
-    environment: HandSession.make(environments, sessionId, killed),
+    hand: HandSession.make(hands, sessionId, killed),
     replace: Context.get(context, TestAccess.Memory)
       .set(sessionId, { ...access, url: new URL(next), generation: 2 })
       .pipe(
         Effect.andThen(
-          Effect.scoped(environments.connect(sessionId)).pipe(
+          Effect.scoped(hands.connect(sessionId)).pipe(
             Effect.repeat({ until: (current) => current !== original, schedule: Schedule.spaced(50) }),
             Effect.timeout(10_000),
           ),
@@ -256,16 +255,14 @@ it.live(
   () =>
     Effect.gen(function* () {
       const subject = yield* replaceable
-      const old = yield* subject.environment.spawner.spawn(
-        ChildProcess.make("sh", ["-c", "sleep 0.5; echo old; exit 6"]),
-      )
+      const old = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "sleep 0.5; echo old; exit 6"]))
       yield* subject.replace
-      const next = yield* subject.environment.spawner.spawn(ChildProcess.make("sh", ["-c", "echo new"]))
+      const next = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo new"]))
       expect(yield* text(next.stdout)).toBe("new\n")
       expect(yield* text(old.stdout)).toBe("old\n")
       expect(Number(yield* old.exitCode)).toBe(6)
       yield* subject.stopReplacement
-      const after = yield* subject.environment.spawner.spawn(ChildProcess.make("true", [])).pipe(Effect.flip)
+      const after = yield* subject.hand.spawner.spawn(ChildProcess.make("true", [])).pipe(Effect.flip)
       expect(after.reason._tag).toBe("Unknown")
     }),
 )
@@ -274,7 +271,7 @@ it.live("stopping a command after a replacement still kills it on the old sandbo
   Effect.gen(function* () {
     const subject = yield* replaceable
     const scope = yield* Scope.make()
-    const old = yield* subject.environment.spawner.spawn(ChildProcess.make("sleep", ["30"])).pipe(Scope.provide(scope))
+    const old = yield* subject.hand.spawner.spawn(ChildProcess.make("sleep", ["30"])).pipe(Scope.provide(scope))
     yield* subject.replace
     yield* Scope.close(scope, Exit.void)
     expect(yield* Processes.exits(old.pid)).toBe(true)
@@ -432,7 +429,7 @@ it.live("stops with SIGKILL a command that ignores SIGTERM when its scope closes
 )
 
 const opening = (open: HandAccess.Interface["open"]) =>
-  Layer.succeed(HandAccess.Service, HandAccess.Service.of({ open, release: () => Effect.void }))
+  Layer.succeed(HandAccess.Service, HandAccess.Service.of({ open, renew: () => Effect.void }))
 
 const isStopped = (handle: ChildProcessSpawner.ChildProcessHandle) =>
   handle.isRunning.pipe(Effect.map((isRunning) => !isRunning))
@@ -447,14 +444,14 @@ const heartbeatsInAMinute = Effect.fnUntraced(function* (sandbox: Probe.Probe, c
 
 const startSandbox = Effect.fnUntraced(function* (options?: Parameters<typeof Probe.make>[0]) {
   const sandbox = yield* Probe.make(options)
-  return { sandbox, url: yield* Probe.start({ environmentId, workspace, executor: sandbox.layer }) }
+  return { sandbox, url: yield* Probe.start({ machineId, workspace, executor: sandbox.layer }) }
 })
 
 it.effect("a heartbeat that the executor refuses as expired gets a new token, and the command is not stopped", () =>
   Effect.gen(function* () {
     const { sandbox, url } = yield* startSandbox()
     const opens = yield* Ref.make(0)
-    const environments = yield* environmentsWith(
+    const hands = yield* handsWith(
       opening(() =>
         Ref.getAndUpdate(opens, (count) => count + 1).pipe(
           Effect.flatMap((count) =>
@@ -462,7 +459,7 @@ it.effect("a heartbeat that the executor refuses as expired gets a new token, an
               Effect.flatMap((issuedAt) =>
                 TestHand.access({
                   url,
-                  environmentId,
+                  machineId,
                   brain: Brain.ofSession(sessionId),
                   directory: join(workspace, sessionId),
                   issuedAt,
@@ -478,7 +475,7 @@ it.effect("a heartbeat that the executor refuses as expired gets a new token, an
         ),
       ),
     )
-    const connection = yield* environments.connect(sessionId)
+    const connection = yield* hands.connect(sessionId)
     const handle = yield* HandSpawner.make(connection, killed).spawn(ChildProcess.make("cat", []))
     yield* Probe.advance(Duration.seconds(55))
     expect(yield* Ref.get(opens)).toBe(1)
@@ -694,11 +691,11 @@ it.effect(
   "a heartbeat for a command the sandbox no longer knows, or one that races a stop, gives the caller no error",
   () =>
     Effect.gen(function* () {
-      const relay = yield* Relay.make(Relay.portOf(yield* Probe.start({ environmentId, workspace })))
+      const relay = yield* Relay.make(Relay.portOf(yield* Probe.start({ machineId, workspace })))
       const link = yield* Probe.link
       const spawner = HandSpawner.make(yield* connectTo(relay.url, link.layer), killed)
       const forgotten = yield* spawner.spawn(ChildProcess.make("cat", []))
-      yield* relay.target(Relay.portOf(yield* Probe.start({ environmentId, workspace })))
+      yield* relay.target(Relay.portOf(yield* Probe.start({ machineId, workspace })))
       yield* relay.cut
       const heartbeats = Ref.get(link.requests).pipe(
         Effect.map((all) => all.filter((request) => request.rpc === "process.heartbeat").length),
@@ -721,18 +718,18 @@ it.effect(
 
 it.live("the host's env vars reach every process a session starts; a change applies at the next start (C21)", () =>
   Effect.gen(function* () {
-    const environments = yield* environmentsWith(
+    const hands = yield* handsWith(
       TestAccess.fixed(new Map([[sessionId, yield* accessAt(yield* TestHand.url, { egress: true })]])),
     )
     const env = yield* Ref.make<HandConnections.Env>({
       variables: {},
       placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY" },
     })
-    const environment = HandSession.make({ ...environments, env: Ref.get(env) }, sessionId, killed)
-    const first = yield* environment.spawner.spawn(ChildProcess.make("sh", ["-c", "echo $STRIPE_API_KEY $LINEAR"]))
+    const hand = HandSession.make({ ...hands, env: Ref.get(env) }, sessionId, killed)
+    const first = yield* hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo $STRIPE_API_KEY $LINEAR"]))
     expect(yield* text(first.stdout)).toBe("ren:STRIPE_API_KEY\n")
     yield* Ref.set(env, { variables: {}, placeholders: { STRIPE_API_KEY: "ren:STRIPE_API_KEY", LINEAR: "ren:LINEAR" } })
-    const second = yield* environment.spawner.spawn(ChildProcess.make("sh", ["-c", "echo $STRIPE_API_KEY $LINEAR"]))
+    const second = yield* hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo $STRIPE_API_KEY $LINEAR"]))
     expect(yield* text(second.stdout)).toBe("ren:STRIPE_API_KEY ren:LINEAR\n")
   }),
 )
@@ -750,26 +747,24 @@ it.live("in split mode each command takes the brain's decrypt list to its hand",
             Effect.sync(() => received.push(input)).pipe(Effect.andThen(executor.spawn(brain, input))),
         })
       }),
-    ).pipe(Layer.provide(Layer.fresh(Sandbox.layer)))
-    const url = yield* Probe.start({ environmentId, workspace, executor: recording })
-    const environments = yield* environmentsWith(
-      TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { egress: true })]])),
-    )
+    ).pipe(Layer.provide(Layer.fresh(Executor.layer)))
+    const url = yield* Probe.start({ machineId, workspace, executor: recording })
+    const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { egress: true })]])))
     const decryptList = { hosts: ["api.github.com"], ports: [8443], includesAnyHost: false }
-    const environment = HandSession.make(
-      { ...environments, env: Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {}, decryptList }) },
+    const hand = HandSession.make(
+      { ...hands, env: Effect.succeed<HandConnections.Env>({ variables: {}, placeholders: {}, decryptList }) },
       sessionId,
       killed,
     )
-    const run = yield* environment.spawner.spawn(ChildProcess.make("true", []))
+    const run = yield* hand.spawner.spawn(ChildProcess.make("true", []))
     yield* run.exitCode
     expect(received.map((input) => input.decryptList)).toEqual([decryptList])
   }),
 )
 
-it.live("a process on an environment without an egress gets the real variables and no placeholders (R19)", () =>
+it.live("a process on a hand without an egress gets the real variables and no placeholders (R19)", () =>
   Effect.gen(function* () {
-    const environments = yield* environmentsWith(
+    const hands = yield* handsWith(
       TestAccess.fixed(new Map([[sessionId, yield* accessAt(yield* TestHand.url, { egress: false })]])),
     )
     const env = Effect.succeed<HandConnections.Env>({
@@ -781,8 +776,8 @@ it.live("a process on an environment without an egress gets the real variables a
         GIT_CONFIG_VALUE_0: `Authorization: Basic ${btoa("x-access-token:ren:GITHUB")}`,
       },
     })
-    const environment = HandSession.make({ ...environments, env }, sessionId, killed)
-    const run = yield* environment.spawner.spawn(
+    const hand = HandSession.make({ ...hands, env }, sessionId, killed)
+    const run = yield* hand.spawner.spawn(
       ChildProcess.make("sh", ["-c", "echo $NOTION_KEY $GIT_AUTHOR_NAME; env | grep -c -e GH_TOKEN -e GIT_CONFIG"]),
     )
     expect(yield* text(run.stdout)).toBe("secret_1 ren[bot]\n0\n")

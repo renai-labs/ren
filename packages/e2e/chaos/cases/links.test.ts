@@ -16,21 +16,21 @@ const failed = (work: Promise<unknown>) =>
 const inWindow = () => Date.now() + 4 * 60_000
 
 describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
-  const lane: { stack?: Stack.Instance; environment?: Stack.Hand } = {}
+  const lane: { stack?: Stack.Instance; hand?: Stack.Hand } = {}
 
   const current = () => {
-    if (!lane.stack || !lane.environment) throw new Error("the stack did not start")
-    return { stack: lane.stack, environment: lane.environment }
+    if (!lane.stack || !lane.hand) throw new Error("the stack did not start")
+    return { stack: lane.stack, hand: lane.hand }
   }
 
   beforeAll(async () => {
     lane.stack = await Stack.start()
-    lane.environment = await lane.stack.environment("links")
+    lane.hand = await lane.stack.hand("links")
   }, 180_000)
 
   afterAll(() => lane.stack?.dispose())
 
-  const attached = () => current().stack.session({ environment: current().environment })
+  const attached = () => current().stack.session({ hand: current().hand })
 
   const ledgerTurn = async (session: SessionDriver.Driver, label: string) => {
     const marker = Ledger.marker(label)
@@ -106,26 +106,26 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
     })
   })
 
-  describe("brain to environment", () => {
+  describe("brain to hand", () => {
     test("a spawn refused before delivery fails the tool and leaves no side effect", async () => {
       const lanes = current()
       const session = await attached()
-      const fault = lanes.environment.proxy.inject({ operation: "process.spawn" }, { type: "refuse" })
+      const fault = lanes.hand.proxy.inject({ operation: "process.spawn" }, { type: "refuse" })
       const run = await ledgerTurn(session, "spawn-refused")
       await run.turn.script.called(2, 60_000)
       fault.expectApplied()
-      expect(await Ledger.count(lanes.environment.instance, run.marker)).toBe(0)
+      expect(await Ledger.count(lanes.hand.instance, run.marker)).toBe(0)
     })
 
     test("a spawn whose reply is lost ran once and is not resent by the brain", async () => {
       const lanes = current()
       const session = await attached()
-      const fault = lanes.environment.proxy.inject({ operation: "process.spawn" }, { type: "drop-response" })
+      const fault = lanes.hand.proxy.inject({ operation: "process.spawn" }, { type: "drop-response" })
       const run = await ledgerTurn(session, "spawn-dropped")
       await run.turn.script.called(2, 60_000)
       expect(fault.expectApplied().boundary).toBe("after-commit-before-reply")
-      expect(await Ledger.count(lanes.environment.instance, run.marker)).toBe(1)
-      expect(lanes.environment.proxy.seen.filter((entry) => entry.body.includes(run.marker))).toHaveLength(1)
+      expect(await Ledger.count(lanes.hand.instance, run.marker)).toBe(1)
+      expect(lanes.hand.proxy.seen.filter((entry) => entry.body.includes(run.marker))).toHaveLength(1)
     })
   })
 
@@ -198,7 +198,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
     })
   })
 
-  test("an environment outage and an issuer outage together end the tool cleanly and keep credentials intact", async () => {
+  test("a hand outage and an issuer outage together end the tool cleanly and keep credentials intact", async () => {
     const lanes = current()
     const session = await attached()
     const host = await FakeRen.brainToken(session.brainId, 7300)
@@ -206,11 +206,11 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       204,
     )
     lanes.stack.ren.refresh(() => ({ type: "unavailable" }))
-    lanes.environment.proxy.partition(true)
+    lanes.hand.proxy.partition(true)
     const broken = await ledgerTurn(session, "both-down")
     await broken.turn.script.called(2, 90_000)
-    lanes.environment.proxy.partition(false)
-    expect(await Ledger.count(lanes.environment.instance, broken.marker)).toBe(0)
+    lanes.hand.proxy.partition(false)
+    expect(await Ledger.count(lanes.hand.instance, broken.marker)).toBe(0)
     lanes.stack.ren.refresh(() => ({
       type: "grant",
       access: lanes.stack.access(Stack.freshKey("renewed"), Date.now() + 3_600_000),
@@ -218,7 +218,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
     const from = lanes.stack.ren.calls.filter((call) => call.endpoint === "models.refresh").length
     const healthy = await ledgerTurn(session, "both-up")
     await healthy.turn.script.called(2, 60_000)
-    expect(await Ledger.count(lanes.environment.instance, healthy.marker)).toBe(1)
+    expect(await Ledger.count(lanes.hand.instance, healthy.marker)).toBe(1)
     expect(
       lanes.stack.ren.calls
         .filter((call) => call.endpoint === "models.refresh")

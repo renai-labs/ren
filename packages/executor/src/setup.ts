@@ -1,4 +1,4 @@
-export * as SandboxSetup from "./setup.js"
+export * as Setup from "./setup.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import type { Packages } from "@ren/schema/packages"

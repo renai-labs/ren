@@ -23,13 +23,13 @@ import { Billing } from "../../src/billing.js"
 import { Brains } from "../../src/brains.js"
 import { BrainLifecycle } from "../../src/brain-lifecycle.js"
 import { Bundles } from "../../src/bundles.js"
-import { SandboxEgress } from "../../src/sandbox-egress.js"
+import { MachineEgress } from "../../src/machine-egress.js"
 import { Drives } from "../../src/drives.js"
 import { DurableRunner } from "../../src/durable-runner.js"
 import { MachineNetwork } from "../../src/machine-network.js"
 import { Hands } from "../../src/hands.js"
 import type { Models } from "../../src/models.js"
-import { LocalSandbox } from "../../src/machine-provider/local.js"
+import { Local } from "../../src/machine-provider/local.js"
 import { Settings } from "../../src/settings.js"
 import { TestDrives } from "./drives.js"
 import { RenApiTest } from "./ren-api.js"
@@ -49,7 +49,7 @@ const brainKeys = JSON.stringify(
   })),
 )
 
-const environmentKeys = JSON.stringify([
+const handKeys = JSON.stringify([
   {
     id: TestHand.keys.privateKey.id,
     key: Schema.encodeSync(Schema.Uint8ArrayFromBase64Url)(TestHand.keys.privateKey.key),
@@ -65,7 +65,7 @@ export const runner = ClusterWorkflowEngine.layer.pipe(
 
 export const noTemplates = Hands.layer
   .pipe(Layer.provide(DurableRunner.layerMemory))
-  .pipe(Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone]))
+  .pipe(Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone]))
   .pipe(Layer.provide(Bundles.layer))
   .pipe(Layer.provide([Signer.layerLocal, FetchHttpClient.layer]))
   .pipe(Layer.provide(HandProvider.layer<never, never>([])))
@@ -84,7 +84,7 @@ export const local = (options: {
   readonly maxRunning?: number
   readonly systemImage?: string
 }) =>
-  LocalSandbox.provider({
+  Local.provider({
     entry,
     executor,
     root: options.root,
@@ -99,7 +99,7 @@ interface StackOptions<E, R> {
   readonly root: string
   readonly config: Record<string, string>
   readonly models: Layer.Layer<Models.Service>
-  readonly environments: Layer.Layer<Hands.Service, E, R>
+  readonly hands: Layer.Layer<Hands.Service, E, R>
   readonly lostEvery?: Duration.Input
   readonly maxRunning?: number
   readonly systemImage?: string
@@ -107,15 +107,15 @@ interface StackOptions<E, R> {
   readonly keepBrains?: boolean
 }
 
-// oxlint-disable-next-line ren/no-comments -- Each brain is a real Bun brain process on this machine (LocalSandbox), under root. Brains reach Ren on REN_URL, where serve answers. The runner waits at most 100 ms for runs in flight at shutdown. destroyBrains sits between the runner and the sandbox, so it kills the brains under root after the runs have stopped, unless keepBrains leaves them for a later stack on the same root.
+// oxlint-disable-next-line ren/no-comments -- Each brain is a real Bun brain process on this machine (Local), under root. Brains reach Ren on REN_URL, where serve answers. The runner waits at most 100 ms for runs in flight at shutdown. destroyBrains sits between the runner and the sandbox, so it kills the brains under root after the runs have stopped, unless keepBrains leaves them for a later stack on the same root.
 export const stack = <E, R>(options: StackOptions<E, R>) =>
   Brains.layer.pipe(
     Layer.provide(CredentialEnv.layerNone),
     Layer.provide(Billing.layerNone),
-    Layer.provideMerge(BrainHost.layerSandbox),
+    Layer.provideMerge(BrainHost.layerManaged),
     Layer.provideMerge(
       BrainLifecycle.layer.pipe(
-        Layer.provide(Layer.mergeAll(SandboxEgress.layerNone, MachineNetwork.layerNone)),
+        Layer.provide(Layer.mergeAll(MachineEgress.layerNone, MachineNetwork.layerNone)),
         Layer.provide(Bundles.layer.pipe(Layer.provide(Signer.layerLocal))),
       ),
     ),
@@ -128,14 +128,14 @@ export const stack = <E, R>(options: StackOptions<E, R>) =>
     Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
     Layer.provide(Settings.layer),
     Layer.provide(options.models),
-    Layer.provide(options.environments),
+    Layer.provide(options.hands),
     Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
           BRAIN_KEYS: brainKeys,
-          ENVIRONMENT_KEYS: environmentKeys,
+          ENVIRONMENT_KEYS: handKeys,
           REN_URL: `http://127.0.0.1:${options.port}`,
           ...TestDrives.config,
           ...options.config,
@@ -279,7 +279,7 @@ const root = Effect.acquireRelease(
 export const layerServing = <E, R, A, AE, AR>(
   config: Record<string, string>,
   models: Layer.Layer<Models.Service>,
-  environments: Layer.Layer<Hands.Service, E, R>,
+  hands: Layer.Layer<Hands.Service, E, R>,
   services: Layer.Layer<A, AE, AR>,
   around?: RenApiTest.Around,
   options: { readonly synced?: boolean } = {},
@@ -292,7 +292,7 @@ export const layerServing = <E, R, A, AE, AR>(
         Layer.effectDiscard(Seed.ren()),
       ).pipe(
         Layer.provideMerge(services),
-        Layer.provideMerge(stack({ port: found, root: yield* root, config, models, environments })),
+        Layer.provideMerge(stack({ port: found, root: yield* root, config, models, hands })),
       )
     }),
   )
@@ -300,10 +300,10 @@ export const layerServing = <E, R, A, AE, AR>(
 export const layerWith = <E, R>(
   config: Record<string, string>,
   models: Layer.Layer<Models.Service>,
-  environments: Layer.Layer<Hands.Service, E, R>,
+  hands: Layer.Layer<Hands.Service, E, R>,
   around?: RenApiTest.Around,
   options: { readonly synced?: boolean } = {},
-) => layerServing(config, models, environments, Layer.empty, around, options)
+) => layerServing(config, models, hands, Layer.empty, around, options)
 
 export const layer = (config: Record<string, string>, models: Layer.Layer<Models.Service>) =>
   layerWith(config, models, noTemplates)
@@ -318,7 +318,7 @@ export const cloudflareLayerWith =
   <E, R>(
     config: Record<string, string>,
     models: Layer.Layer<Models.Service>,
-    environments: Layer.Layer<Hands.Service, E, R>,
+    hands: Layer.Layer<Hands.Service, E, R>,
   ) =>
     Layer.fresh(Brains.layer).pipe(
       Layer.provide(CredentialEnv.layerNone),
@@ -328,7 +328,7 @@ export const cloudflareLayerWith =
       Layer.provideMerge(BrainClient.layer.pipe(Layer.provide(Signer.layerLocal))),
       Layer.provide(Settings.layer),
       Layer.provide(models),
-      Layer.provide(environments),
+      Layer.provide(hands),
       Layer.provide(BrainProvider.layer([])),
       Layer.provide(Drives.layer.pipe(Layer.provide(Access.layer))),
       Layer.provide(FetchHttpClient.layer),
@@ -336,7 +336,7 @@ export const cloudflareLayerWith =
         ConfigProvider.layer(
           ConfigProvider.fromUnknown({
             BRAIN_KEYS: brainKeys,
-            ENVIRONMENT_KEYS: environmentKeys,
+            ENVIRONMENT_KEYS: handKeys,
             ...TestDrives.config,
             ...config,
           }),

@@ -5,7 +5,7 @@ import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Image, TestHand } from "@ren/executor/testing"
 import type { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Effect, Schema } from "effect"
 import { mkdir, mkdtemp, realpath } from "node:fs/promises"
 import os from "node:os"
@@ -15,10 +15,10 @@ import { Wait } from "../wait.js"
 
 export const publicKeys = Schema.encodeSync(Signature.PublicKeys)([TestHand.keys.publicKey])
 
-export const token = (environment: Hand.ID, brain: Brain.ID, lifetimeMs = 600_000) =>
+export const token = (machine: Machine.ID, brain: Brain.ID, lifetimeMs = 600_000) =>
   Effect.runPromise(
     HandToken.sign(TestHand.keys.privateKey, {
-      environment,
+      machine,
       brain,
       exp: Math.floor((Date.now() + lifetimeMs) / 1000),
     }),
@@ -41,10 +41,10 @@ interface Observation {
 
 export interface Instance {
   readonly url: () => string
-  readonly environmentId: Hand.ID
+  readonly machineId: Machine.ID
   readonly workspace: string
   readonly restart: () => Promise<void>
-  readonly replace: (environmentId?: Hand.ID) => Promise<void>
+  readonly replace: (machineId?: Machine.ID) => Promise<void>
   readonly freeze: () => Promise<void>
   readonly thaw: () => Promise<void>
   readonly dispose: () => Promise<void>
@@ -80,9 +80,9 @@ const freePort = async () => {
 
 export const localProcess = async (options: {
   readonly label: string
-  readonly environmentId?: Hand.ID
+  readonly machineId?: Machine.ID
 }): Promise<Instance> => {
-  const environmentId = options.environmentId ?? Hand.ID.create()
+  const machineId = options.machineId ?? Machine.ID.create()
   const workspace = await realpath(await mkdtemp(path.join(os.tmpdir(), "ren-chaos-workspace-")))
   await mkdir(logs, { recursive: true })
   const state: { port: number; starts: number; child: ReturnType<typeof Bun.spawn> | undefined } = {
@@ -106,7 +106,7 @@ export const localProcess = async (options: {
         HOME: workspace,
         TMPDIR: os.tmpdir(),
         PORT: String(state.port),
-        EXECUTOR_ENVIRONMENT_ID: environmentId,
+        EXECUTOR_ENVIRONMENT_ID: machineId,
         EXECUTOR_WORKSPACE: workspace,
         ENVIRONMENT_PUBLIC_KEYS: publicKeys,
       },
@@ -128,7 +128,7 @@ export const localProcess = async (options: {
   await start()
   return {
     url: () => `http://127.0.0.1:${state.port}`,
-    environmentId,
+    machineId,
     workspace,
     restart: async () => {
       await halt()
@@ -157,10 +157,10 @@ const docker = async (args: ReadonlyArray<string>) => {
 
 export const dockerContainer = async (options: {
   readonly label: string
-  readonly environmentId?: Hand.ID
+  readonly machineId?: Machine.ID
 }): Promise<Container> => {
   const tag = await Image.build()
-  const state = { container: "", url: "", environmentId: options.environmentId ?? Hand.ID.create() }
+  const state = { container: "", url: "", machineId: options.machineId ?? Machine.ID.create() }
   const published = async () => {
     const hostPort = await Wait.until(`docker to publish the executor port for ${options.label}`, 10_000, async () => {
       const output = await run(["docker", "port", state.container, `${HandApi.port}/tcp`])
@@ -194,7 +194,7 @@ export const dockerContainer = async (options: {
       "--tmpfs",
       `/workspace:rw,size=${64 * 1024 * 1024},mode=1777`,
       "--env",
-      `EXECUTOR_ENVIRONMENT_ID=${state.environmentId}`,
+      `EXECUTOR_ENVIRONMENT_ID=${state.machineId}`,
       "--env",
       `ENVIRONMENT_PUBLIC_KEYS=${publicKeys}`,
       tag,
@@ -209,17 +209,17 @@ export const dockerContainer = async (options: {
   await start()
   return {
     url: () => state.url,
-    get environmentId() {
-      return state.environmentId
+    get machineId() {
+      return state.machineId
     },
     workspace: "/workspace",
     restart: async () => {
       await docker(["restart", "--time", "0", state.container])
       await published()
     },
-    replace: async (environmentId) => {
+    replace: async (machineId) => {
       await remove()
-      if (environmentId) state.environmentId = environmentId
+      if (machineId) state.machineId = machineId
       await start()
     },
     freeze: () => docker(["pause", state.container]).then(() => undefined),

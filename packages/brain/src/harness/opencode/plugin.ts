@@ -245,12 +245,12 @@ const withoutModel = (value: unknown) =>
 
 const maxErrorDepth = 8
 
-const environmentFailure = (value: unknown, depth = 0): { readonly message: string } | undefined => {
+const handFailure = (value: unknown, depth = 0): { readonly message: string } | undefined => {
   const failure = HandConnections.failureOf(value)
   if (failure) return failure
   if (depth > maxErrorDepth || !Predicate.isObject(value)) return undefined
   return ["cause", "error", "reason"]
-    .map((key) => (Predicate.hasProperty(value, key) ? environmentFailure(value[key], depth + 1) : undefined))
+    .map((key) => (Predicate.hasProperty(value, key) ? handFailure(value[key], depth + 1) : undefined))
     .find(Boolean)
 }
 
@@ -348,7 +348,7 @@ export const make = (
           yield* tool.hook("execute.after", (event) =>
             Effect.sync(() => {
               if (event.status !== "error") return
-              const failure = environmentFailure(event.error.error)
+              const failure = handFailure(event.error.error)
               if (!failure || event.error.message.includes(failure.message)) return
               event.error = new Tool.Error({
                 message: `${event.error.message}: ${failure.message}`,
@@ -465,7 +465,7 @@ export const make = (
         }
         const initial = yield* Ref.get(desired)
         const installed = yield* Ref.make(Option.fromUndefinedOr(initial.chats.get(sessionId)))
-        // oxlint-disable-next-line ren/no-comments -- One rule: a chat's file and shell tools leave its tool list unless it has a hand now: environments, a workspace, and a space with a hand. A chat created without a workspace never gets one; a space that loses its hand takes them at the next pull and gives them back with the hand.
+        // oxlint-disable-next-line ren/no-comments -- One rule: a chat's file and shell tools leave its tool list unless it has a hand now: hands, a workspace, and a space with a hand. A chat created without a workspace never gets one; a space that loses its hand takes them at the next pull and gives them back with the hand.
         yield* tool.transform((editor) => {
           const hasHand = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved.hasHand !== false
           if (Option.isSome(connections) && workspaceID && hasHand) return

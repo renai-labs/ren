@@ -3,13 +3,13 @@ import { HandApi } from "@ren/hand-api/hand-api"
 import { PostHog } from "@ren/telemetry/posthog"
 import { Config, Layer } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
-import { Sandbox } from "./sandbox.js"
+import { Executor } from "./executor.js"
 import { Server } from "./server.js"
 import { ExecutorTelemetry } from "./telemetry.js"
 
 HttpRouter.serve(Server.layer).pipe(
   Layer.provide(HttpServer.layerServices),
-  Layer.provide(Sandbox.layer),
+  Layer.provide(Executor.layer),
   Layer.provide(PostHog.layer),
   Layer.provide(ExecutorTelemetry.layer),
   Layer.provide(BunServices.layer),

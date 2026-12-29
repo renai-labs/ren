@@ -5,6 +5,7 @@ import { HandConnections } from "../src/hand/connections.js"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -15,22 +16,22 @@ import { join } from "node:path"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "workspace-driver-")))
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 const sessionFor = Effect.fnUntraced(function* (accesses: ReadonlyMap<Session.ID, Hand.Access>, sessionId: Session.ID) {
-  const environments = yield* Layer.build(
+  const hands = yield* Layer.build(
     HandConnections.layer.pipe(Layer.provide(TestAccess.fixed(accesses)), Layer.provide(FetchHttpClient.layer)),
   ).pipe(Effect.map((context) => Context.get(context, HandConnections.Service)))
-  return RenWorkspaceDriver.session(environments, sessionId)
+  return RenWorkspaceDriver.session(hands, sessionId)
 })
 
 const bound = Effect.gen(function* () {
   const sessionId = Session.ID.create()
   const access = yield* TestHand.access({
     url: yield* TestHand.url,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: join(workspace, sessionId),
   })
@@ -51,7 +52,7 @@ it.live("a file or shell call with no access, or on a sandbox that does not answ
           sessionId,
           yield* TestHand.access({
             url: "http://127.0.0.1:9",
-            environmentId,
+            machineId,
             brain: Brain.ofSession(sessionId),
             directory: join(workspace, sessionId),
           }),

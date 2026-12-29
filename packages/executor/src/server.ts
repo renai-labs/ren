@@ -35,7 +35,7 @@ const authenticationCheck = Effect.gen(function* () {
     return (!token ? Effect.succeedNone : HandToken.verify(publicKeys, token)).pipe(
       Effect.map((verifiedClaims) =>
         verifiedClaims.pipe(
-          Option.filter((claims) => claims.environment === executor.hello.environmentId),
+          Option.filter((claims) => claims.machine === executor.hello.machineId),
           Option.filter((claims) => Option.isNone(generation) || claims.generation === generation.value),
           Option.map((claims) => ({ brain: claims.brain })),
         ),

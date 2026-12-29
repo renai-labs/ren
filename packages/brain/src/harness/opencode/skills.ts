@@ -25,7 +25,7 @@ const encoder = new TextEncoder()
 
 const decodeCall = Schema.decodeUnknownOption(Schema.Struct({ id: Schema.String }))
 
-const noEnvironment =
+const noHand =
   "\n\nThis chat has no execution environment, so the files and scripts that this skill names are not available."
 
 export const make = Effect.fnUntraced(function* (input: {
@@ -76,7 +76,7 @@ export const make = Effect.fnUntraced(function* (input: {
                 name: Skill.Name.make(entry.slug),
                 description: declaration.description,
                 path: AbsolutePath.make(`${directory}/skill.md`),
-                content: `${declaration.instructions}${hasFiles && !hasWorkspace ? noEnvironment : ""}`,
+                content: `${declaration.instructions}${hasFiles && !hasWorkspace ? noHand : ""}`,
               },
             },
           ] satisfies ReadonlyArray<Registration>
@@ -110,7 +110,7 @@ export const make = Effect.fnUntraced(function* (input: {
           info: Struct.evolve(read.skill, {
             id: () => Skill.ID.make(entry.slug),
             path: () => AbsolutePath.make(`${directory}/skill.md`),
-            content: (text) => `${text}${hasWorkspace ? "" : noEnvironment}`,
+            content: (text) => `${text}${hasWorkspace ? "" : noHand}`,
           }),
         }
         return [registration]
@@ -179,7 +179,7 @@ export const make = Effect.fnUntraced(function* (input: {
       yield* input.context.skill.reload()
     }),
     isChanged,
-    // oxlint-disable-next-line ren/no-comments -- The files of each loaded skill, for the copy before an environment tool.
+    // oxlint-disable-next-line ren/no-comments -- The files of each loaded skill, for the copy before a hand tool.
     items: (): ReadonlyArray<OpenCodeCopies.Item> =>
       hasWorkspace
         ? [...loaded.values()].flatMap((registration) =>

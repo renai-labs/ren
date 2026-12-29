@@ -97,20 +97,20 @@ export const ModelCallEvent = Schema.Struct({
   data: ModelCall,
 }).annotate({ identifier: "Usage.ModelCallEvent" })
 
-export interface SandboxCompute extends Schema.Schema.Type<typeof SandboxCompute> {}
-export const SandboxCompute = Schema.Struct({
+export interface MachineCompute extends Schema.Schema.Type<typeof MachineCompute> {}
+export const MachineCompute = Schema.Struct({
   sandbox_id: Schema.NonEmptyString,
   duration_ms: Count,
   vcpu_ms: Count.annotate({ description: "vCPUs × milliseconds." }),
   memory_mib_ms: Count.annotate({ description: "MiB of memory × milliseconds." }),
-}).annotate({ identifier: "Usage.SandboxCompute" })
+}).annotate({ identifier: "Usage.MachineCompute" })
 
-export interface SandboxComputeEvent extends Schema.Schema.Type<typeof SandboxComputeEvent> {}
-export const SandboxComputeEvent = Schema.Struct({
+export interface MachineComputeEvent extends Schema.Schema.Type<typeof MachineComputeEvent> {}
+export const MachineComputeEvent = Schema.Struct({
   ...fields,
   type: Schema.Literal("sandbox.compute"),
-  data: SandboxCompute,
-}).annotate({ identifier: "Usage.SandboxComputeEvent" })
+  data: MachineCompute,
+}).annotate({ identifier: "Usage.MachineComputeEvent" })
 
 export interface ApiCall extends Schema.Schema.Type<typeof ApiCall> {}
 export const ApiCall = Schema.Struct({
@@ -130,7 +130,7 @@ export const ApiCallEvent = Schema.Struct({
   data: ApiCall,
 }).annotate({ identifier: "Usage.ApiCallEvent" })
 
-export type Event = ModelCallEvent | SandboxComputeEvent | ApiCallEvent
+export type Event = ModelCallEvent | MachineComputeEvent | ApiCallEvent
 
 export interface Batch extends Schema.Schema.Type<typeof Batch> {}
 export const Batch = Schema.Struct({

@@ -18,14 +18,14 @@ export const telemetry = Effect.all({ resource, targets: Telemetry.targets }).pi
   Effect.map((found) => ({ resource: found.resource, ...found.targets })),
 )
 
-export const SandboxTelemetry = Context.Reference<Readonly<Record<string, string>>>(
-  "@ren/core/Deployment/SandboxTelemetry",
+export const MachineTelemetry = Context.Reference<Readonly<Record<string, string>>>(
+  "@ren/core/Deployment/MachineTelemetry",
   { defaultValue: () => ({}) },
 )
 
-export const sandboxVariables = Effect.gen(function* () {
+export const machineVariables = Effect.gen(function* () {
   const server = yield* resource
-  const vendor = yield* SandboxTelemetry
+  const vendor = yield* MachineTelemetry
   return (tenant: Readonly<Record<string, string>>) => ({
     ...vendor,
     ...Telemetry.variables({ ...server.attributes, ...tenant }),

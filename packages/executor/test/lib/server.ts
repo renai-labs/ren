@@ -2,7 +2,7 @@ export * as TestServer from "./server.js"
 
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Effect, Layer, Redacted } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { mkdtemp } from "node:fs/promises"
@@ -10,20 +10,20 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { TestHand } from "./test-hand.js"
 
-export const environmentId = Hand.ID.create()
+export const machineId = Machine.ID.create()
 export const brain = Brain.ID.create()
 export const workspace = await mkdtemp(join(tmpdir(), "ren-executor-"))
-export const layer = TestHand.layer({ environmentId, workspace, generation: 1 }).pipe(
+export const layer = TestHand.layer({ machineId, workspace, generation: 1 }).pipe(
   Layer.provideMerge(FetchHttpClient.layer),
 )
 
 export const token = Effect.fnUntraced(function* (
-  claims: { readonly environmentId?: Hand.ID; readonly brain?: Brain.ID; readonly generation?: number } = {},
+  claims: { readonly machineId?: Machine.ID; readonly brain?: Brain.ID; readonly generation?: number } = {},
 ) {
   return Redacted.value(
     (yield* TestHand.access({
       url: yield* TestHand.url,
-      environmentId,
+      machineId,
       brain,
       directory: workspace,
       ...claims,

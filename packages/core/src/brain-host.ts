@@ -104,7 +104,7 @@ export const layerCloudflare = Layer.effect(
   }),
 )
 
-export const layerSandbox = Layer.effect(
+export const layerManaged = Layer.effect(
   Service,
   Effect.gen(function* () {
     const lifecycle = yield* BrainLifecycle.Service

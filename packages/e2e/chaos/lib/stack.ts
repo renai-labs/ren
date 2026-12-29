@@ -15,7 +15,7 @@ export const freshKey = (label = "key") => `chaos-${label}-${crypto.randomUUID()
 
 export interface SessionOptions {
   readonly models?: Models.Access | null
-  readonly environment?: Hand
+  readonly hand?: Hand
   readonly start?: SessionDriver.StartOptions | false
 }
 
@@ -34,24 +34,24 @@ export const start = async (options: { readonly brainVars?: Readonly<Record<stri
   const forgetWorker = Process.onInterrupt(worker.crash)
   const brainProxy = await FaultProxy.make(worker.url)
   const brain = Brain.ID.create()
-  const environments: Array<{ readonly instance: ExecutorAdapter.Instance; readonly proxy: FaultProxy.Instance }> = []
+  const hands: Array<{ readonly instance: ExecutorAdapter.Instance; readonly proxy: FaultProxy.Instance }> = []
 
-  const place = (sessionId: Session.ID, brainId: Brain.ID, environment: Hand) =>
+  const place = (sessionId: Session.ID, brainId: Brain.ID, hand: Hand) =>
     ren.answer(sessionId, async () => ({
       type: "access",
       access: await ExecutorAdapter.access({
-        url: environment.proxy.url,
-        environmentId: environment.instance.environmentId,
+        url: hand.proxy.url,
+        machineId: hand.instance.machineId,
         brain: brainId,
-        directory: `${environment.instance.workspace}/${sessionId}`,
-        lifetimeMs: environment.lifetimeMs(),
-        generation: environment.generation(),
+        directory: `${hand.instance.workspace}/${sessionId}`,
+        lifetimeMs: hand.lifetimeMs(),
+        generation: hand.generation(),
       }),
     }))
 
   const attach = async <I extends ExecutorAdapter.Instance>(instance: I) => {
     const proxy = await FaultProxy.make(instance.url())
-    environments.push({ instance, proxy })
+    hands.push({ instance, proxy })
     const state = { generation: 1, lifetimeMs: 3_600_000 }
     return {
       instance,
@@ -64,7 +64,7 @@ export const start = async (options: { readonly brainVars?: Readonly<Record<stri
         state.lifetimeMs = lifetimeMs
       },
       retarget: () => proxy.target(instance.url()),
-      driver: async () => ExecutorDriver.connect(proxy.url, await ExecutorAdapter.token(instance.environmentId, brain)),
+      driver: async () => ExecutorDriver.connect(proxy.url, await ExecutorAdapter.token(instance.machineId, brain)),
     }
   }
 
@@ -73,7 +73,7 @@ export const start = async (options: { readonly brainVars?: Readonly<Record<stri
 
   const dispose = async () => {
     forgetWorker()
-    await Promise.all(environments.map((entry) => Promise.all([entry.proxy.stop(), entry.instance.dispose()])))
+    await Promise.all(hands.map((entry) => Promise.all([entry.proxy.stop(), entry.instance.dispose()])))
     await brainProxy.stop()
     await worker.dispose()
     await Promise.all([providerProxy.stop(), renProxy.stop(), provider.stop(), ren.stop()])
@@ -93,16 +93,16 @@ export const start = async (options: { readonly brainVars?: Readonly<Record<stri
         provider,
       )
       const sessionId = driver.sessionId
-      if (options.environment) place(sessionId, driver.brainId, options.environment)
+      if (options.hand) place(sessionId, driver.brainId, options.hand)
       const granted = options.models === undefined ? access() : options.models
       if (granted) await expectStatus(await driver.configureModels(granted), 204, "POST /ren/wake")
-      const directory = options.environment?.folder(sessionId)
+      const directory = options.hand?.folder(sessionId)
       if (options.start !== false)
         await expectStatus(await driver.start({ ...options.start, ...(directory && { directory }) }), 200, "start")
       return driver
     },
-    environment: async (label: string) => attach(await ExecutorAdapter.localProcess({ label })),
-    dockerEnvironment: async (label: string) => {
+    hand: async (label: string) => attach(await ExecutorAdapter.localProcess({ label })),
+    dockerHand: async (label: string) => {
       const container = await ExecutorAdapter.dockerContainer({ label })
       return { ...(await attach(container)), container }
     },

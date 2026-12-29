@@ -64,7 +64,7 @@ export interface Interface {
   readonly sweep: (archivedBefore: Date) => Effect.Effect<void>
   readonly availability: (
     owner: { readonly organizationId: Auth.OrganizationID; readonly spaceId: Space.ID },
-    environment: { readonly canMount: boolean; readonly egress: boolean },
+    hand: { readonly canMount: boolean; readonly egress: boolean },
   ) => Drive.Availability
   readonly hosts: ReadonlyArray<string>
   readonly keys: (owner: {
@@ -409,9 +409,9 @@ export const layer = Layer.effect(
         if (!body) return yield* missing(path)
         return yield* send(() => body.transformToByteArray())
       }),
-      availability: (owner, environment) => {
-        if (!environment.canMount) return { type: "unavailable", reason: "no_mount" }
-        if (!environment.egress) return { type: "unavailable", reason: "no_egress" }
+      availability: (owner, hand) => {
+        if (!hand.canMount) return { type: "unavailable", reason: "no_mount" }
+        if (!hand.egress) return { type: "unavailable", reason: "no_egress" }
         return {
           type: "mounts",
           mounts: (["space", "org"] as const).map((kind) => ({

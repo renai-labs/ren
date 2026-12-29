@@ -2,7 +2,7 @@ import { expect } from "bun:test"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Effect, Exit, Schedule, Scope } from "effect"
 import { join } from "node:path"
-import { FrozenSandbox } from "./lib/frozen-sandbox.js"
+import { FrozenMachine } from "./lib/frozen-machine.js"
 import { Pid } from "./lib/pid.js"
 import { RemoteHand } from "./lib/remote-hand.js"
 import { Shared } from "./lib/shared.js"
@@ -16,7 +16,7 @@ it.live(
   () =>
     Effect.gen(function* () {
       const opened = yield* RemoteHand.open()
-      const frozen = yield* FrozenSandbox.make
+      const frozen = yield* FrozenMachine.make
       const session = yield* RemoteHand.begin(opened, frozen.url)
       const pidFile = join(RemoteHand.workspace, `${crypto.randomUUID()}.pid`)
       yield* session.send(stub.script(RemoteHand.shell(`echo $$ > ${pidFile}; exec sleep 60`)))
@@ -40,7 +40,7 @@ it.live(
   "closing the host during a command on a frozen sandbox completes in its limit, and a later turn works",
   () =>
     Effect.gen(function* () {
-      const frozen = yield* FrozenSandbox.make
+      const frozen = yield* FrozenMachine.make
       const scope = yield* Scope.make()
       const first = yield* RemoteHand.open().pipe(Scope.provide(scope))
       const session = yield* RemoteHand.begin(first, frozen.url)

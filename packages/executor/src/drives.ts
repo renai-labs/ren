@@ -1,4 +1,4 @@
-export * as SandboxDrives from "./drives.js"
+export * as Drives from "./drives.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Duration, Effect, Exit, Option, Schedule, Schema, Semaphore } from "effect"

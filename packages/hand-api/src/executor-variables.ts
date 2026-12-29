@@ -1,10 +1,10 @@
 export * as ExecutorVariables from "./executor-variables.js"
 
-import type { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Schema } from "effect"
 import { Signature } from "@ren/schema/signature"
 
-export const environmentId = "EXECUTOR_ENVIRONMENT_ID"
+export const machineId = "EXECUTOR_ENVIRONMENT_ID"
 
 export const publicKeys = "ENVIRONMENT_PUBLIC_KEYS"
 
@@ -24,11 +24,11 @@ export const hiding = (names: ReadonlyArray<string>): Readonly<Record<string, st
 })
 
 export const make = (
-  environment: Hand.ID,
+  machine: Machine.ID,
   keys: readonly [Signature.PublicKey, ...ReadonlyArray<Signature.PublicKey>],
   options: { readonly generation?: number } = {},
 ): Readonly<Record<string, string>> => ({
-  [environmentId]: environment,
+  [machineId]: machine,
   [publicKeys]: Schema.encodeSync(Signature.PublicKeys)(keys),
   ...(options.generation && { [generation]: String(options.generation) }),
 })

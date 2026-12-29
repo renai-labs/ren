@@ -221,7 +221,7 @@ export const register = (editor: ToolEditor, input: Input) => {
   const files = Layer.provide(
     Option.match(input.connections, {
       onNone: () => WorkspaceFiles.layerLocal(input.directory),
-      onSome: (connections) => WorkspaceFiles.layerEnvironment(connections, Session.ID.make(input.sessionId)),
+      onSome: (connections) => WorkspaceFiles.layerHand(connections, Session.ID.make(input.sessionId)),
     }),
     NodeFileSystem.layer,
   )

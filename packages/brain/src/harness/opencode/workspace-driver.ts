@@ -112,15 +112,13 @@ export const replacements = (
   connections: HandConnections.Interface,
   options: { readonly isRemoteHand?: boolean } = {},
 ): LayerNode.Replacements => {
-  const environmentOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
-  const handSpawnerOf = options.isRemoteHand
-    ? (workspaceId: Workspace.ID) => environmentOf(workspaceId).spawner
-    : undefined
+  const handOf = (workspaceId: Workspace.ID) => session(connections, sessionIdOf(workspaceId))
+  const handSpawnerOf = options.isRemoteHand ? (workspaceId: Workspace.ID) => handOf(workspaceId).spawner : undefined
   return [
     ...(options.isRemoteHand
       ? [
-          ToolOutput.node.replace(RenToolOutput.node((workspaceId) => environmentOf(workspaceId).overrides)),
-          FileSystem.node.replace(RenFileSystem.node((workspaceId) => environmentOf(workspaceId).overrides)),
+          ToolOutput.node.replace(RenToolOutput.node((workspaceId) => handOf(workspaceId).overrides)),
+          FileSystem.node.replace(RenFileSystem.node((workspaceId) => handOf(workspaceId).overrides)),
         ]
       : []),
     Vcs.node.replace(RenVcs.node(handSpawnerOf)),
@@ -148,7 +146,7 @@ export const replacements = (
       WorkspaceDriver.registryNode({
         [provider]: WorkspaceDriver.make({
           create: () => Effect.succeed({ binding: {} }),
-          connect: (input) => Effect.succeed(environmentOf(input.workspaceID)),
+          connect: (input) => Effect.succeed(handOf(input.workspaceID)),
           suspendForIdle: () => Effect.void,
           destroy: () => Effect.void,
         }),

@@ -100,7 +100,7 @@ export const runNamed = Effect.fnUntraced(function* (runDocker: Cli, name: strin
 export const provider = Effect.gen(function* () {
   const runDocker = yield* cli
 
-  const connect = Effect.fn("Docker.connect")(function* (binding: typeof Binding.Type) {
+  const resume = Effect.fn("Docker.resume")(function* (binding: typeof Binding.Type) {
     const running = yield* runDocker(["container", "inspect", "--format", "{{.State.Running}}", binding.containerId])
     if (running.exitCode !== 0 && isMissing(running.stderr))
       return yield* new MachineProvider.Gone({ message: `The container ${binding.containerId} no longer exists` })
@@ -123,7 +123,7 @@ export const provider = Effect.gen(function* () {
     title: "Docker",
     description:
       "A container on the machine that runs Ren, made from an image that runs Ren’s executor. For development: its executor listens on 127.0.0.1, so the brain must run on the same machine.",
-    // oxlint-disable-next-line ren/no-comments -- A Docker environment has no egress yet, so its processes get no placeholders.
+    // oxlint-disable-next-line ren/no-comments -- A Docker hand has no egress yet, so its processes get no placeholders.
     canEgress: false,
     canMount: false,
     config: Config,
@@ -142,14 +142,14 @@ export const provider = Effect.gen(function* () {
         ...(input.config.memoryMiB ? ["--memory", `${input.config.memoryMiB}m`] : []),
         input.config.image,
       ])
-      const connected = yield* connect({ containerId }).pipe(
+      const connected = yield* resume({ containerId }).pipe(
         Effect.catchTag("MachineProvider.Gone", (error) =>
           Effect.fail(new MachineProvider.Failed({ message: error.message })),
         ),
       )
       return { binding: { containerId }, url: connected.url }
     }),
-    connect,
+    resume,
     destroy: Effect.fn("Docker.destroy")(function* (binding) {
       const removed = yield* runDocker(["rm", "--force", binding.containerId])
       if (removed.exitCode !== 0 && !isMissing(removed.stderr))
