@@ -8,6 +8,8 @@ const initial = {
   phase: "creating",
   phaseSince: 0,
   generation: 1,
+  attempt: 0,
+  connectionId: null,
   isBound: false,
   hasPrevious: false,
   keepsWork: false,
@@ -33,18 +35,20 @@ const events = (at: number, generation: number): ReadonlyArray<MachineState.Even
       "UpdateAsked",
       "Gone",
       "TimeLimitReached",
-      "LineOpened",
-      "LineClosed",
       "SettingsChanged",
       "StopEnded",
       "RetryAsked",
     ] as const
-  ).map((_tag) => ({ _tag, at, generation })),
-  ...(["none", "update", "replace"] as const).map((change) => ({ _tag: "Resumed", change, at, generation }) as const),
+  ).map((_tag) => ({ _tag, at, generation, attempt: 0 })),
+  { _tag: "LineOpened", at, generation, connectionId: "B" },
+  { _tag: "LineClosed", at, generation, connectionId: "B" },
+  ...(["none", "update", "replace"] as const).map(
+    (change) => ({ _tag: "Resumed", change, at, generation, attempt: 0 }) as const,
+  ),
   ...(["move", "shutdown"] as const).map((reason) => ({ _tag: "StopAsked", reason, at, generation }) as const),
-  { _tag: "NoAnswer", reason: "silent", at, generation },
-  { _tag: "Failed", reason: "failed", at, generation },
-  { _tag: "NoRoom", retryAfterMs: 300_000, at, generation },
+  { _tag: "NoAnswer", reason: "silent", at, generation, attempt: 0 },
+  { _tag: "Failed", reason: "failed", at, generation, attempt: 0 },
+  { _tag: "NoRoom", retryAfterMs: 300_000, at, generation, attempt: 0 },
 ]
 
 const limits = MachineState.limitsMs
@@ -59,6 +63,7 @@ const elapsed = (since: number | null, now: number, limit: number) => {
 const normalize = (state: MachineState.State, now: number): MachineState.State => ({
   ...state,
   generation: 1,
+  attempt: 0,
   phaseSince: state.phaseSince === now ? 0 : -1,
   stoppingSince: elapsed(state.stoppingSince, now, limits.stop),
   keepAliveUntil: state.phase === "ready" && (state.keepAliveUntil ?? 0) > now ? limits.idle : null,
@@ -76,7 +81,7 @@ const starters: Array<MachineState.State> = [
   { ...initial, life: "Connected", kind: "hand", phase: "offline", offlineSince: 0 },
 ]
 
-const checkDeadlines = (state: MachineState.State) => {
+const checkDeadlines = (state: MachineState.State, options: { movesWork: boolean }) => {
   let current = state
   let at = 0
   while (!ends(current) || (current.unansweredSince !== null && current.phase === "ready")) {
@@ -85,65 +90,78 @@ const checkDeadlines = (state: MachineState.State) => {
     at = Math.max(at + 1, deadline)
     const result =
       current.phase === "replacing"
-        ? MachineState.enterReplacing(current, at, { movesWork: false })
-        : MachineState.next(current, { _tag: "TimeLimitReached", generation: current.generation, at })
+        ? MachineState.enterReplacing(current, at, options)
+        : MachineState.next(current, {
+            _tag: "TimeLimitReached",
+            generation: current.generation,
+            attempt: current.attempt,
+            at,
+          })
     if (Bun.deepEquals(result.state, current)) throw new Error(`Stuck at ${JSON.stringify(current)}`)
     current = result.state
   }
 }
 
-test.each(starters)("$life $kind: replay, generation fences and bounded recovery across reachable states", (first) => {
-  const states = new Map([[JSON.stringify(first), first]])
-  const inputs = [1, limits.silent, limits.relapse].flatMap((at) => events(at, 1))
-  const stale = [0, 2].flatMap((generation) => events(1, generation))
-  const phases: ReadonlyArray<string> = MachineProvider.phasesOf[first.life]
-  const add = (from: MachineState.State, result: MachineState.Next, at: number) => {
-    const state = result.state
-    if (!phases.includes(state.phase)) throw new Error(`Unsupported phase ${state.phase}`)
-    const retired = result.actions.filter((action) => action._tag === "RetireLogin")
-    if (state.generation !== from.generation || retired.length) {
-      expect(retired).toEqual([{ _tag: "RetireLogin", generation: from.generation }])
-      expect(state.generation).toBe(from.generation + 1)
-      expect(state.stopping).toBeNull()
+test.each(starters.flatMap((first) => [false, true].map((movesWork) => ({ first, movesWork }))))(
+  "$first.life $first.kind movesWork=$movesWork: replay, generation fences and bounded recovery",
+  (options) => {
+    const first = options.first
+    const states = new Map([[JSON.stringify(first), first]])
+    const inputs = [1, limits.silent, limits.relapse].flatMap((at) => events(at, 1))
+    const stale = [0, 2].flatMap((generation) => events(1, generation))
+    const phases: ReadonlyArray<string> = MachineProvider.phasesOf[first.life]
+    const add = (from: MachineState.State, result: MachineState.Next, at: number) => {
+      const state = result.state
+      if (!phases.includes(state.phase)) throw new Error(`Unsupported phase ${state.phase}`)
+      const retired = result.actions.filter((action) => action._tag === "RetireLogin")
+      if (state.generation !== from.generation || retired.length) {
+        expect(retired).toEqual([{ _tag: "RetireLogin", generation: from.generation }])
+        expect(state.generation).toBe(from.generation + 1)
+        expect(state.stopping).toBeNull()
+      }
+      if (state === from) return
+      const normalized = normalize(state, at)
+      const key = JSON.stringify(normalized)
+      if (!states.has(key)) states.set(key, normalized)
     }
-    if (state === from) return
-    const normalized = normalize(state, at)
-    const key = JSON.stringify(normalized)
-    if (!states.has(key)) states.set(key, normalized)
-  }
-  for (const state of states.values()) {
-    for (const event of stale) {
-      const result = MachineState.next(state, event)
-      if (result.state !== state || result.actions.length) throw new Error(JSON.stringify({ state, event, result }))
+    for (const state of states.values()) {
+      for (const event of stale) {
+        const result = MachineState.next(state, event)
+        if (result.state !== state || result.actions.length) throw new Error(JSON.stringify({ state, event, result }))
+      }
+      for (const event of inputs) {
+        const once = MachineState.next(state, event)
+        const twice = MachineState.next(once.state, event)
+        if (!Bun.deepEquals(once.state, twice.state)) throw new Error(JSON.stringify({ state, event, once, twice }))
+        add(state, once, event.at)
+      }
+      if (state.phase === "replacing") {
+        const result = MachineState.enterReplacing(state, 1, options)
+        expect(MachineState.enterReplacing(result.state, 1, options)).toEqual({
+          state: result.state,
+          actions: [],
+        })
+        expect(result.state.generation).toBe(2)
+        add(state, result, 1)
+      }
+      if (state.hasPrevious) add(state, { state: { ...state, hasPrevious: false }, actions: [] }, 0)
+      checkDeadlines(state, options)
+      if (state.phase === "failed" && !state.stopping) {
+        expect(state.failure).toBeTruthy()
+        expect(state.retryAt).not.toBeNull()
+        expect(MachineState.next(state, { _tag: "RetryAsked", at: 1, generation: 1 }).state.phase).not.toBe("failed")
+      }
     }
-    for (const event of inputs) {
-      const once = MachineState.next(state, event)
-      const twice = MachineState.next(once.state, event)
-      if (!Bun.deepEquals(once.state, twice.state)) throw new Error(JSON.stringify({ state, event, once, twice }))
-      add(state, once, event.at)
-    }
-    if (state.phase === "replacing") {
-      const result = MachineState.enterReplacing(state, 1, { movesWork: false })
-      expect(MachineState.enterReplacing(result.state, 1, { movesWork: false })).toEqual({
-        state: result.state,
-        actions: [],
-      })
-      expect(result.state.generation).toBe(2)
-      add(state, result, 1)
-    }
-    checkDeadlines(state)
-    if (state.phase === "failed" && !state.stopping) {
-      expect(state.failure).toBeTruthy()
-      expect(state.retryAt).not.toBeNull()
-      expect(MachineState.next(state, { _tag: "RetryAsked", at: 1, generation: 1 }).state.phase).not.toBe("failed")
-    }
-  }
-})
+  },
+)
 
 test("a delayed failure cannot retire a machine that has already answered", () => {
   const ready = { ...initial, phase: "ready", phaseSince: 10, keepAliveUntil: 100, isBound: true } as const
-  expect(MachineState.next(ready, { _tag: "Gone", at: 9, generation: 1 })).toEqual({ state: ready, actions: [] })
-  expect(MachineState.next(ready, { _tag: "NoAnswer", reason: "late", at: 10, generation: 1 })).toEqual({
+  expect(MachineState.next(ready, { _tag: "Gone", at: 9, generation: 1, attempt: 0 })).toEqual({
+    state: ready,
+    actions: [],
+  })
+  expect(MachineState.next(ready, { _tag: "NoAnswer", reason: "late", at: 10, generation: 1, attempt: 0 })).toEqual({
     state: ready,
     actions: [],
   })
@@ -152,21 +170,104 @@ test("a delayed failure cannot retire a machine that has already answered", () =
 test("a planned replacement saves before retirement and a shutdown takes precedence", () => {
   const moving = MachineState.next(
     { ...initial, phase: "resuming", isBound: true },
-    { _tag: "Resumed", change: "replace", at: 1, generation: 1 },
+    { _tag: "Resumed", change: "replace", at: 1, generation: 1, attempt: 0 },
   )
   expect(moving.actions).toEqual([
     { _tag: "NoteBusyChats", reason: "replace" },
     { _tag: "AskToStop", reason: "move", until: 60_001 },
   ])
-  const stopped = MachineState.next(moving.state, { _tag: "StopEnded", at: 2, generation: 1 })
+  const stopped = MachineState.next(moving.state, {
+    _tag: "StopEnded",
+    at: 2,
+    generation: 1,
+    attempt: moving.state.attempt,
+  })
   expect(stopped.state).toMatchObject({ generation: 1, phase: "replacing", keepsWork: true })
   const shutdown = MachineState.next(moving.state, { _tag: "StopAsked", reason: "shutdown", at: 2, generation: 1 })
-  expect(MachineState.next(shutdown.state, { _tag: "TimeLimitReached", at: 60_001, generation: 1 }).state).toEqual(
-    shutdown.state,
-  )
-  const done = MachineState.next(shutdown.state, { _tag: "TimeLimitReached", at: 60_002, generation: 1 })
+  expect(
+    MachineState.next(shutdown.state, {
+      _tag: "TimeLimitReached",
+      at: 60_001,
+      generation: 1,
+      attempt: shutdown.state.attempt,
+    }).state,
+  ).toEqual(shutdown.state)
+  const done = MachineState.next(shutdown.state, {
+    _tag: "TimeLimitReached",
+    at: 60_002,
+    generation: 1,
+    attempt: shutdown.state.attempt,
+  })
   expect(done.state).toMatchObject({ generation: 2, phase: "stopped" })
   expect(done.actions).toContainEqual({ _tag: "InterruptChats", outcome: "shutdown" })
+})
+
+test("a late boot answer cannot finish a wake or a subsequent update attempt", () => {
+  const boot = MachineState.next(initial, { _tag: "Created", generation: 1, attempt: 0, at: 1 }).state
+  const answer = { _tag: "Answered", generation: 1, attempt: boot.attempt, at: 10 } as const
+  const ready = MachineState.next(boot, answer).state
+  const resuming = MachineState.next(ready, { _tag: "WorkArrived", generation: 1, at: 700_000 }).state
+  const resumed = { _tag: "Resumed", generation: 1, attempt: resuming.attempt, at: 700_001 } as const
+  const waking = MachineState.next(resuming, { ...resumed, change: "none" }).state
+  expect(waking.phase).toBe("waking")
+  expect(MachineState.next(waking, answer)).toEqual({ state: waking, actions: [] })
+  const updating = MachineState.next(resuming, { ...resumed, change: "update" }).state
+  const retry = MachineState.next(updating, {
+    _tag: "Failed",
+    generation: 1,
+    attempt: updating.attempt,
+    at: 700_002,
+    reason: "unavailable",
+  }).state
+  expect(MachineState.next(retry, { ...answer, attempt: updating.attempt, at: 800_000 })).toEqual({
+    state: retry,
+    actions: [],
+  })
+})
+
+test("a late move acknowledgement cannot shorten a stronger shutdown", () => {
+  const move = MachineState.next(initial, { _tag: "StopAsked", generation: 1, at: 10, reason: "move" }).state
+  const shutdown = MachineState.next(move, { _tag: "StopAsked", generation: 1, at: 20, reason: "shutdown" }).state
+  for (const at of [15, 25]) {
+    expect(MachineState.next(shutdown, { _tag: "StopEnded", generation: 1, attempt: move.attempt, at })).toEqual({
+      state: shutdown,
+      actions: [],
+    })
+  }
+})
+
+test("capacity preserves the failure budget through a retry", () => {
+  const full = MachineState.next(
+    { ...initial, failures: 2 },
+    { _tag: "NoRoom", generation: 1, attempt: 0, at: 1, retryAfterMs: 10 },
+  ).state
+  const retry = MachineState.next(full, {
+    _tag: "TimeLimitReached",
+    generation: 1,
+    attempt: full.attempt,
+    at: 11,
+  }).state
+  const failed = MachineState.next(retry, {
+    _tag: "Failed",
+    generation: 1,
+    attempt: retry.attempt,
+    at: 12,
+    reason: "boot failed",
+  })
+  expect(failed.state).toMatchObject({ phase: "failed", failures: 3 })
+})
+
+test("the connection id orders line reports even when the clocks disagree", () => {
+  const offline = { ...initial, kind: "hand", life: "Connected", phase: "offline" } as const
+  const first = MachineState.next(offline, { _tag: "LineOpened", connectionId: "A", generation: 1, at: 1 }).state
+  const closed = { _tag: "LineClosed", connectionId: "A", generation: 1, at: 10 } as const
+  const down = MachineState.next(first, closed).state
+  const open = { _tag: "LineOpened", connectionId: "B", generation: 1, at: 20 } as const
+  const second = MachineState.next(down, open).state
+  expect(second.phase).toBe("ready")
+  expect(MachineState.next(second, closed)).toEqual({ state: second, actions: [] })
+  const switched = MachineState.next(first, open).state
+  expect(MachineState.next(switched, { ...closed, at: 30 })).toEqual({ state: switched, actions: [] })
 })
 
 test("a second loss within thirty minutes fails the turn instead of continuing it again", () => {
