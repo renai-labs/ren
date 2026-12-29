@@ -33,15 +33,30 @@ const built = Effect.fnUntraced(function* (changes: ReadonlyArray<readonly [Bund
   return out
 })
 
+const image = "a".repeat(40)
+const successor = "b".repeat(40)
+
 const publish = (
   out: string,
   config: Readonly<Record<string, string>>,
   run = 1,
-  options: { readonly initial?: boolean } = {},
+  options: { readonly initial?: boolean; readonly sha?: string } = {},
 ) =>
-  PublishBundles.publish(out, options).pipe(
+  Effect.gen(function* () {
+    if (options.initial) yield* PublishBundles.check("initial")
+    return yield* PublishBundles.publish(out)
+  }).pipe(
     Effect.scoped,
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: String(run) }))),
+    Effect.provide(
+      ConfigProvider.layer(
+        ConfigProvider.fromUnknown({
+          ...config,
+          GITHUB_RUN_NUMBER: String(run),
+          GITHUB_SHA: options.sha ?? image,
+          BUNDLE_INSTALL_FROM: "bootstrap",
+        }),
+      ),
+    ),
   )
 
 const currentIn = (bucket: { readonly text: (key: string) => Effect.Effect<string | undefined> }) =>
@@ -123,12 +138,41 @@ test("rollback uses the original revision and frozen bundles, then a newer relea
   expect(() => read({ parts }, "legacy", 5)).toThrow()
 })
 
-it.live("the server can roll out to an empty bucket before the first publish", () =>
+it.live("a newer main can finish an interrupted initial install only from the recorded images", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
+    const prepare = (mode: "forward" | "initial", run: number, from: string, to: string) =>
+      PublishBundles.check(mode).pipe(
+        Effect.scoped,
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown({
+              ...bucket.config,
+              GITHUB_RUN_NUMBER: String(run),
+              GITHUB_SHA: to,
+              BUNDLE_INSTALL_FROM: from,
+            }),
+          ),
+        ),
+      )
+    const out = yield* built([])
     expect((yield* check(bucket.config).pipe(Effect.result))._tag).toBe("Failure")
-    const parts = yield* publish(yield* built([]), bucket.config, 1, { initial: true })
-    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 1 })
+    expect((yield* prepare("initial", 1, image, successor).pipe(Effect.result))._tag).toBe("Failure")
+    yield* prepare("initial", 1, "bootstrap", image)
+    yield* prepare("initial", 1, image, image)
+    expect(yield* currentIn(bucket)).toEqual({ pendingInstall: { run: 1, from: "bootstrap", to: image } })
+    expect((yield* prepare("forward", 2, "c".repeat(40), successor).pipe(Effect.result))._tag).toBe("Failure")
+    expect((yield* prepare("initial", 1, image, successor).pipe(Effect.result))._tag).toBe("Failure")
+    expect((yield* check(bucket.config, "server", 2).pipe(Effect.result))._tag).toBe("Failure")
+    expect((yield* publish(out, bucket.config, 2, { sha: successor }).pipe(Effect.result))._tag).toBe("Failure")
+    yield* prepare("forward", 2, image, successor)
+    yield* prepare("initial", 2, successor, successor)
+    expect((yield* publish(out, bucket.config, 1).pipe(Effect.result))._tag).toBe("Failure")
+    expect((yield* publish(out, bucket.config, 2).pipe(Effect.result))._tag).toBe("Failure")
+    const parts = yield* publish(out, bucket.config, 2, { sha: successor })
+    expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 2 })
+    yield* check(bucket.config, "server", 3)
+    expect((yield* prepare("initial", 3, successor, image).pipe(Effect.result))._tag).toBe("Failure")
   }),
 )
 

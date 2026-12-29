@@ -20,6 +20,8 @@ class Unpublished extends Schema.TaggedError<Unpublished>()("PublishBundles.Unpu
 const Document = Schema.fromJsonString(Schema.JsonObject)
 
 const Run = Schema.Int.check(Schema.isGreaterThan(0))
+const Image = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u))
+const Source = Schema.Union([Schema.Literal("bootstrap"), Image])
 
 const listOf = (kinds: ReadonlyArray<Bundle.Kind>) =>
   Schema.Array(Bundle.Info).check(
@@ -35,13 +37,18 @@ const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(byte
 const fingerprint = (bundles: ReadonlyArray<Bundle.Info>) => sha256(new TextEncoder().encode(JSON.stringify(bundles)))
 
 const Stored = Schema.Struct({
+  pendingInstall: Schema.optionalKey(Schema.Struct({ run: Run, from: Source, to: Image })),
   partsRun: Schema.optionalKey(Run),
   parts: Schema.optionalKey(Parts),
   bundles: Schema.optionalKey(listOf(["dependencies", "brain", "executor"])),
   legacyServer: Schema.optionalKey(Schema.Struct({ revision: Run, sha256: Bundle.Info.fields.sha256 })),
   legacyRun: Schema.optionalKey(Run),
 }).check(
-  Schema.makeFilter((stored) => Boolean(stored.parts ?? stored.bundles) || "No machine downloads in current.json"),
+  Schema.makeFilter((stored) =>
+    stored.pendingInstall
+      ? !(stored.parts ?? stored.bundles) || "An installation cannot be pending alongside a release"
+      : Boolean(stored.parts ?? stored.bundles) || "No machine downloads in current.json",
+  ),
   Schema.makeFilter(
     (stored) => stored.partsRun === undefined || Boolean(stored.parts) || "Missing parts in current.json",
   ),
@@ -65,6 +72,7 @@ const Mode = Schema.Literals(["server", "forward", "initial", "legacy"])
 type Mode = typeof Mode.Type
 
 const acceptsRun = (stored: typeof Stored.Type, mode: Mode, run: number) => {
+  if (stored.pendingInstall) return ["initial", "forward"].includes(mode) && run >= stored.pendingInstall.run
   const parts = stored.partsRun ?? 0
   const legacy = stored.legacyRun ?? 0
   if (mode === "legacy") return Boolean(stored.legacyServer) && run > parts && run >= legacy
@@ -77,7 +85,7 @@ export const release = Effect.fnUntraced(function* (text: string | undefined, mo
     return yield* new Unpublished({ message: "Missing current.json outside a fresh install" })
   const document = yield* Schema.decodeUnknownEffect(Document)(text ?? "{}")
   const stored: typeof Stored.Type = text === undefined ? {} : yield* Schema.decodeUnknownEffect(Stored)(document)
-  if (text !== undefined && mode === "initial" && stored.partsRun !== run)
+  if (text !== undefined && mode === "initial" && !stored.pendingInstall && stored.partsRun !== run)
     return yield* new Unpublished({ message: "A machine release already exists" })
   if (!acceptsRun(stored, mode, run))
     return yield* new Unpublished({ message: `No matching ${mode} release for this run; start a new forward deploy` })
@@ -154,6 +162,7 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
     for (let attempt = 0; attempt < writes; attempt++) {
       const found = attempt === 0 ? first : yield* read
       const document = { ...found.document, ...change }
+      if ("parts" in change) delete document.pendingInstall
       if (Equal.equals(document, found.document)) return
       if (!Equal.equals(found.stored, stored))
         return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
@@ -178,21 +187,37 @@ const inspect = Effect.fnUntraced(function* (mode: Mode) {
 
 export const check = Effect.fn("PublishBundles.check")(function* (mode: Mode, revision?: number) {
   const current = yield* inspect(mode)
+  if (!current.stored.parts && !current.stored.bundles) {
+    const from = yield* Config.schema(Source, "BUNDLE_INSTALL_FROM")
+    const to = yield* Config.schema(Image, "GITHUB_SHA")
+    const pending = current.stored.pendingInstall
+    if (pending ? from !== pending.from && from !== pending.to : from !== "bootstrap")
+      return yield* new Unpublished({ message: "The running server does not match the initial install" })
+    if (pending?.run === current.run) {
+      if (pending.to !== to)
+        return yield* new Unpublished({ message: "This install run already selected a different image" })
+      return
+    }
+    yield* current.save({ pendingInstall: { run: current.run, from, to } })
+    return
+  }
   yield* current.save(yield* transition(current.stored, mode, current.run, revision))
   return mode === "legacy" ? current.stored.legacyServer?.revision : undefined
 })
 
-export const publish = Effect.fn("PublishBundles.publish")(function* (
-  out: string,
-  options: { readonly initial?: boolean } = {},
-) {
+export const publish = Effect.fn("PublishBundles.publish")(function* (out: string) {
   const built = (yield* Effect.tryPromise({
     try: () => Bun.file(join(out, Bundle.manifestKey)).text(),
     catch: failed,
   }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Built)))).parts
-  const current = yield* inspect(options.initial ? "initial" : "forward")
+  const current = yield* inspect("forward")
   const run = current.run
   const stored = current.stored
+  if (
+    stored.pendingInstall &&
+    (stored.pendingInstall.run !== run || stored.pendingInstall.to !== (yield* Config.schema(Image, "GITHUB_SHA")))
+  )
+    return yield* new Unpublished({ message: "This run did not prepare the initial install" })
   if (stored.partsRun === run && !Equal.equals(Bundle.versionsOf(stored.parts ?? []), Bundle.versionsOf(built)))
     return yield* new Unpublished({ message: "This deploy already published different machine downloads" })
   if (stored.bundles && !stored.parts && !stored.legacyServer)
@@ -227,7 +252,7 @@ if (import.meta.main) {
   const out = process.argv[2]
   if (!out) {
     process.stderr.write(
-      "usage: bun script/publish-bundles.ts --check [initial|forward|legacy] [revision] | <folder> [initial]\n",
+      "usage: bun script/publish-bundles.ts --check [initial|forward|legacy] [revision] | <folder>\n",
     )
     process.exit(1)
   }
@@ -242,7 +267,7 @@ if (import.meta.main) {
             if (revision) process.stdout.write(`${revision}\n`)
           }),
         )
-      : publish(out, { initial: process.argv[3] === "initial" }).pipe(
+      : publish(out).pipe(
           Effect.scoped,
           Effect.flatMap((parts) =>
             Effect.sync(() => {
