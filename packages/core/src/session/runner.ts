@@ -13,6 +13,7 @@ import { AgentQueries } from "../agent/queries.js"
 import { BrainHost } from "../brain-host.js"
 import { Brains } from "../brains.js"
 import { BrainRegistry } from "../brain-registry.js"
+import type { Primitive } from "../primitive.js"
 import { SpaceQueries } from "../space/queries.js"
 import { OpenCodeStore } from "./opencode-store.js"
 
@@ -51,7 +52,7 @@ export interface Interface {
     owner: Owner,
     input: Omit<Session.StartInput, "hand">,
     options?: { readonly agentId?: Agent.ID },
-  ) => Effect.Effect<void, AlreadyExists | NotFound | AgentNotFound | Brains.BrainRejectedError>
+  ) => Effect.Effect<void, AlreadyExists | Primitive.Conflict | NotFound | AgentNotFound | Brains.BrainRejectedError>
   readonly send: (
     input: Session.SendInput,
   ) => Effect.Effect<Session.Accepted, NotFound | BrainHost.BrainUnavailable | Brains.BrainRejectedError>
@@ -93,9 +94,7 @@ export const layer = Layer.effect(
         if (!space) return yield* new NotFound({ message: "Space not found." })
         const start = { ...input, hand: SpaceQueries.hand(space) }
         const startInput = yield* Schema.encodeEffect(Session.StartInput)(start).pipe(Effect.orDie)
-        const brainId = yield* registry
-          .assign({ ...owner, sessionId: input.sessionId })
-          .pipe(Effect.mapError(() => alreadyExists))
+        const brainId = yield* registry.assign({ ...owner, sessionId: input.sessionId })
         const created = yield* database.transaction((transaction) =>
           Effect.gen(function* () {
             if (
@@ -196,6 +195,14 @@ export const layer = Layer.effect(
           transaction
             .select({ session: Database.Schema.agent_session, opencode: OpenCodeStore.state })
             .from(Database.Schema.agent_session)
+            .innerJoin(
+              Database.Schema.brain,
+              and(
+                eq(Database.Schema.brain.id, Database.Schema.agent_session.brain_id),
+                eq(Database.Schema.brain.organization_id, Database.Schema.agent_session.organization_id),
+                eq(Database.Schema.brain.space_id, Database.Schema.agent_session.space_id),
+              ),
+            )
             .leftJoin(OpenCodeStore.chat, OpenCodeStore.join)
             .where(eq(Database.Schema.agent_session.id, sessionId)),
         )).at(0)

@@ -4,6 +4,8 @@ import { SqlClient } from "effect/sql"
 import { MachineCopy } from "./lib/machine-copy.js"
 import { Migration } from "./lib/migration.js"
 
+const expand = ["machine", "brain_ownership"] as const
+
 const phases = [
   "creating",
   "booting",
@@ -170,6 +172,57 @@ test("every state of a brain, a hand and a chat's hand has the same row in the n
     }),
   )
 })
+
+test("a chat and its brain must agree on both owners, including writes by the previous server", async () => {
+  await Migration.before(expand, (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      const reading = yield* Latch.make()
+      const migrated = yield* Latch.make()
+      const reader = sql.withTransaction(
+        sql`select id from agent_session where id = 'ses_ready'`.pipe(
+          Effect.andThen(reading.open),
+          Effect.andThen(migrated.await),
+        ),
+      )
+      yield* Effect.all([reader, reading.await.pipe(Effect.andThen(run), Effect.andThen(migrated.open))], {
+        concurrency: 2,
+      }).pipe(Effect.timeout("8 seconds"))
+      const results = yield* Effect.all(
+        [
+          chat(sql, "ses_elsewhere", "spc_own", "brn_remote").pipe(Effect.result),
+          chat(sql, "ses_foreign", "spc_other", "brn_remote").pipe(Effect.result),
+          chat(sql, "ses_here", "spc_remote", "brn_remote").pipe(Effect.result),
+        ],
+        { concurrency: 3 },
+      )
+      expect(results.map((result) => result._tag)).toEqual(["Failure", "Failure", "Success"])
+      const otherOrganization =
+        yield* sql`update agent_session set organization_id = 'org_2' where id = 'ses_ready'`.pipe(Effect.result)
+      const reassigned = yield* sql`update brain set space_id = 'spc_none' where id = 'brn_remote'`.pipe(Effect.result)
+      expect([otherOrganization._tag, reassigned._tag]).toEqual(["Failure", "Failure"])
+      yield* sql`delete from brain where id = 'brn_remote'`
+      expect(yield* sql`select id from agent_session where brain_id = 'brn_remote'`).toEqual([])
+      expect(yield* sql`select id from agent_session where id = 'ses_other'`).toEqual([{ id: "ses_other" }])
+    }),
+  )
+}, 20_000)
+
+test("inconsistent chat ownership stops the migration before the copy and can be corrected and retried", async () => {
+  await Migration.before(expand, (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* chat(sql, "ses_elsewhere", "spc_other", "brn_remote")
+      expect((yield* Effect.exit(run))._tag).toBe("Failure")
+      expect(yield* sql`select to_regclass('machine') is null as rolled_back`).toEqual([{ rolled_back: true }])
+      yield* sql`update agent_session set brain_id = 'brn_other' where id = 'ses_elsewhere'`
+      yield* run
+      yield* same(sql)
+    }),
+  )
+}, 20_000)
 
 test("a machine belongs to exactly one brain or hand, including across spaces", async () => {
   await Migration.before("machine", (run) =>
@@ -402,7 +455,7 @@ test("a request finishes while the migration waits for a row that another reques
 }, 20_000)
 
 test("the migration runs while servers write, and no request fails or is lost", async () => {
-  await Migration.before("machine", (run) =>
+  await Migration.before(expand, (run) =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       yield* seed(sql)
