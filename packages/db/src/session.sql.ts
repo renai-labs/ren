@@ -9,6 +9,7 @@ import {
   bigint,
   boolean,
   doublePrecision,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -68,6 +69,11 @@ export const agent_session = pgTable(
     started_at: timestamp().defaultNow(),
   },
   (table) => [
+    foreignKey({
+      name: "agent_session_brain_owner_fkey",
+      columns: [table.brain_id, table.organization_id, table.space_id],
+      foreignColumns: [brain.id, brain.organization_id, brain.space_id],
+    }).onDelete("cascade"),
     index("agent_session_root_id_idx").on(table.root_id),
     index("agent_session_agent_id_idx").on(table.agent_id),
     index("agent_session_brain_id_idx").on(table.brain_id),

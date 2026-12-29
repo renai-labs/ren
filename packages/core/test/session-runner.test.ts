@@ -50,7 +50,7 @@ describe("SessionRunner", () => {
           const sessionId = Session.ID.make(`ses_${Identifier.suffix(id)}`)
           expect(
             yield* sessions.create(second, { sessionId, harness: "opencode", interactive: true }).pipe(Effect.flip),
-          ).toBeInstanceOf(SessionRunner.AlreadyExists)
+          ).toMatchObject({ _tag: "Primitive.Conflict" })
           expect(yield* sessions.get(sessionId).pipe(Effect.flip)).toBeInstanceOf(SessionRunner.NotFound)
         }),
       )

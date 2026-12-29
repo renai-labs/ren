@@ -277,6 +277,7 @@ const deliver = Effect.fnUntraced(function* (worker: AnyWorker, item: Item, even
       Effect.as("started" as const),
       Effect.catchTags({
         "SessionRunner.AlreadyExists": () => send.pipe(Effect.andThen(label)),
+        "Primitive.Conflict": (error) => Effect.fail(new Stopped({ reason: "rejected", message: error.message })),
         "SessionRunner.NotFound": (error) => Effect.fail(new Stopped({ reason: "agent_gone", message: error.message })),
         "SessionRunner.AgentNotFound": (error) =>
           Effect.fail(new Stopped({ reason: "agent_gone", message: error.message })),
