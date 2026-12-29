@@ -1,7 +1,7 @@
 import { describe, expect } from "bun:test"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Auth } from "@ren/schema/auth"
-import { Machine } from "@ren/schema/machine"
+import { Hand } from "@ren/schema/hand"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { Space } from "@ren/schema/space"
 import { Clock, DateTime, Deferred, Duration, Effect, ErrorReporter, Fiber, Option, Redacted, Schema } from "effect"
@@ -34,7 +34,7 @@ const kindWith = (options: {
   readonly egress?: boolean
 }) =>
   Effect.gen(function* () {
-    const rows = new Map<Machine.ID, MachineLifecycle.Row<Machine.ID>>()
+    const rows = new Map<Hand.ID, MachineLifecycle.Row<Hand.ID>>()
     const switches = {
       boots: false,
       answers: true,
@@ -61,7 +61,7 @@ const kindWith = (options: {
       traffic: (_generation: number) => Option.some<MachineProvider.EgressTraffic>(MachineProvider.noEgressTraffic),
     }
     const during = (call: keyof typeof switches.during) => Effect.suspend(() => switches.during[call] ?? Effect.void)
-    const running = new Set<Machine.ID>()
+    const running = new Set<Hand.ID>()
     const images: Array<Option.Option<string>> = []
     const networks: Array<Option.Option<ReadonlyArray<string>>> = []
     const traffics: Array<MachineProvider.EgressTraffic> = []
@@ -131,12 +131,12 @@ const kindWith = (options: {
         ),
       ...(options.canSample && { samples: () => Effect.sync(() => switches.sample) }),
     })
-    const read = (id: Machine.ID) =>
+    const read = (id: Hand.ID) =>
       Effect.sync(() => rows.get(id)).pipe(Effect.flatMap(Effect.fromNullishOr), Effect.orDie)
     const update = (
-      id: Machine.ID,
-      values: Partial<MachineLifecycle.Row<Machine.ID>>,
-      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
+      id: Hand.ID,
+      values: Partial<MachineLifecycle.Row<Hand.ID>>,
+      only?: Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">,
     ) =>
       Effect.flatMap(read(id), (row) =>
         Effect.sync(() => {
@@ -144,7 +144,7 @@ const kindWith = (options: {
           rows.set(id, { ...row, ...values })
         }),
       )
-    const holder: { run?: (id: Machine.ID) => Effect.Effect<void, unknown> } = {}
+    const holder: { run?: (id: Hand.ID) => Effect.Effect<void, unknown> } = {}
     const machines = MachineLifecycle.make({
       kind: "hand",
       egress: {
@@ -206,7 +206,7 @@ const kindWith = (options: {
       changeAtWake: () => Effect.sync(() => switches.changeAtWake),
       ...(options.canUpdateInPlace && {
         updateInPlace: (
-          row: MachineLifecycle.Row<Machine.ID>,
+          row: MachineLifecycle.Row<Hand.ID>,
           _target: string,
           applied: ReadonlyArray<MachineProvider.Step>,
         ) =>
@@ -229,8 +229,8 @@ const kindWith = (options: {
       answers: () => Effect.sync(() => switches.answers),
     })
     holder.run = machines.run
-    const add = (values: Partial<MachineLifecycle.Row<Machine.ID>> = {}) => {
-      const id = Machine.ID.create()
+    const add = (values: Partial<MachineLifecycle.Row<Hand.ID>> = {}) => {
+      const id = Hand.ID.create()
       rows.set(id, {
         id,
         organization_id: Auth.OrganizationID.create(),

@@ -96,8 +96,8 @@ export const make = (connections: HandConnections.Interface, sessionId: Session.
     ensure: <I extends Item>(items: ReadonlyArray<I>) =>
       connections.connect(sessionId).pipe(
         Effect.flatMap((connection) => {
-          if (connection.hello.machineId !== copied.destination || connection.generation !== copied.generation) {
-            copied.destination = connection.hello.machineId
+          if (connection.hello.environmentId !== copied.destination || connection.generation !== copied.generation) {
+            copied.destination = connection.hello.environmentId
             copied.generation = connection.generation
             copied.paths.clear()
           }

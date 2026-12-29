@@ -2,6 +2,7 @@ export * as HandApi from "./hand-api.js"
 
 import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Identifier } from "@ren/schema/identifier"
 import { Packages } from "@ren/schema/packages"
@@ -40,7 +41,10 @@ export interface Hello extends Schema.Schema.Type<typeof Hello> {}
 export const Hello = Schema.Struct({
   protocol: Schema.Int,
   version: Schema.String,
-  machineId: Machine.ID,
+  environmentId: Hand.ID.annotate({
+    description: "The old form of machineId. A brain from before machineId needs it.",
+  }),
+  machineId: Schema.optionalKey(Machine.ID),
   os: Schema.String,
   arch: Schema.String,
   shells: Schema.optionalKey(
@@ -51,9 +55,7 @@ export const Hello = Schema.Struct({
   mount: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Whether this machine has rclone and a usable /dev/fuse." }),
   ),
-})
-  .pipe(Schema.encodeKeys({ machineId: "environmentId" }))
-  .annotate({ identifier: "Executor.Hello" })
+}).annotate({ identifier: "Executor.Hello" })
 
 export interface SpawnInput extends Schema.Schema.Type<typeof SpawnInput> {}
 export const SpawnInput = Schema.Struct({
@@ -288,6 +290,20 @@ export class Authentication extends RpcMiddleware.Service<
   { provides: Caller; clientError: RpcClientError.RpcClientError }
 >()("@ren/hand-api/Authentication", { error: UnauthorizedError, requiredForClient: true }) {}
 
+// oxlint-disable-next-line ren/no-comments -- For the calls that only Ren makes, each with a token that is good for nothing else.
+export class RenAuthentication extends RpcMiddleware.Service<
+  RenAuthentication,
+  { clientError: RpcClientError.RpcClientError }
+>()("@ren/hand-api/RenAuthentication", { error: UnauthorizedError, requiredForClient: true }) {}
+
+export interface RefuseInput extends Schema.Schema.Type<typeof RefuseInput> {}
+export const RefuseInput = Schema.Struct({
+  brain: Brain.ID,
+  before: Schema.Int.annotate({
+    description: "Unix seconds. A hand token of this brain with an `iat` up to this time is refused.",
+  }),
+}).annotate({ identifier: "Executor.RefuseInput" })
+
 const Path = Schema.Struct({ path: Schema.String })
 
 const ProcessRef = { id: ProcessID }
@@ -364,4 +380,10 @@ export const Rpcs = RpcGroup.make(
     },
     error: SetupFailedError,
   }),
-).middleware(Authentication)
+)
+  .middleware(Authentication)
+  .merge(
+    RpcGroup.make(Rpc.make("executor.refuseBrain", { payload: RefuseInput, error: FileSystemError })).middleware(
+      RenAuthentication,
+    ),
+  )

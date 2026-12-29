@@ -108,7 +108,7 @@ const withForwarderFolder = (folder: string) =>
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          EXECUTOR_ENVIRONMENT_ID: Machine.ID.create(),
+          EXECUTOR_MACHINE_ID: Machine.ID.create(),
           EXECUTOR_WORKSPACE: workspace,
           REN_FORWARD_DIR: folder,
         }),
