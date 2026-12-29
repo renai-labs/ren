@@ -88,7 +88,8 @@ export const layer = Layer.effect(
         const login = { username: placement.username, password: placement.password }
         if (placement.egressMode === "proxy")
           return { _tag: "All", proxy: { address, ...login, ca } } satisfies MachineProvider.EgressTraffic
-        if (!machineCan.forward || Option.isNone(forwardUrl))
+        // oxlint-disable-next-line ren/no-comments -- A split login of this generation already established forwarding. The image used for new machines can change while this one sleeps.
+        if (Option.isNone(forwardUrl))
           return yield* new ForwardUnavailable({
             message: "reaches the egress by its forward entry, which Ren or this machine cannot serve",
           })
