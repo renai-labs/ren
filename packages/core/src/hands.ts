@@ -599,7 +599,13 @@ export const layer = Layer.effect(
               return yield* transaction
                 .delete(table)
                 .where(and(eq(table.id, machine.id), isHand, where))
-                .returning({ id: table.id, old_id: table.old_id, provider: table.provider, binding: table.binding })
+                .returning({
+                  id: table.id,
+                  old_id: table.old_id,
+                  provider: table.provider,
+                  binding: table.binding,
+                  generation: table.generation,
+                })
             }),
           )
           .pipe(Effect.orDie),
@@ -607,7 +613,11 @@ export const layer = Layer.effect(
       return yield* Effect.forEach(
         removed.flat(),
         Effect.fnUntraced(function* (machine) {
-          yield* machineEgress.retire({ kind: "hand", id: MachineRows.workloadId(machine) })
+          yield* machineEgress.retire({
+            kind: "hand",
+            id: MachineRows.workloadId(machine),
+            generation: machine.generation,
+          })
           const provider = Option.flatMap(Option.fromNullishOr(machine.provider), registry.get)
           if (!machine.binding || Option.isNone(provider)) return []
           return yield* provider.value.destroy(machine.binding).pipe(

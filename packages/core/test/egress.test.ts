@@ -1082,9 +1082,10 @@ describe("GitHub through the egress", () => {
           },
         ])
         expect(reply).toMatchObject({ expiresAt: Date.parse(github.options.tokenExpiresAt) / 1000 })
+        const handId = yield* Seed.hand(found.space.id, yield* Seed.machineTemplate(found.organizationId))
         const hand = yield* callers.issue(
           {
-            workload: { kind: "hand", id: Hand.ID.make(`env_${found.brainId.slice(4)}`), generation: 1 },
+            workload: { kind: "hand", id: handId, generation: 1 },
             organizationId: found.organizationId,
           },
           { egressMode: "proxy" },

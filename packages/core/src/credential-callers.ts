@@ -3,6 +3,8 @@ export * as CredentialCallers from "./credential-callers.js"
 import { Database } from "@ren/db/database"
 import { Auth } from "@ren/schema/auth"
 import { Workload } from "@ren/schema/workload"
+import { Machine } from "@ren/schema/machine"
+import { MachineRows } from "./machine-rows.js"
 import { and, desc, eq, isNull, lt, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { Random } from "@ren/util/random"
@@ -31,13 +33,16 @@ export type Verified =
   | { readonly ok: true; readonly caller: Caller }
   | { readonly ok: false; readonly reason: "unknown_workload" | "generation_retired" }
 
+export class Retired extends Schema.TaggedError<Retired>()("CredentialCallers.Retired", {}) {}
+
 export interface Interface {
-  readonly issue: (caller: Caller, options: { readonly egressMode: EgressMode }) => Effect.Effect<Placement>
+  readonly issue: (caller: Caller, options: { readonly egressMode: EgressMode }) => Effect.Effect<Placement, Retired>
   readonly verify: (proof: Proof) => Effect.Effect<Verified>
   readonly placement: (caller: Caller) => Effect.Effect<Option.Option<Placement>>
   readonly revoke: (workload: {
     readonly kind: Workload.Kind
     readonly id: string
+    readonly generation?: number
   }) => Effect.Effect<{ readonly logins: ReadonlyArray<string> }>
 }
 
@@ -86,6 +91,22 @@ export const layer = Layer.effect(
         const passwordSealed = yield* envelope.seal(Redacted.make(login.password), contextOf(caller)).pipe(Effect.orDie)
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
+            const machine = Database.Schema.machine
+            const found = yield* transaction
+              .select({ id: machine.id })
+              .from(machine)
+              .where(
+                and(
+                  eq(machine.organization_id, caller.organizationId),
+                  eq(machine.kind, caller.workload.kind),
+                  eq(machine.generation, caller.workload.generation),
+                  caller.workload.kind === "brain"
+                    ? eq(machine.id, Machine.ofBrain(caller.workload.id))
+                    : MachineRows.isWorkload(caller.workload.id),
+                ),
+              )
+              .for("share")
+            if (!found.length) return yield* new Retired()
             yield* transaction
               .update(table)
               .set({ revoked_at: sql`now()` })
@@ -97,7 +118,7 @@ export const layer = Layer.effect(
                   isNull(table.revoked_at),
                 ),
               )
-            yield* transaction
+            const issued = yield* transaction
               .insert(table)
               .values({
                 workload_kind: caller.workload.kind,
@@ -121,6 +142,8 @@ export const layer = Layer.effect(
                   revoked_at: null,
                 },
               })
+              .returning({ username: table.username })
+            if (!issued.length) return yield* new Retired()
           }),
         )
         return { username: login.username, password: Redacted.make(login.password), egressMode: options.egressMode }
@@ -165,9 +188,13 @@ export const layer = Layer.effect(
       revoke: Effect.fn("CredentialCallers.revoke")(function* (workload) {
         const rows = yield* database.db
           .update(table)
-          .set({ revoked_at: sql`now()`, address: null })
+          .set({ revoked_at: sql`coalesce(${table.revoked_at}, clock_timestamp())`, address: null })
           .where(
-            and(eq(table.workload_kind, workload.kind), eq(table.workload_id, workload.id), isNull(table.revoked_at)),
+            and(
+              eq(table.workload_kind, workload.kind),
+              eq(table.workload_id, workload.id),
+              workload.generation ? eq(table.generation, workload.generation) : isNull(table.revoked_at),
+            ),
           )
           .returning({ username: table.username })
           .pipe(Effect.orDie)

@@ -333,6 +333,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
       Option.match(desired.image, { onNone: () => provider.systemImage, onSome: (image) => image.template.system }),
     ).pipe(
       Effect.map(Option.some),
+      Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone),
       Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
         toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
       ),
@@ -434,6 +435,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     }
     const traffic = yield* trafficOf(row, provider, builtOn(row)).pipe(
       Effect.map(Option.some),
+      Effect.catchTag("CredentialCallers.Retired", () => Effect.succeedNone),
       Effect.catchTag("MachineEgress.ForwardUnavailable", (error) =>
         toReplacing(row, error.message).pipe(Effect.as(Option.none<MachineProvider.EgressTraffic>())),
       ),
