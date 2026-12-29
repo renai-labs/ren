@@ -843,9 +843,10 @@ export const layer = Layer.effect(
             }),
           )
           .pipe(Effect.orDie)
-        if (Option.isNone(old) || !old.value.binding) return synced
+        if (Option.isNone(old)) return synced
+        yield* egress.retire({ kind: "brain", id: brainId, generation: old.value.generation })
+        if (!old.value.binding) return synced
         const binding = old.value.binding
-        yield* egress.retire({ kind: "brain", id: brainId })
         const destroyed = yield* providerOf(old.value).pipe(
           Effect.flatMap((provider) => provider.destroy(binding)),
           Effect.as<ReadonlyArray<string>>([]),
