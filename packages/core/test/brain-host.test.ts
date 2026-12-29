@@ -828,6 +828,12 @@ describe("BrainHost hands", () => {
           }),
         )
         const context = yield* hostWith(recording.url).pipe(Effect.provideService(Clock.Clock, clock))
+        const rejected: Array<Session.ID> = []
+        yield* Context.get(context, Brains.Service).onStartRejected((id) =>
+          Effect.sync(() => {
+            rejected.push(id)
+          }),
+        )
         const blocked = (count: number) =>
           sql<{ waiting: number }>`select count(*)::int as waiting from pg_stat_activity
         where datname = current_database() and wait_event_type = 'Lock'`.pipe(
@@ -877,6 +883,7 @@ describe("BrainHost hands", () => {
         yield* Fiber.join(start)
         yield* Fiber.interrupt(advance)
         yield* Fiber.join(cleanup)
+        expect(rejected).toEqual([])
         expect(recording.starts).toHaveLength(1)
         expect(
           yield* sql`select started_at is not null as started from agent_session where id = ${subject.sessionId}`,
