@@ -1,4 +1,4 @@
-export * as Brain from "./brain.js"
+export * as BrainRoutes from "./brain-routes.js"
 
 import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
 import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/brain-api/errors"

@@ -28,7 +28,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { HttpApiClient, HttpApiTest } from "effect/http-api"
-import { Brain } from "../../src/brain.js"
+import { BrainRoutes } from "../../src/brain-routes.js"
 import { Cell } from "../../src/cell.js"
 import { Chat } from "../../src/chat.js"
 import { ChatSettings } from "../../src/chat-settings.js"
@@ -107,7 +107,7 @@ export const make = Effect.fnUntraced(function* (
           generation: 1,
           version: "test",
           vars,
-          storage: {
+          alarm: {
             getAlarm: () => Promise.resolve(alarm.at),
             setAlarm: (at: number | Date) => {
               alarm.at = Number(at)
@@ -212,11 +212,11 @@ export const make = Effect.fnUntraced(function* (
     ),
   )
   const client = yield* HttpApiTest.groups(BrainApi, ["brain"]).pipe(
-    Effect.provide(Brain.handlers.pipe(Layer.provide(Layer.succeedContext(cell)))),
+    Effect.provide(BrainRoutes.handlers.pipe(Layer.provide(Layer.succeedContext(cell)))),
     Effect.provide(HttpServer.layerServices),
   )
   const web = Context.get(
-    yield* Layer.build(Brain.layer.pipe(Layer.provide(Layer.succeedContext(cell)))),
+    yield* Layer.build(BrainRoutes.layer.pipe(Layer.provide(Layer.succeedContext(cell)))),
     Cell.BrainRoutes,
   )
   const chatWeb = Context.get(yield* Layer.build(Chat.layer.pipe(Layer.provide(Layer.succeedContext(cell)))), Cell.Chat)

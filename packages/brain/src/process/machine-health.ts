@@ -1,4 +1,4 @@
-export * as SandboxHealth from "./sandbox-health.js"
+export * as MachineHealth from "./machine-health.js"
 
 import { Cause, Effect, Option, Ref } from "effect"
 import { readFile, rm } from "node:fs/promises"

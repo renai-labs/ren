@@ -3,13 +3,13 @@ import { BrainApi } from "@ren/brain-api/brain-api"
 import { Session } from "@ren/schema/session"
 import { Exit, Schema } from "effect"
 import { HttpApi } from "effect/http-api"
-import { Brain } from "../src/brain.js"
+import { BrainRoutes } from "../src/brain-routes.js"
 
 test("every Brain API path is under the prefix the worker keeps for server tokens", () => {
   const paths: Array<string> = []
   HttpApi.reflect(BrainApi, { onGroup: () => {}, onEndpoint: (options) => paths.push(options.endpoint.path) })
   expect(paths.length).toBeGreaterThan(0)
-  expect(paths.filter((path) => !Brain.owns(path))).toEqual([])
+  expect(paths.filter((path) => !BrainRoutes.owns(path))).toEqual([])
 })
 
 const message = (files: ReadonlyArray<{ readonly url: string }>) => ({

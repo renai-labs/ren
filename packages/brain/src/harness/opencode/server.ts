@@ -20,7 +20,6 @@ import { Skill } from "@opencode/core/skill"
 import { Vcs } from "@opencode/core/vcs"
 import { Workspace } from "@opencode/core/workspace"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
-import { ServerWorkerd } from "@opencode/server/workerd"
 import type { HandConnections } from "../../hand/connections.js"
 import { OpenCode, type OpenCodeClient } from "@opencode/client/effect"
 import type { Models } from "@ren/schema/models"
@@ -72,39 +71,6 @@ export interface Options {
   readonly egress?: boolean
   readonly isRemoteHand?: boolean
 }
-
-export const open = Effect.fn("OpenCodeServer.open")(function* (
-  storage: DurableObjectStorage,
-  config: string,
-  endpoints: ReadonlyArray<Models.Endpoint>,
-  refreshKey: Harness.Refresh,
-  connections: Option.Option<HandConnections.Interface>,
-  options: Options,
-) {
-  const serverOptions = {
-    storage,
-    app: { name: "ren-cell", version: manifest.version },
-    config: { content: config },
-    models: { fetch: false },
-  }
-  return yield* make(
-    (replacements) =>
-      createEmbeddedRoutes(ServerWorkerd.serverOptions(serverOptions), [
-        ...replacements,
-        ...ServerWorkerd.replacements(serverOptions),
-        // oxlint-disable-next-line ren/no-comments -- OpenCode would move the cell's only alarm, which runs sync and crash recovery.
-        Workspace.node.replace(Workspace.configured({ keepWarm: 0, pollInterval: null })),
-        ...Option.match(connections, {
-          onNone: () => [],
-          onSome: RenWorkspaceDriver.replacements,
-        }),
-      ]).pipe(Layer.provide(HttpServer.layerServices)),
-    endpoints,
-    refreshKey,
-    connections,
-    options,
-  )
-})
 
 export const openProcess = Effect.fn("OpenCodeServer.openProcess")(function* (
   database: string,
