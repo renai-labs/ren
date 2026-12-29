@@ -207,6 +207,13 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
 
+      # An interrupted rollout can still roll back. Read the source revision only after it settles.
+      - name: Wait for the previous server rollout
+        if: needs.changes.outputs.bundles == 'true' && needs.changes.outputs.server == 'true' && needs.template.outputs.tag != ''
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+        run: aws ecs wait services-stable --cluster "$DEPLOY" --services server
+
       # The service runs one revision; the newest revision of the family carries what infra/aws last
       # set. A newer one than the service runs means new settings to roll out.
       - name: Read the running revision
@@ -266,12 +273,15 @@ jobs:
           if [ "$PUBLISH" = true ]; then
             mode=forward
             if [ "$RELEASE" = initial ]; then mode=initial; fi
-            # Only a full rollout can create or resume an installation. Check the source in this
-            # deployment even when ECS has not finished starting the previous attempt.
+            # Also verify rolloutState. Zero tasks are valid during bootstrap;
+            # the publication gate below still requires a running server.
             if [[ "$NEXT_IMAGE" = "$repository:$GITHUB_SHA" && "$NEXT_TEMPLATE" = "$TEMPLATE:"* ]]; then
               BUNDLE_INSTALL_FROM=$(jq -r --arg repository "$repository" --arg family "$DEPLOY-server" \
                 --arg bucket "$BUNDLE_BUCKET" --slurpfile service service.json '
                 select(.family == $family and .status == "ACTIVE" and .taskDefinitionArn == $service[0].taskDefinition)
+                | select($service[0] | .desiredCount >= 0 and .runningCount == .desiredCount and
+                    (.deployments | length) == 1 and .deployments[0].status == "PRIMARY" and
+                    .deployments[0].taskDefinition == .taskDefinition and .deployments[0].rolloutState == "COMPLETED")
                 | .containerDefinitions[0] | select(any(.environment[]; .name == "BUNDLE_BUCKET" and .value == $bucket))
                 | .image | select(startswith($repository + ":")) | ltrimstr($repository + ":")' running.json)
               export BUNDLE_INSTALL_FROM
