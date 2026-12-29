@@ -1,0 +1,393 @@
+export * as MachineState from "./machine-state.js"
+
+import type { Machine } from "@ren/schema/machine"
+import type { MachineProvider } from "./machine-provider.js"
+
+export type StopReason = "shutdown" | "move" | "replace"
+
+export interface State {
+  readonly kind: Machine.Kind
+  readonly life: MachineProvider.Life<unknown, unknown>["_tag"]
+  readonly phase: Machine.Phase
+  readonly phaseSince: number
+  readonly generation: number
+  readonly isBound: boolean
+  readonly hasPrevious: boolean
+  readonly keepsWork: boolean
+  readonly stopping: StopReason | null
+  readonly stoppingSince: number | null
+  readonly keepAliveUntil: number | null
+  readonly unansweredSince: number | null
+  readonly offlineSince: number | null
+  readonly failures: number
+  readonly failure: string | null
+  readonly retries: number
+  readonly retryAt: number | null
+  readonly lostAt: number | null
+}
+
+interface Of<Tag extends string> {
+  readonly _tag: Tag
+  readonly generation: number
+  readonly at: number
+}
+
+export type Event =
+  | Of<"WorkArrived">
+  | Of<"Created">
+  | Of<"Answered">
+  | (Of<"NoAnswer"> & { readonly reason: string })
+  | (Of<"Resumed"> & { readonly change: "none" | "update" | "replace" })
+  | Of<"Paused">
+  | Of<"UpdateAsked">
+  | Of<"Gone">
+  | (Of<"NoRoom"> & { readonly retryAfterMs: number })
+  | (Of<"Failed"> & { readonly reason: string })
+  | Of<"TimeLimitReached">
+  | Of<"LineOpened">
+  | Of<"LineClosed">
+  | Of<"SettingsChanged">
+  | (Of<"StopAsked"> & { readonly reason: Exclude<StopReason, "replace"> })
+  | Of<"StopEnded">
+  | Of<"RetryAsked">
+
+export type Action =
+  | { readonly _tag: "Create" }
+  | { readonly _tag: "Boot" }
+  | { readonly _tag: "Resume" }
+  | { readonly _tag: "Update" }
+  | { readonly _tag: "Wake" }
+  | { readonly _tag: "AskToStop"; readonly reason: "shutdown" | "move"; readonly until: number }
+  | { readonly _tag: "MoveWork" }
+  | { readonly _tag: "DropPrevious" }
+  | { readonly _tag: "Destroy"; readonly generation: number }
+  | { readonly _tag: "Erase"; readonly nextGeneration: number }
+  | { readonly _tag: "RetireLogin"; readonly generation: number }
+  | { readonly _tag: "KeepAlive"; readonly forMs: number }
+  | { readonly _tag: "RefreshNetwork" }
+  | { readonly _tag: "NoteBusyChats"; readonly reason: "move" | "replace" }
+  | { readonly _tag: "InterruptChats"; readonly outcome: "interrupted" | "failed" | "shutdown" }
+  | { readonly _tag: "TellChats" }
+  | { readonly _tag: "Report"; readonly reason: string }
+
+export interface Next {
+  readonly state: State
+  readonly actions: ReadonlyArray<Action>
+}
+
+export const limitsMs = {
+  create: 120_000,
+  createWithOldCopy: 600_000,
+  resume: 60_000,
+  update: 120_000,
+  updateWithDownload: 600_000,
+  silent: 300_000,
+  idle: 600_000,
+  busy: 1_800_000,
+  relapse: 1_800_000,
+  move: 300_000,
+  stop: 60_000,
+  moveWork: 1_800_000,
+  retries: [600_000, 1_800_000, 3_600_000],
+  tries: 3,
+} as const
+
+const phaseLimit: Partial<Record<Machine.Phase, number>> = {
+  creating: limitsMs.create,
+  booting: limitsMs.create,
+  resuming: limitsMs.resume,
+  waking: limitsMs.resume,
+  updating: limitsMs.update,
+}
+
+export const limitOf = (state: State): number | null => {
+  if (state.life === "Connected") return null
+  if (state.stopping && typeof state.stoppingSince === "number") return state.stoppingSince + limitsMs.stop
+  if (state.phase === "replacing") return state.phaseSince
+  if (state.phase === "failed" || state.phase === "capacity") return state.retryAt
+  if (state.phase === "ready")
+    return typeof state.unansweredSince === "number" ? state.unansweredSince + limitsMs.silent : null
+  const limit = phaseLimit[state.phase]
+  return limit ? state.phaseSince + limit : null
+}
+
+const isAwake = (state: State, at: number) => (state.keepAliveUntil ?? 0) > at
+
+const unchanged = (state: State): Next => ({ state, actions: [] })
+
+const enterPhase = (state: State, phase: Machine.Phase, at: number, change: Partial<State> = {}): State => ({
+  ...state,
+  phase,
+  phaseSince: at,
+  unansweredSince: null,
+  ...change,
+})
+
+const healthy = { failures: 0, failure: null, retries: 0, retryAt: null } as const
+
+const replacing = (state: State, at: number, options = { keepsWork: false }): Next => ({
+  state: enterPhase(state, "replacing", at, { keepsWork: options.keepsWork, stopping: null, stoppingSince: null }),
+  actions: [],
+})
+
+export const enterReplacing = (state: State, at: number, options: { readonly movesWork: boolean }): Next => {
+  if (state.phase !== "replacing") return unchanged(state)
+  const generation = state.generation + 1
+  const outcome = typeof state.lostAt === "number" && at - state.lostAt < limitsMs.relapse ? "failed" : "interrupted"
+  const retire: ReadonlyArray<Action> = [
+    { _tag: "RetireLogin", generation: state.generation },
+    ...(state.keepsWork ? [] : [{ _tag: "InterruptChats", outcome } as const]),
+  ]
+  const change = {
+    ...healthy,
+    generation,
+    keepsWork: false,
+    keepAliveUntil: null,
+    lostAt: state.keepsWork ? state.lostAt : at,
+  }
+  if (state.life === "OnDemand")
+    return {
+      state: enterPhase(state, "ready", at, change),
+      actions: [...retire, { _tag: "Erase", nextGeneration: generation }],
+    }
+  const movesWork = state.keepsWork && options.movesWork && state.isBound && !state.hasPrevious
+  return {
+    state: enterPhase(state, "creating", at, {
+      ...change,
+      isBound: false,
+      hasPrevious: state.hasPrevious || movesWork,
+    }),
+    actions: [
+      ...retire,
+      ...(movesWork ? [] : [{ _tag: "Destroy", generation: state.generation } as const]),
+      { _tag: "Create" },
+    ],
+  }
+}
+
+const rank: Readonly<Record<StopReason, number>> = { replace: 0, move: 1, shutdown: 2 }
+
+const askToStop = (state: State, reason: StopReason, at: number): Next => ({
+  state: { ...state, stopping: reason, stoppingSince: at },
+  actions: [
+    ...(reason === "shutdown" || state.kind === "hand" ? [] : [{ _tag: "NoteBusyChats", reason } as const]),
+    { _tag: "AskToStop", reason: reason === "shutdown" ? "shutdown" : "move", until: at + limitsMs.stop },
+  ],
+})
+
+const endStop = (state: State, event: Event): Next => {
+  if (state.stopping === "replace") return replacing(state, event.at, { keepsWork: event._tag !== "Gone" })
+  const generation = state.generation + 1
+  return {
+    state: enterPhase(state, "stopped", event.at, {
+      ...healthy,
+      generation,
+      isBound: false,
+      hasPrevious: false,
+      keepsWork: false,
+      stopping: null,
+      stoppingSince: null,
+      keepAliveUntil: null,
+    }),
+    actions: [
+      { _tag: "RetireLogin", generation: state.generation },
+      ...(state.stopping === "shutdown" ? [{ _tag: "InterruptChats", outcome: "shutdown" } as const] : []),
+      state.life === "OnDemand"
+        ? { _tag: "Erase", nextGeneration: generation }
+        : { _tag: "Destroy", generation: state.generation },
+      ...(state.hasPrevious ? [{ _tag: "DropPrevious" } as const] : []),
+      { _tag: "TellChats" },
+    ],
+  }
+}
+
+const whileStopping = (state: State, event: Event): Next => {
+  if (event._tag === "StopAsked" && state.stopping && rank[event.reason] > rank[state.stopping])
+    return askToStop(state, event.reason, event.at)
+  if (event._tag === "StopEnded" || lost(state, event)) return endStop(state, event)
+  return unchanged(state)
+}
+
+const giveUp = (state: State, at: number, reason: string): Next => ({
+  state: enterPhase(state, "failed", at, {
+    failure: reason,
+    failures: limitsMs.tries,
+    retries: state.retries + 1,
+    retryAt: at + (limitsMs.retries[Math.min(state.retries, limitsMs.retries.length - 1)] ?? 0),
+  }),
+  actions: [{ _tag: "Report", reason }, { _tag: "TellChats" }],
+})
+
+const startFailed = (state: State, at: number, reason: string): Next => {
+  const next = { ...state, generation: state.generation + 1, isBound: false }
+  const end: ReadonlyArray<Action> = [
+    { _tag: "RetireLogin", generation: state.generation },
+    { _tag: "Destroy", generation: state.generation },
+  ]
+  if (state.failures + 1 >= limitsMs.tries) {
+    const failed = giveUp(next, at, reason)
+    return { state: failed.state, actions: [...end, ...failed.actions] }
+  }
+  return {
+    state: enterPhase(next, "creating", at, { failures: state.failures + 1, failure: reason }),
+    actions: [...end, { _tag: "Create" }],
+  }
+}
+
+const updateFailed = (state: State, at: number, reason: string): Next => {
+  if (state.failures + 1 < limitsMs.tries)
+    return {
+      state: enterPhase(state, "updating", at, { failures: state.failures + 1, failure: reason }),
+      actions: [{ _tag: "Update" }],
+    }
+  if (state.kind === "brain") return replacing(state, at)
+  return {
+    state: enterPhase(state, "waking", at, { failures: 0, failure: reason }),
+    actions: [{ _tag: "Wake" }],
+  }
+}
+
+const startAgain = (state: State, at: number, change: Partial<State> = {}): Next =>
+  state.isBound
+    ? { state: enterPhase(state, "resuming", at, change), actions: [{ _tag: "Resume" }] }
+    : { state: enterPhase(state, "creating", at, change), actions: [{ _tag: "Create" }] }
+
+const answered = (state: State, at: number): Next => ({
+  state: enterPhase(state, "ready", at, { ...healthy, keepAliveUntil: at + limitsMs.idle }),
+  actions: [
+    { _tag: "KeepAlive", forMs: limitsMs.idle },
+    { _tag: "TellChats" },
+    ...(state.hasPrevious ? [{ _tag: "MoveWork" } as const] : []),
+  ],
+})
+
+const silent = (state: State, at: number): Next => {
+  if (state.life === "Managed" && !isAwake(state, at)) return unchanged({ ...state, unansweredSince: null })
+  if (typeof state.unansweredSince !== "number") return { state: { ...state, unansweredSince: at }, actions: [] }
+  return at - state.unansweredSince >= limitsMs.silent ? replacing(state, at) : unchanged(state)
+}
+
+const noRoom = (state: State, at: number, retryAfterMs: number): Next => ({
+  state: enterPhase(state, "capacity", at, { retryAt: at + retryAfterMs }),
+  actions: [{ _tag: "TellChats" }],
+})
+
+const reasonOf = (event: Event) => ("reason" in event ? event.reason : event._tag)
+
+const due = (state: State, event: Event) =>
+  event._tag === "TimeLimitReached" && event.at >= (limitOf(state) ?? Number.POSITIVE_INFINITY)
+const failure = (event: Event) => event._tag === "Gone" || event._tag === "NoAnswer" || event._tag === "Failed"
+const lost = (state: State, event: Event) => failure(event) || due(state, event)
+const retry = (state: State, event: Event) =>
+  event._tag === "RetryAsked" || due(state, event) || (event._tag === "WorkArrived" && event.at >= (state.retryAt ?? 0))
+
+const starting = (state: State, event: Event): Next => {
+  const at = event.at
+  if (event._tag === "Created" && state.phase === "creating")
+    return { state: enterPhase(state, "booting", at, { isBound: true }), actions: [{ _tag: "Boot" }] }
+  if (event._tag === "Answered" && state.phase === "booting") return answered(state, at)
+  if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
+  return lost(state, event) ? startFailed(state, at, reasonOf(event)) : unchanged(state)
+}
+
+const afterFailure = (state: State, event: Event): Next =>
+  retry(state, event) ? startAgain(state, event.at, { failures: 0, failure: null, retryAt: null }) : unchanged(state)
+
+const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
+  creating: starting,
+  booting: starting,
+  ready: (state, event) => {
+    const at = event.at
+    if (event._tag === "WorkArrived")
+      return isAwake(state, at)
+        ? {
+            state: { ...state, keepAliveUntil: Math.max(state.keepAliveUntil ?? 0, at + limitsMs.busy) },
+            actions: [{ _tag: "KeepAlive", forMs: limitsMs.busy }],
+          }
+        : startAgain(state, at)
+    if (event._tag === "Paused") return startAgain(state, at)
+    if (event._tag === "Answered") return unchanged({ ...state, unansweredSince: null })
+    if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    if (event._tag === "NoAnswer" || due(state, event)) return silent(state, at)
+    if (event._tag === "UpdateAsked" && isAwake(state, at))
+      return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
+    if (event._tag === "SettingsChanged" && isAwake(state, at)) return { state, actions: [{ _tag: "RefreshNetwork" }] }
+    return unchanged(state)
+  },
+  resuming: (state, event) => {
+    const at = event.at
+    if (event._tag === "NoRoom") return noRoom(state, at, event.retryAfterMs)
+    if (event._tag === "Resumed") {
+      if (event.change === "update") return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
+      if (event.change === "none" || state.hasPrevious)
+        return { state: enterPhase(state, "waking", at), actions: [{ _tag: "Wake" }] }
+      return state.kind === "brain" ? askToStop(state, "replace", at) : replacing(state, at, { keepsWork: true })
+    }
+    return lost(state, event) ? replacing(state, at) : unchanged(state)
+  },
+  waking: (state, event) => {
+    const at = event.at
+    if (event._tag === "Answered") return answered(state, at)
+    return lost(state, event) ? replacing(state, at) : unchanged(state)
+  },
+  updating: (state, event) => {
+    const at = event.at
+    if (event._tag === "Answered") return answered(state, at)
+    if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
+    return lost(state, event) ? updateFailed(state, at, reasonOf(event)) : unchanged(state)
+  },
+  failed: afterFailure,
+  capacity: afterFailure,
+  stopped: (state, event) => (event._tag === "WorkArrived" ? startAgain(state, event.at) : unchanged(state)),
+  replacing: unchanged,
+  offline: unchanged,
+}
+
+const onDemand = (state: State, event: Event): Next => {
+  const at = event.at
+  if (state.phase === "ready") {
+    if (event._tag === "Answered") return unchanged({ ...state, ...healthy, unansweredSince: null })
+    if (event._tag === "Gone") return replacing(state, at)
+    if (event._tag === "NoAnswer" || due(state, event)) return silent(state, at)
+    if (event._tag === "Failed") {
+      return state.failures + 1 < limitsMs.tries
+        ? unchanged({ ...state, phaseSince: at, failures: state.failures + 1, failure: event.reason })
+        : giveUp(state, at, event.reason)
+    }
+    return unchanged(state)
+  }
+  if (state.phase === "failed" && retry(state, event)) {
+    return {
+      state: enterPhase(state, "ready", at, { failures: 0, failure: null, retryAt: null }),
+      actions: [{ _tag: "TellChats" }],
+    }
+  }
+  if (state.phase === "stopped" && event._tag === "WorkArrived")
+    return { state: enterPhase(state, "ready", at), actions: [] }
+  return unchanged(state)
+}
+
+const connected = (state: State, event: Event): Next => {
+  if (event._tag === "LineOpened" && state.phase !== "ready")
+    return {
+      state: enterPhase(state, "ready", event.at, { offlineSince: null }),
+      actions: [{ _tag: "TellChats" }],
+    }
+  if (event._tag === "LineClosed" && state.phase !== "offline")
+    return {
+      state: enterPhase(state, "offline", event.at, { offlineSince: event.at }),
+      actions: [{ _tag: "TellChats" }],
+    }
+  return unchanged(state)
+}
+
+export const next = (state: State, event: Event): Next => {
+  if (event.generation !== state.generation) return unchanged(state)
+  if (failure(event) && event.at <= (state.stoppingSince ?? state.phaseSince)) return unchanged(state)
+  if (state.life === "Connected") return connected(state, event)
+  if (state.phase === "replacing") return unchanged(state)
+  if (state.stopping) return whileStopping(state, event)
+  if (event._tag === "StopAsked")
+    return state.phase === "stopped" ? unchanged(state) : askToStop(state, event.reason, event.at)
+  return state.life === "Managed" ? managed[state.phase](state, event) : onDemand(state, event)
+}
