@@ -11,6 +11,34 @@ afterAll(() => rm(work, { recursive: true, force: true }))
 
 const setup = { tools: "full", size: { cpuCount: 2, memoryMB: 2048 } } as const
 
+test("only the candidate that passed smoke may replace a broken tag, and only while both still name the same builds", () => {
+  const current = { tag: "a000000000000000", buildId: "broken" }
+  const candidate = { tag: `ren-candidate-${crypto.randomUUID()}`, buildId: "replacement" }
+  const checked = { version: current.tag, previous: current.buildId, candidate, passed: true }
+  const tags = [current, candidate]
+  expect(Stage.canPromote(tags, checked)).toBe(true)
+  expect(Stage.canPromote(tags, { ...checked, passed: false })).toBe(false)
+  expect(Stage.canPromote([current], checked)).toBe(false)
+  expect(Stage.canPromote([current, { ...candidate, buildId: "other" }], checked)).toBe(false)
+  expect(Stage.canPromote([{ ...current, buildId: "other" }, candidate], checked)).toBe(false)
+  expect(Stage.canPromote([candidate], { ...checked, previous: undefined })).toBe(true)
+})
+
+test("cleanup after an interruption only selects old staging tags and bounds one pass", () => {
+  const now = Date.UTC(2026, 1, 3)
+  const old = Array.from({ length: 12 }, () => ({
+    tag: `ren-candidate-${crypto.randomUUID()}`,
+    createdAt: new Date(0),
+  }))
+  const tags = [
+    { tag: "ren-candidate-manual", createdAt: new Date(0) },
+    { tag: "a000000000000000", createdAt: new Date(0) },
+    { tag: `ren-candidate-${crypto.randomUUID()}`, createdAt: new Date(now) },
+    ...old,
+  ]
+  expect(Stage.abandoned(tags, now)).toEqual(old.slice(0, 10).map((tag) => tag.tag))
+})
+
 test("a reused template needs a working seed, even when the starter in it is older", async () => {
   const code = join(work, "code")
   const version = "a000000000000000"

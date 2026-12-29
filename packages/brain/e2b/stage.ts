@@ -1,9 +1,9 @@
 export * as Stage from "./stage.js"
 
-import { Sandbox, Template, defaultBuildLogger } from "e2b"
+import { Sandbox, Template, type TemplateTag, defaultBuildLogger } from "e2b"
 import { Bundle } from "@ren/schema/bundle"
 import { BundleBuild } from "../machine/bundle.js"
-import { Schema } from "effect"
+import { Effect, Schema } from "effect"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -59,6 +59,38 @@ const copied: ReadonlySet<Bundle.Kind> = new Set(["starter", "dependencies", "cl
 
 const code = "/home/user/.ren/code"
 
+type Tag = Pick<TemplateTag, "tag" | "buildId">
+
+export const canPromote = (
+  tags: ReadonlyArray<Tag>,
+  checked: {
+    readonly version: string
+    readonly previous: string | undefined
+    readonly candidate: Tag
+    readonly passed: boolean
+  },
+) =>
+  checked.passed &&
+  tags.find((tag) => tag.tag === checked.version)?.buildId === checked.previous &&
+  tags.some((tag) => tag.tag === checked.candidate.tag && tag.buildId === checked.candidate.buildId)
+
+export const abandoned = (tags: ReadonlyArray<Pick<TemplateTag, "tag" | "createdAt">>, now: number) =>
+  tags
+    .filter(
+      (tag) =>
+        /^ren-candidate-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/u.test(tag.tag) &&
+        now - tag.createdAt.getTime() > 2 * 60 * 60 * 1000,
+    )
+    .slice(0, 10)
+    .map((tag) => tag.tag)
+
+const clean = (name: string, tags: string[]) =>
+  Effect.tryPromise(() => Template.removeTags(name, tags)).pipe(
+    Effect.timeout("10 seconds"),
+    Effect.catch(() => Effect.logWarning("Could not remove staging tags; a later build will retry")),
+    Effect.runPromise,
+  )
+
 export const seedChecks = [
   ...Array.from(copied, (kind) => `test -f ${kind}/*/.ready`),
   "test -s starter/*/start.js",
@@ -68,14 +100,19 @@ export const seedChecks = [
 ].join(" && ")
 
 const smoke = async (tag: string, owner: string, seed: string | undefined) => {
+  await using cleanup = new AsyncDisposableStack()
   const sandbox = await Sandbox.create(tag, { metadata: { owner, smoke: "true" }, timeoutMs: 300_000 })
+  cleanup.defer(() =>
+    sandbox.kill({ requestTimeoutMs: 10_000 }).catch(() => {
+      process.stderr.write("Could not stop the smoke sandbox; its five-minute lifetime still applies\n")
+    }),
+  )
   const checks = ["test -x /opt/ren/start.sh", "bun --version"]
   if (seed !== undefined) checks.push(`cd ${code}`, seedChecks)
   const checked = await sandbox.commands.run(checks.join(" && "), { timeoutMs: 60_000 }).then(
     (result) => result.exitCode === 0,
     () => false,
   )
-  await sandbox.kill()
   return checked
 }
 
@@ -88,10 +125,15 @@ if (import.meta.main) {
   const tag = `${name}:${image.version}`
   const tags = (await Template.exists(name)) ? await Template.getTags(name) : []
   const seed = options.E2B_TEMPLATE_SEED
-  const exists = tags.some((each) => each.tag === image.version)
-  if (!exists) {
+  const owner = options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev"
+  const stale = abandoned(tags, Date.now())
+  if (stale.length) await clean(name, stale)
+  const previous = tags.find((each) => each.tag === image.version)?.buildId
+  if (!previous || !(await smoke(tag, owner, seed).catch(() => false))) {
     const dirty = (await Bun.$`git status --porcelain`.cwd(root).text()).trim().length > 0
+    await using cleanup = new AsyncDisposableStack()
     const context = await mkdtemp(join(tmpdir(), "ren-image-"))
+    cleanup.defer(() => rm(context, { recursive: true, force: true }))
     await Bun.write(join(context, "start.sh"), image.start)
     const parts =
       seed === undefined
@@ -115,19 +157,30 @@ if (import.meta.main) {
       `COPY ${part.archive} /tmp/${part.archive}`,
       `RUN echo '${part.sha256}  /tmp/${part.archive}' | sha256sum -c - && mkdir -p ${part.folder} && tar -xzf /tmp/${part.archive} -C ${part.folder} && touch ${part.folder}/.ready && rm /tmp/${part.archive} && chown -R user:user /home/user/.ren`,
     ])
-    await Template.build(
+    const candidate = `ren-candidate-${crypto.randomUUID()}`
+    const target = `${name}:${candidate}`
+    cleanup.defer(() => clean(name, [candidate]))
+    const built = await Template.build(
       Template({ fileContextPath: context })
         .fromDockerfile(`${[image.dockerfile, ...copies].join("\n")}\n`)
         .setStartCmd("/opt/ren/start.sh", "pgrep -f /opt/ren/start.sh"),
-      tag,
-      { ...size, onBuildLogs: defaultBuildLogger() },
+      target,
+      { ...size, skipCache: true, onBuildLogs: defaultBuildLogger() },
     )
-    await rm(context, { recursive: true, force: true })
+    const passed = await smoke(target, owner, seed)
+    if (
+      !canPromote(await Template.getTags(name), {
+        version: image.version,
+        previous,
+        candidate: { tag: candidate, buildId: built.buildId },
+        passed,
+      })
+    )
+      throw new Error(`Smoke failed or the builds changed while staging ${tag}; retry the template build`)
+    const promoted = await Template.assignTags(target, image.version)
+    if (promoted.buildId !== built.buildId || !promoted.tags.includes(image.version))
+      throw new Error(`Could not confirm the tested build for ${tag}`)
     if (dirty) process.stderr.write(`${tag} was built from a tree with uncommitted files\n`)
-  }
-  if (!(await smoke(tag, options.E2B_TEMPLATE_OWNER ?? "ren-v2-dev", seed))) {
-    process.stderr.write(`The smoke sandbox of ${tag} did not have start.sh, Bun and the copies; do not use this tag\n`)
-    process.exit(1)
   }
   process.stdout.write(`E2B_TEMPLATE=${tag}\n`)
 }
