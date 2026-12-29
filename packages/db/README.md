@@ -5,6 +5,7 @@ Postgres access: Drizzle tables, migrations, connection layers and isolated test
 ## What belongs here
 
 - `src/**/*.sql.ts`: Drizzle tables.
+- `src/environment-template.ts`: the view that gives `machine_template` its old name, for the code that still uses it.
 - `src/postgres.ts`: `PgClient` layer configured from `DATABASE_URL`.
 - `src/database.ts`: `Database.Service`, the Effect-native Drizzle instance with relations, and `Database.Schema`, the tables.
 - `src/auth.sql.ts`: Better Auth tables, generated from `@ren/server`'s auth config (`bun run generate` in `packages/server`).
