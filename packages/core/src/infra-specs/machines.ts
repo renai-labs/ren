@@ -48,24 +48,27 @@ export const load = Effect.fnUntraced(function* (
   registry: MachineProvider.Registry,
   declared: Readonly<Record<string, Infra.MachineDeclaration>>,
 ) {
-  const table = Database.Schema.environment_template
-  const brain = Database.Schema.brain
-  const chats = Database.Schema.session_environment
-  const applied = sql<string>`${brain.image_template}->>'environmentTemplateId'`
+  const table = Database.Schema.machine_template
+  const brains = Database.Schema.brain
+  const machines = Database.Schema.machine
+  const hands = Database.Schema.session_hand
+  const chats = Database.Schema.agent_session
+  const applied = sql<string>`${machines.image_template}->>'machineTemplateId'`
   const rows = yield* transaction
     .select()
     .from(table)
     .where(and(eq(table.organization_id, organizationId), isNull(table.archived_at)))
     .orderBy(asc(table.created_at), asc(table.id))
-  const brains = yield* transaction
-    .selectDistinct({ spaceId: brain.space_id, templateId: applied })
-    .from(brain)
-    .where(and(eq(brain.organization_id, organizationId), isNotNull(applied)))
+  const applying = yield* transaction
+    .selectDistinct({ spaceId: brains.space_id, templateId: applied })
+    .from(brains)
+    .innerJoin(machines, eq(machines.id, brains.machine_id))
+    .where(and(eq(brains.organization_id, organizationId), isNotNull(applied)))
   const sessions = yield* transaction
-    .selectDistinct({ spaceId: chats.space_id, templateId: chats.environment_template_id })
-    .from(chats)
-    .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, chats.space_id))
-    .where(eq(Database.Schema.space.organization_id, organizationId))
+    .selectDistinct({ spaceId: chats.space_id, templateId: sql<string>`${hands.template_id}` })
+    .from(hands)
+    .innerJoin(chats, eq(chats.id, hands.session_id))
+    .where(and(eq(chats.organization_id, organizationId), isNotNull(hands.template_id)))
   const invalid = yield* Effect.forEach(Object.entries(declared), ([name, declaration]) =>
     Option.match(registry.get(declaration.provider), {
       onNone: () => Effect.succeed([]),
@@ -84,13 +87,13 @@ export const load = Effect.fnUntraced(function* (
         ...(Predicate.isNotNull(row.description) && { description: row.description }),
         provider: row.provider,
         config: row.config,
-        chatsPerMachine: row.sessions_per_environment,
+        chatsPerMachine: row.sessions_per_machine,
         networking: row.networking,
       },
       buildStatus: row.build_status,
       image: row.image,
     })),
-    running: [...brains, ...sessions],
+    running: [...applying, ...sessions],
     invalid: new Map(invalid.flat()),
   } satisfies Live
 })

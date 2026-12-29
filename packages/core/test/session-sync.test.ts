@@ -140,16 +140,12 @@ describe("SessionSync", () => {
 
   it.live("retiring a generation rejects late uploads and commits even after caller authentication succeeded", () =>
     Effect.gen(function* () {
-      const database = yield* Database.Service
       const sync = yield* SessionSync.Service
       const { caller, rootId } = yield* tree()
       const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const kept = SyncFixture.message(rootId, "msg_kept", 2)
       yield* sync.uploadMessages(caller, rootId, upload, [kept])
-      yield* database.db
-        .update(Database.Schema.brain)
-        .set({ generation: caller.generation + 1 })
-        .where(eq(Database.Schema.brain.id, caller.brainId))
+      yield* Seed.updateMachine(caller.brainId, { generation: caller.generation + 1 })
       const late = SyncFixture.message(rootId, "msg_late", 3)
       expect(yield* sync.uploadMessages(caller, rootId, upload, [late]).pipe(Effect.flip)).toBeInstanceOf(
         ForbiddenError,
@@ -174,7 +170,6 @@ describe("SessionSync", () => {
 
   it.live("retirement waits for a sync commit already in its database transaction", () =>
     Effect.gen(function* () {
-      const database = yield* Database.Service
       const sync = yield* SessionSync.Service
       const { caller, rootId } = yield* tree()
       const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
@@ -187,11 +182,7 @@ describe("SessionSync", () => {
         })
         .pipe(Effect.forkChild)
       yield* blocked(1)
-      const retire = yield* database.db
-        .update(Database.Schema.brain)
-        .set({ generation: caller.generation + 1 })
-        .where(eq(Database.Schema.brain.id, caller.brainId))
-        .pipe(Effect.forkChild)
+      const retire = yield* Seed.updateMachine(caller.brainId, { generation: caller.generation + 1 }).pipe(Effect.forkChild)
       const result = yield* Effect.raceFirst(
         blocked(2).pipe(Effect.as("waiting")),
         Fiber.join(retire).pipe(Effect.as("retired")),

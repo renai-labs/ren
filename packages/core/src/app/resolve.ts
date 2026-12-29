@@ -68,8 +68,9 @@ export const layer = Layer.effect(
       const egress =
         scope.workload.kind === "brain"
           ? ((yield* database.db
-              .select({ egress: Database.Schema.brain.egress })
+              .select({ egress: Database.Schema.machine.egress })
               .from(Database.Schema.brain)
+              .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
               .where(eq(Database.Schema.brain.id, scope.workload.id))).at(0)?.egress ?? false)
           : true
       const providers = [

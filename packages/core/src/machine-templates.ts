@@ -22,6 +22,7 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { MachineProvider } from "./machine-provider.js"
+import { MachineRows } from "./machine-rows.js"
 import { Primitive } from "./primitive.js"
 import { DurableRunner } from "./durable-runner.js"
 
@@ -31,7 +32,10 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Ma
 
 const notFound = new Primitive.NotFound({ message: "Environment template not found." })
 
-const table = Database.Schema.environment_template
+const table = Database.Schema.machine_template
+const machines = Database.Schema.machine
+const hands = Database.Schema.session_hand
+const chats = Database.Schema.agent_session
 
 const BuildRun = DurableRunner.make("MachineTemplateBuild", {
   payload: { id: MachineTemplate.ID, epoch: Schema.Int },
@@ -57,7 +61,7 @@ const toInfo = (row: typeof table.$inferSelect): MachineTemplate.Info => ({
   description: row.description,
   provider: row.provider,
   config: row.config,
-  sessionsPerEnvironment: row.sessions_per_environment,
+  sessionsPerEnvironment: row.sessions_per_machine,
   networking: row.networking,
   buildStatus: row.build_status,
   image: row.image,
@@ -76,9 +80,9 @@ const spacesOf = (transaction: Database.Transaction, id: MachineTemplate.ID) =>
       and(
         or(
           eq(Database.Schema.space.brain_template_id, id),
-          eq(Database.Schema.space.environment_template_id, id),
-          sql`exists (select 1 from ${Database.Schema.brain} where ${Database.Schema.brain.space_id} = ${Database.Schema.space.id} and ${Database.Schema.brain.image_template}->>'environmentTemplateId' = ${id})`,
-          sql`exists (select 1 from ${Database.Schema.session_environment} where ${Database.Schema.session_environment.space_id} = ${Database.Schema.space.id} and ${Database.Schema.session_environment.environment_template_id} = ${id})`,
+          eq(Database.Schema.space.hand_template_id, id),
+          sql`exists (select 1 from ${machines} where ${machines.kind} = 'brain' and ${machines.space_id} = ${Database.Schema.space.id} and ${machines.image_template}->>'machineTemplateId' = ${id})`,
+          sql`exists (select 1 from ${hands} join ${chats} on ${chats.id} = ${hands.session_id} where ${chats.space_id} = ${Database.Schema.space.id} and ${hands.template_id} = ${id})`,
         ),
         isNull(Database.Schema.space.archived_at),
       ),
@@ -274,29 +278,36 @@ export const layer = Layer.effect(
 
     const destroyMachines = Effect.fn("MachineTemplates.destroyMachines")(function* (
       provider: MachineProvider.ID,
-      environmentTemplateId: MachineTemplate.ID,
+      machineTemplateId: MachineTemplate.ID,
     ) {
-      const environments = Database.Schema.environment
       const bound = yield* database.db
-        .select({ id: environments.id, binding: environments.binding })
-        .from(environments)
-        .where(and(eq(environments.environment_template_id, environmentTemplateId), isNotNull(environments.binding)))
+        .select({ id: machines.id, binding: machines.binding })
+        .from(machines)
+        .where(
+          and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)),
+        )
         .pipe(Effect.orDie)
       yield* Option.match(registry.get(provider), {
         onNone: () => Effect.void,
         onSome: (found) =>
           Effect.forEach(
-            bound.flatMap((environment) =>
-              Predicate.isNotNull(environment.binding) ? [{ id: environment.id, binding: environment.binding }] : [],
+            bound.flatMap((machine) =>
+              Predicate.isNotNull(machine.binding) ? [{ id: machine.id, binding: machine.binding }] : [],
             ),
-            (environment) =>
-              found.destroy(environment.binding).pipe(
+            (machine) =>
+              found.destroy(machine.binding).pipe(
                 Effect.andThen(
-                  database.db.delete(environments).where(eq(environments.id, environment.id)).pipe(Effect.orDie),
+                  database
+                    .transaction((transaction) =>
+                      MachineRows.lock(transaction, machine.id).pipe(
+                        Effect.andThen(transaction.delete(machines).where(eq(machines.id, machine.id))),
+                      ),
+                    )
+                    .pipe(Effect.orDie),
                 ),
                 Effect.catch((error) =>
                   Effect.logWarning(
-                    `Could not destroy environment ${environment.id} of environment template ${environmentTemplateId}`,
+                    `Could not destroy machine ${machine.id} of machine template ${machineTemplateId}`,
                     error,
                   ),
                 ),
@@ -358,7 +369,7 @@ export const layer = Layer.effect(
             description: input.description ?? null,
             provider: input.provider,
             config,
-            sessions_per_environment: input.sessionsPerEnvironment,
+            sessions_per_machine: input.sessionsPerEnvironment,
             networking: input.networking,
             build_status: isBuilt ? "queued" : "ready",
           })
@@ -394,7 +405,7 @@ export const layer = Layer.effect(
                 name: input.name,
                 description: input.description,
                 config,
-                sessions_per_environment: input.sessionsPerEnvironment,
+                sessions_per_machine: input.sessionsPerEnvironment,
                 networking: input.networking,
                 ...(isRebuilt && { build_status: "queued" as const, config_version: found.config_version + 1 }),
                 updated_at: sql`now()`,

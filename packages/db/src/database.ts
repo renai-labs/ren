@@ -11,7 +11,6 @@ import { agentRelations } from "./agent.sql.js"
 import { appRelations } from "./app.sql.js"
 import { appListingRelations } from "./app-listing.sql.js"
 import { authRelations } from "./auth.sql.js"
-import { environmentTemplateRelations } from "./environment.sql.js"
 import { sessionRelations } from "./session.sql.js"
 import { settingsRelations } from "./settings.sql.js"
 import { spaceRelations } from "./space.sql.js"
@@ -22,7 +21,6 @@ const make = makeWithDefaults({
     ...spaceRelations,
     ...sessionRelations,
     ...authRelations,
-    ...environmentTemplateRelations,
     ...agentRelations,
     ...appRelations,
     ...appListingRelations,

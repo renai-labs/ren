@@ -2,7 +2,9 @@ export * as BrainRegistry from "./brain-registry.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Brain } from "@ren/schema/brain"
+import { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, sql } from "drizzle-orm"
@@ -40,6 +42,25 @@ export const layer = Layer.effect(
                 ),
               )).at(0)
             if (!space) return yield* Effect.die(new Error(`Space ${placement.spaceId} does not exist`))
+            const giveMachine = Effect.fnUntraced(function* (brains: ReadonlyArray<{ readonly id: Brain.ID }>) {
+              const made = brains.at(0)
+              if (!made) return
+              const machineId = Machine.ofBrain(made.id)
+              yield* transaction
+                .insert(Database.Schema.machine)
+                .values({
+                  id: machineId,
+                  kind: "brain",
+                  organization_id: placement.organizationId,
+                  space_id: placement.spaceId,
+                  old_id: HandToken.oldId(machineId),
+                })
+                .onConflictDoNothing()
+              yield* transaction
+                .update(Database.Schema.brain)
+                .set({ machine_id: machineId })
+                .where(eq(Database.Schema.brain.id, made.id))
+            })
             if (space.scope === "session") {
               const id = Brain.ofSession(placement.sessionId)
               const made = yield* transaction
@@ -53,6 +74,7 @@ export const layer = Layer.effect(
                 .onConflictDoNothing()
                 .returning({ id: Database.Schema.brain.id })
                 .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
+              yield* giveMachine(made)
               if (made.length === 0) {
                 const brain = Database.Schema.brain
                 const existing = yield* transaction
@@ -82,6 +104,8 @@ export const layer = Layer.effect(
                 target: Database.Schema.brain.space_id,
                 where: sql`${Database.Schema.brain.scope} = 'space'`,
               })
+              .returning({ id: Database.Schema.brain.id })
+              .pipe(Effect.flatMap(giveMachine))
             const found = (yield* transaction
               .select({ id: Database.Schema.brain.id })
               .from(Database.Schema.brain)

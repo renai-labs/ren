@@ -78,16 +78,17 @@ const inScope = (caller: Caller) =>
     eq(Database.Schema.agent_session.organization_id, caller.organizationId),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Caller authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload.
+// oxlint-disable-next-line ren/no-comments -- Caller authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload. The brain's row is locked first, in the order of every write of a machine.
 const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller) {
   const current = yield* transaction
     .select({ id: Database.Schema.brain.id })
     .from(Database.Schema.brain)
+    .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
     .where(
       and(
         eq(Database.Schema.brain.id, caller.brainId),
         eq(Database.Schema.brain.organization_id, caller.organizationId),
-        eq(Database.Schema.brain.generation, caller.generation),
+        eq(Database.Schema.machine.generation, caller.generation),
       ),
     )
     .for("share")

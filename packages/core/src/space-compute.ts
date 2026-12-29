@@ -77,7 +77,7 @@ export class Service extends Context.Service<Service, Interface>()("@ren/core/Sp
 
 const spaces = Database.Schema.space
 const brains = Database.Schema.brain
-const templates = Database.Schema.environment_template
+const templates = Database.Schema.machine_template
 
 export const layer = Layer.effect(
   Service,
@@ -121,7 +121,7 @@ export const layer = Layer.effect(
         .select({
           provider: spaces.brain_provider,
           placement: spaces.hand_placement,
-          templateId: spaces.environment_template_id,
+          templateId: spaces.hand_template_id,
           revision: spaces.compute_revision,
         })
         .from(spaces)
@@ -162,13 +162,14 @@ export const layer = Layer.effect(
       const row = (yield* transaction
         .select({
           spaceId: brains.space_id,
-          provider: brains.provider,
+          provider: Database.Schema.machine.provider,
           placement: brains.hand_placement,
           hand: brains.hand,
         })
         .from(brains)
+        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, brains.machine_id))
         .where(eq(brains.id, brainId))
-        .for("update")).at(0)
+        .for("update", { of: brains })).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
       const desired = yield* desiredOf(transaction, row.spaceId)
       const running =

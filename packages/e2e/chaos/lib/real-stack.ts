@@ -184,7 +184,7 @@ export const start = async (options: {
   await databaseRuntime.runPromise(
     Database.Service.use((service) =>
       service.db
-        .insert(Database.Schema.environment_template)
+        .insert(Database.Schema.machine_template)
         .values(
           sandboxes.map((sandbox) => ({
             id: sandbox.environmentTemplateId,
@@ -192,17 +192,21 @@ export const start = async (options: {
             name: sandbox.hand.label,
             provider: ChaosHands.providerId,
             config: { environmentTemplateId: sandbox.environmentTemplateId },
-            sessions_per_environment: MachineTemplate.maximumSessionsPerEnvironment,
+            sessions_per_machine: MachineTemplate.maximumSessionsPerEnvironment,
           })),
         )
         .pipe(
           Effect.andThen(
-            service.db.insert(Database.Schema.environment).values(
+            service.db.insert(Database.Schema.machine).values(
               sandboxes.map((sandbox) => ({
-                id: HandToken.oldId(sandbox.container.machineId),
-                environment_template_id: sandbox.environmentTemplateId,
+                id: sandbox.container.machineId,
+                kind: "hand" as const,
+                provider: ChaosHands.providerId,
+                organization_id: owner.organizationId,
+                template_id: sandbox.environmentTemplateId,
+                old_id: HandToken.oldId(sandbox.container.machineId),
                 space_id: owner.spaceId,
-                target: targetOf(sandbox.environmentTemplateId),
+                target: Machine.versionOf(targetOf(sandbox.environmentTemplateId)),
               })),
             ),
           ),

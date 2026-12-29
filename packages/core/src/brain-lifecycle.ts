@@ -25,6 +25,7 @@ import {
   Schedule,
   Schema,
   Stream,
+  Struct,
 } from "effect"
 import { WorkflowEngine } from "effect/workflow"
 import { BrainClient } from "./brain-client.js"
@@ -32,6 +33,7 @@ import { Bundles } from "./bundles.js"
 import { DurableRunner } from "./durable-runner.js"
 import { Deployment } from "./deployment.js"
 import { MachineNetwork } from "./machine-network.js"
+import { MachineRows } from "./machine-rows.js"
 import { Hands } from "./hands.js"
 import type { MachineAccess } from "./machine-access.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
@@ -84,9 +86,14 @@ const BrainRun = DurableRunner.make("BrainRun", {
 })
 
 const brains = Database.Schema.brain
+const table = Database.Schema.machine
+
+const ownMachine = eq(table.id, brains.machine_id)
 
 // oxlint-disable-next-line ren/no-comments -- Package installs at a wake can take minutes; a build that runs longer fails.
 const stepsWithin = Duration.minutes(10)
+
+type Row = Omit<typeof table.$inferSelect, "id" | "space_id"> & typeof brains.$inferSelect
 
 export const layer = Layer.effect(
   Service,
@@ -111,14 +118,20 @@ export const layer = Layer.effect(
     const interruptedListeners = yield* Ref.make<ReadonlyArray<(interrupted: Interrupted) => Effect.Effect<void>>>([])
     const network = yield* MachineNetwork.Service
 
+    const rowOf = (found: {
+      readonly brain: typeof brains.$inferSelect
+      readonly machine: typeof table.$inferSelect
+    }): Row => ({ ...found.machine, ...found.brain })
+
     const find = (brainId: Brain.ID) =>
       database.db
-        .select()
+        .select({ brain: brains, machine: table })
         .from(brains)
+        .innerJoin(table, ownMachine)
         .where(eq(brains.id, brainId))
         .pipe(
           Effect.orDie,
-          Effect.map((rows) => Option.fromNullishOr(rows.at(0))),
+          Effect.map((rows) => Option.map(Option.fromNullishOr(rows.at(0)), rowOf)),
         )
 
     const read = (brainId: Brain.ID) =>
@@ -132,22 +145,27 @@ export const layer = Layer.effect(
 
     const update = (
       brainId: Brain.ID,
-      values: Partial<typeof brains.$inferInsert>,
+      values: Partial<MachineLifecycle.Row<Brain.ID>>,
       only?: Pick<MachineLifecycle.Row<Brain.ID>, "phase" | "generation">,
     ) =>
-      database.db
-        .update(brains)
-        .set(values)
-        .where(
-          and(
-            eq(brains.id, brainId),
-            only && eq(brains.phase, only.phase),
-            only && eq(brains.generation, only.generation),
+      database
+        .transaction((transaction) =>
+          MachineRows.update(
+            transaction,
+            Machine.ofBrain(brainId),
+            Struct.omit(values, ["id"]),
+            only && and(eq(table.phase, only.phase), eq(table.generation, only.generation)),
           ),
         )
         .pipe(Effect.orDie, Effect.asVoid)
 
-    type Row = typeof brains.$inferSelect
+    const pulled = Effect.fnUntraced(function* (brainId: Brain.ID) {
+      yield* database.db
+        .update(brains)
+        .set({ last_pulled_at: yield* now })
+        .where(eq(brains.id, brainId))
+        .pipe(Effect.orDie)
+    })
 
     const targetOf = (row: Row): Option.Option<BrainClient.Target> =>
       row.url
@@ -203,22 +221,23 @@ export const layer = Layer.effect(
       generation: number,
       at: Date,
     ) {
+      const machineId = Machine.ofBrain(brainId)
       const interrupted = yield* database
         .transaction((transaction) =>
           Effect.gen(function* () {
+            yield* MachineRows.lock(transaction, machineId)
             const found = (yield* transaction
-              .select({ lostAt: brains.lost_at })
-              .from(brains)
+              .select({ lostAt: table.lost_at })
+              .from(table)
               .where(
                 and(
-                  eq(brains.id, brainId),
-                  eq(brains.generation, generation),
-                  notInArray(brains.phase, ["creating", "replacing"]),
+                  eq(table.id, machineId),
+                  eq(table.generation, generation),
+                  notInArray(table.phase, ["creating", "replacing"]),
                 ),
-              )
-              .for("update")).at(0)
+              )).at(0)
             if (!found) return Option.none<Interrupted>()
-            yield* transaction.update(brains).set({ phase: "replacing", lost_at: at }).where(eq(brains.id, brainId))
+            yield* MachineRows.update(transaction, machineId, { phase: "replacing", lost_at: at })
             const repeated = Option.exists(
               Option.fromNullishOr(found.lostAt),
               (last) => at.getTime() - last.getTime() < Duration.toMillis(timing.relapse),
@@ -271,7 +290,7 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- A space's brain template, whatever its hand: the brain's machine runs the template's last image that built, and keeps to its host list. Read only at a start or wake.
     const desiredSetup = Effect.fnUntraced(function* (row: Row) {
-      const templates = Database.Schema.environment_template
+      const templates = Database.Schema.machine_template
       const found = (yield* database.db
         .select({
           id: templates.id,
@@ -280,7 +299,7 @@ export const layer = Layer.effect(
           system: templates.image_system,
           networking: templates.networking,
           placement: Database.Schema.space.hand_placement,
-          handTemplate: Database.Schema.space.environment_template_id,
+          handTemplate: Database.Schema.space.hand_template_id,
         })
         .from(Database.Schema.space)
         .leftJoin(
@@ -291,7 +310,7 @@ export const layer = Layer.effect(
         .pipe(Effect.orDie)).at(0)
       if (!found?.id || !found.networking)
         return { config: {}, image: Option.none(), hosts: Option.none() } satisfies MachineLifecycle.DesiredSetup
-      const template = { environmentTemplateId: found.id, config: found.config }
+      const template = { machineTemplateId: found.id, config: found.config }
       const hosts = yield* withHandHosts(
         yield* network.hostsOf({ kind: "brain", id: row.id, generation: row.generation }, found.networking),
         found.placement === "remote" ? Option.fromNullishOr(found.handTemplate) : Option.none(),
@@ -303,7 +322,7 @@ export const layer = Layer.effect(
           (built) => ({
             name: built.name,
             template: {
-              environmentTemplateId: template.environmentTemplateId,
+              machineTemplateId: template.machineTemplateId,
               config: built.config,
               system: found.system,
             },
@@ -315,12 +334,12 @@ export const layer = Layer.effect(
 
     // oxlint-disable-next-line ren/no-comments -- The live host list of the template and the hand the brain applied, not of a newer setting that waits for its wake.
     const appliedHosts = Effect.fnUntraced(function* (row: Row) {
-      const templateId = row.image_template?.environmentTemplateId
+      const templateId = row.image_template?.machineTemplateId
       if (!templateId) return Option.none<ReadonlyArray<string>>()
       const found = (yield* database.db
-        .select({ networking: Database.Schema.environment_template.networking })
-        .from(Database.Schema.environment_template)
-        .where(eq(Database.Schema.environment_template.id, templateId))
+        .select({ networking: Database.Schema.machine_template.networking })
+        .from(Database.Schema.machine_template)
+        .where(eq(Database.Schema.machine_template.id, templateId))
         .pipe(Effect.orDie)).at(0)
       if (!found) return Option.none<ReadonlyArray<string>>()
       return yield* withHandHosts(
@@ -342,18 +361,15 @@ export const layer = Layer.effect(
         database
           .transaction((transaction) =>
             Effect.gen(function* () {
-              yield* transaction
-                .update(brains)
-                // oxlint-disable-next-line ren/no-comments -- The next machine is made by the space's brain provider now; the old one was destroyed through its own.
-                .set({
-                  generation: sql`${brains.generation} + 1`,
-                  provider: null,
-                  binding: null,
-                  url: null,
-                  keep_alive_until: null,
-                  phase: "creating",
-                })
-                .where(eq(brains.id, row.id))
+              // oxlint-disable-next-line ren/no-comments -- The next machine is made by the space's brain provider now; the old one was destroyed through its own.
+              yield* MachineRows.update(transaction, Machine.ofBrain(row.id), {
+                generation: sql`${table.generation} + 1`,
+                provider: null,
+                binding: null,
+                url: null,
+                keep_alive_until: null,
+                phase: "creating",
+              })
               yield* interruptBusy(transaction, row.id, at, "interrupted")
             }),
           )
@@ -406,10 +422,19 @@ export const layer = Layer.effect(
         }
         return {
           variables,
-          created: update(row.id, {
-            key_ids: client.publicKeys.map((key) => key.id),
-            bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }),
-          }),
+          created: database
+            .transaction((transaction) =>
+              Effect.gen(function* () {
+                yield* MachineRows.update(transaction, Machine.ofBrain(row.id), {
+                  bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }),
+                })
+                yield* transaction
+                  .update(brains)
+                  .set({ key_ids: client.publicKeys.map((key) => key.id) })
+                  .where(eq(brains.id, row.id))
+              }),
+            )
+            .pipe(Effect.orDie),
         }
       }),
       target: targetOf,
@@ -434,7 +459,7 @@ export const layer = Layer.effect(
           Effect.result,
         )
         if (Result.isFailure(booted)) return Option.some(booted.failure)
-        return yield* update(target.brainId, { last_pulled_at: yield* now }).pipe(Effect.as(Option.none()))
+        return yield* pulled(target.brainId).pipe(Effect.as(Option.none()))
       }),
       wake: Effect.fnUntraced(function* (target, within) {
         const api = yield* client.brain(target)
@@ -443,7 +468,7 @@ export const layer = Layer.effect(
           Effect.timeoutOption(within),
         )
         if (Option.isSome(woke))
-          return yield* update(target.brainId, { last_pulled_at: yield* now }).pipe(Effect.as(true))
+          return yield* pulled(target.brainId).pipe(Effect.as(true))
         // oxlint-disable-next-line ren/no-comments -- A slow wake is not a dead brain: Ren replaces it only when /ren/state does not answer either.
         const answers = yield* api.brain["brain.state"]().pipe(Effect.timeoutOption("10 seconds"), Effect.option)
         if (Option.isNone(answers) || Option.isNone(answers.value)) {
@@ -455,7 +480,7 @@ export const layer = Layer.effect(
         yield* Effect.logWarning(
           `Brain ${target.brainId} answers but did not confirm its wake within ${Duration.format(within)}`,
         )
-        return yield* update(target.brainId, { last_pulled_at: yield* now }).pipe(Effect.as(true))
+        return yield* pulled(target.brainId).pipe(Effect.as(true))
       }),
       changeAtWake: Effect.fnUntraced(function* (row) {
         const plan = yield* compute.check(row.id)
@@ -491,7 +516,11 @@ export const layer = Layer.effect(
         )
         if (Option.isNone(restarted))
           return Option.some(`the brain did not answer with version ${tree} within ${Duration.format(bootWithin)}`)
-        yield* update(row.id, { bundles: Bundle.versionsOf(bundles) })
+        yield* database
+          .transaction((transaction) =>
+            MachineRows.update(transaction, Machine.ofBrain(row.id), { bundles: Bundle.versionsOf(bundles) }),
+          )
+          .pipe(Effect.orDie)
         return Option.none()
       }),
       // oxlint-disable-next-line ren/no-comments -- A brain answers only while it also reaches Ren. One that answers Ren but has not pulled within pullWithin counts as silent, so it is replaced after `silent` like one that does not answer. An older brain leaves pulledAt out.
@@ -532,10 +561,11 @@ export const layer = Layer.effect(
       const silent = yield* database.db
         .select({ id: brains.id })
         .from(brains)
+        .innerJoin(table, ownMachine)
         .where(
           and(
-            eq(brains.phase, "ready"),
-            gt(brains.keep_alive_until, at),
+            eq(table.phase, "ready"),
+            gt(table.keep_alive_until, at),
             or(
               isNull(brains.last_pulled_at),
               lt(
@@ -551,10 +581,11 @@ export const layer = Layer.effect(
       const due = yield* database.db
         .select({ id: brains.id })
         .from(brains)
+        .innerJoin(table, ownMachine)
         .where(
           and(
-            eq(brains.phase, "failed"),
-            lt(brains.retry_at, at),
+            eq(table.phase, "failed"),
+            lt(table.retry_at, at),
             exists(
               database.db
                 .select({ id: Database.Schema.agent_session.id })
@@ -575,11 +606,12 @@ export const layer = Layer.effect(
         .select({ brainId: brains.id, sessionId: Database.Schema.agent_session.id })
         .from(Database.Schema.agent_session)
         .innerJoin(brains, eq(brains.id, Database.Schema.agent_session.brain_id))
+        .innerJoin(table, ownMachine)
         .where(
           and(
             isNotNull(Database.Schema.agent_session.continue_message_id),
-            eq(brains.phase, "ready"),
-            gt(brains.keep_alive_until, at),
+            eq(table.phase, "ready"),
+            gt(table.keep_alive_until, at),
           ),
         )
         .pipe(Effect.orDie)
@@ -599,12 +631,13 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- At boot, Ren reaches each running brain once, so its Ren token carries Ren's current address. Asleep brains learn it at their wake.
     yield* Effect.gen(function* () {
       const running = yield* database.db
-        .select()
+        .select({ brain: brains, machine: table })
         .from(brains)
-        .where(and(eq(brains.phase, "ready"), gt(brains.keep_alive_until, yield* now)))
+        .innerJoin(table, ownMachine)
+        .where(and(eq(table.phase, "ready"), gt(table.keep_alive_until, yield* now)))
         .pipe(Effect.orDie)
       yield* Effect.forEach(
-        running,
+        running.map(rowOf),
         (row) =>
           Option.match(targetOf(row), {
             onNone: () => Effect.void,
@@ -624,12 +657,13 @@ export const layer = Layer.effect(
     const cleanup = Effect.gen(function* () {
       const chats = Database.Schema.agent_session
       const resting = yield* database.db
-        .select({ brain: brains })
+        .select({ brain: brains, machine: table })
         .from(brains)
+        .innerJoin(table, ownMachine)
         .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, brains.space_id))
         .where(
           and(
-            isNotNull(brains.binding),
+            isNotNull(table.binding),
             or(
               isNotNull(Database.Schema.space.archived_at),
               notExists(
@@ -643,17 +677,18 @@ export const layer = Layer.effect(
         )
         .pipe(Effect.orDie)
       yield* Effect.forEach(
-        resting,
+        resting.map(rowOf),
         (row) =>
           machines
-            .destroyIdle(row.brain)
-            .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of brain ${row.brain.id} failed`, error))),
+            .destroyIdle(row)
+            .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of brain ${row.id} failed`, error))),
         { discard: true },
       )
       yield* MachineProvider.destroyStray(registry.providers, "brain", (ids) =>
         database.db
-          .select({ id: brains.id, generation: brains.generation })
+          .select({ id: brains.id, generation: table.generation })
           .from(brains)
+          .innerJoin(table, ownMachine)
           .where(
             inArray(
               brains.id,
@@ -694,11 +729,16 @@ export const layer = Layer.effect(
           .pipe(Observability.Trace.brainRun, Effect.annotateSpans("ren.brain.id", payload.brainId)),
       ).pipe(
         Effect.andThen(
-          database.db
-            .update(brains)
-            .set({ run_epoch: payload.epoch + 1 })
-            .where(and(eq(brains.id, payload.brainId), eq(brains.run_epoch, payload.epoch)))
-            .pipe(Effect.orDie),
+          database
+            .transaction((transaction) =>
+              MachineRows.update(
+                transaction,
+                Machine.ofBrain(payload.brainId),
+                { run_epoch: payload.epoch + 1 },
+                eq(table.run_epoch, payload.epoch),
+              ),
+            )
+            .pipe(Effect.orDie, Effect.asVoid),
         ),
       ),
     )
@@ -718,11 +758,15 @@ export const layer = Layer.effect(
         const busy = sessions.filter((session) => session.busy)
         const progressed = busy.some((session) => previous[session.id] !== session.progress)
         const lastProgress = progressed ? at : row.last_progress_at
-        yield* update(brainId, {
-          progress: Object.fromEntries(sessions.map((session) => [session.id, session.progress])),
-          last_pulled_at: at,
-          ...(progressed && { last_progress_at: at }),
-        })
+        yield* database.db
+          .update(brains)
+          .set({
+            progress: Object.fromEntries(sessions.map((session) => [session.id, session.progress])),
+            last_pulled_at: at,
+          })
+          .where(eq(brains.id, brainId))
+          .pipe(Effect.orDie)
+        if (progressed) yield* update(brainId, { last_progress_at: at })
         const background = sessions.filter((session) => session.background === true).map((session) => session.id)
         yield* machines.keepAwake(
           { ...row, last_progress_at: lastProgress },
@@ -753,22 +797,26 @@ export const layer = Layer.effect(
         const old = yield* database
           .transaction((transaction) =>
             Effect.gen(function* () {
-              const row = (yield* transaction.select().from(brains).where(eq(brains.id, brainId)).for("update")).at(0)
-              if (!row) return Option.none<Row>()
-              yield* transaction
-                .update(brains)
-                .set({
-                  generation: sql`${brains.generation} + 1`,
-                  binding: null,
-                  url: null,
-                  keep_alive_until: null,
-                  hand: null,
-                  phase: "stopped",
-                  failure: null,
-                  failures: 0,
-                  retry_at: null,
-                })
-                .where(eq(brains.id, brainId))
+              const machineId = Machine.ofBrain(brainId)
+              yield* MachineRows.lock(transaction, machineId)
+              const found = (yield* transaction
+                .select({ brain: brains, machine: table })
+                .from(brains)
+                .innerJoin(table, ownMachine)
+                .where(eq(brains.id, brainId))).at(0)
+              if (!found) return Option.none<Row>()
+              const row = rowOf(found)
+              yield* MachineRows.update(transaction, machineId, {
+                generation: row.generation + 1,
+                binding: null,
+                url: null,
+                keep_alive_until: null,
+                phase: "stopped",
+                failure: null,
+                failures: 0,
+                retry_at: null,
+              })
+              yield* transaction.update(brains).set({ hand: null }).where(eq(brains.id, brainId))
               yield* transaction
                 .update(Database.Schema.agent_session)
                 .set({ continue_message_id: null })

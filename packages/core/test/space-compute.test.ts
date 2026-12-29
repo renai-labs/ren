@@ -3,6 +3,8 @@ import { HandProvider } from "../src/hand-provider.js"
 import { describe, expect } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
+import { SessionHand } from "@ren/schema/session-hand"
+import { Machine } from "@ren/schema/machine"
 import { Brain } from "@ren/schema/brain"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
@@ -63,18 +65,20 @@ const seeded = Effect.fnUntraced(function* (options: {
   yield* database.db
     .update(Database.Schema.brain)
     .set({
-      provider: options.provider ? MachineProvider.ID.make(options.provider) : null,
       hand_placement: options.isRemote ? "remote" : "colocated",
       hand: applied,
     })
     .where(eq(Database.Schema.brain.id, brainId))
+  yield* Seed.updateMachine(brainId, {
+    provider: options.provider ? MachineProvider.ID.make(options.provider) : null,
+  })
   if (applied.placement === "remote")
-    yield* database.db.insert(Database.Schema.session_environment).values(
+    yield* database.db.insert(Database.Schema.session_hand).values(
       chats.map((sessionId) => ({
+        id: SessionHand.ID.create(),
         session_id: sessionId,
-        space_id: owner.spaceId,
-        environment_template_id: first,
-        target: Seed.version(first),
+        template_id: first,
+        target: Machine.versionOf(Seed.version(first)),
       })),
     )
   const desire = (hand: Space.Hand, provider?: string) =>
@@ -82,7 +86,7 @@ const seeded = Effect.fnUntraced(function* (options: {
       .update(Database.Schema.space)
       .set({
         hand_placement: hand.placement,
-        environment_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+        hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
         brain_provider: provider ? MachineProvider.ID.make(provider) : null,
         compute_revision: 1,
       })
@@ -94,9 +98,9 @@ const seeded = Effect.fnUntraced(function* (options: {
       .where(eq(Database.Schema.brain.id, brainId))).at(0)
     const bound = yield* Effect.forEach(chats, (sessionId) =>
       database.db
-        .select({ template: Database.Schema.session_environment.environment_template_id })
-        .from(Database.Schema.session_environment)
-        .where(eq(Database.Schema.session_environment.session_id, sessionId))
+        .select({ template: Database.Schema.session_hand.template_id })
+        .from(Database.Schema.session_hand)
+        .where(eq(Database.Schema.session_hand.session_id, sessionId))
         .pipe(Effect.map((rows) => rows.at(0)?.template ?? null)),
     )
     const template = brain?.hand?.placement === "remote" ? brain.hand.version.environmentTemplateId : null
@@ -116,7 +120,7 @@ describe("SpaceCompute", () => {
       const resume = yield* Latch.make()
       const apply = yield* service.applySettings(subject.brainId, { machine: "running" }).pipe(
         Effect.provideService(Statement.CurrentTransformer, (statement) =>
-          statement.compile()[0].startsWith('delete from "session_environment"')
+          statement.compile()[0].includes("ren_lock_session_hands(")
             ? selected.open.pipe(Effect.andThen(resume.await), Effect.as(statement))
             : Effect.succeed(statement),
         ),

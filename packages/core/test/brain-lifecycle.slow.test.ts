@@ -630,7 +630,7 @@ describe("brain runs", () => {
           .update(Database.Schema.space)
           .set({
             hand_placement: "remote",
-            environment_template_id: yield* Seed.machineTemplate(found.organizationId),
+            hand_template_id: yield* Seed.machineTemplate(found.organizationId),
           })
           .where(eq(Database.Schema.space.id, found.spaceId))
       }),
@@ -651,14 +651,14 @@ describe("brain runs", () => {
         const db = yield* Database.Service
         const id = yield* Seed.machineTemplate(found.organizationId, { provider: "local" })
         yield* db.db
-          .update(Database.Schema.environment_template)
+          .update(Database.Schema.machine_template)
           .set({ image: "brain-image", image_config: { label: "brain" }, build_status: "ready" })
-          .where(eq(Database.Schema.environment_template.id, id))
+          .where(eq(Database.Schema.machine_template.id, id))
         yield* db.db
           .update(Database.Schema.space)
           .set({
             hand_placement: "remote",
-            environment_template_id: yield* Seed.machineTemplate(found.organizationId),
+            hand_template_id: yield* Seed.machineTemplate(found.organizationId),
             brain_template_id: id,
           })
           .where(eq(Database.Schema.space.id, found.spaceId))
@@ -670,7 +670,7 @@ describe("brain runs", () => {
     expect(await runs.reaches(found.brainId, "ready")).toMatchObject({
       hand_placement: "remote",
       image: "brain-image",
-      image_template: { environmentTemplateId: brainTemplate, config: { label: "brain" } },
+      image_template: { machineTemplateId: brainTemplate, config: { label: "brain" } },
     })
     await current.dispose()
   })

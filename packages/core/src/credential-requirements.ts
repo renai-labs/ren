@@ -92,9 +92,10 @@ export const layer = Layer.effect(
       }),
       forSession: Effect.fn("CredentialRequirements.forSession")(function* (actor, sessionId) {
         const chat = (yield* database.db
-          .select({ spaceId: chats.space_id, brainId: chats.brain_id, generation: Database.Schema.brain.generation })
+          .select({ spaceId: chats.space_id, brainId: chats.brain_id, generation: Database.Schema.machine.generation })
           .from(chats)
           .leftJoin(Database.Schema.brain, eq(Database.Schema.brain.id, chats.brain_id))
+          .leftJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
           .where(and(eq(chats.id, sessionId), eq(chats.organization_id, actor.organizationId)))
           .pipe(Effect.orDie)).at(0)
         if (!chat) return yield* new Primitive.NotFound({ message: "Session not found." })
