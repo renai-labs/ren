@@ -125,6 +125,19 @@ const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Se
 })
 
 describe("Hands", () => {
+  it.live("a late request to bind a chat in its former space cannot change the new chat", () =>
+    Effect.gen(function* () {
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const session = yield* subjectIn(organizationId)
+      const template = yield* Seed.machineTemplate(organizationId)
+      const former = { ...session, spaceId: yield* Seed.space(organizationId) }
+      const refused = yield* subject.hands.bind(former, Seed.version(template)).pipe(Effect.flip)
+      expect(refused._tag).toBe("Hands.Changed")
+      expect((yield* subject.hands.bind(session, Seed.version(template))).isNew).toBe(true)
+    }),
+  )
+
   it.live("a renewal releases the first chat when shutdown holds the second, then renews both", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient

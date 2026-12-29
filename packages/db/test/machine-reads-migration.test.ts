@@ -43,6 +43,33 @@ test("each request of a new server, of an older one after a revert, and of a new
   )
 }, 20_000)
 
+test("a new chat can bind a different hand after retention and keep it across a revert", async () => {
+  await Migration.before("machine_reads", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seeded(sql, run)
+      yield* sql`delete from agent_session where id = 'ses_b'`
+      yield* sql`insert into brain (id, organization_id, space_id, scope) values ('brn_second', 'org_1', 'spc_2', 'space')`
+      yield* sql`insert into machine_template (id, organization_id, name, provider, config, sessions_per_machine)
+        values ('tpl_second', 'org_1', 'New', 'test', '{}', 1)`
+      const create = sql`insert into agent_session (id, organization_id, space_id, created_by, root_id, brain_id, harness)
+        values ('ses_b', 'org_1', 'spc_2', 'usr_1', 'ses_b', 'brn_second', 'opencode') on conflict do nothing`
+      yield* create
+      yield* sql.withTransaction(
+        sql`select ren_lock_session_hands('{ses_b}')`.pipe(
+          Effect.andThen(sql`insert into session_hand (id, session_id, template_id, target, reserved_until)
+          values ('shd_second', 'ses_b', 'tpl_second', '{"machineTemplateId":"tpl_second"}', now())`),
+        ),
+      )
+      yield* Effect.all([create, all(sql, ServerRequests.older.renewHands.statements)], { concurrency: 2 })
+      expect(
+        yield* sql`select space_id, environment_template_id, environment_id from session_environment where session_id = 'ses_b'`,
+      ).toEqual([{ space_id: "spc_2", environment_template_id: "tpl_second", environment_id: null }])
+      expect(yield* CompareMachines.run(sql)).toEqual([])
+    }),
+  )
+}, 20_000)
+
 test("the comparison names each row and column that differs, and no value", async () => {
   await Migration.before("machine_reads", (run) =>
     Effect.gen(function* () {
