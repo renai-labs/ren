@@ -760,12 +760,14 @@ export const layer = Layer.effect(
         brainId: Brain.ID,
         hand: Space.AppliedHand,
       ) {
+        // oxlint-disable-next-line ren/no-comments -- Keep retention from freeing a chat ID for another space until its hand changes commit.
         const chats = yield* transaction
           .select({ id: Database.Schema.agent_session.id, spaceId: Database.Schema.agent_session.space_id })
           .from(Database.Schema.agent_session)
           .where(
             and(eq(Database.Schema.agent_session.brain_id, brainId), isNull(Database.Schema.agent_session.parent_id)),
           )
+          .for("key share")
         if (chats.length === 0) return
         const ids = chats.map((chat) => chat.id)
         if (hand.placement !== "remote") {
