@@ -20,6 +20,8 @@ import { MachineTemplates } from "../src/machine-templates.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
 import { MachineProvider } from "../src/machine-provider.js"
+import { MachineRows } from "../src/machine-rows.js"
+import { Machine } from "@ren/schema/machine"
 import { Space } from "../src/space.js"
 import { BrainProvider } from "../src/brain-provider.js"
 import { SpaceProvisioning } from "../src/space/provisioning.js"
@@ -273,6 +275,33 @@ describe("MachineTemplates", () => {
         brain: { provider: MachineProvider.ID.make("test"), environmentTemplateId: null },
       })
       expect((yield* templates.archive(setup.admin, made.id)).archivedAt).not.toBeNull()
+    }),
+  )
+
+  it.live("a brain tracks the template of its image through changes, missing templates and system images", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ID.create()
+      yield* Seed.brain({ ...owner, brainId, scope: "session" })
+      const first = yield* Seed.machineTemplate(owner.organizationId)
+      const next = yield* Seed.machineTemplate(owner.organizationId)
+      const machine = Database.Schema.machine
+      const id = Machine.ofBrain(brainId)
+      const applied = yield* Effect.forEach([first, next, MachineTemplate.ID.create(), first, null], (template) =>
+        database.transaction((transaction) =>
+          Effect.gen(function* () {
+            yield* MachineRows.update(transaction, id, {
+              image_template: template ? { machineTemplateId: template, config: {}, system: null } : null,
+            })
+            return (yield* transaction
+              .select({ template: machine.template_id })
+              .from(machine)
+              .where(eq(machine.id, id))).at(0)?.template
+          }),
+        ),
+      )
+      expect(applied).toEqual([first, next, null, first, null])
     }),
   )
 

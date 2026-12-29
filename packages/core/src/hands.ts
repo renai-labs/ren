@@ -156,7 +156,8 @@ const chats = Database.Schema.agent_session
 
 const isHand = eq(table.kind, "hand")
 
-const currentHand = { target: sessions.session_id, where: eq(sessions.state, "current") }
+const current = sql`${sessions.state} = 'current'`
+const currentHand = { target: sessions.session_id, where: current }
 
 // oxlint-disable-next-line ren/no-comments -- The run's payload keeps the old form of the id, because a server from before the machine table can run it too.
 const runOf = (machineId: Machine.ID, epoch: number) => ({ environmentId: HandToken.oldId(machineId), epoch })
@@ -189,7 +190,7 @@ export const layer = Layer.effect(
     const isSessionOf = (subject: Subject) =>
       and(
         eq(sessions.session_id, subject.sessionId),
-        eq(sessions.state, "current"),
+        current,
         exists(
           database.db
             .select({ id: chats.id })
@@ -263,7 +264,7 @@ export const layer = Layer.effect(
             .where(
               and(
                 eq(sessions.session_id, subject.sessionId),
-                eq(sessions.state, "current"),
+                current,
                 eq(chats.organization_id, subject.organizationId),
               ),
             )
@@ -303,11 +304,11 @@ export const layer = Layer.effect(
             .groupBy(table.id, table.created_at)
             .orderBy(asc(table.created_at))
           const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_machine
-          const current = machines.find((machine) => machine.id === session.machineId)
+          const assigned = machines.find((machine) => machine.id === session.machineId)
           // oxlint-disable-next-line ren/no-comments -- A chat keeps its machine while it holds its reservation there, also when the template now allows fewer chats per machine; with an expired reservation, only while the machine has room.
-          const isKept = current && ((session.reservedUntil && session.reservedUntil > at) || hasRoom(current))
+          const isKept = assigned && ((session.reservedUntil && session.reservedUntil > at) || hasRoom(assigned))
           const machineId = isKept
-            ? current.id
+            ? assigned.id
             : (machines.find(hasRoom)?.id ??
               (yield* Effect.gen(function* () {
                 const id = Machine.ID.create()
@@ -329,7 +330,7 @@ export const layer = Layer.effect(
               machine_id: machineId,
               reserved_until: MachineLifecycle.later(at, reservation),
             })
-            .where(and(eq(sessions.session_id, subject.sessionId), eq(sessions.state, "current")))
+            .where(and(eq(sessions.session_id, subject.sessionId), current))
           return { machineId, brainId: session.brainId }
         }),
       )
@@ -639,7 +640,7 @@ export const layer = Layer.effect(
         .select({ provider: templates.provider })
         .from(sessions)
         .innerJoin(templates, eq(templates.id, sessions.template_id))
-        .where(eq(sessions.session_id, subject.sessionId))
+        .where(and(current, eq(sessions.session_id, subject.sessionId)))
         .pipe(Effect.orDie)
       const provider = Option.flatMap(Option.fromNullishOr(templateRows.at(0)), (row) => registry.get(row.provider))
       if (Option.isNone(provider))
@@ -683,6 +684,7 @@ export const layer = Layer.effect(
       const machineTemplateId = target.machineTemplateId
       return yield* database.transaction((transaction) =>
         Effect.gen(function* () {
+          yield* MachineRows.lockHands(transaction, [placement.sessionId])
           const provider = yield* checkAvailable(transaction, placement, machineTemplateId)
           const inserted = yield* transaction
             .insert(sessions)
@@ -700,7 +702,7 @@ export const layer = Layer.effect(
             .select({ machineTemplateId: sessions.template_id, spaceId: chats.space_id })
             .from(sessions)
             .innerJoin(chats, eq(chats.id, sessions.session_id))
-            .where(and(eq(sessions.session_id, placement.sessionId), eq(sessions.state, "current")))
+            .where(and(eq(sessions.session_id, placement.sessionId), current))
             .pipe(Effect.orDie)
           const found = existing.at(0)
           if (found?.machineTemplateId === machineTemplateId && found.spaceId === placement.spaceId)
@@ -721,7 +723,7 @@ export const layer = Layer.effect(
           .select({ provider: templates.provider })
           .from(sessions)
           .innerJoin(templates, eq(templates.id, sessions.template_id))
-          .where(and(eq(sessions.session_id, subject.sessionId), isAvailable(subject.organizationId)))
+          .where(and(current, eq(sessions.session_id, subject.sessionId), isAvailable(subject.organizationId)))
           .pipe(Effect.orDie)
         return Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) =>
           Option.map(registry.get(row.provider), (provider) => directoryOf(provider, subject.sessionId)),
@@ -748,7 +750,7 @@ export const layer = Layer.effect(
                 .select({ sessionId: sessions.session_id, provider: templates.provider })
                 .from(sessions)
                 .leftJoin(templates, and(eq(templates.id, sessions.template_id), isAvailable(organizationId)))
-                .where(inArray(sessions.session_id, [...sessionIds]))
+                .where(and(current, inArray(sessions.session_id, [...sessionIds])))
                 .pipe(Effect.orDie)
         return new Map(
           bound.flatMap((row) =>
@@ -774,15 +776,16 @@ export const layer = Layer.effect(
           .for("key share")).map((chat) => chat.id)
         if (ids.length === 0) return
         yield* MachineRows.lockHands(transaction, ids)
+        const applied = and(current, inArray(sessions.session_id, ids))
         if (hand.placement !== "remote") {
-          yield* transaction.delete(sessions).where(inArray(sessions.session_id, ids))
+          yield* transaction.delete(sessions).where(applied)
           return
         }
         const target = Machine.versionOf(hand.version)
         yield* transaction
           .delete(sessions)
-          .where(and(inArray(sessions.session_id, ids), notInArray(sessions.template_id, [target.machineTemplateId])))
-        yield* transaction.update(sessions).set({ target }).where(inArray(sessions.session_id, ids))
+          .where(and(applied, notInArray(sessions.template_id, [target.machineTemplateId])))
+        yield* transaction.update(sessions).set({ target }).where(applied)
         yield* transaction
           .insert(sessions)
           .values(
@@ -821,18 +824,16 @@ export const layer = Layer.effect(
       renew: Effect.fn("Hands.renew")(function* (sessionIds: ReadonlyArray<Session.ID>) {
         if (sessionIds.length === 0) return
         const at = new Date(yield* Clock.currentTimeMillis)
-        yield* database
-          .transaction((transaction) =>
-            MachineRows.lockHands(transaction, sessionIds).pipe(
-              Effect.andThen(
-                transaction
-                  .update(sessions)
-                  .set({ reserved_until: MachineLifecycle.later(at, reservation) })
-                  .where(and(inArray(sessions.session_id, [...sessionIds]), gt(sessions.reserved_until, at))),
-              ),
+        yield* MachineRows.writeHands(database, (transaction) =>
+          MachineRows.lockHands(transaction, sessionIds).pipe(
+            Effect.andThen(
+              transaction
+                .update(sessions)
+                .set({ reserved_until: MachineLifecycle.later(at, reservation) })
+                .where(and(current, inArray(sessions.session_id, [...sessionIds]), gt(sessions.reserved_until, at))),
             ),
-          )
-          .pipe(Effect.orDie)
+          ),
+        )
       }),
       // oxlint-disable-next-line ren/no-comments -- A chat's background process runs on its remote hand, so the hand stays awake for it as the brain does, up to 2 h after the chat's last progress. A hand that is asleep stays asleep.
       keepAwake: Effect.fn("Hands.keepAwake")(function* (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) {
@@ -845,6 +846,7 @@ export const layer = Layer.effect(
           .where(
             and(
               inArray(sessions.session_id, [...sessionIds]),
+              current,
               eq(table.phase, "ready"),
               gt(table.keep_alive_until, at),
             ),
