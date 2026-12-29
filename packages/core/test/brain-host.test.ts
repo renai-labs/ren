@@ -189,7 +189,7 @@ describe("BrainHost calls to a brain", () => {
         ]).pipe(Effect.flip),
       ]).pipe(Effect.provide(cloudflareBrain(refusing.url.origin)))
       expect(failures).toMatchObject([
-        { _tag: "BrainRejectedError", message: "The host rejected the request because its body is too large" },
+        { _tag: "BrainRejectedError", message: "The brain rejected the request because its body is too large" },
         { _tag: "BrainRejectedError", message: `a.png is over the inline limit (${Session.inlineLimits})` },
         { _tag: "BrainRejectedError", message: "A message’s inline files total more than 20 MiB" },
       ])
@@ -267,7 +267,7 @@ describe("BrainHost pull", () => {
     Effect.gen(function* () {
       const subject = yield* seeded
       const actor = { userId: subject.owner.createdBy, organizationId: subject.owner.organizationId, roles: ["owner"] }
-      const host = {
+      const caller = {
         brainId: Brain.ofSession(subject.sessionId),
         organizationId: actor.organizationId,
         spaceId: subject.owner.spaceId,
@@ -287,16 +287,16 @@ describe("BrainHost pull", () => {
       })
       const brain = yield* Brains.Service
       const request = { version: "test", keyIds: [], sessions: [] }
-      const first = (yield* brain.pull(host, request)).apps
+      const first = (yield* brain.pull(caller, request)).apps
       if (!first) return yield* Effect.die(new Error("The first pull has no catalog"))
       expect(first.catalog.apps.map((entry) => entry.appId)).toEqual([app.id])
       const legacy = { ...request, models: "models-1", layers: { agents: {} }, apps: first.fingerprint, env: "env-1" }
-      expect((yield* brain.pull(host, legacy)).apps).toEqual(first)
-      expect((yield* brain.pull(host, { ...request, appsFingerprint: "stale" })).apps).toEqual(first)
+      expect((yield* brain.pull(caller, legacy)).apps).toEqual(first)
+      expect((yield* brain.pull(caller, { ...request, appsFingerprint: "stale" })).apps).toEqual(first)
       const held = { ...request, appsFingerprint: first.fingerprint }
-      expect(yield* brain.pull(host, held)).not.toHaveProperty("apps")
+      expect(yield* brain.pull(caller, held)).not.toHaveProperty("apps")
       yield* profiles.delete(actor, use.id)
-      const removed = yield* brain.pull(host, held)
+      const removed = yield* brain.pull(caller, held)
       expect(removed.apps?.fingerprint).not.toBe(first.fingerprint)
       expect(removed.apps?.catalog.apps).toEqual([])
     }).pipe(
@@ -326,14 +326,14 @@ describe("BrainHost pull", () => {
       const subject = yield* seeded
       const database = yield* Database.Service
       const brain = yield* Brains.Service
-      const host = {
+      const caller = {
         brainId: Brain.ofSession(subject.sessionId),
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
       const request = { version: "test", keyIds: [], sessions: [] }
-      expect((yield* brain.pull(host, request)).channels).toEqual([])
+      expect((yield* brain.pull(caller, request)).channels).toEqual([])
       yield* database.db.insert(Database.Schema.channel_install).values({
         id: ChannelInstall.ID.create(),
         organization_id: subject.owner.organizationId,
@@ -341,7 +341,7 @@ describe("BrainHost pull", () => {
         workspace: `T${crypto.randomUUID().slice(0, 8)}`,
         name: "Acme",
       })
-      expect((yield* brain.pull(host, request)).channels).toEqual(["slack"])
+      expect((yield* brain.pull(caller, request)).channels).toEqual(["slack"])
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
@@ -351,14 +351,14 @@ describe("BrainHost pull", () => {
       const database = yield* Database.Service
       const brain = yield* Brains.Service
       const brainId = Brain.ofSession(subject.sessionId)
-      const host = {
+      const caller = {
         brainId,
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
       const hasHand = Effect.map(
-        brain.pull(host, { version: "test", keyIds: [], sessions: [] }),
+        brain.pull(caller, { version: "test", keyIds: [], sessions: [] }),
         (reply) => reply.chats.find((chat) => chat.id === subject.sessionId)?.hasHand,
       )
       const before = yield* hasHand
@@ -381,7 +381,7 @@ describe("BrainHost pull", () => {
       const brain = yield* Brains.Service
       const brainId = Brain.ofSession(subject.sessionId)
       const second = yield* Seed.session({ ...subject.owner, brainId })
-      const host = {
+      const caller = {
         brainId,
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
@@ -389,7 +389,7 @@ describe("BrainHost pull", () => {
       }
       const request = { version: "test", keyIds: [], sessions: [] }
       const chatsOf = (named: Partial<PullRequest>) =>
-        Effect.map(brain.pull(host, { ...request, ...named }), (reply) => reply.chats.map((chat) => chat.id))
+        Effect.map(brain.pull(caller, { ...request, ...named }), (reply) => reply.chats.map((chat) => chat.id))
       expect([yield* chatsOf({ chatsNeeded: [second] }), yield* chatsOf({})]).toEqual([
         [second],
         [subject.sessionId, second],
@@ -402,7 +402,7 @@ describe("BrainHost pull", () => {
       const subject = yield* seeded
       const database = yield* Database.Service
       const brain = yield* Brains.Service
-      const host = {
+      const caller = {
         brainId: Brain.ofSession(subject.sessionId),
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
@@ -428,9 +428,9 @@ describe("BrainHost pull", () => {
       yield* database.db
         .update(Database.Schema.brain)
         .set({ hand: { placement: "remote", version: Seed.version(template) } })
-        .where(eq(Database.Schema.brain.id, host.brainId))
+        .where(eq(Database.Schema.brain.id, caller.brainId))
       const heldAfter = Effect.fnUntraced(function* (session: { readonly busy: boolean; readonly touched?: boolean }) {
-        yield* brain.pull(host, {
+        yield* brain.pull(caller, {
           version: "test",
           keyIds: [],
           sessions: [{ id: subject.sessionId, progress: "0", ...session }],
@@ -453,20 +453,20 @@ describe("BrainHost pull", () => {
       const subject = yield* seeded
       const database = yield* Database.Service
       const brain = yield* Brains.Service
-      const host = {
+      const caller = {
         brainId: Brain.ofSession(subject.sessionId),
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
         generation: 1,
       }
       const request = { version: "test", keyIds: [], sessions: [] }
-      const initial = yield* brain.pull(host, request)
+      const initial = yield* brain.pull(caller, request)
       if (!initial.apps) return yield* Effect.die(new Error("The first pull has no catalog"))
       yield* database.db
         .update(Database.Schema.space)
         .set({ archived_at: new Date() })
         .where(eq(Database.Schema.space.id, subject.owner.spaceId))
-      const reply = yield* brain.pull(host, request)
+      const reply = yield* brain.pull(caller, request)
       expect(reply).not.toHaveProperty("apps")
       expect(reply.chats.map((chat) => chat.id)).toContain(subject.sessionId)
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
@@ -477,7 +477,7 @@ describe("BrainHost pull", () => {
       const subject = yield* seeded
       const database = yield* Database.Service
       const brain = yield* Brains.Service
-      const host = {
+      const caller = {
         brainId: Brain.ofSession(subject.sessionId),
         organizationId: subject.owner.organizationId,
         spaceId: subject.owner.spaceId,
@@ -487,7 +487,7 @@ describe("BrainHost pull", () => {
         database.db.execute(sql`alter table app_profile rename to app_profile_unreadable`),
         () => database.db.execute(sql`alter table app_profile_unreadable rename to app_profile`).pipe(Effect.orDie),
       )
-      const reply = yield* brain.pull(host, { version: "test", keyIds: [], sessions: [] })
+      const reply = yield* brain.pull(caller, { version: "test", keyIds: [], sessions: [] })
       expect(reply).not.toHaveProperty("apps")
       expect(reply.chats.map((chat) => chat.id)).toContain(subject.sessionId)
     }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
@@ -637,8 +637,8 @@ describe("BrainHost pull", () => {
   )
 })
 
-describe("BrainHost host tokens", () => {
-  it.effect("a host call checks the token's kind, brain and generation", () =>
+describe("brain tokens", () => {
+  it.effect("a call of a brain checks the token's kind, brain and generation", () =>
     Effect.gen(function* () {
       const subject = yield* seeded
       const database = yield* Database.Service
@@ -678,18 +678,23 @@ describe("BrainHost host tokens", () => {
           exp: 600,
         })
         const failures = yield* Effect.forEach([server, other, old], (token) =>
-          brain.authenticateHost(token).pipe(
+          brain.authenticateBrain(token).pipe(
             Effect.flip,
             Effect.map((error) => error._tag),
           ),
         )
-        const host = yield* brain.authenticateHost(valid)
-        yield* brain.refreshHostToken(host)
-        return { failures, host }
+        const caller = yield* brain.authenticateBrain(valid)
+        yield* brain.refreshBrainToken(caller)
+        return { failures, caller }
       }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9")))
       expect(outcomes).toEqual({
         failures: ["UnauthorizedError", "ForbiddenError", "GenerationRetiredError"],
-        host: { brainId, organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, generation: 1 },
+        caller: {
+          brainId,
+          organizationId: subject.owner.organizationId,
+          spaceId: subject.owner.spaceId,
+          generation: 1,
+        },
       })
     }),
   )
@@ -817,12 +822,12 @@ describe("BrainHost environments", () => {
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
     Effect.gen(function* () {
       const recording = yield* recordingBrain()
-      const host = yield* hostWith(recording.url)
+      const context = yield* hostWith(recording.url)
       const subject = yield* seeded
       const environmentTemplateId = yield* Seed.environmentTemplate(subject.owner.organizationId)
-      yield* startOn(host, subject, remote(environmentTemplateId))
-      yield* startOn(host, subject, remote(environmentTemplateId))
-      yield* startOn(host, yield* seeded, { placement: "none" })
+      yield* startOn(context, subject, remote(environmentTemplateId))
+      yield* startOn(context, subject, remote(environmentTemplateId))
+      yield* startOn(context, yield* seeded, { placement: "none" })
       expect(recording.starts.map((input) => input.directory)).toEqual([
         `/workspace/${subject.sessionId}`,
         `/workspace/${subject.sessionId}`,
@@ -836,12 +841,12 @@ describe("BrainHost environments", () => {
     () =>
       Effect.gen(function* () {
         const recording = yield* recordingBrain()
-        const host = yield* hostWith(recording.url)
+        const context = yield* hostWith(recording.url)
         const subject = yield* seeded
         const database = yield* Database.Service
         const second = yield* Seed.environmentTemplate(subject.owner.organizationId)
-        yield* startOn(host, subject, remote(yield* Seed.environmentTemplate(subject.owner.organizationId)))
-        yield* startOn(host, subject, remote(second))
+        yield* startOn(context, subject, remote(yield* Seed.environmentTemplate(subject.owner.organizationId)))
+        yield* startOn(context, subject, remote(second))
         const bound = yield* database.db
           .select({ template: Database.Schema.session_environment.environment_template_id })
           .from(Database.Schema.session_environment)
@@ -855,10 +860,10 @@ describe("BrainHost environments", () => {
     () =>
       Effect.gen(function* () {
         const recording = yield* recordingBrain()
-        const host = yield* hostWith(recording.url)
+        const context = yield* hostWith(recording.url)
         const subject = yield* seeded
         const database = yield* Database.Service
-        const environments = Context.get(host, Hands.Service)
+        const environments = Context.get(context, Hands.Service)
         const template = yield* Seed.environmentTemplate(subject.owner.organizationId)
         const chat = {
           sessionId: subject.sessionId,
@@ -871,7 +876,7 @@ describe("BrainHost environments", () => {
           .update(Database.Schema.space)
           .set({ shutdown_state: "running", shutdown_epoch: 1 })
           .where(eq(Database.Schema.space.id, subject.owner.spaceId))
-        yield* Layer.build(SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(host))))
+        yield* Layer.build(SpaceShutdown.layer.pipe(Layer.provide(Layer.succeedContext(context))))
         const space = yield* database.db
           .select({ state: Database.Schema.space.shutdown_state, report: Database.Schema.space.shutdown_report })
           .from(Database.Schema.space)

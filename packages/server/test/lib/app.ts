@@ -77,7 +77,7 @@ const brainKeys = JSON.stringify([
 export const sign = (claims: Parameters<typeof BrainToken.sign>[1], key = brainKey.privateKey) =>
   BrainToken.sign(key, claims)
 
-export const hostToken = Effect.fnUntraced(function* (
+export const brainToken = Effect.fnUntraced(function* (
   brainId: Brain.ID,
   organizationId: Auth.OrganizationID,
   fields: { readonly gen?: number; readonly exp?: number } = {},

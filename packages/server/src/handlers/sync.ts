@@ -1,4 +1,4 @@
-import { CurrentHost } from "@ren/brain-api/ren-api"
+import { CallingBrain } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Brains } from "@ren/core/brains"
 import { ChannelTurns } from "@ren/core/channel-turns"
@@ -16,18 +16,18 @@ export const SyncHandler = HttpApiBuilder.group(SyncApi, "sync", (handlers) =>
     return handlers
       .handle("sync.checkpoints", () =>
         Effect.gen(function* () {
-          return { sessions: yield* sync.checkpoints(yield* CurrentHost) }
+          return { sessions: yield* sync.checkpoints(yield* CallingBrain) }
         }),
       )
       .handle("sync.startUpload", (request) =>
         Effect.gen(function* () {
-          return { upload: yield* sync.startUpload(yield* CurrentHost, request.params.id, request.payload) }
+          return { upload: yield* sync.startUpload(yield* CallingBrain, request.params.id, request.payload) }
         }),
       )
       .handle("sync.uploadMessages", (request) =>
         Effect.gen(function* () {
           yield* sync.uploadMessages(
-            yield* CurrentHost,
+            yield* CallingBrain,
             request.params.id,
             request.params.upload,
             request.payload.messages,
@@ -36,23 +36,23 @@ export const SyncHandler = HttpApiBuilder.group(SyncApi, "sync", (handlers) =>
       )
       .handle("sync.commit", (request) =>
         Effect.gen(function* () {
-          yield* sync.commit(yield* CurrentHost, request.params.id, request.params.upload, request.payload)
+          yield* sync.commit(yield* CallingBrain, request.params.id, request.params.upload, request.payload)
           yield* turns.synced(request.params.id)
           yield* tasks.runEnded(request.params.id)
         }),
       )
       .handle("sync.restore", (request) =>
         Effect.gen(function* () {
-          const host = yield* CurrentHost
+          const caller = yield* CallingBrain
           return {
-            chats: yield* sync.restore(host, request.payload.sessionId, (chat) => brains.directoryOf(host, chat)),
+            chats: yield* sync.restore(caller, request.payload.sessionId, (chat) => brains.directoryOf(caller, chat)),
           }
         }),
       )
       .handle("sync.messages", (request) =>
         Effect.gen(function* () {
           const query = request.query
-          return yield* sync.messages(yield* CurrentHost, request.params.id, {
+          return yield* sync.messages(yield* CallingBrain, request.params.id, {
             limit: query.limit,
             ...("afterSeq" in query && "afterId" in query && { after: { seq: query.afterSeq, id: query.afterId } }),
           })

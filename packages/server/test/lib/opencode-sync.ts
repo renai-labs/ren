@@ -17,7 +17,7 @@ import { FetchHttpClient, HttpServer } from "effect/http"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { hostToken } from "./app.js"
+import { brainToken } from "./app.js"
 import { Proxy } from "./proxy.js"
 import { SyncTest } from "./sync.js"
 
@@ -30,7 +30,7 @@ export const folder = Effect.acquireRelease(
 
 export const tokenFor = Effect.fnUntraced(function* (sid: RenSession.ID, org: Auth.OrganizationID, seconds: number) {
   const now = Math.floor((yield* Clock.currentTimeMillis) / 1000)
-  return yield* hostToken(Brain.ofSession(sid), org, { exp: now + seconds })
+  return yield* brainToken(Brain.ofSession(sid), org, { exp: now + seconds })
 })
 
 const sessionColumns = Object.keys(Sync.OpenCodeSessionRow.fields).join(", ")

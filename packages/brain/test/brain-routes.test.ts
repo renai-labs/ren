@@ -5,7 +5,7 @@ import { Exit, Schema } from "effect"
 import { HttpApi } from "effect/http-api"
 import { BrainRoutes } from "../src/brain-routes.js"
 
-test("every Brain API path is under the prefix the worker keeps for server tokens", () => {
+test("every Brain API path is under the prefix the worker keeps for Ren tokens", () => {
   const paths: Array<string> = []
   HttpApi.reflect(BrainApi, { onGroup: () => {}, onEndpoint: (options) => paths.push(options.endpoint.path) })
   expect(paths.length).toBeGreaterThan(0)

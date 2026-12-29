@@ -1,7 +1,7 @@
-export * as HostToken from "./host-token.js"
+export * as CurrentToken from "./current-token.js"
 
 import { BrainToken } from "@ren/brain-api/brain-token"
-import { RenHostApi } from "@ren/brain-api/ren-api"
+import { RenApi } from "@ren/brain-api/ren-api"
 import { Clock, Context, Duration, Effect, Layer, Option, Redacted, Semaphore } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
@@ -18,14 +18,14 @@ export class Service extends Context.Service<
     readonly current: Effect.Effect<Option.Option<string>>
     readonly isValid: Effect.Effect<boolean>
   }
->()("@ren/brain/HostToken") {}
+>()("@ren/brain/CurrentToken") {}
 
-class PresentedToken extends Context.Service<PresentedToken, string>()("@ren/brain/HostToken/PresentedToken") {}
+class PresentedToken extends Context.Service<PresentedToken, string>()("@ren/brain/CurrentToken/PresentedToken") {}
 
 export const client = (url: string) =>
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient
-    return yield* HttpApiClient.makeWith(RenHostApi, {
+    return yield* HttpApiClient.makeWith(RenApi, {
       baseUrl: url,
       httpClient: HttpClient.mapRequestEffect(http, (request) =>
         Effect.map(PresentedToken, (token) => HttpClientRequest.bearerToken(request, token)),
@@ -35,7 +35,7 @@ export const client = (url: string) =>
 
 export const withToken = (token: string) => Effect.provideService(PresentedToken, token)
 
-// oxlint-disable-next-line ren/no-comments -- Behind an egress the brain holds no host token: it sends the placeholder, and the egress puts the real token in on each call to Ren's host (token-removal.md).
+// oxlint-disable-next-line ren/no-comments -- Behind an egress the brain holds no brain token: it sends the placeholder, and the egress puts the real token in on each call to Ren's host (token-removal.md).
 const placeholder = "ren:REN"
 
 export const layerEgress = Layer.succeed(
@@ -50,13 +50,13 @@ export const layer = (url: string | undefined) =>
       const store = yield* ModelStore.Service
       const fence = yield* Fence.Service
       const refreshing = yield* Semaphore.make(1)
-      const host = url ? Option.some(yield* client(url)) : Option.none()
+      const ren = url ? Option.some(yield* client(url)) : Option.none()
       const remainingMs = Effect.fnUntraced(function* (token: string) {
         const now = yield* Clock.currentTimeMillis
         return Option.map(BrainToken.expiry(token), (exp) => exp * 1000 - now)
       })
       return Service.of({
-        isValid: store.readHostToken.pipe(
+        isValid: store.readBrainToken.pipe(
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.succeed(false),
@@ -66,19 +66,19 @@ export const layer = (url: string | undefined) =>
         ),
         current: refreshing.withPermit(
           Effect.gen(function* () {
-            const stored = yield* store.readHostToken
+            const stored = yield* store.readBrainToken
             if (Option.isNone(stored)) return Option.none<string>()
             const remaining = yield* remainingMs(stored.value)
             if (Option.isNone(remaining) || remaining.value <= 0) return Option.none<string>()
-            if (remaining.value > Duration.toMillis(refreshBefore) || Option.isNone(host)) return stored
-            return yield* host.value.host["host.refresh"]().pipe(
+            if (remaining.value > Duration.toMillis(refreshBefore) || Option.isNone(ren)) return stored
+            return yield* ren.value.token["token.refresh"]().pipe(
               withToken(stored.value),
               Effect.timeout(renAnswersWithin),
-              Effect.flatMap((body) => store.writeHostTokenIfUnchanged(stored.value, Redacted.value(body.hostToken))),
-              Effect.andThen(store.readHostToken),
+              Effect.flatMap((body) => store.writeBrainTokenIfUnchanged(stored.value, Redacted.value(body.brainToken))),
+              Effect.andThen(store.readBrainToken),
               Effect.catchTag("GenerationRetiredError", (error) => fence.retire(error.message).pipe(Effect.as(stored))),
               Effect.catch((error) =>
-                Effect.logWarning("Host token refresh failed; the brain keeps its current host token", error).pipe(
+                Effect.logWarning("Brain token refresh failed; the brain keeps its current brain token", error).pipe(
                   Effect.as(stored),
                 ),
               ),

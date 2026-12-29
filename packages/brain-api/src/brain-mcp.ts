@@ -1,4 +1,4 @@
-export * as HostMcp from "./host-mcp.js"
+export * as BrainMcp from "./brain-mcp.js"
 
 import { Auth } from "@ren/schema/auth"
 import type { Channel } from "@ren/schema/channel"

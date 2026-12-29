@@ -30,7 +30,7 @@ import { Fence } from "../src/fence.js"
 import { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
-import { HostToken } from "../src/host-token.js"
+import { CurrentToken } from "../src/current-token.js"
 import { HotReload } from "../src/hot-reload.js"
 import { ModelCatalog } from "../src/model-catalog.js"
 import { ModelRefresh } from "../src/model-refresh.js"
@@ -162,7 +162,7 @@ const open = Effect.fnUntraced(function* (
     retired?: boolean
     down?: boolean
   } = { reply }
-  const token = yield* Effect.promise(() => FakeRen.hostToken())
+  const token = yield* Effect.promise(() => FakeRen.brainToken())
   const server = yield* Effect.acquireRelease(
     Effect.sync(() =>
       Bun.serve({
@@ -232,8 +232,8 @@ const open = Effect.fnUntraced(function* (
     HotReload.layer.pipe(
       Layer.provideMerge(
         Layer.mergeAll(
-          HostToken.layer(server.url.origin),
-          ModelRefresh.layer(server.url.origin).pipe(Layer.provide(HostToken.layer(server.url.origin))),
+          CurrentToken.layer(server.url.origin),
+          ModelRefresh.layer(server.url.origin).pipe(Layer.provide(CurrentToken.layer(server.url.origin))),
           BrainKeys.layer,
           RenAddress.layer(server.url.origin),
           Layer.unwrap(
@@ -302,7 +302,7 @@ const open = Effect.fnUntraced(function* (
       Layer.provide(FetchHttpClient.layer),
     ),
   )
-  yield* Context.get(services, ModelStore.Service).keepHostToken(token)
+  yield* Context.get(services, ModelStore.Service).keepBrainToken(token)
   const path = join(directory, "ren:apps")
   const activity = Context.get(services, Brain.Activity)
   const reload = Context.get(services, HotReload.Service)

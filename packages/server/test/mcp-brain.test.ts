@@ -3,7 +3,7 @@ import { BunHttpServer } from "@effect/platform-bun"
 import { Seed, testEffect } from "@ren/core/testing"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import { Brain } from "@ren/schema/brain"
 import { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
@@ -11,7 +11,7 @@ import { Clock, Effect, Layer } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter } from "effect/http"
 import { Routes } from "../src/routes.js"
 import { SlackMcp } from "../src/slack-mcp.js"
-import { environment, hostToken, services, sign } from "./lib/app.js"
+import { environment, brainToken, services, sign } from "./lib/app.js"
 import { result } from "./lib/mcp.js"
 
 const it = testEffect(
@@ -84,9 +84,9 @@ const chat = Effect.fnUntraced(function* () {
     input: { readonly userId?: string; readonly sessionId?: string; readonly token?: string } = {},
   ) {
     return {
-      authorization: `Bearer ${input.token ?? (yield* hostToken(brainId, owner.organizationId))}`,
-      [HostMcp.sessionHeader]: input.sessionId ?? sessionId,
-      ...(input.userId && { [HostMcp.userHeader]: input.userId }),
+      authorization: `Bearer ${input.token ?? (yield* brainToken(brainId, owner.organizationId))}`,
+      [BrainMcp.sessionHeader]: input.sessionId ?? sessionId,
+      ...(input.userId && { [BrainMcp.userHeader]: input.userId }),
     }
   })
   return { ...owner, sessionId, brainId, join, headers }
@@ -186,7 +186,7 @@ describe("Ren MCP for a brain", () => {
     }),
   )
 
-  it.live("answers 401 to a sender that Ren refuses, a host token that it refuses and a call that names no chat", () =>
+  it.live("answers 401 to a sender that Ren refuses, a brain token that it refuses and a call that names no chat", () =>
     Effect.gen(function* () {
       const subject = yield* chat()
       const outsider = yield* subject.join("member", { inSpace: false })
@@ -206,7 +206,7 @@ describe("Ren MCP for a brain", () => {
     }),
   )
 
-  it.live("accepts a brain's host token only through /mcp: the public API refuses it, even with the chat headers", () =>
+  it.live("accepts a brain's token only through /mcp: the public API refuses it, even with the chat headers", () =>
     Effect.gen(function* () {
       const subject = yield* chat()
       const http = yield* HttpClient.HttpClient
@@ -229,8 +229,8 @@ describe("Slack MCP", () => {
         const owner = yield* Seed.owner()
         const sessionId = yield* Seed.session(owner)
         const headers = {
-          authorization: `Bearer ${yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)}`,
-          [HostMcp.sessionHeader]: sessionId,
+          authorization: `Bearer ${yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)}`,
+          [BrainMcp.sessionHeader]: sessionId,
         }
         expect((yield* slack({ authorization: headers.authorization }, "tools/list")).status).toBe(401)
         const discovered = yield* slack(headers, "server/discover")

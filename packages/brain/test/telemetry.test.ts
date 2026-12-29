@@ -1,5 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test"
-import { hostTokenHeader } from "@ren/brain-api/brain-api"
+import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { Schema } from "effect"
 import { BunBrain } from "./lib/bun-brain.js"
@@ -57,7 +57,7 @@ test("a brain continues Ren's sampled trace, traces nothing else, and sends its 
     method: "POST",
     headers: {
       authorization: TestToken.basic(await TestToken.sign({ scope: "server", brain, gen: 1, exp: TestToken.exp() })),
-      [hostTokenHeader]: await FakeRen.hostToken(brain),
+      [brainTokenHeader]: await FakeRen.brainToken(brain),
       traceparent: `00-${traceId}-b7ad6b7169203331-01`,
     },
   })

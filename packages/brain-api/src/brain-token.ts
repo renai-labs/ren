@@ -7,15 +7,15 @@ import { Signature } from "@ren/schema/signature"
 import { Array, Effect, Option, Result, Schema } from "effect"
 import { Base64Url } from "effect/encoding"
 
-export const ServerClaims = Schema.Struct({
+export const RenClaims = Schema.Struct({
   kid: Schema.NonEmptyString,
   scope: Schema.Literal("server"),
   brain: Brain.ID,
   gen: Schema.Int,
   exp: Schema.Int,
   ren: Schema.optionalKey(Schema.String).annotate({ description: "Ren’s current address; the brain calls Ren there." }),
-}).annotate({ identifier: "BrainToken.ServerClaims" })
-export type ServerClaims = typeof ServerClaims.Type
+}).annotate({ identifier: "BrainToken.RenClaims" })
+export type RenClaims = typeof RenClaims.Type
 
 export const ClientClaims = Schema.Struct({
   kid: Schema.NonEmptyString,
@@ -30,7 +30,7 @@ export const ClientClaims = Schema.Struct({
 }).annotate({ identifier: "BrainToken.ClientClaims" })
 export type ClientClaims = typeof ClientClaims.Type
 
-export const HostClaims = Schema.Struct({
+export const BrainClaims = Schema.Struct({
   kid: Schema.NonEmptyString,
   scope: Schema.Literal("host"),
   brain: Brain.ID,
@@ -38,19 +38,24 @@ export const HostClaims = Schema.Struct({
   org: Auth.OrganizationID,
   iat: Schema.Int,
   exp: Schema.Int,
-}).annotate({ identifier: "BrainToken.HostClaims" })
-export type HostClaims = typeof HostClaims.Type
+}).annotate({ identifier: "BrainToken.BrainClaims" })
+export type BrainClaims = typeof BrainClaims.Type
 
-export const Claims = Schema.Union([ServerClaims, ClientClaims, HostClaims]).annotate({
+export const Claims = Schema.Union([RenClaims, ClientClaims, BrainClaims]).annotate({
   identifier: "BrainToken.Claims",
 })
 export type Claims = typeof Claims.Type
+
+export interface Refreshed extends Schema.Schema.Type<typeof Refreshed> {}
+export const Refreshed = Schema.Struct({ brainToken: Schema.Redacted(Schema.NonEmptyString) })
+  .pipe(Schema.encodeKeys({ brainToken: "hostToken" }))
+  .annotate({ identifier: "BrainToken.Refreshed" })
 
 type Unsigned<C> = C extends Claims ? Omit<C, "kid"> : never
 
 export const toleranceSeconds = 60
 
-export const lifetimes = { server: 5 * 60, client: 60 * 60, host: 2 * 60 * 60 } as const
+export const lifetimes = { ren: 5 * 60, client: 60 * 60, brain: 2 * 60 * 60 } as const
 
 export const sign = (key: Signature.PrivateKey, claims: Unsigned<Claims>) => Signature.sign(key, claims)
 

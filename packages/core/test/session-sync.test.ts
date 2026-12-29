@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
 import { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
-import type { CurrentHost } from "@ren/brain-api/ren-api"
+import type { CallingBrain } from "@ren/brain-api/ren-api"
 import type { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
@@ -19,7 +19,7 @@ const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
 const tree = Effect.fnUntraced(function* () {
   const owner = yield* Seed.owner()
   const rootId = yield* Seed.session(owner)
-  return { owner, rootId, host: SyncFixture.host(owner.organizationId, rootId) }
+  return { owner, rootId, caller: SyncFixture.caller(owner.organizationId, rootId) }
 })
 
 const stored = Effect.fnUntraced(function* (sessionId: Session.ID) {
@@ -80,15 +80,15 @@ const blocked = (count: number) =>
   )
 
 const pages = (
-  host: CurrentHost["Service"],
+  caller: CallingBrain["Service"],
   sessionId: Session.ID,
   after?: SessionSync.Cursor,
 ): Effect.Effect<ReadonlyArray<Sync.OpenCodeMessageRow>, ForbiddenError, SessionSync.Service> =>
   SessionSync.Service.pipe(
-    Effect.flatMap((sync) => sync.messages(host, sessionId, { after, limit: 2 })),
+    Effect.flatMap((sync) => sync.messages(caller, sessionId, { after, limit: 2 })),
     Effect.flatMap((page) =>
       page.next
-        ? pages(host, sessionId, page.next).pipe(Effect.map((rest) => [...page.messages, ...rest]))
+        ? pages(caller, sessionId, page.next).pipe(Effect.map((rest) => [...page.messages, ...rest]))
         : Effect.succeed(page.messages),
     ),
   )
@@ -97,11 +97,11 @@ describe("SessionSync", () => {
   it.live("a pass replaces the Ren copy, so edited rows change and rows it did not send are marked removed", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const prompt = SyncFixture.message(rootId, "msg_1", 2)
       const reply = SyncFixture.message(rootId, "msg_2", 3)
       const idle = SyncFixture.message(rootId, "msg_3", 34)
-      yield* SyncFixture.pass(host, SyncFixture.session(rootId, { time_suspended: SyncFixture.now }), 5, [
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId, { time_suspended: SyncFixture.now }), 5, [
         prompt,
         reply,
         idle,
@@ -112,49 +112,51 @@ describe("SessionSync", () => {
         idle_outcome: "completed",
         time_updated: SyncFixture.now + 9,
       })
-      yield* SyncFixture.pass(host, row, 40, [edited, idle])
+      yield* SyncFixture.pass(caller, row, 40, [edited, idle])
       expect(yield* stored(rootId)).toMatchObject({ messages: [edited, reply, idle], removed: [reply.id] })
-      expect((yield* sync.restore(host, rootId)).map((chat) => chat.session)).toEqual([row])
+      expect((yield* sync.restore(caller, rootId)).map((chat) => chat.session)).toEqual([row])
     }),
   )
 
   it.live("a batch or a commit with an old upload number is stale", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const old = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
-      const current = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const old = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+      const current = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const late = SyncFixture.message(rootId, "msg_late", 2)
-      expect(yield* Effect.flip(sync.uploadMessages(host, rootId, old, [late]))).toBeInstanceOf(StaleUploadError)
+      expect(yield* Effect.flip(sync.uploadMessages(caller, rootId, old, [late]))).toBeInstanceOf(StaleUploadError)
       expect(
         yield* Effect.flip(
-          sync.commit(host, rootId, old, { session: SyncFixture.session(rootId), seq: 2, ids: [late.id] }),
+          sync.commit(caller, rootId, old, { session: SyncFixture.session(rootId), seq: 2, ids: [late.id] }),
         ),
       ).toBeInstanceOf(StaleUploadError)
       const kept = SyncFixture.message(rootId, "msg_kept", 3)
-      yield* sync.uploadMessages(host, rootId, current, [kept])
-      yield* sync.commit(host, rootId, current, { session: SyncFixture.session(rootId), seq: 3, ids: [kept.id] })
+      yield* sync.uploadMessages(caller, rootId, current, [kept])
+      yield* sync.commit(caller, rootId, current, { session: SyncFixture.session(rootId), seq: 3, ids: [kept.id] })
       expect((yield* stored(rootId)).messages).toEqual([kept])
     }),
   )
 
-  it.live("retiring a generation rejects late uploads and commits even after host authentication succeeded", () =>
+  it.live("retiring a generation rejects late uploads and commits even after caller authentication succeeded", () =>
     Effect.gen(function* () {
       const database = yield* Database.Service
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const kept = SyncFixture.message(rootId, "msg_kept", 2)
-      yield* sync.uploadMessages(host, rootId, upload, [kept])
+      yield* sync.uploadMessages(caller, rootId, upload, [kept])
       yield* database.db
         .update(Database.Schema.brain)
-        .set({ generation: host.generation + 1 })
-        .where(eq(Database.Schema.brain.id, host.brainId))
+        .set({ generation: caller.generation + 1 })
+        .where(eq(Database.Schema.brain.id, caller.brainId))
       const late = SyncFixture.message(rootId, "msg_late", 3)
-      expect(yield* sync.uploadMessages(host, rootId, upload, [late]).pipe(Effect.flip)).toBeInstanceOf(ForbiddenError)
+      expect(yield* sync.uploadMessages(caller, rootId, upload, [late]).pipe(Effect.flip)).toBeInstanceOf(
+        ForbiddenError,
+      )
       expect(
         yield* sync
-          .commit(host, rootId, upload, {
+          .commit(caller, rootId, upload, {
             session: SyncFixture.session(rootId),
             seq: 3,
             ids: [late.id],
@@ -162,10 +164,10 @@ describe("SessionSync", () => {
           .pipe(Effect.flip),
       ).toBeInstanceOf(ForbiddenError)
       expect(
-        yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null }).pipe(Effect.flip),
+        yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null }).pipe(Effect.flip),
       ).toBeInstanceOf(ForbiddenError)
       expect((yield* stored(rootId)).messages).toEqual([kept])
-      const current = { ...host, generation: host.generation + 1 }
+      const current = { ...caller, generation: caller.generation + 1 }
       yield* SyncFixture.pass(current, SyncFixture.session(rootId), 4, [kept])
     }),
   )
@@ -174,11 +176,11 @@ describe("SessionSync", () => {
     Effect.gen(function* () {
       const database = yield* Database.Service
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const release = yield* hold("opencode_session", "share")
       const commit = yield* sync
-        .commit(host, rootId, upload, {
+        .commit(caller, rootId, upload, {
           session: SyncFixture.session(rootId),
           seq: 2,
           ids: [],
@@ -187,8 +189,8 @@ describe("SessionSync", () => {
       yield* blocked(1)
       const retire = yield* database.db
         .update(Database.Schema.brain)
-        .set({ generation: host.generation + 1 })
-        .where(eq(Database.Schema.brain.id, host.brainId))
+        .set({ generation: caller.generation + 1 })
+        .where(eq(Database.Schema.brain.id, caller.brainId))
         .pipe(Effect.forkChild)
       const result = yield* Effect.raceFirst(
         blocked(2).pipe(Effect.as("waiting")),
@@ -199,7 +201,7 @@ describe("SessionSync", () => {
       yield* Fiber.join(retire)
       expect(result).toBe("waiting")
       expect(
-        yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null }).pipe(Effect.flip),
+        yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null }).pipe(Effect.flip),
       ).toBeInstanceOf(ForbiddenError)
     }),
   )
@@ -207,16 +209,16 @@ describe("SessionSync", () => {
   it.live("a commit closes its upload, so a late batch or a second copy of the commit is stale", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const kept = SyncFixture.message(rootId, "msg_kept", 2)
       const commit = { session: SyncFixture.session(rootId), seq: 2, ids: [kept.id] }
-      yield* sync.uploadMessages(host, rootId, upload, [kept])
-      yield* sync.commit(host, rootId, upload, commit)
+      yield* sync.uploadMessages(caller, rootId, upload, [kept])
+      yield* sync.commit(caller, rootId, upload, commit)
       expect(
-        yield* Effect.flip(sync.uploadMessages(host, rootId, upload, [SyncFixture.message(rootId, "msg_late", 3)])),
+        yield* Effect.flip(sync.uploadMessages(caller, rootId, upload, [SyncFixture.message(rootId, "msg_late", 3)])),
       ).toBeInstanceOf(StaleUploadError)
-      expect(yield* Effect.flip(sync.commit(host, rootId, upload, commit))).toBeInstanceOf(StaleUploadError)
+      expect(yield* Effect.flip(sync.commit(caller, rootId, upload, commit))).toBeInstanceOf(StaleUploadError)
       expect((yield* stored(rootId)).messages).toEqual([kept])
     }),
   )
@@ -224,12 +226,12 @@ describe("SessionSync", () => {
   it.live("two uploads that start at the same time for one new child adopt it once, and only the later can write", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const childId = Session.ID.create()
       const release = yield* hold("agent_session", "share")
       const starts = yield* Effect.forkChild(
         Effect.all(
-          [0, 1].map(() => sync.startUpload(host, childId, { harness: "opencode", parentId: rootId })),
+          [0, 1].map(() => sync.startUpload(caller, childId, { harness: "opencode", parentId: rootId })),
           { concurrency: "unbounded" },
         ),
       )
@@ -238,8 +240,8 @@ describe("SessionSync", () => {
       expect((yield* Fiber.join(starts)).toSorted((left, right) => left - right)).toEqual([1, 2])
       expect((yield* stored(childId)).sessions).toHaveLength(1)
       const message = SyncFixture.message(childId, "msg_1", 2)
-      expect(yield* Effect.flip(sync.uploadMessages(host, childId, 1, [message]))).toBeInstanceOf(StaleUploadError)
-      yield* sync.uploadMessages(host, childId, 2, [message])
+      expect(yield* Effect.flip(sync.uploadMessages(caller, childId, 1, [message]))).toBeInstanceOf(StaleUploadError)
+      yield* sync.uploadMessages(caller, childId, 2, [message])
       expect((yield* stored(childId)).messages).toEqual([message])
     }),
   )
@@ -247,17 +249,17 @@ describe("SessionSync", () => {
   it.live("a restore that starts while a commit holds the session waits for it and returns the commit", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const message = SyncFixture.message(rootId, "msg_1", 2)
-      yield* sync.uploadMessages(host, rootId, upload, [message])
+      yield* sync.uploadMessages(caller, rootId, upload, [message])
       const row = SyncFixture.session(rootId, { title: "Committed" })
       const release = yield* hold("opencode_session", "share")
       const commit = yield* Effect.forkChild(
-        sync.commit(host, rootId, upload, { session: row, seq: 2, ids: [message.id] }),
+        sync.commit(caller, rootId, upload, { session: row, seq: 2, ids: [message.id] }),
       )
       yield* blocked(1)
-      const restore = yield* Effect.forkChild(sync.restore(host, rootId))
+      const restore = yield* Effect.forkChild(sync.restore(caller, rootId))
       yield* Effect.raceFirst(Fiber.await(restore).pipe(Effect.asVoid), blocked(2))
       yield* release
       yield* Fiber.join(commit)
@@ -268,16 +270,16 @@ describe("SessionSync", () => {
   it.live("a commit that starts while a restore holds the session waits for it and is stale", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const { caller, rootId } = yield* tree()
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const message = SyncFixture.message(rootId, "msg_1", 2)
-      yield* sync.uploadMessages(host, rootId, upload, [message])
+      yield* sync.uploadMessages(caller, rootId, upload, [message])
       const release = yield* hold("opencode_session", "access exclusive")
-      const restore = yield* Effect.forkChild(sync.restore(host, rootId))
+      const restore = yield* Effect.forkChild(sync.restore(caller, rootId))
       yield* blocked(1)
       const commit = yield* Effect.forkChild(
         Effect.flip(
-          sync.commit(host, rootId, upload, { session: SyncFixture.session(rootId), seq: 2, ids: [message.id] }),
+          sync.commit(caller, rootId, upload, { session: SyncFixture.session(rootId), seq: 2, ids: [message.id] }),
         ),
       )
       yield* Effect.raceFirst(Fiber.await(commit).pipe(Effect.asVoid), blocked(2))
@@ -293,11 +295,11 @@ describe("SessionSync", () => {
     () =>
       Effect.gen(function* () {
         const sync = yield* SessionSync.Service
-        const { owner, host, rootId } = yield* tree()
+        const { owner, caller, rootId } = yield* tree()
         const childId = Session.ID.create()
         const grandchildId = Session.ID.create()
-        yield* sync.startUpload(host, childId, { harness: "opencode", parentId: rootId })
-        yield* sync.startUpload(host, grandchildId, { harness: "opencode", parentId: childId })
+        yield* sync.startUpload(caller, childId, { harness: "opencode", parentId: rootId })
+        yield* sync.startUpload(caller, grandchildId, { harness: "opencode", parentId: childId })
         const adopted = {
           root_id: rootId,
           organization_id: owner.organizationId,
@@ -313,21 +315,21 @@ describe("SessionSync", () => {
       }),
   )
 
-  it.live("a host cannot start an upload of, restore or read a session outside its root and organization", () =>
+  it.live("a caller cannot start an upload of, restore or read a session outside its root and organization", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { owner, host, rootId } = yield* tree()
+      const { owner, caller, rootId } = yield* tree()
       const otherRoot = yield* Seed.session(owner)
-      const otherOrganization = SyncFixture.host(yield* Seed.organization(), rootId)
+      const otherOrganization = SyncFixture.caller(yield* Seed.organization(), rootId)
       const unknownChild = Session.ID.create()
       const attempts: ReadonlyArray<Effect.Effect<unknown, ForbiddenError>> = [
-        sync.startUpload(host, Session.ID.create(), { harness: "opencode", parentId: null }),
-        sync.startUpload(host, unknownChild, { harness: "opencode", parentId: Session.ID.create() }),
-        sync.startUpload(host, otherRoot, { harness: "opencode", parentId: null }),
-        sync.startUpload(host, unknownChild, { harness: "opencode", parentId: otherRoot }),
+        sync.startUpload(caller, Session.ID.create(), { harness: "opencode", parentId: null }),
+        sync.startUpload(caller, unknownChild, { harness: "opencode", parentId: Session.ID.create() }),
+        sync.startUpload(caller, otherRoot, { harness: "opencode", parentId: null }),
+        sync.startUpload(caller, unknownChild, { harness: "opencode", parentId: otherRoot }),
         sync.startUpload(otherOrganization, rootId, { harness: "opencode", parentId: null }),
-        sync.restore(host, otherRoot),
-        sync.messages(host, otherRoot, { limit: 10 }),
+        sync.restore(caller, otherRoot),
+        sync.messages(caller, otherRoot, { limit: 10 }),
       ]
       for (const attempt of attempts) expect(yield* Effect.flip(attempt)).toBeInstanceOf(ForbiddenError)
       expect((yield* stored(unknownChild)).sessions).toEqual([])
@@ -338,15 +340,15 @@ describe("SessionSync", () => {
   it.live("a row of another session in a batch or a commit is forbidden, and Ren writes nothing", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { owner, host, rootId } = yield* tree()
+      const { owner, caller, rootId } = yield* tree()
       const otherRoot = yield* Seed.session(owner)
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       const attempts = [
-        sync.uploadMessages(host, rootId, upload, [
+        sync.uploadMessages(caller, rootId, upload, [
           SyncFixture.message(rootId, "msg_own", 2),
           SyncFixture.message(otherRoot, "msg_other", 3),
         ]),
-        sync.commit(host, rootId, upload, { session: SyncFixture.session(otherRoot), seq: 2, ids: [] }),
+        sync.commit(caller, rootId, upload, { session: SyncFixture.session(otherRoot), seq: 2, ids: [] }),
       ]
       for (const attempt of attempts) expect(yield* Effect.flip(attempt)).toBeInstanceOf(ForbiddenError)
       const own = yield* stored(rootId)
@@ -360,21 +362,21 @@ describe("SessionSync", () => {
   it.live("restore closes the open upload and clears the checkpoint of each session of the tree", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
-      yield* SyncFixture.pass(host, SyncFixture.session(rootId), 5, [SyncFixture.message(rootId, "msg_1", 2)])
-      yield* SyncFixture.pass(host, SyncFixture.session(Session.ID.create(), { parent_id: rootId }), 3, [])
-      const open = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
-      yield* sync.restore(host, rootId)
+      const { caller, rootId } = yield* tree()
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 5, [SyncFixture.message(rootId, "msg_1", 2)])
+      yield* SyncFixture.pass(caller, SyncFixture.session(Session.ID.create(), { parent_id: rootId }), 3, [])
+      const open = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+      yield* sync.restore(caller, rootId)
       expect(
-        yield* Effect.flip(sync.uploadMessages(host, rootId, open, [SyncFixture.message(rootId, "msg_late", 6)])),
+        yield* Effect.flip(sync.uploadMessages(caller, rootId, open, [SyncFixture.message(rootId, "msg_late", 6)])),
       ).toBeInstanceOf(StaleUploadError)
-      expect((yield* sync.checkpoints(host)).map((checkpoint) => checkpoint.syncSeq)).toEqual([null, null])
+      expect((yield* sync.checkpoints(caller)).map((checkpoint) => checkpoint.syncSeq)).toEqual([null, null])
     }),
   )
 
   it.live("restore pages messages in (seq, id) order with no gaps, also when rows share a seq", () =>
     Effect.gen(function* () {
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const messages = [
         SyncFixture.message(rootId, "msg_e", 3),
         SyncFixture.message(rootId, "msg_c", 2),
@@ -382,8 +384,8 @@ describe("SessionSync", () => {
         SyncFixture.message(rootId, "msg_d", 2),
         SyncFixture.message(rootId, "msg_b", 2),
       ]
-      yield* SyncFixture.pass(host, SyncFixture.session(rootId), 3, messages)
-      expect((yield* pages(host, rootId)).map((message) => message.id)).toEqual([
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 3, messages)
+      expect((yield* pages(caller, rootId)).map((message) => message.id)).toEqual([
         "msg_a",
         "msg_b",
         "msg_c",
@@ -396,23 +398,25 @@ describe("SessionSync", () => {
   it.live("after a pass that stopped halfway after an import, restore pages follow the transcript", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const transcript = [
         SyncFixture.message(rootId, "msg_z", 2),
         SyncFixture.message(rootId, "msg_y", 3),
         SyncFixture.message(rootId, "msg_x", 34),
         SyncFixture.message(rootId, "msg_w", 40),
       ]
-      yield* SyncFixture.pass(host, SyncFixture.session(rootId), 40, transcript)
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 40, transcript)
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
       yield* sync.uploadMessages(
-        host,
+        caller,
         rootId,
         upload,
         transcript.slice(0, 2).map((message, index) => SyncFixture.message(rootId, message.id, index + 1)),
       )
-      yield* sync.restore(host, rootId)
-      expect((yield* pages(host, rootId)).map((message) => message.id)).toEqual(transcript.map((message) => message.id))
+      yield* sync.restore(caller, rootId)
+      expect((yield* pages(caller, rootId)).map((message) => message.id)).toEqual(
+        transcript.map((message) => message.id),
+      )
     }),
   )
 
@@ -426,15 +430,15 @@ describe("SessionSync", () => {
         const first = yield* Seed.session({ ...owner, brainId })
         const second = yield* Seed.session({ ...owner, brainId })
         const elsewhere = yield* Seed.session(owner)
-        const host = { brainId, organizationId: owner.organizationId, spaceId: owner.spaceId, generation: 1 }
-        yield* SyncFixture.pass(host, SyncFixture.session(first, { time_suspended: SyncFixture.now + 1 }), 4, [])
-        yield* SyncFixture.pass(host, SyncFixture.session(second), 5, [])
+        const caller = { brainId, organizationId: owner.organizationId, spaceId: owner.spaceId, generation: 1 }
+        yield* SyncFixture.pass(caller, SyncFixture.session(first, { time_suspended: SyncFixture.now + 1 }), 4, [])
+        yield* SyncFixture.pass(caller, SyncFixture.session(second), 5, [])
         expect(
-          yield* Effect.flip(sync.startUpload(host, elsewhere, { harness: "opencode", parentId: null })),
+          yield* Effect.flip(sync.startUpload(caller, elsewhere, { harness: "opencode", parentId: null })),
         ).toBeInstanceOf(ForbiddenError)
         expect(
           Object.fromEntries(
-            (yield* sync.checkpoints(host)).map((checkpoint) => [
+            (yield* sync.checkpoints(caller)).map((checkpoint) => [
               checkpoint.id,
               [checkpoint.syncSeq, checkpoint.timeSuspended],
             ]),
@@ -453,13 +457,15 @@ describe("SessionSync", () => {
         const first = yield* Seed.session({ ...owner, brainId })
         const second = yield* Seed.session({ ...owner, brainId })
         const child = Session.ID.create()
-        const host = { brainId, organizationId: owner.organizationId, spaceId: owner.spaceId, generation: 1 }
-        yield* SyncFixture.pass(host, SyncFixture.session(first), 4, [])
-        yield* SyncFixture.pass(host, SyncFixture.session(child, { parent_id: first }), 3, [])
-        yield* SyncFixture.pass(host, SyncFixture.session(second), 5, [])
-        expect((yield* sync.restore(host, child)).map((row) => row.id)).toEqual([first, child])
+        const caller = { brainId, organizationId: owner.organizationId, spaceId: owner.spaceId, generation: 1 }
+        yield* SyncFixture.pass(caller, SyncFixture.session(first), 4, [])
+        yield* SyncFixture.pass(caller, SyncFixture.session(child, { parent_id: first }), 3, [])
+        yield* SyncFixture.pass(caller, SyncFixture.session(second), 5, [])
+        expect((yield* sync.restore(caller, child)).map((row) => row.id)).toEqual([first, child])
         expect(
-          Object.fromEntries((yield* sync.checkpoints(host)).map((checkpoint) => [checkpoint.id, checkpoint.syncSeq])),
+          Object.fromEntries(
+            (yield* sync.checkpoints(caller)).map((checkpoint) => [checkpoint.id, checkpoint.syncSeq]),
+          ),
         ).toEqual({ [first]: null, [child]: null, [second]: 5 })
       }),
   )
@@ -468,23 +474,23 @@ describe("SessionSync", () => {
     "a commit without a message marks it removed and keeps its row; restore skips it; a later upload brings it back",
     () =>
       Effect.gen(function* () {
-        const { host, rootId } = yield* tree()
+        const { caller, rootId } = yield* tree()
         const kept = SyncFixture.message(rootId, "msg_1", 2)
         const dropped = SyncFixture.message(rootId, "msg_2", 3)
-        yield* SyncFixture.pass(host, SyncFixture.session(rootId), 5, [kept, dropped])
-        yield* SyncFixture.pass(host, SyncFixture.session(rootId), 6, [kept])
+        yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 5, [kept, dropped])
+        yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 6, [kept])
         expect(yield* stored(rootId)).toMatchObject({ messages: [kept, dropped], removed: ["msg_2"] })
-        expect((yield* pages(host, rootId)).map((row) => row.id)).toEqual(["msg_1"])
-        yield* SyncFixture.pass(host, SyncFixture.session(rootId), 7, [kept, dropped])
+        expect((yield* pages(caller, rootId)).map((row) => row.id)).toEqual(["msg_1"])
+        yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 7, [kept, dropped])
         expect(yield* stored(rootId)).toMatchObject({ messages: [kept, dropped], removed: [] })
-        expect((yield* pages(host, rootId)).map((row) => row.id)).toEqual(["msg_1", "msg_2"])
+        expect((yield* pages(caller, rootId)).map((row) => row.id)).toEqual(["msg_1", "msg_2"])
       }),
   )
 
   it.live("a row is the same after an upload and a restore read: JSON text, bigint times and real values", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const json = JSON.stringify({
         output: "tool output with \u0000, a lone \ud800 and ünïcode",
         nested: { b: 1, a: [2, 1] },
@@ -497,9 +503,9 @@ describe("SessionSync", () => {
         time_suspended: 8_640_000_000_000_000,
       })
       const message = SyncFixture.message(rootId, "msg_1", 2 ** 40, { data: json })
-      yield* SyncFixture.pass(host, row, 2 ** 40, [message])
-      expect((yield* sync.restore(host, rootId)).map((chat) => chat.session)).toEqual([row])
-      expect(yield* pages(host, rootId)).toEqual([message])
+      yield* SyncFixture.pass(caller, row, 2 ** 40, [message])
+      expect((yield* sync.restore(caller, rootId)).map((chat) => chat.session)).toEqual([row])
+      expect(yield* pages(caller, rootId)).toEqual([message])
     }),
   )
 
@@ -509,18 +515,18 @@ describe("SessionSync", () => {
       Effect.gen(function* () {
         const sync = yield* SessionSync.Service
         const database = yield* Database.Service
-        const { host, rootId } = yield* tree()
+        const { caller, rootId } = yield* tree()
         const root = SyncFixture.session(rootId)
         const child = SyncFixture.session(Session.ID.create(), { parent_id: rootId })
         const grandchild = SyncFixture.session(Session.ID.create(), { parent_id: child.id })
-        yield* Effect.forEach([root, child, grandchild], (row) => SyncFixture.pass(host, row, 2, []))
+        yield* Effect.forEach([root, child, grandchild], (row) => SyncFixture.pass(caller, row, 2, []))
         yield* Effect.forEach([grandchild, child], (row, index) =>
           database.db
             .update(Database.Schema.agent_session)
             .set({ created_at: new Date(index * 1000) })
             .where(eq(Database.Schema.agent_session.id, row.id)),
         )
-        expect((yield* sync.restore(host, rootId)).map((chat) => chat.session)).toEqual([root, child, grandchild])
+        expect((yield* sync.restore(caller, rootId)).map((chat) => chat.session)).toEqual([root, child, grandchild])
       }),
   )
 })

@@ -15,7 +15,7 @@ import type { HandClient } from "@ren/hand-api/hand-client"
 import { Drives } from "../../reference/drives.js"
 import { BrainSettings } from "@ren/schema/brain-settings"
 import { UsageClaims } from "../../usage-claims.js"
-import { HostMcp } from "@ren/brain-api/host-mcp"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
 import type { Memory } from "@ren/schema/memory"
 import { AppCatalog } from "@ren/schema/app-catalog"
 import { Models } from "@ren/schema/models"
@@ -75,7 +75,7 @@ const naming: AppCatalog.Naming = {
       source: `OpenCode’s built-in ${slug} tools`,
     })),
     { kind: "mcps" as const, slug: OpenCodeMcp.renServer, source: "Ren’s own tools" },
-    ...Object.keys(HostMcp.channelServers).map((slug) => ({
+    ...Object.keys(BrainMcp.channelServers).map((slug) => ({
       kind: "mcps" as const,
       slug,
       source: "Ren’s channel tools",
@@ -176,10 +176,12 @@ const replies: Partial<Record<Channel.Provider, string>> = {
 }
 
 const channelPosts = new Set(
-  Object.entries(HostMcp.channelServers).flatMap(([server, found]) => found.posting.map((name) => `${server}_${name}`)),
+  Object.entries(BrainMcp.channelServers).flatMap(([server, found]) =>
+    found.posting.map((name) => `${server}_${name}`),
+  ),
 )
 
-const channelReplies = Object.entries(HostMcp.channelServers).map(([server, found]) => `${server}_${found.reply}`)
+const channelReplies = Object.entries(BrainMcp.channelServers).map(([server, found]) => `${server}_${found.reply}`)
 
 const channelHeader = (origin: ChannelOrigin.Info) => {
   const automated = origin.threadless

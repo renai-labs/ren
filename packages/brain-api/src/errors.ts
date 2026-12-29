@@ -46,7 +46,7 @@ export class ModelsUnavailableError extends Schema.TaggedError<ModelsUnavailable
   { httpApiStatus: 503 },
 ) {}
 
-export class EnvironmentNotFoundError extends Schema.TaggedError<EnvironmentNotFoundError>()(
+export class HandNotFoundError extends Schema.TaggedError<HandNotFoundError>()(
   "EnvironmentNotFoundError",
   { message: Schema.String },
   { httpApiStatus: 404 },
@@ -54,13 +54,13 @@ export class EnvironmentNotFoundError extends Schema.TaggedError<EnvironmentNotF
   override readonly [ErrorReporter.ignore] = true
 }
 
-export class EnvironmentUnavailableError extends Schema.TaggedError<EnvironmentUnavailableError>()(
+export class HandUnavailableError extends Schema.TaggedError<HandUnavailableError>()(
   "EnvironmentUnavailableError",
   { message: Schema.String },
   { httpApiStatus: 503 },
 ) {}
 
-export class EnvironmentStartingError extends Schema.TaggedError<EnvironmentStartingError>()(
+export class HandStartingError extends Schema.TaggedError<HandStartingError>()(
   "EnvironmentStartingError",
   { message: Schema.String },
   { httpApiStatus: 503 },

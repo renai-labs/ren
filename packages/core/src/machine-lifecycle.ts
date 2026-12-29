@@ -334,7 +334,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     if (Option.isNone(traffic)) return false
     const hasEgress = traffic.value._tag !== "None"
     const startup = yield* definition.startup(row)
-    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the host token.
+    // oxlint-disable-next-line ren/no-comments -- Behind an egress, the machine calls Ren at REN_URL with the placeholder ren:REN; the egress puts in the brain token.
     const variables = {
       ...startup.variables,
       ...(hasEgress && { REN_EGRESS: "1" }),

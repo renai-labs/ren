@@ -1,7 +1,7 @@
 export * as TestBrain from "./test-brain.js"
 
 import { OpenCode } from "@opencode/client"
-import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
+import { BrainApi, brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { DateTime, Effect } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
@@ -49,7 +49,7 @@ export const make = async (target: Target, models?: Models.Access) => {
   const server = TestToken.basic(await TestToken.sign({ scope: "server", brain, gen: 1, exp: TestToken.exp() }))
   const opencode = OpenCode.make({ baseUrl: url, headers: { authorization: server } })
   const greeted = await fetch(`${url}/ren/state`, {
-    headers: { authorization: server, [hostTokenHeader]: await FakeRen.hostToken(brain) },
+    headers: { authorization: server, [brainTokenHeader]: await FakeRen.brainToken(brain) },
   })
   if (greeted.status !== 200) throw new Error(`/ren/state answered ${greeted.status}: ${await greeted.text()}`)
   const state = (): Promise<State> =>
@@ -94,13 +94,13 @@ export const make = async (target: Target, models?: Models.Access) => {
         headers: { authorization, "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
-    models: async (access: Models.Access = Shared.access(), hostToken?: string) => {
+    models: async (access: Models.Access = Shared.access(), brainToken?: string) => {
       target.ren.models(access, brain)
       return fetch(`${url}/ren/wake`, {
         method: "POST",
         headers: {
           authorization: server,
-          [hostTokenHeader]: hostToken ?? (await FakeRen.hostToken(brain)),
+          [brainTokenHeader]: brainToken ?? (await FakeRen.brainToken(brain)),
         },
       })
     },

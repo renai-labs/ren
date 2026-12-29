@@ -526,7 +526,7 @@ describe("Egress.resolve", () => {
       }),
   )
 
-  it.live("a call to Ren's host gets the host token, with its expiry, so the egress never sends it after", () =>
+  it.live("a call to Ren's host gets the brain token, with its expiry, so the egress never sends it after", () =>
     Effect.gen(function* () {
       const resolver = yield* Egress.Service
       const found = yield* setup()
@@ -534,8 +534,8 @@ describe("Egress.resolve", () => {
       if (!reply.allow) return yield* Effect.die(new Error("expected an allow"))
       expect(reply.labels).toEqual(["REN"])
       expect(reply.inject).toMatchObject([{ op: "replace" }])
-      expect(reply.expiresAt).toBeGreaterThan(Date.now() / 1000 + BrainToken.lifetimes.host - 60)
-      expect(reply.expiresAt).toBeLessThanOrEqual(Date.now() / 1000 + BrainToken.lifetimes.host)
+      expect(reply.expiresAt).toBeGreaterThan(Date.now() / 1000 + BrainToken.lifetimes.brain - 60)
+      expect(reply.expiresAt).toBeLessThanOrEqual(Date.now() / 1000 + BrainToken.lifetimes.brain)
     }),
   )
 

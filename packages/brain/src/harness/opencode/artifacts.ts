@@ -4,8 +4,8 @@ import { Plugin } from "@opencode/plugin/effect"
 import { Tool } from "@opencode/schema/tool"
 import type { HandConnections } from "../../hand/connections.js"
 import type { HandClient } from "@ren/hand-api/hand-client"
-import { HostMcp } from "@ren/brain-api/host-mcp"
-import type { RenHostApi } from "@ren/brain-api/ren-api"
+import { BrainMcp } from "@ren/brain-api/brain-mcp"
+import type { RenApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Identifier } from "@ren/schema/identifier"
 import { Session } from "@ren/schema/session"
@@ -13,7 +13,7 @@ import { Duration, Effect, Option, Predicate, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest } from "effect/http"
 import type { HttpApiClient } from "effect/http-api"
 import { resolve } from "node:path"
-import { HostToken } from "../../host-token.js"
+import { CurrentToken } from "../../current-token.js"
 import { OpenCodeMcp } from "./mcp.js"
 import { RenPlugin } from "./plugin.js"
 import { Tar } from "./tar.js"
@@ -131,7 +131,7 @@ export const make = (input: {
         const ren = input.ren
         const call = <A, E>(
           id: string,
-          use: (client: HttpApiClient.ForApi<typeof RenHostApi>, id: Artifact.ID) => Effect.Effect<A, E>,
+          use: (client: HttpApiClient.ForApi<typeof RenApi>, id: Artifact.ID) => Effect.Effect<A, E>,
         ) =>
           Effect.gen(function* () {
             const artifactId = yield* Schema.decodeUnknownEffect(Artifact.ID)(id)
@@ -139,8 +139,8 @@ export const make = (input: {
             const token = yield* ren.token
             if (Option.isNone(address) || Option.isNone(token))
               return yield* new Unreachable({ message: "This brain cannot reach Ren to publish artifacts" })
-            const client = yield* HostToken.client(address.value)
-            return yield* use(client, artifactId).pipe(HostToken.withToken(token.value))
+            const client = yield* CurrentToken.client(address.value)
+            return yield* use(client, artifactId).pipe(CurrentToken.withToken(token.value))
           }).pipe(
             Effect.retry({ times: 2, while: HttpClientError.isHttpClientError }),
             Effect.timeout(answersWithin),
@@ -233,7 +233,7 @@ export const make = (input: {
         yield* context.tool.transform((editor) => {
           const options = { namespace: OpenCodeMcp.renServer, codemode: true } as const
           editor.add({
-            name: "artifact_create" satisfies HostMcp.BrainTool,
+            name: "artifact_create" satisfies BrainMcp.BrainTool,
             description: `Publish an artifact: a page, site, dashboard or app the person can open and share at its own URL. Use it whenever they ask for an artifact; a loose HTML file is not one. ${prompt}`,
             input: CreateToolInput,
             output: Published,
@@ -241,7 +241,7 @@ export const make = (input: {
             execute: (args) => publish(Artifact.ID.make(`art_${Identifier.ascending()}`), args),
           })
           editor.add({
-            name: "artifact_update" satisfies HostMcp.BrainTool,
+            name: "artifact_update" satisfies BrainMcp.BrainTool,
             description:
               "Replace an existing artifact’s files at the same ID and URL, from files or a directory. Find the space’s artifacts and their ids with Ren’s artifact_list tool.",
             input: UpdateToolInput,
@@ -250,7 +250,7 @@ export const make = (input: {
             execute: (args) => publish(args.id, args),
           })
           editor.add({
-            name: "artifact_read" satisfies HostMcp.BrainTool,
+            name: "artifact_read" satisfies BrainMcp.BrainTool,
             description:
               "Read an artifact’s title, entry, URL and publishedDeploymentId, the base for your next artifact_update. Pass directory to get its last published files, binary files included, as a folder to change and publish again. Find the space’s artifacts and their ids with Ren’s artifact_list tool.",
             input: ReadToolInput,
@@ -285,7 +285,7 @@ export const make = (input: {
               }).pipe(Effect.mapError(failure)),
           })
           editor.add({
-            name: "artifact_delete" satisfies HostMcp.BrainTool,
+            name: "artifact_delete" satisfies BrainMcp.BrainTool,
             description:
               "Stop serving an artifact. The stop runs in the background, and Ren sends its result to this chat. Ren keeps the artifact’s files and application data, and publishing it again serves it at the same URL.",
             input: DeleteToolInput,
@@ -303,7 +303,7 @@ export const make = (input: {
               ),
           })
           editor.add({
-            name: "artifact_status" satisfies HostMcp.BrainTool,
+            name: "artifact_status" satisfies BrainMcp.BrainTool,
             description:
               "Read the status of one deployment or stop of an artifact. Ren sends each result to the chat that asked, so use this only when that message is missing. Ready includes its URL; failed includes its error.",
             input: Schema.Struct({ id: Artifact.ID, deploymentId: Artifact.DeploymentID }),

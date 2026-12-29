@@ -33,7 +33,7 @@ it.live(
           {
             ren: {
               address: Effect.succeed(Option.some(ren.url)),
-              token: Effect.promise(() => FakeRen.hostToken()).pipe(Effect.map(Option.some)),
+              token: Effect.promise(() => FakeRen.brainToken()).pipe(Effect.map(Option.some)),
             },
           },
         ),

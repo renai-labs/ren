@@ -414,7 +414,7 @@ const turnEnded = Effect.fnUntraced(function* (
 ) {
   const turns = yield* ChannelTurns.Service
   yield* SyncFixture.pass(
-    SyncFixture.host(subject.owner.organizationId, sessionId),
+    SyncFixture.caller(subject.owner.organizationId, sessionId),
     SyncFixture.session(sessionId, { time_idle: turn.idle, idle_outcome: turn.outcome }),
     turn.messages.length,
     turn.messages.map((message, index) =>
