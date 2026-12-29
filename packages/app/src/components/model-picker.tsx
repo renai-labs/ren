@@ -149,7 +149,10 @@ interface Picker {
 const usePicker = (
   models: ReadonlyArray<Choice>,
   value: SessionModel.Ref | undefined,
-  onChange: (model: SessionModel.Ref) => void,
+  options: {
+    readonly onChange: (model: SessionModel.Ref, chosenEffort: string | undefined) => void
+    readonly effortOf: ((model: Choice) => string | undefined) | undefined
+  },
 ): Picker | undefined => {
   const recent = Preference.usePreference(ChatPreferences.modelRecent)
   const setPreference = Preference.useSetPreference()
@@ -157,18 +160,20 @@ const usePicker = (
   if (!shown) return undefined
   const key = modelKey(shown.model)
   const variant = value?.variant ?? shown.model.variants.at(0)?.id
+  const variantOf = (model: Choice) =>
+    modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, options.effortOf?.(model))
   return {
     current: shown.model,
     listed: shown.listed,
     variant,
     isCurrent: (model) => modelKey(model) === key,
-    variantOf: (model) => (modelKey(model) === key ? variant : ModelChoice.defaultEffort(model, undefined)),
+    variantOf,
     pick: (model, next) => {
       setPreference(
         ChatPreferences.modelRecent,
         [modelKey(model), ...recent.filter((each) => each !== modelKey(model))].slice(0, 5),
       )
-      onChange(ModelChoice.choose(model, next ?? (modelKey(model) === key ? variant : undefined)))
+      options.onChange(ModelChoice.choose(model, next ?? variantOf(model)), next)
     },
   }
 }
@@ -415,7 +420,7 @@ function ModelDialog(props: {
   }
   const choose = (row: Row, variant?: string) => {
     close()
-    props.picker.pick(row.model, variant ?? effortOf(row.model))
+    props.picker.pick(row.model, variant ?? staged[modelKey(row.model)])
     props.onOpenChange(false)
   }
   const reveal = (row: Row) =>
@@ -582,11 +587,12 @@ export function ModelPicker(props: {
   value: SessionModel.Ref | undefined
   loading?: boolean | undefined
   disabled?: boolean | undefined
-  onChange: (model: SessionModel.Ref) => void
+  onChange: (model: SessionModel.Ref, chosenEffort: string | undefined) => void
+  effortOf?: ((model: Choice) => string | undefined) | undefined
   open?: boolean | undefined
   onOpenChange?: ((open: boolean) => void) | undefined
 }) {
-  const picker = usePicker(props.models, props.value, props.onChange)
+  const picker = usePicker(props.models, props.value, { onChange: props.onChange, effortOf: props.effortOf })
   const [own, setOwn] = useState(false)
   const open = props.open ?? own
   const setOpen = (next: boolean) => {

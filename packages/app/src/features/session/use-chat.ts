@@ -5,14 +5,14 @@ import {
   ChatState,
   ClientCommand,
   Composer,
-  ModelChoice,
   SessionLive,
   SessionTasks,
   SessionTitle,
   TimelineDetail,
   type ChatSession,
   type Family,
-  Mentions,
+  type Mentions,
+  type Selection,
 } from "@ren/chat"
 import { ChatReact } from "@ren/chat/react"
 import { Session } from "@ren/schema/session"
@@ -29,6 +29,7 @@ import { quoteOf } from "./use-chat-quote.js"
 import { useMe } from "../../lib/use-me.js"
 import { useMembers } from "../../lib/use-members.js"
 import { useModels } from "../../lib/use-models.js"
+import { useSelection } from "../../lib/use-selection.js"
 import { useSpaces } from "../../lib/use-spaces.js"
 import { errorMessage } from "../../lib/errors.js"
 import { useComposerSuggestions } from "./use-composer-suggestions.js"
@@ -51,34 +52,23 @@ export interface WorkspaceCommands {
 
 function useChatSuggestions(input: {
   root: Session.ID
-  session: SessionInfo | undefined
-  agent: string | undefined
-  running: boolean
   capabilities: SessionInfo["capabilities"] | undefined
   messages: ReadonlyArray<SessionMessage.Info>
   reverted: boolean
-  model: SessionModel.Ref | undefined
   spaceId: string | undefined
   mentions: ReadonlyArray<Composer.MentionedApp>
   picked: ReadonlyArray<Mentions.Token>
   canChooseModel: boolean
   onChooseModel: () => void
+  canChooseAgent: boolean
+  onCycleAgent: () => void
+  compact: () => void
   workspace: WorkspaceCommands | undefined
   onRename: (() => void) | undefined
   onNew: ((spaceId: string | undefined) => void) | undefined
   rename: (title: string) => Promise<unknown>
   apps: () => void
 }) {
-  const { api } = RouterContext.useRouterContext()
-  const assign = useMutation(api.session.assign.mutationOptions())
-  const handOver =
-    (to: { readonly agentId: string | null }, prompt: (request: ChatSession.PromptInput) => Promise<unknown>) =>
-    async (request: ChatSession.PromptInput) => {
-      if (input.running) throw new Error("This chat is still working. Stop it or wait until it ends.")
-      await assign.mutateAsync({ id: input.root, ...to })
-      return prompt(request)
-    }
-  const compact = ChatReact.useAction(input.root, (opened, next: SessionModel.Ref | undefined) => opened.compact(next))
   const revert = ChatReact.useAction(input.root, (opened, id: SessionMessage.ID) => opened.revert(id))
   const redo = ChatReact.useAction(input.root, (opened) => opened.redo)
   const lastUser = input.messages.findLast((message) => message.type === "user")
@@ -89,7 +79,8 @@ function useChatSuggestions(input: {
   )
   const actions: Record<ClientCommand.ID, (text: string) => void> = {
     "model.choose": () => input.onChooseModel(),
-    "session.compact": () => void compact(input.model).catch(fail("Could not compact the chat")),
+    "agent.cycle": () => input.onCycleAgent(),
+    "session.compact": () => input.compact(),
     "session.undo": () => lastUser && void revert(lastUser.id).catch(fail("Could not undo")),
     "session.redo": () => void redo().catch(fail("Could not restore messages")),
     "session.new": () => input.onNew?.(input.spaceId),
@@ -107,6 +98,7 @@ function useChatSuggestions(input: {
     commands: input.capabilities?.commands !== false,
     client: {
       "model.choose": input.canChooseModel,
+      "agent.cycle": input.canChooseAgent,
       "session.compact": input.capabilities?.compact !== false && lastUser !== undefined,
       "session.undo": revertable && lastUser !== undefined,
       "session.redo": revertable && input.reverted,
@@ -129,15 +121,14 @@ function useChatSuggestions(input: {
       const slash = request.presentation ? undefined : suggestions.slash(request.text)
       const selection = {
         ...(request.delivery && { delivery: request.delivery }),
+        ...(request.agent && { agent: request.agent }),
         ...(request.model && { model: request.model }),
       }
       if (slash) return command({ name: slash.name, ...suggestions.resolve(slash.text), ...selection })
       const presentation = request.presentation
       const display = presentation?.displayText ?? request.text
       const resolved = suggestions.resolve(display)
-      const to = Mentions.handover(input, suggestions.addressee(display))
-      const send = to ? handOver(to, prompt) : prompt
-      return send({
+      return prompt({
         ...request,
         ...resolved,
         text: presentation
@@ -240,6 +231,25 @@ const visibleTasks = <A>(
   state: { readonly running: boolean; readonly unfinished: boolean },
 ) => (tasks.length > 0 && (state.running || state.unfinished) ? tasks : [])
 
+// oxlint-disable-next-line ren/no-comments -- Only a chat that a person started changes its agent: a task, a schedule, a webhook or a channel chose the agent of any other.
+function useChatSelection(
+  input: Pick<Parameters<typeof useSelection>[0], "spaceId" | "models" | "fallback"> & {
+    readonly root: Session.ID
+    readonly stored: SessionInfo | undefined
+    readonly running: Selection.Running
+    readonly canChooseModel: boolean
+  },
+) {
+  const selection = useSelection({
+    scope: input.root,
+    spaceId: input.spaceId,
+    running: { ...input.running, agentId: input.stored?.agentId },
+    models: input.models,
+    fallback: input.fallback,
+  })
+  return { ...selection, keepsAgent: !input.canChooseModel || (input.stored?.origin ?? "chat") !== "chat" }
+}
+
 export function useChat(
   sessionId: string,
   options: {
@@ -325,7 +335,16 @@ export function useChat(
   SessionPages.useLive(api, root, SessionLive.of(state, root))
 
   const chatModel = ChatState.model(state, root)
-  const switchTo = () => Composer.switching(draftStore.get(), chatModel)
+  const selection = useChatSelection({
+    root,
+    spaceId,
+    stored: stored.data,
+    running: { agent: info?.agent, model: chatModel },
+    models: modelList,
+    fallback: catalog.fallback,
+    canChooseModel: abilities.canChooseModel,
+  })
+  const switchTo = () => selection.switches({ reverted })
   const run: Runner = (request, send) => {
     const current = runner.get()
     return current ? current(request, send) : send(request)
@@ -339,8 +358,6 @@ export function useChat(
     root,
     child,
     title,
-    session: stored.data,
-    agent: info?.agent,
     spaceId,
     spaceName,
     viewer: viewerOf(me.user),
@@ -393,7 +410,8 @@ export function useChat(
     boot,
     draftStore,
     chatModel,
-    fallbackModel: catalog.fallback,
+    selection,
+    switchTo,
     runner,
     prompt,
     runShell,
@@ -405,9 +423,7 @@ export function useChat(
     ...abilities,
     picking,
     setPicking,
-    chooseModel: (next: SessionModel.Ref) => {
-      draftStore.update((current) => Composer.withModel(current, next))
-    },
+    chooseModel: selection.chooseModel,
     quote: quoteOf({
       child,
       blocked,
@@ -415,27 +431,25 @@ export function useChat(
       canQueue: abilities.canQueue,
       running,
       followUp: ChatPreferences.followUp.read(platform.storage),
-      model: switchTo,
+      switchTo,
       update: draftStore.update,
       send: (request) => run(request, prompt),
     }),
     shellHistory,
     connected: (app: string) => {
-      const model = switchTo()
       void prompt({
         id: SessionMessage.ID.create(),
         text: `I connected ${app}.`,
         delivery: running ? ChatPreferences.followUp.read(platform.storage) : "steer",
-        ...(model && { model }),
+        ...switchTo(),
       }).catch((error: unknown) => toast.error("Could not send your message", { description: errorMessage(error) }))
     },
     resend: (text: string) => {
-      const model = switchTo()
       void prompt({
         id: SessionMessage.ID.create(),
         text,
         delivery: "steer",
-        ...(model && { model }),
+        ...switchTo(),
       }).catch((error: unknown) => toast.error("Could not send your message", { description: errorMessage(error) }))
     },
     retryUnsent: (id: SessionMessage.ID) =>
@@ -470,14 +484,14 @@ export function useChat(
     edit: (message: SessionMessage.User, text: string) => {
       setReverting(true)
       const request = Composer.request({ ...Composer.fromMessage(message), text })
-      const model = switchTo()
+      const next = selection.switches({ reverted: true })
       void revert(message.id)
         .then(() =>
           prompt({
             id: SessionMessage.ID.create(),
             ...request,
             delivery: "steer",
-            ...(model && { model }),
+            ...next,
           }),
         )
         .catch((error: unknown) => toast.error("Could not edit your message", { description: errorMessage(error) }))
@@ -495,7 +509,7 @@ export function useChat(
         (error: unknown) => toast.error("Could not undo the last message", { description: errorMessage(error) }),
       ),
     compact: () =>
-      void compact(switchTo()).catch((error: unknown) =>
+      void compact(switchTo().model).catch((error: unknown) =>
         toast.error("Could not compact the chat", { description: errorMessage(error) }),
       ),
     restore: () =>
@@ -533,21 +547,19 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
   const store = chat.draftStore
   const draft = Drafts.useValue(store, (current) => current)
   const history = Drafts.useHistory()
-  const switchTo = Composer.switching(draft, chat.chatModel)
   const suggestions = useChatSuggestions({
     root: chat.root,
-    session: chat.session,
-    agent: chat.agent,
-    running: chat.running,
     capabilities: chat.capabilities,
     messages: chat.messages,
     reverted: chat.reverted,
-    model: switchTo,
     spaceId: chat.spaceId,
     mentions: Composer.mentions(draft),
     picked: Composer.picked(draft),
     canChooseModel: chat.canChooseModel,
     onChooseModel: () => chat.setPicking(true),
+    canChooseAgent: !chat.selection.keepsAgent && chat.selection.agents.length > 0,
+    onCycleAgent: () => chat.selection.cycleAgent(1),
+    compact: chat.compact,
     workspace: chat.workspace,
     onRename: chat.onRename,
     onNew: chat.onNew,
@@ -560,11 +572,6 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
     setDraft: store.set,
     files: { sessionId: chat.root, spaceId: chat.spaceId, update: store.update },
     suggest: suggestions.suggest,
-    model: ModelChoice.forChat(chat.models, {
-      picked: draft.model,
-      chat: chat.chatModel,
-      fallback: chat.fallbackModel,
-    }),
     send: (options: { readonly alternative: boolean }) => {
       const current = store.get()
       if (Composer.isShell(current)) {
@@ -580,20 +587,20 @@ export function useChatComposer(chat: ReturnType<typeof useChat>) {
       }
       const request = Composer.request(current)
       const text = request.text.trim()
-      if (!text) return
+      if (!text || chat.selection.waiting) return
       const id = Composer.messageID(current) ?? SessionMessage.ID.create()
       const submission = Composer.submission(current, {
         working: chat.running,
         behavior: ChatPreferences.followUp.read(platform.storage),
         alternative: options.alternative,
         queue: chat.canQueue,
-        current: chat.chatModel,
+        current: undefined,
       })
       if (!submission) return
       void platform.requestNotifications?.()
       history.prepend(submission.sent)
       store.set(submission.next)
-      const selection = { delivery: submission.delivery, ...(submission.model && { model: submission.model }) }
+      const selection = { delivery: submission.delivery, ...chat.switchTo() }
       void suggestions
         .run({ ...request, id, text, ...selection, files: Composer.files(current) }, chat.prompt)
         .catch((error: unknown) => {

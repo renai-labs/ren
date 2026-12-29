@@ -1,10 +1,9 @@
 import { useRef, useState, type ReactNode } from "react"
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router"
-import { IconCube, IconGhostFilled, IconLayoutSidebarRight, IconRestore } from "@tabler/icons-react"
+import { IconCube, IconLayoutSidebarRight, IconRestore } from "@tabler/icons-react"
 import { Composer, Mentions, ModelChoice } from "@ren/chat"
 import { useQuery } from "@tanstack/react-query"
 import { Alert, AlertAction, AlertDescription } from "@ren/ui/alert"
-import { Badge } from "@ren/ui/badge"
 import { Breadcrumb } from "../../components/breadcrumb.js"
 import { Button } from "@ren/ui/button"
 import { ResizeHandle } from "@ren/ui/resize-handle"
@@ -31,9 +30,7 @@ import { Preference } from "../../lib/preference.js"
 import { cn } from "cn"
 import { useChat, useChatComposer } from "./use-chat.js"
 import { useFind } from "./use-find.js"
-import type { Session } from "@ren/schema/session"
-import { useAgents } from "../../lib/use-agents.js"
-import { useRunningAgent } from "./chat-view.js"
+import { AgentPicker } from "./agent-picker.js"
 
 const route = getRouteApi("/_authed/_shell/sessions/$sessionId/")
 
@@ -47,7 +44,7 @@ function useRenOffer(chat: Chat) {
   return {
     credit,
     modelName: model?.name,
-    use: usable && (() => chat.chooseModel(ModelChoice.choose(usable, undefined))),
+    use: usable && (() => chat.chooseModel(ModelChoice.choose(usable, undefined), undefined)),
   }
 }
 
@@ -141,6 +138,31 @@ function UndoneAlert(props: { chat: Chat }) {
   )
 }
 
+function ChatPickers(props: { chat: Chat }) {
+  const chat = props.chat
+  const selection = chat.selection
+  return (
+    <>
+      <AgentPicker
+        agents={chat.modelsLoading ? [] : selection.agents}
+        value={selection.agent}
+        locked={selection.keepsAgent}
+        onChange={selection.chooseAgent}
+        onCycle={selection.cycleAgent}
+      />
+      <ModelPicker
+        models={chat.models}
+        value={selection.model}
+        loading={chat.modelsLoading}
+        onChange={chat.chooseModel}
+        effortOf={selection.effortOf}
+        open={chat.picking}
+        onOpenChange={chat.setPicking}
+      />
+    </>
+  )
+}
+
 function ChatComposer(props: {
   chat: Chat
   dock?: ReactNode
@@ -207,29 +229,11 @@ function ChatComposer(props: {
           queue={<QueuedMessages items={chat.queued} onRemove={chat.removeQueued} onSendNow={chat.sendQueuedNow} />}
           history={chat.shellHistory}
           apps={chat.apps}
-          model={
-            chat.canChooseModel ? (
-              <ModelPicker
-                models={chat.models}
-                value={composer.model}
-                loading={chat.modelsLoading}
-                onChange={chat.chooseModel}
-                open={chat.picking}
-                onOpenChange={chat.setPicking}
-              />
-            ) : null
-          }
+          model={chat.canChooseModel ? <ChatPickers chat={chat} /> : null}
         />
       )}
     </div>
   )
-}
-
-function useCustomAgentName(root: Session.ID) {
-  const agents = useAgents()
-  const agent = useRunningAgent(root)
-  if (!agent || agent === "ren") return
-  return agents.agents.find((each) => each.name === agent)?.name
 }
 
 function ChatHeader(props: {
@@ -240,7 +244,6 @@ function ChatHeader(props: {
   onTogglePanel: () => void
 }) {
   const chat = props.chat
-  const agent = useCustomAgentName(chat.root)
   return (
     <Breadcrumb.Header>
       {chat.child ? (
@@ -288,12 +291,6 @@ function ChatHeader(props: {
               onCommit={chat.rename}
             />
           </Breadcrumb.Root>
-          {agent ? (
-            <Badge variant="outline" className="shrink-0 max-md:hidden">
-              <IconGhostFilled />
-              {agent}
-            </Badge>
-          ) : null}
         </div>
       )}
       <ContextUsage

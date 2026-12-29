@@ -176,11 +176,6 @@ export function useWork(root: Session.ID) {
   return { subagents: runningFirst(subagents), shells: runningFirst([...live, ...finished]) }
 }
 
-export function useRunningAgent(root: Session.ID) {
-  const state = AsyncResult.getOrElse(useAtomValue(ChatReact.useAtoms().state(root)), () => ChatState.empty)
-  return ChatState.messages(state, root).findLast((message) => message.type === "assistant")?.agent
-}
-
 export function notificationsOf(state: ChatState.State, root: Session.ID) {
   const family = Family.tree(state, root)
   const last = ChatState.messages(state, root).at(-1)

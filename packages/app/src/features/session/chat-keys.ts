@@ -55,6 +55,11 @@ export function intent(
 export const toggleShell = (event: KeyboardEvent) =>
   event.key.toLowerCase() === "x" && event.shiftKey && (event.metaKey || event.ctrlKey) && !event.altKey
 
+export const cycleAgent = (event: KeyboardEvent): 1 | -1 | undefined => {
+  if (event.code !== "Period" || !(event.metaKey || event.ctrlKey) || event.altKey || event.defaultPrevented) return
+  return event.shiftKey ? -1 : 1
+}
+
 const fields = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])'
 const layers = 'dialog, [role="dialog"], [role="alertdialog"], [role^="menu"], [role="listbox"], search'
 const controls =

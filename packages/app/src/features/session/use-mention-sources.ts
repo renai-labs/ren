@@ -15,7 +15,7 @@ export const categories = [
   { prefix: "tasks", label: "Tasks" },
   { prefix: "chats", label: "Chats" },
   { prefix: "apps", label: "Apps", description: "Apps the agent can use" },
-  { prefix: "agents", label: "Agents", description: "Agents in this space" },
+  { prefix: "agents", label: "Subagents", description: "Subagents the agent can use" },
   { prefix: "files", label: "Files", description: "Files on this chat’s computer and in the space’s drive" },
   { prefix: "repos", label: "Repositories", description: "Repositories the agent can read" },
 ] as const
@@ -56,7 +56,7 @@ export const key = (entry: Entry) =>
 export function useRecent(spaceId: string | undefined, root: Session.ID | undefined) {
   const storage = Platform.usePlatform().storage
   const recent = Preference.make(`mentions.recent.${useMe().user.id}.${spaceId ?? "none"}.v1`, Recent, [])
-  const entries = Preference.usePreference(recent)
+  const entries = Preference.usePreference(recent).filter((entry) => entry.item.kind !== "ren-agent")
   return {
     entries: entries.filter((entry) => entry.root === undefined || entry.root === root),
     add: (entry: Entry) =>
@@ -136,6 +136,23 @@ function useChats(input: {
   }
 }
 
+function useSubagents(spaceId: string | undefined) {
+  const { api } = RouterContext.useRouterContext()
+  const agents = useQuery(
+    api.agent.list.queryOptions({ page: 1, pageSize: pickerPageSize, isSubagent: true, ...(spaceId && { spaceId }) }),
+  )
+  return (agents.data?.items ?? []).map((agent): Entry => ({
+    item: {
+      kind: "agent",
+      id: agent.name,
+      label: agent.name,
+      handle: agent.name,
+      ...(agent.description && { description: agent.description }),
+    },
+  }))
+}
+
+// oxlint-disable-next-line ren/no-comments -- The main agents, which messages sent before the agent picker could mention by name.
 export function useRenAgents(spaceId: string | undefined) {
   const { api } = RouterContext.useRouterContext()
   const agents = useQuery(
@@ -233,7 +250,7 @@ export function useMentionSources(input: {
   const filter = query.slice(folder.length)
   const tasks = useTasks({ enabled: wants(input.scope, "tasks"), search: query })
   const chats = useChats({ enabled: wants(input.scope, "chats"), search: query, root: input.root })
-  const agents = useRenAgents(input.spaceId)
+  const agents = useSubagents(input.spaceId)
   const drive = useDrive({ enabled: wants(input.scope, "files"), spaceId: input.spaceId, folder })
   const computer = useComputerFiles({ enabled: wants(input.scope, "files"), root: input.root, search: query })
   const lists: Record<Prefix, ReadonlyArray<Entry>> = {
