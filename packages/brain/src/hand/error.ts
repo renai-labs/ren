@@ -24,6 +24,13 @@ export const kinds = {
 export const Code = Schema.Literals(Record.keys(kinds)).annotate({ identifier: "HandError.Code" })
 export type Code = typeof Code.Type
 
+export interface Metadata extends Schema.Schema.Type<typeof Metadata> {}
+export const Metadata = Schema.Struct({
+  kind: Kind,
+  code: Schema.String,
+  retryAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+}).annotate({ identifier: "HandError.Metadata" })
+
 export class Failed extends Schema.TaggedError<Failed>()("HandError.Failed", {
   code: Code,
   what: Schema.String,
