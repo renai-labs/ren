@@ -31,6 +31,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
+import { HandSession } from "../src/hand/session.js"
 import { HandSpawner } from "../src/hand/session/spawner.js"
 import { Probe } from "./lib/probe.js"
 
@@ -145,8 +146,8 @@ it.live(
   () =>
     Effect.gen(function* () {
       const subject = yield* build({ failures: 4 })
-      expect((yield* Effect.flip(connect(subject.hands))).reason).toBe("token_refused")
-      expect((yield* Effect.flip(connect(subject.hands))).reason).toBe("token_refused")
+      expect((yield* Effect.flip(connect(subject.hands))).failure.code).toBe("tokenRefused")
+      expect((yield* Effect.flip(connect(subject.hands))).failure.code).toBe("tokenRefused")
       const connection = yield* connect(subject.hands)
       expect(connection.hello.machineId).toBe(machineId)
       expect((yield* Effect.promise(() => stat(folder()))).isDirectory()).toBe(true)
@@ -160,10 +161,10 @@ it.live("a session without access fails with no access", () =>
   Effect.gen(function* () {
     const hands = yield* handsWith(TestAccess.fixed(new Map()))
     const error = yield* connect(hands).pipe(Effect.flip)
-    expect([error.reason, error.message]).toEqual([
-      "no_access",
-      `No access to an environment: Session ${sessionId} has no access to an environment`,
-    ])
+    expect(HandConnections.failureOf(error)).toMatchObject({ kind: "final", code: "noHand", retryAt: null })
+    expect(error.message).toBe(
+      "This chat has no device. The command did not run. Do not retry. Continue without file and shell tools, or tell the user.",
+    )
   }),
 )
 
@@ -176,7 +177,11 @@ it.live("an executor that serves another hand refuses the token, and the call fa
       directory: folder(),
     })
     const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, access]])))
-    expect((yield* connect(hands).pipe(Effect.flip)).reason).toBe("token_refused")
+    expect(HandConnections.failureOf(yield* Effect.flip(connect(hands)))).toMatchObject({
+      kind: "retry",
+      code: "tokenRefused",
+      retryAt: null,
+    })
   }),
 )
 
@@ -187,8 +192,10 @@ it.live("a session folder that is a file on the sandbox fails the first contact 
     const url = yield* machine({ machineId, workspace: root })
     const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, yield* accessAt(url, { root })]])))
     const error = yield* connect(hands).pipe(Effect.flip)
-    expect(error.reason).toBe("directory_failed")
-    expect(error.message).toContain(`Could not make the directory ${join(root, sessionId)} on the environment`)
+    expect(error.failure.code).toBe("folderFailed")
+    expect(error.message).toContain("Could not create the chat folder")
+    expect(error.message).not.toContain(sessionId)
+    expect(error.message).toContain("The command did not run. Try again now.")
   }),
 )
 
@@ -253,76 +260,95 @@ it.effect("a 20-second token refreshes in its last third, not on every call", ()
   }),
 )
 
-it.effect(
-  "keeps using a token it could not refresh while Ren does not answer, asks Ren once in 30 seconds, and fails clearly once the token expires",
-  () =>
-    Effect.gen(function* () {
-      const url = yield* TestHand.url
-      const opens = yield* Ref.make(0)
-      const isDown = yield* Ref.make(false)
-      const hands = yield* handsWith(
-        opening((id) =>
-          Ref.update(opens, (count) => count + 1).pipe(
-            Effect.andThen(Ref.get(isDown)),
-            Effect.flatMap((down) =>
-              down
-                ? Effect.fail(renDown(id))
-                : Clock.currentTimeMillis.pipe(
-                    Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
-                  ),
-            ),
-          ),
-        ),
-      )
-      const connection = yield* connect(hands)
-      yield* Ref.set(isDown, true)
-      yield* TestClock.adjust(Duration.minutes(7))
-      yield* Effect.forEach(Array.from({ length: 100 }), () => connection.client["executor.hello"](), {
-        discard: true,
-      })
-      expect(yield* Ref.get(opens)).toBe(2)
-      yield* TestClock.adjust(Duration.seconds(29))
-      yield* connection.client["executor.hello"]()
-      expect(yield* Ref.get(opens)).toBe(2)
-      yield* TestClock.adjust(Duration.seconds(2))
-      yield* connection.client["executor.hello"]()
-      expect(yield* Ref.get(opens)).toBe(3)
-      expect(yield* connect(hands)).toBe(connection)
-      yield* TestClock.adjust(Duration.minutes(4))
-      const error = yield* connect(hands).pipe(Effect.flip)
-      expect([error.reason, error.message]).toEqual(["ren_unavailable", "Ren does not answer: connection refused"])
-      yield* Ref.set(isDown, false)
-      expect((yield* connect(hands).pipe(Effect.flip)).reason).toBe("ren_unavailable")
-      yield* TestClock.adjust(Duration.seconds(31))
-      expect((yield* connect(hands)).hello.machineId).toBe(machineId)
-    }),
+it.effect("a failed first lookup recovers as soon as Ren answers, without a reset or a clock tick", () =>
+  Effect.gen(function* () {
+    const access = yield* accessAt(yield* TestHand.url)
+    const down = yield* Ref.make(true)
+    const hands = yield* handsWith(
+      opening((id) =>
+        Ref.get(down).pipe(Effect.flatMap((isDown) => (isDown ? Effect.fail(renDown(id)) : Effect.succeed(access)))),
+      ),
+    )
+    const error = yield* Effect.flip(connect(hands))
+    expect(HandConnections.failureOf(error)).toMatchObject({
+      kind: "retry",
+      code: "renUnreachable",
+      retryAt: DateTime.makeUnsafe(30_000),
+    })
+    expect(error.message).toBe(
+      "Ren couldn't get access to the device. The command did not run. Try again at 1970-01-01T00:00:30.000Z.",
+    )
+    yield* Ref.set(down, false)
+    expect(yield* which(yield* connect(hands))).toBe(workspace)
+  }),
 )
 
-it.effect(
-  "a refresh that Ren answers with no access closes the connection at once, and the next call has no access",
-  () =>
-    Effect.gen(function* () {
-      const url = yield* TestHand.url
-      const opens = yield* Ref.make(0)
-      const hands = yield* handsWith(
-        opening((id) =>
-          Ref.getAndUpdate(opens, (count) => count + 1).pipe(
-            Effect.flatMap((count) =>
-              count === 0
-                ? Clock.currentTimeMillis.pipe(
-                    Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
-                  )
-                : Effect.fail(noAccess(id)),
-            ),
+it.effect("throttles refresh only while the token works and recovers immediately after expiry", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const opens = yield* Ref.make(0)
+    const isDown = yield* Ref.make(false)
+    const hands = yield* handsWith(
+      opening((id) =>
+        Ref.update(opens, (count) => count + 1).pipe(
+          Effect.andThen(Ref.get(isDown)),
+          Effect.flatMap((down) =>
+            down
+              ? Effect.fail(renDown(id))
+              : Clock.currentTimeMillis.pipe(
+                  Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
+                ),
           ),
         ),
-      )
-      const connection = yield* connect(hands)
-      yield* TestClock.adjust(Duration.minutes(7))
-      yield* connection.client["executor.hello"]()
-      const error = yield* connect(hands).pipe(Effect.flip)
-      expect([error.reason, error.message]).toEqual(["no_access", "No access to an environment: no binding"])
-    }),
+      ),
+    )
+    const connection = yield* connect(hands)
+    yield* Ref.set(isDown, true)
+    yield* TestClock.adjust(Duration.minutes(7))
+    yield* Effect.forEach(Array.from({ length: 100 }), () => connection.client["executor.hello"](), {
+      discard: true,
+    })
+    expect(yield* Ref.get(opens)).toBe(2)
+    yield* TestClock.adjust(Duration.seconds(29))
+    yield* connection.client["executor.hello"]()
+    expect(yield* Ref.get(opens)).toBe(2)
+    yield* TestClock.adjust(Duration.seconds(2))
+    yield* connection.client["executor.hello"]()
+    expect(yield* Ref.get(opens)).toBe(3)
+    expect(yield* connect(hands)).toBe(connection)
+    yield* TestClock.adjust(Duration.minutes(4))
+    const error = yield* connect(hands).pipe(Effect.flip)
+    expect(error.failure.code).toBe("renUnreachable")
+    yield* Ref.set(isDown, false)
+    expect((yield* connect(hands)).hello.machineId).toBe(machineId)
+  }),
+)
+
+it.effect("a refresh that Ren answers with no access stops the pending write and closes the connection", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const opens = yield* Ref.make(0)
+    const hands = yield* handsWith(
+      opening((id) =>
+        Ref.getAndUpdate(opens, (count) => count + 1).pipe(
+          Effect.flatMap((count) =>
+            count === 0
+              ? Clock.currentTimeMillis.pipe(
+                  Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
+                )
+              : Effect.fail(noAccess(id)),
+          ),
+        ),
+      ),
+    )
+    const connection = yield* connect(hands)
+    yield* TestClock.adjust(Duration.minutes(7))
+    const write = yield* Effect.flip(connection.client["files.write"]({ path: "revoked", bytes: new Uint8Array() }))
+    expect(HandConnections.failureOf(write)?.code).toBe("noHand")
+    expect(yield* Effect.promise(() => Bun.file(join(workspace, "revoked")).exists())).toBe(false)
+    const error = yield* connect(hands).pipe(Effect.flip)
+    expect(error.failure.code).toBe("noHand")
+  }),
 )
 
 it.live(
@@ -344,7 +370,9 @@ it.live(
       const failed = yield* connection.client["process.spawn"]({ command: "true", arguments: [] }).pipe(Effect.flip)
       expect(HandClient.isNoAnswer(failed)).toBe(true)
       expect(yield* Ref.get(asked)).toEqual([false])
-      expect((yield* connect(hands).pipe(Effect.flip)).reason).toBe("unreachable")
+      const error = yield* Effect.flip(connect(hands))
+      expect(error.failure.code).toBe("noAnswer")
+      expect(error.message).toBe("The device does not answer. The command did not run. Try again now.")
       yield* Ref.set(current, yield* accessAt(second, { root: elsewhere, generation: 2 }))
       const next = yield* connect(hands)
       expect([yield* which(next), yield* Ref.get(asked)]).toEqual([elsewhere, [false, true, true]])
@@ -374,7 +402,7 @@ it.effect("a call to a sandbox that accepts the request and never answers ends i
     yield* Deferred.await(statArrived)
     yield* TestClock.adjust(HandClient.answerWithin)
     const error = yield* Fiber.join(call)
-    expect(error.message).toContain("The environment did not answer files.stat within 30s")
+    expect(HandConnections.failureOf(error)).toMatchObject({ code: "lostDuringCall", kind: "check" })
     yield* connect(hands)
     expect(yield* Ref.get(opens)).toBe(2)
   }),
@@ -421,6 +449,7 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
     hands,
     holdNextOpen: Effect.gen(function* () {
       const held = { entered: yield* Deferred.make<void>(), release: yield* Deferred.make<void>() }
+      yield* Effect.addFinalizer(() => Deferred.succeed(held.release, undefined))
       yield* Ref.set(gate, Option.some(held))
       return held
     }),
@@ -429,7 +458,44 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
 
 const where = (hands: HandConnections.Interface) => Effect.scoped(Effect.flatMap(connect(hands), which))
 
-it.effect("moves to the new sandbox when a renewed access names a new address, with no change notice", () =>
+it.effect("a lookup that finishes after a reset cannot replace or invalidate the next connection", () =>
+  Effect.gen(function* () {
+    const subject = yield* controlled(yield* accessAt(yield* TestHand.url, { issuedAt: 0 }))
+    const gate = yield* subject.holdNextOpen
+    const pending = yield* Effect.forkScoped(Effect.exit(connect(subject.hands)))
+    yield* Deferred.await(gate.entered)
+    yield* subject.hands.reset
+    yield* Ref.set(subject.current, yield* accessAt(yield* TestHand.url, { issuedAt: 0, generation: 2 }))
+    const current = yield* connect(subject.hands)
+    yield* Deferred.succeed(gate.release, undefined)
+    expect(Exit.isFailure(yield* Fiber.join(pending))).toBe(true)
+    expect(yield* connect(subject.hands)).toBe(current)
+    expect(yield* which(current)).toBe(workspace)
+  }),
+)
+
+it.effect("a write waiting for renewal cannot use a stale response after a reset", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0 }))
+    const held = yield* connect(subject.hands)
+    yield* TestClock.adjust(Duration.minutes(7))
+    const gate = yield* subject.holdNextOpen
+    const pending = yield* Effect.forkScoped(
+      Effect.exit(held.client["files.write"]({ path: "stale", bytes: new Uint8Array() })),
+    )
+    yield* Deferred.await(gate.entered)
+    yield* subject.hands.reset
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis }))
+    const current = yield* connect(subject.hands)
+    yield* Deferred.succeed(gate.release, undefined)
+    expect(Exit.isFailure(yield* Fiber.join(pending))).toBe(true)
+    expect(yield* Effect.promise(() => Bun.file(join(workspace, "stale")).exists())).toBe(false)
+    expect(yield* connect(subject.hands)).toBe(current)
+  }),
+)
+
+it.effect("a changed address stops the pending call and the next call reaches the new device", () =>
   Effect.gen(function* () {
     const second = yield* machine({ machineId, workspace: elsewhere })
     const subject = yield* controlled(
@@ -441,8 +507,22 @@ it.effect("moves to the new sandbox when a renewed access names a new address, w
       subject.current,
       yield* accessAt(second, { root: elsewhere, issuedAt: yield* Clock.currentTimeMillis }),
     )
-    yield* where(subject.hands)
+    expect((yield* Effect.flip(connect(subject.hands))).failure.code).toBe("noAnswer")
     expect(yield* where(subject.hands)).toBe(elsewhere)
+  }),
+)
+
+it.effect("a new generation at the same address stops a pending write before it can reach the old device", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0 }))
+    const held = yield* connect(subject.hands)
+    yield* TestClock.adjust(Duration.minutes(7))
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis }))
+    const write = yield* Effect.flip(held.client["files.write"]({ path: "replaced", bytes: new Uint8Array() }))
+    expect(HandConnections.failureOf(write)).toMatchObject({ code: "replaced", kind: "check" })
+    expect(yield* Effect.promise(() => Bun.file(join(workspace, "replaced")).exists())).toBe(false)
+    expect((yield* connect(subject.hands)).generation).toBe(2)
   }),
 )
 
@@ -463,19 +543,22 @@ const reporting = (hello: Partial<Pick<HandApi.Hello, "protocol">>) =>
     ),
   ).pipe(Layer.provide(Executor.layer))
 
-it.live("refuses an executor that speaks another protocol", () =>
+it.live("accepts legacy hello fields but refuses both older and newer incompatible protocols", () =>
   Effect.gen(function* () {
     const environmentsFor = Effect.fnUntraced(function* (hello: Partial<Pick<HandApi.Hello, "protocol">>) {
       const url = yield* machine({ machineId, workspace, executor: reporting(hello) })
       return yield* handsWith(TestAccess.fixed(new Map([[sessionId, yield* accessAt(url)]])))
     })
-    const older = yield* Effect.scoped(connect(yield* environmentsFor({ protocol: HandApi.protocol - 1 }))).pipe(
-      Effect.flip,
+    expect(yield* where(yield* environmentsFor({}))).toBe(workspace)
+    yield* Effect.forEach([HandApi.protocol - 1, HandApi.protocol + 1], (protocol) =>
+      Effect.gen(function* () {
+        const error = yield* Effect.flip(connect(yield* environmentsFor({ protocol })))
+        expect(HandConnections.failureOf(error)).toMatchObject({ kind: "final", code: "incompatible" })
+        expect(error.message).toContain(
+          "This device and Ren use incompatible versions. The command did not run. Do not retry.",
+        )
+      }),
     )
-    expect([older.reason, older.message]).toEqual([
-      "incompatible",
-      `The executor is not compatible: it speaks protocol ${HandApi.protocol - 1}, not ${HandApi.protocol}`,
-    ])
   }),
 )
 
@@ -511,7 +594,7 @@ it.live("gets a new access once when the executor refuses one the brain still th
       ),
     )
     const refused = yield* Effect.scoped(connect(refusing)).pipe(Effect.flip)
-    expect([refused.reason, yield* Ref.get(always)]).toEqual(["token_refused", 2])
+    expect([refused.failure.code, yield* Ref.get(always)]).toEqual(["tokenRefused", 2])
   }),
 )
 
@@ -585,13 +668,13 @@ it.live("a session that has no access or a dead sandbox leaves the connection of
     )
     const kept = yield* connect(hands)
     const doomed = yield* hands.connect(dead)
-    expect((yield* hands.connect(missing).pipe(Effect.flip)).reason).toBe("no_access")
+    expect((yield* hands.connect(missing).pipe(Effect.flip)).failure.code).toBe("noHand")
     yield* relay.refuse(true)
     yield* relay.cut
     expect(
       HandClient.isNoAnswer(yield* doomed.client["files.stat"]({ path: join(workspace, dead) }).pipe(Effect.flip)),
     ).toBe(true)
-    expect((yield* hands.connect(dead).pipe(Effect.flip)).reason).toBe("unreachable")
+    expect((yield* hands.connect(dead).pipe(Effect.flip)).failure.code).toBe("noAnswer")
     expect(yield* connect(hands)).toBe(kept)
     expect((yield* kept.client["executor.hello"]()).machineId).toBe(machineId)
     expect((yield* Ref.get(asked)).filter((id) => id === sessionId)).toHaveLength(1)
@@ -639,7 +722,11 @@ it.live("a command sent to a sandbox that then stops answering is started once a
     yield* Deferred.await(arrived)
     yield* relay.refuse(true)
     yield* relay.cut
-    expect(HandClient.isNoAnswer(yield* Fiber.join(sent))).toBe(true)
+    const lost = yield* Fiber.join(sent)
+    expect(HandClient.isNoAnswer(lost)).toBe(true)
+    expect(HandConnections.failureOf(lost)?.message).toBe(
+      "The device stopped answering. The command may have run. Check before you run it again.",
+    )
     yield* relay.refuse(false)
     const next = yield* connect(hands)
     expect(next).not.toBe(connection)
@@ -656,31 +743,112 @@ it.live("a command sent to a sandbox that then stops answering is started once a
   }),
 )
 
-it.live(
-  "an executor whose clock is 20 minutes ahead refuses the renewed token too, and the call fails with token refused",
-  () =>
-    Effect.gen(function* () {
-      const url = yield* TestHand.url
-      const now = yield* Clock.currentTimeMillis
-      const opens = yield* Ref.make(0)
-      const ahead = yield* accessAt(url, { issuedAt: now - 20 * 60_000, lifetimeMs: 10 * 60_000 })
-      const hands = yield* handsWith(
-        opening(() =>
-          Ref.update(opens, (count) => count + 1).pipe(
-            Effect.as({ ...ahead, expiresAt: DateTime.makeUnsafe(now + 10 * 60_000) }),
-          ),
+it.effect("losing the answer after a file write warns the caller and never resends it", () =>
+  Effect.gen(function* () {
+    const written = yield* Deferred.make<void>()
+    const writes = yield* Ref.make(0)
+    const executor = Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (local) =>
+        Executor.Service.of({
+          ...local,
+          write: (path, bytes) =>
+            local
+              .write(path, bytes)
+              .pipe(
+                Effect.andThen(Ref.update(writes, (count) => count + 1)),
+                Effect.andThen(Deferred.succeed(written, undefined)),
+                Effect.andThen(Effect.never),
+              ),
+        }),
+      ),
+    ).pipe(Layer.provide(Executor.layer))
+    const url = yield* machine({ machineId, workspace, executor })
+    const access = yield* accessAt(url, { issuedAt: 0 })
+    const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, access]])))
+    const hand = HandSession.make(hands, sessionId, (signal) => new Error(signal))
+    const bytes = new TextEncoder().encode("once")
+    const write = yield* Effect.forkScoped(Effect.flip(hand.files.write("written", bytes)))
+    yield* Deferred.await(written)
+    yield* TestClock.adjust(HandClient.answerWithin)
+    expect(yield* Fiber.join(write)).toMatchObject({ code: "lostDuringCall", kind: "check" })
+    expect((yield* hand.files.read("written")).bytes).toEqual(bytes)
+    expect(yield* Ref.get(writes)).toBe(1)
+  }),
+)
+
+it.live("a repeated expiry with matching clocks gets one renewal and a retry error", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const now = yield* Clock.currentTimeMillis
+    const opens = yield* Ref.make(0)
+    const ahead = yield* accessAt(url, { issuedAt: now - 20 * 60_000, lifetimeMs: 10 * 60_000 })
+    const hands = yield* handsWith(
+      opening(() =>
+        Ref.update(opens, (count) => count + 1).pipe(
+          Effect.as({ ...ahead, expiresAt: DateTime.makeUnsafe(now + 10 * 60_000) }),
         ),
-      )
-      const error = yield* Effect.scoped(connect(hands)).pipe(Effect.flip)
-      expect([error.reason, yield* Ref.get(opens)]).toEqual(["token_refused", 2])
-      expect(error.message).not.toContain(Redacted.value(ahead.token))
-    }),
+      ),
+    )
+    const error = yield* Effect.scoped(connect(hands)).pipe(Effect.flip)
+    expect([error.failure.code, yield* Ref.get(opens)]).toEqual(["tokenRefused", 2])
+    expect(error.message).not.toContain(Redacted.value(ahead.token))
+  }),
+)
+
+it.effect("an expired token exposes a wrong device clock only beyond a minute of skew", () =>
+  Effect.gen(function* () {
+    const clock = yield* TestClock.make()
+    const url = yield* machine({ machineId, workspace }).pipe(Effect.provideService(Clock.Clock, clock))
+    const access = yield* accessAt(url, { issuedAt: 0, lifetimeMs: 60_000 })
+    const opens = yield* Ref.make(0)
+    const hands = yield* handsWith(opening(() => Ref.update(opens, (count) => count + 1).pipe(Effect.as(access))))
+    yield* clock.setTime(60_000)
+    expect((yield* Effect.flip(connect(hands))).failure.code).toBe("tokenRefused")
+    expect(yield* Ref.get(opens)).toBe(2)
+    yield* clock.setTime(60_001)
+    const error = yield* Effect.flip(connect(hands))
+    expect(HandConnections.failureOf(error)).toMatchObject({ kind: "final", code: "clockWrong" })
+    expect(error.message).toContain("The device clock is wrong")
+    expect(yield* Ref.get(opens)).toBe(3)
+  }),
 )
 
 const skewed = Effect.fnUntraced(function* (url: string, issuedAt: number) {
   const access = yield* accessAt(url, { issuedAt, lifetimeMs: 60_000 })
   return { ...access, expiresAt: DateTime.makeUnsafe(issuedAt + 900_000) }
 })
+
+it.effect("a refused token followed by Ren going down does not resend a spawn with the refused token", () =>
+  Effect.gen(function* () {
+    const probe = yield* Probe.make()
+    const url = yield* Probe.start({ machineId, workspace, executor: probe.layer })
+    const link = yield* Probe.link
+    const access = yield* skewed(url, 0)
+    const down = yield* Ref.make(false)
+    const hands = yield* handsWith(
+      opening((id) =>
+        Effect.gen(function* () {
+          if (yield* Ref.get(down)) return yield* renDown(id)
+          const now = yield* Clock.currentTimeMillis
+          return now === 0 ? access : yield* accessAt(url, { issuedAt: now })
+        }),
+      ),
+      link.layer,
+    )
+    const held = yield* connect(hands)
+    yield* TestClock.adjust(Duration.seconds(61))
+    yield* Ref.set(down, true)
+    const error = yield* Effect.flip(held.client["process.spawn"]({ command: "true", arguments: [] }))
+    expect(HandConnections.failureOf(error)?.code).toBe("renUnreachable")
+    expect((yield* Ref.get(link.requests)).filter((request) => request.rpc === "process.spawn")).toHaveLength(1)
+    expect(yield* Ref.get(probe.spawns)).toBe(0)
+    yield* Ref.set(down, false)
+    const next = yield* connect(hands)
+    yield* next.client["process.spawn"]({ command: "true", arguments: [] })
+    expect(yield* Ref.get(probe.spawns)).toBe(1)
+  }),
+)
 
 it.effect("10 calls that the executor refuses at the same time cause one renewal, and all succeed after it", () =>
   Effect.gen(function* () {

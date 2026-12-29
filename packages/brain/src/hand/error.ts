@@ -1,0 +1,51 @@
+export * as HandError from "./error.js"
+
+import { DateTime, Record, Schema } from "effect"
+
+export const Kind = Schema.Literals(["retry", "check", "final"]).annotate({ identifier: "HandError.Kind" })
+export type Kind = typeof Kind.Type
+
+export const kinds = {
+  noHand: "final",
+  incompatible: "final",
+  clockWrong: "final",
+  pipedCommand: "final",
+  renUnreachable: "retry",
+  noAnswer: "retry",
+  tokenRefused: "retry",
+  folderFailed: "retry",
+  lostDuringCall: "check",
+  lineDropped: "check",
+  executorRestarted: "check",
+  contactLost: "check",
+  replaced: "check",
+} as const satisfies Readonly<Record<string, Kind>>
+
+export const Code = Schema.Literals(Record.keys(kinds)).annotate({ identifier: "HandError.Code" })
+export type Code = typeof Code.Type
+
+export class Failed extends Schema.TaggedError<Failed>()("HandError.Failed", {
+  code: Code,
+  what: Schema.String,
+  retryAt: Schema.NullOr(Schema.DateTimeUtc),
+}) {
+  get kind(): Kind {
+    return kinds[this.code]
+  }
+
+  override get message(): string {
+    switch (this.kind) {
+      case "retry":
+        return `${this.what} The command did not run. Try again ${this.retryAt ? `at ${DateTime.formatIso(this.retryAt)}` : "now"}.`
+      case "check":
+        return `${this.what} The command may have run. Check before you run it again.`
+      case "final":
+        if (this.code === "pipedCommand")
+          return `${this.what} The command did not run. Do not retry this form. Run the pipeline in a single shell command.`
+        return `${this.what} The command did not run. Do not retry. Continue without file and shell tools, or tell the user.`
+    }
+  }
+}
+
+export const failed = (code: Code, what: string, retryAt: DateTime.Utc | null = null) =>
+  new Failed({ code, what, retryAt })

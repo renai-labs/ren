@@ -363,7 +363,7 @@ it.live(
       yield* homeless.forget
       const unplaced = yield* Effect.flip(homeless.prompt([file]))
       expect(unplaced._tag).toBe("Harness.Rejected")
-      expect(unplaced.message).toContain("The space’s drive is not on the environment: No access to an environment")
+      expect(unplaced.message).toContain("The space’s drive is not on the environment: This chat has no device.")
       const failing = yield* open(github, [docsOf(github)], mounts)
       const refused = yield* Effect.flip(failing.prompt([file]))
       expect(refused._tag).toBe("Harness.Rejected")

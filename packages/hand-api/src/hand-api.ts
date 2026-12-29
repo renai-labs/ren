@@ -286,6 +286,9 @@ export class SetupFailedError extends Schema.TaggedError<SetupFailedError>()("Se
 
 export class ProcessNotFoundError extends Schema.TaggedError<ProcessNotFoundError>()("ProcessNotFoundError", {
   id: ProcessID,
+  contactLost: Schema.optionalKey(Schema.Boolean).annotate({
+    description: "The worker stopped this process after its last heartbeat timed out.",
+  }),
 }) {
   override readonly [ErrorReporter.ignore] = true
 }
@@ -294,13 +297,13 @@ export class Caller extends Context.Service<Caller, { readonly brain: Brain.ID }
 
 export class Authentication extends RpcMiddleware.Service<
   Authentication,
-  { provides: Caller; clientError: RpcClientError.RpcClientError }
+  { provides: Caller; clientError: RpcClientError.RpcClientError | TokenExpiredError }
 >()("@ren/hand-api/Authentication", { error: UnauthorizedError, requiredForClient: true }) {}
 
 // oxlint-disable-next-line ren/no-comments -- For the calls that only Ren makes, each with a token that is good for nothing else.
 export class RenAuthentication extends RpcMiddleware.Service<
   RenAuthentication,
-  { clientError: RpcClientError.RpcClientError }
+  { clientError: RpcClientError.RpcClientError | TokenExpiredError }
 >()("@ren/hand-api/RenAuthentication", { error: UnauthorizedError, requiredForClient: true }) {}
 
 export interface RefuseInput extends Schema.Schema.Type<typeof RefuseInput> {}
