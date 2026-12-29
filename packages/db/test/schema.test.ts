@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { getColumns, is } from "drizzle-orm"
 import { getTableConfig, PgTable } from "drizzle-orm/pg-core"
 import { Effect, Fiber, Latch } from "effect"
-import { SqlClient } from "effect/sql"
+import { SqlClient, Statement } from "effect/sql"
 import { Database } from "../src/database.js"
 import { Migration } from "./lib/migration.js"
 import { ServerRequests } from "./lib/server-requests.js"
@@ -66,6 +66,80 @@ test("the drop checks the data again and leaves both copies intact if they disag
         { session_id: "ses_a", state: "current", machine_id: "mch_unscoped" },
         { session_id: "ses_a", state: "leaving", machine_id: null },
       ])
+    }),
+  )
+}, 20_000)
+
+test("the drop gives back the chat table when a save already holds the brain", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(seed, (statement) => sql.unsafe(statement))
+      const saving = yield* Latch.make()
+      const writing = yield* Latch.make()
+      const save = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select b.id from brain b join machine m on m.id = b.machine_id
+          where b.id = 'brn_b' and m.generation = 1 for share`
+          yield* saving.open
+          yield* writing.await
+          yield* sql`lock table agent_session in row share mode nowait`
+          yield* sql`select id from agent_session where id = 'ses_a' for update`
+          yield* sql`update agent_session set sync_seq = 1 where id = 'ses_a'`
+        }),
+      )
+      const observer = saving.await.pipe(
+        Effect.andThen(
+          sql<{ waiting: string }>`select wait_event as waiting from pg_stat_activity where datname = current_database()
+          and pid <> pg_backend_pid() and state = 'active' and (wait_event = 'PgSleep' or wait_event_type = 'Lock')`.pipe(
+            Effect.repeat({ until: (rows) => rows.length > 0 }),
+          ),
+        ),
+        Effect.ensuring(writing.open),
+      )
+      const result = yield* Effect.all([save, saving.await.pipe(Effect.andThen(run)), observer], { concurrency: 3 })
+      expect(result[2]).toEqual([{ waiting: "PgSleep" }])
+      expect(yield* sql`select sync_seq from agent_session where id = 'ses_a'`).toEqual([{ sync_seq: 1n }])
+    }),
+  )
+}, 20_000)
+
+test("a save and all three lock calls queued behind the drop finish after it commits", async () => {
+  await Migration.before("machine_only", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* Effect.forEach(seed, (statement) => sql.unsafe(statement))
+      const locked = yield* Latch.make()
+      const resume = yield* Latch.make()
+      const drop = run.pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].includes("DROP TRIGGER ren_new_chat")
+            ? locked.open.pipe(Effect.andThen(resume.await), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+      )
+      const calls = [
+        sql`select ren_lock_machine('mch_h')`,
+        sql`select ren_lock_session_hands('{ses_a}')`,
+        sql`select ren_lock_session_hands('{ses_b,ses_c}')`,
+        sql.withTransaction(
+          Effect.forEach(ServerRequests.newer.saveChat.statements, (statement) => sql.unsafe(statement)),
+        ),
+      ]
+      const waiting = sql<{ total: number }>`select count(distinct pid)::int as total from pg_locks
+        where not granted and database = (select oid from pg_database where datname=current_database()) and locktype='relation'`.pipe(
+        Effect.repeat({ until: (rows) => rows.at(0)?.total === calls.length }),
+        Effect.ensuring(resume.open),
+      )
+      yield* Effect.all(
+        [
+          drop,
+          locked.await.pipe(Effect.andThen(Effect.all(calls, { concurrency: "unbounded", discard: true }))),
+          locked.await.pipe(Effect.andThen(waiting)),
+        ],
+        { concurrency: "unbounded" },
+      )
+      expect(yield* sql`select sync_seq from agent_session where id = 'ses_a'`).toEqual([{ sync_seq: 1n }])
     }),
   )
 }, 20_000)
