@@ -8,7 +8,6 @@ import { PgClient } from "@effect/sql-pg"
 import { OpenCode } from "@opencode/client"
 import { Ren } from "@ren/client/chat"
 import { BrainToken } from "@ren/brain-api/brain-token"
-import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Shared, TestToken, Wrangler } from "@ren/brain/testing"
 import { BrainClient } from "@ren/core/brain-client"
@@ -204,7 +203,6 @@ export const start = async (options: {
                 provider: ChaosHands.providerId,
                 organization_id: owner.organizationId,
                 template_id: sandbox.environmentTemplateId,
-                old_id: HandToken.oldId(sandbox.container.machineId),
                 space_id: owner.spaceId,
                 target: Machine.versionOf(targetOf(sandbox.environmentTemplateId)),
               })),
@@ -327,8 +325,8 @@ export const start = async (options: {
   const replaceContainer = async (entry: (typeof sandboxes)[number]) => {
     const machineId = Machine.ID.create()
     await entry.container.replace(machineId)
-    await direct`DELETE FROM environment WHERE environment_template_id = ${entry.environmentTemplateId} AND binding IS NULL`
-    await direct`INSERT INTO environment (id, environment_template_id, space_id, target) VALUES (${HandToken.oldId(machineId)}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(targetOf(entry.environmentTemplateId))})`
+    await direct`DELETE FROM machine WHERE kind = 'hand' AND template_id = ${entry.environmentTemplateId} AND binding IS NULL`
+    await direct`INSERT INTO machine (id, kind, provider, organization_id, template_id, space_id, target) VALUES (${machineId}, 'hand', ${ChaosHands.providerId}, ${owner.organizationId}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(Machine.versionOf(targetOf(entry.environmentTemplateId)))})`
   }
   const remote = (sessionId: Session.ID) =>
     databaseRuntime.runPromise(
@@ -402,7 +400,7 @@ export const start = async (options: {
     const created = creating
       .then(
         () =>
-          direct`UPDATE space SET hand_placement = ${hand.placement}, environment_template_id = ${hand.placement === "remote" ? hand.environmentTemplateId : null} WHERE id = ${owner.spaceId}`,
+          direct`UPDATE space SET hand_placement = ${hand.placement}, hand_template_id = ${hand.placement === "remote" ? hand.environmentTemplateId : null} WHERE id = ${owner.spaceId}`,
       )
       .then(() =>
         core(

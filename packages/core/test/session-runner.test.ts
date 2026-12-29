@@ -18,13 +18,12 @@ setDefaultTimeout(60_000)
 const it = testEffect(Configured.runnerLayer)
 
 describe("SessionRunner", () => {
-  it.live("without the copy trigger a chat can only link to its space's own brain machine", () =>
+  it.live("a chat can only link to its space's own brain machine", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionRunner.Service
       const sql = yield* SqlClient.SqlClient
       const first = yield* Seed.owner()
       const second = yield* Seed.owner()
-      yield* sql`alter table brain disable trigger user`
       yield* sql`update space set brain_scope = 'session' where id = ${second.spaceId}`
       const hand = yield* Seed.hand(first.spaceId, yield* Seed.machineTemplate(first.organizationId))
       const orphan = Machine.ID.create()

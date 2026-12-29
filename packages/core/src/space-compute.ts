@@ -3,7 +3,6 @@ export * as SpaceCompute from "./space-compute.js"
 import type { MachineProvider } from "./machine-provider.js"
 import { Database } from "@ren/db/database"
 import type { Brain } from "@ren/schema/brain"
-import { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
@@ -161,8 +160,13 @@ export const layer = Layer.effect(
       brainId: Brain.ID,
       machine: "new" | "running" | "none",
     ) {
-      yield* MachineRows.lock(transaction, Machine.ofBrain(brainId))
-      const row = Option.getOrUndefined(yield* MachineRows.ofBrain(transaction, brainId))
+      yield* transaction.select({ id: brains.id }).from(brains).where(eq(brains.id, brainId)).for("no key update")
+      const row = (yield* transaction
+        .select({ brain: brains, machine: Database.Schema.machine })
+        .from(brains)
+        .innerJoin(Database.Schema.machine, MachineRows.ownedByBrain)
+        .where(eq(brains.id, brainId))
+        .for("no key update", { of: Database.Schema.machine })).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
       const desired = yield* desiredOf(transaction, row.brain.space_id)
       const running =

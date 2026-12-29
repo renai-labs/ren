@@ -1,0 +1,122 @@
+DO $$
+DECLARE
+  previous_timeout text := current_setting('lock_timeout');
+BEGIN
+  FOR attempt IN 1..120 LOOP
+    BEGIN
+      PERFORM set_config('lock_timeout', CASE WHEN attempt % 10 = 0 THEN '1500ms' ELSE '500ms' END, true);
+      LOCK TABLE agent_session, brain, machine, session_hand, space, machine_template, environment, session_environment IN ACCESS EXCLUSIVE MODE;
+      PERFORM set_config('lock_timeout', previous_timeout, true);
+      IF current_setting('server_version_num')::integer >= 170000 THEN
+        PERFORM set_config('transaction_timeout', '10s', true);
+      END IF;
+      RETURN;
+    EXCEPTION WHEN lock_not_available OR deadlock_detected THEN
+      PERFORM pg_sleep(0.5);
+    END;
+  END LOOP;
+  RAISE EXCEPTION 'The tables of the machine_only migration stayed locked by other transactions in 120 tries';
+END $$;
+--> statement-breakpoint
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM space WHERE environment_template_id IS DISTINCT FROM hand_template_id) OR EXISTS (
+    SELECT 1 FROM agent_session s LEFT JOIN brain b ON b.id = s.brain_id
+    WHERE (s.organization_id, s.space_id) IS DISTINCT FROM (b.organization_id, b.space_id)
+  ) OR EXISTS (
+    SELECT 1 FROM brain WHERE machine_id IS DISTINCT FROM 'mch_' || substr(id, 5)
+  ) THEN
+    RAISE EXCEPTION 'Chat, brain or space assignments disagree. Check the copies before dropping the old tables.';
+  END IF;
+  IF EXISTS (
+    WITH previous AS (
+      SELECT 'mch_' || substr(b.id, 5) AS id, 'brain' AS kind, 'env_' || substr(b.id, 5) AS old_id,
+        b.organization_id, b.space_id, t.id AS template_id, b.provider, b.binding, b.url, b.image, b.image_template,
+        NULL::jsonb AS target, b.bundles, b.egress, b.network_hosts, b.phase, b.generation, b.run_epoch,
+        b.keep_alive_until, b.last_active_at, b.last_progress_at, b.unanswered_since, b.failures, b.failure,
+        b.retry_at, b.retries, b.lost_at, b.created_at
+      FROM brain b LEFT JOIN machine_template t ON t.id = b.image_template ->> 'environmentTemplateId'
+      UNION ALL
+      SELECT 'mch_' || substr(e.id, 5), 'hand', e.id, t.organization_id, e.space_id, e.environment_template_id,
+        t.provider, e.binding, e.url, e.image, e.image_template, e.target, e.bundles, e.egress, e.network_hosts,
+        e.phase, e.generation, e.run_epoch, e.keep_alive_until, e.last_active_at, e.last_progress_at,
+        e.unanswered_since, e.failures, e.failure, e.retry_at, e.retries, NULL, e.created_at
+      FROM environment e LEFT JOIN machine_template t ON t.id = e.environment_template_id
+    )
+    SELECT 1 FROM previous p FULL JOIN machine m ON m.id = p.id
+    WHERE (p.kind, p.old_id, p.organization_id, p.space_id, p.template_id, p.provider, p.binding, p.url, p.image,
+      ren_template_key(p.image_template, 'environmentTemplateId', 'machineTemplateId'),
+      ren_template_key(p.target, 'environmentTemplateId', 'machineTemplateId'), p.bundles, p.egress, p.network_hosts,
+      p.phase, p.generation, p.run_epoch, p.keep_alive_until, p.last_active_at, p.last_progress_at,
+      p.unanswered_since, p.failures, p.failure, p.retry_at, p.retries, p.lost_at, p.created_at)
+    IS DISTINCT FROM (m.kind, m.old_id, m.organization_id, m.space_id, m.template_id, m.provider, m.binding,
+      m.url, m.image, m.image_template, m.target, m.bundles, m.egress, m.network_hosts, m.phase, m.generation,
+      m.run_epoch, m.keep_alive_until, m.last_active_at, m.last_progress_at, m.unanswered_since, m.failures,
+      m.failure, m.retry_at, m.retries, m.lost_at, m.created_at)
+  ) THEN
+    RAISE EXCEPTION 'Machine copies disagree. Check the copies before dropping the old tables.';
+  END IF;
+  IF EXISTS (
+    WITH live AS (
+      SELECT h.*, s.space_id AS chat_space, s.organization_id AS chat_org
+      FROM session_environment h JOIN agent_session s ON s.id = h.session_id
+    )
+    SELECT 1 FROM live o FULL JOIN (SELECT * FROM session_hand WHERE state = 'current') h USING (session_id)
+    LEFT JOIN machine_template t ON t.id = h.template_id LEFT JOIN machine m ON m.id = h.machine_id
+    WHERE o.space_id IS DISTINCT FROM o.chat_space OR t.organization_id IS DISTINCT FROM o.chat_org
+       OR (h.machine_id IS NOT NULL AND (m.kind IS DISTINCT FROM 'hand' OR m.space_id <> o.chat_space
+         OR m.template_id IS DISTINCT FROM h.template_id OR m.organization_id IS DISTINCT FROM o.chat_org))
+       OR (o.session_id, o.environment_template_id, 'mch_' || substr(o.environment_id, 5),
+           ren_template_key(o.target, 'environmentTemplateId', 'machineTemplateId'), o.reserved_until, o.created_at)
+          IS DISTINCT FROM (h.session_id, h.template_id, h.machine_id, h.target, h.reserved_until, h.created_at)
+  ) THEN
+    RAISE EXCEPTION 'Hand assignments disagree. Check the copies before dropping the old tables.';
+  END IF;
+END $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION ren_lock_machine(machine text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM 1 FROM brain b WHERE b.id = 'brn_' || substr(ren_lock_machine.machine, 5) FOR NO KEY UPDATE;
+  PERFORM 1 FROM machine m WHERE m.id = ren_lock_machine.machine FOR NO KEY UPDATE;
+END $$;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION ren_lock_session_hands(sessions text[]) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  IF cardinality(sessions) > 1 THEN
+    PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE NOWAIT;
+  ELSE
+    PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) FOR NO KEY UPDATE;
+  END IF;
+  PERFORM 1 FROM session_hand h WHERE h.session_id = ANY (sessions) AND h.state = 'current' ORDER BY h.session_id FOR NO KEY UPDATE;
+END $$;
+--> statement-breakpoint
+DROP TRIGGER ren_new_chat ON agent_session;
+--> statement-breakpoint
+DROP TRIGGER ren_machine_to_old ON machine;
+--> statement-breakpoint
+DROP TRIGGER ren_machine_to_old_delete ON machine;
+--> statement-breakpoint
+DROP TRIGGER ren_hand_to_session_environment ON session_hand;
+--> statement-breakpoint
+DROP TRIGGER ren_hand_to_session_environment_insert ON session_hand;
+--> statement-breakpoint
+DROP TRIGGER ren_brain_to_machine ON brain;
+--> statement-breakpoint
+DROP TRIGGER ren_space_hand_template ON space;
+--> statement-breakpoint
+DROP TABLE session_environment;
+--> statement-breakpoint
+DROP TABLE environment;
+--> statement-breakpoint
+DROP VIEW environment_template;
+--> statement-breakpoint
+DROP FUNCTION ren_machine_to_old, ren_hand_to_session_environment, ren_brain_to_machine, ren_environment_to_machine,
+  ren_session_environment_to_hand, ren_new_chat, ren_space_hand_template, ren_template_key;
+--> statement-breakpoint
+ALTER TABLE brain DROP COLUMN provider, DROP COLUMN binding, DROP COLUMN url, DROP COLUMN image,
+  DROP COLUMN image_template, DROP COLUMN bundles, DROP COLUMN egress, DROP COLUMN network_hosts, DROP COLUMN phase,
+  DROP COLUMN generation, DROP COLUMN run_epoch, DROP COLUMN keep_alive_until, DROP COLUMN last_active_at,
+  DROP COLUMN last_progress_at, DROP COLUMN unanswered_since, DROP COLUMN failures, DROP COLUMN failure,
+  DROP COLUMN retry_at, DROP COLUMN retries, DROP COLUMN lost_at;
+--> statement-breakpoint
+ALTER TABLE space DROP COLUMN environment_template_id;

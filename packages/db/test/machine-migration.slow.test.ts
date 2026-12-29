@@ -3,7 +3,6 @@ import { Effect, Latch } from "effect"
 import { SqlClient } from "effect/sql"
 import { Migration } from "./lib/migration.js"
 
-// oxlint-disable-next-line ren/no-comments -- The request holds one table until the tenth try of the migration waits for it, then asks for a table that comes earlier in the migration. A migration that held that one while it waits would be in a deadlock with the request.
 test("a request that crosses the tenth try of the migration ends neither of them", async () => {
   await Migration.before("machine", (run) =>
     Effect.gen(function* () {
