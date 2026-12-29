@@ -13,6 +13,7 @@ Postgres access: Drizzle tables, migrations, connection layers and isolated test
 - `test/lib/testing.ts` (`@ren/db/testing`): `Testing.layer`, which creates an isolated database, applies migrations, and drops it afterwards.
 - `migration/`: generated SQL migrations.
 - `script/check-machine-owners.sql`: read-only check before migrating to `machine`. Only `orphaned_assignments` may be nonzero. These rows have no chat and stay out of the copy. A new chat with the same ID starts without that assignment.
+  Investigate `assignments_before_chat` before migrating. An earlier timestamp can mean a chat ID was reused, or the transaction assigning the hand started before the one creating the chat. The migration stops in either case and leaves both rows intact.
 
 ## What does not
 
