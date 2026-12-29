@@ -73,6 +73,7 @@ export const brain = pgTable(
     created_at: timestamp().defaultNow().notNull(),
   },
   (table) => [
+    uniqueIndex("brain_id_organization_id_space_id_uidx").on(table.id, table.organization_id, table.space_id),
     uniqueIndex("brain_space_id_uidx")
       .on(table.space_id)
       .where(sql`${table.scope} = 'space'`),

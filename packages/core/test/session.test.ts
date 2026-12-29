@@ -227,6 +227,25 @@ describe("Session", () => {
       }),
   )
 
+  it.live("a retry cannot resume a chat whose brain belongs to another space", () =>
+    Effect.gen(function* () {
+      const sessions = yield* Session.Service
+      const sql = yield* SqlClient.SqlClient
+      const owner = yield* Seed.owner()
+      const id = yield* Seed.session(owner)
+      const other = yield* Seed.space(owner.organizationId)
+      yield* sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`set local session_replication_role = 'replica'`
+          yield* sql`update brain set space_id = ${other} where id = (select brain_id from agent_session where id = ${id})`
+        }),
+      )
+      expect((yield* sessions.create(actorOf(owner), { id, spaceId: owner.spaceId }).pipe(Effect.flip))._tag).toBe(
+        "Primitive.Conflict",
+      )
+    }),
+  )
+
   it.live("creating again with the same ID is safe for its creator and a conflict for anyone else", () =>
     Effect.gen(function* () {
       const sessions = yield* Session.Service

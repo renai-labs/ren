@@ -12,6 +12,7 @@ Postgres access: Drizzle tables, migrations, connection layers and isolated test
 - `src/auth-database.ts`: `AuthDatabase.Service`, a Promise-based Drizzle instance (`bun-sql`) used only by Better Auth.
 - `test/lib/testing.ts` (`@ren/db/testing`): `Testing.layer`, which creates an isolated database, applies migrations, and drops it afterwards.
 - `migration/`: generated SQL migrations.
+- `script/check-machine-owners.sql`: read-only check before migrating to `machine`. Both counts must be zero.
 
 ## What does not
 

@@ -473,7 +473,11 @@ export const layer = Layer.effect(
                 const existing = yield* sessions
                   .get(input.id)
                   .pipe(Effect.mapError(() => new Primitive.Conflict({ message: "This session ID is unavailable." })))
-                if (existing.createdBy !== actor.userId || existing.spaceId !== input.spaceId)
+                if (
+                  existing.organizationId !== actor.organizationId ||
+                  existing.createdBy !== actor.userId ||
+                  existing.spaceId !== input.spaceId
+                )
                   return yield* new Primitive.Conflict({ message: "A session with this ID already exists." })
                 const stored = yield* Schema.decodeUnknownEffect(Session.StartInput)(
                   (yield* read(actor, input.id)).session.start_input ?? { sessionId: input.id, harness: "opencode" },

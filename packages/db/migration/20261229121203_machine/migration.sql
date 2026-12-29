@@ -14,6 +14,15 @@ BEGIN
       IF current_setting('server_version_num')::integer >= 170000 THEN
         PERFORM set_config('transaction_timeout', '10s', true);
       END IF;
+      IF EXISTS (
+        SELECT 1 FROM agent_session s JOIN brain b ON b.id = s.brain_id
+        WHERE (s.organization_id, s.space_id) <> (b.organization_id, b.space_id)
+      ) THEN
+        RAISE EXCEPTION 'A chat and its brain have different owners. Check ownership before migrating.';
+      END IF;
+      IF EXISTS (SELECT 1 FROM brain b JOIN environment e ON e.id = 'env_' || substr(b.id, 5)) THEN
+        RAISE EXCEPTION 'Machine identifiers are not distinct. Check ownership before migrating.';
+      END IF;
       RETURN;
     EXCEPTION WHEN lock_not_available THEN
       PERFORM pg_sleep(0.5);
