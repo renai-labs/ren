@@ -55,6 +55,7 @@ test("the comparison names each row and column that differs, and no value", asyn
           `update environment set target = '{"environmentTemplateId":"tpl_2"}' where id = 'env_h'`,
           "delete from machine where id = 'mch_idle'",
           "delete from session_environment where session_id = 'ses_a'",
+          "update session_environment set space_id = 'spc_2' where session_id = 'ses_b'",
           "update space set hand_placement = 'remote', hand_template_id = 'tpl_1' where id = 'spc_2'",
         ]),
       )
@@ -63,6 +64,7 @@ test("the comparison names each row and column that differs, and no value", asyn
         { in_table: "machine", id: "mch_h", difference: "target" },
         { in_table: "machine", id: "mch_idle", difference: "only in the old table" },
         { in_table: "session_hand", id: "ses_a", difference: "only in the new table" },
+        { in_table: "session_hand", id: "ses_b", difference: "space_id" },
         { in_table: "space", id: "spc_2", difference: "hand_template_id" },
       ])
     }),

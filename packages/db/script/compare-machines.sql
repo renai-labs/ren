@@ -33,7 +33,7 @@ WITH old_row AS (
   FROM environment e JOIN machine_template t ON t.id = e.environment_template_id
   UNION ALL
   SELECT 'session_hand', h.session_id, jsonb_build_object(
-    'template_id', h.environment_template_id, 'machine_id', 'mch_' || substr(h.environment_id, 5),
+    'space_id', h.space_id, 'template_id', h.environment_template_id, 'machine_id', 'mch_' || substr(h.environment_id, 5),
     'target', ren_template_key(h.target, 'environmentTemplateId', 'machineTemplateId'),
     'reserved_until', h.reserved_until, 'created_at', h.created_at)
   FROM session_environment h JOIN agent_session s ON s.id = h.session_id
@@ -44,7 +44,8 @@ WITH old_row AS (
 ), new_row AS (
   SELECT 'machine' AS in_table, m.id, to_jsonb(m) - 'id' - 'phase_since' AS columns FROM machine m
   UNION ALL
-  SELECT 'session_hand', h.session_id, to_jsonb(h) - 'id' - 'session_id' - 'state' - 'folder' FROM session_hand h
+  SELECT 'session_hand', h.session_id, (to_jsonb(h) - 'id' - 'session_id' - 'state' - 'folder') || jsonb_build_object('space_id', s.space_id)
+  FROM session_hand h JOIN agent_session s ON s.id = h.session_id
   WHERE h.state = 'current'
   UNION ALL
   SELECT 'space', p.id, jsonb_build_object('hand_template_id', p.hand_template_id) FROM space p

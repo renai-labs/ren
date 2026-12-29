@@ -228,7 +228,7 @@ export const newer = {
   bindChat: {
     statements: [
       lockHands("ses_c"),
-      template("machine_template", "share"),
+      `${template("machine_template", "share")} nowait`,
       `insert into session_hand (id, session_id, template_id, target)
        select 'shd_' || gen_random_uuid(), id, 'tpl_1', ${newTarget()} from agent_session where id = 'ses_c'
        on conflict (session_id) where state = 'current' do nothing`,

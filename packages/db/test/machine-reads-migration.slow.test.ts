@@ -48,7 +48,8 @@ const race = Effect.fnUntraced(function* (
     if (
       Result.isFailure(result) &&
       result.failure.reason._tag === "LockTimeoutError" &&
-      (request === ServerRequests.newer.renewHands ||
+      (request === ServerRequests.newer.bindChat ||
+        request === ServerRequests.newer.renewHands ||
         request === ServerRequests.newer.applyHand ||
         request === ServerRequests.newer.applyNoHand)
     ) {
