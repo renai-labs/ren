@@ -1,4 +1,4 @@
-import { expect } from "bun:test"
+import { expect, test } from "bun:test"
 import { Bundle } from "@ren/schema/bundle"
 import { ConfigProvider, Effect, FileSystem, Path, Schema } from "effect"
 import { BunServices } from "@effect/platform-bun"
@@ -33,8 +33,13 @@ const built = Effect.fnUntraced(function* (changes: ReadonlyArray<readonly [Bund
   return out
 })
 
-const publish = (out: string, config: Readonly<Record<string, string>>, run = 1) =>
-  PublishBundles.publish(out).pipe(
+const publish = (
+  out: string,
+  config: Readonly<Record<string, string>>,
+  run = 1,
+  options: { readonly initial?: boolean } = {},
+) =>
+  PublishBundles.publish(out, options).pipe(
     Effect.scoped,
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: String(run) }))),
   )
@@ -63,16 +68,31 @@ const old = [
 ]
 
 const check = (config: Readonly<Record<string, string>>) =>
-  PublishBundles.check.pipe(
+  PublishBundles.check("forward").pipe(
     Effect.scoped,
     Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: "1" }))),
   )
 
+test("only an absent manifest at bootstrap can start without a machine release", () => {
+  const read = (text: string | undefined, mode: "initial" | "forward" | "server") =>
+    Effect.runSync(PublishBundles.release(text, mode, 1).pipe(Effect.result))._tag
+  expect(read(undefined, "initial")).toBe("Success")
+  expect(read(undefined, "forward")).toBe("Failure")
+  expect(read(undefined, "server")).toBe("Failure")
+  for (const mode of ["initial", "forward", "server"] as const) {
+    expect(read("{}", mode)).toBe("Failure")
+    expect(read(JSON.stringify({ devicePrograms: [] }), mode)).toBe("Failure")
+  }
+  expect(read(JSON.stringify({ bundles: old }), "server")).toBe("Failure")
+  expect(read(JSON.stringify({ bundles: old }), "forward")).toBe("Success")
+  expect(read(JSON.stringify({ parts: Bundle.kinds.map((kind) => part(kind, "a0", kind)) }), "server")).toBe("Success")
+})
+
 it.live("the server can roll out to an empty bucket before the first publish", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    yield* check(bucket.config)
-    const parts = yield* publish(yield* built([]), bucket.config)
+    expect((yield* check(bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+    const parts = yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 1 })
   }),
 )
@@ -136,7 +156,7 @@ it.live("a revert keeps the original archive and the checksum of links signed be
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
     const original = part("brain", "b1", "first build")
-    const first = yield* publish(yield* built([[original, "first build"]]), bucket.config)
+    const first = yield* publish(yield* built([[original, "first build"]]), bucket.config, 1, { initial: true })
     yield* publish(yield* built([[part("brain", "b2", "second"), "second"]]), bucket.config, 2)
     yield* publish(yield* built([[part("brain", "b1", "rebuilt"), "rebuilt"]]), bucket.config, 3)
     expect(yield* bucket.text(Bundle.keyOf(original))).toBe("first build")
@@ -149,7 +169,7 @@ it.live("a publisher that first reads after a later release cannot move the poin
     const bucket = yield* TestBundles.bucket
     const old = yield* built([])
     const next = yield* built([[part("brain", "b2", "next"), "next"]])
-    const parts = yield* publish(next, bucket.config, 2)
+    const parts = yield* publish(next, bucket.config, 2, { initial: true })
     expect((yield* publish(old, bucket.config, 1).pipe(Effect.result))._tag).toBe("Failure")
     expect(yield* currentIn(bucket)).toEqual({ parts, partsRun: 2 })
   }),
@@ -159,7 +179,7 @@ it.live("a rerun can repeat its own release but cannot publish different version
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
     const out = yield* built([])
-    const parts = yield* publish(out, bucket.config)
+    const parts = yield* publish(out, bucket.config, 1, { initial: true })
     expect(yield* publish(out, bucket.config)).toEqual(parts)
     const other = yield* built([[part("brain", "b2", "other"), "other"]])
     expect((yield* publish(other, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
@@ -197,7 +217,7 @@ const afterRead = Effect.fnUntraced(function* (endpoint: string, write: Effect.E
 it.live("a write of another job between the read and the write of a publish stays", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    const first = yield* publish(yield* built([]), bucket.config)
+    const first = yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     const endpoint = yield* afterRead(
       bucket.config.BUNDLE_ENDPOINT,
       bucket.put(Bundle.manifestKey, JSON.stringify({ parts: first, partsRun: 1, devicePrograms: ["theirs"] })),
@@ -211,7 +231,7 @@ it.live("a write of another job between the read and the write of a publish stay
 it.live("a late publisher cannot replace the winning manifest or its archive of a shared version", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    yield* publish(yield* built([]), bucket.config)
+    yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     const shared = part("starter", "a1", "winner")
     const winner = yield* built([
       [shared, "winner"],
@@ -237,7 +257,7 @@ it.live("a newer deploy of unchanged versions also stops a publisher already in 
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
     const out = yield* built([])
-    const parts = yield* publish(out, bucket.config)
+    const parts = yield* publish(out, bucket.config, 1, { initial: true })
     const endpoint = yield* afterRead(bucket.config.BUNDLE_ENDPOINT, publish(out, bucket.config, 3))
     const other = yield* built([[part("brain", "b2", "other"), "other"]])
     expect((yield* publish(other, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }, 2).pipe(Effect.result))._tag).toBe(
@@ -250,7 +270,7 @@ it.live("a newer deploy of unchanged versions also stops a publisher already in 
 it.live("an archive that changed after the build cannot become current", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    const first = yield* publish(yield* built([]), bucket.config)
+    const first = yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     const out = yield* built([[part("brain", "b2", "expected"), "damaged"]])
     expect((yield* publish(out, bucket.config, 2).pipe(Effect.result))._tag).toBe("Failure")
     expect(yield* currentIn(bucket)).toEqual({ parts: first, partsRun: 1 })
@@ -260,7 +280,7 @@ it.live("an archive that changed after the build cannot become current", () =>
 it.live("an incomplete build cannot replace working downloads", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    const first = yield* publish(yield* built([]), bucket.config)
+    const first = yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     const out = yield* built([])
     yield* Effect.promise(() => Bun.write(join(out, Bundle.manifestKey), JSON.stringify({ parts: first.slice(1) })))
     expect((yield* publish(out, bucket.config, 2).pipe(Effect.result))._tag).toBe("Failure")
@@ -271,7 +291,7 @@ it.live("an incomplete build cannot replace working downloads", () =>
 it.live("an archive that does not reach the storage leaves current.json as it was", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    yield* publish(yield* built([]), bucket.config)
+    yield* publish(yield* built([]), bucket.config, 1, { initial: true })
     const before = yield* bucket.text(Bundle.manifestKey)
     const out = yield* built([[part("brain", "b2", "next brain"), "next brain"]])
     yield* Effect.promise(() => Bun.file(`${out}/${Bundle.keyOf(part("brain", "b2", ""))}`).delete())
