@@ -1,0 +1,71 @@
+import { expect, test } from "bun:test"
+import { Effect } from "effect"
+import { SqlClient } from "effect/sql"
+import { CompareMachines } from "./lib/compare-machines.js"
+import { Migration } from "./lib/migration.js"
+import { ServerRequests } from "./lib/server-requests.js"
+
+const all = (sql: SqlClient.SqlClient, statements: ReadonlyArray<string>) =>
+  Effect.forEach(statements, (statement) => sql.unsafe(statement), { discard: true })
+
+const statementsOf = (text: string) => text.split(";").filter((statement) => statement.trim().length > 0)
+
+const seeded = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, run: Effect.Effect<void>) {
+  yield* all(sql, statementsOf(ServerRequests.seed))
+  yield* all(sql, statementsOf(ServerRequests.reset))
+  yield* run
+})
+
+test("each request of a new server, of an older one after a revert, and of a new one again leaves equal rows", async () => {
+  await Migration.before("machine_reads", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seeded(sql, run)
+      const requests = [ServerRequests.newer, ServerRequests.older, ServerRequests.newer].flatMap((server) =>
+        Object.entries<ServerRequests.Request>(server),
+      )
+      yield* Effect.forEach(
+        requests,
+        ([name, request], index) =>
+          Effect.gen(function* () {
+            // oxlint-disable-next-line ren/no-comments -- Each server starts with the rows that the one before it left; a request that removed a row that the next ones need puts it back first.
+            if (name === "deleteChat" || name.startsWith("remove"))
+              yield* all(sql, statementsOf(ServerRequests.reset))
+            yield* sql.withTransaction(all(sql, request.statements))
+            expect({ index, name, differences: yield* CompareMachines.run(sql) }).toEqual({
+              index,
+              name,
+              differences: [],
+            })
+          }),
+        { discard: true },
+      )
+    }),
+  )
+}, 20_000)
+
+test("the comparison names each row and column that differs, and no value", async () => {
+  await Migration.before("machine_reads", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seeded(sql, run)
+      yield* sql.withTransaction(
+        all(sql, [
+          "set local session_replication_role = 'replica'",
+          "update brain set phase = 'failed', failure = 'secret' where id = 'brn_b'",
+          `update environment set target = '{"environmentTemplateId":"tpl_2"}' where id = 'env_h'`,
+          "delete from machine where id = 'mch_idle'",
+          "delete from session_environment where session_id = 'ses_a'",
+          "update space set hand_placement = 'remote', hand_template_id = 'tpl_1' where id = 'spc_2'",
+        ]),
+      )
+      expect(yield* CompareMachines.run(sql)).toEqual([
+        { in_table: "machine", id: "mch_b", difference: "failure, phase" },
+        { in_table: "machine", id: "mch_h", difference: "target" },
+        { in_table: "machine", id: "mch_idle", difference: "only in the old table" },
+        { in_table: "session_hand", id: "ses_a", difference: "only in the new table" },
+        { in_table: "space", id: "spc_2", difference: "hand_template_id" },
+      ])
+    }),
+  )
+}, 20_000)

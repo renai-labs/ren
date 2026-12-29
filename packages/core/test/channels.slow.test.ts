@@ -1,8 +1,6 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
-import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { Brain } from "@ren/schema/brain"
-import { eq } from "drizzle-orm"
 import { Deferred, Effect, Layer } from "effect"
 import { ChannelFixture } from "./lib/channel-fixture.js"
 import { testEffect } from "./lib/effect.js"
@@ -16,13 +14,13 @@ describe("Channels on brains", () => {
   onBrains.live("a failed brain stops the run: 👀 becomes a failure and one fixed notice links to the chat", () =>
     Effect.gen(function* () {
       const subject = yield* ChannelFixture.routed
-      const database = yield* Database.Service
       const outbox = yield* ChannelFixture.Outbox
       const sessionId = yield* Seed.session(subject.owner)
-      yield* database.db
-        .update(Database.Schema.brain)
-        .set({ phase: "failed", failures: 3, failure: "the template is broken" })
-        .where(eq(Database.Schema.brain.id, Brain.ofSession(sessionId)))
+      yield* Seed.updateMachine(Brain.ofSession(sessionId), {
+        phase: "failed",
+        failures: 3,
+        failure: "the template is broken",
+      })
       const found = ChannelFixture.event(subject.install)
       yield* ChannelFixture.thread(subject.owner.organizationId, found, sessionId)
       yield* ChannelFixture.receive(ChannelFixture.delivery(found))

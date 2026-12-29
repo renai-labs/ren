@@ -31,17 +31,17 @@ export const where: ReadonlyMap<string, SQL> = new Map([
 ])
 
 export const hand = (
-  row: Pick<typeof Database.Schema.space.$inferSelect, "hand_placement" | "environment_template_id">,
+  row: Pick<typeof Database.Schema.space.$inferSelect, "hand_placement" | "hand_template_id">,
 ): Space.Hand => {
   if (row.hand_placement === "none") return { placement: "none" }
-  if (row.hand_placement === "remote" && row.environment_template_id)
-    return { placement: "remote", environmentTemplateId: row.environment_template_id }
+  if (row.hand_placement === "remote" && row.hand_template_id)
+    return { placement: "remote", environmentTemplateId: row.hand_template_id }
   return { placement: "colocated" }
 }
 
 export const handColumns = (hand: Space.Hand) => ({
   hand_placement: hand.placement,
-  environment_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+  hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
 })
 
 export const brainMachine = (
@@ -55,7 +55,7 @@ export const brainMachine = (
 export const machines = (
   row: Pick<
     typeof Database.Schema.space.$inferSelect,
-    "brain_provider" | "brain_template_id" | "hand_placement" | "environment_template_id"
+    "brain_provider" | "brain_template_id" | "hand_placement" | "hand_template_id"
   >,
   deploymentProvider: MachineProvider.ID | null,
 ) => ({ brain: brainMachine(row, deploymentProvider), hand: hand(row) })

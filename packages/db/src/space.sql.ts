@@ -43,8 +43,6 @@ export const space = pgTable(
     brain_template_id: text().$type<MachineTemplate.ID>(),
     hand_placement: text().$type<Space.Hand["placement"]>().notNull().default("colocated"),
     // oxlint-disable-next-line ren/no-comments -- No foreign key: environment.sql.ts already references space. Templates are archived, never deleted, and archiving one that a space uses is refused.
-    environment_template_id: text().$type<MachineTemplate.ID>(),
-    // oxlint-disable-next-line ren/no-comments -- The new name of environment_template_id. A trigger keeps the two equal.
     hand_template_id: text().$type<MachineTemplate.ID>(),
     // oxlint-disable-next-line ren/no-comments -- The number of the brain and hand settings. Each change of them takes the next; a brain records the number it applied at its last start or wake.
     compute_revision: integer().notNull().default(0),
@@ -65,11 +63,11 @@ export const space = pgTable(
       .on(table.organization_id, table.owner_user_id)
       .where(sql`${table.kind} = 'private' and ${table.archived_at} is null`),
     check("space_kind_check", sql`${table.kind} in ('shared', 'private')`),
-    index("space_environment_template_id_idx").on(table.environment_template_id),
+    index("space_hand_template_id_idx").on(table.hand_template_id),
     index("space_brain_template_id_idx").on(table.brain_template_id),
     check(
       "space_hand_check",
-      sql`case ${table.hand_placement} when 'remote' then ${table.environment_template_id} is not null when 'colocated' then ${table.environment_template_id} is null when 'none' then ${table.environment_template_id} is null else false end`,
+      sql`case ${table.hand_placement} when 'remote' then ${table.hand_template_id} is not null when 'colocated' then ${table.hand_template_id} is null when 'none' then ${table.hand_template_id} is null else false end`,
     ),
     check("space_owner_check", sql`(${table.kind} = 'private') = (${table.owner_user_id} is not null)`),
     check(

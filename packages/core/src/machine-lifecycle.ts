@@ -64,10 +64,7 @@ export const timing = {
   silentCount: Duration.minutes(10),
 }
 
-// oxlint-disable-next-line ren/no-comments -- Only a machine that a person connects is offline, and it has no managed lifecycle.
-export type Phase = Exclude<Machine.Phase, "offline">
-
-// oxlint-disable-next-line ren/no-comments -- The columns of a managed machine's row. Each kind of machine keeps them in its own table under these names.
+// oxlint-disable-next-line ren/no-comments -- The columns of a managed machine's row, under the id that its owner uses: a brain's, or the machine's own.
 export interface Row<Id extends string> {
   readonly id: Id
   readonly organization_id: Auth.OrganizationID
@@ -81,7 +78,7 @@ export interface Row<Id extends string> {
   readonly url: string | null
   readonly generation: number
   readonly run_epoch: number
-  readonly phase: Phase
+  readonly phase: Machine.Phase
   readonly failures: number
   readonly failure: string | null
   readonly keep_alive_until: Date | null
@@ -95,7 +92,7 @@ export interface Row<Id extends string> {
 }
 
 export interface TemplateConfig {
-  readonly environmentTemplateId: MachineTemplate.ID
+  readonly machineTemplateId: MachineTemplate.ID
   readonly config: Schema.Json
   // oxlint-disable-next-line ren/no-comments -- The system image the template's image was built on. Only a new machine changes it.
   readonly system: string | null
@@ -112,7 +109,7 @@ export interface Definition<Id extends string, R extends Row<Id>, Target, E> {
   readonly kind: MachineProvider.Labels["kind"]
   readonly egress: MachineEgress.Interface
   // oxlint-disable-next-line ren/no-comments -- The row as the egress and the provider labels know it.
-  readonly workload: (row: Pick<R, "id" | "generation">) => Workload.Info
+  readonly workload: (row: R) => Workload.Info
   // oxlint-disable-next-line ren/no-comments -- The provider of the row's machine: the one that made it, or for a new machine the one its owner chose.
   readonly providerOf: (row: R) => Effect.Effect<MachineProvider.Provider>
   readonly bootWithin: Duration.Duration
@@ -172,7 +169,7 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   return "unknown" as const
 }
 
-const startKinds: Readonly<Partial<Record<Phase, string>>> = {
+const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
   creating: "new",
   booting: "new",
   replacing: "replace",
@@ -211,7 +208,7 @@ const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, pr
     Option.filter(
       desired.image,
       (found) =>
-        from?.environmentTemplateId === found.template.environmentTemplateId && from.system === found.template.system,
+        from?.machineTemplateId === found.template.machineTemplateId && from.system === found.template.system,
     ),
     (found) => (from ? provider.stepsBetween(from.config, found.template.config) : Option.none()),
   )
@@ -223,7 +220,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   const noun = names.noun
   const egress = definition.egress
   const isBehindEgress = (provider: MachineProvider.Provider) => egress.enabled && provider.canEgress
-  const retire = (row: Pick<R, "id" | "generation">) => egress.retire(definition.workload(row))
+  const retire = (row: R) => egress.retire(definition.workload(row))
   const read = (id: Id) =>
     Effect.flatMap(
       definition.find(id),
@@ -283,7 +280,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   })
 
   // oxlint-disable-next-line ren/no-comments -- True when this failure was the last one allowed, so the machine is now `failed`.
-  const fail = Effect.fnUntraced(function* (row: R, reason: string, next: Phase) {
+  const fail = Effect.fnUntraced(function* (row: R, reason: string, next: Machine.Phase) {
     const failures = row.failures + 1
     yield* Effect.logWarning(`${noun} ${row.id} failed (${failures}/${timing.failures}): ${reason}`)
     if (failures < timing.failures) {
@@ -355,9 +352,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     const created = yield* provider
       .create({
         labels: {
-          kind: definition.kind,
-          id: row.id,
-          generation: row.generation,
+          ...definition.workload(row),
           organizationId: row.organization_id,
           spaceId: row.space_id,
         },
@@ -651,13 +646,16 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     failed: () => Effect.succeed(true),
     stopped: () => Effect.succeed(true),
     capacity: (row) => update(row.id, { phase: row.binding ? "resuming" : "creating" }).pipe(Effect.as(false)),
-  } satisfies Record<Phase, (row: R) => Effect.Effect<boolean, unknown>>
+  } satisfies Record<Exclude<Machine.Phase, "offline">, (row: R) => Effect.Effect<boolean, unknown>>
 
   // oxlint-disable-next-line ren/no-comments -- True when the run is done: the machine is ready or failed, or its row was deleted meanwhile.
   const step = Effect.fn(`${name}.step`)(function* (id: Id) {
     const found = yield* definition.find(id)
     if (Option.isNone(found)) return true
-    return yield* phases[found.value.phase](found.value)
+    const phase = found.value.phase
+    // oxlint-disable-next-line ren/no-comments -- Only a machine that a person connects goes offline, and Ren does not run that one.
+    if (phase === "offline") return yield* Effect.die(new Error(`${noun} ${id} is offline`))
+    return yield* phases[phase](found.value)
   })
 
   // oxlint-disable-next-line ren/no-comments -- The body of the kind's durable run: steps until the machine is ready or failed.
@@ -720,7 +718,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       return { _tag: "Failed", reason: row.failure ?? `The ${noun.toLowerCase()} failed` } as const
     if (row.phase === "failed") yield* restart(row, row.retries + 1)
     yield* ensure(id)
-    const shown: Partial<Record<Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
+    const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
     return { _tag: "Starting", phase: shown[row.phase] ?? row.phase } as const
   })
 

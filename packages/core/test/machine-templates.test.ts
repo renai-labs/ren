@@ -283,13 +283,10 @@ describe("MachineTemplates", () => {
       const setup = yield* team()
       const old = yield* templates.create(setup.admin, input)
       const next = yield* templates.create(setup.admin, { ...input, name: "Next" })
-      yield* database.db.insert(Database.Schema.brain).values({
-        id: Brain.ID.create(),
-        organization_id: setup.organizationId,
-        space_id: setup.space.id,
-        scope: "session",
-        image_template: { environmentTemplateId: old.id, config: {}, system: null },
-      })
+      yield* Seed.brain(
+        { organizationId: setup.organizationId, spaceId: setup.space.id, brainId: Brain.ID.create(), scope: "session" },
+        { image_template: { machineTemplateId: old.id, config: {}, system: null } },
+      )
       yield* database.db
         .update(Database.Schema.space)
         .set({ brain_template_id: next.id })
@@ -314,7 +311,7 @@ describe("MachineTemplates", () => {
       const applied = yield* hands.access(session, { _tag: "Remote" })
       yield* database.db
         .update(Database.Schema.space)
-        .set({ hand_placement: "remote", environment_template_id: next.id })
+        .set({ hand_placement: "remote", hand_template_id: next.id })
         .where(eq(Database.Schema.space.id, setup.space.id))
       expect(yield* templates.archive(setup.admin, old.id).pipe(Effect.flip)).toMatchObject({
         _tag: "Primitive.Conflict",
@@ -598,13 +595,13 @@ describe("MachineTemplates", () => {
       const setup = yield* team()
       const label = `running-${crypto.randomUUID()}`
       const id = MachineTemplate.ID.create()
-      yield* database.db.insert(Database.Schema.environment_template).values({
+      yield* database.db.insert(Database.Schema.machine_template).values({
         id,
         organization_id: setup.organizationId,
         name: "Running",
         provider: MachineProvider.ID.make("built"),
         config: { label },
-        sessions_per_environment: 8,
+        sessions_per_machine: 8,
         build_status: "building",
         config_version: 3,
         build_id: label,
@@ -629,13 +626,13 @@ describe("MachineTemplates", () => {
         const setup = yield* team()
         const label = `system-${crypto.randomUUID()}`
         const id = MachineTemplate.ID.create()
-        yield* database.db.insert(Database.Schema.environment_template).values({
+        yield* database.db.insert(Database.Schema.machine_template).values({
           id,
           organization_id: setup.organizationId,
           name: "Old system",
           provider: MachineProvider.ID.make("built"),
           config: { label },
-          sessions_per_environment: 8,
+          sessions_per_machine: 8,
           build_status: "ready",
           image: "image-old",
           image_config: { label },
@@ -650,9 +647,9 @@ describe("MachineTemplates", () => {
           }),
         )
         const row = (yield* database.db
-          .select({ system: Database.Schema.environment_template.image_system })
-          .from(Database.Schema.environment_template)
-          .where(eq(Database.Schema.environment_template.id, id))).at(0)
+          .select({ system: Database.Schema.machine_template.image_system })
+          .from(Database.Schema.machine_template)
+          .where(eq(Database.Schema.machine_template.id, id))).at(0)
         expect(row?.system).toBe("ren-brain:sys2")
       }),
   )
@@ -665,13 +662,13 @@ describe("MachineTemplates", () => {
         const setup = yield* team()
         const label = `overlap-${crypto.randomUUID()}`
         const id = MachineTemplate.ID.create()
-        yield* database.db.insert(Database.Schema.environment_template).values({
+        yield* database.db.insert(Database.Schema.machine_template).values({
           id,
           organization_id: setup.organizationId,
           name: "Older Ren",
           provider: MachineProvider.ID.make("built"),
           config: { label },
-          sessions_per_environment: 8,
+          sessions_per_machine: 8,
           build_status: "ready",
           image: "image-old",
           image_config: { label },
@@ -681,9 +678,9 @@ describe("MachineTemplates", () => {
         yield* Deferred.succeed(gate(label), undefined)
         expect(yield* settled(id, setup.admin)).toMatchObject({ buildStatus: "ready", image: `image-${label}` })
         const row = (yield* database.db
-          .select({ system: Database.Schema.environment_template.image_system })
-          .from(Database.Schema.environment_template)
-          .where(eq(Database.Schema.environment_template.id, id))).at(0)
+          .select({ system: Database.Schema.machine_template.image_system })
+          .from(Database.Schema.machine_template)
+          .where(eq(Database.Schema.machine_template.id, id))).at(0)
         expect(row?.system).toBe("ren-brain:sys2")
       }),
   )
@@ -694,13 +691,13 @@ describe("MachineTemplates", () => {
       const setup = yield* team()
       const label = `left-${crypto.randomUUID()}`
       const id = MachineTemplate.ID.create()
-      yield* database.db.insert(Database.Schema.environment_template).values({
+      yield* database.db.insert(Database.Schema.machine_template).values({
         id,
         organization_id: setup.organizationId,
         name: "Left",
         provider: MachineProvider.ID.make("built"),
         config: { label },
-        sessions_per_environment: 8,
+        sessions_per_machine: 8,
         build_status: "queued",
         config_version: 3,
       })

@@ -1,7 +1,6 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
 import { Identifier } from "@ren/schema/identifier"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
@@ -29,16 +28,7 @@ describe("SessionRunner", () => {
         .set({ brain_scope: "session" })
         .where(eq(Database.Schema.space.id, second.spaceId))
       const template = yield* Seed.machineTemplate(first.organizationId)
-      const hand = Hand.ID.create()
-      yield* database.db.insert(Database.Schema.environment).values({
-        id: hand,
-        space_id: first.spaceId,
-        environment_template_id: template,
-        target: Seed.version(template),
-        generation: 3,
-        phase: "ready",
-        binding: { instance: "first" },
-      })
+      const hand = yield* Seed.hand(first.spaceId, template)
       const other = Brain.ID.create()
       yield* database.db.insert(Database.Schema.brain).values({
         id: other,

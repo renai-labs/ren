@@ -1,5 +1,6 @@
 import type { Auth } from "@ren/schema/auth"
 import type { Bundle } from "@ren/schema/bundle"
+import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
@@ -10,7 +11,7 @@ import { organization } from "./auth.sql.js"
 import { machine_template } from "./machine-template.sql.js"
 import { space } from "./space.sql.js"
 
-// oxlint-disable-next-line ren/no-comments -- Every computer that Ren tracks. Triggers copy each write of the machine columns of brain, environment and session_environment to this table and to session_hand. The code does not read them yet.
+// oxlint-disable-next-line ren/no-comments -- Every computer that Ren tracks. A server from before this table still uses the machine columns of brain, and environment and session_environment, so triggers copy each write both ways. Write a row only after its lock (MachineRows).
 export const machine = pgTable(
   "machine",
   {
@@ -28,7 +29,7 @@ export const machine = pgTable(
       .$type<MachineTemplate.ID>()
       .references(() => machine_template.id, { onDelete: "cascade" }),
     // oxlint-disable-next-line ren/no-comments -- The env_ id of a machine from before this table. While it is set, everything outside this table uses it: the hand token, the egress login, the labels at the provider and the variables on the machine.
-    old_id: text(),
+    old_id: text().$type<Hand.ID>(),
     phase: text().$type<Machine.Phase>().notNull().default("creating"),
     phase_since: timestamp().defaultNow().notNull(),
     generation: integer().notNull().default(1),
