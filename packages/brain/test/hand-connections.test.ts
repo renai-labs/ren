@@ -328,6 +328,7 @@ it.effect("a refresh that Ren answers with no access stops the pending write and
   Effect.gen(function* () {
     const url = yield* TestHand.url
     const opens = yield* Ref.make(0)
+    const down = yield* Ref.make(false)
     const hands = yield* handsWith(
       opening((id) =>
         Ref.getAndUpdate(opens, (count) => count + 1).pipe(
@@ -336,7 +337,7 @@ it.effect("a refresh that Ren answers with no access stops the pending write and
               ? Clock.currentTimeMillis.pipe(
                   Effect.flatMap((issuedAt) => accessAt(url, { issuedAt, lifetimeMs: 600_000 })),
                 )
-              : Effect.fail(noAccess(id)),
+              : Ref.get(down).pipe(Effect.flatMap((isDown) => Effect.fail(isDown ? renDown(id) : noAccess(id)))),
           ),
         ),
       ),
@@ -345,6 +346,11 @@ it.effect("a refresh that Ren answers with no access stops the pending write and
     yield* TestClock.adjust(Duration.minutes(7))
     const write = yield* Effect.flip(connection.client["files.write"]({ path: "revoked", bytes: new Uint8Array() }))
     expect(HandConnections.failureOf(write)?.code).toBe("noHand")
+    yield* Ref.set(down, true)
+    const borrowed = yield* Effect.flip(connection.client["files.write"]({ path: "revoked", bytes: new Uint8Array() }))
+    expect(HandConnections.failureOf(borrowed)?.code).toBe("noHand")
+    expect(yield* Ref.get(opens)).toBe(2)
+    yield* Ref.set(down, false)
     expect(yield* Effect.promise(() => Bun.file(join(workspace, "revoked")).exists())).toBe(false)
     const error = yield* connect(hands).pipe(Effect.flip)
     expect(error.failure.code).toBe("noHand")
@@ -458,6 +464,91 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
 
 const where = (hands: HandConnections.Interface) => Effect.scoped(Effect.flatMap(connect(hands), which))
 
+it.effect("a held renewal gets its own deadline before a heartbeat or a kill uses the still valid token", () =>
+  Effect.gen(function* () {
+    const subject = yield* controlled(yield* accessAt(yield* TestHand.url, { issuedAt: 0, lifetimeMs: 90_000 }))
+    const connection = yield* connect(subject.hands)
+    yield* TestClock.adjust(Duration.seconds(59))
+    const command = yield* connection.client["process.spawn"]({ command: "cat", arguments: [], hasStdin: true })
+    yield* TestClock.adjust(Duration.seconds(1))
+    const gate = yield* subject.holdNextOpen
+    const id = command.id
+    const heartbeat = yield* Effect.forkScoped(connection.client["process.heartbeat"]({ id }))
+    yield* Deferred.await(gate.entered)
+    const kill = yield* Effect.forkScoped(connection.client["process.kill"]({ id, signal: "SIGKILL" }))
+    yield* TestClock.adjust(Duration.seconds(10))
+    yield* Fiber.join(heartbeat)
+    yield* Fiber.join(kill)
+    yield* Deferred.succeed(gate.release, undefined)
+    const events = yield* connection.client["process.output"]({ id }).pipe(Stream.runCollect)
+    expect(events.at(-1)).toMatchObject({ type: "exit", signal: "SIGKILL" })
+    expect(yield* connect(subject.hands)).toBe(connection)
+  }),
+)
+
+it.effect("a process keeps access across turns and expiry only while the device stays the same", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const generation = yield* Ref.make(1)
+    const link = yield* Probe.link
+    const hands = yield* handsWith(
+      opening(() =>
+        Effect.gen(function* () {
+          return yield* accessAt(url, {
+            issuedAt: yield* Clock.currentTimeMillis,
+            lifetimeMs: 20_000,
+            generation: yield* Ref.get(generation),
+          })
+        }),
+      ),
+      link.layer,
+    )
+    const first = yield* connect(hands)
+    const command = yield* first.client["process.spawn"]({ command: "cat", arguments: [], hasStdin: true })
+    const id = command.id
+    yield* hands.release(sessionId)
+    yield* TestClock.adjust(Duration.seconds(10))
+    const second = yield* connect(hands)
+    expect(second).not.toBe(first)
+    yield* first.client["process.heartbeat"]({ id })
+    yield* TestClock.adjust(Duration.seconds(11))
+    yield* first.client["process.heartbeat"]({ id })
+    yield* first.client["process.write"]({ id, data: new TextEncoder().encode("continued"), end: false })
+    const output = yield* first.client["process.output"]({ id }).pipe(Stream.runHead)
+    expect(Option.getOrUndefined(output)).toMatchObject({
+      type: "stdout",
+      bytes: new TextEncoder().encode("continued"),
+    })
+    expect(yield* connect(hands)).toBe(second)
+    yield* hands.release(sessionId)
+    yield* Ref.set(generation, 2)
+    expect((yield* connect(hands)).generation).toBe(2)
+    const before = yield* Ref.get(link.requests)
+    const stopped = yield* Effect.flip(first.client["process.heartbeat"]({ id }))
+    expect(HandConnections.failureOf(stopped)?.code).toBe("replaced")
+    expect(yield* Ref.get(link.requests)).toEqual(before)
+  }),
+)
+
+it.effect("a renewal for a previous turn that finds a replacement also stops the current turn's writes", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0, lifetimeMs: 30_000 }))
+    const first = yield* connect(subject.hands)
+    yield* subject.hands.release(sessionId)
+    yield* Ref.set(subject.current, yield* accessAt(url, { issuedAt: 0 }))
+    const second = yield* connect(subject.hands)
+    yield* TestClock.adjust(Duration.seconds(21))
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis }))
+    const error = yield* Effect.flip(first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }))
+    expect(HandConnections.failureOf(error)?.code).toBe("replaced")
+    const write = yield* Effect.flip(second.client["files.write"]({ path: "retired", bytes: new Uint8Array() }))
+    expect(HandConnections.failureOf(write)?.code).toBe("replaced")
+    expect(yield* Effect.promise(() => Bun.file(join(workspace, "retired")).exists())).toBe(false)
+    expect((yield* connect(subject.hands)).generation).toBe(2)
+  }),
+)
+
 it.effect("a lookup that finishes after a reset cannot replace or invalidate the next connection", () =>
   Effect.gen(function* () {
     const subject = yield* controlled(yield* accessAt(yield* TestHand.url, { issuedAt: 0 }))
@@ -515,14 +606,27 @@ it.effect("a changed address stops the pending call and the next call reaches th
 it.effect("a new generation at the same address stops a pending write before it can reach the old device", () =>
   Effect.gen(function* () {
     const url = yield* TestHand.url
-    const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0 }))
-    const held = yield* connect(subject.hands)
+    const initial = yield* accessAt(url, { issuedAt: 0 })
+    const next = yield* accessAt(url, { generation: 2, issuedAt: 420_000 })
+    const opens = yield* Ref.make(0)
+    const hands = yield* handsWith(
+      opening((id) =>
+        Effect.gen(function* () {
+          const count = yield* Ref.getAndUpdate(opens, (value) => value + 1)
+          if (count === 0) return initial
+          if (count === 2) return yield* renDown(id)
+          return next
+        }),
+      ),
+    )
+    const held = yield* connect(hands)
     yield* TestClock.adjust(Duration.minutes(7))
-    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis }))
-    const write = yield* Effect.flip(held.client["files.write"]({ path: "replaced", bytes: new Uint8Array() }))
-    expect(HandConnections.failureOf(write)).toMatchObject({ code: "replaced", kind: "check" })
+    const write = held.client["files.write"]({ path: "replaced", bytes: new Uint8Array() })
+    expect(HandConnections.failureOf(yield* Effect.flip(write))).toMatchObject({ code: "replaced", kind: "check" })
+    expect(HandConnections.failureOf(yield* Effect.flip(write))?.code).toBe("replaced")
     expect(yield* Effect.promise(() => Bun.file(join(workspace, "replaced")).exists())).toBe(false)
-    expect((yield* connect(subject.hands)).generation).toBe(2)
+    expect((yield* Effect.flip(connect(hands))).failure.code).toBe("renUnreachable")
+    expect((yield* connect(hands)).generation).toBe(2)
   }),
 )
 
