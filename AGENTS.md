@@ -18,9 +18,9 @@ This file has only the rules for all of Ren. Load the other instructions when yo
 
 - **Brain**: the agent loop that serves a session, or every session in a space. It serves the Brain API and the Chat API.
 - **Harness**: the agent runtime inside a brain, such as OpenCode.
-- **Host**: where a brain runs (`BrainHost`): a cell, which is a Durable Object, or a sandbox.
-- **Hand**: one running machine where a brain's tools run, served by an **executor**. A **MachineProvider** makes machines; a **MachineTemplate** is the saved config for one.
-- **Runtime**: a brain's harness, host, hand and scope. A space has one, and each session keeps the one it started with.
+- **Hand**: the computer where a brain's tools run, served by an **executor**.
+- **Machine**: one computer. It can be a brain, a hand or both. A **MachineProvider** makes machines; a **MachineTemplate** is the saved config for one.
+- **Runtime**: a brain's harness, machine, hand and scope. A space has one, and each session keeps the one it started with.
 
 ## Git
 
@@ -43,15 +43,15 @@ This repository is public. Code, comments, docs, tests, fixtures, commit message
 ## Layering
 
 - Runtime dependencies point from `schema` to `protocol`, `db` and `core`, and from those to `server`.
-- `brain-api` holds the internal contracts between Ren and a session's host, one per direction: `BrainApi` (`cell` serves, `core` calls) and `RenHostApi` (`server` serves, `cell` calls). It depends only on `schema`. `cell` depends only on `schema`, `telemetry`, `brain-api`, `environment-api`, `brain` and the Chat API (`@ren/protocol/chat`, which it serves to clients).
+- `brain` runs a chat's agent. It depends only on `schema`, `telemetry`, `brain-api`, `hand-api`, `opencode-transcript` and the Chat API (`@ren/protocol/chat`, which it serves to clients). Only `src/durable-object/` knows Cloudflare, `src/process/` starts a brain as a normal program, and only the OpenCode code knows OpenCode.
+- `brain-api` is the internal contract between Ren and a brain, one API per direction: `BrainApi` (`brain` serves, `core` calls) and `RenApi` (`server` serves, `brain` calls). It depends only on `schema`.
 - `hand-api` is the internal contract between a brain and a hand's executor, and the hand token Ren signs for it: it depends only on `schema`; `core` signs, `brain` calls and `executor` serves.
 - `executor` runs on a hand's machine and serves the Hand API. It depends only on `schema`, `telemetry` and `hand-api`.
-- `brain` holds brain code that is the same on every host and every harness: how a brain reaches its hand. It depends only on `schema` and `hand-api`.
-- `opencode-transcript` holds what Ren knows about OpenCode's storage: it syncs OpenCode's tables to Ren (`OpenCodeSync`), reads its rows and translates them into the Chat API types. It depends only on `schema`, `@opencode/schema` and `@opencode/core/session/info`. `cell` and `server` use it; `core` never imports it.
+- `opencode-transcript` holds what Ren knows about OpenCode's storage: it syncs OpenCode's tables to Ren (`OpenCodeSync`), reads its rows and translates them into the Chat API types. It depends only on `schema`, `@opencode/schema` and `@opencode/core/session/info`. `brain` and `server` use it; `core` never imports it.
 - `client` may depend only on `schema` and `protocol`. `chat` builds on `client`, `schema` and `protocol` and is the live chat runtime for every client platform. `sdk` builds on `client`; `cli` builds on `sdk`; `app` builds on `client`, `chat`, `schema`, `ui` and `util`, and uses `better-auth/client` for auth flows.
 - `mobile` is the iOS and Android app (Expo). It builds on `client`, `chat`, `schema` and `util`, never on `app` or `ui`: logic both apps need moves into the package that owns it.
 - `util` is browser-safe and imports nothing from Ren: generic helpers with a second user go there, Ren concepts go in `schema`.
-- `telemetry` is how a process sends telemetry: OTLP export from the standard `OTEL_*` variables, and PostHog's error reporter in `posthog.ts`, the only module that knows a telemetry vendor. It imports nothing from Ren. `core`, `server`, `cell` and `executor` use it; only a process's main file provides `PostHog.layer`.
+- `telemetry` is how a process sends telemetry: OTLP export from the standard `OTEL_*` variables, and PostHog's error reporter in `posthog.ts`, the only module that knows a telemetry vendor. It imports nothing from Ren. `core`, `server`, `brain` and `executor` use it; only a process's main file provides `PostHog.layer`.
 - `client`, `chat`, `sdk`, `cli`, `app`, `mobile` and `ui` never import `core`, `db`, `server`, `brain-api` or `hand-api`.
 - `httpapi-codegen` stays independent of every Ren package.
 - `repos/` holds read-only copies of external repositories. Prefer their patterns over memory or web search. Do not edit or import them. The one exception is `repos/iron-proxy`, Ren's egress: a subtree of iron-proxy (Go) that Ren builds on and edits, and a workspace (`@ren/egress`). See `repos/iron-proxy/AGENTS.md`.

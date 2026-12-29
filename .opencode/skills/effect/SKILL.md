@@ -42,7 +42,7 @@ Use the vendored Effect v4 source, not memory or older Effect v2/v3 examples.
 
 ## Testing patterns
 
-- Use `testEffect(layer)` for tests that exercise services, layers or scoped resources: from `@ren/core/testing` in core and server, and from `@ren/executor/testing` in executor, brain and cell.
+- Use `testEffect(layer)` for tests that exercise services, layers or scoped resources: from `@ren/core/testing` in core and server, and from `@ren/executor/testing` in executor and brain.
 - Use `it.live(...)` for the filesystem, child processes, HTTP servers, the database or real time.
 - Use `Testing.layer` from `@ren/db/testing` for database tests.
 - Run tests from package directories; never from the repo root.

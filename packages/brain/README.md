@@ -1,71 +1,56 @@
 # @ren/brain
 
-A session host: one Durable Object per session, on Cloudflare. Serves `BrainApi` to Ren; calls Ren's `RenHostApi`.
+The brain: it runs a chat's agent. It serves the Brain API to Ren and the Chat API to clients, calls the Ren API, and runs OpenCode as its harness. It runs as a normal program (on E2B, self-hosted Docker and a developer's machine) or as a Durable Object on Cloudflare.
 
-`SessionCell` delegates requests and alarms to Effect services. The internal Brain API is implemented by the OpenCode adapter. Client tokens reach only the Chat API (`/chat/*`, `src/chat.ts`), which the adapter serves by translating OpenCode (`src/harness/opencode/chat.ts`, `translate.ts`); every other route needs a server token.
+## Folders
 
-## Lifecycle
+| Folder                  | Contents                                                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `src/process/`          | Starts a brain as a normal program: `main.ts`, with its SQLite storage, jobs, machine health and telemetry        |
+| `src/durable-object/`   | Starts a brain on Cloudflare: the worker, the class `BrainObject`, and what OpenCode needs there                  |
+| `src/harness/opencode/` | The code for OpenCode, behind the `Harness` interface of `src/harness/harness.ts`                                 |
+| `src/hand/`             | How a brain reaches its hand through the Hand API                                                                 |
+| `src/`                  | Shared code. It knows neither Cloudflare nor E2B                                                                  |
+| `machine/`, `e2b/`      | `start.js`, which runs the brain and the executor on a machine, the bundles that machines download, and the image |
 
-`Harness.Service` owns one leased OpenCode instance. Concurrent acquisitions share the same open. A request holds its lease until its response body ends or the client disconnects. Reconciliation closes the host only when every session is idle, no request holds it, and no request arrived during that reconciliation.
+Lint keeps the borders: only `src/durable-object/` uses Cloudflare's types and imports, and only the OpenCode code uses `@opencode/*`.
 
-The alarm is persisted before waiting for running turns. A wait lasts at most the configured budget or the remaining question-park time. Interrupting an alarm interrupts its wait before releasing the host lease. A failed host disposal fails waiting and future acquisitions rather than opening another instance alongside an incompletely disposed one.
+## Shared code
 
-Start, send and API key changes share a semaphore. Model turns continue independently. An expiring API key replaces the stored one only when it expires later.
+- `brain.ts`: `Brain`, the runtime that both starts share: identity and variables (`Brain.Info`), activity, requests and the alarm.
+- `brain-routes.ts`: `BrainRoutes`, the Brain API. `chat.ts`: `Chat`, the Chat API.
+- `entry.ts`: checks the token and the size of each request. A client token reaches only `/chat/*`; every other path needs a Ren token.
+- `harness-users.ts`: `HarnessUsers`, one open harness and the requests that use it. A request uses it until its response ends or the client disconnects. A close waits until nobody uses it, and an open waits for the close.
+- `reconcile.ts`: what a chat needs after a restart: a queued message is sent again, an `Unfinished` turn continues, a question that nobody answers stops its turn.
+- `current-token.ts`: `CurrentToken`, the brain token that the brain shows to Ren. It is renewed in its last hour.
+- `ren-client.ts`: `RenClient`, how a brain asks Ren for a session's hand.
+- `hot-reload.ts`: gets settings, models, apps, memory and keys from Ren with a pull.
+- `sync.ts`, `restore.ts`: save chats to Ren and bring them back.
+- `code-update.ts`: installs newer bundles and restarts. A Durable Object cannot, so Cloudflare gives it new code.
 
-## Models
+## Hands
 
-`PUT /ren/models` takes a `Models.Access`: endpoints, each with a protocol, a base URL, an API key and its models. The cell stores it in Durable Object storage, so it survives a restart. If OpenCode is open, its endpoints and API keys apply at once; otherwise the next open applies them. Each endpoint becomes an OpenCode provider with the endpoint's id, and each model's efforts become its OpenCode variants. `start` and `send` answer `ModelsNotConfiguredError` (409) until access is stored, and while a stored key has expired; `BrainHost` then grants it and retries once. `DELETE /ren/models` removes the access and Ren's API keys; `BrainHost.revokeModels` calls it and revokes the keys at their source even when the cell cannot be reached.
+- `hand/access.ts`: `HandAccess`, how a brain gets a session's `Hand.Access` (`{ directory, url, token, expiresAt, generation }`). `open` fails with `NotFound` (the session has no hand) or `Unavailable` (Ren does not answer, or cannot give a hand). `RenClient` is the production one; `@ren/brain/testing` has fixed and in-memory ones.
+- `hand/connections.ts`: `HandConnections`, the executor connection of each session. Nothing connects before the first file or shell call. `release` drops the connection and renews the session's reservation on its hand, so the next call asks Ren again.
+- `hand/session.ts`: `HandSession`, a session's processes and files on its hand, with no harness in them. `harness/opencode/workspace-driver.ts` turns it into OpenCode's tools.
+- `hand/session/spawner.ts`: `HandSpawner`, a `ChildProcessSpawner` whose processes run on the hand.
 
-Access comes with a host token. When OpenCode finds an API key within five minutes of expiring, the cell posts the token to `${REN_URL}/host/models/refresh` and stores the fresh access and token it gets back, so a long turn or a re-sent message never runs on an expired key. Concurrent refreshes share one request. Without `REN_URL`, an expiring key is used until it expires. A model's variants are exactly its `efforts` from Ren's catalog: OpenCode adds none of its own, so every harness and Ren's new-chat picker show the same list.
+Rules:
 
-`app.version` identifies **Ren's cell package**, derived from this package's `package.json`. OpenCode dependency versions are pinned in the workspace catalog.
+- A token is renewed in its last five minutes, or in its last third if it lives less than 15 minutes. Concurrent calls share one renewal. When the executor refuses a token that looks valid, the brain gets a new one once and tries again.
+- When Ren does not answer, the old token is used while it is valid, and Ren is asked at most once in 30 seconds.
+- When the hand does not answer, the connection closes, so the next call asks Ren again. The failed call is not sent again.
+- The spawner follows a process's output from a cursor. It connects again every second when the stream drops or is silent for 15 seconds, and gives up when the executor no longer knows the process or was not heard from for 30 seconds.
 
-## Sync
+## Alarm of a Durable Object
 
-With `REN_URL`, each alarm first uploads the sessions that changed in the OpenCode tables to Ren, then reconciles. It reads `ctx.storage.sql` directly and never opens OpenCode for this. A step that is not drained sets the next alarm at 250 ms, or when the five-minute limit for a busy session ends. A step that fails, or that has a failed upload, backs off from 1 s to 5 min with jitter. The alarm stays set until sync is drained, also after reconcile closed OpenCode. `POST /ren/sync` (`BrainHost.flush`) runs steps for up to 20 s and answers `drained`. Without `REN_URL` the alarm does not sync, and `/ren/sync` answers `drained: false`.
+The next alarm is set before the wait for running turns, so a brain that dies during the wait opens again and continues. A wait lasts at most `WAIT_BUDGET_MS`, or the rest of the time that a question can stay open. The alarm first syncs, then reconciles. It closes the harness only when every chat is idle, no request uses the harness, and no request came meanwhile.
 
-`start` restores a session that the cell does not have from Ren's copy first. When Ren does not answer, `start` answers `SyncUnavailableError` (503) and makes no session, because an empty session would replace Ren's copy at the next sync; `BrainHost` retries it and then fails with `BrainUnavailable`.
+## Machines
 
-Sync uses the host token, and renews it as model refresh does. Each call from Ren carries a fresh one in `ren-host-token`; the cell keeps the token from that header only when it does not expire earlier than the stored one.
-
-## Starting with a message
-
-`BrainHost.start` and `POST /ren/sessions` accept an optional `initialMessage`:
-
-```json
-{
-  "sessionId": "ses_example",
-  "harness": "opencode",
-  "instructions": { "team": "Help the Ren team" },
-  "initialMessage": {
-    "messageId": "msg_example",
-    "prompt": { "text": "Summarize the work we should do next" },
-    "sender": { "userId": "user_1" }
-  }
-}
-```
-
-The message is submitted after applying the session configuration and instructions, using OpenCode’s default delivery. Start returns its existing `Started` response once the message is accepted, before the turn finishes. Reuse the same message ID on retries: an existing session with a missing message receives it, while an already accepted message is not submitted again. Initial files have the same limits as files in `send`.
-
-## Environments
-
-The production cell has `HandConnections` whenever `REN_URL` is set. It asks Ren for a session's access through the Ren Host API (`environments.access`, with the host token) at the first file or shell call; `start`, a wake and a continue contact neither Ren nor an environment. The cell keeps the answer in memory only: the binding is in Ren's database, in `session_environment`.
-
-`start` takes a `directory` from Ren only for a new session, which then works in that directory in a `ren` workspace. A later `start` keeps it; a `directory` for a session that started without one answers "not supported yet". Ren refuses a change of environment before it calls the cell. A session without an environment has no read, write, edit, patch, glob, grep or shell; its other tools stay, and the `ren.environment` instruction tells the model why. When the session goes idle (OpenCode's `session.idle` for the session that owns the workspace), the Ren plugin calls `EnvironmentConnections.release`, which calls the Ren Host API's `environments.release`. A tool error names its cause (no access, Ren does not answer, the environment does not answer, token refused, not compatible) through the public `execute.after` hook.
-
-A host with environments runs commands with OpenCode's own `Shell` service on the session's environment (`workspace-driver.ts`). OpenCode starts each command there with its output redirected to a file, `/tmp/opencode-shell-<project>/sh_<id>.out`, the path the model is told. The brain reads only the parts it needs from that file, so the cell's memory does not grow with the output: the model gets the first and last lines, at most 50 KB by default. A foreground command that runs longer than its timeout (2 minutes by default, 10 at most) moves to the background; a timeout on a background command stops it. Commands run in bash, or in the environment's default shell when it has no bash. A location without an environment, such as a client's `shell.create`, gets a tool error, and nothing runs in the cell.
-
-The cell renews its host token with `host.refresh` in its last five minutes. A missing or expiring host token makes `start` and `send` answer `ModelsNotConfiguredError`, so Ren configures the brain again with a fresh one.
-
-## Limits
-
-- The shared Brain contract caps decoded files at 10 MB per file and 10 MB in total per message. Invalid payloads receive 400 before acquiring the harness.
-- Core's `BRAIN_MAX_FILE_SIZE` can impose a lower per-file limit and rejects before making a host request.
-- The worker caps every request body at 16 MB and returns 413 before forwarding it to a Durable Object. It counts streamed bytes as well as checking Content-Length.
+A machine starts `start.js` from its image. It downloads the bundles of the brain, the executor and their dependencies, and runs both. The image can be older or newer than the bundles, so the file that starts a bundle keeps its path (`machine/entrypoints.ts`).
 
 ## Tests
-
-Run from this package:
 
 ```sh
 bun run test
@@ -73,14 +58,6 @@ bun run test:cloudflare
 bun typecheck
 ```
 
-- `brain-api.test.ts`: `HttpApiTest.groups` with the real Brain handlers, OpenCode adapter, in-memory SQLite and a loopback model fixture. No cell process is needed.
-- `alarm.test.ts`: the actual `Cell.alarm` under `TestClock`, first with scripted snapshots, then with the in-process OpenCode harness.
-- `remote-tools.test.ts`: the in-process OpenCode harness with tools on real executors.
-- `host-access.test.ts`: `HostAccess`, the cell's Ren Host API `HandAccess`, against a fake Ren (`test/lib/ren.ts`).
-- `workspace-driver.test.ts`: the OpenCode `ren` driver's errors and file size limits.
-- `lease.test.ts`, `reconcile.test.ts`, `credentials.test.ts`, `model-refresh.test.ts`, `sync.test.ts`: Ren's ownership, decisions and transformations.
-- `cell.test.ts`: a smoke set of authentication, routing, body limits, streams and the idle close against a Bun brain; the same suite runs under Wrangler.
-- `crash.slow.test.ts`: durable recovery of a brain killed at the critical lifecycle boundaries.
-- `hand-lifecycle-cell.slow.test.ts`: the production Worker with a fake Ren, across workerd sleep, crash and restart; it runs only under Wrangler.
-
-Integration processes are acquired and released by scoped layers.
+- `BRAIN_RUNTIME=wrangler` runs `brain.test.ts` against the worker in Wrangler instead of the program in Bun. `sync-storage*.test.ts` always use Wrangler, and `hand-lifecycle-object.slow.test.ts` runs only with that variable.
+- `crash.slow.test.ts` kills a brain at the critical points of a turn.
+- `opencode-import.test.ts` and `opencode-checkpoint.test.ts` read databases that older versions of OpenCode wrote (`bun run opencode:record`).
