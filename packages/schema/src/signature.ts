@@ -1,7 +1,7 @@
 export * as Signature from "./signature.js"
 
-import { Clock, Effect, Option, Predicate, Schema } from "effect"
-import { decodeProtectedHeader, jwtVerify, SignJWT } from "jose"
+import { Clock, DateTime, Effect, Option, Predicate, Result, Schema } from "effect"
+import { decodeProtectedHeader, errors, jwtVerify, SignJWT } from "jose"
 
 const keyAlgorithm = "Ed25519"
 const tokenAlgorithm = "EdDSA"
@@ -74,12 +74,15 @@ export const sign = Effect.fn("Signature.sign")(function* (
   )
 })
 
-export const verify = Effect.fnUntraced(function* <C extends { readonly kid: string; readonly exp: number }>(
+export const verify = Effect.fnUntraced(function* <C extends { readonly kid: string; readonly exp: number }, E = never>(
   keys: ReadonlyArray<PublicKey>,
   claims: Schema.Decoder<C>,
   token: string,
-  options: { readonly toleranceSeconds?: number } = {},
-): Effect.fn.Return<Option.Option<C>> {
+  options: {
+    readonly toleranceSeconds?: number
+    readonly onExpired?: (claims: C, now: DateTime.Utc) => E | undefined
+  } = {},
+): Effect.fn.Return<Option.Option<C>, E> {
   const header = yield* Effect.option(Effect.try(() => decodeProtectedHeader(token)))
   if (Option.isNone(header)) return Option.none()
   const key = keys.find((candidate) => candidate.id === header.value.kid)
@@ -88,19 +91,26 @@ export const verify = Effect.fnUntraced(function* <C extends { readonly kid: str
     crypto.subtle.importKey("raw", new Uint8Array(key.key), keyAlgorithm, false, ["verify"]),
   )
   const now = yield* Clock.currentTimeMillis
-  const verified = yield* Effect.option(
-    Effect.tryPromise(() =>
-      jwtVerify(token, subtle, {
-        algorithms: [tokenAlgorithm],
-        requiredClaims: ["exp"],
-        currentDate: new Date(now),
-        clockTolerance: options.toleranceSeconds ?? 0,
-      }),
-    ),
+  const verified = yield* Effect.result(
+    Effect.tryPromise({
+      try: () =>
+        jwtVerify(token, subtle, {
+          algorithms: [tokenAlgorithm],
+          requiredClaims: ["exp"],
+          currentDate: new Date(now),
+          clockTolerance: options.toleranceSeconds ?? 0,
+        }),
+      catch: (cause) => cause,
+    }),
   )
-  return verified.pipe(
-    Option.flatMap((result) =>
-      Schema.decodeUnknownOption(claims)({ ...result.payload, kid: result.protectedHeader.kid }),
-    ),
-  )
+  const decode = (payload: object) => Schema.decodeUnknownOption(claims)({ ...payload, kid: key.id })
+  if (Result.isSuccess(verified)) return decode(verified.success.payload)
+  if (options.onExpired && verified.failure instanceof errors.JWTExpired) {
+    const expired = decode(verified.failure.payload)
+    if (Option.isSome(expired)) {
+      const error = options.onExpired(expired.value, DateTime.makeUnsafe(now))
+      if (error !== undefined) return yield* Effect.fail(error)
+    }
+  }
+  return Option.none()
 })

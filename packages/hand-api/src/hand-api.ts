@@ -143,6 +143,13 @@ export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()("
   override readonly [ErrorReporter.ignore] = true
 }
 
+export class TokenExpiredError extends Schema.TaggedError<TokenExpiredError>()("TokenExpiredError", {
+  message: Schema.String,
+  now: Schema.DateTimeUtcFromMillis.annotate({ description: "The clock of the program that refused the token." }),
+}) {
+  override readonly [ErrorReporter.ignore] = true
+}
+
 export class FileNotFoundError extends Schema.TaggedError<FileNotFoundError>()("FileNotFoundError", {
   path: Schema.String,
 }) {
