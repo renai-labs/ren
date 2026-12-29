@@ -72,8 +72,8 @@ const packageBoundaries: ReadonlyArray<{
   },
   {
     files: ["packages/brain/src/harness/**"],
-    regex: "^(@ren/protocol(/|$)|cloudflare:)",
-    message: "A harness knows neither Ren's API for clients nor Cloudflare. The brain passes it storage and requests.",
+    regex: "^@ren/protocol(/|$)",
+    message: "A harness does not know Ren's API for clients. The brain passes it requests.",
   },
   {
     files: ["packages/executor/**"],
