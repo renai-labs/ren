@@ -7,8 +7,9 @@ import { Brain } from "@ren/schema/brain"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Space } from "@ren/schema/space"
 import { eq } from "drizzle-orm"
-import { Context, Effect, Equal, Layer } from "effect"
+import { Context, Effect, Equal, Fiber, Latch, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
+import { SqlClient, Statement } from "effect/sql"
 import { BrainProvider } from "../src/brain-provider.js"
 import { Bundles } from "../src/bundles.js"
 import { MachineNetwork } from "../src/machine-network.js"
@@ -101,10 +102,42 @@ const seeded = Effect.fnUntraced(function* (options: {
     const template = brain?.hand?.placement === "remote" ? brain.hand.version.environmentTemplateId : null
     return { placement: brain?.hand?.placement, template, revision: brain?.revision, bound }
   })
-  return { brainId, first, second, desire, state }
+  return { brainId, chats, first, second, desire, state }
 })
 
 describe("SpaceCompute", () => {
+  it.live("retention waits for the brain to finish changing the hands of the chats it selected", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      yield* subject.desire({ placement: "none" })
+      const selected = yield* Latch.make()
+      const resume = yield* Latch.make()
+      const apply = yield* service.applySettings(subject.brainId, { machine: "running" }).pipe(
+        Effect.provideService(Statement.CurrentTransformer, (statement) =>
+          statement.compile()[0].startsWith('delete from "session_environment"')
+            ? selected.open.pipe(Effect.andThen(resume.await), Effect.as(statement))
+            : Effect.succeed(statement),
+        ),
+        Effect.forkChild,
+      )
+      yield* selected.await
+      const deletion = yield* sql`delete from agent_session where id = ${subject.chats[0]} returning id`.pipe(
+        Effect.forkChild,
+      )
+      const blocked = yield* sql<{ waiting: boolean }>`select exists(select 1 from pg_stat_activity
+        where datname = current_database() and query like 'delete from agent_session%'
+          and cardinality(pg_blocking_pids(pid)) > 0) as waiting`.pipe(
+        Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.waiting) || deletion.pollUnsafe() !== undefined }),
+        Effect.ensuring(resume.open),
+      )
+      expect((yield* Fiber.join(apply))._tag).toBe("Apply")
+      expect(yield* Fiber.join(deletion)).toEqual([{ id: subject.chats[0] }])
+      expect(blocked).toEqual([{ waiting: true }])
+    }),
+  )
+
   it.live("a woken remote brain applies another remote template: its chats move to it, with the revision", () =>
     Effect.gen(function* () {
       const service = yield* compute
