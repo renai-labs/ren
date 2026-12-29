@@ -37,9 +37,7 @@ const race = Effect.fnUntraced(function* (
   yield* sql<{ readonly waits: boolean }>`
     select exists (select 1 from pg_stat_activity
       where datname = current_database() and application_name = 'second' and wait_event_type = 'Lock') as waits
-  `.pipe(
-    Effect.repeat({ until: (rows) => rows.at(0)?.waits === true || Predicate.isNotUndefined(other.pollUnsafe()) }),
-  )
+  `.pipe(Effect.repeat({ until: (rows) => rows.at(0)?.waits === true || Predicate.isNotUndefined(other.pollUnsafe()) }))
   const ended = yield* all(one, [...first.statements.slice(paused), "commit"]).pipe(
     Effect.onError(() => Effect.ignore(all(one, ["rollback"]))),
     Effect.result,
@@ -127,7 +125,9 @@ test("the known deadlocks are the ones of two servers from before the reads", as
     ),
     Object.fromEntries(Object.entries(ServerRequests.older).filter(named(["assignHand", "assignNewHand"]))),
   )
-  expect([...new Set(found.filter((race) => race.isDeadlock).map(pairOf))].toSorted()).toEqual(knownDeadlocks.toSorted())
+  expect([...new Set(found.filter((race) => race.isDeadlock).map(pairOf))].toSorted()).toEqual(
+    knownDeadlocks.toSorted(),
+  )
 }, 60_000)
 
 test("a server from before the reads, stopped anywhere, and a new one: rows stay equal and no write is lost", async () => {
@@ -141,3 +141,30 @@ test("a new server, stopped anywhere, and one from before the reads: rows stay e
 test("two new servers: rows stay equal and no write is lost", async () => {
   check(await races(ServerRequests.newer, ServerRequests.newer))
 }, 300_000)
+
+test("requests of both servers that meet inside one statement do not deadlock", async () => {
+  const rounds = 400
+  await Migration.before("machine_reads", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* all(yield* sql.reserve, [...statementsOf(ServerRequests.seed), ...statementsOf(ServerRequests.reset)])
+      yield* run
+      const problems = yield* Effect.forEach(
+        Array.from({ length: rounds }).flatMap(() => ServerRequests.storm),
+        (request) =>
+          Effect.flatMap(sql.reserve, (connection) =>
+            all(connection, ["begin", ...request.statements, "commit"]).pipe(
+              Effect.onError(() => Effect.ignore(all(connection, ["rollback"]))),
+            ),
+          ).pipe(Effect.scoped, Effect.result, Effect.map(problemOf)),
+        { concurrency: 8 },
+      )
+      expect(Object.entries(Object.groupBy(problems.flat(), (problem) => problem.slice(0, 60)))).toEqual([])
+      expect(yield* CompareMachines.run(sql)).toEqual([])
+      expect((yield* sql.unsafe<Counters>(ServerRequests.counters)).at(0)).toMatchObject({
+        hand_failures: rounds,
+        hand_retries: rounds,
+      })
+    }).pipe(Effect.scoped),
+  )
+}, 120_000)

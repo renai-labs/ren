@@ -283,9 +283,7 @@ export const layer = Layer.effect(
       const bound = yield* database.db
         .select({ id: machines.id, binding: machines.binding })
         .from(machines)
-        .where(
-          and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)),
-        )
+        .where(and(eq(machines.kind, "hand"), eq(machines.template_id, machineTemplateId), isNotNull(machines.binding)))
         .pipe(Effect.orDie)
       yield* Option.match(registry.get(provider), {
         onNone: () => Effect.void,
