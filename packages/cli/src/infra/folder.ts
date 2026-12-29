@@ -157,7 +157,7 @@ const inSpace = (space: string, rest: ReadonlyArray<string>): Place => {
 const locate = (keys: ReadonlyArray<string>): Place => {
   if (keys.at(0) === "org") return isInstructions(keys.slice(1)) ? ["instructions.md", []] : ["org.yaml", keys.slice(1)]
   if (keys.at(0) === "memory") return [["memory", ...keys.slice(1, 2)].join("/"), []]
-  if (keys.at(0) === "environments") return [environmentsFile, keys.slice(1)]
+  if (keys.at(0) === "machines") return [machinesFile, keys.slice(1)]
   if (keys.at(0) !== "spaces" || keys.length < 2) return [".", keys]
   return inSpace(`spaces/${keys.at(1)}`, keys.slice(2))
 }
@@ -174,7 +174,7 @@ const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u
 
 const lockFile = "ren.lock"
 
-const environmentsFile = "environments.yaml"
+const machinesFile = Infra.renamed["environments.yaml"]
 
 export const lock = async (
   root: string,
@@ -185,6 +185,11 @@ export const lock = async (
   const decoded = Result.try(() => Bun.YAML.parse(content)).pipe(
     Result.flatMap((parsed) => Schema.decodeUnknownResult(Infra.Lock)(parsed)),
   )
+  if (
+    Result.isSuccess(decoded) &&
+    Object.keys(decoded.success.resources).some((path) => path.startsWith("environments/"))
+  )
+    return { problems: [{ path: lockFile, message: `Its environments/ paths are now machines/. ${Infra.pullAgain}` }] }
   return Result.isSuccess(decoded)
     ? { lock: decoded.success, problems: [] }
     : {
@@ -384,11 +389,16 @@ export const validate = async (root: string): Promise<Validated> => {
       ],
     }
 
-  const environments = await read.yaml(environmentsFile)
+  const machines = await read.yaml(machinesFile)
+  problems.push(
+    ...files
+      .filter((file) => file === "environments.yaml")
+      .map((file) => ({ path: file, message: `This is now ${machinesFile}. ${Infra.pullAgain}` })),
+  )
   const input = {
     org: await read.settled("", "org.yaml"),
     memory: await read.textFiles("memory/", "A memory"),
-    ...(!Predicate.isUndefined(environments) && { environments }),
+    ...(!Predicate.isUndefined(machines) && { machines }),
     spaces: await read.entries(children(files, "spaces/"), (slug) => read.space(`spaces/${slug}/`)),
   }
   const deploy = await read.yaml("deploy.yaml")
@@ -579,13 +589,13 @@ export const write = async (root: string, pulled: typeof Infra.Pulled.Encoded) =
     )
   await memory("", pulled.spec.memory)
 
-  const environments = under("environments/")
-  if (environments.length > 0) {
-    const file = join(root, environmentsFile)
+  const machines = under("machines/")
+  if (machines.length > 0) {
+    const file = join(root, machinesFile)
     await record(
       file,
-      replaced(await parsed(file), environments, (name) =>
-        writes.has(`environments/${name}`) ? pulled.spec.environments[name] : undefined,
+      replaced(await parsed(file), machines, (name) =>
+        writes.has(`machines/${name}`) ? pulled.spec.machines[name] : undefined,
       ),
     )
   }

@@ -1,6 +1,6 @@
 export * as MachineTemplate from "./machine-template.js"
 
-import { Effect, Schema, Struct } from "effect"
+import { Effect, Schema } from "effect"
 import { Auth } from "./auth.js"
 import { MachineProvider } from "./machine-provider.js"
 import { HostName } from "./host-name.js"
@@ -13,7 +13,7 @@ export type ID = typeof ID.Type
 
 export const maximumSessionsPerEnvironment = 100
 
-const defaultSessionsPerEnvironment = 8
+export const defaultSessionsPerEnvironment = 8
 
 const SessionsPerEnvironment = Schema.Int.check(
   Schema.isBetween(
@@ -87,14 +87,6 @@ export const CreateInput = Schema.Struct({
   ),
   networking: Networking.pipe(Schema.withDecodingDefaultKey(Effect.succeed(unrestricted))),
 }).annotate({ identifier: "EnvironmentTemplate.CreateInput" })
-
-export interface Declaration extends Schema.Schema.Type<typeof Declaration> {}
-export const Declaration = CreateInput.mapFields((fields) => ({
-  ...Struct.omit(fields, ["name"]),
-  description: Schema.optionalKey(Schema.String),
-})).annotate({
-  identifier: "EnvironmentTemplate.Declaration",
-})
 
 export interface UpdateInput extends Schema.Schema.Type<typeof UpdateInput> {}
 export const UpdateInput = Schema.Struct({

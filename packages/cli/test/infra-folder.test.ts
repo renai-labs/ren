@@ -64,9 +64,9 @@ describe("InfraFolder.validate", () => {
       "org.yaml": "settings:\n  permissions:\n    - { action: bash, resource: '*', effect: ask }\n",
       "instructions.md": "Be brief.\n",
       "deploy.yaml": "organization: acme\n",
-      "environments.yaml": "Python:\n  provider: docker\n  config:\n    image: python:3.13\n",
+      "machines.yaml": "Python:\n  provider: docker\n  config:\n    image: python:3.13\n",
       "spaces/engineering/space.yaml":
-        "name: Engineering\nbrainScope: session\nhand:\n  placement: remote\n  environment: Python\nuses:\n  agents: [triage]\n",
+        "name: Engineering\nbrainScope: session\nhand:\n  placement: remote\n  machine: Python\nuses:\n  agents: [triage]\n",
       "spaces/engineering/instructions.md": "Ship it.\n",
       "spaces/engineering/agents/build/agent.yaml": "description: Writes the code.\n",
       "spaces/engineering/agents/build/instructions.md": "Write tests first.\n",
@@ -94,16 +94,16 @@ describe("InfraFolder.validate", () => {
       permissions: [{ action: "bash", resource: "*", effect: "ask" }],
       references: [],
     })
-    expect(Schema.encodeSync(Infra.Spec)(result.spec).environments).toEqual({
+    expect(Schema.encodeSync(Infra.Spec)(result.spec).machines).toEqual({
       Python: {
         provider: "docker",
         config: { image: "python:3.13" },
-        sessionsPerEnvironment: 8,
+        chatsPerMachine: 8,
         networking: { type: "unrestricted" },
       },
     })
     const engineering = result.spec.spaces["engineering"]
-    expect(engineering).toMatchObject({ brainScope: "session", hand: { placement: "remote", environment: "Python" } })
+    expect(engineering).toMatchObject({ brainScope: "session", hand: { placement: "remote", machine: "Python" } })
     expect(engineering?.settings.instructions).toBe("Ship it.")
     expect(engineering?.uses.agents).toEqual(["triage"])
     expect(engineering?.agents["build"]?.settings.instructions).toBe("Write tests first.")
@@ -127,12 +127,32 @@ describe("InfraFolder.validate", () => {
     expect(Object.keys(result.spec.spaces)).toEqual(["engineering", "support"])
   })
 
+  test("an old name is an error that names the new one", async () => {
+    const again = "Run ren upgrade, then ren infra pull into an empty folder, and work from there."
+    const root = await folder({
+      "org.yaml": "settings: {}\n",
+      "environments.yaml": "Python:\n  provider: docker\n  config: {}\n",
+      "machines.yaml": "Python:\n  provider: docker\n  config: {}\n  sessionsPerEnvironment: 2\n",
+      "spaces/engineering/space.yaml":
+        "name: Engineering\nbrain:\n  environment: Python\nhand:\n  placement: remote\n  machine: Python\n  environment: Python\n",
+      "ren.lock": "organization: acme\nresources:\n  environments/Python: abc\n",
+    })
+
+    expect((await InfraFolder.validate(root)).problems.map(Output.formatProblem)).toEqual([
+      `environments.yaml: This is now machines.yaml. ${again}`,
+      `machines.yaml: Python.sessionsPerEnvironment: This is now chatsPerMachine. ${again}`,
+      `ren.lock: Its environments/ paths are now machines/. ${again}`,
+      `spaces/engineering/space.yaml: brain.environment: This is now machine. ${again}`,
+      `spaces/engineering/space.yaml: hand.environment: This is now machine. ${again}`,
+    ])
+  })
+
   test("reports each problem at the file and field that hold it", async () => {
     const root = await folder({
       "org.yaml": "settings: {}\n",
       "deploy.yaml":
         "organization: acme\nprofiles:\n  github:\n    acme: { name: ' Acme' }\nspaces:\n  support:\n    timezone: Asia/Kolkata\n",
-      "environments.yaml": "Python:\n  provider: docker\n  config: {}\n  sessionsPerEnvironment: 0\n",
+      "machines.yaml": "Python:\n  provider: docker\n  config: {}\n  chatsPerMachine: 0\n",
       "spaces/engineering/space.yaml": "description: No name.\n",
       "spaces/engineering/agents/build/agent.yaml": "isSubagent: maybe\n",
       "spaces/engineering/agents/ren/agent.yaml": "{}\n",
@@ -153,7 +173,7 @@ describe("InfraFolder.validate", () => {
     expect(result.problems.map(Output.formatProblem)).toEqual([
       "deploy.yaml: profiles.github.acme.name: Remove spaces at the start and end.",
       "deploy.yaml: spaces.support.timezone: A space has no time zone. Each schedule has its own.",
-      "environments.yaml: Python.sessionsPerEnvironment: Use 1 to 100 sessions per environment.",
+      "machines.yaml: Python.chatsPerMachine: Use 1 to 100 chats per machine.",
       "memory/logo.png: A memory holds text files only.",
       "spaces/engineering/agents/build/agent.yaml: isSubagent: Use true or false.",
       "spaces/engineering/space.yaml: name: Missing key",
@@ -166,7 +186,7 @@ describe("InfraFolder.validate", () => {
   test("reports each unknown key once, at the file and field that hold it", async () => {
     const root = await folder({
       "org.yaml": "settings:\n  permisions: []\n",
-      "environments.yaml": "Python:\n  provider: docker\n  config:\n    image: python:3.13\n    any: { nested: key }\n",
+      "machines.yaml": "Python:\n  provider: docker\n  config:\n    image: python:3.13\n    any: { nested: key }\n",
       "deploy.yaml": "organization: acme\nspaces:\n  engineering:\n    chanels: {}\n  support:\n    timezone: UTC\n",
       "spaces/engineering/space.yaml": "name: Engineering\nhand:\n  placement: none\n  enviroment: Python\n",
       "spaces/engineering/agents/build/agent.yaml": "descripton: Writes the code.\n",
@@ -204,7 +224,7 @@ describe("InfraFolder.validate", () => {
       "org.yaml": "settings: {}\n",
       "deploy.yaml":
         "organization: acme\nprofiles:\n  tools:\n    platform-deploy-bot-for-acme-example: { name: Bot }\nspaces:\n  engineering:\n    channels:\n      Bad_Channel: { kind: github, repository: acme/ren }\n    profiles:\n      Bad_App: [acme]\n",
-      "environments.yaml": "' Python':\n  provider: docker\n  config: {}\n",
+      "machines.yaml": "' Python':\n  provider: docker\n  config: {}\n",
       "spaces/Eng_1/space.yaml": "name: Eng\n",
       "spaces/engineering/space.yaml": "name: Engineering\n",
       "spaces/engineering/agents/Bad_Name/agent.yaml": "{}\n",
@@ -227,7 +247,7 @@ describe("InfraFolder.validate", () => {
       `deploy.yaml: profiles.tools.platform-deploy-bot-for-acme-example: “platform-deploy-bot-for-acme-example” is not a valid name. Use 32 characters or fewer.`,
       `deploy.yaml: spaces.engineering.channels.Bad_Channel: “Bad_Channel” is not a valid name. ${slug}`,
       `deploy.yaml: spaces.engineering.profiles.Bad_App: “Bad_App” is not a valid name. ${slug}`,
-      "environments.yaml:  Python: “ Python” is not a valid name. Remove spaces at the start and end.",
+      "machines.yaml:  Python: “ Python” is not a valid name. Remove spaces at the start and end.",
       `spaces/Eng_1: “Eng_1” is not a valid name. ${slug}`,
       `spaces/engineering/agents/Bad_Name: “Bad_Name” is not a valid name. ${slug}`,
       `spaces/engineering/apps/Bad_App: “Bad_App” is not a valid name. ${slug}`,
@@ -276,7 +296,7 @@ describe("InfraFolder.validate", () => {
     const root = await folder({
       "org.yaml": "settings: {}\n",
       "spaces/engineering/space.yaml":
-        "name: Engineering\nbrain:\n  environment: Python\nfactory:\n  maxHandoffs: 3\n  agents:\n    - agent: helper\n",
+        "name: Engineering\nbrain:\n  machine: Python\nfactory:\n  maxHandoffs: 3\n  agents:\n    - agent: helper\n",
       "spaces/engineering/agents/ren/agent.yaml": "{}\n",
       "spaces/engineering/agents/helper/agent.yaml": "isSubagent: true\n",
       "spaces/engineering/schedules.yaml":
@@ -289,7 +309,7 @@ describe("InfraFolder.validate", () => {
       "spaces/engineering/agents/helper/agent.yaml: description: A subagent needs a description, so other agents know when to use it.",
       "spaces/engineering/agents/ren/agent.yaml: The name ren is reserved.",
       'spaces/engineering/schedules.yaml: nightly.agent: Schedule "nightly" in space "engineering" runs on agent "review", which is not in the space.',
-      'spaces/engineering/space.yaml: brain.environment: The brain of space "engineering" names environment template "Python", which the folder does not declare.',
+      'spaces/engineering/space.yaml: brain.machine: The brain of space "engineering" names machine "Python", which the folder does not declare.',
       'spaces/engineering/space.yaml: factory.agents.0.agent: Agent "helper" is a subagent, so it cannot be in the factory. Pick another agent.',
     ])
   })
@@ -354,11 +374,11 @@ describe("InfraFolder.write", () => {
     spec: {
       org: { settings: { instructions: "Be brief.", permissions: [], references: [] } },
       memory: { "memory.md": "" },
-      environments: {
+      machines: {
         Python: {
           provider: "docker",
           config: { image: "python:3.13" },
-          sessionsPerEnvironment: 2,
+          chatsPerMachine: 2,
           networking: { type: "unrestricted" as const },
         },
       },
@@ -367,8 +387,8 @@ describe("InfraFolder.write", () => {
           name: "Engineering",
           description: "Builds.",
           brainScope: "session" as const,
-          brain: { environment: "Python" },
-          hand: { placement: "remote" as const, environment: "Python" },
+          brain: { machine: "Python" },
+          hand: { placement: "remote" as const, machine: "Python" },
           settings: {
             instructions: "  Ship it.\n\n    indented()\n\nKeep lines short.  \n",
             permissions: [{ action: "bash", resource: "*", effect: "ask" as const }],
@@ -486,7 +506,7 @@ describe("InfraFolder.write", () => {
       "deploy.yaml/profiles/github/acme",
       "deploy.yaml/profiles/github/everyone",
       "deploy.yaml/spaces/engineering/profiles/github/acme",
-      "environments/Python",
+      "machines/Python",
       "memory/memory.md",
       "org",
       "spaces/engineering",
@@ -516,7 +536,7 @@ describe("InfraFolder.write", () => {
     expect(result.bindings?.organization).toBe("acme")
     expect(result.spec.org.settings).toEqual(pulled.spec.org.settings)
     expect(result.spec.memory).toEqual(pulled.spec.memory)
-    expect(Schema.encodeSync(Infra.Spec)(result.spec).environments).toEqual(pulled.spec.environments)
+    expect(Schema.encodeSync(Infra.Spec)(result.spec).machines).toEqual(pulled.spec.machines)
     expect(Schema.encodeSync(Infra.Spec)(result.spec).spaces["engineering"]).toMatchObject(
       pulled.spec.spaces.engineering,
     )
@@ -558,7 +578,7 @@ describe("InfraFolder.write", () => {
 
   test("removes the spaces, agents, memory files and instructions that pull removes, and keeps every other file", async () => {
     const root = await folder({
-      "environments.yaml": "Old:\n  provider: docker\n  config: {}\n",
+      "machines.yaml": "Old:\n  provider: docker\n  config: {}\n",
       "spaces/old/space.yaml": "name: Old\n",
       "spaces/engineering/agents/lint/agent.yaml": "{}\n",
       "spaces/engineering/schedules.yaml": "{}\n",
@@ -570,23 +590,16 @@ describe("InfraFolder.write", () => {
 
     await InfraFolder.write(root, {
       ...pulled,
-      remove: [
-        "environments/Old",
-        "spaces/engineering/agents/lint",
-        "spaces/engineering/memory/stale.md",
-        "spaces/old",
-      ],
+      remove: ["machines/Old", "spaces/engineering/agents/lint", "spaces/engineering/memory/stale.md", "spaces/old"],
     })
 
     const files = (await Array.fromAsync(new Bun.Glob("**/*").scan({ cwd: root }))).toSorted()
-    expect(Object.keys(Bun.YAML.parse(await Bun.file(join(root, "environments.yaml")).text()) ?? {})).toEqual([
-      "Python",
-    ])
+    expect(Object.keys(Bun.YAML.parse(await Bun.file(join(root, "machines.yaml")).text()) ?? {})).toEqual(["Python"])
     expect(files).toEqual([
       "README.md",
       "deploy.yaml",
-      "environments.yaml",
       "instructions.md",
+      "machines.yaml",
       "memory/memory.md",
       "org.yaml",
       "spaces/engineering/agents/build/agent.yaml",
