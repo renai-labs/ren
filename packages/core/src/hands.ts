@@ -232,7 +232,8 @@ export const layer = Layer.effect(
         .select({ provider: templates.provider })
         .from(templates)
         .where(and(eq(templates.id, machineTemplateId), isAvailable(placement.organizationId)))
-        .for("share")
+        // oxlint-disable-next-line ren/no-comments -- Cleanup takes the template first and can be waiting to clear this chat's machine.
+        .for("share", { noWait: true })
       const provider = Option.flatMap(Option.fromNullishOr(rows.at(0)), (row) => registry.get(row.provider))
       if (Option.isNone(provider))
         return yield* new NotFound({
@@ -682,7 +683,7 @@ export const layer = Layer.effect(
     const bind = Effect.fn("Hands.bind")(function* (placement: Subject & Placement, version: Machine.OldVersion) {
       const target = Machine.versionOf(version)
       const machineTemplateId = target.machineTemplateId
-      return yield* database.transaction((transaction) =>
+      return yield* MachineRows.writeHands(database, (transaction) =>
         Effect.gen(function* () {
           yield* MachineRows.lockHands(transaction, [placement.sessionId])
           const provider = yield* checkAvailable(transaction, placement, machineTemplateId)

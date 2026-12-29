@@ -31,11 +31,11 @@ export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =
 export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) =>
   transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[])`)
 
-// oxlint-disable-next-line ren/no-comments -- NOWAIT on a batch of old hand rows can fail with 55P03. Roll back the entire settings or renewal transaction before trying again.
-export const writeHands = <A>(
+// oxlint-disable-next-line ren/no-comments -- NOWAIT on a batch of chats or a template can fail with 55P03. Release every lock before retrying the transaction.
+export const writeHands = <A, E>(
   database: Database.Interface,
-  write: (transaction: Database.Transaction) => Effect.Effect<A, EffectDrizzleQueryError>,
-) =>
+  write: (transaction: Database.Transaction) => Effect.Effect<A, E>,
+): Effect.Effect<A, Exclude<E, SqlError.SqlError | EffectDrizzleQueryError>> =>
   database.db.transaction(write).pipe(
     Effect.retry({
       times: 8,
@@ -43,7 +43,7 @@ export const writeHands = <A>(
       while: (error) => {
         if (
           !(error instanceof EffectDrizzleQueryError) ||
-          !error.query.includes("ren_lock_session_hands(") ||
+          !(error.query.includes("ren_lock_session_hands(") || error.query.endsWith("for share nowait")) ||
           !Cause.isCause(error.cause)
         )
           return false
@@ -55,7 +55,12 @@ export const writeHands = <A>(
         )
       },
     }),
-    Effect.orDie,
+    Effect.catchIf(
+      (error): error is SqlError.SqlError | EffectDrizzleQueryError =>
+        error instanceof SqlError.SqlError || error instanceof EffectDrizzleQueryError,
+      Effect.die,
+      Effect.fail,
+    ),
   )
 
 // oxlint-disable-next-line ren/no-comments -- True when the machine exists and `where` holds.

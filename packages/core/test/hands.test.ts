@@ -20,6 +20,7 @@ import {
   Deferred,
   Duration,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Option,
@@ -32,6 +33,7 @@ import { SqlClient } from "effect/sql"
 import { TestClock } from "effect/testing"
 import { CredentialCallers } from "../src/credential-callers.js"
 import { MachineNetwork } from "../src/machine-network.js"
+import { MachineRows } from "../src/machine-rows.js"
 import { MachineProvider } from "../src/machine-provider.js"
 import { Hands } from "../src/hands.js"
 import { DurableRunner } from "../src/durable-runner.js"
@@ -89,6 +91,14 @@ const subjectIn = Effect.fnUntraced(function* (organizationId: Auth.Organization
   return yield* Seed.subject(organizationId, yield* Seed.team(organizationId))
 })
 
+const contended = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient
+  yield* sql<{ observed: boolean }>`select exists(select 1 from pg_stat_activity where datname = current_database()
+    and (wait_event_type = 'Lock' or (state = 'idle' and lower(query) = 'rollback'))) as observed`.pipe(
+    Effect.repeat({ until: (rows) => Boolean(rows.at(0)?.observed) }),
+  )
+})
+
 const handsOf = Effect.fnUntraced(function* (environmentTemplateId: MachineTemplate.ID) {
   const database = yield* Database.Service
   return yield* database.db
@@ -115,6 +125,114 @@ const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Se
 })
 
 describe("Hands", () => {
+  it.live("a renewal releases the first chat when shutdown holds the second, then renews both", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const first = yield* subjectIn(organizationId)
+      const second = yield* subjectIn(organizationId)
+      yield* subject.hands.bind(first, Seed.version(template))
+      yield* subject.hands.bind(second, Seed.version(template))
+      yield* sql`update session_hand set reserved_until = now() + interval '1 hour'`
+      const held = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const stop = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`update agent_session set continue_message_id = null where id = ${second.sessionId}`
+          yield* Deferred.succeed(held, undefined)
+          yield* Deferred.await(finish)
+          yield* sql`update agent_session set continue_message_id = null where id = ${first.sessionId}`
+        }),
+      )
+      yield* Effect.all(
+        [
+          stop,
+          Deferred.await(held).pipe(Effect.andThen(subject.hands.renew([second.sessionId, first.sessionId]))),
+          contended.pipe(Effect.andThen(Deferred.succeed(finish, undefined))),
+        ],
+        { concurrency: 3 },
+      ).pipe(Effect.timeout("4 seconds"))
+      expect(
+        yield* sql`select count(*)::int as renewed from session_hand where reserved_until > now() + interval '2 days'`,
+      ).toEqual([{ renewed: 2 }])
+    }),
+  )
+
+  it.live("a cancelled batch stops after rolling back the contested locks", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const database = yield* Database.Service
+      const organizationId = yield* Seed.organization()
+      const first = yield* subjectIn(organizationId)
+      const second = yield* subjectIn(organizationId)
+      const held = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const holding = yield* sql
+        .withTransaction(
+          sql`select 1 from agent_session where id = ${second.sessionId} for update`.pipe(
+            Effect.andThen(Deferred.succeed(held, undefined)),
+            Effect.andThen(Deferred.await(finish)),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* Deferred.await(held)
+      const failed = yield* Deferred.make<string>()
+      const attempts = yield* Ref.make(0)
+      const batch = yield* MachineRows.writeHands(database, (transaction) =>
+        Effect.gen(function* () {
+          yield* Ref.update(attempts, (n) => n + 1)
+          yield* MachineRows.lockHands(transaction, [first.sessionId, second.sessionId]).pipe(
+            Effect.tapError((error) => Deferred.succeed(failed, String(error.cause))),
+          )
+        }),
+      ).pipe(Effect.provide(TestClock.layer()), Effect.forkChild)
+      const reason = yield* Deferred.await(failed).pipe(Effect.timeout("2 seconds"))
+      yield* Fiber.interrupt(batch)
+      yield* Deferred.succeed(finish, undefined)
+      yield* Fiber.join(holding)
+      expect(reason).toContain("LockTimeoutError")
+      expect(Exit.hasInterrupts(yield* Fiber.await(batch))).toBe(true)
+      expect(yield* Ref.get(attempts)).toBe(1)
+      yield* sql`select id from agent_session for update nowait`
+    }),
+  )
+
+  it.live("rebinding an expired hand releases its rows while cleanup holds the template", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      const version = Seed.version(template)
+      yield* subject.hands.bind(session, version)
+      yield* subject.hands.access(session, { _tag: "Remote" })
+      yield* sql`update session_hand set reserved_until = now() - interval '1 day'`
+      const held = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const cleanup = sql.withTransaction(
+        Effect.gen(function* () {
+          yield* sql`select 1 from machine_template where id = ${template} for update`
+          yield* Deferred.succeed(held, undefined)
+          yield* Deferred.await(finish)
+          yield* sql`delete from machine where kind = 'hand' and template_id = ${template}`
+        }),
+      )
+      const result = yield* Effect.all(
+        [
+          cleanup,
+          Deferred.await(held).pipe(Effect.andThen(subject.hands.bind(session, version))),
+          contended.pipe(Effect.andThen(Deferred.succeed(finish, undefined))),
+        ],
+        { concurrency: 3 },
+      ).pipe(Effect.timeout("4 seconds"))
+      expect(result[1].isNew).toBe(false)
+      expect((yield* bindingOf(session)).machineId).toBeNull()
+    }),
+  )
+
   it.live("only the current hand receives a reservation or provides a directory", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
