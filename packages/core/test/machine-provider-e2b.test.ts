@@ -320,8 +320,12 @@ describe("E2BSandbox template builds", () => {
         const ready = yield* build.status(started.id)
         expect(ready).toMatchObject({
           _tag: "Ready",
+          system: "ren-brain-dev",
           image: expect.stringMatching(/^ren-template-01abcdefghjkmnpqrstvwxyz00:[0-9a-f]{16}$/),
         })
+        expect(
+          yield* build.status(JSON.stringify({ templateID: "e2b_tpl", buildID: "bld_1", image: "old" })),
+        ).toMatchObject({ system: null })
         seen.length = 0
         expect(yield* build.start({ environmentTemplateId, config })).toEqual(ready)
         expect(seen.some((request) => request.path === "/v3/templates")).toBe(false)

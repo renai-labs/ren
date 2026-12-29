@@ -148,7 +148,7 @@ const Tags = Schema.Array(Schema.Struct({ tag: Schema.String }))
 const Requested = Schema.Struct({ templateID: Schema.String, buildID: Schema.String })
 
 // oxlint-disable-next-line ren/no-comments -- A build's id for Ren: E2B's ids and the image it makes.
-const Started = Schema.Struct({ ...Requested.fields, image: Schema.String })
+const Started = Schema.Struct({ ...Requested.fields, image: Schema.String, system: Schema.optionalKey(Schema.String) })
 
 const BuildStatus = Schema.Struct({
   status: Schema.String,
@@ -413,7 +413,7 @@ export const provider = Effect.gen(function* () {
             (existing) => existing.tag === tag,
           )
         )
-          return { _tag: "Ready", image } as const
+          return { _tag: "Ready", image, system: config.template } as const
         const requested = yield* send(
           "build",
           HttpClientRequest.post("/v3/templates").pipe(
@@ -444,7 +444,7 @@ export const provider = Effect.gen(function* () {
             }),
           ),
         ).pipe(Effect.flatMap((response) => strict("build", response)))
-        return { _tag: "Building", id: JSON.stringify({ ...requested, image }) } as const
+        return { _tag: "Building", id: JSON.stringify({ ...requested, image, system: config.template }) } as const
       }),
       // oxlint-disable-next-line ren/no-comments -- The last lines of the build log say which package or command failed; the admin sees them as the template's build error.
       status: Effect.fn("E2BSandbox.images.status")(function* (id) {
@@ -456,7 +456,8 @@ export const provider = Effect.gen(function* () {
         if (response.status === 404)
           return { _tag: "Failed", reason: "E2B no longer knows this build; save the template again" } as const
         const found = yield* strict("build status", response).pipe(Effect.flatMap(decode("build status", BuildStatus)))
-        if (found.status === "ready") return { _tag: "Ready", image: build.image } as const
+        if (found.status === "ready")
+          return { _tag: "Ready", image: build.image, system: build.system ?? null } as const
         if (found.status === "error") {
           const lines = yield* send(
             "build logs",
