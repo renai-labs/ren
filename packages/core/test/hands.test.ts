@@ -520,7 +520,7 @@ describe("Hands", () => {
         yield* subject.hands.cleanup
         expect({
           destroyed: yield* Ref.get(subject.probe.destroyed),
-          kept: (yield* handsOf(template)).map((row) => row.machineId).toSorted(),
+          kept: (yield* handsOf(template)).flatMap((row) => (row.machineId ? [row.machineId] : [])).toSorted(),
           unbound: (yield* bindingOf(sessions[0])).machineId,
         }).toEqual({ destroyed: machines.slice(0, 1), kept: machines.slice(1).toSorted(), unbound: null })
       }),
