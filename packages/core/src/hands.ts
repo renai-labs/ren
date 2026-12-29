@@ -290,11 +290,7 @@ export const layer = Layer.effect(
             .from(table)
             .leftJoin(
               held,
-              and(
-                eq(held.machine_id, table.id),
-                gt(held.reserved_until, at),
-                ne(held.session_id, subject.sessionId),
-              ),
+              and(eq(held.machine_id, table.id), gt(held.reserved_until, at), ne(held.session_id, subject.sessionId)),
             )
             .where(
               and(
@@ -431,9 +427,7 @@ export const layer = Layer.effect(
             system: target.system,
           },
         })),
-        hosts: template
-          ? yield* network.hostsOf(workloadOf(row), template.networking)
-          : Option.none(),
+        hosts: template ? yield* network.hostsOf(workloadOf(row), template.networking) : Option.none(),
       } satisfies MachineLifecycle.DesiredSetup
     })
 
@@ -753,10 +747,7 @@ export const layer = Layer.effect(
             : yield* database.db
                 .select({ sessionId: sessions.session_id, provider: templates.provider })
                 .from(sessions)
-                .leftJoin(
-                  templates,
-                  and(eq(templates.id, sessions.template_id), isAvailable(organizationId)),
-                )
+                .leftJoin(templates, and(eq(templates.id, sessions.template_id), isAvailable(organizationId)))
                 .where(inArray(sessions.session_id, [...sessionIds]))
                 .pipe(Effect.orDie)
         return new Map(
@@ -790,12 +781,7 @@ export const layer = Layer.effect(
         const target = Machine.versionOf(hand.version)
         yield* transaction
           .delete(sessions)
-          .where(
-            and(
-              inArray(sessions.session_id, ids),
-              notInArray(sessions.template_id, [target.machineTemplateId]),
-            ),
-          )
+          .where(and(inArray(sessions.session_id, ids), notInArray(sessions.template_id, [target.machineTemplateId])))
         yield* transaction.update(sessions).set({ target }).where(inArray(sessions.session_id, ids))
         yield* transaction
           .insert(sessions)
@@ -896,7 +882,15 @@ export const layer = Layer.effect(
           database.db
             .select({ id: table.id, old_id: table.old_id, generation: table.generation })
             .from(table)
-            .where(and(isHand, or(sql`${table.id} = any(${sql.param([...ids])}::text[])`, sql`${table.old_id} = any(${sql.param([...ids])}::text[])`)))
+            .where(
+              and(
+                isHand,
+                or(
+                  sql`${table.id} = any(${sql.param([...ids])}::text[])`,
+                  sql`${table.old_id} = any(${sql.param([...ids])}::text[])`,
+                ),
+              ),
+            )
             .pipe(
               Effect.orDie,
               Effect.map((rows) => new Map(rows.map((row) => [MachineRows.workloadId(row), row.generation]))),

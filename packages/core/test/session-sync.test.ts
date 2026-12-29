@@ -182,7 +182,9 @@ describe("SessionSync", () => {
         })
         .pipe(Effect.forkChild)
       yield* blocked(1)
-      const retire = yield* Seed.updateMachine(caller.brainId, { generation: caller.generation + 1 }).pipe(Effect.forkChild)
+      const retire = yield* Seed.updateMachine(caller.brainId, { generation: caller.generation + 1 }).pipe(
+        Effect.forkChild,
+      )
       const result = yield* Effect.raceFirst(
         blocked(2).pipe(Effect.as("waiting")),
         Fiber.join(retire).pipe(Effect.as("retired")),

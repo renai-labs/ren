@@ -31,7 +31,9 @@ const shared = {
       "insert into agent_session (id, organization_id, space_id, created_by, root_id, brain_id, harness) select 'ses_' || gen_random_uuid(), organization_id, id, 'usr_1', 'ses_a', 'brn_b', 'opencode' from space where id = 'spc_1'",
     ],
   },
-  pull: { statements: ["update brain set progress = '{}', last_pulled_at = now(), key_ids = '{k}' where id = 'brn_b'"] },
+  pull: {
+    statements: ["update brain set progress = '{}', last_pulled_at = now(), key_ids = '{k}' where id = 'brn_b'"],
+  },
   deleteChat: { statements: ["delete from agent_session where id = 'ses_c'"] },
 } satisfies Record<string, Request>
 
@@ -126,7 +128,10 @@ export const older = {
     ],
   },
   removeHeldHand: {
-    statements: [template("environment_template", "update"), "delete from environment where id = 'env_x' returning binding"],
+    statements: [
+      template("environment_template", "update"),
+      "delete from environment where id = 'env_x' returning binding",
+    ],
   },
   saveChat: {
     statements: ["select 1 from brain where id = 'brn_b' and generation >= 1 for share", save, saved],
@@ -285,6 +290,30 @@ export const newer = {
     ],
   },
 } satisfies Record<string, Request>
+
+// oxlint-disable-next-line ren/no-comments -- Requests that meet inside one statement and its copies, where no test can stop them: chats that change to another hand while the hands are written, and a chat that gets and loses its hand on both servers.
+export const storm: ReadonlyArray<Request> = [
+  {
+    statements: [
+      lockHands("ses_b"),
+      "update session_hand set machine_id = case machine_id when 'mch_h' then 'mch_x' else 'mch_h' end where session_id = 'ses_b'",
+    ],
+  },
+  {
+    statements: [
+      "select 1 from session_environment where session_id = 'ses_a' for update",
+      "update session_environment set environment_id = case environment_id when 'env_h' then 'env_x' else 'env_h' end where session_id = 'ses_a'",
+    ],
+  },
+  newer.updateHand,
+  older.updateHand,
+  { statements: [lockHand.replace("mch_h", "mch_x"), "update machine set phase = 'ready' where id = 'mch_x'"] },
+  { statements: ["update environment set phase = 'booting' where id = 'env_x'"] },
+  older.bindChat,
+  newer.bindChat,
+  { statements: ["delete from session_environment where session_id = 'ses_c'"] },
+  { statements: [lockHands("ses_c"), "delete from session_hand where session_id = 'ses_c'"] },
+]
 
 // oxlint-disable-next-line ren/no-comments -- The rows that the requests need, made again before each pair: a brain, a hand with a chat that holds it, a chat with the hand env_x and no place on it, an idle hand, and a chat with no hand.
 export const reset = `
