@@ -24,30 +24,30 @@ import { mkdirSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { join } from "node:path"
 import { OtlpExporter } from "effect/observability"
-import manifest from "../package.json"
-import { Brain } from "./brain.js"
+import manifest from "../../package.json"
+import { BrainRoutes } from "../brain-routes.js"
 import { BrainTelemetry } from "./brain-telemetry.js"
-import { BrainKeys } from "./brain-keys.js"
-import { BrainStorage } from "./brain-storage.js"
-import { Cell } from "./cell.js"
-import { Chat } from "./chat.js"
-import { CredentialEnv } from "./credential-env.js"
-import { ChatSettings } from "./chat-settings.js"
-import { Restore } from "./restore.js"
-import { SandboxHealth } from "./sandbox-health.js"
-import { Entry } from "./entry.js"
-import { Env } from "./env.js"
-import { Fence } from "./fence.js"
-import { FirstToken } from "./first-token.js"
-import { Harness } from "./harness/harness.js"
-import { HarnessStorage } from "./harness-storage.js"
-import { OpenCodeHarness } from "./harness/opencode/harness.js"
-import { HostAccess } from "./host-access.js"
-import { HotReload } from "./hot-reload.js"
-import { Reconcile } from "./reconcile.js"
-import { Scheduler } from "./scheduler.js"
-import { Sync } from "./sync.js"
-import { CodeUpdate } from "./code-update.js"
+import { BrainKeys } from "../brain-keys.js"
+import { BrainStorage } from "../brain-storage.js"
+import { Cell } from "../cell.js"
+import { Chat } from "../chat.js"
+import { CredentialEnv } from "../credential-env.js"
+import { ChatSettings } from "../chat-settings.js"
+import { Restore } from "../restore.js"
+import { MachineHealth } from "./machine-health.js"
+import { Entry } from "../entry.js"
+import { Env } from "../env.js"
+import { Fence } from "../fence.js"
+import { FirstToken } from "../first-token.js"
+import { Harness } from "../harness/harness.js"
+import { HarnessStorage } from "../harness-storage.js"
+import { OpenCodeHarness } from "../harness/opencode/harness.js"
+import { HostAccess } from "../host-access.js"
+import { HotReload } from "../hot-reload.js"
+import { Reconcile } from "../reconcile.js"
+import { Scheduler } from "../scheduler.js"
+import { Sync } from "../sync.js"
+import { CodeUpdate } from "../code-update.js"
 
 const vars = Schema.decodeUnknownSync(Env.Vars)(process.env)
 const brainId = vars.REN_BRAIN_ID
@@ -102,7 +102,7 @@ const reader = Effect.sync((): OpenCodeSync.Reader => {
 const info = Layer.succeed(
   Cell.Info,
   Cell.Info.of({
-    storage: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
+    alarm: { getAlarm: () => Promise.resolve(null), setAlarm: () => Promise.resolve() },
     brainId,
     generation: vars.REN_BRAIN_GENERATION,
     version: vars.REN_BRAIN_VERSION ?? manifest.version,
@@ -132,7 +132,7 @@ const base = Layer.mergeAll(Cell.activityLayer, Cell.hostLayer, forwarderEvents)
 )
 
 const runtime = ManagedRuntime.make(
-  Layer.mergeAll(Brain.layer, Chat.layer, Scheduler.layer).pipe(
+  Layer.mergeAll(BrainRoutes.layer, Chat.layer, Scheduler.layer).pipe(
     Layer.provideMerge(Restore.layer),
     Layer.provideMerge(
       CodeUpdate.layerProcess({
@@ -154,7 +154,7 @@ const runtime = ManagedRuntime.make(
       }).pipe(Layer.provide(harnessStorage)),
     ),
     Layer.provideMerge(HostAccess.connections),
-    Layer.provideMerge(Sync.layerWith(reader, vars.REN_URL)),
+    Layer.provideMerge(Sync.layer(reader, vars.REN_URL)),
     Layer.provideMerge(Layer.mergeAll(ChatSettings.layer, BrainKeys.layer)),
     Layer.provideMerge(PostHog.layer),
     Layer.provideMerge(BrainTelemetry.layer),
@@ -187,7 +187,7 @@ const boot = Effect.gen(function* () {
       ),
     )
     .pipe(Scope.provide(scope))
-  const health = yield* SandboxHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
+  const health = yield* MachineHealth.make({ state, memoryEvents: vars.REN_TOOLS_MEMORY_EVENTS })
   yield* scheduler.job("health", health.pipe(Effect.as(interval))).pipe(Scope.provide(scope))
   const activity = yield* Cell.Activity
   // oxlint-disable-next-line ren/no-comments -- Until the first pull reaches Ren, the brain tries every second: Ren makes it ready only after one.

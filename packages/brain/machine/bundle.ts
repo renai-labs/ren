@@ -10,7 +10,7 @@ import { Entrypoints } from "./entrypoints.js"
 
 export const root = join(import.meta.dir, "../../..")
 
-const brainSource = "packages/brain/src/bun.ts"
+const brainSource = "packages/brain/src/process/main.ts"
 
 // oxlint-disable-next-line ren/no-comments -- Follows imports at any depth. A file that no entry point imports never reaches the image, so its change never rebuilds the template.
 export const sources = async (

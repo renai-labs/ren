@@ -32,7 +32,7 @@ export const deploy = async (options: {
     config,
     (await Bun.file(path.join(cell, "wrangler.jsonc")).text())
       .replace('"name": "ren-cell-opencode"', `"name": ${JSON.stringify(name)}`)
-      .replace('"src/worker.ts"', JSON.stringify(path.join(cell, "src/worker.ts")))
+      .replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(cell, "src/durable-object/worker.ts")))
       .replace(/\}\s*$/, `, "vars": ${JSON.stringify(options.vars)} }`),
   )
   const push = async () => {

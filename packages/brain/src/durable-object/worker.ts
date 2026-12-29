@@ -1,10 +1,10 @@
 import { Option, Effect, Schema } from "effect"
-import { Chat } from "./chat.js"
-import { Entry } from "./entry.js"
-import { Env } from "./env.js"
-import type { SessionCell } from "./session-cell.js"
+import { Chat } from "../chat.js"
+import { Entry } from "../entry.js"
+import { Env } from "../env.js"
+import type { SessionCell } from "./brain-object.js"
 
-export { SessionCell } from "./session-cell.js"
+export { SessionCell } from "./brain-object.js"
 
 interface Bindings {
   readonly SESSION_CELL: DurableObjectNamespace<SessionCell>

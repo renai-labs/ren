@@ -4,11 +4,11 @@ import { Effect, Layer, Logger } from "effect"
 import { mkdtemp } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { SandboxHealth } from "../src/sandbox-health.js"
+import { MachineHealth } from "../src/process/machine-health.js"
 
 const it = testEffect(Layer.empty)
 
-describe("SandboxHealth", () => {
+describe("MachineHealth", () => {
   it.live("reports a process's last exit once, then only the processes that the sandbox kills for lack of memory", () =>
     Effect.gen(function* () {
       const state = yield* Effect.promise(() => mkdtemp(join(tmpdir(), "ren-health-")))
@@ -20,7 +20,7 @@ describe("SandboxHealth", () => {
         ]),
       )
       const errors: Array<{ readonly message: unknown; readonly type: string | undefined }> = []
-      const check = yield* SandboxHealth.make({ state, memoryEvents })
+      const check = yield* MachineHealth.make({ state, memoryEvents })
       const run = check.pipe(
         Effect.provide(
           Logger.layer([
@@ -52,7 +52,7 @@ describe("SandboxHealth", () => {
         Promise.all([Bun.write(join(state, "brain.stuck"), "120\n"), Bun.write(join(state, "brain.exit"), "137\n")]),
       )
       const errors: Array<{ readonly message: unknown; readonly name: unknown }> = []
-      const check = yield* SandboxHealth.make({ state, memoryEvents: join(state, "memory.events") })
+      const check = yield* MachineHealth.make({ state, memoryEvents: join(state, "memory.events") })
       const run = check.pipe(
         Effect.provide(
           Logger.layer([
