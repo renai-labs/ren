@@ -23,6 +23,16 @@ BEGIN
       IF EXISTS (SELECT 1 FROM brain b JOIN environment e ON e.id = 'env_' || substr(b.id, 5)) THEN
         RAISE EXCEPTION 'Machine identifiers are not distinct. Check ownership before migrating.';
       END IF;
+      IF EXISTS (
+        SELECT 1 FROM session_environment h
+        JOIN agent_session s ON s.id = h.session_id
+        JOIN environment_template t ON t.id = h.environment_template_id
+        LEFT JOIN environment e ON e.id = h.environment_id
+        WHERE h.space_id <> s.space_id OR t.organization_id <> s.organization_id OR
+          e.space_id <> s.space_id OR e.environment_template_id <> h.environment_template_id
+      ) THEN
+        RAISE EXCEPTION 'A chat and its hand have different owners. Check ownership before migrating.';
+      END IF;
       RETURN;
     EXCEPTION WHEN lock_not_available THEN
       PERFORM pg_sleep(0.5);
@@ -122,7 +132,7 @@ INSERT INTO session_hand (id, session_id, template_id, machine_id, target, reser
 SELECT
   'shd_' || substr(h.session_id, 5), h.session_id, h.environment_template_id, 'mch_' || substr(h.environment_id, 5),
   ren_template_key(h.target, 'environmentTemplateId', 'machineTemplateId'), h.reserved_until, h.created_at
-FROM session_environment h JOIN agent_session s ON s.id = h.session_id;
+FROM session_environment h JOIN agent_session s ON s.id = h.session_id AND s.space_id = h.space_id;
 --> statement-breakpoint
 UPDATE brain SET machine_id = 'mch_' || substr(id, 5);
 --> statement-breakpoint
@@ -255,19 +265,43 @@ END $$;
 CREATE TRIGGER ren_environment_to_machine AFTER INSERT OR UPDATE OR DELETE ON environment
   FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION ren_environment_to_machine();
 --> statement-breakpoint
--- The lock keeps a chat that is deleted at the same time from failing the request: the copy waits, and finds no chat.
+-- Retention can leave an assignment without a chat. Only a successful new insert starts with no assignment.
+CREATE FUNCTION ren_new_chat() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM session_environment WHERE session_id = NEW.id;
+  RETURN NULL;
+END $$;
+--> statement-breakpoint
+CREATE TRIGGER ren_new_chat AFTER INSERT ON agent_session
+  FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION ren_new_chat();
+--> statement-breakpoint
 CREATE FUNCTION ren_session_environment_to_hand() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  chat record;
 BEGIN
   IF TG_OP = 'DELETE' THEN
     DELETE FROM session_hand WHERE session_id = OLD.session_id AND state = 'current';
     RETURN NULL;
   END IF;
+  SELECT s.space_id, s.organization_id INTO chat FROM agent_session s WHERE s.id = NEW.session_id FOR KEY SHARE;
+  IF NOT FOUND THEN
+    -- An insert racing a deletion cannot leave a new orphan for a subsequent chat. Keep pre-existing orphans.
+    IF TG_OP = 'INSERT' THEN DELETE FROM session_environment WHERE session_id = NEW.session_id; END IF;
+    RETURN NULL;
+  END IF;
+  IF NEW.space_id <> chat.space_id OR NOT EXISTS (
+    SELECT 1 FROM machine_template t WHERE t.id = NEW.environment_template_id AND t.organization_id = chat.organization_id
+  ) OR (NEW.environment_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM machine m WHERE m.id = 'mch_' || substr(NEW.environment_id, 5) AND m.kind = 'hand'
+      AND m.organization_id = chat.organization_id AND m.template_id = NEW.environment_template_id
+      AND (m.space_id IS NULL OR m.space_id = chat.space_id)
+  )) THEN
+    RAISE EXCEPTION 'The hand does not belong to this chat';
+  END IF;
   INSERT INTO session_hand (id, session_id, template_id, machine_id, target, reserved_until, created_at)
-  SELECT 'shd_' || substr(NEW.session_id, 5), s.id, NEW.environment_template_id, m.id,
-         ren_template_key(NEW.target, 'environmentTemplateId', 'machineTemplateId'), NEW.reserved_until, NEW.created_at
-  FROM agent_session s LEFT JOIN machine m ON m.id = 'mch_' || substr(NEW.environment_id, 5)
-  WHERE s.id = NEW.session_id
-  FOR KEY SHARE OF s
+  VALUES ('shd_' || substr(NEW.session_id, 5), NEW.session_id, NEW.environment_template_id,
+          'mch_' || substr(NEW.environment_id, 5), ren_template_key(NEW.target, 'environmentTemplateId', 'machineTemplateId'),
+          NEW.reserved_until, NEW.created_at)
   ON CONFLICT (session_id) WHERE state = 'current' DO UPDATE SET
     template_id = excluded.template_id, machine_id = excluded.machine_id, target = excluded.target,
     reserved_until = excluded.reserved_until;
