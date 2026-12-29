@@ -253,7 +253,8 @@ jobs:
           BUNDLE_REGION: ${{ vars.AWS_REGION }}
           PUBLISH: ${{ needs.changes.outputs.bundles }}
           RELEASE: ${{ inputs.release }}
-          RUNNING: ${{ steps.current.outputs.image }}
+          NEXT_IMAGE: ${{ steps.image.outputs.image }}
+          NEXT_TEMPLATE: ${{ needs.template.outputs.tag }}
           TEMPLATE: ${{ vars.E2B_TEMPLATE_NAME }}
         run: |
           set -euo pipefail
@@ -262,11 +263,19 @@ jobs:
           BUNDLE_BUCKET="$DEPLOY-artifacts-$account"
           export BUNDLE_BUCKET
           mode=server
-          if [ "$PUBLISH" = true ]; then mode=forward; fi
-          if [ "$RELEASE" = initial ]; then
-            test "$PUBLISH" = true
-            [[ "$RUNNING" == *:bootstrap || ( "$GITHUB_RUN_ATTEMPT" -gt 1 && "$RUNNING" == *:"$GITHUB_SHA" ) ]] || { echo 'Initial install needs the bootstrap revision or its retry' >&2; exit 1; }
-            mode=initial
+          if [ "$PUBLISH" = true ]; then
+            mode=forward
+            if [ "$RELEASE" = initial ]; then mode=initial; fi
+            # Only a full rollout can create or resume an installation. Check the source in this
+            # deployment even when ECS has not finished starting the previous attempt.
+            if [[ "$NEXT_IMAGE" = "$repository:$GITHUB_SHA" && "$NEXT_TEMPLATE" = "$TEMPLATE:"* ]]; then
+              BUNDLE_INSTALL_FROM=$(jq -r --arg repository "$repository" --arg family "$DEPLOY-server" \
+                --arg bucket "$BUNDLE_BUCKET" --slurpfile service service.json '
+                select(.family == $family and .status == "ACTIVE" and .taskDefinitionArn == $service[0].taskDefinition)
+                | .containerDefinitions[0] | select(any(.environment[]; .name == "BUNDLE_BUCKET" and .value == $bucket))
+                | .image | select(startswith($repository + ":")) | ltrimstr($repository + ":")' running.json)
+              export BUNDLE_INSTALL_FROM
+            fi
           fi
           candidate=running.json
           if [ "$RELEASE" = legacy ]; then
@@ -397,12 +406,11 @@ jobs:
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
           BUNDLE_REGION: ${{ vars.AWS_REGION }}
-          RELEASE: ${{ inputs.release || 'forward' }}
         run: |
           set -euo pipefail
           BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
           export BUNDLE_BUCKET
-          bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles" "$RELEASE"
+          bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles"
 
   app:
     name: app
