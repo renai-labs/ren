@@ -1,0 +1,19 @@
+id: cloudflare-in-durable-object-only
+language: Tsx
+message: Only packages/brain/src/durable-object knows Cloudflare. The rest of the brain runs as a normal program too, so take what it needs through an interface such as BrainStorage.
+severity: error
+files:
+  - packages/brain/src/**
+ignores:
+  - packages/brain/src/durable-object/**
+rule:
+  any:
+    - kind: type_identifier
+      regex: "^(DurableObject|SqlStorage)"
+    - kind: string_fragment
+      regex: "^(cloudflare:|@opencode/server/workerd$)"
+      inside:
+        any:
+          - kind: import_statement
+          - pattern: import($$$)
+        stopBy: end
