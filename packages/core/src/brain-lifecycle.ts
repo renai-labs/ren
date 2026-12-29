@@ -467,8 +467,7 @@ export const layer = Layer.effect(
           Effect.retry({ schedule: Schedule.spaced(MachineLifecycle.timing.poll) }),
           Effect.timeoutOption(within),
         )
-        if (Option.isSome(woke))
-          return yield* pulled(target.brainId).pipe(Effect.as(true))
+        if (Option.isSome(woke)) return yield* pulled(target.brainId).pipe(Effect.as(true))
         // oxlint-disable-next-line ren/no-comments -- A slow wake is not a dead brain: Ren replaces it only when /ren/state does not answer either.
         const answers = yield* api.brain["brain.state"]().pipe(Effect.timeoutOption("10 seconds"), Effect.option)
         if (Option.isNone(answers) || Option.isNone(answers.value)) {

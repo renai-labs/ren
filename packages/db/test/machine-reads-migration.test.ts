@@ -29,8 +29,7 @@ test("each request of a new server, of an older one after a revert, and of a new
         ([name, request], index) =>
           Effect.gen(function* () {
             // oxlint-disable-next-line ren/no-comments -- Each server starts with the rows that the one before it left; a request that removed a row that the next ones need puts it back first.
-            if (name === "deleteChat" || name.startsWith("remove"))
-              yield* all(sql, statementsOf(ServerRequests.reset))
+            if (name === "deleteChat" || name.startsWith("remove")) yield* all(sql, statementsOf(ServerRequests.reset))
             yield* sql.withTransaction(all(sql, request.statements))
             expect({ index, name, differences: yield* CompareMachines.run(sql) }).toEqual({
               index,

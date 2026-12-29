@@ -207,8 +207,7 @@ const stepsInPlace = <Id extends string>(row: Row<Id>, desired: DesiredSetup, pr
   return Option.flatMap(
     Option.filter(
       desired.image,
-      (found) =>
-        from?.machineTemplateId === found.template.machineTemplateId && from.system === found.template.system,
+      (found) => from?.machineTemplateId === found.template.machineTemplateId && from.system === found.template.system,
     ),
     (found) => (from ? provider.stepsBetween(from.config, found.template.config) : Option.none()),
   )
