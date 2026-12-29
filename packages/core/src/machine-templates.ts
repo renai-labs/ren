@@ -134,17 +134,22 @@ export const layer = Layer.effect(
       version: number,
       values: Partial<typeof table.$inferInsert>,
     ) {
+      const sameBuild = and(
+        eq(table.id, row.id),
+        eq(table.build_epoch, row.build_epoch),
+        row.build_id ? eq(table.build_id, row.build_id) : isNull(table.build_id),
+      )
       const counted = yield* database.db
         .update(table)
         .set({ ...values, build_id: null, build_version: null })
-        .where(and(eq(table.id, row.id), eq(table.build_epoch, row.build_epoch), eq(table.config_version, version)))
+        .where(and(sameBuild, eq(table.config_version, version)))
         .returning({ id: table.id })
         .pipe(Effect.orDie)
       if (counted.length === 0)
         yield* database.db
           .update(table)
           .set({ build_id: null, build_version: null })
-          .where(and(eq(table.id, row.id), eq(table.build_epoch, row.build_epoch)))
+          .where(sameBuild)
           .pipe(Effect.orDie)
     })
 
@@ -167,6 +172,8 @@ export const layer = Layer.effect(
       }
       if (state._tag === "Ready") {
         const system = Option.flatMap(registry.get(row.provider), (found) => Option.fromNullishOr(found.systemImage))
+        if ("system" in state && state.system !== Option.getOrNull(system))
+          return yield* finish(row, version, { build_status: "queued" })
         yield* finish(row, version, {
           build_status: "ready",
           image: state.image,

@@ -63,6 +63,8 @@ const built = await Effect.runPromise(
           Effect.map((isDone): MachineProvider.BuildState => {
             if (!isDone) return { _tag: "Building", id: label }
             if (label.startsWith("broken")) return { _tag: "Failed", reason: `${label} does not build` }
+            if (label.startsWith("previous-"))
+              return { _tag: "Ready", image: `image-${label}`, system: "ren-brain:sys1" }
             return { _tag: "Ready", image: `image-${label}` }
           }),
         ),
@@ -615,6 +617,31 @@ describe("MachineTemplates", () => {
         image: `image-${good}`,
       })
       expect(yield* Queue.clear(started)).not.toContain(broken)
+    }),
+  )
+
+  it.live("a first build completed after a system change is discarded and built again on the right system", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const setup = yield* team()
+      const label = crypto.randomUUID()
+      const id = MachineTemplate.ID.create()
+      yield* Deferred.succeed(gate(`previous-${label}`), undefined)
+      yield* Deferred.succeed(gate(label), undefined)
+      yield* database.db.insert(Database.Schema.machine_template).values({
+        id,
+        organization_id: setup.organizationId,
+        name: "Changing system",
+        provider: MachineProvider.ID.make("built"),
+        config: { label },
+        sessions_per_machine: 8,
+        build_status: "building",
+        config_version: 1,
+        build_id: `previous-${label}`,
+        build_version: 1,
+      })
+      expect(yield* settled(id, setup.admin)).toMatchObject({ buildStatus: "ready", image: `image-${label}` })
+      expect(yield* Queue.take(started)).toBe(label)
     }),
   )
 
