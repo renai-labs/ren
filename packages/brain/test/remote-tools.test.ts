@@ -2,9 +2,11 @@ import { expect, test } from "bun:test"
 import { TestAccess } from "./lib/access.js"
 import { OpenCode, SessionMessage } from "@opencode/client/effect"
 import { SessionID } from "@opencode/schema/session-id"
+import { Tool } from "@opencode/schema/tool"
 import { createEmbeddedRoutes } from "@opencode/server/routes"
 import { HandConnections } from "../src/hand/connections.js"
 import { HandAccess } from "../src/hand/access.js"
+import { HandError } from "../src/hand/error.js"
 import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
@@ -12,6 +14,7 @@ import { Session } from "@ren/schema/session"
 import { Shell } from "@ren/schema/shell"
 import {
   Context,
+  DateTime,
   Deferred,
   Effect,
   Exit,
@@ -32,6 +35,7 @@ import { join } from "node:path"
 import { Env } from "../src/env.js"
 import type { Harness } from "../src/harness/harness.js"
 import { OpenCodeHarness } from "../src/harness/opencode/harness.js"
+import { RenPlugin } from "../src/harness/opencode/plugin.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 import { FrozenMachine } from "./lib/frozen-machine.js"
@@ -474,6 +478,22 @@ it.live("a new session started with a first message runs that first turn on the 
     expect(yield* text(join(folder(sessionId), "first.txt"))).toBe("first\n")
   }),
 )
+
+test("a tool that already explains the failure retains its text, cause and metadata alongside the retry time", () => {
+  const cause = HandError.failed(
+    "renUnreachable",
+    "Ren couldn't get access to the device.",
+    DateTime.makeUnsafe(30_000),
+  )
+  const original = new Tool.Error({ message: cause.message, error: cause, metadata: { output: "retained" } })
+  const error = RenPlugin.handToolError(original)
+  expect(error.message).toBe(original.message)
+  expect(error.error).toBe(cause)
+  expect(error.metadata).toEqual({
+    output: "retained",
+    hand: { kind: "retry", code: "renUnreachable", retryAt: "1970-01-01T00:00:30.000Z" },
+  })
+})
 
 it.live(
   "a sandbox that cannot be used does not stop the start; the first tool call fails with the cause, and contacts the sandbox once",
