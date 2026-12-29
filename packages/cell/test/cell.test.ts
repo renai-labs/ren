@@ -9,14 +9,14 @@ import { TestToken } from "./lib/token.js"
 setDefaultTimeout(30_000)
 
 const runtime = ManagedRuntime.make(Shared.layer)
-let celld: Shared.Runtime
+let shared: Shared.Runtime
 beforeAll(async () => {
-  celld = await runtime.runPromise(Shared.Service)
+  shared = await runtime.runPromise(Shared.Service)
 }, 120_000)
 afterAll(() => runtime.dispose())
 const stub = Shared.stub()
 const idle = TestCell.idle
-const cell = () => TestCell.make(celld)
+const cell = () => TestCell.make(shared)
 
 describe("cell contract", () => {
   test("answers 401 without a token, to a malformed token and to a host token, with OpenCode's body", async () => {
@@ -28,7 +28,7 @@ describe("cell contract", () => {
     ]
     const responses = await Promise.all(
       headers.map((header) =>
-        fetch(`${celld.url}/api/session`, { headers: header }).then(async (response) => ({
+        fetch(`${shared.url}/api/session`, { headers: header }).then(async (response) => ({
           status: response.status,
           type: response.headers.get("content-type"),
           body: await response.json(),
@@ -63,7 +63,7 @@ describe("cell contract", () => {
       paths.map(() => 403),
     )
     expect(await opened.state()).toEqual(idle)
-    const preflight = await fetch(`${celld.url}/chat/status`, { method: "OPTIONS" })
+    const preflight = await fetch(`${shared.url}/chat/status`, { method: "OPTIONS" })
     expect([preflight.status, preflight.headers.get("access-control-allow-headers")]).toEqual([
       204,
       "authorization, content-type",
@@ -89,14 +89,14 @@ describe("cell contract", () => {
         controller.enqueue(new Uint8Array(1_000_000))
       },
     })
-    const streamed = await fetch(`${celld.url}/ren/sessions`, {
+    const streamed = await fetch(`${shared.url}/ren/sessions`, {
       method: "POST",
       headers: { authorization: opened.server },
       body,
     })
     expect({ status: streamed.status, body: await streamed.text() }).toEqual({ status: 413, body: "" })
     const declared = await opened.brain("/ren/sessions", { text: "a".repeat(Session.maxBodyBytes) })
-    expect({ status: declared.status, body: await declared.text() }, await celld.logs()).toEqual({
+    expect({ status: declared.status, body: await declared.text() }, await shared.logs()).toEqual({
       status: 413,
       body: "",
     })
@@ -176,7 +176,7 @@ describe("cell contract", () => {
   test("streams a session's events to a client token as they happen", async () => {
     const opened = await cell()
     const controller = new AbortController()
-    const response = await fetch(`${celld.url}/chat/event`, {
+    const response = await fetch(`${shared.url}/chat/event`, {
       headers: { authorization: TestToken.basic(opened.client) },
       signal: controller.signal,
     })

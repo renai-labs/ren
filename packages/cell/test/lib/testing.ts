@@ -1,4 +1,3 @@
-export { Celld } from "./celld.js"
 export { FakeRen } from "./ren.js"
 export { OpenCodeDriver } from "./opencode-driver.js"
 export { Shared } from "./shared.js"

@@ -161,19 +161,3 @@ describe("the sync read of the OpenCode tables in a Durable Object", () => {
     })
   })
 })
-
-describe("S4-04: large message rows in a Durable Object", () => {
-  test("the largest value that SQLite binds: celld refuses one byte over 2,200,000; Wrangler takes 3 MB", async () => {
-    const opened = await TestCell.make(cell)
-    const bind = async (bytes: number) => (await opened.request(`/test/bind?bytes=${bytes}`)).json()
-    expect(await Promise.all([2_200_000, 2_200_001, 3_000_000].map(bind))).toEqual(
-      SyncStorage.wrangler
-        ? [{ value: 2_200_000 }, { value: 2_200_001 }, { value: 3_000_000 }]
-        : [
-            { value: 2_200_000 },
-            { error: "Error: SQL error: bind sync KV cursor: string or blob too big" },
-            { error: "Error: SQL error: bind sync KV cursor: string or blob too big" },
-          ],
-    )
-  })
-})
