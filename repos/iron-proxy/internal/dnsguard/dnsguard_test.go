@@ -1,6 +1,7 @@
 package dnsguard
 
 import (
+	"net"
 	"net/netip"
 	"testing"
 
@@ -166,16 +167,68 @@ func TestDialControl_DenyAndAllow(t *testing.T) {
 		require.True(t, IsDenyError(err))
 	})
 
-	t.Run("malformed address allowed", func(t *testing.T) {
-		// Not our job to reject malformed addresses — Go's connect will fail.
-		require.NoError(t, g.DialControl("tcp", "not-an-address", nil))
+	// Ren: fork change 20.
+	t.Run("what is no address denied", func(t *testing.T) {
+		for _, address := range []string{"not-an-address", "localhost:80", "10.0.0.256:80", "[::g]:80", "/run/service.sock", "127.1:80"} {
+			require.ErrorContains(t, g.DialControl("tcp", address, nil), "not an IP address")
+		}
+		require.True(t, g.IsDenied(netip.Addr{}))
 	})
+}
+
+// Ren: a zone does not change which address is dialed.
+func TestGuard_IgnoresTheZone(t *testing.T) {
+	g, err := NewWithAllow([]string{"127.0.0.0/8", "::1/128", "fd00::/8"}, []string{"fd00:1::/32"})
+	require.NoError(t, err)
+
+	for _, ip := range []string{"::1%1", "::1%lo0", "::ffff:127.0.0.1%1", "127.0.0.1%1", "fd00:ec2::254%eth0"} {
+		t.Run("denied/"+ip, func(t *testing.T) {
+			require.True(t, IsDenyError(g.DialControl("tcp6", net.JoinHostPort(ip, "80"), nil)))
+		})
+	}
+	for _, ip := range []string{"fe80::1%eth0", "fd00:1::1%eth0"} {
+		t.Run("allowed/"+ip, func(t *testing.T) {
+			require.NoError(t, g.DialControl("tcp6", net.JoinHostPort(ip, "80"), nil))
+		})
+	}
+	require.True(t, g.IsDenied(netip.MustParseAddr("::1%lo0")))
+}
+
+// Ren: fork change 20.
+func TestGuard_ChecksTheAddressAConnectionEndsAt(t *testing.T) {
+	g, err := NewWithAllow([]string{"127.0.0.0/8", "::1/128", "10.0.0.0/8", "169.254.169.254/32"}, []string{"10.1.0.0/16"})
+	require.NoError(t, err)
+
+	denied := []string{
+		"", "0.0.0.0", "0.1.2.3", "::", "::%1", "::ffff:0.0.0.0", "::ffff:169.254.169.254", "10.0.0.1%1",
+		"::127.0.0.1", "::10.0.0.1", "64:ff9b::10.0.0.1", "64:ff9b::a9fe:a9fe", "2002:a00:1::1", "2002:7f00:1::%1",
+	}
+	for _, host := range denied {
+		t.Run("denied/"+host, func(t *testing.T) {
+			require.True(t, IsDenyError(g.DialControl("tcp", net.JoinHostPort(host, "80"), nil)))
+		})
+	}
+	allowed := []string{"8.8.8.8", "10.1.0.1", "::ffff:10.1.0.1", "64:ff9b::8.8.8.8", "64:ff9b::10.1.0.1", "2002:808:808::1", "2001:db8::1"}
+	for _, host := range allowed {
+		t.Run("allowed/"+host, func(t *testing.T) {
+			require.NoError(t, g.DialControl("tcp", net.JoinHostPort(host, "80"), nil))
+		})
+	}
+}
+
+func TestGuard_WithoutLoopbackLetsTheUnspecifiedAddressPass(t *testing.T) {
+	g, err := New([]string{"10.0.0.0/8"})
+	require.NoError(t, err)
+	for _, host := range []string{"", "0.0.0.0", "::", "127.0.0.1", "::1"} {
+		require.NoError(t, g.DialControl("tcp", net.JoinHostPort(host, "80"), nil))
+	}
 }
 
 func TestDialControl_EmptyGuardNoop(t *testing.T) {
 	g, err := New(nil)
 	require.NoError(t, err)
 	require.NoError(t, g.DialControl("tcp", "127.0.0.1:443", nil))
+	require.NoError(t, g.DialControl("tcp", "not-an-address", nil))
 }
 
 func TestDialControl_NilGuardNoop(t *testing.T) {
