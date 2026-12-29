@@ -2,6 +2,7 @@ import { expect } from "bun:test"
 import { Bundle } from "@ren/schema/bundle"
 import { ConfigProvider, Effect, FileSystem, Path, Schema } from "effect"
 import { BunServices } from "@effect/platform-bun"
+import { join } from "node:path"
 import { PublishBundles } from "../script/publish-bundles.js"
 import { TestBundles } from "./lib/bundles.js"
 import { testEffect } from "./lib/effect.js"
@@ -17,7 +18,9 @@ const part = (kind: Bundle.Kind, version: string, content: string) => ({
 })
 
 // oxlint-disable-next-line ren/no-comments -- A folder as machine/bundle.ts leaves it.
-const built = Effect.fnUntraced(function* (parts: ReadonlyArray<readonly [Bundle.Info, string]>) {
+const built = Effect.fnUntraced(function* (changes: ReadonlyArray<readonly [Bundle.Info, string]>) {
+  const changed = new Map(changes.map((entry) => [entry[0].kind, entry]))
+  const parts = Bundle.kinds.map((kind) => changed.get(kind) ?? ([part(kind, "a0", kind), kind] as const))
   const fs = yield* FileSystem.FileSystem
   const path = yield* Path.Path
   const out = yield* fs.makeTempDirectoryScoped()
@@ -60,7 +63,11 @@ it.live(
   () =>
     Effect.gen(function* () {
       const bucket = yield* TestBundles.bucket
-      const old = [part("dependencies", "d1", "old deps"), part("executor", "e1", "executor")]
+      const old = [
+        part("dependencies", "d1", "old deps"),
+        part("brain", "b1", "old brain"),
+        part("executor", "e1", "executor"),
+      ]
       yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
       yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
       const starter = part("starter", "a1", "starter")
@@ -68,8 +75,9 @@ it.live(
         [starter, "starter"],
         [part("executor", "e1", "executor built again"), "executor built again"],
       ])
-      yield* publish(out, bucket.config)
-      expect(yield* currentIn(bucket)).toEqual({ bundles: old, parts: [starter, old[1]] })
+      const parts = yield* publish(out, bucket.config)
+      expect(parts.find((info) => info.kind === "executor")).toEqual(old[2])
+      expect(yield* currentIn(bucket)).toEqual({ bundles: old, parts })
       expect(Schema.decodeUnknownSync(OldManifest)(yield* bucket.text(Bundle.manifestKey)).bundles).toEqual(
         Schema.decodeUnknownSync(OldManifest)(JSON.stringify({ bundles: old })).bundles,
       )
@@ -78,49 +86,101 @@ it.live(
     }),
 )
 
+it.live("a revert keeps the original archive and the checksum of links signed before the change", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const original = part("brain", "b1", "first build")
+    const first = yield* publish(yield* built([[original, "first build"]]), bucket.config)
+    yield* publish(yield* built([[part("brain", "b2", "second"), "second"]]), bucket.config)
+    yield* publish(yield* built([[part("brain", "b1", "rebuilt"), "rebuilt"]]), bucket.config)
+    expect(yield* bucket.text(Bundle.keyOf(original))).toBe("first build")
+    expect(yield* currentIn(bucket)).toEqual({ parts: first })
+  }),
+)
+
+const afterRead = Effect.fnUntraced(function* (endpoint: string, write: Effect.Effect<unknown, unknown>) {
+  let read = false
+  // oxlint-disable-next-line ren/no-comments -- The storage behind a door that lets the other job write right after the first read of current.json.
+  const door = yield* Effect.acquireRelease(
+    Effect.sync(() =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch: async (request) => {
+          const url = new URL(request.url)
+          const answer = await fetch(`${endpoint}${url.pathname}${url.search}`, {
+            method: request.method,
+            headers: request.headers,
+            ...(request.method === "PUT" && { body: await request.bytes() }),
+          })
+          if (!read && request.method === "GET" && url.pathname.endsWith(Bundle.manifestKey)) {
+            read = true
+            await Effect.runPromise(write)
+          }
+          return answer
+        },
+      }),
+    ),
+    (opened) => Effect.promise(() => opened.stop(true)),
+  )
+  return door.url.origin
+})
+
 it.live("a write of another job between the read and the write of a publish stays", () =>
   Effect.gen(function* () {
     const bucket = yield* TestBundles.bucket
-    yield* bucket.publish([part("brain", "b1", "brain")])
-    const reads: Array<string> = []
-    // oxlint-disable-next-line ren/no-comments -- The storage behind a door that lets the other job write right after the first read of current.json.
-    const door = yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        Bun.serve({
-          hostname: "127.0.0.1",
-          port: 0,
-          fetch: async (request) => {
-            const url = new URL(request.url)
-            const answer = await fetch(`${bucket.config.BUNDLE_ENDPOINT}${url.pathname}${url.search}`, {
-              method: request.method,
-              headers: request.headers,
-              ...(request.method === "PUT" && { body: await request.bytes() }),
-            })
-            if (request.method === "GET" && url.pathname.endsWith(Bundle.manifestKey)) {
-              reads.push(url.pathname)
-              const body = await answer.text()
-              if (reads.length === 1)
-                await Effect.runPromise(
-                  bucket.put(
-                    Bundle.manifestKey,
-                    JSON.stringify({ parts: [part("brain", "b1", "brain")], devicePrograms: ["theirs"] }),
-                  ),
-                )
-              return new Response(body, { headers: { etag: answer.headers.get("etag") ?? "" } })
-            }
-            return answer
-          },
-        }),
-      ),
-      (opened) => Effect.promise(() => opened.stop(true)),
+    const first = yield* publish(yield* built([]), bucket.config)
+    const endpoint = yield* afterRead(
+      bucket.config.BUNDLE_ENDPOINT,
+      bucket.put(Bundle.manifestKey, JSON.stringify({ parts: first, devicePrograms: ["theirs"] })),
     )
-    const next = part("brain", "b2", "next brain")
-    yield* publish(yield* built([[next, "next brain"]]), {
-      ...bucket.config,
-      BUNDLE_ENDPOINT: door.url.origin,
-    })
-    expect(yield* currentIn(bucket)).toEqual({ parts: [next], devicePrograms: ["theirs"] })
-    expect(reads).toHaveLength(2)
+    const next = yield* built([[part("brain", "b2", "next brain"), "next brain"]])
+    const parts = yield* publish(next, { ...bucket.config, BUNDLE_ENDPOINT: endpoint })
+    expect(yield* currentIn(bucket)).toEqual({ parts, devicePrograms: ["theirs"] })
+  }),
+)
+
+it.live("a late publisher cannot replace the winning manifest or its archive of a shared version", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    yield* publish(yield* built([]), bucket.config)
+    const shared = part("starter", "a1", "winner")
+    const winner = yield* built([
+      [shared, "winner"],
+      [part("brain", "b2", "new"), "new"],
+    ])
+    const late = yield* built([
+      [part("starter", "a1", "late"), "late"],
+      [part("brain", "b1", "old"), "old"],
+    ])
+    const endpoint = yield* afterRead(bucket.config.BUNDLE_ENDPOINT, publish(winner, bucket.config))
+    const result = yield* publish(late, { ...bucket.config, BUNDLE_ENDPOINT: endpoint }).pipe(Effect.result)
+    expect(yield* bucket.text(Bundle.keyOf(shared))).toBe("winner")
+    expect(yield* currentIn(bucket)).toEqual(
+      yield* Effect.promise(() => Bun.file(join(winner, Bundle.manifestKey)).json()),
+    )
+    expect(result._tag).toBe("Failure")
+  }),
+)
+
+it.live("an archive that changed after the build cannot become current", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const first = yield* publish(yield* built([]), bucket.config)
+    const out = yield* built([[part("brain", "b2", "expected"), "damaged"]])
+    expect((yield* publish(out, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts: first })
+  }),
+)
+
+it.live("an incomplete build cannot replace working downloads", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    const first = yield* publish(yield* built([]), bucket.config)
+    const out = yield* built([])
+    yield* Effect.promise(() => Bun.write(join(out, Bundle.manifestKey), JSON.stringify({ parts: first.slice(1) })))
+    expect((yield* publish(out, bucket.config).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toEqual({ parts: first })
   }),
 )
 
