@@ -1,6 +1,6 @@
 export * as TestToken from "./token.js"
 
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import { Brain } from "@ren/schema/brain"
 import { Signature } from "@ren/schema/signature"
 import { Effect, Schema } from "effect"

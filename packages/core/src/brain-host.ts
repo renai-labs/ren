@@ -1,7 +1,7 @@
 export * as BrainHost from "./brain-host.js"
 
 import { Database } from "@ren/db/database"
-import type { PullRequest } from "@ren/host-api/ren-host-api"
+import type { PullRequest } from "@ren/brain-api/ren-api"
 import type { Brain } from "@ren/schema/brain"
 import { eq } from "drizzle-orm"
 import { Config, Context, Duration, Effect, Layer, Option, Schema } from "effect"

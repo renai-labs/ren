@@ -3,7 +3,7 @@ import { Sync } from "@ren/schema/sync"
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api"
 import { StaleUploadError } from "./errors.js"
-import { HostAuthentication } from "./ren-host-api.js"
+import { HostAuthentication } from "./ren-api.js"
 
 const SessionParams = { id: Session.ID }
 

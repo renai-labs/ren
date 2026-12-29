@@ -1,7 +1,7 @@
 export * as BrainClient from "./brain-client.js"
 
-import { BrainApi, hostTokenHeader } from "@ren/host-api/brain-api"
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"

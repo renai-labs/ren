@@ -4,8 +4,8 @@ import {
   ArtifactFailedError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
-} from "@ren/host-api/errors"
-import { CurrentHost, RenHostApi } from "@ren/host-api/ren-host-api"
+} from "@ren/brain-api/errors"
+import { CurrentHost, RenHostApi } from "@ren/brain-api/ren-api"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 

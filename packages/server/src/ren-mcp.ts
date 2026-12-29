@@ -2,7 +2,7 @@ export * as RenMcp from "./ren-mcp.js"
 
 import { Actor } from "@ren/core/actor"
 import { Brains } from "@ren/core/brains"
-import { HostMcp } from "@ren/host-api/host-mcp"
+import { HostMcp } from "@ren/brain-api/host-mcp"
 import { Mcp } from "@ren/protocol/mcp"
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { McpProtocol, McpSchema, McpServer } from "effect/ai"

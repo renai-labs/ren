@@ -1,13 +1,13 @@
-export * as RenHostApiTest from "./ren-host-api.js"
+export * as RenHostApiTest from "./ren-api.js"
 
 import {
   ArtifactConflictError,
   ArtifactFailedError,
   ArtifactInvalidError,
   ArtifactNotFoundError,
-} from "@ren/host-api/errors"
-import { CurrentHost, RenHostApi } from "@ren/host-api/ren-host-api"
-import { SyncApi } from "@ren/host-api/sync-api"
+} from "@ren/brain-api/errors"
+import { CurrentHost, RenHostApi } from "@ren/brain-api/ren-api"
+import { SyncApi } from "@ren/brain-api/sync-api"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
 import { Artifacts } from "../../src/artifacts.js"

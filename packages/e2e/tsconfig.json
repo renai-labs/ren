@@ -27,7 +27,7 @@
       "path": "../executor/tsconfig.src.json"
     },
     {
-      "path": "../host-api/tsconfig.src.json"
+      "path": "../brain-api/tsconfig.src.json"
     },
     {
       "path": "../opencode-transcript/tsconfig.src.json"

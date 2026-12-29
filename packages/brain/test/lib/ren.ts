@@ -1,6 +1,6 @@
 export * as FakeRen from "./ren.js"
 
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import {
   ArtifactConflictError,
   ArtifactInvalidError,
@@ -13,14 +13,8 @@ import {
   ModelsUnavailableError,
   StaleUploadError,
   UnauthorizedError,
-} from "@ren/host-api/errors"
-import {
-  CurrentHost,
-  HostAuthentication,
-  type PullChat,
-  type PullRequest,
-  RenHostApi,
-} from "@ren/host-api/ren-host-api"
+} from "@ren/brain-api/errors"
+import { CurrentHost, HostAuthentication, type PullChat, type PullRequest, RenHostApi } from "@ren/brain-api/ren-api"
 import { Artifact } from "@ren/schema/artifact"
 import { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -32,7 +26,7 @@ import type { SessionSettings } from "@ren/schema/session/settings"
 import type { Signature } from "@ren/schema/signature"
 import { Space } from "@ren/schema/space"
 import type { Sync } from "@ren/schema/sync"
-import { SyncApi } from "@ren/host-api/sync-api"
+import { SyncApi } from "@ren/brain-api/sync-api"
 import { DateTime, Effect, Layer, Option, Redacted, Schema, Struct } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"

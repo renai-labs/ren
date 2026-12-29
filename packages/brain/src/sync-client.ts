@@ -1,7 +1,7 @@
 export * as SyncClient from "./sync-client.js"
 
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
-import { SyncApi } from "@ren/host-api/sync-api"
+import { SyncApi } from "@ren/brain-api/sync-api"
 import { Effect, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"

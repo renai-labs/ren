@@ -1,5 +1,5 @@
-import { CurrentHost } from "@ren/host-api/ren-host-api"
-import { SyncApi } from "@ren/host-api/sync-api"
+import { CurrentHost } from "@ren/brain-api/ren-api"
+import { SyncApi } from "@ren/brain-api/sync-api"
 import { Brains } from "@ren/core/brains"
 import { ChannelTurns } from "@ren/core/channel-turns"
 import { SessionSync } from "@ren/core/session-sync"

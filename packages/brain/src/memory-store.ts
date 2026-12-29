@@ -1,6 +1,6 @@
 export * as MemoryStore from "./memory-store.js"
 
-import { PullMemory } from "@ren/host-api/ren-host-api"
+import { PullMemory } from "@ren/brain-api/ren-api"
 import { Context, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect"
 import { BrainStorage } from "./brain-storage.js"
 

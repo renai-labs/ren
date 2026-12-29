@@ -1,6 +1,6 @@
 export * as SyncFixture from "./sync-fixture.js"
 
-import type { CurrentHost } from "@ren/host-api/ren-host-api"
+import type { CurrentHost } from "@ren/brain-api/ren-api"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Sync } from "@ren/schema/sync"

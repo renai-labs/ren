@@ -1,7 +1,7 @@
 export * as CodeUpdate from "./code-update.js"
 
 import type { Packages } from "@ren/schema/packages"
-import { BrainRejectedError } from "@ren/host-api/errors"
+import { BrainRejectedError } from "@ren/brain-api/errors"
 import { Bundle } from "@ren/schema/bundle"
 import { Context, Effect, FileSystem, Layer, Path, Schema, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"

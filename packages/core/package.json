@@ -34,7 +34,7 @@
     "@noble/hashes": "catalog:",
     "@ren/db": "workspace:*",
     "@ren/hand-api": "workspace:*",
-    "@ren/host-api": "workspace:*",
+    "@ren/brain-api": "workspace:*",
     "@ren/schema": "workspace:*",
     "@ren/telemetry": "workspace:*",
     "@ren/util": "workspace:*",

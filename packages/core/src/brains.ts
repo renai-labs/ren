@@ -2,7 +2,7 @@ export * as Brains from "./brains.js"
 
 import { Observability } from "@ren/schema/observability"
 import { Database } from "@ren/db/database"
-import type { StartBody, Synced } from "@ren/host-api/brain-api"
+import type { StartBody, Synced } from "@ren/brain-api/brain-api"
 import {
   BrainRejectedError,
   EnvironmentNotFoundError,
@@ -15,15 +15,15 @@ import {
   type SessionNotStartedError,
   SyncUnavailableError,
   UnauthorizedError,
-} from "@ren/host-api/errors"
-import type { Host } from "@ren/host-api/host"
+} from "@ren/brain-api/errors"
+import type { Host } from "@ren/brain-api/host"
 import {
   CurrentHost,
   HostAuthentication,
   type PullApps,
   type PullReply,
   type PullRequest,
-} from "@ren/host-api/ren-host-api"
+} from "@ren/brain-api/ren-api"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
@@ -58,7 +58,7 @@ export {
   ForbiddenError,
   ModelsUnavailableError,
   SessionNotStartedError,
-} from "@ren/host-api/errors"
+} from "@ren/brain-api/errors"
 
 export interface Placement {
   readonly organizationId: Auth.OrganizationID
