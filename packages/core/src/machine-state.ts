@@ -309,9 +309,9 @@ const managed: Record<Machine.Phase, (state: State, event: Event) => Next> = {
     if (event._tag === "Answered") return unchanged({ ...state, unansweredSince: null })
     if (event._tag === "Gone") return replacing({ ...state, isBound: false }, at)
     if (event._tag === "NoAnswer" || due(state, event)) return silent(state, at)
-    if (event._tag === "UpdateAsked" && isAwake(state, at))
-      return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
-    if (event._tag === "SettingsChanged" && isAwake(state, at)) return { state, actions: [{ _tag: "RefreshNetwork" }] }
+    if (!isAwake(state, at)) return unchanged(state)
+    if (event._tag === "UpdateAsked") return { state: enterPhase(state, "updating", at), actions: [{ _tag: "Update" }] }
+    if (event._tag === "SettingsChanged") return { state, actions: [{ _tag: "RefreshNetwork" }] }
     return unchanged(state)
   },
   resuming: (state, event) => {
