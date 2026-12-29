@@ -467,6 +467,50 @@ const controlled = Effect.fnUntraced(function* (initial: Effect.Success<ReturnTy
 const where = (hands: HandConnections.Interface) => Effect.scoped(Effect.flatMap(connect(hands), which))
 
 for (const change of ["revoked", "replaced"] as const) {
+  it.effect(
+    `a delayed renewal that reports access was ${change} stops a turn that already opened the same device`,
+    () =>
+      Effect.gen(function* () {
+        const url = yield* TestHand.url
+        const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0, lifetimeMs: 30_000 }))
+        const first = yield* connect(subject.hands)
+        yield* subject.hands.release(sessionId)
+        yield* TestClock.adjust(Duration.seconds(21))
+        const issuedAt = yield* Clock.currentTimeMillis
+        const original = yield* accessAt(url, { issuedAt })
+        yield* Ref.set(subject.current, original)
+        const opening = yield* subject.holdNextOpen
+        const pending = yield* Effect.forkScoped(connect(subject.hands))
+        yield* Deferred.await(opening.entered)
+        const replacement = yield* accessAt(url, { generation: 2, issuedAt })
+        yield* Ref.set(subject.current, change === "revoked" ? noAccess(sessionId) : replacement)
+        const renewal = yield* subject.holdNextOpen
+        const heartbeat = yield* first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }).pipe(
+          Effect.flip,
+          Effect.forkScoped,
+        )
+        yield* Deferred.await(renewal.entered)
+        yield* Deferred.succeed(opening.release, undefined)
+        const second = yield* Fiber.join(pending)
+        expect(second.generation).toBe(1)
+        yield* Deferred.succeed(renewal.release, undefined)
+        const code = change === "revoked" ? "noHand" : "replaced"
+        expect(HandConnections.failureOf(yield* Fiber.join(heartbeat))?.code).toBe(code)
+        const path = `blocked-${change}`
+        const write = yield* Effect.result(second.client["files.write"]({ path, bytes: new Uint8Array() }))
+        expect(write._tag === "Failure" && HandConnections.failureOf(write.failure)?.code).toBe(code)
+        expect(yield* Effect.promise(() => Bun.file(join(workspace, path)).exists())).toBe(false)
+        if (change === "revoked") {
+          expect((yield* Effect.flip(connect(subject.hands))).failure.code).toBe("noHand")
+          yield* Ref.set(subject.current, original)
+        }
+        const fresh = yield* connect(subject.hands)
+        expect(fresh).not.toBe(second)
+        expect(fresh.generation).toBe(change === "revoked" ? 1 : 2)
+        expect(yield* which(fresh)).toBe(workspace)
+      }),
+  )
+
   it.effect(`an opening turn discards its delayed access when the previous turn learns the device was ${change}`, () =>
     Effect.gen(function* () {
       const url = yield* TestHand.url
@@ -495,6 +539,29 @@ for (const change of ["revoked", "replaced"] as const) {
     }),
   )
 }
+
+it.effect("a delayed refusal for the old device leaves the new generation connected", () =>
+  Effect.gen(function* () {
+    const url = yield* TestHand.url
+    const subject = yield* controlled(yield* accessAt(url, { issuedAt: 0, lifetimeMs: 30_000 }))
+    const first = yield* connect(subject.hands)
+    yield* subject.hands.release(sessionId)
+    yield* TestClock.adjust(Duration.seconds(21))
+    yield* Ref.set(subject.current, noAccess(sessionId))
+    const renewal = yield* subject.holdNextOpen
+    const heartbeat = yield* first.client["process.heartbeat"]({ id: HandApi.ProcessID.create() }).pipe(
+      Effect.flip,
+      Effect.forkScoped,
+    )
+    yield* Deferred.await(renewal.entered)
+    yield* Ref.set(subject.current, yield* accessAt(url, { generation: 2, issuedAt: yield* Clock.currentTimeMillis }))
+    const fresh = yield* connect(subject.hands)
+    yield* Deferred.succeed(renewal.release, undefined)
+    expect(HandConnections.failureOf(yield* Fiber.join(heartbeat))?.code).toBe("replaced")
+    expect(yield* connect(subject.hands)).toBe(fresh)
+    expect(yield* which(fresh)).toBe(workspace)
+  }),
+)
 
 it.effect("expired requests and command scope cleanup share one renewal deadline and forget its failure", () =>
   Effect.gen(function* () {

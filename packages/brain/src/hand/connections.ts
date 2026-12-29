@@ -163,16 +163,17 @@ export const layer = Layer.effect(
           const openingRevision = entries.revision
           const opened = yield* openAccess(sessionId, "open").pipe(Effect.result)
           if (!isCurrent() || entries.revision !== openingRevision) return yield* changed()
-          retire(entries.borrowed, opened)
+          if (retire(entries.borrowed, opened)) entries.revision++
           if (opened._tag === "Failure") return yield* new Unavailable({ sessionId, failure: opened.failure })
-          entries.revision++
           const access = opened.success
           const held: Borrowed = { access }
           entries.borrowed.add(held)
           yield* Effect.addFinalizer(() => Effect.sync(() => entries.borrowed.delete(held)))
           const checkRetired = Effect.suspend(() => {
             if (held.retired) return Effect.fail(held.retired)
-            return sessions.get(sessionId) === entries ? Effect.void : Effect.fail(changed())
+            return sessions.get(sessionId) === entries && entries.borrowed.has(held)
+              ? Effect.void
+              : Effect.fail(changed())
           })
           const receivedAtMs = yield* Clock.currentTimeMillis
           const refreshWindow = Duration.min(
