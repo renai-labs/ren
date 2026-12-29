@@ -196,7 +196,7 @@ describe("artifacts from a chat", () => {
           .update(Database.Schema.space)
           .set({
             hand_placement: "remote",
-            environment_template_id: environmentTemplateId,
+            hand_template_id: environmentTemplateId,
           })
           .where(eq(Database.Schema.space.id, owner.spaceId))
         const sessionId = Session.ID.create()
@@ -329,9 +329,9 @@ describe.skipIf(process.env.REN_ARTIFACT_CLOUDFLARE_LIVE === "1")("artifacts fro
         )
         yield* Effect.promise(() => entered.promise)
         const brain = (yield* database.db
-          .select({ binding: Database.Schema.brain.binding })
-          .from(Database.Schema.brain)
-          .where(eq(Database.Schema.brain.id, brainId))).at(0)
+          .select({ binding: Database.Schema.machine.binding })
+          .from(Database.Schema.machine)
+          .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId)))).at(0)
         if (!brain?.binding) return yield* Effect.die(new Error("The chat's brain has no sandbox"))
         const sandbox = brain.binding
         const provider = yield* BrainProvider.first

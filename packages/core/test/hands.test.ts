@@ -9,6 +9,7 @@ import { Testing } from "@ren/db/testing"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Session } from "@ren/schema/session"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { MachineTemplate } from "@ren/schema/machine-template"
 import { eq, inArray, sql } from "drizzle-orm"
@@ -92,22 +93,23 @@ const handsOf = Effect.fnUntraced(function* (environmentTemplateId: MachineTempl
   const database = yield* Database.Service
   return yield* database.db
     .select({
-      machineId: Database.Schema.environment.id,
-      sessions: sql<number>`(select count(*)::int from ${Database.Schema.session_environment} where ${Database.Schema.session_environment.environment_id} = ${Database.Schema.environment.id})`,
+      machineId: Database.Schema.machine.old_id,
+      sessions: sql<number>`(select count(*)::int from ${Database.Schema.session_hand} where ${Database.Schema.session_hand.machine_id} = ${Database.Schema.machine.id})`,
     })
-    .from(Database.Schema.environment)
-    .where(eq(Database.Schema.environment.environment_template_id, environmentTemplateId))
+    .from(Database.Schema.machine)
+    .where(eq(Database.Schema.machine.template_id, environmentTemplateId))
 })
 
 const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Session.ID }) {
   const database = yield* Database.Service
   const found = (yield* database.db
     .select({
-      machineId: Database.Schema.session_environment.environment_id,
-      reservedUntil: Database.Schema.session_environment.reserved_until,
+      machineId: Database.Schema.machine.old_id,
+      reservedUntil: Database.Schema.session_hand.reserved_until,
     })
-    .from(Database.Schema.session_environment)
-    .where(eq(Database.Schema.session_environment.session_id, session.sessionId))).at(0)
+    .from(Database.Schema.session_hand)
+    .leftJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.session_hand.machine_id))
+    .where(eq(Database.Schema.session_hand.session_id, session.sessionId))).at(0)
   if (!found) return yield* Effect.die(new Error(`Session ${session.sessionId} has no binding`))
   return found
 })
@@ -129,6 +131,43 @@ describe("Hands", () => {
         ),
       ).toEqual(Option.none())
       expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
+    }),
+  )
+
+  it.live("a hand machine from before the machine table keeps working, with its old id in its token and its labels", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      const oldId = Hand.ID.create()
+      const target = JSON.stringify(Seed.version(template))
+      // oxlint-disable-next-line ren/no-comments -- The rows as the server that made this machine wrote them.
+      yield* sql`insert into environment (id, environment_template_id, space_id, target, binding, url, phase, generation, keep_alive_until)
+        values (${oldId}, ${template}, ${session.spaceId}, ${target}, ${JSON.stringify({ machineId: oldId })}, 'http://old-hand.test', 'ready', 3, now() + interval '1 hour')`
+      yield* sql`insert into session_environment (session_id, space_id, environment_template_id, environment_id, target, reserved_until)
+        values (${session.sessionId}, ${session.spaceId}, ${template}, ${oldId}, ${target}, now() + interval '3 days')`
+      const access = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect([access.url.href, access.generation]).toEqual(["http://old-hand.test/", 3])
+      expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))).toEqual(
+        Option.some(
+          expect.objectContaining({
+            typ: "environment",
+            environment: oldId,
+            generation: 3,
+            brain: Brain.ofSession(session.sessionId),
+          }),
+        ),
+      )
+      expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
+      yield* Ref.set(subject.probe.gone, new Set([oldId]))
+      yield* sql`update environment set keep_alive_until = null where id = ${oldId}`
+      const next = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect([next.generation, yield* Ref.get(subject.probe.provisions)]).toEqual([4, [oldId]])
+      expect(yield* sql`select generation, phase from environment where id = ${oldId}`).toEqual([
+        { generation: 4, phase: "ready" },
+      ])
     }),
   )
 
@@ -249,7 +288,7 @@ describe("Hands", () => {
       const session = yield* subjectIn(organizationId)
       const environmentTemplateId = yield* Seed.machineTemplate(organizationId)
       yield* database.db
-        .update(Database.Schema.environment_template)
+        .update(Database.Schema.machine_template)
         .set({
           networking: {
             type: "limited",
@@ -258,7 +297,7 @@ describe("Hands", () => {
             allowedHosts: ["api.example.com"],
           },
         })
-        .where(eq(Database.Schema.environment_template.id, environmentTemplateId))
+        .where(eq(Database.Schema.machine_template.id, environmentTemplateId))
       yield* subject.hands.bind(session, Seed.version(environmentTemplateId))
       yield* subject.hands.access(session, { _tag: "Remote" })
       expect((yield* Ref.get(subject.probe.networks)).map((network) => network.hosts)).toEqual([
@@ -276,17 +315,17 @@ describe("Hands", () => {
       yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
       yield* subject.hands.access(session, { _tag: "Remote" })
       const machineId = (yield* database.db
-        .select({ id: Database.Schema.session_environment.environment_id })
-        .from(Database.Schema.session_environment)
-        .where(eq(Database.Schema.session_environment.session_id, session.sessionId))).at(0)?.id
+        .select({ id: Database.Schema.session_hand.machine_id })
+        .from(Database.Schema.session_hand)
+        .where(eq(Database.Schema.session_hand.session_id, session.sessionId))).at(0)?.id
       if (!machineId) return yield* Effect.die(new Error("The session has no environment"))
       yield* database.db
-        .update(Database.Schema.environment)
+        .update(Database.Schema.machine)
         .set({ keep_alive_until: new Date(Date.now() + 60_000) })
-        .where(eq(Database.Schema.environment.id, machineId))
+        .where(eq(Database.Schema.machine.id, machineId))
       yield* Ref.set(subject.probe.keptAlive, [])
       yield* subject.hands.keepAwake([session.sessionId], new Date())
-      expect(yield* Ref.get(subject.probe.keptAlive)).toEqual([machineId])
+      expect(yield* Ref.get(subject.probe.keptAlive)).toEqual([HandToken.oldId(machineId)])
     }),
   )
 
@@ -307,7 +346,7 @@ describe("Hands", () => {
       yield* subject.hands.bind(session, Seed.version(yield* Seed.machineTemplate(organizationId)))
       yield* subject.hands.access(session, { _tag: "Remote" })
       yield* publish("e000000000000002")
-      yield* database.db.update(Database.Schema.environment).set({ keep_alive_until: new Date(Date.now() - 1000) })
+      yield* database.db.update(Database.Schema.machine).set({ keep_alive_until: new Date(Date.now() - 1000) })
       yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.ignore)
       expect(
         (yield* Ref.get(subject.probe.provisions).pipe(
@@ -334,9 +373,9 @@ describe("Hands", () => {
       const lost = made.at(1)
       if (!lost) return yield* Effect.die(new Error("Two hands were not made"))
       yield* database.db
-        .update(Database.Schema.environment)
+        .update(Database.Schema.machine)
         .set({ generation: 2, binding: null })
-        .where(eq(Database.Schema.environment.id, lost))
+        .where(eq(Database.Schema.machine.old_id, lost))
       yield* subject.hands.cleanup
       expect(yield* Ref.get(subject.probe.destroyed)).toEqual([lost])
     }),
@@ -355,9 +394,9 @@ describe("Hands", () => {
         yield* subject.hands.access(first, { _tag: "Remote" })
         const holdUntil = (session: typeof first, until: Date) =>
           database.db
-            .update(Database.Schema.session_environment)
+            .update(Database.Schema.session_hand)
             .set({ reserved_until: until })
-            .where(eq(Database.Schema.session_environment.session_id, session.sessionId))
+            .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
         yield* holdUntil(first, new Date(Date.now() + Duration.toMillis("1 hour")))
         yield* subject.hands.renew([first.sessionId])
         const renewed = (yield* bindingOf(first)).reservedUntil
@@ -392,9 +431,9 @@ describe("Hands", () => {
         yield* Effect.forEach(sessions, (session) => subject.hands.bind(session, Seed.version(template)))
         yield* Effect.forEach(sessions.slice(0, 2), (session) => subject.hands.access(session, { _tag: "Remote" }))
         yield* database.db
-          .update(Database.Schema.environment_template)
-          .set({ sessions_per_environment: 1 })
-          .where(eq(Database.Schema.environment_template.id, template))
+          .update(Database.Schema.machine_template)
+          .set({ sessions_per_machine: 1 })
+          .where(eq(Database.Schema.machine_template.id, template))
         yield* Effect.forEach(sessions, (session) => subject.hands.access(session, { _tag: "Remote" }))
         const machines = yield* Ref.get(subject.probe.provisions)
         expect(
@@ -422,9 +461,9 @@ describe("Hands", () => {
         yield* Effect.forEach([first, second], (session) => subject.hands.access(session, { _tag: "Remote" }))
         const applies = (session: typeof first, image: string) =>
           database.db
-            .update(Database.Schema.session_environment)
-            .set({ target: versionOf(image) })
-            .where(eq(Database.Schema.session_environment.session_id, session.sessionId))
+            .update(Database.Schema.session_hand)
+            .set({ target: Machine.versionOf(versionOf(image)) })
+            .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
         yield* applies(first, "image-2")
         yield* subject.hands.access(first, { _tag: "Remote" })
         const split = [(yield* bindingOf(first)).machineId, (yield* bindingOf(second)).machineId]
@@ -432,9 +471,9 @@ describe("Hands", () => {
         yield* subject.hands.access(second, { _tag: "Remote" })
         const joined = (yield* bindingOf(second)).machineId
         yield* database.db
-          .update(Database.Schema.environment_template)
+          .update(Database.Schema.machine_template)
           .set({ image: "image-3", image_config: { label: "seeded" } })
-          .where(eq(Database.Schema.environment_template.id, template))
+          .where(eq(Database.Schema.machine_template.id, template))
         const newer = split[0]
         if (!newer) return yield* Effect.die(new Error("The chat has no machine"))
         yield* Ref.set(subject.probe.gone, new Set([newer]))
@@ -469,15 +508,15 @@ describe("Hands", () => {
         const machines = yield* Ref.get(subject.probe.provisions)
         const past = new Date(Date.now() - 1000)
         yield* database.db
-          .update(Database.Schema.session_environment)
+          .update(Database.Schema.session_hand)
           .set({ reserved_until: past })
           .where(
-            inArray(Database.Schema.session_environment.session_id, [sessions[0].sessionId, sessions[2].sessionId]),
+            inArray(Database.Schema.session_hand.session_id, [sessions[0].sessionId, sessions[2].sessionId]),
           )
         yield* database.db
-          .update(Database.Schema.environment)
+          .update(Database.Schema.machine)
           .set({ keep_alive_until: null })
-          .where(inArray(Database.Schema.environment.id, machines.slice(0, 2)))
+          .where(inArray(Database.Schema.machine.old_id, machines.slice(0, 2)))
         yield* subject.hands.cleanup
         expect({
           destroyed: yield* Ref.get(subject.probe.destroyed),
@@ -528,19 +567,19 @@ describe("Hands", () => {
       yield* subject.hands.bind(session, Seed.version(template))
       yield* subject.hands.access(session, { _tag: "Remote" })
       yield* database.db
-        .update(Database.Schema.session_environment)
+        .update(Database.Schema.session_hand)
         .set({ reserved_until: new Date(Date.now() - 1000) })
-        .where(eq(Database.Schema.session_environment.session_id, session.sessionId))
-      yield* database.db.update(Database.Schema.environment).set({ keep_alive_until: null })
+        .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
+      yield* database.db.update(Database.Schema.machine).set({ keep_alive_until: null })
       const locked = yield* Deferred.make<void>()
       const release = yield* Deferred.make<void>()
       const taking = yield* sql
         .withTransaction(
-          sql`select id from environment_template where id = ${template} for update`.pipe(
+          sql`select id from machine_template where id = ${template} for update`.pipe(
             Effect.andThen(Deferred.succeed(locked, undefined)),
             Effect.andThen(Deferred.await(release)),
             Effect.andThen(
-              sql`update session_environment set reserved_until = now() + interval '3 days' where session_id = ${session.sessionId}`,
+              sql`update session_hand set reserved_until = now() + interval '3 days' where session_id = ${session.sessionId}`,
             ),
           ),
         )
@@ -664,9 +703,9 @@ describe("Hands", () => {
         ])
         yield* Ref.set(subject.probe.failing, false)
         yield* database.db
-          .update(Database.Schema.environment)
+          .update(Database.Schema.machine)
           .set({ retry_at: new Date(Date.now() - 1000) })
-          .where(eq(Database.Schema.environment.phase, "failed"))
+          .where(eq(Database.Schema.machine.phase, "failed"))
         expect((yield* subject.hands.access(session, { _tag: "Remote" })).generation).toBe(1)
       }),
   )
@@ -680,9 +719,9 @@ describe("Hands", () => {
       const session = yield* subjectIn(organizationId)
       yield* subject.hands.bind(session, Seed.version(environmentTemplateId))
       yield* database.db
-        .update(Database.Schema.environment_template)
+        .update(Database.Schema.machine_template)
         .set({ archived_at: new Date() })
-        .where(eq(Database.Schema.environment_template.id, environmentTemplateId))
+        .where(eq(Database.Schema.machine_template.id, environmentTemplateId))
       expect((yield* subject.hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
       const elsewhere = yield* Seed.machineTemplate(organizationId, { provider: "e2b" })
       expect(

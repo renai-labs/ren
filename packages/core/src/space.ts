@@ -53,11 +53,12 @@ const isFirstOrganizationSpace = sql<boolean>`${Database.Schema.space.id} = (
 // oxlint-disable-next-line ren/no-comments -- A brain with a machine that applied an older brain or hand setting, or that runs another image than its template's last build.
 const isComputePending = sql<boolean>`exists (
   select 1 from ${Database.Schema.brain}
-  left join ${Database.Schema.environment_template} on ${Database.Schema.environment_template.id} = ${Database.Schema.space.brain_template_id}
+  join ${Database.Schema.machine} on ${Database.Schema.machine.id} = ${Database.Schema.brain.machine_id}
+  left join ${Database.Schema.machine_template} on ${Database.Schema.machine_template.id} = ${Database.Schema.space.brain_template_id}
   where ${Database.Schema.brain.space_id} = ${Database.Schema.space.id}
-    and ${Database.Schema.brain.binding} is not null
+    and ${Database.Schema.machine.binding} is not null
     and (${Database.Schema.brain.compute_revision} < ${Database.Schema.space.compute_revision}
-      or (${Database.Schema.environment_template.image} is not null and ${Database.Schema.brain.image} is distinct from ${Database.Schema.environment_template.image}))
+      or (${Database.Schema.machine_template.image} is not null and ${Database.Schema.machine.image} is distinct from ${Database.Schema.machine_template.image}))
 )`
 
 const select = (transaction: Database.Transaction, actor: Actor.Info) =>
@@ -97,16 +98,16 @@ const checkTemplate = Effect.fnUntraced(function* (
 ) {
   const template = (yield* transaction
     .select({
-      provider: Database.Schema.environment_template.provider,
-      image: Database.Schema.environment_template.image,
-      buildStatus: Database.Schema.environment_template.build_status,
+      provider: Database.Schema.machine_template.provider,
+      image: Database.Schema.machine_template.image,
+      buildStatus: Database.Schema.machine_template.build_status,
     })
-    .from(Database.Schema.environment_template)
+    .from(Database.Schema.machine_template)
     .where(
       and(
-        eq(Database.Schema.environment_template.id, templateId),
-        eq(Database.Schema.environment_template.organization_id, actor.organizationId),
-        isNull(Database.Schema.environment_template.archived_at),
+        eq(Database.Schema.machine_template.id, templateId),
+        eq(Database.Schema.machine_template.organization_id, actor.organizationId),
+        isNull(Database.Schema.machine_template.archived_at),
       ),
     )
     .for("share")).at(0)

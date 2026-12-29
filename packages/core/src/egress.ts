@@ -2,13 +2,12 @@ export * as Egress from "./egress.js"
 
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
-import { Brain } from "@ren/schema/brain"
 import { Credential } from "@ren/schema/credential"
-import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
 import { Workload } from "@ren/schema/workload"
 import { eq } from "drizzle-orm"
 import { Context, DateTime, Effect, Layer, Option, Result, Schema } from "effect"
+import { MachineRows } from "./machine-rows.js"
 import { AppProfiles } from "./app/profiles.js"
 import { CredentialCallers } from "./credential-callers.js"
 import { CredentialRefresh } from "./credential-refresh.js"
@@ -90,14 +89,15 @@ export const layer = Layer.effect(
       const rows =
         workload.kind === "brain"
           ? yield* database.db
-              .select({ hosts: Database.Schema.brain.network_hosts })
-              .from(Database.Schema.brain)
-              .where(eq(Database.Schema.brain.id, Brain.ID.make(workload.id)))
+              .select({ hosts: Database.Schema.machine.network_hosts })
+              .from(Database.Schema.machine)
+              .innerJoin(Database.Schema.brain, eq(Database.Schema.brain.machine_id, Database.Schema.machine.id))
+              .where(eq(Database.Schema.brain.id, workload.id))
               .pipe(Effect.orDie)
           : yield* database.db
-              .select({ hosts: Database.Schema.environment.network_hosts })
-              .from(Database.Schema.environment)
-              .where(eq(Database.Schema.environment.id, Hand.ID.make(workload.id)))
+              .select({ hosts: Database.Schema.machine.network_hosts })
+              .from(Database.Schema.machine)
+              .where(MachineRows.isWorkload(workload.id))
               .pipe(Effect.orDie)
       return Option.fromNullishOr(rows.at(0)?.hosts)
     })

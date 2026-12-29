@@ -206,7 +206,7 @@ describe("InfraSpecs machines", () => {
       const own = yield* InfraFixture.privateSpace(o, "own")
       yield* database.db
         .update(Database.Schema.space)
-        .set({ hand_placement: "remote", environment_template_id: made.id })
+        .set({ hand_placement: "remote", hand_template_id: made.id })
         .where(eq(Database.Schema.space.id, own))
       const input = { ...(yield* InfraFixture.pulled(o.admin)), spec: InfraFixture.spec({ home: { name: "Home" } }) }
 

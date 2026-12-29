@@ -9,11 +9,12 @@ import { Testing } from "@ren/db/testing"
 import { StartBody } from "@ren/brain-api/brain-api"
 import { BrainToken } from "@ren/brain-api/brain-token"
 import type { PullRequest } from "@ren/brain-api/ren-api"
+import { SessionHand } from "@ren/schema/session-hand"
+import { Machine } from "@ren/schema/machine"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
@@ -409,20 +410,14 @@ describe("BrainHost pull", () => {
         generation: 1,
       }
       const template = yield* Seed.machineTemplate(subject.owner.organizationId)
-      const machineId = Hand.ID.create()
-      yield* database.db.insert(Database.Schema.environment).values({
-        id: machineId,
-        environment_template_id: template,
-        space_id: subject.owner.spaceId,
-        target: Seed.version(template),
-      })
+      const machineId = yield* Seed.hand(subject.owner.spaceId, template)
       const soon = new Date(Date.now() + Duration.toMillis("1 hour"))
-      yield* database.db.insert(Database.Schema.session_environment).values({
+      yield* database.db.insert(Database.Schema.session_hand).values({
+        id: SessionHand.ID.create(),
         session_id: subject.sessionId,
-        space_id: subject.owner.spaceId,
-        environment_template_id: template,
-        target: Seed.version(template),
-        environment_id: machineId,
+        template_id: template,
+        target: Machine.versionOf(Seed.version(template)),
+        machine_id: machineId,
         reserved_until: soon,
       })
       yield* database.db
@@ -436,9 +431,9 @@ describe("BrainHost pull", () => {
           sessions: [{ id: subject.sessionId, progress: "0", ...session }],
         })
         const found = (yield* database.db
-          .select({ until: Database.Schema.session_environment.reserved_until })
-          .from(Database.Schema.session_environment)
-          .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))).at(0)?.until
+          .select({ until: Database.Schema.session_hand.reserved_until })
+          .from(Database.Schema.session_hand)
+          .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))).at(0)?.until
         return (found?.getTime() ?? 0) > Date.now() + Duration.toMillis("2 days")
       })
       expect([yield* heldAfter({ busy: false }), yield* heldAfter({ busy: false, touched: true })]).toEqual([
@@ -503,7 +498,7 @@ describe("BrainHost pull", () => {
           .from(Database.Schema.agent_session)
           .where(eq(Database.Schema.agent_session.id, subject.sessionId))).at(0)?.brainId
         if (!brainId) return yield* Effect.die(new Error("the session has no brain"))
-        yield* database.db.update(Database.Schema.brain).set({ egress }).where(eq(Database.Schema.brain.id, brainId))
+        yield* Seed.updateMachine(brainId, { egress })
         const reply = yield* Brains.Service.use((brain) =>
           brain.pull(
             { brainId, organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, generation: 1 },
@@ -792,7 +787,7 @@ describe("BrainHost hands", () => {
         .update(Database.Schema.space)
         .set({
           hand_placement: hand.placement,
-          environment_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
+          hand_template_id: hand.placement === "remote" ? hand.environmentTemplateId : null,
         })
         .where(eq(Database.Schema.space.id, subject.owner.spaceId))
       const input = {
@@ -843,9 +838,9 @@ describe("BrainHost hands", () => {
         yield* startOn(context, subject, remote(yield* Seed.machineTemplate(subject.owner.organizationId)))
         yield* startOn(context, subject, remote(second))
         const bound = yield* database.db
-          .select({ template: Database.Schema.session_environment.environment_template_id })
-          .from(Database.Schema.session_environment)
-          .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))
+          .select({ template: Database.Schema.session_hand.template_id })
+          .from(Database.Schema.session_hand)
+          .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))
         expect([recording.starts.length, bound]).toEqual([2, [{ template: second }]])
       }),
   )
@@ -882,9 +877,9 @@ describe("BrainHost hands", () => {
             Effect.timeout("10 seconds"),
           )
         const binding = (yield* database.db
-          .select({ machineId: Database.Schema.session_environment.environment_id })
-          .from(Database.Schema.session_environment)
-          .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))).at(0)
+          .select({ machineId: Database.Schema.session_hand.machine_id })
+          .from(Database.Schema.session_hand)
+          .where(eq(Database.Schema.session_hand.session_id, subject.sessionId))).at(0)
         expect({ problems: space?.report?.problems, binding }).toEqual({
           problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs on Cloudflare, which Ren cannot shut down`],
           binding: { machineId: null },

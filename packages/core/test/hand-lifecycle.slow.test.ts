@@ -260,9 +260,9 @@ const brainRow = async () => {
     Effect.gen(function* () {
       const db = yield* Database.Service
       return yield* db.db
-        .select({ generation: Database.Schema.brain.generation, url: Database.Schema.brain.url })
-        .from(Database.Schema.brain)
-        .where(eq(Database.Schema.brain.id, brainId))
+        .select({ generation: Database.Schema.machine.generation, url: Database.Schema.machine.url })
+        .from(Database.Schema.machine)
+        .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId)))
     }),
   )
   const row = rows.at(0)
@@ -303,7 +303,7 @@ describe("hands of chats on a local sandbox brain", () => {
         const db = yield* Database.Service
         yield* db.db
           .update(Database.Schema.space)
-          .set({ hand_placement: "remote", environment_template_id: environmentTemplateId })
+          .set({ hand_placement: "remote", hand_template_id: environmentTemplateId })
           .where(eq(Database.Schema.space.id, spaceId))
       }),
     )

@@ -95,11 +95,12 @@ export const make = async () => {
       Effect.gen(function* () {
         const db = yield* Database.Service
         const found = (yield* db.db
-          .select()
+          .select({ brain: Database.Schema.brain, machine: Database.Schema.machine })
           .from(Database.Schema.brain)
+          .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
           .where(eq(Database.Schema.brain.id, brainId))).at(0)
         if (!found) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
-        return found
+        return { ...found.machine, ...found.brain }
       }),
     )
 
@@ -150,13 +151,8 @@ export const make = async () => {
           }),
         ),
       ),
-    update: (brainId: Brain.ID, values: Partial<typeof Database.Schema.brain.$inferInsert>) =>
-      database.runPromise(
-        Effect.gen(function* () {
-          const db = yield* Database.Service
-          yield* db.db.update(Database.Schema.brain).set(values).where(eq(Database.Schema.brain.id, brainId))
-        }),
-      ),
+    update: (brainId: Brain.ID, values: Parameters<typeof Seed.updateMachine>[1]) =>
+      database.runPromise(Seed.updateMachine(brainId, values)),
     busy: (sessionId: Session.ID) =>
       database.runPromise(
         Effect.gen(function* () {

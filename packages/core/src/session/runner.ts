@@ -86,7 +86,7 @@ export const layer = Layer.effect(
         const space = (yield* database.db
           .select({
             hand_placement: Database.Schema.space.hand_placement,
-            environment_template_id: Database.Schema.space.environment_template_id,
+            hand_template_id: Database.Schema.space.hand_template_id,
           })
           .from(Database.Schema.space)
           .where(eq(Database.Schema.space.id, owner.spaceId))

@@ -3,6 +3,7 @@ import { BrainProviders } from "./lib/brain-providers.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
+import { HandToken } from "@ren/hand-api/hand-token"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
@@ -322,7 +323,6 @@ describe("Egress.resolve", () => {
     Effect.gen(function* () {
       const resolver = yield* Egress.Service
       const credentials = yield* Credentials.Service
-      const database = yield* Database.Service
       const found = yield* setup()
       yield* credentials.create(found.ada, {
         owner: { kind: "space", spaceId: found.space.id },
@@ -330,10 +330,7 @@ describe("Egress.resolve", () => {
         hosts: [Credential.anyHost],
         value: { type: "key", value: Redacted.make("sk_any") },
       })
-      yield* database.db
-        .update(Database.Schema.brain)
-        .set({ network_hosts: ["api.linear.app", "*.stripe.com"] })
-        .where(eq(Database.Schema.brain.id, found.brainId))
+      yield* Seed.updateMachine(found.brainId, { network_hosts: ["api.linear.app", "*.stripe.com"] })
       const resolve = (host: string) => resolver.resolve(all, request(found.proof, host, ["ren:ANY_KEY"]))
       expect(yield* resolve("evil.example.com")).toEqual({ allow: false, reason: "host_not_allowed" })
       expect(yield* resolve("api.linear.app")).toMatchObject({ allow: true })
@@ -347,7 +344,6 @@ describe("Egress.resolve", () => {
       const resolver = yield* Egress.Service
       const credentials = yield* Credentials.Service
       const callers = yield* CredentialCallers.Service
-      const database = yield* Database.Service
       const found = yield* setup()
       yield* credentials.create(found.ada, {
         owner: { kind: "space", spaceId: found.space.id },
@@ -355,28 +351,26 @@ describe("Egress.resolve", () => {
         hosts: ["api.stripe.com"],
         value: { type: "key", value: Redacted.make("sk_live_real") },
       })
-      const machineId = Hand.ID.create()
-      const environmentTemplateId = yield* Seed.machineTemplate(found.organizationId)
-      yield* database.db.insert(Database.Schema.environment).values({
-        id: machineId,
-        environment_template_id: environmentTemplateId,
-        space_id: found.space.id,
-        target: Seed.version(environmentTemplateId),
-      })
-      const hand = yield* callers.issue(
-        { workload: { kind: "hand", id: machineId, generation: 1 }, organizationId: found.organizationId },
-        { egressMode: "proxy" },
+      const machineId = yield* Seed.hand(found.space.id, yield* Seed.machineTemplate(found.organizationId))
+      // oxlint-disable-next-line ren/no-comments -- The login of a machine from before the machine table names its old id; a later one has only the new id.
+      yield* Effect.forEach([HandToken.oldId(machineId), machineId], (id) =>
+        Effect.gen(function* () {
+          const hand = yield* callers.issue(
+            { workload: { kind: "hand", id, generation: 1 }, organizationId: found.organizationId },
+            { egressMode: "proxy" },
+          )
+          const reply = yield* resolver.resolve(
+            all,
+            request({ kind: "ProxyLogin", username: hand.username, password: hand.password }, "api.stripe.com", [
+              "ren:STRIPE_API_KEY",
+            ]),
+          )
+          expect(reply).toMatchObject({ allow: true, workload: `hand:${id}:1` })
+          expect(values(reply)).toEqual([
+            { op: "replace", placeholder: "ren:STRIPE_API_KEY", value: "sk_live_real", in: ["header"] },
+          ])
+        }),
       )
-      const reply = yield* resolver.resolve(
-        all,
-        request({ kind: "ProxyLogin", username: hand.username, password: hand.password }, "api.stripe.com", [
-          "ren:STRIPE_API_KEY",
-        ]),
-      )
-      expect(reply).toMatchObject({ allow: true, workload: `hand:${machineId}:1` })
-      expect(values(reply)).toEqual([
-        { op: "replace", placeholder: "ren:STRIPE_API_KEY", value: "sk_live_real", in: ["header"] },
-      ])
     }),
   )
 

@@ -193,8 +193,9 @@ export const layer = Layer.effect(
 
     const brainRow = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = (yield* database.db
-        .select({ runEpoch: Database.Schema.brain.run_epoch })
+        .select({ runEpoch: Database.Schema.machine.run_epoch })
         .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))
@@ -219,8 +220,9 @@ export const layer = Layer.effect(
     // oxlint-disable-next-line ren/no-comments -- New work waits for no shutdown: it is refused while one runs, and it wakes a brain that a finished shutdown stopped. A reconnect or a file poll never comes here.
     const admit = Effect.fnUntraced(function* (brainId: Brain.ID) {
       const row = (yield* database.db
-        .select({ phase: Database.Schema.brain.phase, shutdown: Database.Schema.space.shutdown_state })
+        .select({ phase: Database.Schema.machine.phase, shutdown: Database.Schema.space.shutdown_state })
         .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
         .innerJoin(Database.Schema.space, eq(Database.Schema.space.id, Database.Schema.brain.space_id))
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
@@ -536,9 +538,10 @@ export const layer = Layer.effect(
           .select({
             organizationId: Database.Schema.brain.organization_id,
             spaceId: Database.Schema.brain.space_id,
-            generation: Database.Schema.brain.generation,
+            generation: Database.Schema.machine.generation,
           })
           .from(Database.Schema.brain)
+          .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
           .where(eq(Database.Schema.brain.id, claims.value.brain))
           .pipe(Effect.orDie)).at(0)
         if (!brain || brain.organizationId !== claims.value.org)

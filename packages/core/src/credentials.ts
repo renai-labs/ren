@@ -28,6 +28,7 @@ import {
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, Clock, Context, DateTime, Duration, Effect, Layer, Option, Redacted, Result, Schema } from "effect"
 import { SqlError } from "effect/sql"
+import { MachineRows } from "./machine-rows.js"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { AppProfilePolicy } from "./app/profile-policy.js"
@@ -259,9 +260,9 @@ export const scopeOf = Effect.fnUntraced(function* (
     workload.kind === "hand"
       ? (yield* client
           .select({ space: spaces })
-          .from(Database.Schema.environment)
-          .innerJoin(spaces, eq(spaces.id, Database.Schema.environment.space_id))
-          .where(eq(Database.Schema.environment.id, workload.id))).at(0)
+          .from(Database.Schema.machine)
+          .innerJoin(spaces, eq(spaces.id, Database.Schema.machine.space_id))
+          .where(MachineRows.isWorkload(workload.id))).at(0)
       : undefined
   const brainId = workload.kind === "brain" ? workload.id : Hand.brainOf(workload.id)
   const found =

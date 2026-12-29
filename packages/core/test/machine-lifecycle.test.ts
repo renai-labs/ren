@@ -289,7 +289,7 @@ describe("MachineLifecycle", () => {
           config: {},
           image: Option.some({
             name: `template-on-${system}`,
-            template: { environmentTemplateId: templateId, config: {}, system },
+            template: { machineTemplateId: templateId, config: {}, system },
           }),
           hosts: Option.none(),
         }) satisfies MachineLifecycle.DesiredSetup
@@ -623,11 +623,11 @@ describe("MachineLifecycle updates", () => {
   const templateImage = (
     name: string,
     packages: ReadonlyArray<string>,
-    environmentTemplateId = templateId,
+    machineTemplateId = templateId,
     system = "ren-brain:a1b2",
   ) => ({
     config: {},
-    image: Option.some({ name, template: { environmentTemplateId, config: { packages }, system } }),
+    image: Option.some({ name, template: { machineTemplateId, config: { packages }, system } }),
     hosts: Option.some(["api.example.com"]),
   })
 
@@ -651,7 +651,7 @@ describe("MachineLifecycle updates", () => {
           generation: 1,
           image: "image-b",
           image_template: {
-            environmentTemplateId: templateId,
+            machineTemplateId: templateId,
             config: { packages: ["ffmpeg", "requests"] },
             system: "ren-brain:a1b2",
           },
