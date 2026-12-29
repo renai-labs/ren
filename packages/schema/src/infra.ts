@@ -71,23 +71,58 @@ const MemoryFiles = Schema.Record(Memory.SafePath, Schema.String)
   )
   .pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({})))
 
-const EnvironmentName = Primitive.Name.annotate({
-  description: "The name of an environment template that environments.yaml declares.",
+const MachineName = Primitive.Name.annotate({
+  description: "The name of a machine that machines.yaml declares.",
 })
+
+export const pullAgain = "Run ren upgrade, then ren infra pull into an empty folder, and work from there."
+
+export const renamed = {
+  "environments.yaml": "machines.yaml",
+  environment: "machine",
+  sessionsPerEnvironment: "chatsPerMachine",
+} as const
+
+// oxlint-disable-next-line ren/no-comments -- An unknown key is refused anyway. The old key exists only so that its error names the new word.
+const renamedKey = (key: keyof typeof renamed) =>
+  Schema.optionalKey(
+    Schema.Never.annotate({
+      message: `This is now ${renamed[key]}. ${pullAgain}`,
+      description: `The old name of ${renamed[key]}. Ren refuses it.`,
+    }),
+  )
+
+export interface MachineDeclaration extends Schema.Schema.Type<typeof MachineDeclaration> {}
+export const MachineDeclaration = MachineTemplate.CreateInput.mapFields((fields) => ({
+  ...Struct.omit(fields, ["name", "sessionsPerEnvironment"]),
+  description: Schema.optionalKey(Schema.String),
+  chatsPerMachine: Schema.Int.check(
+    Schema.isBetween(
+      { minimum: 1, maximum: MachineTemplate.maximumSessionsPerEnvironment },
+      { message: `Use 1 to ${MachineTemplate.maximumSessionsPerEnvironment} chats per machine.` },
+    ),
+  ).pipe(Schema.withDecodingDefaultKey(Effect.succeed(MachineTemplate.defaultSessionsPerEnvironment))),
+  sessionsPerEnvironment: renamedKey("sessionsPerEnvironment"),
+})).annotate({ identifier: "Infra.MachineDeclaration" })
 
 export interface SpaceBrain extends Schema.Schema.Type<typeof SpaceBrain> {}
 export const SpaceBrain = Schema.Struct({
   provider: Schema.optionalKey(
     MachineProvider.ID.annotate({ description: "Without it, the deployment’s brain provider." }),
   ),
-  environment: Schema.optionalKey(
-    EnvironmentName.annotate({ description: "A template of the brain provider. Without it, Ren’s system image." }),
+  machine: Schema.optionalKey(
+    MachineName.annotate({ description: "A machine of the brain provider. Without it, Ren’s system image." }),
   ),
+  environment: renamedKey("environment"),
 }).annotate({ identifier: "Infra.SpaceBrain", description: "Space.BrainMachine, with the template by name." })
 
 export const SpaceHand = Schema.Union([
   Schema.Struct({ placement: Schema.Literal("colocated") }),
-  Schema.Struct({ placement: Schema.Literal("remote"), environment: EnvironmentName }),
+  Schema.Struct({
+    placement: Schema.Literal("remote"),
+    machine: MachineName,
+    environment: renamedKey("environment"),
+  }),
   Schema.Struct({ placement: Schema.Literal("none") }),
 ]).annotate({ identifier: "Infra.SpaceHand", description: "Space.Hand, with the template by name." })
 export type SpaceHand = typeof SpaceHand.Type
@@ -98,8 +133,8 @@ const Runtime = {
   hand: Schema.optionalKey(SpaceHand.annotate({ description: "Without it, colocated." })),
 }
 
-const Environments = Schema.Record(EnvironmentName, MachineTemplate.Declaration).annotate({
-  description: "The organization’s environment templates, by name.",
+const Machines = Schema.Record(MachineName, MachineDeclaration).annotate({
+  description: "The organization’s machines, by name.",
 })
 
 export interface SpaceDeclaration extends Schema.Schema.Type<typeof SpaceDeclaration> {}
@@ -133,7 +168,7 @@ export const SpaceDeclaration = Schema.Struct({
 
 export const declarationIssues = (
   declarations: Readonly<Record<string, SpaceDeclaration>>,
-  environments: typeof Environments.Type,
+  machines: typeof Machines.Type,
   org?: OrganizationSettings.UpdateInput,
 ) => {
   const spaces = Object.entries(declarations)
@@ -200,15 +235,15 @@ export const declarationIssues = (
     ),
     ...spaces.flatMap(([space, declaration]) =>
       [
-        ...(declaration.brain?.environment ? [{ part: "brain", name: declaration.brain.environment }] : []),
-        ...(declaration.hand?.placement === "remote" ? [{ part: "hand", name: declaration.hand.environment }] : []),
+        ...(declaration.brain?.machine ? [{ part: "brain", name: declaration.brain.machine }] : []),
+        ...(declaration.hand?.placement === "remote" ? [{ part: "hand", name: declaration.hand.machine }] : []),
       ].flatMap((named) =>
-        named.name in environments
+        named.name in machines
           ? []
           : [
               {
-                path: ["spaces", space, named.part, "environment"],
-                issue: `The ${named.part} of space "${space}" names environment template "${named.name}", which the folder does not declare.`,
+                path: ["spaces", space, named.part, "machine"],
+                issue: `The ${named.part} of space "${space}" names machine "${named.name}", which the folder does not declare.`,
               },
             ],
       ),
@@ -359,10 +394,10 @@ export interface Spec extends Schema.Schema.Type<typeof Spec> {}
 export const Spec = Schema.Struct({
   org: OrganizationSettings.UpdateInput,
   memory: MemoryFiles,
-  environments: Environments.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
+  machines: Machines.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed({}))),
   spaces: Schema.Record(Primitive.Slug, SpaceDeclaration),
 })
-  .check(Schema.makeFilter((spec) => declarationIssues(spec.spaces, spec.environments, spec.org)))
+  .check(Schema.makeFilter((spec) => declarationIssues(spec.spaces, spec.machines, spec.org)))
   .annotate({ identifier: "Infra.Spec" })
 
 export interface SpaceBindings extends Schema.Schema.Type<typeof SpaceBindings> {}
@@ -439,7 +474,7 @@ export const bindingIssues = (spec: Spec, bindings: Bindings) => {
 
 export const Kind = Schema.Literals([
   "organization",
-  "environment",
+  "machine",
   "space",
   "agent",
   "membership",
@@ -477,7 +512,7 @@ export const Change = Schema.Struct({
   kind: Kind,
   path: Schema.String.annotate({
     description:
-      "Where the folder declares it: org, environments/<name>, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file>, deploy.yaml/profiles/<app>/<profile> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>.",
+      "Where the folder declares it: org, machines/<name>, spaces/<slug>, spaces/<slug>/agents/<name>, spaces/<slug>/uses/agents/<name>, spaces/<slug>/apps/<slug>, spaces/<slug>/schedules/<slug>, spaces/<slug>/webhooks/<slug>, spaces/<slug>/channels/<slug>, memory/<file>, spaces/<slug>/memory/<file>, deploy.yaml/profiles/<app>/<profile> or deploy.yaml/spaces/<slug>/profiles/<app>/<profile>.",
   }),
   from: Schema.optionalKey(Schema.String.annotate({ description: "The path before a rename or a move." })),
   fields: Schema.Array(Schema.String).annotate({ description: "The fields that an update changes." }),
@@ -582,7 +617,7 @@ export const Pulled = Schema.Struct({
   spec: Schema.Struct({
     org: Schema.Struct({ settings: Settings.Info }),
     memory: PulledMemory,
-    environments: Environments,
+    machines: Machines,
     spaces: Schema.Record(Primitive.Slug, PulledSpace),
   }),
   lock: Lock.annotate({ description: "The lock for the folder once pull writes it." }),
@@ -596,5 +631,5 @@ export const Pulled = Schema.Struct({
 }).annotate({
   identifier: "Infra.Pulled",
   description:
-    "The part of the organization that a folder manages today: organization settings and memory, environment templates, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space.",
+    "The part of the organization that a folder manages today: organization settings and memory, machines, shared spaces with their runtime, agents, apps, schedules, channels and memory, the organization’s shared profiles, and the channel and profile bindings of each space.",
 })

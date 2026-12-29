@@ -123,7 +123,7 @@ describe("Ren API: brain token checks", () => {
       }),
   )
 
-  it.live("a session with no environment gets a typed not found", () =>
+  it.live("a session with no hand gets a typed not found", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()
       const sessionId = yield* Seed.session(owner)

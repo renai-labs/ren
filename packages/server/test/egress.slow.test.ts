@@ -771,7 +771,7 @@ const behindEgress = Effect.fnUntraced(function* (github: TestGitHub.Instance) {
 })
 
 describe("GitHub through the egress", () => {
-  it.live("a private reference unpacks with the GitHub App installed, and the environment holds only ren:GITHUB", () =>
+  it.live("a private reference unpacks with the GitHub App installed, and the hand holds only ren:GITHUB", () =>
     Effect.gen(function* () {
       const github = yield* TestGitHub.make({ repo: "docs", isPrivate: true })
       const commit = yield* github.commit({ "guide.md": "Use the docs." })

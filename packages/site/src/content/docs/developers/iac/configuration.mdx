@@ -15,7 +15,7 @@ Every `ren infra` command uses the `.ren` folder in the current directory unless
 ├── org.yaml
 ├── instructions.md
 ├── deploy.yaml
-├── environments.yaml
+├── machines.yaml
 ├── ren.lock
 ├── memory/
 │   └── memory.md
@@ -45,7 +45,7 @@ Every `ren infra` command uses the `.ren` folder in the current directory unless
 | --------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------- |
 | `org.yaml`                        | The organization's settings. Every spec has it.             | [Organization](/docs/developers/iac/organization/)                   |
 | `deploy.yaml`                     | Which organization the spec belongs to                      | [deploy.yaml](#deployyaml)                                           |
-| `environments.yaml`               | The organization's machines                                 | [Machines](/docs/developers/iac/machines/)                           |
+| `machines.yaml`                   | The organization's machines                                 | [Machines](/docs/developers/iac/machines/)                           |
 | `ren.lock`                        | What Ren looked like at your last sync. Ren writes it.      | [ren.lock](#renlock)                                                 |
 | `spaces/<slug>/space.yaml`        | A shared space                                              | [Spaces](/docs/developers/iac/spaces/)                               |
 | `spaces/<slug>/agents/<name>/`    | An agent that the space owns                                | [Agents](/docs/developers/iac/agents/)                               |
@@ -73,14 +73,14 @@ Open a pull request for every change.
 
 A folder's name, or a key in a YAML file, is how Ren identifies that resource. Most names are slugs: lowercase letters and digits joined by single dashes, at most 64 characters long.
 
-| Name                                  | Where it is                | Rules                                                 |
-| ------------------------------------- | -------------------------- | ----------------------------------------------------- |
-| Space slug, such as `engineering`     | Folder under `spaces/`     | A slug. The display name is `name` in `space.yaml`.   |
-| Agent name, such as `planner`         | Folder under `agents/`     | A slug, unique in the organization                    |
-| App slug, such as `engineering-tools` | Folder under `apps/`       | A slug, unique across Ren                             |
-| Skill, such as `release-notes`        | Folder under `skills/`     | The same as `name` in its `SKILL.md`, in one app only |
-| Schedule, webhook or channel          | Key in its YAML file       | A slug                                                |
-| Machine, such as `Node build`         | Key in `environments.yaml` | Any name                                              |
+| Name                                  | Where it is            | Rules                                                 |
+| ------------------------------------- | ---------------------- | ----------------------------------------------------- |
+| Space slug, such as `engineering`     | Folder under `spaces/` | A slug. The display name is `name` in `space.yaml`.   |
+| Agent name, such as `planner`         | Folder under `agents/` | A slug, unique in the organization                    |
+| App slug, such as `engineering-tools` | Folder under `apps/`   | A slug, unique across Ren                             |
+| Skill, such as `release-notes`        | Folder under `skills/` | The same as `name` in its `SKILL.md`, in one app only |
+| Schedule, webhook or channel          | Key in its YAML file   | A slug                                                |
+| Machine, such as `Node build`         | Key in `machines.yaml` | Any name                                              |
 
 Files refer to each other by these names. A schedule names its agent, a space names its machine, and a space can use an agent that another space owns:
 
