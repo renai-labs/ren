@@ -385,7 +385,11 @@ it.effect("kills a command 30 seconds after its last heartbeat, even while a rea
     )
     yield* TestClock.adjust(Duration.seconds(31))
     expect(yield* Processes.exits(spawned.pid)).toBe(true)
-    expect((yield* executor.heartbeat(brain, spawned.id).pipe(Effect.flip))._tag).toBe("ProcessNotFoundError")
+    const lost = yield* Effect.flip(executor.heartbeat(brain, spawned.id))
+    expect(lost).toMatchObject({ _tag: "ProcessNotFoundError", contactLost: true })
+    expect((yield* Effect.flip(executor.heartbeat(Brain.ID.create(), spawned.id))).contactLost).toBeUndefined()
+    yield* TestClock.adjust(Duration.minutes(1))
+    expect((yield* Effect.flip(executor.heartbeat(brain, spawned.id))).contactLost).toBeUndefined()
   }),
 )
 

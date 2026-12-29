@@ -5,10 +5,16 @@ import type { Session } from "@ren/schema/session"
 import { Effect } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import type { RpcClientError } from "effect/rpc"
-import type { HandConnections } from "./connections.js"
+import { HandConnections } from "./connections.js"
+import type { HandError } from "./error.js"
 import { HandSpawner } from "./session/spawner.js"
 
-type Unreached = HandConnections.Unavailable | HandApi.UnauthorizedError | RpcClientError.RpcClientError
+type Unreached =
+  | HandError.Failed
+  | HandConnections.Unavailable
+  | HandApi.UnauthorizedError
+  | HandApi.TokenExpiredError
+  | RpcClientError.RpcClientError
 
 export interface Files {
   readonly read: (
@@ -53,7 +59,11 @@ export const make = (
   killedBySignal: HandSpawner.KilledBySignal,
 ): Interface => {
   const withConnection = <A, E>(use: (connection: HandConnections.Connection) => Effect.Effect<A, E>) =>
-    connections.connect(sessionId).pipe(Effect.flatMap(use), Effect.scoped)
+    connections.connect(sessionId).pipe(
+      Effect.flatMap(use),
+      Effect.mapError((error) => HandConnections.failureOf(error) ?? error),
+      Effect.scoped,
+    )
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.all({
       connection: connections.connect(sessionId),

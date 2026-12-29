@@ -141,7 +141,7 @@ describe.skipIf(Platform.wrangler !== undefined)("tools through the brain's disp
       const started = Date.now()
       const result = (await turn.script.called(2, 120_000)).toolResults
       expect(Date.now() - started).toBeLessThan(75_000)
-      expect(result).toContain("did not finish")
+      expect(result).toContain("may have run")
       await hand.instance.thaw()
       await Wait.until("the executor to stop the command", 90_000, async () =>
         (await hand.instance.observe(["pgrep", "-f", marker])).exitCode !== 0 ? true : undefined,
