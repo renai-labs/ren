@@ -60,7 +60,7 @@ const seeded = Effect.fnUntraced(function* (options: {
   const first = yield* Seed.machineTemplate(owner.organizationId)
   const second = yield* Seed.machineTemplate(owner.organizationId)
   const brainId = Brain.ID.create()
-  const chats = [yield* Seed.session({ ...owner, brainId }), yield* Seed.session({ ...owner, brainId })]
+  const chats = [yield* Seed.session({ ...owner, brainId }), yield* Seed.session({ ...owner, brainId })] as const
   const applied = options.applied(first)
   yield* database.db
     .update(Database.Schema.brain)
@@ -152,6 +152,37 @@ describe("SpaceCompute", () => {
         "Apply",
         { placement: "remote", template: subject.second, revision: 1, bound: [subject.second, subject.second] },
       ])
+    }),
+  )
+
+  it.live("a chat that is deleted while its brain applies a hand does not fail the brain", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      yield* subject.desire({ placement: "remote", environmentTemplateId: subject.second })
+      const isDeleted = yield* Latch.make()
+      const mayCommit = yield* Latch.make()
+      const deletion = sql.withTransaction(
+        sql`delete from agent_session where id = ${subject.chats[0]}`.pipe(
+          Effect.andThen(isDeleted.open),
+          Effect.andThen(mayCommit.await),
+        ),
+      )
+      const commit = isDeleted.await.pipe(
+        Effect.andThen(
+          sql<{ readonly waiting: number }>`select count(*)::int as waiting from pg_stat_activity
+            where datname = current_database() and wait_event_type = 'Lock'`.pipe(
+            Effect.repeat({ until: (rows) => rows.at(0)?.waiting === 1 }),
+          ),
+        ),
+        Effect.andThen(mayCommit.open),
+      )
+      const applied = isDeleted.await.pipe(
+        Effect.andThen(service.applySettings(subject.brainId, { machine: "running" })),
+      )
+      const plan = (yield* Effect.all([applied, deletion, commit], { concurrency: "unbounded" }))[0]
+      expect([plan._tag, (yield* subject.state).bound]).toEqual(["Apply", [null, subject.second]])
     }),
   )
 
