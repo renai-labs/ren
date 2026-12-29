@@ -12,9 +12,6 @@
       "path": "./tsconfig.src.json"
     },
     {
-      "path": "../brain/tsconfig.src.json"
-    },
-    {
       "path": "../cell/tsconfig.worker.json"
     },
     {

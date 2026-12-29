@@ -1,6 +1,6 @@
 export * as HarnessConfig from "./config.js"
 
-import type { BrainSettings } from "@ren/brain/settings"
+import type { BrainSettings } from "@ren/schema/brain-settings"
 import type { PullChat, PullMemory } from "@ren/host-api/ren-host-api"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Channel } from "@ren/schema/channel"

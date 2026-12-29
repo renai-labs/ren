@@ -1,6 +1,6 @@
 export * as ChatSettings from "./chat-settings.js"
 
-import { BrainSettings } from "@ren/brain/settings"
+import { BrainSettings } from "@ren/schema/brain-settings"
 import { SyncUnavailableError } from "@ren/host-api/errors"
 import { PullChat } from "@ren/host-api/ren-host-api"
 import { Session } from "@ren/schema/session"
