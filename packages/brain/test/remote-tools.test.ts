@@ -485,6 +485,12 @@ it.live(
         false,
         expect.stringContaining("This chat has no device. The command did not run. Do not retry."),
       ])
+      expect(missingTurn.result.match(/This chat has no device\./gu)).toHaveLength(1)
+      const page = yield* opened.harness.chat.messages(missing, {})
+      const failed = page.items
+        .flatMap((message) => (message.type === "assistant" ? message.content : []))
+        .flatMap((part) => (part.type === "tool" && part.state.status === "error" ? [part.state.metadata] : []))
+      expect(failed).toEqual([expect.objectContaining({ hand: { code: "noHand", kind: "final", retryAt: null } })])
     }),
 )
 

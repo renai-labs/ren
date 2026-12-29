@@ -9,6 +9,7 @@ import { Tool } from "@opencode/schema/tool"
 import { ImageGenerateTool } from "@opencode/core/tool/plugin/image-generate"
 import { Wildcard } from "@opencode/core/util/wildcard"
 import { HandConnections } from "../../hand/connections.js"
+import { HandError } from "../../hand/error.js"
 import { HandCopies } from "../../hand/copies.js"
 import { DriveFiles } from "../../reference/drive-files.js"
 import type { HandClient } from "@ren/hand-api/hand-client"
@@ -253,7 +254,7 @@ const withoutModel = (value: unknown) =>
 
 const maxErrorDepth = 8
 
-const handFailure = (value: unknown, depth = 0): { readonly message: string } | undefined => {
+const handFailure = (value: unknown, depth = 0): HandError.Failed | undefined => {
   const failure = HandConnections.failureOf(value)
   if (failure) return failure
   if (depth > maxErrorDepth || !Predicate.isObject(value)) return undefined
@@ -357,11 +358,13 @@ export const make = (
             Effect.sync(() => {
               if (event.status !== "error") return
               const failure = handFailure(event.error.error)
-              if (!failure || event.error.message.includes(failure.message)) return
+              if (!failure) return
               event.error = new Tool.Error({
-                message: `${event.error.message}: ${failure.message}`,
+                message: event.error.message.includes(failure.message)
+                  ? event.error.message
+                  : `${event.error.message}: ${failure.message}`,
                 ...(Predicate.isNotUndefined(event.error.error) && { error: event.error.error }),
-                ...(event.error.metadata && { metadata: event.error.metadata }),
+                metadata: { ...event.error.metadata, hand: Schema.encodeSync(HandError.Metadata)(failure) },
               })
             }),
           )
