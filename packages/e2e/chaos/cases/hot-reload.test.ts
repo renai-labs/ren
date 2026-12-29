@@ -38,7 +38,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     beforeAll(async () => {
       lane.stack = await RealStack.start({
         environments: [{ label: "hot-reload" }],
-        cellVars: { PULL_INTERVAL_MS: String(pullIntervalMs) },
+        brainVars: { PULL_INTERVAL_MS: String(pullIntervalMs) },
       })
     }, 300_000)
 
@@ -77,20 +77,20 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     test("C1: a settings write during a tool call reaches the next step of that turn by push", async () => {
       const session = await started()
       const written = rule()
-      const before = current().cellProxy.count(pushes)
+      const before = current().brainProxy.count(pushes)
       const next = await midTurn(session, () => instruct(written))
       expect(next.system).toContain(written)
-      expect(current().cellProxy.count(pushes)).toBeGreaterThan(before)
+      expect(current().brainProxy.count(pushes)).toBeGreaterThan(before)
     }, 300_000)
 
     test("C4: a lost push delays the change to the next timed pull and never loses it", async () => {
       const session = await started()
       const written = rule()
-      const dropped = current().cellProxy.inject({ operation: "POST /ren/pull" }, { type: "refuse" }, 1000)
+      const dropped = current().brainProxy.inject({ operation: "POST /ren/pull" }, { type: "refuse" }, 1000)
       try {
         const next = await midTurn(session, () => instruct(written))
         expect(next.system).not.toContain(written)
-        // ast-grep-ignore: no-test-sleep -- the change must come by the cell's own timer
+        // ast-grep-ignore: no-test-sleep -- the change must come by the brain's own timer
         await Bun.sleep(pullIntervalMs + 2000)
         const after = await session.turn([ModelProvider.text("after")])
         expect((await after.called(1, 60_000)).system).toContain(written)
@@ -143,13 +143,13 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(script.calls).toHaveLength(1)
     }, 300_000)
 
-    test("C10: a cell killed between the push and its pull applies the change at boot", async () => {
+    test("C10: a brain killed between the push and its pull applies the change at boot", async () => {
       const session = await started()
       const held = current().renProxy.inject({ operation: "POST /host/pull" }, { type: "refuse" }, 1)
       const written = rule()
       await instruct(written)
       await Wait.until("the push's pull to be refused", 10_000, () => (held.applied() ? true : undefined))
-      await current().restartCell()
+      await current().restartBrain()
       const after = await session.turn([ModelProvider.text("after crash")])
       expect((await after.called(1, 120_000)).system).toContain(written)
       await session.idle(60_000)
@@ -339,7 +339,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       )
     }, 300_000)
 
-    const actions = ["write", "write", "turn", "drop-pushes", "ren-down", "restart-cell", "archive-other"] as const
+    const actions = ["write", "write", "turn", "drop-pushes", "ren-down", "restart-brain", "archive-other"] as const
 
     test
       .skipIf(Platform.slow !== undefined)
@@ -365,7 +365,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
             await script.called(1, 60_000).catch(() => undefined)
           },
           "drop-pushes": async () => {
-            const dropping = stack.cellProxy.inject(
+            const dropping = stack.brainProxy.inject(
               { operation: "POST /ren/pull" },
               { type: "refuse" },
               random.integer(1, 5),
@@ -378,7 +378,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
             // ast-grep-ignore: no-test-sleep -- the seeded length of the fault is part of the sequence
             healing.push(Bun.sleep(random.integer(1000, 6000)).then(() => stack.renProxy.partition(false)))
           },
-          "restart-cell": () => stack.restartCell(),
+          "restart-brain": () => stack.restartBrain(),
           "archive-other": async () => {
             const other = await stack.session()
             await other.start()

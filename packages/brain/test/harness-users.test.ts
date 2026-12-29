@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test"
 import { Deferred, Effect, Exit, Fiber, Scope } from "effect"
-import { Lease } from "../src/lease.js"
+import { HarnessUsers } from "../src/harness-users.js"
 
-const host = (
+const harness = (
   options: { readonly opening?: Deferred.Deferred<void>; readonly closing?: Deferred.Deferred<void> } = {},
 ) => {
   const state: { opened: number; closed: Array<number> } = { opened: 0, closed: [] }
   return {
     state,
-    lease: Lease.make(
+    users: HarnessUsers.make(
       Effect.sync(() => (state.opened += 1)).pipe(
         Effect.tap(() => (options.opening ? Deferred.await(options.opening) : Effect.void)),
       ),
@@ -26,58 +26,58 @@ const host = (
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect)
 
-describe("host leases", () => {
-  test("failed disposal fails waiting and future leases without opening a second host", () =>
+describe("harness users", () => {
+  test("failed disposal fails waiting and future users without opening a second harness", () =>
     run(
       Effect.gen(function* () {
         const closing = yield* Deferred.make<void>()
         const state = { opens: 0 }
         const failure = new Error("dispose failed")
-        const lease = Lease.make(
+        const users = HarnessUsers.make(
           Effect.sync(() => ++state.opens),
           () => Deferred.await(closing).pipe(Effect.andThen(Effect.die(failure))),
         )
-        yield* Effect.scoped(lease.acquire)
-        const closed = yield* Effect.forkChild(Effect.exit(lease.close))
+        yield* Effect.scoped(users.acquire)
+        const closed = yield* Effect.forkChild(Effect.exit(users.close))
         yield* Effect.yieldNow
-        const waiting = yield* Effect.forkChild(Effect.exit(Effect.scoped(lease.acquire)))
+        const waiting = yield* Effect.forkChild(Effect.exit(Effect.scoped(users.acquire)))
         yield* Effect.yieldNow
         yield* Deferred.succeed(closing, undefined)
         expect(yield* Fiber.join(closed)).toEqual(Exit.die(failure))
         expect(yield* Fiber.join(waiting)).toEqual(Exit.die(failure))
-        expect(yield* Effect.exit(Effect.scoped(lease.acquire))).toEqual(Exit.die(failure))
+        expect(yield* Effect.exit(Effect.scoped(users.acquire))).toEqual(Exit.die(failure))
         expect(state.opens).toBe(1)
-        expect(lease.state().leases).toBe(0)
+        expect(users.state().count).toBe(0)
       }),
     ))
 
-  test("leases taken while the host is opening share one open, and later leases reuse it", () =>
+  test("users that come while the harness opens share one open, and later users reuse it", () =>
     run(
       Effect.gen(function* () {
         const opening = yield* Deferred.make<void>()
-        const opened = host({ opening })
-        expect(opened.lease.state()).toEqual({ open: false, leases: 0 })
-        const leases = yield* Effect.forkChild(
+        const opened = harness({ opening })
+        expect(opened.users.state()).toEqual({ open: false, count: 0 })
+        const waiting = yield* Effect.forkChild(
           Effect.scoped(
-            Effect.all([opened.lease.acquire, opened.lease.acquire, opened.lease.acquire], { concurrency: 3 }),
+            Effect.all([opened.users.acquire, opened.users.acquire, opened.users.acquire], { concurrency: 3 }),
           ),
         )
         yield* Effect.yieldNow
-        expect(opened.lease.state()).toEqual({ open: true, leases: 3 })
+        expect(opened.users.state()).toEqual({ open: true, count: 3 })
         yield* Deferred.succeed(opening, undefined)
-        expect(yield* Fiber.join(leases)).toEqual([1, 1, 1])
-        expect(yield* Effect.scoped(opened.lease.acquire)).toBe(1)
+        expect(yield* Fiber.join(waiting)).toEqual([1, 1, 1])
+        expect(yield* Effect.scoped(opened.users.acquire)).toBe(1)
         expect(opened.state.opened).toBe(1)
-        expect(opened.lease.state()).toEqual({ open: true, leases: 0 })
+        expect(opened.users.state()).toEqual({ open: true, count: 0 })
       }),
     ))
 
-  test("a failed open is not kept: every waiting lease fails and the next lease opens again", () =>
+  test("a failed open is not kept: every waiting user fails and the next user opens again", () =>
     run(
       Effect.gen(function* () {
         const gate = yield* Deferred.make<void>()
         const state = { attempts: 0 }
-        const lease = Lease.make(
+        const users = HarnessUsers.make(
           Effect.suspend(() => {
             state.attempts += 1
             return state.attempts === 1
@@ -87,47 +87,47 @@ describe("host leases", () => {
           () => Effect.void,
         )
         const waiting = yield* Effect.forkChild(
-          Effect.all([Effect.exit(Effect.scoped(lease.acquire)), Effect.exit(Effect.scoped(lease.acquire))], {
+          Effect.all([Effect.exit(Effect.scoped(users.acquire)), Effect.exit(Effect.scoped(users.acquire))], {
             concurrency: 2,
           }),
         )
         yield* Effect.yieldNow
         yield* Deferred.succeed(gate, undefined)
         expect(yield* Fiber.join(waiting)).toEqual([Exit.fail("down"), Exit.fail("down")])
-        expect(lease.state()).toEqual({ open: false, leases: 0 })
-        expect(yield* Effect.scoped(lease.acquire)).toBe(2)
+        expect(users.state()).toEqual({ open: false, count: 0 })
+        expect(yield* Effect.scoped(users.acquire)).toBe(2)
       }),
     ))
 
-  test("close does nothing while a lease is held, and closes the host once the lease is released", () =>
+  test("close does nothing while the harness has a user, and closes it once the user is gone", () =>
     run(
       Effect.gen(function* () {
-        const opened = host()
+        const opened = harness()
         const scope = yield* Scope.make()
-        yield* opened.lease.acquire.pipe(Scope.provide(scope))
-        yield* opened.lease.close
-        expect({ closed: opened.state.closed, state: opened.lease.state() }).toEqual({
+        yield* opened.users.acquire.pipe(Scope.provide(scope))
+        yield* opened.users.close
+        expect({ closed: opened.state.closed, state: opened.users.state() }).toEqual({
           closed: [],
-          state: { open: true, leases: 1 },
+          state: { open: true, count: 1 },
         })
         yield* Scope.close(scope, Exit.void)
-        yield* opened.lease.close
-        expect({ closed: opened.state.closed, state: opened.lease.state() }).toEqual({
+        yield* opened.users.close
+        expect({ closed: opened.state.closed, state: opened.users.state() }).toEqual({
           closed: [1],
-          state: { open: false, leases: 0 },
+          state: { open: false, count: 0 },
         })
       }),
     ))
 
-  test("a lease taken while the host closes waits for the close, then opens a new host", () =>
+  test("a user that comes while the harness closes waits for the close, then opens a new harness", () =>
     run(
       Effect.gen(function* () {
         const closing = yield* Deferred.make<void>()
-        const opened = host({ closing })
-        yield* Effect.scoped(opened.lease.acquire)
-        const closed = yield* Effect.forkChild(opened.lease.close)
+        const opened = harness({ closing })
+        yield* Effect.scoped(opened.users.acquire)
+        const closed = yield* Effect.forkChild(opened.users.close)
         yield* Effect.yieldNow
-        const next = yield* Effect.forkChild(Effect.scoped(opened.lease.acquire))
+        const next = yield* Effect.forkChild(Effect.scoped(opened.users.acquire))
         yield* Effect.yieldNow
         expect({ opened: opened.state.opened, closed: opened.state.closed }).toEqual({ opened: 1, closed: [] })
         yield* Deferred.succeed(closing, undefined)

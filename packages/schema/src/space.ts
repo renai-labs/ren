@@ -33,7 +33,7 @@ export type Kind = typeof Kind.Type
 
 export const BrainMachine = Schema.Struct({
   provider: Schema.NullOr(MachineProvider.ID).annotate({
-    description: "The brain provider of the space’s brains. Null when the deployment runs brains in cells.",
+    description: "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare.",
   }),
   environmentTemplateId: Schema.NullOr(MachineTemplate.ID).annotate({
     description:

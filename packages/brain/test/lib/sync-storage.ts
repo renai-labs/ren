@@ -1,15 +1,15 @@
 export * as SyncStorage from "./sync-storage.js"
 
 import { Shared } from "./shared.js"
-import { TestCell } from "./test-cell.js"
+import { TestBrain } from "./test-brain.js"
 
 export const worker = "test/lib/sync-storage-worker.ts"
 
 export const turn = async (
-  cell: TestCell.Target,
+  brain: TestBrain.Target,
   behaviour: Parameters<ReturnType<typeof Shared.stub>["script"]>[0] = {},
 ) => {
-  const opened = await TestCell.make(cell)
+  const opened = await TestBrain.make(brain)
   await opened.start()
   const script = Shared.stub().script(behaviour)
   await opened.prompt(`sync ${script.marker}`)

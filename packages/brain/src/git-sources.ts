@@ -23,7 +23,7 @@ export interface Options {
   readonly skills?: { readonly refresh: Duration.Input }
 }
 
-// oxlint-disable-next-line ren/no-comments -- The git hosts and the caches of references and skills, one set for the whole cell and every harness.
+// oxlint-disable-next-line ren/no-comments -- The git hosts and the caches of references and skills, one set for the whole brain and every harness.
 export const make = Effect.fnUntraced(function* (options: Options = {}) {
   const github = yield* GitHubHost.make(options.github ?? Effect.succeed(GitHubHost.hostsOf({}))).pipe(
     Effect.provide(FetchHttpClient.layer),

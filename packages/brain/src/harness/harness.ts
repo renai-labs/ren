@@ -18,7 +18,7 @@ import type { SessionVcs } from "@ren/schema/session/vcs"
 import type { Shell } from "@ren/schema/shell"
 import type { Sync } from "@ren/schema/sync"
 import { Context, Effect, Exit, Layer, Option, Schema, Scope, type Stream } from "effect"
-import { Lease } from "../lease.js"
+import { HarnessUsers } from "../harness-users.js"
 import type { Reconcile } from "../reconcile.js"
 import type { HarnessConfig } from "./config.js"
 
@@ -201,7 +201,7 @@ export interface Interface {
 export class Service extends Context.Service<Service, Interface>()("@ren/brain/Harness") {}
 
 export const layer = (open: Effect.Effect<Instance, Error, Scope.Scope>) => {
-  const lease = Lease.make(
+  const users = HarnessUsers.make(
     Effect.gen(function* () {
       const scope = yield* Scope.make()
       const instance = yield* open.pipe(
@@ -215,13 +215,13 @@ export const layer = (open: Effect.Effect<Instance, Error, Scope.Scope>) => {
   return Layer.succeed(
     Service,
     Service.of({
-      get: lease.acquire.pipe(
+      get: users.acquire.pipe(
         Effect.map((opened) => opened.instance),
         Effect.orDie,
       ),
-      getIfOpen: lease.acquireIfOpen.pipe(Effect.map(Option.map((opened) => opened.instance)), Effect.orDie),
-      state: Effect.sync(() => ({ isOpen: lease.state().open, holders: lease.state().leases })),
-      close: lease.close,
+      getIfOpen: users.acquireIfOpen.pipe(Effect.map(Option.map((opened) => opened.instance)), Effect.orDie),
+      state: Effect.sync(() => ({ isOpen: users.state().open, holders: users.state().count })),
+      close: users.close,
     }),
   )
 }

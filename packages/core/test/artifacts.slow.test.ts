@@ -24,13 +24,13 @@ import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
 import { ArtifactSamples } from "./lib/artifact-samples.js"
 
-// oxlint-disable-next-line ren/no-comments -- Ren sends a run's result to its chat on the brain at cellUrl; nothing answers on port 9 unless a test names a server.
-const runtimeWith = (cellUrl: string) =>
+// oxlint-disable-next-line ren/no-comments -- Ren sends a run's result to its chat on the brain at brainUrl; nothing answers on port 9 unless a test names a server.
+const runtimeWith = (brainUrl: string) =>
   Artifacts.layer.pipe(
     Layer.provide([ArtifactWorkerd.layer, Access.layer]),
     Layer.provideMerge(Onboarding.layer),
     Layer.provideMerge(
-      Host.cellLayerWith(DurableRunner.layerEffect)({ CELL_URL: cellUrl }, Models.layerNone, Host.noTemplates),
+      Host.cloudflareLayerWith(DurableRunner.layerEffect)({ CELL_URL: brainUrl }, Models.layerNone, Host.noTemplates),
     ),
     Layer.provideMerge(DurableRunner.layerEffect),
     Layer.provide(TestDrives.layer),
@@ -70,7 +70,7 @@ const named = testEffect(
       Onboarding.layer,
     ]),
     Layer.provideMerge(
-      Host.cellLayerWith(DurableRunner.layerEffect)(
+      Host.cloudflareLayerWith(DurableRunner.layerEffect)(
         { CELL_URL: "http://127.0.0.1:9" },
         Models.layerNone,
         Host.noTemplates,

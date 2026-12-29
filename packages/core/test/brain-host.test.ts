@@ -109,8 +109,8 @@ const closedPort = Effect.promise(async () => {
   return url
 })
 
-const cell = (url: string, config: Record<string, string> = {}) =>
-  Host.cellLayer({ CELL_URL: url, ...config }, fixed, Host.noTemplates)
+const cloudflareBrain = (url: string, config: Record<string, string> = {}) =>
+  Host.cloudflareLayer({ CELL_URL: url, ...config }, fixed, Host.noTemplates)
 
 const seeded = Effect.gen(function* () {
   const owner = yield* Seed.owner()
@@ -127,7 +127,7 @@ describe("BrainHost calls to a brain", () => {
       const subject = yield* seeded
       const failure = yield* sendTo(subject.sessionId, "too early").pipe(
         Effect.flip,
-        Effect.provide(cell(answering.url.origin)),
+        Effect.provide(cloudflareBrain(answering.url.origin)),
       )
       expect(failure._tag).toBe("SessionNotStartedError")
     }),
@@ -150,14 +150,14 @@ describe("BrainHost calls to a brain", () => {
           .where(eq(Database.Schema.space.id, subject.owner.spaceId))
         const refused = yield* sendTo(subject.sessionId, "during").pipe(
           Effect.flip,
-          Effect.provide(cell(answering.url.origin)),
+          Effect.provide(cloudflareBrain(answering.url.origin)),
         )
         const before = requests.length
         yield* database.db
           .update(Database.Schema.space)
           .set({ shutdown_state: null })
           .where(eq(Database.Schema.space.id, subject.owner.spaceId))
-        yield* sendTo(subject.sessionId, "after").pipe(Effect.provide(cell(answering.url.origin)))
+        yield* sendTo(subject.sessionId, "after").pipe(Effect.provide(cloudflareBrain(answering.url.origin)))
         expect({ refused: refused._tag, before, after: requests.length }).toEqual({
           refused: "BrainRejectedError",
           before: 0,
@@ -187,7 +187,7 @@ describe("BrainHost calls to a brain", () => {
           { url: `data:image/png;base64,${"a".repeat(16_000_000)}` },
           { url: `data:image/png;base64,${"b".repeat(16_000_000)}` },
         ]).pipe(Effect.flip),
-      ]).pipe(Effect.provide(cell(refusing.url.origin)))
+      ]).pipe(Effect.provide(cloudflareBrain(refusing.url.origin)))
       expect(failures).toMatchObject([
         { _tag: "BrainRejectedError", message: "The host rejected the request because its body is too large" },
         { _tag: "BrainRejectedError", message: `a.png is over the inline limit (${Session.inlineLimits})` },
@@ -207,7 +207,7 @@ describe("BrainHost calls to a brain", () => {
       const subject = yield* seeded
       const pending = yield* sendTo(subject.sessionId, "hello").pipe(
         Effect.flip,
-        Effect.provide(cell(silent.url.origin)),
+        Effect.provide(cloudflareBrain(silent.url.origin)),
         Effect.forkChild,
       )
       yield* Effect.promise(() => reached.promise)
@@ -238,7 +238,7 @@ describe("BrainHost calls to a brain", () => {
           )
           const pending = yield* sendTo(subject.sessionId, "hello").pipe(
             Effect.flip,
-            Effect.provide(cell(url)),
+            Effect.provide(cloudflareBrain(url)),
             Effect.provideService(Clock.Clock, clock),
             Effect.forkChild,
           )
@@ -304,7 +304,7 @@ describe("BrainHost pull", () => {
         Layer.mergeAll(
           App.layer.pipe(Layer.provideMerge(Onboarding.layer)),
           AppProfiles.layer,
-          cell("http://127.0.0.1:9"),
+          cloudflareBrain("http://127.0.0.1:9"),
         ).pipe(
           Layer.provideMerge(Credentials.layer),
           Layer.provideMerge(
@@ -342,7 +342,7 @@ describe("BrainHost pull", () => {
         name: "Acme",
       })
       expect((yield* brain.pull(host, request)).channels).toEqual(["slack"])
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("a pull tells each chat the hand its brain applied, not the space's newer setting", () =>
@@ -372,7 +372,7 @@ describe("BrainHost pull", () => {
         .set({ hand: { placement: "none" } })
         .where(eq(Database.Schema.brain.id, brainId))
       expect([before, pending, yield* hasHand]).toEqual([true, true, false])
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("a pull that names the chats it needs gets only those; an older brain names none and gets all", () =>
@@ -394,7 +394,7 @@ describe("BrainHost pull", () => {
         [second],
         [subject.sessionId, second],
       ])
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("a pull keeps a chat's place on its hand only while the chat is in a turn or a person reads its files", () =>
@@ -445,7 +445,7 @@ describe("BrainHost pull", () => {
         false,
         true,
       ])
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("a catalog whose space is archived is omitted while the rest of pull still succeeds", () =>
@@ -469,7 +469,7 @@ describe("BrainHost pull", () => {
       const reply = yield* brain.pull(host, request)
       expect(reply).not.toHaveProperty("apps")
       expect(reply.chats.map((chat) => chat.id)).toContain(subject.sessionId)
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("an app catalog that cannot be read is omitted while the rest of pull still succeeds", () =>
@@ -490,7 +490,7 @@ describe("BrainHost pull", () => {
       const reply = yield* brain.pull(host, { version: "test", keyIds: [], sessions: [] })
       expect(reply).not.toHaveProperty("apps")
       expect(reply.chats.map((chat) => chat.id)).toContain(subject.sessionId)
-    }).pipe(Effect.provide(cell("http://127.0.0.1:9"))),
+    }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9"))),
   )
 
   it.live("a pull sends provider registrations and no model keys, behind the egress or not (HR3, HR16)", () =>
@@ -509,7 +509,7 @@ describe("BrainHost pull", () => {
             { brainId, organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, generation: 1 },
             { version: "test", keyIds: [], sessions: [] },
           ),
-        ).pipe(Effect.provide(cell("http://127.0.0.1:9")))
+        ).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9")))
         return reply.providers
       })
       const replies = [yield* replyOf(true), yield* replyOf(false)]
@@ -539,7 +539,7 @@ describe("BrainHost pull", () => {
             roots: [subject.sessionId, gone],
           },
         ),
-      ).pipe(Effect.provide(cell("http://127.0.0.1:9")))
+      ).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9")))
       expect(reply.deleted).toEqual([gone])
     }),
   )
@@ -626,7 +626,7 @@ describe("BrainHost pull", () => {
                   Layer.provide(HandProvider.layer(probes.map((probe) => Effect.succeed(probe.provider)))),
                 )
                 return Layer.merge(
-                  Host.cellLayer({ CELL_URL: "http://127.0.0.1:9" }, fixed, environments),
+                  Host.cloudflareLayer({ CELL_URL: "http://127.0.0.1:9" }, fixed, environments),
                   environments,
                 )
               },
@@ -686,7 +686,7 @@ describe("BrainHost host tokens", () => {
         const host = yield* brain.authenticateHost(valid)
         yield* brain.refreshHostToken(host)
         return { failures, host }
-      }).pipe(Effect.provide(cell("http://127.0.0.1:9")))
+      }).pipe(Effect.provide(cloudflareBrain("http://127.0.0.1:9")))
       expect(outcomes).toEqual({
         failures: ["UnauthorizedError", "ForbiddenError", "GenerationRetiredError"],
         host: { brainId, organizationId: subject.owner.organizationId, spaceId: subject.owner.spaceId, generation: 1 },
@@ -732,18 +732,18 @@ describe("BrainHost host tokens", () => {
 })
 
 describe("BrainHost environments", () => {
-  const recordingCell = Effect.fnUntraced(function* (status = 200) {
+  const recordingBrain = Effect.fnUntraced(function* (status = 200) {
     const starts: Array<StartBody> = []
     const server = yield* serve(async (request) => {
       const payload = Schema.decodeUnknownSync(StartBody)(await request.json())
       starts.push(payload)
       return status === 200
         ? Response.json({ sessionId: payload.sessionId, harness: "opencode" })
-        : Response.json({ _tag: "BrainRejectedError", message: "the cell refused" }, { status })
+        : Response.json({ _tag: "BrainRejectedError", message: "the brain refused" }, { status })
     })
     return { starts, url: server.url.origin }
   })
-  const hostWith = Effect.fnUntraced(function* (cellUrl: string) {
+  const hostWith = Effect.fnUntraced(function* (brainUrl: string) {
     const keys = yield* Signature.generate("env")
     const probe = yield* TestProvider.make()
     const environments = yield* Layer.build(
@@ -771,11 +771,11 @@ describe("BrainHost environments", () => {
     )
     const context = Context.merge(
       environments,
-      yield* Layer.build(Host.cellLayer({ CELL_URL: cellUrl }, fixed, Layer.succeedContext(environments))),
+      yield* Layer.build(Host.cloudflareLayer({ CELL_URL: brainUrl }, fixed, Layer.succeedContext(environments))),
     )
     return context
   })
-  // oxlint-disable-next-line ren/no-comments -- The space names the hand, as Space.update would set it; a cell applies it at each start.
+  // oxlint-disable-next-line ren/no-comments -- The space names the hand, as Space.update would set it; a Cloudflare brain applies it at each start.
   const startOn = (
     context: Effect.Success<ReturnType<typeof hostWith>>,
     subject: Effect.Success<typeof seeded>,
@@ -816,7 +816,7 @@ describe("BrainHost environments", () => {
 
   it.live("a remote hand gives the brain the chat's folder on it at every start; no hand gives none", () =>
     Effect.gen(function* () {
-      const recording = yield* recordingCell()
+      const recording = yield* recordingBrain()
       const host = yield* hostWith(recording.url)
       const subject = yield* seeded
       const environmentTemplateId = yield* Seed.environmentTemplate(subject.owner.organizationId)
@@ -831,28 +831,30 @@ describe("BrainHost environments", () => {
     }),
   )
 
-  it.live("a cell applies its space's hand at each start: a chat moves to the template the space names now", () =>
-    Effect.gen(function* () {
-      const recording = yield* recordingCell()
-      const host = yield* hostWith(recording.url)
-      const subject = yield* seeded
-      const database = yield* Database.Service
-      const second = yield* Seed.environmentTemplate(subject.owner.organizationId)
-      yield* startOn(host, subject, remote(yield* Seed.environmentTemplate(subject.owner.organizationId)))
-      yield* startOn(host, subject, remote(second))
-      const bound = yield* database.db
-        .select({ template: Database.Schema.session_environment.environment_template_id })
-        .from(Database.Schema.session_environment)
-        .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))
-      expect([recording.starts.length, bound]).toEqual([2, [{ template: second }]])
-    }),
+  it.live(
+    "a Cloudflare brain applies its space's hand at each start: a chat moves to the template the space names now",
+    () =>
+      Effect.gen(function* () {
+        const recording = yield* recordingBrain()
+        const host = yield* hostWith(recording.url)
+        const subject = yield* seeded
+        const database = yield* Database.Service
+        const second = yield* Seed.environmentTemplate(subject.owner.organizationId)
+        yield* startOn(host, subject, remote(yield* Seed.environmentTemplate(subject.owner.organizationId)))
+        yield* startOn(host, subject, remote(second))
+        const bound = yield* database.db
+          .select({ template: Database.Schema.session_environment.environment_template_id })
+          .from(Database.Schema.session_environment)
+          .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))
+        expect([recording.starts.length, bound]).toEqual([2, [{ template: second }]])
+      }),
   )
 
   it.live(
     "a shutdown run stops each brain of the space, destroys its hands, and reports what it could not confirm",
     () =>
       Effect.gen(function* () {
-        const recording = yield* recordingCell()
+        const recording = yield* recordingBrain()
         const host = yield* hostWith(recording.url)
         const subject = yield* seeded
         const database = yield* Database.Service
@@ -884,7 +886,7 @@ describe("BrainHost environments", () => {
           .from(Database.Schema.session_environment)
           .where(eq(Database.Schema.session_environment.session_id, subject.sessionId))).at(0)
         expect({ problems: space?.report?.problems, binding }).toEqual({
-          problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs in a cell, which Ren cannot shut down`],
+          problems: [`Brain ${Brain.ofSession(subject.sessionId)} runs on Cloudflare, which Ren cannot shut down`],
           binding: { environmentId: null },
         })
       }),

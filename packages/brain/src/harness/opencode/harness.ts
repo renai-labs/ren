@@ -40,7 +40,7 @@ import { BrainStorage } from "../../brain-storage.js"
 import { AppStore } from "../../app-store.js"
 import { ChannelStore } from "../../channel-store.js"
 import { MemoryStore } from "../../memory-store.js"
-import { Cell } from "../../cell.js"
+import { Brain } from "../../brain.js"
 import { ChatSettings } from "../../chat-settings.js"
 import { GitSources } from "../../git-sources.js"
 import { HarnessStorage } from "../../harness-storage.js"
@@ -514,11 +514,11 @@ type Opener = (
 export const layerWith = (opener: Opener) =>
   Layer.unwrap(
     Effect.gen(function* () {
-      const cell = yield* Cell.Info
+      const brain = yield* Brain.Info
       const catalog = yield* ModelCatalog.Service
       const refreshKey = yield* ModelRefresh.Service
       const connections = yield* Effect.serviceOption(HandConnections.Service)
-      const settings = cell.vars.REN_URL ? yield* Effect.serviceOption(ChatSettings.Service) : Option.none()
+      const settings = brain.vars.REN_URL ? yield* Effect.serviceOption(ChatSettings.Service) : Option.none()
       const apps = yield* Effect.serviceOption(AppStore.Service)
       const channels = yield* Effect.serviceOption(ChannelStore.Service)
       const memory = yield* Effect.serviceOption(MemoryStore.Service)
@@ -527,7 +527,7 @@ export const layerWith = (opener: Opener) =>
       const found = yield* Effect.serviceOption(GitSources.Service)
       const sources = Option.isSome(found) ? found.value : yield* GitSources.make()
       const ren =
-        cell.vars.REN_URL && Option.isSome(address) && Option.isSome(hostToken)
+        brain.vars.REN_URL && Option.isSome(address) && Option.isSome(hostToken)
           ? Option.some({ address: address.value.current, token: hostToken.value.current })
           : Option.none()
       const prepare = HarnessStorage.prepare(version).pipe(
@@ -548,14 +548,14 @@ export const layerWith = (opener: Opener) =>
                 endpoints,
                 refreshKey,
                 connections,
-                cell.vars.OPENCODE_CONFIG,
+                brain.vars.OPENCODE_CONFIG,
                 settings,
                 Option.isSome(apps) ? yield* apps.value.current : Option.none(),
                 Option.isSome(channels) ? yield* channels.value.current : [],
                 ren,
                 {
-                  egress: cell.vars.REN_EGRESS === "1",
-                  isRemoteHand: cell.vars.REN_HAND_PLACEMENT === "remote",
+                  egress: brain.vars.REN_EGRESS === "1",
+                  isRemoteHand: brain.vars.REN_HAND_PLACEMENT === "remote",
                   sources,
                 },
               )

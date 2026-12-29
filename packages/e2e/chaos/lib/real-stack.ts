@@ -117,7 +117,7 @@ export interface SessionOptions {
 export const start = async (options: {
   readonly environments: ReadonlyArray<EnvironmentOptions>
   readonly tokenLifetime?: string
-  readonly cellVars?: Readonly<Record<string, string>>
+  readonly brainVars?: Readonly<Record<string, string>>
   readonly models?: Models.Access
 }) => {
   const name = `ren_e2e_${crypto.randomUUID().replaceAll("-", "")}`
@@ -213,15 +213,15 @@ export const start = async (options: {
   const serverPort = await freePort()
   const renProxy = await FaultProxy.make(`http://127.0.0.1:${serverPort}`)
   const brainKey = await Effect.runPromise(Signature.generate("chaos"))
-  const cell = await Wrangler.make({
+  const worker = await Wrangler.make({
     ...Shared.vars(baseUrl),
     BRAIN_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)([brainKey.publicKey]),
     REN_URL: renProxy.url,
-    ...options.cellVars,
+    ...options.brainVars,
   })
-  const forgetCell = Process.onInterrupt(cell.crash)
-  // oxlint-disable-next-line ren/no-comments -- Ren's server reaches the cell through this proxy, so a case can drop or count its pushes (POST /ren/pull).
-  const cellProxy = await FaultProxy.make(cell.url)
+  const forgetWorker = Process.onInterrupt(worker.crash)
+  // oxlint-disable-next-line ren/no-comments -- Ren's server reaches the brain through this proxy, so a case can drop or count its pushes (POST /ren/pull).
+  const brainProxy = await FaultProxy.make(worker.url)
 
   const keys = {
     BRAIN_KEYS: JSON.stringify([encodedKey(brainKey.privateKey)]),
@@ -248,7 +248,7 @@ export const start = async (options: {
         GOOGLE_CLIENT_ID: "e2e-google-client-id",
         GOOGLE_CLIENT_SECRET: "e2e-google-client-secret",
         SIGNUP_MX_CHECK: "false",
-        CELL_URL: cellProxy.url,
+        CELL_URL: brainProxy.url,
         [ChaosHands.fileVariable]: environmentsFile,
         [ChaosModels.fileVariable]: modelsFile,
       },
@@ -282,7 +282,7 @@ export const start = async (options: {
         Layer.fresh(Brains.layer).pipe(
           Layer.provide(CredentialEnv.layerNone),
           Layer.provide(Billing.layerNone),
-          Layer.provide(BrainHost.layerCell),
+          Layer.provide(BrainHost.layerCloudflare),
           Layer.provide(DurableRunner.layerMemory),
           Layer.provide([BrainClient.layer.pipe(Layer.provide(Signer.layerLocal)), Settings.layer]),
           Layer.provide(ChaosModels.layer),
@@ -307,7 +307,7 @@ export const start = async (options: {
               ConfigProvider.fromUnknown({
                 ...keys,
                 ...TestDrives.config,
-                CELL_URL: cell.url,
+                CELL_URL: worker.url,
                 [ChaosHands.fileVariable]: environmentsFile,
                 [ChaosModels.fileVariable]: modelsFile,
               }),
@@ -492,7 +492,7 @@ export const start = async (options: {
       local,
       synced: async (expected?: Local, ms = 60_000) => {
         const target = expected ?? (await local())
-        return Wait.until(`Postgres to match session ${sessionId} in the cell`, ms, async () => {
+        return Wait.until(`Postgres to match session ${sessionId} in the brain`, ms, async () => {
           const read = await remote(sessionId)
           const found = { title: read.title, messages: rows(read) }
           return Bun.deepEquals(found, target) ? found : undefined
@@ -520,8 +520,8 @@ export const start = async (options: {
       grants.fallback = change(grants.fallback)
       await ChaosModels.write(modelsFile, grants)
     },
-    cell,
-    cellProxy,
+    worker,
+    brainProxy,
     renProxy,
     sql: direct,
     session,
@@ -533,23 +533,23 @@ export const start = async (options: {
     },
     stopServer,
     startServer,
-    restartCell: async () => {
-      await cell.crash()
-      await cell.start()
+    restartBrain: async () => {
+      await worker.crash()
+      await worker.start()
     },
-    loseCellStorage: cell.loseStorage,
+    loseBrainStorage: worker.loseStorage,
     dispose: async () => {
       const logs = path.resolve(
         import.meta.dir,
         "../../.runs",
         `real-stack-${new Date().toISOString().replaceAll(/[:.]/g, "-")}`,
       )
-      await Bun.write(path.join(logs, "cell.log"), await cell.logs())
+      await Bun.write(path.join(logs, "brain.log"), await worker.logs())
       await Bun.write(path.join(logs, "server.log"), server.log)
-      forgetCell()
+      forgetWorker()
       forgetServer()
       await stopServer()
-      await cell.dispose()
+      await worker.dispose()
       await Promise.all(
         sandboxes.map((entry) =>
           Promise.all([
@@ -559,7 +559,7 @@ export const start = async (options: {
           ]),
         ),
       )
-      await Promise.all([renProxy.stop(), cellProxy.stop(), provider.stop()])
+      await Promise.all([renProxy.stop(), brainProxy.stop(), provider.stop()])
       await coreRuntime.dispose()
       await databaseRuntime.dispose()
       await direct.close()

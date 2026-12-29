@@ -5,7 +5,7 @@ import { Command } from "@opencode/core/command"
 import { Credential } from "@opencode/core/credential"
 import { FileSystem } from "@opencode/core/filesystem"
 import { FileSystemSearch } from "@opencode/core/filesystem/search"
-// ast-grep-ignore: no-import-alias -- this module declares the cell's own Instance, and OpenCode's is a value
+// ast-grep-ignore: no-import-alias -- this module declares the brain's own Instance, and OpenCode's is a value
 import { Instance as OpenCodeInstance } from "@opencode/core/instance/service"
 import { Location } from "@opencode/core/location"
 import { LocationServiceMap } from "@opencode/core/location-service-map"

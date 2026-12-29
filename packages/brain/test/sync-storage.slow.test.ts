@@ -13,14 +13,14 @@ const files = Bun.serve({
       headers: { "content-type": "text/plain" },
     }),
 })
-let cell: Shared.Runtime
+let brain: Shared.Runtime
 
 beforeAll(async () => {
-  cell = await Shared.make({ worker: SyncStorage.worker })
+  brain = await Shared.make({ worker: SyncStorage.worker })
 }, 180_000)
 
 afterAll(async () => {
-  await cell.dispose()
+  await brain.dispose()
   await files.stop(true)
 })
 
@@ -37,7 +37,7 @@ const Sizes = Schema.Struct({
 const largest = (sizes: typeof Sizes.Type) => Math.max(...sizes.messages.map((message) => message.bytes))
 
 const large = async (behaviour: Parameters<ReturnType<typeof Shared.stub>["script"]>[0]) => {
-  const opened = await SyncStorage.turn(cell, behaviour)
+  const opened = await SyncStorage.turn(brain, behaviour)
   return Schema.decodeUnknownSync(Sizes)(await (await opened.request(`/test/sizes?session=${opened.id}`)).json())
 }
 

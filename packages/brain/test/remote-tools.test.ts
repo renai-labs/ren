@@ -816,7 +816,7 @@ hand.live("a revert on a remote hand that lost its snapshots fails and keeps the
 )
 
 it.live(
-  "a client cannot run a command in the cell: the shell refuses a location without a sandbox, and nothing runs",
+  "a client cannot run a command in the brain: the shell refuses a location without a sandbox, and nothing runs",
   () =>
     Effect.gen(function* () {
       const opened = yield* open()

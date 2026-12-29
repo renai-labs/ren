@@ -53,7 +53,7 @@ test("a prompt sent while the brain's URL fails stays pending and is sent once w
             accessed.count++
             return {
               status: "ready" as const,
-              url: "http://cell",
+              url: "http://brain",
               token: "a-client-token",
               expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
             }

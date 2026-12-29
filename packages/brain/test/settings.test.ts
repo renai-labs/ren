@@ -44,7 +44,7 @@ const stub = Shared.stub()
 
 const open = SettingsHarness.open
 
-describe("settings in the cell", () => {
+describe("settings in the brain", () => {
   it.live("a gateway endpoint sends its callable model ID upstream under its registered name", () =>
     Effect.gen(function* () {
       const models: ReadonlyArray<Models.Endpoint> = [

@@ -1,11 +1,10 @@
-import { Brain } from "@ren/schema/brain"
 import { DurableObject } from "cloudflare:workers"
 import { Effect, Layer, ManagedRuntime, Schema } from "effect"
 import manifest from "../../package.json"
 import { BrainKeys } from "../brain-keys.js"
 import { BrainRoutes } from "../brain-routes.js"
 import { BrainStorage } from "../brain-storage.js"
-import { Cell } from "../cell.js"
+import { Brain } from "../brain.js"
 import { Chat } from "../chat.js"
 import { ChatSettings } from "../chat-settings.js"
 import { CodeUpdate } from "../code-update.js"
@@ -19,7 +18,7 @@ import { DurableObjectOpenCode } from "./open-code.js"
 
 const base = (storage: DurableObjectStorage, name: string | undefined, env: unknown) => {
   const info = Layer.effect(
-    Cell.Info,
+    Brain.Info,
     Effect.gen(function* () {
       if (!name) return yield* Effect.die(new Error("A brain object has no name, so no brain id"))
       return {
@@ -32,21 +31,21 @@ const base = (storage: DurableObjectStorage, name: string | undefined, env: unkn
     }),
   )
   const sync = Layer.unwrap(
-    Effect.map(Cell.Info, (brain) =>
+    Effect.map(Brain.Info, (brain) =>
       Sync.layer(
         Effect.succeed({ read: (read) => read((query, ...bindings) => storage.sql.exec(query, ...bindings)) }),
         brain.vars.REN_URL,
       ),
     ),
   )
-  return Layer.mergeAll(Cell.activityLayer, sync).pipe(
-    Layer.provideMerge(Cell.hostLayer),
+  return Layer.mergeAll(Brain.activityLayer, sync).pipe(
+    Layer.provideMerge(Brain.servicesLayer),
     Layer.provideMerge(Layer.succeed(BrainStorage.Service, storage)),
     Layer.provideMerge(info),
   )
 }
 
-export class SessionCell extends DurableObject {
+export class BrainObject extends DurableObject {
   readonly runtime = ManagedRuntime.make(
     Layer.mergeAll(BrainRoutes.layer, Chat.layer).pipe(
       Layer.provideMerge(Restore.layer),
@@ -64,12 +63,12 @@ export class SessionCell extends DurableObject {
   )
 
   override fetch(request: Request) {
-    return this.runtime.runPromise(Cell.fetch(request))
+    return this.runtime.runPromise(Brain.fetch(request))
   }
 
   override alarm() {
     return this.runtime.runPromise(
-      HotReload.Service.use((hotReload) => hotReload.tick).pipe(Effect.andThen(Cell.alarm())),
+      HotReload.Service.use((hotReload) => hotReload.tick).pipe(Effect.andThen(Brain.alarm())),
     )
   }
 }

@@ -5,10 +5,10 @@ import os from "node:os"
 import path from "node:path"
 import { Process } from "../process.js"
 
-const cell = path.resolve(path.dirname(Bun.resolveSync("@ren/brain/testing", import.meta.dir)), "../..")
+const brainPackage = path.resolve(path.dirname(Bun.resolveSync("@ren/brain/testing", import.meta.dir)), "../..")
 
 const wrangler = async (args: ReadonlyArray<string>, cwd: string, input?: string) => {
-  const child = Bun.spawn(["node", path.join(cell, "node_modules/wrangler/wrangler-dist/cli.js"), ...args], {
+  const child = Bun.spawn(["node", path.join(brainPackage, "node_modules/wrangler/wrangler-dist/cli.js"), ...args], {
     cwd,
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     stdin: input === undefined ? "ignore" : new TextEncoder().encode(input),
@@ -30,9 +30,12 @@ export const deploy = async (options: {
   const config = path.join(project, "wrangler.jsonc")
   await Bun.write(
     config,
-    (await Bun.file(path.join(cell, "wrangler.jsonc")).text())
-      .replace('"name": "ren-cell-opencode"', `"name": ${JSON.stringify(name)}`)
-      .replace('"src/durable-object/worker.ts"', JSON.stringify(path.join(cell, "src/durable-object/worker.ts")))
+    (await Bun.file(path.join(brainPackage, "wrangler.jsonc")).text())
+      .replace('"name": "ren-brain"', `"name": ${JSON.stringify(name)}`)
+      .replace(
+        '"src/durable-object/worker.ts"',
+        JSON.stringify(path.join(brainPackage, "src/durable-object/worker.ts")),
+      )
       .replace(/\}\s*$/, `, "vars": ${JSON.stringify(options.vars)} }`),
   )
   const push = async () => {

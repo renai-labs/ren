@@ -19,7 +19,7 @@ import {
 import { TestClock } from "effect/testing"
 import { OpenCodeSync } from "@ren/opencode-transcript/opencode-sync"
 import type { Session } from "@ren/schema/session"
-import { Cell } from "../src/cell.js"
+import { Brain } from "../src/brain.js"
 import { Harness } from "../src/harness/harness.js"
 import { OpenCodeChat } from "../src/harness/opencode/chat.js"
 import { OpenCodeServer } from "../src/harness/opencode/server.js"
@@ -39,7 +39,7 @@ const setup = Effect.gen(function* () {
     closing: Effect.Effect<void>
     steps: Array<Effect.Effect<OpenCodeSync.Step, OpenCodeSync.SyncError>>
   } = { snapshots: [], alarm: null, reading: Effect.void, closing: Effect.void, steps: [] }
-  const activity = Cell.Activity.of({
+  const activity = Brain.Activity.of({
     requests: yield* Ref.make(0),
     wait: yield* FiberHandle.make<void>(),
     waitingSince: yield* Ref.make(Option.none<DateTime.Utc>()),
@@ -56,7 +56,7 @@ const setup = Effect.gen(function* () {
       restore: () => Effect.void,
     }),
   )
-  const info = Cell.Info.of({
+  const info = Brain.Info.of({
     brainId: TestToken.brain,
     generation: 1,
     version: "test",
@@ -142,10 +142,10 @@ const setup = Effect.gen(function* () {
     current,
     activity,
     harness,
-    run: <A, E, R>(effect: Effect.Effect<A, E, R | Cell.Info | Cell.Activity | Harness.Service | Sync.Service>) =>
+    run: <A, E, R>(effect: Effect.Effect<A, E, R | Brain.Info | Brain.Activity | Harness.Service | Sync.Service>) =>
       effect.pipe(
-        Effect.provideService(Cell.Info, info),
-        Effect.provideService(Cell.Activity, activity),
+        Effect.provideService(Brain.Info, info),
+        Effect.provideService(Brain.Activity, activity),
         Effect.provideService(Harness.Service, harness),
         Effect.provideService(Sync.Service, sync),
       ),
@@ -174,55 +174,55 @@ const setup = Effect.gen(function* () {
   }
 })
 
-it.effect("idle reconciliation releases its lease and closes the host without rearming", () =>
+it.effect("idle reconciliation leaves the harness and closes it without rearming", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [cell.session()]
-    yield* cell.run(Cell.alarm())
-    expect(cell.events).toEqual(["open", "close"])
-    expect(yield* cell.harness.state).toEqual({ isOpen: false, holders: 0 })
-    expect(cell.current.alarm).toBeNull()
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session()]
+    yield* brain.run(Brain.alarm())
+    expect(brain.events).toEqual(["open", "close"])
+    expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
+    expect(brain.current.alarm).toBeNull()
   }),
 )
 
 it.effect("running work rearms before waiting, waits exactly the budget, and starts no duplicate wait", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [cell.session(), cell.session({ id: "child", active: true })]
-    const alarm = yield* Effect.forkChild(cell.run(Cell.alarm()))
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session(), brain.session({ id: "child", active: true })]
+    const alarm = yield* Effect.forkChild(brain.run(Brain.alarm()))
     yield* TestClock.adjust("30 seconds")
-    expect(cell.events).toEqual(["open", "rearm", "wait:600000"])
-    expect(yield* Ref.get(cell.activity.waitingSince)).toEqual(Option.some(DateTime.makeUnsafe(0)))
-    yield* cell.run(Cell.alarm())
-    expect(cell.events.filter((event) => event.startsWith("wait:"))).toHaveLength(1)
+    expect(brain.events).toEqual(["open", "rearm", "wait:600000"])
+    expect(yield* Ref.get(brain.activity.waitingSince)).toEqual(Option.some(DateTime.makeUnsafe(0)))
+    yield* brain.run(Brain.alarm())
+    expect(brain.events.filter((event) => event.startsWith("wait:"))).toHaveLength(1)
     yield* TestClock.adjust(569_999)
     expect(alarm.pollUnsafe()).toBeUndefined()
     yield* TestClock.adjust(1)
     yield* Fiber.join(alarm)
-    expect(cell.events).not.toContain("close")
-    expect(cell.current.alarm).toBe(630_000)
-    expect(yield* Ref.get(cell.activity.waitingSince)).toEqual(Option.none())
-    expect((yield* cell.harness.state).holders).toBe(0)
+    expect(brain.events).not.toContain("close")
+    expect(brain.current.alarm).toBe(630_000)
+    expect(yield* Ref.get(brain.activity.waitingSince)).toEqual(Option.none())
+    expect((yield* brain.harness.state).holders).toBe(0)
   }),
 )
 
 it.effect("a question's remaining park time bounds the wait", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [cell.session({ active: true, questionAgeMs: 590_000 })]
-    const alarm = yield* Effect.forkChild(cell.run(Cell.alarm()))
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ active: true, questionAgeMs: 590_000 })]
+    const alarm = yield* Effect.forkChild(brain.run(Brain.alarm()))
     yield* TestClock.adjust("10 seconds")
     yield* Fiber.join(alarm)
-    expect(cell.events).toEqual(["open", "rearm", "wait:10000", "rearm"])
+    expect(brain.events).toEqual(["open", "rearm", "wait:10000", "rearm"])
   }),
 )
 
 it.effect("unanswered questions are interrupted and queued prompts resent before rearming", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [
-      cell.session({ active: true, questionAgeMs: 600_000 }),
-      cell.session({
+    const brain = yield* setup
+    brain.current.snapshots = [
+      brain.session({ active: true, questionAgeMs: 600_000 }),
+      brain.session({
         id: "queued",
         inbox: [
           { id: "first", type: "user" },
@@ -230,85 +230,85 @@ it.effect("unanswered questions are interrupted and queued prompts resent before
         ],
       }),
     ]
-    yield* cell.run(Cell.alarm())
-    expect(cell.events).toEqual(["open", "interrupt", "resend:first", "rearm"])
-    cell.current.snapshots = [cell.session()]
-    yield* cell.run(Cell.alarm())
-    expect(cell.events.at(-1)).toBe("close")
+    yield* brain.run(Brain.alarm())
+    expect(brain.events).toEqual(["open", "interrupt", "resend:first", "rearm"])
+    brain.current.snapshots = [brain.session()]
+    yield* brain.run(Brain.alarm())
+    expect(brain.events.at(-1)).toBe("close")
   }),
 )
 
-it.effect("unfinished work keeps the host open without resending it", () =>
+it.effect("unfinished work keeps the harness open without resending it", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [cell.session({ unfinished: true })]
-    yield* cell.run(Cell.alarm())
-    expect(cell.events).toEqual(["open", "rearm"])
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session({ unfinished: true })]
+    yield* brain.run(Brain.alarm())
+    expect(brain.events).toEqual(["open", "rearm"])
   }),
 )
 
-it.effect("an outstanding request lease prevents an idle close", () =>
+it.effect("a request that still uses the harness prevents an idle close", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    yield* cell.run(Cell.acquire)
-    yield* cell.run(Cell.alarm())
-    expect(cell.events).toEqual(["rearm", "open", "rearm"])
-    expect((yield* cell.harness.state).holders).toBe(1)
+    const brain = yield* setup
+    yield* brain.run(Brain.acquire)
+    yield* brain.run(Brain.alarm())
+    expect(brain.events).toEqual(["rearm", "open", "rearm"])
+    expect((yield* brain.harness.state).holders).toBe(1)
   }),
 )
 
 it.effect("a request that finishes during reconciliation still prevents closing that generation", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
+    const brain = yield* setup
     const entered = yield* Deferred.make<void>()
     const released = yield* Deferred.make<void>()
-    cell.current.snapshots = [cell.session()]
-    cell.current.reading = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(released)))
-    const alarm = yield* Effect.forkChild(cell.run(Cell.alarm()))
+    brain.current.snapshots = [brain.session()]
+    brain.current.reading = Deferred.succeed(entered, undefined).pipe(Effect.andThen(Deferred.await(released)))
+    const alarm = yield* Effect.forkChild(brain.run(Brain.alarm()))
     yield* Deferred.await(entered)
-    yield* Effect.scoped(cell.run(Cell.acquire))
+    yield* Effect.scoped(brain.run(Brain.acquire))
     yield* Deferred.succeed(released, undefined)
     yield* Fiber.join(alarm)
-    expect(cell.events).not.toContain("close")
-    expect(yield* Ref.get(cell.activity.requests)).toBe(1)
+    expect(brain.events).not.toContain("close")
+    expect(yield* Ref.get(brain.activity.requests)).toBe(1)
   }),
 )
 
 it.effect(
-  "interrupting an alarm clears its wait and releases its lease, retaining the durable alarm, and the next alarm reconciles",
+  "interrupting an alarm clears its wait and leaves the harness, retaining the durable alarm, and the next alarm reconciles",
   () =>
     Effect.gen(function* () {
-      const cell = yield* setup
-      cell.current.snapshots = [cell.session({ active: true })]
-      const alarm = yield* Effect.forkChild(cell.run(Cell.alarm()))
+      const brain = yield* setup
+      brain.current.snapshots = [brain.session({ active: true })]
+      const alarm = yield* Effect.forkChild(brain.run(Brain.alarm()))
       yield* TestClock.adjust("1 second")
       yield* Fiber.interrupt(alarm)
-      expect(yield* Ref.get(cell.activity.waitingSince)).toEqual(Option.none())
-      expect((yield* cell.harness.state).holders).toBe(0)
-      expect(cell.current.alarm).toBe(30_000)
-      cell.current.snapshots = [cell.session()]
-      yield* cell.run(Cell.alarm())
-      expect(cell.events.at(-1)).toBe("close")
-      expect(yield* cell.harness.state).toEqual({ isOpen: false, holders: 0 })
+      expect(yield* Ref.get(brain.activity.waitingSince)).toEqual(Option.none())
+      expect((yield* brain.harness.state).holders).toBe(0)
+      expect(brain.current.alarm).toBe(30_000)
+      brain.current.snapshots = [brain.session()]
+      yield* brain.run(Brain.alarm())
+      expect(brain.events.at(-1)).toBe("close")
+      expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
     }),
 )
 
-test.todo("two alarms that reconcile at once resend a queued prompt once and open one host", () =>
+test.todo("two alarms that reconcile at once resend a queued prompt once and open one harness", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
+    const brain = yield* setup
     const entered = yield* Queue.unbounded<void>()
     const released = yield* Deferred.make<void>()
-    cell.current.snapshots = [cell.session({ inbox: [{ id: "first", type: "user" }] })]
-    cell.current.reading = Queue.offer(entered, undefined).pipe(Effect.andThen(Deferred.await(released)))
+    brain.current.snapshots = [brain.session({ inbox: [{ id: "first", type: "user" }] })]
+    brain.current.reading = Queue.offer(entered, undefined).pipe(Effect.andThen(Deferred.await(released)))
     const alarms = yield* Effect.forkChild(
-      Effect.all([cell.run(Cell.alarm()), cell.run(Cell.alarm())], { concurrency: "unbounded" }),
+      Effect.all([brain.run(Brain.alarm()), brain.run(Brain.alarm())], { concurrency: "unbounded" }),
     )
     yield* Queue.take(entered)
     yield* Queue.take(entered)
     yield* Deferred.succeed(released, undefined)
     yield* Fiber.join(alarms)
-    expect(cell.events.filter((event) => event === "open")).toHaveLength(1)
-    expect(cell.events.filter((event) => event.startsWith("resend:"))).toEqual(["resend:first"])
+    expect(brain.events.filter((event) => event === "open")).toHaveLength(1)
+    expect(brain.events.filter((event) => event.startsWith("resend:"))).toEqual(["resend:first"])
   }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise))
 
 const opencode = testEffect(BrainTest.layer)
@@ -438,40 +438,40 @@ opencode.effect(
 const unavailable = new OpenCodeSync.SyncError({ reason: "unavailable", message: "Ren is down" })
 
 test.each<[string, boolean, OpenCodeSync.Step, number | null]>([
-  ["an idle host after a step that is not drained", false, { drained: false }, 250],
-  ["an idle host after the O4 limit held a busy session", false, { drained: false, throttledUntil: 120_000 }, 120_000],
-  ["an idle host after a drained step", false, { drained: true }, null],
+  ["an idle brain after a step that is not drained", false, { drained: false }, 250],
+  ["an idle brain after the O4 limit held a busy session", false, { drained: false, throttledUntil: 120_000 }, 120_000],
+  ["an idle brain after a drained step", false, { drained: true }, null],
   ["unfinished work after a step that is not drained", true, { drained: false }, 250],
   ["unfinished work after the O4 limit held a busy session", true, { drained: false, throttledUntil: 120_000 }, 30_000],
 ])(
   "a sync step that is not drained sets the next alarm at 250 ms, or at the O4 limit of the first busy session: %s",
   (_name, unfinished, step, alarm) =>
     Effect.gen(function* () {
-      const cell = yield* setup
-      cell.current.snapshots = [cell.session({ unfinished })]
-      cell.current.steps = [Effect.succeed(step)]
-      yield* cell.run(Cell.alarm())
-      expect(cell.current.alarm).toBe(alarm)
+      const brain = yield* setup
+      brain.current.snapshots = [brain.session({ unfinished })]
+      brain.current.steps = [Effect.succeed(step)]
+      yield* brain.run(Brain.alarm())
+      expect(brain.current.alarm).toBe(alarm)
     }).pipe(Effect.scoped, Effect.provide(TestClock.layer()), Effect.runPromise),
 )
 
 it.effect("the alarm stays set while sync is not drained, also after reconcile closed OpenCode", () =>
   Effect.gen(function* () {
-    const cell = yield* setup
-    cell.current.snapshots = [cell.session()]
-    cell.current.steps = [
+    const brain = yield* setup
+    brain.current.snapshots = [brain.session()]
+    brain.current.steps = [
       Effect.succeed({ drained: false }),
       Effect.fail(unavailable),
       Effect.succeed({ drained: true }),
     ]
     const fire = Effect.sync(() => {
-      cell.current.alarm = null
-    }).pipe(Effect.andThen(cell.run(Cell.alarm())), Effect.andThen(Effect.sync(() => cell.current.alarm)))
+      brain.current.alarm = null
+    }).pipe(Effect.andThen(brain.run(Brain.alarm())), Effect.andThen(Effect.sync(() => brain.current.alarm)))
     expect(yield* fire).toBe(250)
-    expect(cell.events).toEqual(["open", "close", "rearm"])
+    expect(brain.events).toEqual(["open", "close", "rearm"])
     expect(yield* fire).toBeGreaterThanOrEqual(1000)
     expect(yield* fire).toBeNull()
-    expect(cell.events).toEqual(["open", "close", "rearm", "rearm"])
-    expect(yield* cell.harness.state).toEqual({ isOpen: false, holders: 0 })
+    expect(brain.events).toEqual(["open", "close", "rearm", "rearm"])
+    expect(yield* brain.harness.state).toEqual({ isOpen: false, holders: 0 })
   }),
 )

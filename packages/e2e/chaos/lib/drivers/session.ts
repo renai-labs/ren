@@ -1,7 +1,7 @@
 export * as SessionDriver from "./session.js"
 
 import type { OpenCodeClient, OpenCodeEvent, SessionMessageInfo } from "@opencode/client"
-import { TestCell } from "@ren/brain/testing"
+import { TestBrain } from "@ren/brain/testing"
 import type { Models } from "@ren/schema/models"
 import { Session } from "@ren/schema/session"
 import type { ModelProvider } from "../provider/model.js"
@@ -40,10 +40,10 @@ export const toolNames = (read: ReadonlyArray<SessionMessageInfo>) =>
 
 export const lastIdle = (read: ReadonlyArray<SessionMessageInfo>) => read.findLast((message) => message.type === "idle")
 
-export const make = async (target: TestCell.Target, provider?: ModelProvider.Instance) => {
-  const cell = await TestCell.make(target)
+export const make = async (target: TestBrain.Target, provider?: ModelProvider.Instance) => {
+  const worker = await TestBrain.make(target)
   const post = async (text: string, messageId: Session.MessageID, options: SendOptions) => {
-    const response = await cell.brain(`/ren/sessions/${cell.id}/messages`, {
+    const response = await worker.brain(`/ren/sessions/${worker.id}/messages`, {
       messageId,
       prompt: { text },
       sender: { userId: "user_chaos" },
@@ -51,16 +51,16 @@ export const make = async (target: TestCell.Target, provider?: ModelProvider.Ins
     })
     return { messageId, status: response.status, body: await response.text() }
   }
-  const configureModels = (access: Models.Access, hostToken?: string) => cell.models(access, hostToken)
+  const configureModels = (access: Models.Access, hostToken?: string) => worker.models(access, hostToken)
   const send = (text: string, options: SendOptions = {}) =>
     post(text, options.messageId ?? Session.MessageID.create(), options)
-  const read = () => messages(cell.opencode, cell.id)
+  const read = () => messages(worker.opencode, worker.id)
   return {
-    ...cell,
-    sessionId: Session.ID.make(cell.id),
+    ...worker,
+    sessionId: Session.ID.make(worker.id),
     start: (options: StartOptions = {}) =>
-      cell.brain("/ren/sessions", {
-        sessionId: cell.id,
+      worker.brain("/ren/sessions", {
+        sessionId: worker.id,
         harness: "opencode",
         interactive: options.interactive ?? false,
         ...(options.directory && { directory: options.directory }),
@@ -78,13 +78,13 @@ export const make = async (target: TestCell.Target, provider?: ModelProvider.Ins
     messages: read,
     settled: async (ms = 30_000) => {
       await Wait.deadline(
-        `session ${cell.id} to settle`,
+        `session ${worker.id} to settle`,
         ms,
-        cell.opencode.experimental.session.wait({ sessionID: cell.id }),
+        worker.opencode.experimental.session.wait({ sessionID: worker.id }),
       )
       return read()
     },
-    closed: (ms = 30_000) => cell.until((state) => Bun.deepEquals(state, cell.idle), ms),
+    closed: (ms = 30_000) => worker.until((state) => Bun.deepEquals(state, worker.idle), ms),
     turn: async (steps: ReadonlyArray<ModelProvider.Step>, text = "work", options: SendOptions = {}) => {
       if (!provider) throw new Error("a scripted turn needs the chaos model provider")
       const script = provider.script(steps)

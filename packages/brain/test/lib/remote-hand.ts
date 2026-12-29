@@ -1,4 +1,4 @@
-export * as RemoteHost from "./remote-host.js"
+export * as RemoteHand from "./remote-hand.js"
 
 import { TestAccess } from "./access.js"
 import { createEmbeddedRoutes } from "@opencode/server/routes"

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { Artifact } from "@ren/schema/artifact"
 import { ManagedRuntime, Schema, Struct } from "effect"
 import { Shared } from "./lib/shared.js"
-import { TestCell } from "./lib/test-cell.js"
+import { TestBrain } from "./lib/test-brain.js"
 
 setDefaultTimeout(60_000)
 
@@ -18,7 +18,7 @@ const run = (code: string) => ({ name: "execute", input: { code } })
 
 describe("artifacts", () => {
   test("a chat publishes, reads, updates and deletes an artifact through Ren with OpenCode's artifact tools", async () => {
-    const opened = await TestCell.make(shared)
+    const opened = await TestBrain.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({
@@ -92,7 +92,7 @@ describe("artifacts", () => {
   })
 
   test("a deploy whose answer is lost is sent again as the same deployment", async () => {
-    const opened = await TestCell.make(shared)
+    const opened = await TestBrain.make(shared)
     await opened.models()
     await opened.start()
     shared.ren.loseDeployAnswer()
@@ -108,7 +108,7 @@ describe("artifacts", () => {
   })
 
   test("artifact_update needs no base for an artifact that has no published deployment", async () => {
-    const opened = await TestCell.make(shared)
+    const opened = await TestBrain.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({
@@ -136,7 +136,7 @@ describe("artifacts", () => {
   })
 
   test("Ren refuses an update that does not name the published deployment it starts from", async () => {
-    const opened = await TestCell.make(shared)
+    const opened = await TestBrain.make(shared)
     await opened.models()
     await opened.start()
     const created = stub.script({

@@ -4,13 +4,12 @@ import { HandAccess } from "../src/hand/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { Probe } from "./lib/probe.js"
 import { TestHand, Relay, testEffect } from "@ren/executor/testing"
-import { Brain } from "@ren/schema/brain"
 import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { Context, DateTime, Duration, Effect, Fiber, Layer, Option, Redacted, Schema } from "effect"
 import { FetchHttpClient } from "effect/http"
 import { TestClock } from "effect/testing"
-import { Cell } from "../src/cell.js"
+import { Brain } from "../src/brain.js"
 import { Env } from "../src/env.js"
 import { Fence } from "../src/fence.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
@@ -52,8 +51,8 @@ const build = Effect.fnUntraced(function* (url: string = ren.url, stored = new M
       Layer.provideMerge(ModelsTest.storage(stored)),
       Layer.provideMerge(
         Layer.succeed(
-          Cell.Info,
-          Cell.Info.of({
+          Brain.Info,
+          Brain.Info.of({
             brainId,
             generation: 1,
             version: "test",
@@ -128,7 +127,7 @@ test.each<[string, number | undefined, boolean]>([
     if (removed) yield* subject.store.remove
     expect(yield* subject.hostToken.isValid).toBe(false)
     const error = yield* subject.access.open(subject.sessionId, { unreachable: false }).pipe(Effect.flip)
-    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "the cell has no valid host token"])
+    expect([error._tag, error.message]).toEqual(["HandAccess.Unavailable", "the brain has no valid host token"])
     expect(ren.calls.filter((call) => call.brainId === subject.brainId)).toEqual([])
     yield* subject.configure(yield* Effect.promise(() => FakeRen.hostToken(subject.brainId)))
     expect([
@@ -333,7 +332,7 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
   }),
 )
 
-it.live("the cell's own storage holds only the models and the host token, never a binding", () =>
+it.live("the brain's own storage holds only the models and the host token, never a binding", () =>
   Effect.gen(function* () {
     const stored = new Map<string, string>()
     const subject = yield* build(ren.url, stored)

@@ -22,7 +22,7 @@ import { OpenCodeServer } from "../src/harness/opencode/server.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 import { Pid } from "./lib/pid.js"
 import { Shared } from "./lib/shared.js"
-import { RemoteHost } from "./lib/remote-host.js"
+import { RemoteHand } from "./lib/remote-hand.js"
 import type { StubModel } from "./lib/stub-model.js"
 
 const stub = Shared.stub()
@@ -33,7 +33,7 @@ const localHarness = Effect.gen(function* () {
   const runtime = yield* Effect.acquireRelease(
     Effect.sync(() =>
       ManagedRuntime.make(
-        RemoteHost.embedded([
+        RemoteHand.embedded([
           RipgrepBinary.node.replace(
             Layer.succeed(
               RipgrepBinary.Service,
@@ -80,12 +80,12 @@ const localHarness = Effect.gen(function* () {
         configure: () => Effect.void,
         configuration: Effect.succeed([]),
       },
-      RemoteHost.endpoints,
+      RemoteHand.endpoints,
     ),
   }
 })
 
-class Remote extends Context.Service<Remote, RemoteHost.Opened>()("@ren/brain/test/ToolParity/Remote") {}
+class Remote extends Context.Service<Remote, RemoteHand.Opened>()("@ren/brain/test/ToolParity/Remote") {}
 
 class Reference extends Context.Service<Reference, Effect.Success<typeof localHarness>>()(
   "@ren/brain/test/ToolParity/Reference",
@@ -93,8 +93,8 @@ class Reference extends Context.Service<Reference, Effect.Success<typeof localHa
 
 // oxlint-disable-next-line ren/no-comments -- One sandbox, one remote host and one reference host serve every test of the file; each test starts its own sessions.
 const shared = ManagedRuntime.make(
-  Layer.mergeAll(Layer.effect(Remote, RemoteHost.open()), Layer.effect(Reference, localHarness)).pipe(
-    Layer.provideMerge(RemoteHost.served),
+  Layer.mergeAll(Layer.effect(Remote, RemoteHand.open()), Layer.effect(Reference, localHarness)).pipe(
+    Layer.provideMerge(RemoteHand.served),
   ),
 )
 
@@ -160,12 +160,12 @@ const act = (run: (dir: string) => Promise<unknown>): Step => ({ act: run })
 const reference = Effect.fnUntraced(function* (modelId?: string) {
   const local = yield* Reference
   const sessionId = Session.ID.create()
-  yield* RemoteHost.restart(local.harness, sessionId, undefined, modelId)
+  yield* RemoteHand.restart(local.harness, sessionId, undefined, modelId)
   return {
     directory: join(local.root, sessionId),
-    send: (script: StubModel.Script) => RemoteHost.sendTo(local.harness, sessionId, script),
+    send: (script: StubModel.Script) => RemoteHand.sendTo(local.harness, sessionId, script),
     turn: (script: StubModel.Script) =>
-      RemoteHost.sendTo(local.harness, sessionId, script).pipe(Effect.andThen(RemoteHost.answered(script))),
+      RemoteHand.sendTo(local.harness, sessionId, script).pipe(Effect.andThen(RemoteHand.answered(script))),
   }
 })
 
@@ -174,9 +174,9 @@ const both = Effect.fnUntraced(function* (
   steps: ReadonlyArray<Step>,
   modelId?: string,
 ) {
-  const remote = yield* RemoteHost.begin(yield* Remote, undefined, modelId)
+  const remote = yield* RemoteHand.begin(yield* Remote, undefined, modelId)
   const reference_ = yield* reference(modelId)
-  const realRemote = RemoteHost.folder(remote.sessionId)
+  const realRemote = RemoteHand.folder(remote.sessionId)
   yield* Effect.promise(() =>
     Promise.all(
       Object.entries(before).flatMap((entry) => [
@@ -201,8 +201,8 @@ const both = Effect.fnUntraced(function* (
     const localCall = yield* reference_.turn(stub.script({ tool: step.tool(reference_.directory) }))
     results.answers.remote.push(remoteCall)
     results.answers.local.push(localCall)
-    results.remote.push(normalize(RemoteHost.lastToolResult(remoteCall), realRemote))
-    results.local.push(normalize(RemoteHost.lastToolResult(localCall), reference_.directory))
+    results.remote.push(normalize(RemoteHand.lastToolResult(remoteCall), realRemote))
+    results.local.push(normalize(RemoteHand.lastToolResult(localCall), reference_.directory))
   }
   return { ...results, realRemote, realLocal: reference_.directory }
 })
@@ -369,7 +369,7 @@ test.each<[string, Parity]>([
     "J39 a patch with a hunk that does not apply fails as on the local files, and the file does not change",
     {
       files: { "a.txt": "alpha\nbeta\n" },
-      modelId: RemoteHost.gptModel.id,
+      modelId: RemoteHand.gptModel.id,
       steps: tools(call("patch", { patchText: patchOf("a.txt", "nothere", "x") })),
       shows: ["patch verification failed", "nothere"],
       contents: { "a.txt": "alpha\nbeta\n" },
@@ -502,19 +502,19 @@ test.each<[string, Parity]>([
 
 it.live("J23 a background command's timeout stops it and its child on the sandbox", () =>
   Effect.gen(function* () {
-    const session = yield* RemoteHost.begin(yield* Remote)
-    const dir = yield* RemoteHost.scratch()
+    const session = yield* RemoteHand.begin(yield* Remote)
+    const dir = yield* RemoteHand.scratch()
     const answer = yield* session.turn(
       stub.script(
-        RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60 & echo $! > ${dir}/child; wait`, {
+        RemoteHand.shellWith(`echo $$ > ${dir}/main; sleep 60 & echo $! > ${dir}/child; wait`, {
           timeout: 100,
           background: true,
         }),
       ),
     )
-    expect(RemoteHost.lastToolResult(answer)).toContain("background")
+    expect(RemoteHand.lastToolResult(answer)).toContain("background")
     const pids = yield* Effect.forEach(["main", "child"], (name) => Pid.read(join(dir, name)))
-    expect(yield* Effect.forEach(pids, (pid) => RemoteHost.stops(pid, 30))).toEqual([true, true])
+    expect(yield* Effect.forEach(pids, (pid) => RemoteHand.stops(pid, 30))).toEqual([true, true])
   }),
 )
 
@@ -522,12 +522,12 @@ it.live(
   "J53 a foreground command that outlasts its wait moves to the background and keeps running on the sandbox",
   () =>
     Effect.gen(function* () {
-      const session = yield* RemoteHost.begin(yield* Remote)
-      const dir = yield* RemoteHost.scratch()
+      const session = yield* RemoteHand.begin(yield* Remote)
+      const dir = yield* RemoteHand.scratch()
       const answer = yield* session.turn(
-        stub.script(RemoteHost.shellWith(`echo $$ > ${dir}/main; sleep 60`, { timeout: 100 })),
+        stub.script(RemoteHand.shellWith(`echo $$ > ${dir}/main; sleep 60`, { timeout: 100 })),
       )
-      expect(RemoteHost.lastToolResult(answer)).toContain("moved to the background")
+      expect(RemoteHand.lastToolResult(answer)).toContain("moved to the background")
       expect(Processes.running(yield* Pid.read(join(dir, "main")))).toBe(true)
     }),
 )
@@ -535,7 +535,7 @@ it.live(
 it.live("a shell removed on the sandbox while it runs reports one exit, killed, before it is deleted", () =>
   Effect.gen(function* () {
     const opened = yield* Remote
-    const session = yield* RemoteHost.begin(opened)
+    const session = yield* RemoteHand.begin(opened)
     const events = yield* Queue.unbounded<
       SessionEvent.Event | typeof SessionEvent.Connected.Type | typeof SessionEvent.ModelsChanged.Type
     >()
@@ -565,15 +565,15 @@ test("J29 five shell calls at once each get only their own output", () =>
   live(
     Effect.gen(function* () {
       const opened = yield* Remote
-      const dir = yield* RemoteHost.scratch()
+      const dir = yield* RemoteHand.scratch()
       const marks = Array.from({ length: 5 }, () => crypto.randomUUID())
-      const sessions = yield* Effect.forEach(marks, () => RemoteHost.begin(opened))
+      const sessions = yield* Effect.forEach(marks, () => RemoteHand.begin(opened))
       const running = yield* Effect.forEach(
         sessions.map((session, index) => ({ session, mark: marks[index] ?? "" })),
         (entry) =>
           entry.session.turn(
             stub.script(
-              RemoteHost.shell(
+              RemoteHand.shell(
                 `echo $$ > ${dir}/${entry.mark}; while [ ! -e ${dir}/go ]; do sleep 0.01; done; echo out-${entry.mark}`,
               ),
             ),
@@ -582,22 +582,22 @@ test("J29 five shell calls at once each get only their own output", () =>
       ).pipe(Effect.forkChild)
       yield* Effect.forEach(marks, (mark) => Pid.read(join(dir, mark)))
       yield* Effect.promise(() => Bun.write(join(dir, "go"), ""))
-      const results = (yield* Fiber.join(running)).map(RemoteHost.lastToolResult)
+      const results = (yield* Fiber.join(running)).map(RemoteHand.lastToolResult)
       expect(results).toEqual(marks.map((mark) => JSON.stringify(`out-${mark}\n`)))
     }),
   ))
 
-it.live("J34 a command with a NUL byte fails with a clear error, and the cell goes on", () =>
+it.live("J34 a command with a NUL byte fails with a clear error, and the brain goes on", () =>
   Effect.gen(function* () {
     const opened = yield* Remote
-    const session = yield* RemoteHost.begin(opened)
-    const marker = join(RemoteHost.workspace, `${crypto.randomUUID()}.ran`)
-    const refused = RemoteHost.lastToolResult(
-      yield* session.turn(stub.script(RemoteHost.shell(`touch ${marker}\u0000; echo a`))),
+    const session = yield* RemoteHand.begin(opened)
+    const marker = join(RemoteHand.workspace, `${crypto.randomUUID()}.ran`)
+    const refused = RemoteHand.lastToolResult(
+      yield* session.turn(stub.script(RemoteHand.shell(`touch ${marker}\u0000; echo a`))),
     )
     expect(refused).toContain("contains a NUL character")
     expect(yield* Effect.promise(() => Bun.file(marker).exists())).toBe(false)
-    expect(RemoteHost.lastToolResult(yield* session.turn(stub.script(RemoteHost.shell("echo alive"))))).toBe(
+    expect(RemoteHand.lastToolResult(yield* session.turn(stub.script(RemoteHand.shell("echo alive"))))).toBe(
       JSON.stringify("alive\n"),
     )
   }),
@@ -607,24 +607,24 @@ const longLines = 32_768
 
 const pagesOf2MiB = Effect.fnUntraced(function* (offsets: ReadonlyArray<number>) {
   const proxy = yield* counting(Number(new URL(yield* TestHand.url).port))
-  const session = yield* RemoteHost.begin(yield* Remote, proxy.url)
+  const session = yield* RemoteHand.begin(yield* Remote, proxy.url)
   yield* Effect.promise(() =>
     Bun.write(
-      join(RemoteHost.folder(session.sessionId), "big.txt"),
+      join(RemoteHand.folder(session.sessionId), "big.txt"),
       Array.from(
         { length: longLines },
         (_, index) => `line ${String(index + 1).padStart(6, "0")} ${"x".repeat(51)}\n`,
       ).join(""),
     ),
   )
-  yield* session.turn(stub.script(RemoteHost.shell("true")))
+  yield* session.turn(stub.script(RemoteHand.shell("true")))
   return yield* Effect.forEach(offsets, (offset) =>
     Effect.gen(function* () {
       const before = proxy.state.bytes
       const answer = yield* session.turn(
         stub.script({ tool: { name: "read", input: { path: "big.txt", offset, limit: 2 } } }),
       )
-      return { offset, result: RemoteHost.lastToolResult(answer), transferred: proxy.state.bytes - before }
+      return { offset, result: RemoteHand.lastToolResult(answer), transferred: proxy.state.bytes - before }
     }),
   )
 })
@@ -657,9 +657,9 @@ test.todo("J41 a page near the end of a 2 MiB file does not transfer the file", 
   ))
 
 const outsideWrite = Effect.fnUntraced(function* () {
-  const session = yield* RemoteHost.begin(yield* Remote)
-  const path = join(RemoteHost.workspace, `outside-${crypto.randomUUID()}.txt`)
-  const result = RemoteHost.lastToolResult(
+  const session = yield* RemoteHand.begin(yield* Remote)
+  const path = join(RemoteHand.workspace, `outside-${crypto.randomUUID()}.txt`)
+  const result = RemoteHand.lastToolResult(
     yield* session.turn(stub.script({ tool: { name: "write", input: { path, content: "outside\n" } } })),
   )
   return { result, written: yield* Effect.promise(() => text(path)) }
@@ -685,19 +685,19 @@ test.todo("J46 a write outside /workspace is refused by external_directory when 
   ))
 
 it.live(
-  "J50 a read of a file over the sandbox's whole-file limit with no range gives a short answer, and the cell goes on",
+  "J50 a read of a file over the sandbox's whole-file limit with no range gives a short answer, and the brain goes on",
   () =>
     Effect.gen(function* () {
-      const session = yield* RemoteHost.begin(yield* Remote)
+      const session = yield* RemoteHand.begin(yield* Remote)
       yield* Effect.promise(() =>
-        Bun.write(join(RemoteHost.folder(session.sessionId), "huge.bin"), Buffer.alloc(HandApi.maxFileBytes + 1, 97)),
+        Bun.write(join(RemoteHand.folder(session.sessionId), "huge.bin"), Buffer.alloc(HandApi.maxFileBytes + 1, 97)),
       )
-      const answer = RemoteHost.lastToolResult(
+      const answer = RemoteHand.lastToolResult(
         yield* session.turn(stub.script({ tool: { name: "read", input: { path: "huge.bin" } } })),
       )
       expect(answer).toContain("Read file huge.bin")
       expect(answer.length).toBeLessThan(100_000)
-      expect(RemoteHost.lastToolResult(yield* session.turn(stub.script(RemoteHost.shell("echo alive"))))).toBe(
+      expect(RemoteHand.lastToolResult(yield* session.turn(stub.script(RemoteHand.shell("echo alive"))))).toBe(
         JSON.stringify("alive\n"),
       )
     }),
@@ -706,13 +706,13 @@ it.live(
 it.live("J51 a session reads a file that another session wrote on the same sandbox, by the sandbox's path", () =>
   Effect.gen(function* () {
     const opened = yield* Remote
-    const first = yield* RemoteHost.begin(opened)
-    const second = yield* RemoteHost.begin(opened)
-    yield* first.turn(stub.script(RemoteHost.shell("echo shared > f.txt")))
+    const first = yield* RemoteHand.begin(opened)
+    const second = yield* RemoteHand.begin(opened)
+    yield* first.turn(stub.script(RemoteHand.shell("echo shared > f.txt")))
     const answer = yield* second.turn(
-      stub.script({ tool: { name: "read", input: { path: join(RemoteHost.folder(first.sessionId), "f.txt") } } }),
+      stub.script({ tool: { name: "read", input: { path: join(RemoteHand.folder(first.sessionId), "f.txt") } } }),
     )
-    expect(RemoteHost.lastToolResult(answer)).toContain("1: shared")
+    expect(RemoteHand.lastToolResult(answer)).toContain("1: shared")
   }),
 )
 
@@ -720,22 +720,22 @@ it.live(
   "B20 a chat on the brain's own hand is denied another chat's folder and the brain's state, and allowed /tmp",
   () =>
     Effect.gen(function* () {
-      const opened = yield* RemoteHost.open({ workspace: RemoteHost.workspace, allow: ["/tmp/"] })
-      const first = yield* RemoteHost.begin(opened)
-      const second = yield* RemoteHost.begin(opened)
-      yield* first.turn(stub.script(RemoteHost.shell("echo first-chat-only > f.txt")))
+      const opened = yield* RemoteHand.open({ workspace: RemoteHand.workspace, allow: ["/tmp/"] })
+      const first = yield* RemoteHand.begin(opened)
+      const second = yield* RemoteHand.begin(opened)
+      yield* first.turn(stub.script(RemoteHand.shell("echo first-chat-only > f.txt")))
       const read = (path: string) =>
         second
           .turn(stub.script({ tool: { name: "read", input: { path } } }))
-          .pipe(Effect.map(RemoteHost.lastToolResult))
+          .pipe(Effect.map(RemoteHand.lastToolResult))
       const scratch = `/tmp/ren-b20-${crypto.randomUUID()}.txt`
-      const written = RemoteHost.lastToolResult(
+      const written = RemoteHand.lastToolResult(
         yield* second.turn(stub.script({ tool: { name: "write", input: { path: scratch, content: "scratch\n" } } })),
       )
-      const other = yield* read(join(RemoteHost.folder(first.sessionId), "f.txt"))
+      const other = yield* read(join(RemoteHand.folder(first.sessionId), "f.txt"))
       expect(other).toContain("its own folder")
       expect(other).not.toContain("first-chat-only")
-      expect(yield* read(join(dirname(RemoteHost.workspace), ".ren", "brain.env"))).toContain("its own folder")
+      expect(yield* read(join(dirname(RemoteHand.workspace), ".ren", "brain.env"))).toContain("its own folder")
       expect(written).toContain("Created file successfully")
       expect(yield* Effect.promise(() => text(scratch))).toBe("scratch\n")
     }),
@@ -745,28 +745,28 @@ test.todo("J51 a session reads another session's file by that session's /workspa
   live(
     Effect.gen(function* () {
       const opened = yield* Remote
-      const first = yield* RemoteHost.begin(opened)
-      const second = yield* RemoteHost.begin(opened)
-      yield* first.turn(stub.script(RemoteHost.shell("echo shared > f.txt")))
+      const first = yield* RemoteHand.begin(opened)
+      const second = yield* RemoteHand.begin(opened)
+      yield* first.turn(stub.script(RemoteHand.shell("echo shared > f.txt")))
       const answer = yield* second.turn(
-        stub.script({ tool: { name: "read", input: { path: `${RemoteHost.folder(first.sessionId)}/f.txt` } } }),
+        stub.script({ tool: { name: "read", input: { path: `${RemoteHand.folder(first.sessionId)}/f.txt` } } }),
       )
-      expect(RemoteHost.lastToolResult(answer)).toContain("1: shared")
+      expect(RemoteHand.lastToolResult(answer)).toContain("1: shared")
     }),
   ))
 
 it.live("J52 interrupting one session's turn leaves another session's command running", () =>
   Effect.gen(function* () {
     const opened = yield* Remote
-    const first = yield* RemoteHost.begin(opened)
-    const second = yield* RemoteHost.begin(opened)
-    const dir = yield* RemoteHost.scratch()
+    const first = yield* RemoteHand.begin(opened)
+    const second = yield* RemoteHand.begin(opened)
+    const dir = yield* RemoteHand.scratch()
     const running = stub.script(
-      RemoteHost.shell(`echo $$ > ${dir}/first; while [ ! -e ${dir}/go ]; do sleep 0.01; done; echo first-done`),
+      RemoteHand.shell(`echo $$ > ${dir}/first; while [ ! -e ${dir}/go ]; do sleep 0.01; done; echo first-done`),
     )
     yield* first.send(running)
     const firstPid = yield* Pid.read(join(dir, "first"))
-    yield* second.send(stub.script(RemoteHost.shell(`echo $$ > ${dir}/second; exec sleep 60`)))
+    yield* second.send(stub.script(RemoteHand.shell(`echo $$ > ${dir}/second; exec sleep 60`)))
     const secondPid = yield* Pid.read(join(dir, "second"))
     const own = (yield* opened.harness.sessions).find((state) => String(state.id) === second.sessionId)
     expect(own).toBeDefined()
@@ -775,7 +775,7 @@ it.live("J52 interrupting one session's turn leaves another session's command ru
     expect(yield* Processes.exits(secondPid)).toBe(true)
     expect(Processes.running(firstPid)).toBe(true)
     yield* Effect.promise(() => Bun.write(join(dir, "go"), ""))
-    expect(RemoteHost.lastToolResult(yield* Effect.promise(() => running.called(2)))).toBe(
+    expect(RemoteHand.lastToolResult(yield* Effect.promise(() => running.called(2)))).toBe(
       JSON.stringify("first-done\n"),
     )
   }),
@@ -884,11 +884,11 @@ it.live(
     Effect.gen(function* () {
       const opened = yield* Remote
       const sessionId = Session.ID.create()
-      yield* opened.memory.set(sessionId, yield* RemoteHost.accessTo(yield* TestHand.url, sessionId))
+      yield* opened.memory.set(sessionId, yield* RemoteHand.accessTo(yield* TestHand.url, sessionId))
       const driver = RenWorkspaceDriver.session(opened.environments, sessionId)
       const realLocal = yield* Effect.promise(async () => realpath(await mkdtemp(join(tmpdir(), "ren-files-"))))
       const subjects = {
-        remote: { files: driver.overrides, root: RemoteHost.folder(sessionId), real: RemoteHost.folder(sessionId) },
+        remote: { files: driver.overrides, root: RemoteHand.folder(sessionId), real: RemoteHand.folder(sessionId) },
         local: { files: Environment.localFiles, root: realLocal, real: realLocal },
       }
       yield* Effect.promise(() => mkdir(subjects.remote.real, { recursive: true }))

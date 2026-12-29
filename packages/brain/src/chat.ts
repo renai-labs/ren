@@ -15,13 +15,13 @@ import { Clock, Deferred, Effect, Layer, Option, Predicate, Ref, Result, Schema,
 import { Base64Url } from "effect/encoding"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
 import { HttpApiBuilder } from "effect/http-api"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
 import { HotReload } from "./hot-reload.js"
 import { Restore } from "./restore.js"
 
-type Services = Cell.Info | Cell.Activity | Harness.Service | HotReload.Service | Restore.Service
+type Services = Brain.Info | Brain.Activity | Harness.Service | HotReload.Service | Restore.Service
 
 const prefix = "/chat"
 
@@ -148,8 +148,8 @@ const scopeOf = Effect.map(HttpServerRequest.HttpServerRequest, (request) => ({
 const events = (scope: Effect.Success<typeof scopeOf>) =>
   Stream.unwrap(
     Effect.gen(function* () {
-      const info = yield* Cell.Info
-      const harness = yield* Cell.acquire
+      const info = yield* Brain.Info
+      const harness = yield* Brain.acquire
       const allowed = new Set(Option.toArray(scope.sid))
       const shells = new Map<string, string>()
       const live = Option.isNone(scope.sid)
@@ -247,12 +247,12 @@ const harnessed = Effect.map(
   Effect.context<Services>(),
   (context) =>
     <A, E, R>(use: (harness: Harness.Instance) => Effect.Effect<A, E, R>) =>
-      Effect.flatMap(Cell.acquire, use).pipe(Effect.scoped, Effect.provide(context)),
+      Effect.flatMap(Brain.acquire, use).pipe(Effect.scoped, Effect.provide(context)),
 )
 
 // oxlint-disable-next-line ren/no-comments -- A person asked for a chat's files or diff: the next pull tells Ren, so the chat keeps its place on its hand.
 const touching = Effect.map(
-  Effect.service(Cell.Activity),
+  Effect.service(Brain.Activity),
   (activity) => (sessionId: string) => Ref.update(activity.touched, (all) => new Set([...all, sessionId])),
 )
 
@@ -602,7 +602,7 @@ const handlers = Layer.mergeAll(
 )
 
 export const layer = Layer.effect(
-  Cell.Chat,
+  Brain.Chat,
   Effect.gen(function* () {
     const app = yield* HttpRouter.toHttpEffect(
       HttpApiBuilder.layer(ChatApi).pipe(
@@ -612,7 +612,7 @@ export const layer = Layer.effect(
       ),
     )
     const context = yield* Effect.context<Services>()
-    return Cell.Chat.of({
+    return Brain.Chat.of({
       owns,
       fetch: HttpEffect.toWebHandlerWith<Services, HttpServerRequest.HttpServerRequest | Scope.Scope>(context)(app),
     })
