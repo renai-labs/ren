@@ -4,13 +4,13 @@ import { Observability } from "@ren/schema/observability"
 import { Telemetry } from "@ren/telemetry/telemetry"
 import { Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
-import { Cell } from "../cell.js"
+import { Brain } from "../brain.js"
 
 export const layer = Layer.unwrap(
   Effect.gen(function* () {
-    const cell = yield* Cell.Info
+    const brain = yield* Brain.Info
     const attributes = yield* Telemetry.attributes
-    const resource = { serviceName: "ren-brain", serviceVersion: cell.version, attributes }
+    const resource = { serviceName: "ren-brain", serviceVersion: brain.version, attributes }
     return Telemetry.layer({
       ...(yield* Telemetry.targets),
       resource,

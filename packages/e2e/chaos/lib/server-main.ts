@@ -87,7 +87,7 @@ const credentials = Layer.mergeAll(Egress.layer, OAuth.layer).pipe(
 const routed = HttpRouter.serve(Routes.layer).pipe(
   Layer.provide([
     Layer.mergeAll(Brains.layer, BrainPush.layer, SpaceShutdown.layer).pipe(
-      Layer.provideMerge(BrainHost.layerCell),
+      Layer.provideMerge(BrainHost.layerCloudflare),
       Layer.provide(DurableRunner.layerEffect),
       Layer.provide(CredentialEnv.layerNone),
       Layer.provide(Billing.layerNone),

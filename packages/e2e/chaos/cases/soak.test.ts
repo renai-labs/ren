@@ -12,7 +12,7 @@ import { ModelProvider } from "../lib/provider/model.js"
 import { Stack } from "../lib/stack.js"
 import { Wait } from "../lib/wait.js"
 
-describe.skipIf(Platform.wrangler !== undefined || Platform.soak !== undefined)("a soaked local cell", () => {
+describe.skipIf(Platform.wrangler !== undefined || Platform.soak !== undefined)("a soaked local brain", () => {
   const lane: { stack?: Stack.Instance; environment?: Stack.Hand } = {}
 
   const current = () => {
@@ -40,7 +40,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.soak !== undefined)(
   }
 
   const rss = () => {
-    const pid = current().stack.cell.pid()
+    const pid = current().stack.worker.pid()
     if (pid === undefined) return 0
     return [pid, ...Process.childPids(pid)].reduce((total, member) => {
       const value = Number(
@@ -78,7 +78,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.soak !== undefined)(
   }, 0)
 })
 
-describe.skipIf(Platform.cloudflare !== undefined || Platform.live !== undefined)("a deployed cell", () => {
+describe.skipIf(Platform.cloudflare !== undefined || Platform.live !== undefined)("a deployed brain", () => {
   const lane: {
     deployment?: Awaited<ReturnType<typeof CloudflareBrain.deploy>>
     selected?: Awaited<ReturnType<typeof LiveModel.select>>

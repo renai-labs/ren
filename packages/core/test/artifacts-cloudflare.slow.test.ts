@@ -29,7 +29,7 @@ const it = testEffect(
   Artifacts.layer.pipe(
     Layer.provide([ArtifactCloudflare.layer, Access.layer, Onboarding.layer]),
     Layer.provideMerge(
-      Host.cellLayerWith(DurableRunner.layerEffect)(
+      Host.cloudflareLayerWith(DurableRunner.layerEffect)(
         { CELL_URL: "http://127.0.0.1:9" },
         Models.layerNone,
         Host.noTemplates,

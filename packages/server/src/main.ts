@@ -92,7 +92,7 @@ import { EgressControl } from "@ren/core/egress-control"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { AppResolve } from "@ren/core/app/resolve"
 
-// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, self-hosted Docker containers, or cells. One setting picks the brain host, the machine providers and the egress.
+// oxlint-disable-next-line ren/no-comments -- Where brains run: local processes, E2B sandboxes, self-hosted Docker containers, or Cloudflare. One setting picks the brain host, the machine providers and the egress.
 const sandboxProvider = Config.Literals(["local", "e2b", "self-host", "cell"], "SANDBOX_PROVIDER").pipe(
   Config.withDefault("local"),
 )
@@ -110,7 +110,7 @@ const environmentNetwork = MachineNetwork.layer.pipe(Layer.provide([AppResolve.l
 // oxlint-disable-next-line ren/no-comments -- Remote hands need what brains need: the egress, Ren's code and the host list of their template.
 const environments = Hands.layer.pipe(Layer.provide([sandboxEgress, Bundles.layer, environmentNetwork]))
 
-// oxlint-disable-next-line ren/no-comments -- The deployment's brain providers. A Ren whose brains run in cells registers none, so a space's provider checks pass.
+// oxlint-disable-next-line ren/no-comments -- The deployment's brain providers. A Ren whose brains run on Cloudflare registers none, so a space's provider checks pass.
 const brainProviders = Layer.unwrap<
   BrainProvider.Registry,
   Config.ConfigError,
@@ -160,7 +160,7 @@ const handProviders = Layer.unwrap<
 const host = Layer.unwrap(
   Effect.map(sandboxProvider, (provider) =>
     provider === "cell"
-      ? BrainHost.layerCell
+      ? BrainHost.layerCloudflare
       : BrainHost.layerSandbox.pipe(
           Layer.provide(
             BrainLifecycle.layer.pipe(

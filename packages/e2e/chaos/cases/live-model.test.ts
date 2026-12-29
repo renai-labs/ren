@@ -14,7 +14,7 @@ const select = async (selection: string | undefined) => {
 }
 
 describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined || Platform.live !== undefined)(
-  "a live model on the real Ren server, a Wrangler cell and a Docker sandbox",
+  "a live model on the real Ren server, a Wrangler brain and a Docker sandbox",
   () => {
     const lane: { stack?: RealStack.Instance; live?: Awaited<ReturnType<typeof LiveModel.named>> } = {}
 
@@ -25,11 +25,11 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     beforeAll(async () => {
       lane.live = await LiveModel.named(await select(process.env.CHAOS_LIVE_MODEL))
-      // oxlint-disable-next-line ren/no-comments -- Ren's inference URL comes from this grant, so brains read the live model list; no test providers in the cell's OpenCode config shadow it.
+      // oxlint-disable-next-line ren/no-comments -- Ren's inference URL comes from this grant, so brains read the live model list; no test providers in the brain's OpenCode config shadow it.
       lane.stack = await RealStack.start({
         environments: [{ label: "live" }],
         models: lane.live.access,
-        cellVars: { OPENCODE_CONFIG: "{}" },
+        brainVars: { OPENCODE_CONFIG: "{}" },
       })
     }, 600_000)
 

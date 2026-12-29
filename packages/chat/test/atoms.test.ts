@@ -43,7 +43,7 @@ const setupWith = (intercept?: (path: string, next: () => Promise<Response>) => 
       access: () =>
         Effect.sync(() => ({
           status: "ready" as const,
-          url: "http://cell",
+          url: "http://brain",
           token: "a-client-token",
           expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
         })),
@@ -145,7 +145,7 @@ const withFolders = Effect.gen(function* () {
   const folder = { directory: "" }
   const made = yield* setupWith((path, next) => {
     if (!path.includes("/file/list")) return next()
-    const requested = new URL(path, "http://cell").searchParams.get("path") ?? ""
+    const requested = new URL(path, "http://brain").searchParams.get("path") ?? ""
     const entries = readdirSync(`${folder.directory}/${requested}`, { withFileTypes: true }).map((entry) => ({
       path: `${requested}${entry.name}`,
       type: entry.isDirectory() ? "directory" : "file",

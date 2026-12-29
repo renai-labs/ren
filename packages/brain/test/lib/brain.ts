@@ -29,7 +29,7 @@ import { join } from "node:path"
 import { FetchHttpClient, HttpServer } from "effect/http"
 import { HttpApiClient, HttpApiTest } from "effect/http-api"
 import { BrainRoutes } from "../../src/brain-routes.js"
-import { Cell } from "../../src/cell.js"
+import { Brain } from "../../src/brain.js"
 import { Chat } from "../../src/chat.js"
 import { ChatSettings } from "../../src/chat-settings.js"
 import { Env } from "../../src/env.js"
@@ -101,8 +101,8 @@ export const make = Effect.fnUntraced(function* (
         }),
       ),
       Layer.succeed(
-        Cell.Info,
-        Cell.Info.of({
+        Brain.Info,
+        Brain.Info.of({
           brainId: TestToken.brain,
           generation: 1,
           version: "test",
@@ -117,7 +117,7 @@ export const make = Effect.fnUntraced(function* (
         }),
       ),
       Layer.effect(
-        Cell.Activity,
+        Brain.Activity,
         Effect.all({
           requests: Ref.make(0),
           wait: FiberHandle.make<void>(),
@@ -187,7 +187,7 @@ export const make = Effect.fnUntraced(function* (
     [],
   )
   const waits = yield* Queue.unbounded<number>()
-  const cell = Context.merge(
+  const brain = Context.merge(
     services,
     yield* Layer.build(
       Restore.layer.pipe(
@@ -212,25 +212,28 @@ export const make = Effect.fnUntraced(function* (
     ),
   )
   const client = yield* HttpApiTest.groups(BrainApi, ["brain"]).pipe(
-    Effect.provide(BrainRoutes.handlers.pipe(Layer.provide(Layer.succeedContext(cell)))),
+    Effect.provide(BrainRoutes.handlers.pipe(Layer.provide(Layer.succeedContext(brain)))),
     Effect.provide(HttpServer.layerServices),
   )
   const web = Context.get(
-    yield* Layer.build(BrainRoutes.layer.pipe(Layer.provide(Layer.succeedContext(cell)))),
-    Cell.BrainRoutes,
+    yield* Layer.build(BrainRoutes.layer.pipe(Layer.provide(Layer.succeedContext(brain)))),
+    Brain.Routes,
   )
-  const chatWeb = Context.get(yield* Layer.build(Chat.layer.pipe(Layer.provide(Layer.succeedContext(cell)))), Cell.Chat)
+  const chatWeb = Context.get(
+    yield* Layer.build(Chat.layer.pipe(Layer.provide(Layer.succeedContext(brain)))),
+    Brain.Chat,
+  )
   const chatFetch = (
     path: string,
     init: RequestInit = {},
     member: Parameters<typeof Chat.setMember>[1] = { sub: "user_1" },
   ) => {
-    const request = new Request(`http://cell${path}`, init)
+    const request = new Request(`http://brain${path}`, init)
     Chat.setMember(request.headers, member)
     return chatWeb.fetch(request)
   }
   const chatAs = (member: Parameters<typeof Chat.setMember>[1]) =>
-    HttpApiClient.make(ChatApi, { baseUrl: "http://cell" }).pipe(
+    HttpApiClient.make(ChatApi, { baseUrl: "http://brain" }).pipe(
       Effect.provide(FetchHttpClient.layer),
       Effect.provideService(
         FetchHttpClient.Fetch,
@@ -258,7 +261,7 @@ export const make = Effect.fnUntraced(function* (
   const install = (access: Models.Access, hostToken?: string) =>
     Effect.gen(function* () {
       yield* record(access, hostToken)
-      const opened = Context.get(cell, Harness.Service)
+      const opened = Context.get(brain, Harness.Service)
       if ((yield* opened.state).isOpen)
         yield* Effect.scoped(Effect.flatMap(opened.get, (instance) => instance.configure({ models: access.endpoints })))
     })
@@ -271,25 +274,25 @@ export const make = Effect.fnUntraced(function* (
     install,
     removeModels: install({ endpoints: [] }),
     configure: (update: HarnessConfig.Update) =>
-      Effect.scoped(Effect.flatMap(Context.get(cell, Harness.Service).get, (instance) => instance.configure(update))),
+      Effect.scoped(Effect.flatMap(Context.get(brain, Harness.Service).get, (instance) => instance.configure(update))),
     configuration: Effect.scoped(
-      Effect.flatMap(Context.get(cell, Harness.Service).get, (instance) => instance.configuration),
+      Effect.flatMap(Context.get(brain, Harness.Service).get, (instance) => instance.configuration),
     ),
     configureApps: (apps: AppCatalog.Info) =>
       Effect.scoped(
-        Effect.flatMap(Context.get(cell, Harness.Service).get, (instance) =>
+        Effect.flatMap(Context.get(brain, Harness.Service).get, (instance) =>
           instance.configure({ apps: Option.some(apps) }).pipe(Effect.andThen(Shared.appsSettled(instance))),
         ),
       ),
     state: client.brain["brain.state"](),
     alarm: Effect.sync(() => {
       alarm.at = null
-    }).pipe(Effect.andThen(Cell.alarm()), Effect.provide(cell)),
+    }).pipe(Effect.andThen(Brain.alarm()), Effect.provide(brain)),
     waited: Queue.take(waits),
     pulls: Ref.get(pulls),
     client,
     fetch: (path: string, init?: RequestInit) =>
-      Effect.promise(() => web.fetch(new Request(`http://cell${path}`, init))),
+      Effect.promise(() => web.fetch(new Request(`http://brain${path}`, init))),
     store: Context.get(services, ModelStore.Service),
     opencode,
     driver: OpenCodeDriver.make(opencode, directory),

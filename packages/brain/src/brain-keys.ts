@@ -3,7 +3,7 @@ export * as BrainKeys from "./brain-keys.js"
 import { Signature } from "@ren/schema/signature"
 import { Array, Context, Effect, Layer, Option, Ref, Schema } from "effect"
 import { BrainStorage } from "./brain-storage.js"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 
 const key = "ren:public-keys"
 
@@ -20,7 +20,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const storage = yield* BrainStorage.Service
-    const info = yield* Cell.Info
+    const info = yield* Brain.Info
     const stored = yield* Effect.promise(() => storage.get(key)).pipe(
       Effect.map((text) => Option.getOrElse(Schema.decodeUnknownOption(Stored)(text ?? ""), () => [])),
     )

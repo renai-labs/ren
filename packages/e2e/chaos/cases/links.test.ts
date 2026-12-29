@@ -47,7 +47,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       const session = await stack.session()
       const script = stack.provider.script([ModelProvider.text("accepted once")])
       const messageId = Session.MessageID.create()
-      const fault = stack.cellProxy.inject(
+      const fault = stack.brainProxy.inject(
         { operation: `POST /ren/sessions/${session.id}/messages` },
         { type: "drop-response" },
       )
@@ -63,7 +63,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       const session = await stack.session({ start: false })
       const script = stack.provider.script([ModelProvider.text("initial once")])
       const initialMessage = { messageId: Session.MessageID.create(), text: `initial ${script.marker}` }
-      const fault = stack.cellProxy.inject({ operation: "POST /ren/sessions" }, { type: "drop-response" })
+      const fault = stack.brainProxy.inject({ operation: "POST /ren/sessions" }, { type: "drop-response" })
       expect(await failed(session.start({ initialMessage }))).toBe(true)
       fault.expectApplied()
       expect((await session.start({ initialMessage })).status).toBe(200)
@@ -75,7 +75,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       const stack = current().stack
       const session = await stack.session()
       const key = Stack.freshKey("lost-reply")
-      const fault = stack.cellProxy.inject({ operation: "POST /ren/wake" }, { type: "drop-response" })
+      const fault = stack.brainProxy.inject({ operation: "POST /ren/wake" }, { type: "drop-response" })
       const hostToken = await FakeRen.hostToken(session.brainId, 7300)
       expect(await failed(session.configureModels(stack.access(key), hostToken))).toBe(true)
       fault.expectApplied()
@@ -97,7 +97,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       const script = stack.provider.script([ModelProvider.text("once")])
       const id = Session.MessageID.create()
       const prompt = () => session.opencode.session.prompt({ sessionID: session.id, id, text: `user ${script.marker}` })
-      const fault = stack.cellProxy.inject({ operation: `POST /api/session/${session.id}/prompt` }, kind)
+      const fault = stack.brainProxy.inject({ operation: `POST /api/session/${session.id}/prompt` }, kind)
       expect(await failed(prompt())).toBe(true)
       expect(fault.expectApplied().boundary).toBe(boundary)
       await failed(prompt())
@@ -172,7 +172,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       }
       const first = await keyOfTurn("rotation is lost")
       expect(lost.expectApplied().boundary).toBe("after-commit-before-reply")
-      await stack.restartCell()
+      await stack.restartBrain()
       expect((await session.send("refused")).status).toBe(409)
       stack.ren.rotate(false)
       const fresh = await FakeRen.hostToken(session.brainId, 9000)

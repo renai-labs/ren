@@ -18,7 +18,7 @@ export interface Runtime extends Pick<Wrangler.Instance, "url" | "start" | "kill
 
 export class Service extends Context.Service<Service, Runtime>()("@ren/brain/test/Shared") {}
 
-export const kind = (): Runtime["kind"] => (process.env.CELL_RUNTIME === "wrangler" ? "wrangler" : "bun")
+export const kind = (): Runtime["kind"] => (process.env.BRAIN_RUNTIME === "wrangler" ? "wrangler" : "bun")
 
 export const make = async (
   options: { readonly vars?: Readonly<Record<string, string>>; readonly worker?: string } = {},

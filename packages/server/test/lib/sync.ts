@@ -14,7 +14,7 @@ import { FetchHttpClient, HttpRouter, HttpServer } from "effect/http"
 import { Routes } from "../../src/routes.js"
 import { environment, services } from "./app.js"
 
-const make = (cellURL?: string) =>
+const make = (brainUrl?: string) =>
   Layer.mergeAll(
     Layer.effect(HttpServer.HttpServer, HttpServer.HttpServer).pipe(
       Layer.provide(
@@ -28,7 +28,7 @@ const make = (cellURL?: string) =>
     Layer.provideMerge(services),
     Layer.provide(FetchHttpClient.layer),
     Layer.provideMerge(Testing.layer),
-    Layer.provide(environment(undefined, cellURL ? { CELL_URL: cellURL } : undefined)),
+    Layer.provide(environment(undefined, brainUrl ? { CELL_URL: brainUrl } : undefined)),
   )
 
 export type Services = Layer.Success<ReturnType<typeof make>> | Scope.Scope
@@ -38,12 +38,16 @@ export const live = <A, E>(
   name: string,
   body: () => Effect.Effect<A, E, Services>,
   timeout?: number,
-  cellURL?: () => string,
+  brainUrl?: () => string,
 ) =>
   test(
     name,
     () =>
-      body().pipe(Effect.scoped, Effect.provide(Layer.unwrap(Effect.sync(() => make(cellURL?.())))), Effect.runPromise),
+      body().pipe(
+        Effect.scoped,
+        Effect.provide(Layer.unwrap(Effect.sync(() => make(brainUrl?.())))),
+        Effect.runPromise,
+      ),
     timeout,
   )
 

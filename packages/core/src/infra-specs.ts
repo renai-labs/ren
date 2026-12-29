@@ -708,7 +708,7 @@ export const layer = Layer.effect(
                   path: `${machine.path}/brain`,
                   message: machine.wanted.brain.provider
                     ? `The brain needs an environment template of its provider “${machine.wanted.brain.provider}”, and “${machine.wanted.brain.environment}” is one of “${template.provider}”.`
-                    : "This deployment runs brains in cells, so a brain cannot name an environment template.",
+                    : "This deployment runs brains on Cloudflare, so a brain cannot name an environment template.",
                 },
               ]
             : []

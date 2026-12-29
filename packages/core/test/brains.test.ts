@@ -12,14 +12,14 @@ import { Seed } from "./lib/seed.js"
 
 const it = testEffect(Testing.layer)
 
-describe("Brains on the cell host", () => {
+describe("Brains on the Cloudflare brain", () => {
   it.effect(
-    "a start while the cell answers 503 is delivered once the cell answers, not dropped",
+    "a start while the brain answers 503 is delivered once the brain answers, not dropped",
     () =>
       Effect.gen(function* () {
         const gate = { open: false }
         const answers = yield* Queue.unbounded<number>()
-        const cell = yield* Effect.acquireRelease(
+        const worker = yield* Effect.acquireRelease(
           Effect.sync(() =>
             Bun.serve({
               hostname: "127.0.0.1",
@@ -64,7 +64,7 @@ describe("Brains on the cell host", () => {
           gate.open = true
           expect([...refused, yield* Queue.take(answers)]).toEqual([503, 503, 503, 503, 503, 200])
         }).pipe(
-          Effect.provide(Host.cellLayer({ CELL_URL: cell.url.origin }, Configured.models, Host.noTemplates)),
+          Effect.provide(Host.cloudflareLayer({ CELL_URL: worker.url.origin }, Configured.models, Host.noTemplates)),
           Effect.provideService(Clock.Clock, clock),
         )
       }),

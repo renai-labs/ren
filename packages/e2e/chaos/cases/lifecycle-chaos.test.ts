@@ -23,7 +23,7 @@ const actions = [
   "black-hole-executor",
   "ren-down",
   "short-token",
-  "restart-cell",
+  "restart-brain",
   "cut-environment",
   "cut-user",
   "issuer-503",
@@ -112,9 +112,9 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
         "short-token": async () => {
           environment.publish(environment.generation(), 20_000)
         },
-        "restart-cell": () => stack.restartCell(),
+        "restart-brain": () => stack.restartBrain(),
         "cut-environment": async () => void environment.proxy.cutAll(),
-        "cut-user": async () => void stack.cellProxy.cutAll(),
+        "cut-user": async () => void stack.brainProxy.cutAll(),
         "issuer-503": async () =>
           void rules.push(
             stack.renProxy.inject({ operation: "POST /host/models/refresh" }, { type: "status", status: 503 }),
@@ -157,7 +157,7 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
     if (!session) throw new Error("no seeded sequence ran")
     const environment = current().environment
     const recovered = Ledger.marker("recovered")
-    // ast-grep-ignore: no-test-sleep -- a cell asks Ren again at most 30 seconds after Ren last failed
+    // ast-grep-ignore: no-test-sleep -- a brain asks Ren again at most 30 seconds after Ren last failed
     await Bun.sleep(31_000)
     const turn = await session.turn(
       [ModelProvider.tool("shell", { command: Ledger.append(recovered) }), ModelProvider.text("ok")],

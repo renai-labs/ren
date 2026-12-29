@@ -12,7 +12,7 @@ setDefaultTimeout(60_000)
 const access = () =>
   Effect.sync(() => ({
     status: "ready" as const,
-    url: "http://cell",
+    url: "http://brain",
     token: "a-client-token",
     expiresAt: DateTime.makeUnsafe(Date.now() + 3_600_000),
   }))

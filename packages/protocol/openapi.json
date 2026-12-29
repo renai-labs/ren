@@ -30958,7 +30958,7 @@
                 "type": "null"
               }
             ],
-            "description": "The brain provider of the space’s brains. Null when the deployment runs brains in cells."
+            "description": "The brain provider of the space’s brains. Null when the deployment runs brains on Cloudflare."
           },
           "environmentTemplateId": {
             "anyOf": [

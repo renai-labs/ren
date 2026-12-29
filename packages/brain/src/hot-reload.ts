@@ -8,7 +8,7 @@ import { AppStore } from "./app-store.js"
 import { ChannelStore } from "./channel-store.js"
 import { BrainKeys } from "./brain-keys.js"
 import { BrainStorage } from "./brain-storage.js"
-import { Cell } from "./cell.js"
+import { Brain } from "./brain.js"
 import { ChatSettings } from "./chat-settings.js"
 import { CredentialEnv } from "./credential-env.js"
 import { Fence } from "./fence.js"
@@ -36,8 +36,8 @@ export class Service extends Context.Service<Service, Interface>()("@ren/brain/H
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const info = yield* Cell.Info
-    const activity = yield* Cell.Activity
+    const info = yield* Brain.Info
+    const activity = yield* Brain.Activity
     const hostToken = yield* HostToken.Service
     const apps = yield* AppStore.Service
     const channels = yield* ChannelStore.Service

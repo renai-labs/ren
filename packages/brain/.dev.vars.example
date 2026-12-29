@@ -1,1 +1,4 @@
-CELL_KEYS='[{"id":"local","secret":"local-development-cell-key-do-not-use-in-production"}]'
+# The public keys of the server's BRAIN_KEYS, as a JSON list.
+BRAIN_PUBLIC_KEYS=
+# Where the brain reaches Ren.
+REN_URL=http://127.0.0.1:4000
