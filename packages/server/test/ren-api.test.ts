@@ -10,6 +10,7 @@ import { Signature } from "@ren/schema/signature"
 import { eq } from "drizzle-orm"
 import { Clock, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http"
+import { SqlClient } from "effect/sql"
 import { Routes } from "../src/routes.js"
 import { brainKey, environment, brainToken, makeApp, services, sign } from "./lib/app.js"
 
@@ -132,6 +133,32 @@ describe("Ren API: brain token checks", () => {
         yield* brainToken(Brain.ofSession(sessionId), owner.organizationId),
       )
       expect([answer.status, Option.getOrUndefined(answer.tag)?._tag]).toEqual([404, "EnvironmentNotFoundError"])
+    }),
+  )
+
+  it.live("a pull reports contention when it cannot renew the batch and succeeds after release", () =>
+    Effect.gen(function* () {
+      const owner = yield* Seed.owner()
+      const brainId = Brain.ID.create()
+      const first = yield* Seed.session({ ...owner, brainId })
+      const second = yield* Seed.session({ ...owner, brainId })
+      const sql = yield* SqlClient.SqlClient
+      const http = yield* HttpClient.HttpClient
+      const request = HttpClientRequest.post("/host/pull").pipe(
+        HttpClientRequest.bearerToken(yield* brainToken(brainId, owner.organizationId)),
+        HttpClientRequest.bodyJsonUnsafe({
+          version: "test",
+          keyIds: [],
+          sessions: [first, second].map((id) => ({ id, busy: false, touched: true, progress: "" })),
+        }),
+      )
+      const blocked = yield* sql.withTransaction(
+        sql`select 1 from agent_session where id = ${second} for no key update`.pipe(
+          Effect.andThen(http.execute(request)),
+        ),
+      )
+      expect(blocked.status).toBe(503)
+      expect((yield* http.execute(request)).status).toBe(200)
     }),
   )
 

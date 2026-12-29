@@ -142,6 +142,34 @@ describe("SpaceCompute", () => {
     }),
   )
 
+  it.live("exhausted hand locks roll back both the applied revision and the assignments", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      const service = yield* compute
+      const subject = yield* seeded({ isRemote: true, applied: remoteOn })
+      yield* subject.desire({ placement: "none" })
+      const before = yield* subject.state
+      const held = yield* Latch.make()
+      const release = yield* Latch.make()
+      const shutdown = yield* sql
+        .withTransaction(
+          sql`select 1 from agent_session where id = ${subject.chats[1]} for no key update`.pipe(
+            Effect.andThen(held.open),
+            Effect.andThen(release.await),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* held.await
+      const apply = service.applySettings(subject.brainId, { machine: "running" })
+      const failure = yield* apply.pipe(Effect.flip, Effect.ensuring(release.open))
+      yield* Fiber.join(shutdown)
+      expect(failure._tag).toBe("MachineRows.Contended")
+      expect(yield* subject.state).toEqual(before)
+      yield* apply
+      expect(yield* subject.state).toMatchObject({ revision: 1, bound: [null, null] })
+    }),
+  )
+
   it.live("a renewal and a change of settings can take the chats in opposite orders", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
