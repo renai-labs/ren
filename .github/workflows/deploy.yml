@@ -26,6 +26,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      template: ${{ steps.diff.outputs.template }}
       server: ${{ steps.diff.outputs.server }}
       app: ${{ steps.diff.outputs.app }}
       site: ${{ steps.diff.outputs.site }}
@@ -41,7 +42,6 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       # The base is the last successful deploy, so a failed or cancelled run never drops a change.
-      # The brain template decides for itself (brain/e2b/stage.ts).
       - name: Find changed parts
         id: diff
         env:
@@ -52,27 +52,30 @@ jobs:
           base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
           if [ "$EVENT" != "push" ] || [ -z "$base" ] || ! git merge-base --is-ancestor "$base" "$GITHUB_SHA" \
             || ! git diff --quiet "$base" "$GITHUB_SHA" -- .github/workflows/deploy.yml; then
-            printf '%s=true\n' server app site egress bundles >>"$GITHUB_OUTPUT"
+            printf '%s=true\n' template server app site egress bundles >>"$GITHUB_OUTPUT"
             exit 0
           fi
           echo "Last successful deploy: $base"
-          # The bundles are the brain's and the executor's code that machines download (brain/machine/bundle.ts).
-          for part in server app site bundles; do
-            packages="@ren/$part"
-            if [ "$part" = bundles ]; then packages="@ren/brain @ren/executor"; fi
-            # shellcheck disable=SC2086
-            affected=$(bun turbo query affected --packages $packages --base "$base" --head "$GITHUB_SHA" | jq '.data.affectedPackages.length > 0')
-            echo "$part=$affected" | tee -a "$GITHUB_OUTPUT"
-          done
-          if git diff --quiet "$base" "$GITHUB_SHA" -- repos/iron-proxy; then
-            echo "egress=false" | tee -a "$GITHUB_OUTPUT"
-          else
-            echo "egress=true" | tee -a "$GITHUB_OUTPUT"
-          fi
+          changed() { if git diff --quiet "$base" "$GITHUB_SHA" -- "$@"; then echo false; else echo true; fi; }
+          affected() { bun turbo query affected --packages "$@" --base "$base" --head "$GITHUB_SHA" | jq '.data.affectedPackages.length > 0'; }
+          # What the image is made of (brain/e2b/stage.ts). package.json has the version of Bun; for any
+          # other change of it, the job finds that the template exists.
+          template=$(changed packages/brain/e2b packages/brain/machine/start.sh package.json)
+          egress=$(changed repos/iron-proxy)
+          # What machines download (brain/machine/bundle.ts): the brain, the executor, and the forwarder,
+          # which is the same program as the egress.
+          bundles=$(affected @ren/brain @ren/executor)
+          if [ "$egress" = true ]; then bundles=true; fi
+          server=$(affected @ren/server)
+          app=$(affected @ren/app)
+          site=$(affected @ren/site)
+          printf '%s\n' "template=$template" "server=$server" "app=$app" "site=$site" "egress=$egress" "bundles=$bundles" \
+            | tee -a "$GITHUB_OUTPUT"
 
   template:
     name: brain template
     needs: changes
+    if: needs.changes.outputs.template == 'true'
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 60
@@ -92,7 +95,8 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           mask-aws-account-id: true
 
-      # Builds only when no template with this hash exists, and then prints the existing tag. The image holds Ren's dependencies (EN26).
+      # Builds only when no template with this hash exists, else prints the existing tag. The image has a
+      # copy of the big downloads, which saves a new machine their time and is not part of the hash.
       - name: Build the brain template
         id: build
         env:
@@ -105,7 +109,6 @@ jobs:
           E2B_TEMPLATE_SEED: ${{ runner.temp }}/bundles
         run: |
           set -euo pipefail
-          bun packages/brain/machine/bundle.ts "$E2B_TEMPLATE_SEED" >/dev/null
           E2B_API_KEY=$(aws secretsmanager get-secret-value --secret-id "$DEPLOY/deploy" --query SecretString --output text | jq -r .E2B_API_KEY)
           echo "::add-mask::$E2B_API_KEY"
           export E2B_API_KEY
@@ -117,6 +120,7 @@ jobs:
   server:
     name: server
     needs: [changes, template]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (needs.template.result == 'success' || needs.template.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 30
@@ -168,13 +172,13 @@ jobs:
           fi
           echo "image=$image" >>"$GITHUB_OUTPUT"
 
-      # Only the image and the template change here.
+      # Only the image and the template change here. Without a new template, the running one stays.
       - name: Roll out
-        if: steps.image.outputs.image != '' || steps.current.outputs.template != needs.template.outputs.tag || steps.current.outputs.settings == 'true'
+        if: steps.image.outputs.image != '' || (needs.template.outputs.tag != '' && steps.current.outputs.template != needs.template.outputs.tag) || steps.current.outputs.settings == 'true'
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
           IMAGE: ${{ steps.image.outputs.image || steps.current.outputs.image }}
-          TEMPLATE: ${{ needs.template.outputs.tag }}
+          TEMPLATE: ${{ needs.template.outputs.tag || steps.current.outputs.template }}
         run: |
           set -euo pipefail
           jq --arg image "$IMAGE" --arg template "$TEMPLATE" '
@@ -185,13 +189,12 @@ jobs:
           revision=$(aws ecs register-task-definition --cli-input-json file://next.json --query taskDefinition.taskDefinitionArn --output text)
           aws ecs update-service --cluster "$DEPLOY" --service server --task-definition "$revision" --query service.serviceName --output text
 
-  # Ren's code for brains and hands, which machines download through links the server signs (EN26).
-  # The archives go up first; current.json moves only when the new server runs, so no machine gets
-  # code before the server that serves it.
+  # What machines download through links the server signs. The archives go up first, then current.json
+  # names them, and only when the new server runs, so no machine gets code before the server that serves it.
   bundles:
     name: bundles
     needs: [changes, server]
-    if: ${{ !cancelled() && needs.changes.outputs.bundles == 'true' && needs.server.result != 'failure' }}
+    if: ${{ !cancelled() && needs.changes.outputs.bundles == 'true' && needs.server.result == 'success' }}
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 30
@@ -215,12 +218,13 @@ jobs:
       - name: Upload and make current
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
+          BUNDLE_REGION: ${{ vars.AWS_REGION }}
         run: |
           set -euo pipefail
-          bucket="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
-          aws s3 sync "$RUNNER_TEMP/bundles/" "s3://$bucket/bundles/" --exclude current.json --only-show-errors
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          export BUNDLE_BUCKET
           aws ecs wait services-stable --cluster "$DEPLOY" --services server
-          aws s3 cp "$RUNNER_TEMP/bundles/current.json" "s3://$bucket/bundles/current.json" --only-show-errors
+          bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles"
 
   app:
     name: app
@@ -326,7 +330,7 @@ jobs:
   egress:
     name: egress
     needs: [changes, server]
-    if: needs.changes.outputs.egress == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.egress == 'true' && needs.server.result == 'success' }}
     runs-on: ubuntu-latest
     environment: v2-prod
     timeout-minutes: 20
