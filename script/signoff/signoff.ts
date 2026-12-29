@@ -11,12 +11,28 @@ export const Run = Schema.Struct({
   passed: Schema.Boolean,
   tests: Schema.optional(Schema.Number),
   durationMs: Schema.Number,
+  baseline: Schema.optionalKey(Schema.String),
 })
 export type Run = typeof Run.Type
 
+export const baseline = async () => {
+  const head = await Bun.$`git rev-parse --verify --quiet refs/remotes/origin/main^{commit}`.quiet().nothrow()
+  return head.exitCode === 0 ? head.stdout.toString().trim() : undefined
+}
+
+export const versions = <A extends { readonly baseline?: string }>(run: A | undefined, current: string | undefined) =>
+  current && run?.baseline === current ? run : undefined
+
 export const Pending = Schema.Struct({
   repository: Schema.String,
-  statuses: Schema.Array(Schema.Struct({ context: Schema.String, passed: Schema.Boolean, description: Schema.String })),
+  statuses: Schema.Array(
+    Schema.Struct({
+      context: Schema.String,
+      passed: Schema.Boolean,
+      description: Schema.String,
+      baseline: Schema.optionalKey(Schema.String),
+    }),
+  ),
 })
 export type Pending = typeof Pending.Type
 

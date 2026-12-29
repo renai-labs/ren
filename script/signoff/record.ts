@@ -7,14 +7,16 @@ const name = process.env.npm_package_name
 const runAsWritten =
   script !== undefined &&
   name !== undefined &&
+  (script !== "test:versions" || command.at(-1) === "script/test-versions.ts") &&
   process.env.npm_lifecycle_script?.split(" ").slice(2).join(" ") === command.join(" ")
     ? { package: name, script }
     : undefined
 const before = runAsWritten === undefined ? undefined : await Signoff.fingerprint()
+const baseline = runAsWritten?.script === "test:versions" ? await Signoff.baseline() : undefined
 const started = performance.now()
 
 const child = Bun.spawn({
-  cmd: command,
+  cmd: baseline ? [...command, `--commit=${baseline}`] : command,
   env: process.stdout.isTTY ? { ...process.env, FORCE_COLOR: "1" } : process.env,
   stdin: "inherit",
   stdout: "pipe",
@@ -47,6 +49,7 @@ if (
   const tests = /^\s*(\d+) pass$/m.exec(output)?.[1]
   const run: Signoff.Run = {
     ...runAsWritten,
+    ...(baseline && { baseline }),
     passed: code === 0,
     ...(tests === undefined ? {} : { tests: Number(tests) }),
     durationMs,
