@@ -1,61 +1,20 @@
 import { expect, test } from "bun:test"
-import { PgClient } from "@effect/sql-pg"
-import { migrate } from "drizzle-orm/effect-postgres/migrator"
-import { Config, Effect, Redacted } from "effect"
+import { Effect } from "effect"
 import { SqlClient } from "effect/sql"
-import { cp, mkdtemp, readdir, rm } from "node:fs/promises"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
-import { Database } from "../src/database.js"
-
-const migrations = new URL("../migration", import.meta.url).pathname
+import { Migration } from "./lib/migration.js"
 
 const across = <A>(
   name: string,
   seed: (sql: SqlClient.SqlClient) => Effect.Effect<unknown, unknown>,
   read: (sql: SqlClient.SqlClient) => Effect.Effect<A, unknown>,
 ) =>
-  Effect.gen(function* () {
-    const base = new URL(
-      yield* Config.String("DATABASE_URL").pipe(Config.withDefault("postgres://ren:ren@localhost:54320/ren")),
-    )
-    const before = yield* Effect.acquireRelease(
-      Effect.promise(() => mkdtemp(join(tmpdir(), "ren-migration-"))),
-      (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
-    )
-    const folders = yield* Effect.promise(() => readdir(migrations))
-    yield* Effect.promise(() =>
-      Promise.all(
-        folders
-          .filter((folder) => !folder.endsWith(`_${name}`))
-          .map((folder) => cp(join(migrations, folder), join(before, folder), { recursive: true })),
-      ),
-    )
-    const admin = yield* SqlClient.SqlClient
-    const database = `ren_test_migration_${crypto.randomUUID().replaceAll("-", "")}`
-    yield* Effect.acquireRelease(admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`), () =>
-      admin.unsafe(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`).pipe(Effect.orDie),
-    )
-    const target = new URL(base)
-    target.pathname = `/${database}`
-    return yield* Effect.gen(function* () {
-      const drizzle = yield* Database.Service
+  Migration.before(name, (run) =>
+    Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
-      yield* migrate(drizzle.db, { migrationsFolder: before })
       yield* seed(sql)
-      yield* migrate(drizzle.db, { migrationsFolder: migrations })
+      yield* run
       return yield* read(sql)
-    }).pipe(Effect.provide(Database.layer), Effect.provide(PgClient.layer({ url: Redacted.make(target.href) })))
-  }).pipe(
-    Effect.scoped,
-    Effect.provide(
-      PgClient.layerConfig({
-        url: Config.Redacted("DATABASE_URL").pipe(
-          Config.withDefault(Redacted.make("postgres://ren:ren@localhost:54320/ren")),
-        ),
-      }),
-    ),
-    Effect.runPromise,
+    }),
   )
 
 test("the slugs migration gives each live space and schedule a unique slug in order of creation", async () => {
