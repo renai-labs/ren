@@ -35,7 +35,7 @@
     "@opencode/server": "catalog:",
     "@opencode/util": "catalog:",
     "@ren/hand-api": "workspace:*",
-    "@ren/host-api": "workspace:*",
+    "@ren/brain-api": "workspace:*",
     "@ren/opencode-transcript": "workspace:*",
     "@ren/protocol": "workspace:*",
     "@ren/schema": "workspace:*",

@@ -1,7 +1,7 @@
 export * as TestCell from "./test-cell.js"
 
 import { OpenCode } from "@opencode/client"
-import { BrainApi, hostTokenHeader } from "@ren/host-api/brain-api"
+import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { DateTime, Effect } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"

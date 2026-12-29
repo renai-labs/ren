@@ -1,6 +1,6 @@
 export * as Entry from "./entry.js"
 
-import { BrainToken } from "@ren/host-api/brain-token"
+import { BrainToken } from "@ren/brain-api/brain-token"
 import type { Brain } from "@ren/schema/brain"
 import { Session } from "@ren/schema/session"
 import type { Signature } from "@ren/schema/signature"

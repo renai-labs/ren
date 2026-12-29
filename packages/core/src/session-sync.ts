@@ -1,7 +1,7 @@
 export * as SessionSync from "./session-sync.js"
 
-import { ForbiddenError, StaleUploadError } from "@ren/host-api/errors"
-import type { CurrentHost } from "@ren/host-api/ren-host-api"
+import { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
+import type { CurrentHost } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
@@ -9,7 +9,7 @@ import { and, asc, eq, sql } from "drizzle-orm"
 import { Context, Effect, Layer, Option, Schema } from "effect"
 import { OpenCodeStore } from "./session/opencode-store.js"
 
-export { ForbiddenError, StaleUploadError } from "@ren/host-api/errors"
+export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
 export type Host = CurrentHost["Service"]
 

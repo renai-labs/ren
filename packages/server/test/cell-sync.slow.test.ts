@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test"
 import { SQL } from "bun"
-import { hostTokenHeader } from "@ren/host-api/brain-api"
+import { hostTokenHeader } from "@ren/brain-api/brain-api"
 import { Sync } from "@ren/schema/sync"
 import { OpenCodeDriver, Shared, TestToken, Wrangler } from "@ren/brain/testing"
 import { Brains } from "@ren/core/brains"

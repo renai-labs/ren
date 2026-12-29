@@ -1,6 +1,6 @@
 import { afterAll, describe, expect } from "bun:test"
 import { Seed, testEffect } from "@ren/core/testing"
-import { HostMcp } from "@ren/host-api/host-mcp"
+import { HostMcp } from "@ren/brain-api/host-mcp"
 import { Brain } from "@ren/schema/brain"
 import { Effect } from "effect"
 import { ApiFixture } from "./lib/api-fixture.js"

@@ -1,7 +1,7 @@
 export * as Harness from "./harness.js"
 
-import type { StartBody } from "@ren/host-api/brain-api"
-import type { BrainRejectedError, SessionNotStartedError, SyncUnavailableError } from "@ren/host-api/errors"
+import type { StartBody } from "@ren/brain-api/brain-api"
+import type { BrainRejectedError, SessionNotStartedError, SyncUnavailableError } from "@ren/brain-api/errors"
 import type { FileSystem } from "@ren/schema/file-system"
 import type { Form } from "@ren/schema/form"
 import type { Models } from "@ren/schema/models"

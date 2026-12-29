@@ -20,7 +20,7 @@
     "@playwright/test": "catalog:",
     "@ren/brain": "workspace:*",
     "@ren/hand-api": "workspace:*",
-    "@ren/host-api": "workspace:*",
+    "@ren/brain-api": "workspace:*",
     "@ren/client": "workspace:*",
     "@ren/core": "workspace:*",
     "@ren/db": "workspace:*",

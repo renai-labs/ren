@@ -37,10 +37,10 @@ export class CurrentHost extends Context.Service<
     readonly spaceId: Space.ID
     readonly generation: number
   }
->()("@ren/host-api/CurrentHost") {}
+>()("@ren/brain-api/CurrentHost") {}
 
 export class HostAuthentication extends HttpApiMiddleware.Service<HostAuthentication, { provides: CurrentHost }>()(
-  "@ren/host-api/HostAuthentication",
+  "@ren/brain-api/HostAuthentication",
   {
     error: [UnauthorizedError, ForbiddenError, GenerationRetiredError],
     security: {

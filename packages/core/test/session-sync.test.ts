@@ -1,6 +1,6 @@
 import { describe, expect } from "bun:test"
-import { ForbiddenError, StaleUploadError } from "@ren/host-api/errors"
-import type { CurrentHost } from "@ren/host-api/ren-host-api"
+import { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
+import type { CurrentHost } from "@ren/brain-api/ren-api"
 import type { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"

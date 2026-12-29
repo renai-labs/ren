@@ -1,4 +1,4 @@
-import { CurrentHost, RenHostApi } from "@ren/host-api/ren-host-api"
+import { CurrentHost, RenHostApi } from "@ren/brain-api/ren-api"
 import { Brains } from "@ren/core/brains"
 import { Effect } from "effect"
 import { HttpApiBuilder } from "effect/http-api"

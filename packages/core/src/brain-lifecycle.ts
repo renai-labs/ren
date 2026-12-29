@@ -2,7 +2,7 @@ export * as BrainLifecycle from "./brain-lifecycle.js"
 
 import { Observability } from "@ren/schema/observability"
 import { Database } from "@ren/db/database"
-import type { PullSession } from "@ren/host-api/ren-host-api"
+import type { PullSession } from "@ren/brain-api/ren-api"
 import { Brain } from "@ren/schema/brain"
 import { Bundle } from "@ren/schema/bundle"
 import { Hand } from "@ren/schema/hand"

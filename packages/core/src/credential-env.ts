@@ -1,6 +1,6 @@
 export * as CredentialEnv from "./credential-env.js"
 
-import type { PullEnv } from "@ren/host-api/ren-host-api"
+import type { PullEnv } from "@ren/brain-api/ren-api"
 import type { AppCatalog } from "@ren/schema/app-catalog"
 import type { Credential } from "@ren/schema/credential"
 import type { Workload } from "@ren/schema/workload"

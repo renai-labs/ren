@@ -1,7 +1,7 @@
 export * as SlackBot from "./slack-bot.js"
 
 import { Database } from "@ren/db/database"
-import { HostMcp } from "@ren/host-api/host-mcp"
+import { HostMcp } from "@ren/brain-api/host-mcp"
 import type { Auth } from "@ren/schema/auth"
 import { Channel } from "@ren/schema/channel"
 import { IntakeThread } from "@ren/schema/intake-thread"
