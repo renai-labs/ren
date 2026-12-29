@@ -176,6 +176,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
+      - name: Setup Bun
+        uses: ./.github/actions/setup-bun
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -220,6 +223,16 @@ jobs:
             docker push "$image"
           fi
           echo "image=$image" >>"$GITHUB_OUTPUT"
+
+      - name: Verify the current and rollback downloads before changing the server
+        env:
+          DEPLOY: ${{ vars.DEPLOY_NAME }}
+          BUNDLE_REGION: ${{ vars.AWS_REGION }}
+        run: |
+          set -euo pipefail
+          BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
+          export BUNDLE_BUCKET
+          bun packages/core/script/publish-bundles.ts --check
 
       - name: Roll out
         id: rollout
