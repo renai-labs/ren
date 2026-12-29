@@ -8,6 +8,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      release:
+        description: Machine release
+        type: choice
+        default: forward
+        options: [forward, initial]
 
 concurrency:
   group: deploy-v2-prod
@@ -228,11 +234,21 @@ jobs:
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
           BUNDLE_REGION: ${{ vars.AWS_REGION }}
+          PUBLISH: ${{ needs.changes.outputs.bundles }}
+          RELEASE: ${{ inputs.release }}
+          RUNNING: ${{ steps.current.outputs.image }}
         run: |
           set -euo pipefail
           BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
           export BUNDLE_BUCKET
-          bun packages/core/script/publish-bundles.ts --check
+          mode=server
+          if [ "$PUBLISH" = true ]; then mode=forward; fi
+          if [ "$RELEASE" = initial ]; then
+            test "$PUBLISH" = true
+            [[ "$RUNNING" == *:bootstrap || ( "$GITHUB_RUN_ATTEMPT" -gt 1 && "$RUNNING" == *:"$GITHUB_SHA" ) ]] || { echo 'Initial install needs the bootstrap revision or its retry' >&2; exit 1; }
+            mode=initial
+          fi
+          bun packages/core/script/publish-bundles.ts --check "$mode"
 
       - name: Roll out
         id: rollout
@@ -307,11 +323,12 @@ jobs:
         env:
           DEPLOY: ${{ vars.DEPLOY_NAME }}
           BUNDLE_REGION: ${{ vars.AWS_REGION }}
+          RELEASE: ${{ inputs.release || 'forward' }}
         run: |
           set -euo pipefail
           BUNDLE_BUCKET="$DEPLOY-artifacts-$(aws sts get-caller-identity --query Account --output text)"
           export BUNDLE_BUCKET
-          bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles"
+          bun packages/core/script/publish-bundles.ts "$RUNNER_TEMP/bundles" "$RELEASE"
 
   app:
     name: app

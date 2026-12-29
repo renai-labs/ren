@@ -36,7 +36,12 @@ const Stored = Schema.Struct({
   partsRun: Schema.optionalKey(Run),
   parts: Schema.optionalKey(Parts),
   bundles: Schema.optionalKey(listOf(["dependencies", "brain", "executor"])),
-})
+}).check(
+  Schema.makeFilter((stored) => Boolean(stored.parts ?? stored.bundles) || "No machine downloads in current.json"),
+  Schema.makeFilter(
+    (stored) => stored.partsRun === undefined || Boolean(stored.parts) || "Missing parts in current.json",
+  ),
+)
 
 const Built = Schema.fromJsonString(Schema.Struct({ parts: Parts }))
 
@@ -47,7 +52,22 @@ const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(byte
 const failed = (cause: unknown) => new Unpublished({ message: String(cause) })
 const Key = `${Bundles.folder}${Bundle.manifestKey}`
 
-const inspect = Effect.gen(function* () {
+type Mode = "server" | "forward" | "initial"
+
+export const release = Effect.fnUntraced(function* (text: string | undefined, mode: Mode, run: number) {
+  if (text === undefined && mode !== "initial")
+    return yield* new Unpublished({ message: "Missing current.json outside a fresh install" })
+  const document = yield* Schema.decodeUnknownEffect(Document)(text ?? "{}")
+  const stored: typeof Stored.Type = text === undefined ? {} : yield* Schema.decodeUnknownEffect(Stored)(document)
+  if (text !== undefined && mode === "initial" && stored.partsRun !== run)
+    return yield* new Unpublished({ message: "A machine release already exists" })
+  if (!stored.parts && mode === "server") return yield* new Unpublished({ message: "Missing parts in current.json" })
+  if (stored.partsRun !== undefined && stored.partsRun > run)
+    return yield* new Unpublished({ message: "A newer deploy already published machine downloads" })
+  return { document, stored }
+})
+
+const inspect = Effect.fnUntraced(function* (mode: Mode) {
   const run = yield* Config.schema(Run, "GITHUB_RUN_NUMBER")
   const storage = yield* Bundles.storage
   if (Option.isNone(storage)) return yield* new Unpublished({ message: "BUNDLE_BUCKET is not set" })
@@ -56,23 +76,17 @@ const inspect = Effect.gen(function* () {
   const read = Effect.tryPromise({
     try: async () => {
       const listed = await s3.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: Key, MaxKeys: 1 }))
-      if (listed.Contents?.[0]?.Key !== Key) return { tag: undefined, text: "{}" }
+      if (listed.Contents?.[0]?.Key !== Key) return { tag: undefined, text: undefined }
       const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key }))
       if (!object.ETag) throw new Error("No ETag for current.json")
       return { tag: object.ETag, text: (await object.Body?.transformToString()) ?? "" }
     },
     catch: failed,
   }).pipe(
-    Effect.flatMap((object) =>
-      Effect.map(Schema.decodeUnknownEffect(Document)(object.text), (document) => ({ tag: object.tag, document })),
-    ),
+    Effect.flatMap((object) => Effect.map(release(object.text, mode, run), (found) => ({ tag: object.tag, ...found }))),
   )
   const first = yield* read
-  const stored = yield* Schema.decodeUnknownEffect(Stored)(first.document)
-  if (stored.partsRun !== undefined && stored.partsRun > run)
-    return yield* new Unpublished({ message: "A newer deploy already published machine downloads" })
-  if (stored.partsRun !== undefined && !stored.parts)
-    return yield* new Unpublished({ message: "Missing parts in current.json" })
+  const stored = first.stored
   const checksum = async (key: string) => {
     const object = { Bucket: bucket, Key: `${Bundles.folder}${key}` }
     const head = await s3.send(new HeadObjectCommand({ ...object, ChecksumMode: "ENABLED" }))
@@ -97,17 +111,19 @@ const inspect = Effect.gen(function* () {
   return { run, bucket, s3, read, first, stored, known, checksum }
 })
 
-export const check = Effect.asVoid(inspect)
+export const check = (mode: Mode) => Effect.asVoid(inspect(mode))
 
-export const publish = Effect.fn("PublishBundles.publish")(function* (out: string) {
+export const publish = Effect.fn("PublishBundles.publish")(function* (
+  out: string,
+  options: { readonly initial?: boolean } = {},
+) {
   const built = (yield* Effect.tryPromise({
     try: () => Bun.file(join(out, Bundle.manifestKey)).text(),
     catch: failed,
   }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Built)))).parts
-  const current = yield* inspect
+  const current = yield* inspect(options.initial ? "initial" : "forward")
   const run = current.run
   const stored = current.stored
-  const initial = current.first.document
   if (stored.partsRun === run && !Equal.equals(Bundle.versionsOf(stored.parts ?? []), Bundle.versionsOf(built)))
     return yield* new Unpublished({ message: "This deploy already published different machine downloads" })
   const put = (command: PutObjectCommand) =>
@@ -145,11 +161,7 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
     const found = attempt === 0 ? current.first : yield* current.read
     const document = found.document
     if (document.partsRun === run && Equal.equals(document.parts, parts)) return parts
-    if (
-      document.partsRun !== initial.partsRun ||
-      !Equal.equals(document.parts, initial.parts) ||
-      !Equal.equals(document.bundles, initial.bundles)
-    )
+    if (!Equal.equals(found.stored, stored))
       return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
     const written = yield* Effect.tryPromise({
       try: () =>
@@ -171,13 +183,17 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
 if (import.meta.main) {
   const out = process.argv[2]
   if (!out) {
-    process.stderr.write("usage: bun script/publish-bundles.ts --check | <folder of machine/bundle.ts>\n")
+    process.stderr.write("usage: bun script/publish-bundles.ts --check [initial|forward] | <folder> [initial]\n")
     process.exit(1)
   }
   BunRuntime.runMain(
     out === "--check"
-      ? Effect.scoped(check)
-      : publish(out).pipe(
+      ? Effect.scoped(
+          check(
+            Schema.decodeUnknownSync(Schema.Literals(["initial", "forward", "server"]))(process.argv[3] ?? "server"),
+          ),
+        )
+      : publish(out, { initial: process.argv[3] === "initial" }).pipe(
           Effect.scoped,
           Effect.flatMap((parts) =>
             Effect.sync(() => {
