@@ -323,7 +323,9 @@ it.effect("20 file calls on a Ren that never answers all end in 10 seconds, on o
     const errors = yield* Fiber.join(calls)
     expect(
       errors.filter(
-        (error) => error instanceof EnvironmentFiles.Failed && String(error.cause).includes("Ren does not answer"),
+        (error) =>
+          error instanceof EnvironmentFiles.Failed &&
+          String(error.cause).includes("Ren couldn't get access to the device."),
       ),
     ).toHaveLength(20)
     expect(ren.accessCalls(subject.sessionId)).toBe(1)

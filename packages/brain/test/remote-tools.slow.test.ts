@@ -91,7 +91,7 @@ it.live(
         return { result, ran: yield* Effect.promise(() => Bun.file(marker).exists()) }
       }).pipe(
         Effect.repeat({
-          until: (attempt) => attempt.result.includes("No access to an environment"),
+          until: (attempt) => attempt.result.includes("This chat has no device."),
           schedule: Schedule.spaced(500),
         }),
         Effect.timeout("15 seconds"),
@@ -101,7 +101,7 @@ it.live(
       expect({
         finished,
         ran: refused.ran,
-        noAccess: refused.result.includes("No access to an environment"),
+        noAccess: refused.result.includes("This chat has no device."),
         back,
       }).toEqual({
         finished: JSON.stringify("finished\n"),

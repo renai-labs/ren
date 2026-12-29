@@ -492,7 +492,10 @@ it.live(
         turn: (script) =>
           sendTo(opened.harness, fileSession, script).pipe(Effect.andThen(Effect.promise(() => script.called(2)))),
       })
-      expect([fileTurn.ran, fileTurn.result]).toEqual([false, expect.stringContaining("Could not make the directory")])
+      expect([fileTurn.ran, fileTurn.result]).toEqual([
+        false,
+        expect.stringContaining("Could not create the chat folder"),
+      ])
       const missing = Session.ID.create()
       yield* restart(opened.harness, missing, folder(missing))
       const missingTurn = yield* refusedTurn({
@@ -502,7 +505,7 @@ it.live(
       })
       expect([missingTurn.ran, missingTurn.result]).toEqual([
         false,
-        expect.stringContaining("No access to an environment"),
+        expect.stringContaining("This chat has no device. The command did not run. Do not retry."),
       ])
     }),
 )
@@ -899,7 +902,7 @@ it.live("V2 the execute.after hook runs for a subagent's tool call: its failed s
         },
       }),
     )
-    expect(lastToolResult(yield* Effect.promise(() => child.called(2)))).toContain("No access to an environment")
+    expect(lastToolResult(yield* Effect.promise(() => child.called(2)))).toContain("This chat has no device.")
   }),
 )
 
@@ -929,7 +932,11 @@ it.live("a tool call fails clearly while the sandbox is down, and the next one w
     const down = yield* refusedTurn(session)
     yield* relay.refuse(false)
     const back = lastToolResult(yield* session.turn(stub.script(shell("echo back"))))
-    expect({ ran: down.ran, unreachable: down.result.includes("does not answer"), back }).toEqual({
+    expect({
+      ran: down.ran,
+      unreachable: down.result.includes("The command may have run. Check before you run it again."),
+      back,
+    }).toEqual({
       ran: false,
       unreachable: true,
       back: JSON.stringify("back\n"),

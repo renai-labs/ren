@@ -55,11 +55,16 @@ export const make = Effect.fnUntraced(function* (options: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const path = (value: string) => resolve(options.workspace, value)
   const processes = new Map<HandApi.ProcessID, Entry>()
+  const timedOut = new Map<HandApi.ProcessID, { readonly brain: Brain.ID; readonly atMs: number }>()
   const scope = yield* Effect.scope
 
   const touch = Effect.fnUntraced(function* (brain: Brain.ID, id: HandApi.ProcessID) {
     const entry = processes.get(id)
-    if (!entry || entry.brain !== brain) return yield* new HandApi.ProcessNotFoundError({ id })
+    if (!entry || entry.brain !== brain)
+      return yield* new HandApi.ProcessNotFoundError({
+        id,
+        ...(timedOut.get(id)?.brain === brain && { contactLost: true }),
+      })
     entry.seenAtMs = yield* Clock.currentTimeMillis
     return entry
   })
@@ -92,7 +97,17 @@ export const make = Effect.fnUntraced(function* (options: {
         ? !OutputLog.hasReaders(entry.log) && now - entry.seenAtMs >= Duration.toMillis(exitedKeptFor)
         : now - entry.seenAtMs >= Duration.toMillis(HandApi.orphanAfter),
     )
-    yield* Effect.forEach(orphans, release, { discard: true })
+    for (const [id, entry] of timedOut) {
+      if (now - entry.atMs >= Duration.toMillis(exitedKeptFor)) timedOut.delete(id)
+    }
+    yield* Effect.forEach(
+      orphans,
+      (entry) => {
+        if (!entry.log.exit) timedOut.set(entry.id, { brain: entry.brain, atMs: now })
+        return release(entry)
+      },
+      { discard: true },
+    )
   }).pipe(Effect.repeat(Schedule.spaced(sweepEvery)), Effect.withErrorReporting, Effect.forkIn(scope))
 
   const spawn = Effect.fnUntraced(function* (brain: Brain.ID, input: HandApi.SpawnInput) {
@@ -188,6 +203,10 @@ export const make = Effect.fnUntraced(function* (options: {
       Stream.merge(Stream.tick(HandApi.pingEvery).pipe(Stream.drop(1), Stream.as({ type: "ping" as const })), {
         haltStrategy: "left",
       }),
+      Stream.catchCauseIf(
+        (cause) => timedOut.has(id) && Cause.hasInterruptsOnly(cause),
+        () => Stream.empty,
+      ),
       Stream.ensuring(seen),
     )
   })

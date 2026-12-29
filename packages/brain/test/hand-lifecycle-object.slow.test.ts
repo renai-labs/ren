@@ -342,7 +342,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     expect(ren.accessCalls(session.sessionId)).toBeGreaterThanOrEqual(2)
   }, 120_000)
 
-  test("Ren down when the brain wakes with an expired token gives Ren does not answer, and works once Ren is back", async () => {
+  test("a brain waking with an expired token recovers as soon as Ren grants access again", async () => {
     const session = await connect()
     await place(session.sessionId, first, { lifetimeMs: 20_000 })
     await session.configure()
@@ -353,11 +353,9 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     await Bun.sleep(21_000)
     ren.answer(session.sessionId, () => ({ type: "unavailable", message: "Ren is restarting" }))
     await brain.start()
-    expect(await pwdOf(session)).toContain("Ren does not answer")
+    expect(await pwdOf(session)).toContain("Ren couldn't get access to the device.")
     expect(ren.accessCalls(session.sessionId)).toBe(2)
     await place(session.sessionId, first)
-    await brain.crash()
-    await brain.start()
     expect(await pwdOf(session)).toContain(join(first.directory, session.sessionId))
     expect(ren.accessCalls(session.sessionId)).toBe(3)
   }, 180_000)
@@ -415,7 +413,7 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     await Effect.runPromise(Pid.read(pidFile))
     const restartedAt = Date.now()
     await restarting.restart()
-    expect(lastToolResult(await running.called(2))).toContain("environment disconnected")
+    expect(lastToolResult(await running.called(2))).toContain("The device's worker restarted.")
     expect(Date.now() - restartedAt).toBeLessThan(45_000)
     expect(await pwdOf(session)).toContain(join(restarting.directory, session.sessionId))
     await restarting.dispose()
@@ -450,12 +448,12 @@ describe.skipIf(process.env.BRAIN_RUNTIME !== "wrangler")("hands across a brain'
     expect(stoppedAfter).toBeDefined()
   }, 150_000)
 
-  test("a brain restarted during the 30-second wait after Ren failed asks Ren once at the next tool call", async () => {
+  test("a brain restarted after Ren failed asks Ren once at the next tool call", async () => {
     const session = await connect()
     ren.answer(session.sessionId, () => ({ type: "unavailable", message: "Ren is restarting" }))
     await session.configure()
     expect((await session.start(first)).status).toBe(200)
-    expect(await pwdOf(session)).toContain("Ren is restarting")
+    expect(await pwdOf(session)).toContain("Ren couldn't get access to the device.")
     await place(session.sessionId, first)
     await brain.crash()
     await brain.start()
