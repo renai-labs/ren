@@ -122,7 +122,15 @@ func parseAllowPrefixes(cidrs []string) ([]netip.Prefix, error) {
 // denyingPrefix returns the deny prefix that refuses ip, if any. An address in
 // an allow prefix is not refused.
 func (g *Guard) denyingPrefix(ip netip.Addr) (netip.Prefix, bool) {
-	ip = ip.Unmap()
+	for _, end := range endsOf(ip) {
+		if p, denied := g.prefixOf(end); denied {
+			return p, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+func (g *Guard) prefixOf(ip netip.Addr) (netip.Prefix, bool) {
 	for _, p := range g.prefixes {
 		if !p.Contains(ip) {
 			continue
@@ -135,6 +143,34 @@ func (g *Guard) denyingPrefix(ip netip.Addr) (netip.Prefix, bool) {
 		return p, true
 	}
 	return netip.Prefix{}, false
+}
+
+var (
+	thisNetwork    = netip.MustParsePrefix("0.0.0.0/8")
+	ipv4Compatible = netip.MustParsePrefix("::/96")
+	nat64          = netip.MustParsePrefix("64:ff9b::/96")
+	sixToFour      = netip.MustParsePrefix("2002::/16")
+)
+
+// endsOf lists ip without its zone, then each other address that a connection
+// to it can end at: loopback for the unspecified address, and the IPv4 address
+// that an IPv6 address holds (Ren fork change 20).
+func endsOf(ip netip.Addr) []netip.Addr {
+	ip = ip.Unmap().WithZone("")
+	switch {
+	case thisNetwork.Contains(ip):
+		return []netip.Addr{ip, netip.AddrFrom4([4]byte{127, 0, 0, 1})}
+	case ip == netip.IPv6Unspecified():
+		return []netip.Addr{ip, netip.IPv6Loopback()}
+	// Below ::1.0.0.0 are plain IPv6 addresses, such as ::1.
+	case ipv4Compatible.Contains(ip) && ip.As16()[12] != 0, nat64.Contains(ip):
+		bytes := ip.As16()
+		return append([]netip.Addr{ip}, endsOf(netip.AddrFrom4([4]byte(bytes[12:])))...)
+	case sixToFour.Contains(ip):
+		bytes := ip.As16()
+		return append([]netip.Addr{ip}, endsOf(netip.AddrFrom4([4]byte(bytes[2:6])))...)
+	}
+	return []netip.Addr{ip}
 }
 
 // ValidateCIDRs reports whether every entry in cidrs is a valid CIDR string
@@ -171,14 +207,14 @@ func (g *Guard) IsDenied(ip netip.Addr) bool {
 		return false
 	}
 	_, denied := g.denyingPrefix(ip)
-	return denied
+	return denied || !ip.IsValid()
 }
 
 // DialControl is the net.Dialer.Control hook. Go invokes it after DNS
 // resolution with the literal "host:port" about to be connected to; host is
 // already an IP at this point, so name-based dials and IP-literal dials
 // (e.g. SOCKS5 IPv4 atyp) are both covered. Returning an error aborts the
-// connect.
+// connect. Ren: with a deny list, what is no address is refused.
 func (g *Guard) DialControl(_ string, address string, _ syscall.RawConn) error {
 	if g == nil || len(g.prefixes) == 0 {
 		return nil
@@ -187,9 +223,15 @@ func (g *Guard) DialControl(_ string, address string, _ syscall.RawConn) error {
 	if err != nil {
 		host = address
 	}
-	addr, err := netip.ParseAddr(host)
+	// Ren: the dialer keeps a zone on an IPv4 address too, which ParseAddr refuses.
+	unzoned, _, _ := strings.Cut(host, "%")
+	// Ren: the dialer takes an empty host as the unspecified address.
+	if unzoned == "" {
+		unzoned = "0.0.0.0"
+	}
+	addr, err := netip.ParseAddr(unzoned)
 	if err != nil {
-		return nil
+		return fmt.Errorf("upstream address %q is not an IP address", address)
 	}
 	if p, denied := g.denyingPrefix(addr); denied {
 		return &DenyError{Address: host, Prefix: p}
