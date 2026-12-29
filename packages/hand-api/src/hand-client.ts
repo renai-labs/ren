@@ -50,35 +50,41 @@ const limit = (tag: string) =>
     ? Option.none()
     : Option.some(Record.get(answerWithinFor, tag).pipe(Option.getOrElse(() => answerWithin)))
 
-const layer = (options: Options) =>
-  Layer.mergeAll(
-    RpcMiddleware.layerClient(HandApi.Authentication, (call) => {
-      const answered = Option.match(limit(call.rpc._tag), {
-        onNone: () => call.next,
-        onSome: (duration) => (request: typeof call.request) =>
-          call.next(request).pipe(
-            Effect.timeoutOrElse({
-              duration,
-              orElse: () =>
-                Effect.fail(
-                  new RpcClientError.RpcClientError({
-                    reason: new RpcClientError.RpcClientDefect({
-                      message: `The environment did not answer ${call.rpc._tag} within ${Duration.format(duration)}`,
-                      cause: undefined,
-                    }),
+const layer = (options: Options) => {
+  const authenticate: RpcMiddleware.RpcMiddlewareClient<
+    HandApi.UnauthorizedError,
+    RpcClientError.RpcClientError,
+    never
+  > = (call) => {
+    const answered = Option.match(limit(call.rpc._tag), {
+      onNone: () => call.next,
+      onSome: (duration) => (request: typeof call.request) =>
+        call.next(request).pipe(
+          Effect.timeoutOrElse({
+            duration,
+            orElse: () =>
+              Effect.fail(
+                new RpcClientError.RpcClientError({
+                  reason: new RpcClientError.RpcClientDefect({
+                    message: `The environment did not answer ${call.rpc._tag} within ${Duration.format(duration)}`,
+                    cause: undefined,
                   }),
-                ),
-            }),
-          ),
-      })
-      return answered(call.request).pipe(
-        // oxlint-disable-next-line ren/no-comments -- A refused call is sent once more: the token is read again, so a caller that renews a refused token gets one retry with the new one.
-        Effect.catchIf(isUnauthorizedResponse, () =>
-          answered(call.request).pipe(Effect.catchIf(isUnauthorizedResponse, unauthorized)),
+                }),
+              ),
+          }),
         ),
-        Effect.tapError((error) => (isNoAnswer(error) && options.onNoAnswer) || Effect.void),
-      )
-    }),
+    })
+    return answered(call.request).pipe(
+      // oxlint-disable-next-line ren/no-comments -- A refused call is sent once more: the token is read again, so a caller that renews a refused token gets one retry with the new one.
+      Effect.catchIf(isUnauthorizedResponse, () =>
+        answered(call.request).pipe(Effect.catchIf(isUnauthorizedResponse, unauthorized)),
+      ),
+      Effect.tapError((error) => (isNoAnswer(error) && options.onNoAnswer) || Effect.void),
+    )
+  }
+  return Layer.mergeAll(
+    RpcMiddleware.layerClient(HandApi.Authentication, authenticate),
+    RpcMiddleware.layerClient(HandApi.RenAuthentication, authenticate),
     Layer.effect(
       RpcClient.Protocol,
       Effect.flatMap(HttpClient.HttpClient, (client) =>
@@ -101,6 +107,7 @@ const layer = (options: Options) =>
       ),
     ),
   ).pipe(Layer.provide(RpcSerialization.layerNdjson))
+}
 
 export const make = (options: Options) =>
   Layer.build(layer(options)).pipe(

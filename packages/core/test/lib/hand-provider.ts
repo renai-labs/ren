@@ -1,6 +1,6 @@
 export * as TestProvider from "./hand-provider.js"
 
-import { Machine } from "@ren/schema/machine"
+import { Hand } from "@ren/schema/hand"
 import { Effect, Option, Ref, Schema } from "effect"
 import { HttpClient, HttpClientError, HttpClientResponse } from "effect/http"
 import { MachineProvider } from "../../src/machine-provider.js"
@@ -10,11 +10,11 @@ const Config = Schema.Struct({
 }).annotate({ title: "Test" })
 
 interface Probe {
-  readonly provisions: Ref.Ref<ReadonlyArray<Machine.ID>>
-  readonly destroyed: Ref.Ref<ReadonlyArray<Machine.ID>>
-  readonly gone: Ref.Ref<ReadonlySet<Machine.ID>>
+  readonly provisions: Ref.Ref<ReadonlyArray<Hand.ID>>
+  readonly destroyed: Ref.Ref<ReadonlyArray<Hand.ID>>
+  readonly gone: Ref.Ref<ReadonlySet<Hand.ID>>
   readonly networks: Ref.Ref<ReadonlyArray<MachineProvider.Network>>
-  readonly keptAlive: Ref.Ref<ReadonlyArray<Machine.ID>>
+  readonly keptAlive: Ref.Ref<ReadonlyArray<Hand.ID>>
   // oxlint-disable-next-line ren/no-comments -- The image of each machine it made, in order: null for none.
   readonly images: Ref.Ref<ReadonlyArray<string | null>>
   readonly failing: Ref.Ref<boolean>
@@ -35,29 +35,29 @@ export const make = (
       readonly start: (config: typeof Config.Type) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
       readonly status: (id: string) => Effect.Effect<MachineProvider.BuildState, MachineProvider.Failed>
     }
-    readonly endpoint?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }, MachineProvider.Gone>
+    readonly endpoint?: (machineId: Hand.ID) => Effect.Effect<{ readonly url: string }, MachineProvider.Gone>
     // oxlint-disable-next-line ren/no-comments -- Where a create puts the machine; the endpoint then reaches it there. The endpoint by default.
-    readonly place?: (machineId: Machine.ID) => Effect.Effect<{ readonly url: string }>
+    readonly place?: (machineId: Hand.ID) => Effect.Effect<{ readonly url: string }>
     readonly creating?: Effect.Effect<void>
   } = {},
 ) =>
   Effect.gen(function* () {
-    const provisions = yield* Ref.make<ReadonlyArray<Machine.ID>>([])
-    const destroyed = yield* Ref.make<ReadonlyArray<Machine.ID>>([])
-    const gone = yield* Ref.make<ReadonlySet<Machine.ID>>(new Set())
+    const provisions = yield* Ref.make<ReadonlyArray<Hand.ID>>([])
+    const destroyed = yield* Ref.make<ReadonlyArray<Hand.ID>>([])
+    const gone = yield* Ref.make<ReadonlySet<Hand.ID>>(new Set())
     const failing = yield* Ref.make(false)
     const networks = yield* Ref.make<ReadonlyArray<MachineProvider.Network>>([])
-    const keptAlive = yield* Ref.make<ReadonlyArray<Machine.ID>>([])
+    const keptAlive = yield* Ref.make<ReadonlyArray<Hand.ID>>([])
     const images = yield* Ref.make<ReadonlyArray<string | null>>([])
     const made = yield* Ref.make<
-      ReadonlyArray<MachineProvider.Lost & { readonly binding: { readonly machineId: Machine.ID } }>
+      ReadonlyArray<MachineProvider.Lost & { readonly binding: { readonly machineId: Hand.ID } }>
     >([])
     const endpoint =
       options.endpoint ??
-      ((machineId: Machine.ID): Effect.Effect<{ readonly url: string }, MachineProvider.Gone> =>
+      ((machineId: Hand.ID): Effect.Effect<{ readonly url: string }, MachineProvider.Gone> =>
         Effect.succeed({ url: `http://${machineId.toLowerCase()}.test/` }))
     // oxlint-disable-next-line ren/no-comments -- Like E2B: a machine that is gone answers gone to every call, also when the test ended it through its endpoint.
-    const isGone = (machineId: Machine.ID) =>
+    const isGone = (machineId: Hand.ID) =>
       Effect.flatMap(Ref.get(gone), (all) =>
         all.has(machineId)
           ? Effect.succeed(true)
@@ -78,12 +78,12 @@ export const make = (
       ...(options.machineHosts && { machineHosts: options.machineHosts }),
       ...(options.systemImage && { systemImage: options.systemImage }),
       config: Config,
-      binding: Schema.Struct({ machineId: Machine.ID }),
+      binding: Schema.Struct({ machineId: Hand.ID }),
       create: (input) =>
         Effect.gen(function* () {
           if (options.creating) yield* options.creating
           if (yield* Ref.get(failing)) return yield* new MachineProvider.Failed({ message: "the test provider fails" })
-          const machineId = Machine.ID.make(input.labels.id)
+          const machineId = Hand.ID.make(input.labels.id)
           // oxlint-disable-next-line ren/no-comments -- A new machine for this id is not the one that was gone.
           yield* Ref.update(gone, (all) => new Set([...all].filter((id) => id !== machineId)))
           yield* Ref.update(provisions, (all) => [...all, machineId])

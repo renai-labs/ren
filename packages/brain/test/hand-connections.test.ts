@@ -455,7 +455,7 @@ const reporting = (hello: Partial<Pick<HandApi.Hello, "protocol">>) =>
         hello: {
           protocol: hello.protocol ?? executor.hello.protocol,
           version: executor.hello.version,
-          machineId: executor.hello.machineId,
+          environmentId: executor.hello.environmentId,
           os: executor.hello.os,
           arch: executor.hello.arch,
         },

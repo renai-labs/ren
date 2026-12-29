@@ -6,6 +6,7 @@ The executor: a small server on a hand. A brain calls it to run processes and ch
 
 - `src/executor.ts`: `Executor`, everything that a hand can do for a brain: `Interface`, `Service` and `layer`.
 - `src/processes.ts`: `Processes`, the processes of the hand, with Effect's `ChildProcessSpawner`. Each process belongs to the brain that started it and runs in a scope of its own. A running process that its brain has not named for 30 seconds (a heartbeat, a read, a write or a kill) is killed with its group, even while a reader's connection still looks open: a frozen brain can hold a connection open for minutes. A client sends `process.heartbeat` at least every 5 seconds.
+- `src/brains.ts`: `Brains`, the brains that this hand must refuse. Ren calls `executor.refuseBrain` for a brain that it retired: the executor stops the calls and the commands of that brain, and refuses its tokens up to that time. It also refuses a token with a lower brain generation than it has seen. `~/.ren/brains.json` keeps this over a restart, for the 16 minutes in which such a token can still be valid.
 - `src/files.ts`: `Files`, the file operations, with `node:fs`.
 - `src/archive.ts`, `src/drives.ts`, `src/setup.ts`: `Archive` packs and unpacks folders, `Drives` mounts a space's drive, and `Setup` runs what the apps of a space install.
 - `src/output-log.ts`: `OutputLog`, the output of one process: the kept chunks, the readers and their cursors, and the exit.
@@ -15,7 +16,7 @@ The executor: a small server on a hand. A brain calls it to run processes and ch
 
 ## Notes
 
-- Ren signs hand tokens; the executor only verifies them with `ENVIRONMENT_PUBLIC_KEYS`. It holds no secrets.
+- Ren signs hand tokens; the executor only verifies them with `HAND_PUBLIC_KEYS`. It holds no secrets.
 - `Executor.layer` needs a `ChildProcessSpawner`; the composition root (`main.ts`, the tests) provides it. File operations stay on `node:fs` for `lstat` and typed `readdir`.
 - `hello` lists the machine's shells (`shells`, by absolute path, its default first).
 - A process's output is a log, like OpenCode's terminals (`pty.ts`):
@@ -29,17 +30,20 @@ The executor: a small server on a hand. A brain calls it to run processes and ch
 - A process gets the executor's own environment variables with the request's `env` on top. OpenCode sends a workspace session no base environment.
 - File operations follow OpenCode's local environment: `read` and `list` follow a final symlink, `stat` does not. Errors name the path the caller gave.
 - File paths are not confined to `EXECUTOR_WORKSPACE`: an absolute path, or one with `..`, reaches anywhere the executor's user can. A process can already do so, so the workspace is where relative paths start, not a boundary.
-- The executor reads `ENVIRONMENT_PUBLIC_KEYS` once, at start. Restart it after Ren adds a signing key, or tokens signed with that key are refused.
+- The executor reads `HAND_PUBLIC_KEYS` once, at start. Restart it after Ren adds a signing key, or tokens signed with that key are refused.
 - The machine needs `rg` on its `PATH`: OpenCode's grep and glob run it through the executor.
 
 ## Configuration
 
-| Variable                  | Meaning                                                     |
-| ------------------------- | ----------------------------------------------------------- |
-| `EXECUTOR_ENVIRONMENT_ID` | The machine this executor is on. Tokens must name it.       |
-| `EXECUTOR_WORKSPACE`      | The directory relative paths resolve against. Default: cwd. |
-| `ENVIRONMENT_PUBLIC_KEYS` | Ren's public keys.                                          |
-| `PORT`                    | Default 4100.                                               |
+| Variable                      | Meaning                                                               |
+| ----------------------------- | --------------------------------------------------------------------- |
+| `EXECUTOR_MACHINE_ID`         | The machine this executor is on. Tokens must name it.                 |
+| `EXECUTOR_MACHINE_GENERATION` | The generation of the machine. If it is set, tokens must have it too. |
+| `EXECUTOR_WORKSPACE`          | The directory relative paths resolve against. Default: cwd.           |
+| `HAND_PUBLIC_KEYS`            | Ren's public keys.                                                    |
+| `PORT`                        | Default 4100.                                                         |
+
+A machine from before these names has `EXECUTOR_ENVIRONMENT_ID`, `EXECUTOR_ENVIRONMENT_GENERATION` and `ENVIRONMENT_PUBLIC_KEYS`. The executor reads each of them when the new name is not set.
 
 ## Dependencies
 

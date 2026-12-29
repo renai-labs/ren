@@ -282,3 +282,112 @@ it.live(
       expect((yield* api["files.stat"]({ path: "." })).type).toBe("directory")
     }),
 )
+
+// oxlint-disable-next-line ren/no-comments -- Each of these tests has a brain of its own, so a refusal does not reach the other tests.
+const newToken = (
+  brain: Brain.ID,
+  claims: { readonly machine?: Machine.ID; readonly brainGeneration?: number; readonly iat?: number } = {},
+) => {
+  const now = Math.floor(Date.now() / 1000)
+  return Signature.sign(TestHand.keys.privateKey, {
+    typ: "hand",
+    machine: TestServer.machineId,
+    generation: 1,
+    brain,
+    brainGeneration: 1,
+    iat: now,
+    exp: now + 600,
+    ...claims,
+  })
+}
+
+const refuseToken = (claims: { readonly machine?: Machine.ID; readonly generation?: number } = {}) =>
+  Signature.sign(TestHand.keys.privateKey, {
+    typ: "executor-refuse",
+    machine: TestServer.machineId,
+    generation: 1,
+    exp: Math.floor(Date.now() / 1000) + 300,
+    ...claims,
+  })
+
+const statusOf = Effect.fnUntraced(function* (token: string) {
+  return (yield* TestServer.post(TestServer.rpc("executor.hello", null), `Bearer ${token}`)).status
+})
+
+it.live("takes a token that names the machine by its new id, and only for this machine", () =>
+  Effect.gen(function* () {
+    const brain = Brain.ID.create()
+    expect(yield* statusOf(yield* newToken(brain))).toBe(200)
+    expect(yield* statusOf(yield* newToken(brain, { machine: Machine.ID.create() }))).toBe(401)
+    const hello = yield* (yield* TestServer.client())["executor.hello"]()
+    expect(hello).toMatchObject({
+      machineId: TestServer.machineId,
+      environmentId: HandToken.oldId(TestServer.machineId),
+    })
+  }),
+)
+
+it.live("a newer generation of a brain refuses the tokens of its older one", () =>
+  Effect.gen(function* () {
+    const brain = Brain.ID.create()
+    const older = yield* newToken(brain, { brainGeneration: 1 })
+    expect(yield* statusOf(older)).toBe(200)
+    expect(yield* statusOf(yield* newToken(brain, { brainGeneration: 2 }))).toBe(200)
+    expect(yield* statusOf(older)).toBe(401)
+  }),
+)
+
+it.live("a refused brain loses its commands and its running calls, and its later tokens work", () =>
+  Effect.gen(function* () {
+    const brain = Brain.ID.create()
+    const before = Math.floor(Date.now() / 1000)
+    const old = yield* newToken(brain, { iat: before })
+    const api = yield* TestServer.connect(old)
+    const marker = `ren-refused-${crypto.randomUUID()}`
+    const spawned = yield* api["process.spawn"]({
+      command: "sh",
+      arguments: ["-c", "echo started; sleep 60; true", marker],
+    })
+    const started = yield* Deferred.make<void>()
+    const reader = yield* api["process.output"]({ id: spawned.id }).pipe(
+      Stream.runForEach((event) => (event.type === "stdout" ? Deferred.succeed(started, undefined) : Effect.void)),
+      Effect.exit,
+      Effect.forkScoped,
+    )
+    yield* Deferred.await(started)
+    const other = yield* (yield* TestServer.client())["process.spawn"]({ command: "sleep", arguments: ["60"] })
+    const ren = yield* TestServer.connect(yield* refuseToken())
+    yield* ren["executor.refuseBrain"]({ brain, before })
+    expect(Processes.matching(marker)).toEqual([])
+    expect(Processes.running(other.pid)).toBe(true)
+    yield* Fiber.join(reader)
+    expect(yield* statusOf(old)).toBe(401)
+    expect(yield* statusOf(yield* TestServer.token({ brain }))).toBe(401)
+    expect(yield* statusOf(yield* newToken(brain, { iat: before + 1 }))).toBe(200)
+    yield* ren["executor.refuseBrain"]({ brain, before: before - 60 })
+    expect(yield* statusOf(old)).toBe(401)
+    yield* (yield* TestServer.client())["process.kill"]({ id: other.id, signal: "SIGKILL" })
+  }),
+)
+
+it.live("only a refuse token of this machine and generation refuses a brain, and it does nothing else", () =>
+  Effect.gen(function* () {
+    const brain = Brain.ID.create()
+    const refuse = Effect.fnUntraced(function* (token: string) {
+      const api = yield* TestServer.connect(token)
+      return yield* api["executor.refuseBrain"]({ brain, before: 1 }).pipe(Effect.flip)
+    })
+    const refusals = yield* Effect.forEach(
+      [
+        yield* TestServer.token(),
+        yield* newToken(brain),
+        yield* refuseToken({ machine: Machine.ID.create() }),
+        yield* refuseToken({ generation: 2 }),
+      ],
+      refuse,
+    )
+    expect(refusals.map((error) => error._tag)).toEqual(Array(4).fill("UnauthorizedError"))
+    const ren = yield* TestServer.connect(yield* refuseToken())
+    expect((yield* ren["files.stat"]({ path: "." }).pipe(Effect.flip))._tag).toBe("UnauthorizedError")
+  }),
+)

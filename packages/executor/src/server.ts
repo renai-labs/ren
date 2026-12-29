@@ -4,7 +4,7 @@ import { HandToken } from "@ren/hand-api/hand-token"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
-import { Signature } from "@ren/schema/signature"
+import type { Machine } from "@ren/schema/machine"
 import { Config, Effect, Layer, Option, Schema, Stream } from "effect"
 import {
   Headers,
@@ -23,34 +23,42 @@ const bearerPrefix = "bearer "
 
 const unauthorized = new HandApi.UnauthorizedError({ message: "Authentication required" })
 
+const bearerOf = (header: string | undefined) =>
+  header?.toLowerCase().startsWith(bearerPrefix) ? header.slice(bearerPrefix.length).trim() : ""
+
 const authenticationCheck = Effect.gen(function* () {
-  const publicKeys = yield* Config.schema(Signature.PublicKeys, ExecutorVariables.publicKeys)
+  const variables = yield* Config.all(ExecutorVariables.config)
   // oxlint-disable-next-line ren/no-comments -- A machine that Ren started with its generation takes only tokens for that generation.
-  const generation = yield* Config.option(Config.Int(ExecutorVariables.generation))
-  const executor = yield* Executor.Service
-  return (authorizationHeader: string | undefined) => {
-    const token = authorizationHeader?.toLowerCase().startsWith(bearerPrefix)
-      ? authorizationHeader.slice(bearerPrefix.length).trim()
-      : ""
-    return (!token ? Effect.succeedNone : HandToken.verify(publicKeys, token)).pipe(
-      Effect.map((verifiedClaims) =>
-        verifiedClaims.pipe(
-          Option.filter((claims) => claims.machine === executor.hello.machineId),
-          Option.filter((claims) => Option.isNone(generation) || claims.generation === generation.value),
-          Option.map((claims) => ({ brain: claims.brain })),
-        ),
-      ),
-    )
+  const isForThis = (token: { readonly machine: Machine.ID; readonly generation?: number }) =>
+    token.machine === variables.machineId &&
+    (Option.isNone(variables.generation) || token.generation === variables.generation.value)
+  return {
+    brain: Effect.fnUntraced(function* (header: string | undefined) {
+      const token = bearerOf(header)
+      if (!token) return Option.none()
+      return Option.filter(yield* HandToken.verify(variables.publicKeys, token), (claims) =>
+        isForThis({ ...claims, machine: HandToken.machineOf(claims) }),
+      )
+    }),
+    isRefusal: Effect.fnUntraced(function* (header: string | undefined) {
+      const token = bearerOf(header)
+      return token !== "" && Option.exists(yield* HandToken.verifyRefuse(variables.publicKeys, token), isForThis)
+    }),
   }
 })
 
 const httpAuthentication = HttpRouter.middleware()(
   Effect.gen(function* () {
-    const authenticate = yield* authenticationCheck
+    const check = yield* authenticationCheck
+    const executor = yield* Executor.Service
     return (next) =>
       Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        if (Option.isNone(yield* authenticate(request.headers.authorization)))
+        const authorization = (yield* HttpServerRequest.HttpServerRequest).headers.authorization
+        const claims = yield* check.brain(authorization)
+        const isAccepted = Option.isSome(claims)
+          ? yield* executor.accepts(claims.value)
+          : yield* check.isRefusal(authorization)
+        if (!isAccepted)
           return HttpServerResponse.jsonUnsafe(Schema.encodeSync(HandApi.UnauthorizedError)(unauthorized), {
             status: 401,
           })
@@ -74,15 +82,36 @@ export const withoutHttpSpans = Layer.succeed(HttpMiddleware.TracerDisabledWhen)
   request.url.startsWith(HandClient.path),
 )
 
+const authorizationOf = (request: { readonly headers: Headers.Headers }) =>
+  Option.getOrUndefined(Headers.get(request.headers, "authorization"))
+
 const rpcAuthentication = Layer.effect(
   HandApi.Authentication,
   Effect.gen(function* () {
-    const authenticate = yield* authenticationCheck
+    const check = yield* authenticationCheck
+    const executor = yield* Executor.Service
     return (next, request) =>
-      authenticate(Option.getOrUndefined(Headers.get(request.headers, "authorization"))).pipe(
-        Effect.flatMap((caller) =>
-          Option.isNone(caller) ? Effect.fail(unauthorized) : Effect.provideService(next, HandApi.Caller, caller.value),
-        ),
+      Effect.flatMap(check.brain(authorizationOf(request)), (claims) => {
+        if (Option.isNone(claims)) return Effect.fail(unauthorized)
+        const brain = claims.value.brain
+        // oxlint-disable-next-line ren/no-comments -- The check is inside the running call: a refusal that comes after it stops the call, and one that came before it is seen here.
+        return executor.running(
+          brain,
+          Effect.flatMap(executor.accepts(claims.value), (isAccepted) =>
+            isAccepted ? Effect.provideService(next, HandApi.Caller, { brain }) : Effect.fail(unauthorized),
+          ),
+        )
+      })
+  }),
+)
+
+const renAuthentication = Layer.effect(
+  HandApi.RenAuthentication,
+  Effect.gen(function* () {
+    const check = yield* authenticationCheck
+    return (next, request) =>
+      Effect.flatMap(check.isRefusal(authorizationOf(request)), (isRefusal) =>
+        isRefusal ? next : Effect.fail(unauthorized),
       )
   }),
 )
@@ -92,6 +121,7 @@ const operations = HandApi.Rpcs.toLayer(
     const executor = yield* Executor.Service
     return HandApi.Rpcs.of({
       "executor.hello": () => Effect.succeed(executor.hello),
+      "executor.refuseBrain": (input) => executor.refuse(input),
       "process.spawn": (input) => Effect.flatMap(HandApi.Caller, (caller) => executor.spawn(caller.brain, input)),
       "process.output": (input) =>
         Stream.unwrap(
@@ -133,7 +163,7 @@ export const layer = RpcServer.layerHttp({
   protocol: "http",
 }).pipe(
   Layer.provide(operations),
-  Layer.provide(rpcAuthentication),
+  Layer.provide([rpcAuthentication, renAuthentication]),
   Layer.provide(httpAuthentication),
   Layer.provide(traceParent),
   Layer.provide(RpcSerialization.layerNdjson),

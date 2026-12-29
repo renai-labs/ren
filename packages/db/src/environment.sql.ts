@@ -1,5 +1,6 @@
 import type { Auth } from "@ren/schema/auth"
 import { MachineTemplate } from "@ren/schema/machine-template"
+import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { MachineProvider } from "@ren/schema/machine-provider"
 import { Primitive } from "@ren/schema/primitive"
@@ -66,7 +67,7 @@ export const environment_template = pgTable(
 export const environment = pgTable(
   "environment",
   {
-    id: text().$type<Machine.ID>().primaryKey(),
+    id: text().$type<Hand.ID>().primaryKey(),
     environment_template_id: text()
       .$type<MachineTemplate.ID>()
       .notNull()
@@ -87,7 +88,7 @@ export const environment = pgTable(
     url: text(),
     generation: integer().notNull().default(1),
     run_epoch: integer().notNull().default(0),
-    phase: text().$type<Machine.Phase>().notNull().default("creating"),
+    phase: text().$type<Exclude<Machine.Phase, "offline">>().notNull().default("creating"),
     failures: integer().notNull().default(0),
     failure: text(),
     keep_alive_until: timestamp(),
@@ -100,7 +101,7 @@ export const environment = pgTable(
     // oxlint-disable-next-line ren/no-comments -- The versions of Ren's bundles the machine started with; a newer one replaces it at its wake.
     bundles: jsonb().$type<Readonly<Record<"dependencies" | "executor", string>>>(),
     // oxlint-disable-next-line ren/no-comments -- The template version the machine was made for. Only chats bound to this version share it, and a replace makes this version again.
-    target: jsonb().$type<Machine.Version>().notNull(),
+    target: jsonb().$type<Machine.OldVersion>().notNull(),
     created_at: timestamp().defaultNow().notNull(),
   },
   (table) => [
@@ -122,11 +123,11 @@ export const session_environment = pgTable(
       .notNull()
       .references(() => environment_template.id, { onDelete: "cascade" }),
     environment_id: text()
-      .$type<Machine.ID>()
+      .$type<Hand.ID>()
       .references(() => environment.id, { onDelete: "set null" }),
     generation: integer().default(1).notNull(),
     // oxlint-disable-next-line ren/no-comments -- The template version of the hand the chat's brain applied. The chat gets a machine of this version only.
-    target: jsonb().$type<Machine.Version>().notNull(),
+    target: jsonb().$type<Machine.OldVersion>().notNull(),
     // oxlint-disable-next-line ren/no-comments -- The chat holds a place on its machine until then. Each turn, and each file or diff request, moves it 3 days later; a machine with no place held is destroyed at the daily cleanup.
     reserved_until: timestamp(),
     created_at: timestamp().defaultNow().notNull(),
