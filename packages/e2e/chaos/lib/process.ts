@@ -19,4 +19,7 @@ export const onInterrupt = (cleanup: () => unknown) => {
   return () => cleanups.delete(cleanup)
 }
 
-export const interrupt = () => Promise.allSettled([...cleanups].map((cleanup) => Promise.resolve().then(cleanup)))
+export const interrupt = () =>
+  Array.fromAsync([...cleanups].toReversed(), async (cleanup) => {
+    if (cleanups.delete(cleanup)) await Promise.allSettled([Promise.resolve().then(cleanup)])
+  })

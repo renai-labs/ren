@@ -36,6 +36,10 @@ const provider = Effect.gen(function* () {
               new MachineProvider.Failed({ message: `No chaos container of ${input.config.environmentTemplateId}` }),
             )
       }),
+    status: (binding) =>
+      Effect.map(read, (file) =>
+        file[binding.environmentTemplateId]?.generation === binding.generation ? "running" : "gone",
+      ),
     resume: (binding) =>
       Effect.flatMap(read, (file) => {
         const entry = file[binding.environmentTemplateId]
