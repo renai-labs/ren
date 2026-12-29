@@ -255,6 +255,16 @@ const handFailure = (value: unknown, depth = 0): HandError.Failed | undefined =>
     .find(Boolean)
 }
 
+export const handToolError = (error: Tool.Error) => {
+  const failure = handFailure(error.error)
+  if (!failure) return error
+  return new Tool.Error({
+    message: error.message.includes(failure.message) ? error.message : `${error.message}: ${failure.message}`,
+    ...(Predicate.isNotUndefined(error.error) && { error: error.error }),
+    metadata: { ...error.metadata, hand: Schema.encodeSync(HandError.Metadata)(failure) },
+  })
+}
+
 export const refresh = Effect.fn("RenPlugin.refresh")(function* (
   endpointId: string,
   credential: Credential.OAuth,
@@ -348,16 +358,7 @@ export const make = (
         if (Option.isSome(connections))
           yield* tool.hook("execute.after", (event) =>
             Effect.sync(() => {
-              if (event.status !== "error") return
-              const failure = handFailure(event.error.error)
-              if (!failure) return
-              event.error = new Tool.Error({
-                message: event.error.message.includes(failure.message)
-                  ? event.error.message
-                  : `${event.error.message}: ${failure.message}`,
-                ...(Predicate.isNotUndefined(event.error.error) && { error: event.error.error }),
-                metadata: { ...event.error.metadata, hand: Schema.encodeSync(HandError.Metadata)(failure) },
-              })
+              if (event.status === "error") event.error = handToolError(event.error)
             }),
           )
         const folder = context.location.directory
