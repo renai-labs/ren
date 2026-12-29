@@ -686,6 +686,17 @@ export const layer = Layer.effect(
       return yield* MachineRows.writeHands(database, (transaction) =>
         Effect.gen(function* () {
           yield* MachineRows.lockHands(transaction, [placement.sessionId])
+          const chat = yield* transaction
+            .select({ id: chats.id })
+            .from(chats)
+            .where(
+              and(
+                eq(chats.id, placement.sessionId),
+                eq(chats.space_id, placement.spaceId),
+                eq(chats.organization_id, placement.organizationId),
+              ),
+            )
+          if (!chat.length) return yield* new Changed({ message: "The chat no longer belongs to this space." })
           const provider = yield* checkAvailable(transaction, placement, machineTemplateId)
           const inserted = yield* transaction
             .insert(sessions)
