@@ -90,7 +90,11 @@ export const transition = Effect.fnUntraced(function* (
   run: number,
   revision?: number,
 ) {
-  if (mode === "legacy") return { legacyRun: run }
+  if (mode === "legacy") {
+    if (!revision || revision !== stored.legacyServer?.revision)
+      return yield* new Unpublished({ message: "The verified server does not match the frozen revision" })
+    return { legacyRun: run }
+  }
   if (mode !== "forward" || stored.parts || stored.legacyServer || !stored.bundles) return {}
   if (!revision) return yield* new Unpublished({ message: "Cannot freeze the previous server revision" })
   return { legacyServer: { revision, sha256: fingerprint(stored.bundles) } }
