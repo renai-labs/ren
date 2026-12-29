@@ -19,7 +19,7 @@ export const StartBody = Session.StartInput.mapFields((fields) => ({
   ...Struct.omit(fields, ["hand"]),
   directory: Schema.optionalKey(
     Hand.Directory.annotate({
-      description: "The session’s directory on its environment. Only a session with an environment has one.",
+      description: "The session’s directory on its hand. Only a session with a hand has one.",
     }),
   ),
 })).annotate({ identifier: "Brain.StartBody" })

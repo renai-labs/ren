@@ -3,7 +3,7 @@ export * as Hands from "./hands.js"
 import { HandProvider } from "./hand-provider.js"
 import { Observability } from "@ren/schema/observability"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
-import type { HandToken } from "@ren/hand-api/hand-token"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import type { Brain } from "@ren/schema/brain"
@@ -11,7 +11,7 @@ import { MachineTemplate } from "@ren/schema/machine-template"
 import { Hand } from "@ren/schema/hand"
 import type { Session } from "@ren/schema/session"
 import { Bundle } from "@ren/schema/bundle"
-import type { Machine } from "@ren/schema/machine"
+import { Machine } from "@ren/schema/machine"
 import type { Space } from "@ren/schema/space"
 import {
   and,
@@ -39,7 +39,7 @@ import { Deployment } from "./deployment.js"
 import { DurableRunner } from "./durable-runner.js"
 import { MachineNetwork } from "./machine-network.js"
 import { MachineLifecycle } from "./machine-lifecycle.js"
-import { SandboxEgress } from "./sandbox-egress.js"
+import { MachineEgress } from "./machine-egress.js"
 import { MachineProvider } from "./machine-provider.js"
 import { Signer } from "./signer.js"
 
@@ -102,18 +102,18 @@ export interface Interface {
     applied: Applied,
     options?: { readonly unreachable?: boolean },
   ) => Effect.Effect<Hand.Access, NotFound | Unavailable | Starting>
-  // oxlint-disable-next-line ren/no-comments -- A turn, or a file or diff request, of each chat: a chat that holds a place on its machine keeps it for 3 more days. An expired place is taken again only at the chat's next access, when the machine has room.
+  // oxlint-disable-next-line ren/no-comments -- A turn, or a file or diff request, of each chat: a chat that holds a reservation on its machine keeps it for 3 more days. An expired reservation is taken again only at the chat's next access, when the machine has room.
   readonly renew: (sessionIds: ReadonlyArray<Session.ID>) => Effect.Effect<void>
   readonly keepAwake: (sessionIds: ReadonlyArray<Session.ID>, lastProgressAt: Date) => Effect.Effect<void>
   readonly refreshNetworks: (spaceId: Space.ID) => Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- The hosts the machines of a remote hand's template answer on. A brain with a host list must reach them.
   readonly handHosts: (environmentTemplateId: MachineTemplate.ID) => Effect.Effect<ReadonlyArray<string>>
-  // oxlint-disable-next-line ren/no-comments -- Daily: destroys each hand machine that no chat holds a place on and that runs no work, with its files. Then destroys the hand sandboxes that no row knows at their generation: a row that is gone or replaced, or a create that half worked.
+  // oxlint-disable-next-line ren/no-comments -- Daily: destroys each hand machine that no chat has a reservation on and that runs no work, with its files. Then destroys the hand machines that no row knows at their generation: a row that is gone or replaced, or a create that half worked.
   readonly cleanup: Effect.Effect<void>
   // oxlint-disable-next-line ren/no-comments -- A shutdown of the space: destroys each of its hand machines with their files. Its chats keep their bindings and get new machines at their next access. Returns what it could not destroy.
   readonly shutdown: (spaceId: Space.ID) => Effect.Effect<ReadonlyArray<string>>
   readonly executorVariables: (
-    environmentId: Hand.ID,
+    machineId: Machine.ID,
     generation: number,
   ) => Effect.Effect<Readonly<Record<string, string>>>
 }
@@ -133,16 +133,17 @@ export class Starting extends Schema.TaggedError<Starting>()("Hands.Starting", {
 // oxlint-disable-next-line ren/no-comments -- An access waits this long for a hand's machine, under the 10 s for which Ren's server keeps a quiet connection (server main.ts, idleTimeout). A hand that takes longer answers Starting, and the brain asks again.
 export const startingAfter = Duration.seconds(5)
 
-// oxlint-disable-next-line ren/no-comments -- How long a chat holds its place on a hand machine after its last turn or file request.
+// oxlint-disable-next-line ren/no-comments -- How long a chat keeps its reservation on a hand machine after its last turn or file request.
 export const reservation = Duration.days(3)
 
+// oxlint-disable-next-line ren/no-comments -- The payload is stored, and a server of another version can run it, so its field keeps its name.
 const HandRun = DurableRunner.make("HandRun", {
-  payload: { environmentId: Hand.ID, epoch: Schema.Int },
+  payload: { environmentId: Machine.ID, epoch: Schema.Int },
   idempotencyKey: (payload) => `hand:${payload.environmentId}:${payload.epoch}`,
 })
 
 const templates = Database.Schema.environment_template
-const environments = Database.Schema.environment
+const table = Database.Schema.environment
 
 const sessions = Database.Schema.session_environment
 const spaces = Database.Schema.space
@@ -152,7 +153,7 @@ const isAvailable = (organizationId: Auth.OrganizationID) =>
 
 // oxlint-disable-next-line ren/no-comments -- Where Ren reaches a remote hand's machine; its generation tells the brain when the files are new.
 interface Target {
-  readonly environmentId: Hand.ID
+  readonly machineId: Machine.ID
   readonly url: string
   readonly generation: number
   readonly egress: boolean
@@ -178,9 +179,9 @@ export const layer = Layer.effect(
       )
     const registry = yield* HandProvider.Registry
     // oxlint-disable-next-line ren/no-comments -- A remote hand goes through the egress as a brain does, with its own proxy login, so its processes get placeholders that work.
-    const sandboxEgress = yield* SandboxEgress.Service
-    const isBehindEgress = (provider: MachineProvider.Provider) => sandboxEgress.enabled && provider.canEgress
-    const sandboxVariables = yield* Deployment.sandboxVariables
+    const machineEgress = yield* MachineEgress.Service
+    const isBehindEgress = (provider: MachineProvider.Provider) => machineEgress.enabled && provider.canEgress
+    const machineVariables = yield* Deployment.machineVariables
     // oxlint-disable-next-line ren/no-comments -- A chat's folder on a remote hand is fixed when the chat starts, from the provider's workspace.
     const workspaceIn = (provider: Option.Option<MachineProvider.Provider>) =>
       Option.getOrElse(
@@ -190,12 +191,12 @@ export const layer = Layer.effect(
     const directoryOf = (provider: MachineProvider.Provider, sessionId: Session.ID) =>
       `${workspaceIn(Option.some(provider))}/${sessionId}`
     const signer = yield* Signer.Service
-    const signingKeys = signer.publicKeys("environment").pipe(
+    const signingKeys = signer.publicKeys("hand").pipe(
       Effect.map((publicKeys) => ({ publicKeys })),
       Effect.orDie,
     )
     const signToken = (claims: Omit<HandToken.Claims, "typ" | "kid">) =>
-      signer.sign("environment", { ...claims, typ: "environment" }).pipe(Effect.orDie)
+      signer.sign("hand", HandToken.payload(claims)).pipe(Effect.orDie)
 
     const expiry = Effect.map(Clock.currentTimeMillis, (now) =>
       Math.floor((now + Duration.toMillis(config.lifetime)) / 1000),
@@ -233,7 +234,7 @@ export const layer = Layer.effect(
             .select({
               spaceId: sessions.space_id,
               environmentTemplateId: sessions.environment_template_id,
-              environmentId: sessions.environment_id,
+              machineId: sessions.environment_id,
               target: sessions.target,
               reservedUntil: sessions.reserved_until,
               generation: sessions.generation,
@@ -246,7 +247,7 @@ export const layer = Layer.effect(
             .for("update", { of: sessions })
           const session = sessionRows.at(0)
           if (!session) return yield* new NotFound({ message: `Session ${subject.sessionId} has no environment` })
-          // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last place at once.
+          // oxlint-disable-next-line ren/no-comments -- The template lock orders every assign and cleanup of its machines, on every Ren: two chats never take the last reservation at once.
           const templateRows = yield* transaction
             .select()
             .from(templates)
@@ -257,38 +258,38 @@ export const layer = Layer.effect(
             return yield* new NotFound({
               message: `The environment template of session ${subject.sessionId} is archived`,
             })
-          // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the places that other chats hold on each now.
+          // oxlint-disable-next-line ren/no-comments -- The machines of the chat's version in its space, oldest first, with the reservations that other chats hold on each now.
           const held = alias(sessions, "held")
           const machines = yield* transaction
-            .select({ id: environments.id, held: count(held.session_id) })
-            .from(environments)
+            .select({ id: table.id, held: count(held.session_id) })
+            .from(table)
             .leftJoin(
               held,
               and(
-                eq(held.environment_id, environments.id),
+                eq(held.environment_id, table.id),
                 gt(held.reserved_until, at),
                 ne(held.session_id, subject.sessionId),
               ),
             )
             .where(
               and(
-                eq(environments.environment_template_id, template.id),
-                eq(environments.space_id, session.spaceId),
-                eq(environments.target, session.target),
+                eq(table.environment_template_id, template.id),
+                eq(table.space_id, session.spaceId),
+                eq(table.target, session.target),
               ),
             )
-            .groupBy(environments.id, environments.created_at)
-            .orderBy(asc(environments.created_at))
+            .groupBy(table.id, table.created_at)
+            .orderBy(asc(table.created_at))
           const hasRoom = (machine: { readonly held: number }) => machine.held < template.sessions_per_environment
-          const current = machines.find((machine) => machine.id === session.environmentId)
-          // oxlint-disable-next-line ren/no-comments -- A chat keeps its machine while it holds its place there, also when the template now allows fewer chats per machine; with an expired place, only while the machine has room.
+          const current = machines.find((machine) => machine.id === session.machineId)
+          // oxlint-disable-next-line ren/no-comments -- A chat keeps its machine while it holds its reservation there, also when the template now allows fewer chats per machine; with an expired reservation, only while the machine has room.
           const isKept = current && ((session.reservedUntil && session.reservedUntil > at) || hasRoom(current))
-          const environmentId = isKept
+          const machineId = isKept
             ? current.id
             : (machines.find(hasRoom)?.id ??
               (yield* Effect.gen(function* () {
-                const id = Hand.ID.create()
-                yield* transaction.insert(environments).values({
+                const id = Machine.ID.create()
+                yield* transaction.insert(table).values({
                   id,
                   environment_template_id: template.id,
                   space_id: session.spaceId,
@@ -299,32 +300,32 @@ export const layer = Layer.effect(
           yield* transaction
             .update(sessions)
             .set({
-              environment_id: environmentId,
+              environment_id: machineId,
               reserved_until: MachineLifecycle.later(at, reservation),
             })
             .where(eq(sessions.session_id, subject.sessionId))
-          const environment = yield* transaction
-            .select({ binding: environments.binding })
-            .from(environments)
-            .where(eq(environments.id, environmentId))
+          const machine = yield* transaction
+            .select({ binding: table.binding })
+            .from(table)
+            .where(eq(table.id, machineId))
           return {
             template,
-            environmentId,
-            providerBinding: environment.at(0)?.binding ?? null,
+            machineId,
+            providerBinding: machine.at(0)?.binding ?? null,
             generation: session.generation,
             brainId: session.brainId,
             spaceId: session.spaceId,
           }
         }),
       )
-    }, Observability.Trace.environmentAssign)
+    }, Observability.Trace.handAssign)
 
     const http = yield* HttpClient.HttpClient
     const code = yield* Bundles.Service
     const network = yield* MachineNetwork.Service
     const renUrl = yield* Deployment.renUrl
 
-    type Row = MachineLifecycle.Row<Hand.ID> & {
+    type Row = MachineLifecycle.Row<Machine.ID> & {
       readonly environment_template_id: MachineTemplate.ID
       readonly target: Machine.Version
       readonly bundles: Readonly<Record<"dependencies" | "executor", string>> | null
@@ -340,21 +341,21 @@ export const layer = Layer.effect(
       return { dependencies: versions.dependencies, executor: versions.executor }
     }
 
-    const find = (environmentId: Hand.ID) =>
+    const find = (machineId: Machine.ID) =>
       database.db
-        .select({ environment: environments, organizationId: templates.organization_id, provider: templates.provider })
-        .from(environments)
-        .innerJoin(templates, eq(templates.id, environments.environment_template_id))
-        .where(eq(environments.id, environmentId))
+        .select({ machine: table, organizationId: templates.organization_id, provider: templates.provider })
+        .from(table)
+        .innerJoin(templates, eq(templates.id, table.environment_template_id))
+        .where(eq(table.id, machineId))
         .pipe(
           Effect.orDie,
           Effect.flatMap((rows) => {
             const found = rows.at(0)
             if (!found) return Effect.succeedNone
-            const spaceId = found.environment.space_id
-            if (!spaceId) return Effect.die(new Error(`Environment ${environmentId} has no space`))
+            const spaceId = found.machine.space_id
+            if (!spaceId) return Effect.die(new Error(`Hand ${machineId} has no space`))
             return Effect.succeedSome({
-              ...found.environment,
+              ...found.machine,
               space_id: spaceId,
               organization_id: found.organizationId,
               provider: found.provider,
@@ -362,37 +363,36 @@ export const layer = Layer.effect(
           }),
         )
 
-    const read = (environmentId: Hand.ID) =>
+    const read = (machineId: Machine.ID) =>
       Effect.flatMap(
-        find(environmentId),
+        find(machineId),
         Option.match({
-          onNone: () => Effect.die(new Error(`Environment ${environmentId} does not exist`)),
+          onNone: () => Effect.die(new Error(`Hand ${machineId} does not exist`)),
           onSome: Effect.succeed,
         }),
       )
 
     // oxlint-disable-next-line ren/no-comments -- The provider and the labels of a hand come from its template and space, so only its own columns change.
     const update = (
-      environmentId: Hand.ID,
-      values: Partial<MachineLifecycle.Row<Hand.ID>>,
-      only?: Pick<MachineLifecycle.Row<Hand.ID>, "phase" | "generation">,
+      machineId: Machine.ID,
+      values: Partial<MachineLifecycle.Row<Machine.ID>>,
+      only?: Pick<MachineLifecycle.Row<Machine.ID>, "phase" | "generation">,
     ) =>
       database.db
-        .update(environments)
+        .update(table)
         .set(Struct.omit(values, ["id", "organization_id", "space_id", "provider"]))
         .where(
           and(
-            eq(environments.id, environmentId),
-            only && eq(environments.phase, only.phase),
-            only && eq(environments.generation, only.generation),
+            eq(table.id, machineId),
+            only && eq(table.phase, only.phase),
+            only && eq(table.generation, only.generation),
           ),
         )
         .pipe(Effect.orDie, Effect.asVoid)
 
     const providerOf = (row: Row) =>
       Option.match(row.provider ? registry.get(row.provider) : Option.none(), {
-        onNone: () =>
-          Effect.die(new Error(`Environment ${row.id} runs on ${row.provider}, which this Ren does not register`)),
+        onNone: () => Effect.die(new Error(`Hand ${row.id} runs on ${row.provider}, which this Ren does not register`)),
         onSome: Effect.succeed,
       })
 
@@ -423,9 +423,9 @@ export const layer = Layer.effect(
     const engine = yield* WorkflowEngine.WorkflowEngine
 
     // oxlint-disable-next-line ren/no-comments -- A remote hand's machine: the state machine of a brain's, with the executor's answer as its ready check.
-    const hands = MachineLifecycle.make<Hand.ID, Row, Target, never>({
+    const hands = MachineLifecycle.make<Machine.ID, Row, Target, never>({
       kind: "hand",
-      egress: sandboxEgress,
+      egress: machineEgress,
       workload: (row) => ({ kind: "hand", id: row.id, generation: row.generation }),
       providerOf,
       bootWithin: MachineLifecycle.timing.boot,
@@ -440,18 +440,18 @@ export const layer = Layer.effect(
           keep_alive_until: null,
           phase: "creating",
         }),
-      forceReplace: (environmentId, generation) =>
+      forceReplace: (machineId, generation) =>
         database.db
-          .update(environments)
+          .update(table)
           .set({ phase: "replacing" })
           .where(
             and(
-              eq(environments.id, environmentId),
-              eq(environments.generation, generation),
-              notInArray(environments.phase, ["creating", "replacing"]),
+              eq(table.id, machineId),
+              eq(table.generation, generation),
+              notInArray(table.phase, ["creating", "replacing"]),
             ),
           )
-          .returning({ id: environments.id })
+          .returning({ id: table.id })
           .pipe(
             Effect.orDie,
             Effect.map((rows) => rows.length > 0),
@@ -466,7 +466,7 @@ export const layer = Layer.effect(
         const bundles = yield* currentBundles
         const variables = {
           ...ExecutorVariables.make(row.id, keys.publicKeys, { generation: row.generation }),
-          ...sandboxVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
+          ...machineVariables({ "ren.organization.id": row.organization_id, "ren.space.id": row.space_id }),
           REN_HAND: "1",
           ...Option.match(renUrl, { onNone: () => ({}), onSome: (url) => ({ REN_URL: url }) }),
           ...(Option.isSome(bundles) && {
@@ -476,9 +476,9 @@ export const layer = Layer.effect(
         return {
           variables,
           created: database.db
-            .update(environments)
+            .update(table)
             .set({ bundles: Option.getOrNull(Option.map(bundles, versionsOf)) })
-            .where(eq(environments.id, row.id))
+            .where(eq(table.id, row.id))
             .pipe(Effect.orDie, Effect.asVoid),
         }
       }),
@@ -487,7 +487,7 @@ export const layer = Layer.effect(
       appliedHosts: (row) => Effect.map(desiredSetupOf(row), (desired) => desired.hosts),
       target: (row) =>
         Option.map(Option.fromNullishOr(row.url), (url) => ({
-          environmentId: row.id,
+          machineId: row.id,
           url,
           generation: row.generation,
           egress: row.egress,
@@ -523,20 +523,20 @@ export const layer = Layer.effect(
       DurableRunner.supervise(`hand:${payload.environmentId}`, hands.run(payload.environmentId)).pipe(
         Effect.andThen(
           database.db
-            .update(environments)
+            .update(table)
             .set({ run_epoch: payload.epoch + 1 })
-            .where(and(eq(environments.id, payload.environmentId), eq(environments.run_epoch, payload.epoch)))
+            .where(and(eq(table.id, payload.environmentId), eq(table.run_epoch, payload.epoch)))
             .pipe(Effect.orDie),
         ),
       ),
     )
 
-    // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a place meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
+    // oxlint-disable-next-line ren/no-comments -- Deletes each hand machine where `where` holds, under its template's lock as an assign takes it, so a chat that takes a reservation meanwhile keeps its machine. Then destroys it with its files. Returns what it could not destroy; the daily cleanup tries again.
     const remove = Effect.fnUntraced(function* (where: SQL | undefined) {
       const found = yield* database.db
-        .select({ id: environments.id, templateId: templates.id, provider: templates.provider })
-        .from(environments)
-        .innerJoin(templates, eq(templates.id, environments.environment_template_id))
+        .select({ id: table.id, templateId: templates.id, provider: templates.provider })
+        .from(table)
+        .innerJoin(templates, eq(templates.id, table.environment_template_id))
         .where(where)
         .pipe(Effect.orDie)
       const removed = yield* Effect.forEach(found, (machine) =>
@@ -549,9 +549,9 @@ export const layer = Layer.effect(
                 .where(eq(templates.id, machine.templateId))
                 .for("update")
               const deleted = yield* transaction
-                .delete(environments)
-                .where(and(eq(environments.id, machine.id), where))
-                .returning({ binding: environments.binding })
+                .delete(table)
+                .where(and(eq(table.id, machine.id), where))
+                .returning({ binding: table.binding })
               return deleted.map((row) => ({ id: machine.id, provider: machine.provider, binding: row.binding }))
             }),
           )
@@ -560,7 +560,7 @@ export const layer = Layer.effect(
       return yield* Effect.forEach(
         removed.flat(),
         Effect.fnUntraced(function* (machine) {
-          yield* sandboxEgress.retire({ kind: "hand", id: machine.id })
+          yield* machineEgress.retire({ kind: "hand", id: machine.id })
           const provider = registry.get(machine.provider)
           if (!machine.binding || Option.isNone(provider)) return []
           return yield* provider.value.destroy(machine.binding).pipe(
@@ -572,23 +572,22 @@ export const layer = Layer.effect(
     })
 
     // oxlint-disable-next-line ren/no-comments -- An access waits up to startingAfter for the machine's run that it started, then reads the machine again.
-    const ready = Effect.fnUntraced(function* (environmentId: Hand.ID) {
-      const first = yield* hands.access(environmentId)
+    const ready = Effect.fnUntraced(function* (machineId: Machine.ID) {
+      const first = yield* hands.access(machineId)
       if (first._tag === "Ready") return first.target
       if (first._tag === "Failed") return yield* new Unavailable({ message: first.reason })
       if (first._tag === "Stopped")
-        return yield* new Unavailable({ message: `The environment ${environmentId} is stopped` })
-      const row = yield* read(environmentId)
-      yield* DurableRunner.join(HandRun, { environmentId, epoch: row.run_epoch }).pipe(
+        return yield* new Unavailable({ message: `The environment ${machineId} is stopped` })
+      const row = yield* read(machineId)
+      yield* DurableRunner.join(HandRun, { environmentId: machineId, epoch: row.run_epoch }).pipe(
         Effect.provideService(WorkflowEngine.WorkflowEngine, engine),
         Effect.timeoutOption(startingAfter),
       )
-      const next = yield* hands.access(environmentId)
+      const next = yield* hands.access(machineId)
       if (next._tag === "Ready") return next.target
       if (next._tag === "Failed") return yield* new Unavailable({ message: next.reason })
-      if (next._tag === "Stopped")
-        return yield* new Unavailable({ message: `The environment ${environmentId} is stopped` })
-      return yield* new Starting({ message: `The environment ${environmentId} is ${next.phase}` })
+      if (next._tag === "Stopped") return yield* new Unavailable({ message: `The environment ${machineId} is stopped` })
+      return yield* new Starting({ message: `The environment ${machineId} is ${next.phase}` })
     })
 
     const ownAccess = Effect.fnUntraced(function* (subject: Subject, hand: Hand) {
@@ -598,7 +597,7 @@ export const layer = Layer.effect(
         url: new URL(hand.url),
         token: Redacted.make(
           yield* signToken({
-            environment: Hand.ofBrain(hand.brainId),
+            machine: Machine.ofBrain(hand.brainId),
             brain: hand.brainId,
             generation: hand.generation,
             exp,
@@ -635,8 +634,8 @@ export const layer = Layer.effect(
         })
       const assigned = yield* assign(subject)
       // oxlint-disable-next-line ren/no-comments -- The brain could not reach this hand; a gone or frozen machine is replaced, a running one kept.
-      if (options.unreachable) yield* hands.check(assigned.environmentId)
-      const target = yield* ready(assigned.environmentId).pipe(
+      if (options.unreachable) yield* hands.check(assigned.machineId)
+      const target = yield* ready(assigned.machineId).pipe(
         Effect.catchTag("Hands.Unavailable", (error) =>
           Effect.fail(
             new Unavailable({
@@ -651,7 +650,7 @@ export const layer = Layer.effect(
         url: new URL(target.url),
         token: Redacted.make(
           yield* signToken({
-            environment: assigned.environmentId,
+            machine: assigned.machineId,
             brain: assigned.brainId,
             generation: target.generation,
             exp,
@@ -660,7 +659,7 @@ export const layer = Layer.effect(
         expiresAt: DateTime.makeUnsafe(exp * 1000),
         generation: target.generation,
         egress: target.egress,
-        // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the environment shares.
+        // oxlint-disable-next-line ren/no-comments -- The folder beside the session folders, which every session on the machine shares.
         sharedDirectory: `${workspaceIn(provider)}/.ren`,
       } satisfies Hand.Access
     })
@@ -819,28 +818,28 @@ export const layer = Layer.effect(
         if (sessionIds.length === 0) return
         const at = new Date(yield* Clock.currentTimeMillis)
         const awake = yield* database.db
-          .selectDistinct({ environment: environments })
+          .selectDistinct({ machine: table })
           .from(sessions)
-          .innerJoin(environments, eq(environments.id, sessions.environment_id))
+          .innerJoin(table, eq(table.id, sessions.environment_id))
           .where(
             and(
               inArray(sessions.session_id, [...sessionIds]),
-              eq(environments.phase, "ready"),
-              gt(environments.keep_alive_until, at),
+              eq(table.phase, "ready"),
+              gt(table.keep_alive_until, at),
             ),
           )
           .pipe(Effect.orDie)
         yield* Effect.forEach(
           awake,
           Effect.fnUntraced(function* (found) {
-            const row = yield* read(found.environment.id)
+            const row = yield* read(found.machine.id)
             yield* hands.keepAwake({ ...row, last_progress_at: lastProgressAt }, { isBusy: false, hasBackground: true })
           }),
           { discard: true },
         )
       }),
       shutdown: Effect.fn("Hands.shutdown")(function* (spaceId: Space.ID) {
-        return yield* remove(eq(environments.space_id, spaceId))
+        return yield* remove(eq(table.space_id, spaceId))
       }),
       cleanup: Effect.gen(function* () {
         const at = new Date(yield* Clock.currentTimeMillis)
@@ -849,9 +848,9 @@ export const layer = Layer.effect(
             database.db
               .select({ id: sessions.session_id })
               .from(sessions)
-              .where(and(eq(sessions.environment_id, environments.id), gt(sessions.reserved_until, at))),
+              .where(and(eq(sessions.environment_id, table.id), gt(sessions.reserved_until, at))),
           ),
-          or(isNull(environments.keep_alive_until), lte(environments.keep_alive_until, at)),
+          or(isNull(table.keep_alive_until), lte(table.keep_alive_until, at)),
         )
         yield* remove(isUnused).pipe(
           Effect.flatMap((problems) =>
@@ -860,12 +859,12 @@ export const layer = Layer.effect(
         )
         yield* MachineProvider.destroyStray(registry.providers, "hand", (ids) =>
           database.db
-            .select({ id: environments.id, generation: environments.generation })
-            .from(environments)
+            .select({ id: table.id, generation: table.generation })
+            .from(table)
             .where(
               inArray(
-                environments.id,
-                ids.map((id) => Hand.ID.make(id)),
+                table.id,
+                ids.map((id) => Machine.ID.make(id)),
               ),
             )
             .pipe(
@@ -876,15 +875,15 @@ export const layer = Layer.effect(
       }).pipe(Effect.withSpan("Hands.cleanup")),
       refreshNetworks: Effect.fn("Hands.refreshNetworks")(function* (spaceId: Space.ID) {
         const awake = yield* database.db
-          .select({ id: environments.id })
-          .from(environments)
-          .where(and(eq(environments.space_id, spaceId), eq(environments.phase, "ready")))
+          .select({ id: table.id })
+          .from(table)
+          .where(and(eq(table.space_id, spaceId), eq(table.phase, "ready")))
           .pipe(Effect.orDie)
         yield* Effect.forEach(awake, (row) => hands.refreshNetwork(row.id), { discard: true })
       }),
-      executorVariables: Effect.fn("Hands.executorVariables")(function* (environmentId: Hand.ID, generation: number) {
+      executorVariables: Effect.fn("Hands.executorVariables")(function* (machineId: Machine.ID, generation: number) {
         const keys = yield* signingKeys
-        return ExecutorVariables.make(environmentId, keys.publicKeys, { generation })
+        return ExecutorVariables.make(machineId, keys.publicKeys, { generation })
       }),
     })
   }),

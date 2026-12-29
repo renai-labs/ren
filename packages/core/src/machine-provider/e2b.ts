@@ -404,7 +404,7 @@ export const provider = Effect.gen(function* () {
       )
       return { binding, url: urlOf(binding) }
     }),
-    connect: Effect.fn("E2BSandbox.connect")(function* (binding, network) {
+    resume: Effect.fn("E2BSandbox.resume")(function* (binding, network) {
       const response = yield* send(
         "connect",
         HttpClientRequest.post(`/sandboxes/${binding.sandboxId}/connect`).pipe(
@@ -417,8 +417,8 @@ export const provider = Effect.gen(function* () {
       return { url: urlOf(binding) }
     }),
     // oxlint-disable-next-line ren/no-comments -- The image is a tag of the template's own E2B template, named by a hash of the system image and the config, so a config built before gives its image at once.
-    build: {
-      start: Effect.fn("E2BSandbox.build.start")(function* (input) {
+    images: {
+      start: Effect.fn("E2BSandbox.images.start")(function* (input) {
         const name = `ren-template-${Identifier.suffix(input.environmentTemplateId).toLowerCase()}`
         const tag = new Bun.CryptoHasher("sha256")
           .update(`${config.template}\0${JSON.stringify(input.config)}`)
@@ -466,7 +466,7 @@ export const provider = Effect.gen(function* () {
         return { _tag: "Building", id: JSON.stringify({ ...requested, image }) } as const
       }),
       // oxlint-disable-next-line ren/no-comments -- The last lines of the build log say which package or command failed; the admin sees them as the template's build error.
-      status: Effect.fn("E2BSandbox.build.status")(function* (id) {
+      status: Effect.fn("E2BSandbox.images.status")(function* (id) {
         const build = yield* decode("build", Started)(id)
         const response = yield* send(
           "build status",
@@ -509,7 +509,7 @@ export const provider = Effect.gen(function* () {
       yield* strict("kill", response)
     }),
     status,
-    lastSample: Effect.fn("E2BSandbox.lastSample")(function* (binding) {
+    samples: Effect.fn("E2BSandbox.samples")(function* (binding) {
       const since = DateTime.subtractDuration(yield* DateTime.now, sampleWindow)
       const response = yield* send(
         "metrics",
@@ -536,7 +536,7 @@ export const provider = Effect.gen(function* () {
         }),
       )
     }),
-    metered: Effect.fn("E2BSandbox.metered")(function* (since) {
+    usage: Effect.fn("E2BSandbox.usage")(function* (since) {
       const older = (run: Run) => Option.exists(since, (time) => DateTime.isLessThan(run.timestamp, time))
       const runsFrom = (offset: number): Effect.Effect<ReadonlyArray<Run>, MachineProvider.Failed> =>
         Effect.flatMap(page(offset), (runs) =>
@@ -580,7 +580,7 @@ export const provider = Effect.gen(function* () {
     list: list({}, "running,paused").pipe(
       Effect.map((sandboxes) =>
         sandboxes.flatMap((sandbox) => {
-          // oxlint-disable-next-line ren/no-comments -- As in metered: a sandbox from before `kind` is a brain's.
+          // oxlint-disable-next-line ren/no-comments -- As in usage: a sandbox from before `kind` is a brain's.
           const workload = Schema.decodeUnknownOption(Workload.Info)({
             kind: sandbox.metadata?.kind ?? "brain",
             id: sandbox.metadata?.brain,

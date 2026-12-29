@@ -81,7 +81,7 @@ describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
         const replaced = yield* provider.create({ ...input, labels: { ...input.labels, generation: 2 } })
         yield* Effect.addFinalizer(() => provider.destroy(replaced.binding).pipe(Effect.ignore))
         expect(replaced.binding).not.toEqual(binding)
-        const url = (yield* provider.connect(binding, MachineProvider.unrestricted)).url
+        const url = (yield* provider.resume(binding, MachineProvider.unrestricted)).url
         const answer = yield* Effect.tryPromise(() => fetch(url).then((response) => response.text())).pipe(
           Effect.retry({ times: 50, schedule: Schedule.spaced("200 millis") }),
         )
@@ -96,7 +96,7 @@ describe.skipIf(!hasDocker)("the self-hosted Docker provider", () => {
         )
         yield* provider.destroy(binding)
         yield* provider.destroy(binding)
-        expect((yield* provider.connect(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
+        expect((yield* provider.resume(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
           "MachineProvider.Gone",
         )
       }),

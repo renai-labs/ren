@@ -1,4 +1,4 @@
-export * as FrozenSandbox from "./frozen-sandbox.js"
+export * as FrozenMachine from "./frozen-machine.js"
 
 import { TestHand, Relay } from "@ren/executor/testing"
 import { Effect } from "effect"

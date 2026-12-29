@@ -1,7 +1,7 @@
 import { expect } from "bun:test"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -14,9 +14,9 @@ import { SkillSource } from "../src/skill/source.js"
 import { TestAccess } from "./lib/access.js"
 import { TestGitHub } from "./lib/github.js"
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 const encoder = new TextEncoder()
 
@@ -25,7 +25,7 @@ const copiesOf = Effect.fnUntraced(function* () {
   const directory = join(workspace, sessionId)
   const accessOf = (generation: number) =>
     Effect.flatMap(TestHand.url, (url) =>
-      TestHand.access({ url, environmentId, brain: Brain.ofSession(sessionId), directory, generation }),
+      TestHand.access({ url, machineId, brain: Brain.ofSession(sessionId), directory, generation }),
     )
   const context = yield* Layer.build(TestAccess.memory(new Map([[sessionId, yield* accessOf(1)]])))
   const connections = Context.get(
@@ -42,11 +42,11 @@ const copiesOf = Effect.fnUntraced(function* () {
         Context.get(context, TestAccess.Memory).set(sessionId, access),
       ).pipe(Effect.andThen(connections.release(sessionId))),
     move: Effect.gen(function* () {
-      const nextId = Hand.ID.create()
-      const next = yield* Layer.build(Layer.fresh(TestHand.layer({ environmentId: nextId, workspace })))
+      const nextId = Machine.ID.create()
+      const next = yield* Layer.build(Layer.fresh(TestHand.layer({ machineId: nextId, workspace })))
       const access = yield* TestHand.access({
         url: yield* TestHand.url.pipe(Effect.provide(next)),
-        environmentId: nextId,
+        machineId: nextId,
         brain: Brain.ofSession(sessionId),
         directory,
         generation: 1,
@@ -69,7 +69,7 @@ const read = (path: string) => Effect.promise(() => Bun.file(path).text())
 
 const exists = (path: string) => Effect.promise(() => Bun.file(path).exists())
 
-it.live("puts inline files on the environment once, and a copy that fails leaves nothing behind", () =>
+it.live("puts inline files on the hand once, and a copy that fails leaves nothing behind", () =>
   Effect.gen(function* () {
     const session = yield* copiesOf()
     const target = join(session.directory, ".ren", "skills", "forms", "r1")
@@ -90,7 +90,7 @@ it.live("puts inline files on the environment once, and a copy that fails leaves
   }),
 )
 
-it.live("the environment downloads a private GitHub skill's folder at its commit itself", () =>
+it.live("the hand downloads a private GitHub skill's folder at its commit itself", () =>
   Effect.gen(function* () {
     const github = yield* TestGitHub.make({ isPrivate: true })
     const first = yield* github.commit({
@@ -145,7 +145,7 @@ it.live(
     }),
 )
 
-it.live("a mount on an environment that cannot mount fails at once, and is tried again at the next turn", () =>
+it.live("a mount on a hand that cannot mount fails at once, and is tried again at the next turn", () =>
   Effect.gen(function* () {
     const session = yield* copiesOf()
     const item: HandCopies.Item = {
@@ -214,7 +214,7 @@ it.live("a copy that a chat deletes comes back after turnStarted and for a new g
   }),
 )
 
-it.live("moving to another environment at generation 1 copies required files again", () =>
+it.live("moving to another hand at generation 1 copies required files again", () =>
   Effect.gen(function* () {
     const session = yield* copiesOf()
     const target = join(session.directory, ".ren", "skills", "move", "r1")

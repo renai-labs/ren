@@ -630,7 +630,7 @@ describe("brain runs", () => {
           .update(Database.Schema.space)
           .set({
             hand_placement: "remote",
-            environment_template_id: yield* Seed.environmentTemplate(found.organizationId),
+            environment_template_id: yield* Seed.machineTemplate(found.organizationId),
           })
           .where(eq(Database.Schema.space.id, found.spaceId))
       }),
@@ -649,7 +649,7 @@ describe("brain runs", () => {
     const brainTemplate = await runs.database.runPromise(
       Effect.gen(function* () {
         const db = yield* Database.Service
-        const id = yield* Seed.environmentTemplate(found.organizationId, { provider: "local" })
+        const id = yield* Seed.machineTemplate(found.organizationId, { provider: "local" })
         yield* db.db
           .update(Database.Schema.environment_template)
           .set({ image: "brain-image", image_config: { label: "brain" }, build_status: "ready" })
@@ -658,7 +658,7 @@ describe("brain runs", () => {
           .update(Database.Schema.space)
           .set({
             hand_placement: "remote",
-            environment_template_id: yield* Seed.environmentTemplate(found.organizationId),
+            environment_template_id: yield* Seed.machineTemplate(found.organizationId),
             brain_template_id: id,
           })
           .where(eq(Database.Schema.space.id, found.spaceId))

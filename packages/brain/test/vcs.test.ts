@@ -3,7 +3,7 @@ import { TestAccess } from "./lib/access.js"
 import { HandConnections } from "../src/hand/connections.js"
 import { TestHand, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -13,9 +13,9 @@ import { join } from "node:path"
 import { RenVcs } from "../src/harness/opencode/vcs.js"
 import { RenWorkspaceDriver } from "../src/harness/opencode/workspace-driver.js"
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-vcs-")))
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 const repository = async (folder: string) => {
   await mkdir(folder, { recursive: true })
@@ -28,7 +28,7 @@ const repository = async (folder: string) => {
 const spawnerFor = Effect.fnUntraced(function* (sessionId: Session.ID) {
   const access = yield* TestHand.access({
     url: yield* TestHand.url,
-    environmentId,
+    machineId,
     brain: Brain.ofSession(sessionId),
     directory: join(workspace, sessionId),
   })

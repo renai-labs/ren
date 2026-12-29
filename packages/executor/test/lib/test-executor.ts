@@ -1,25 +1,24 @@
-export * as TestSandbox from "./sandbox.js"
+export * as TestExecutor from "./test-executor.js"
 
 import { BunServices } from "@effect/platform-bun"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandApi } from "@ren/hand-api/hand-api"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { ConfigProvider, Effect, Layer, Stream } from "effect"
 import { mkdtemp, realpath } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Executor } from "../../src/executor.js"
-import { Sandbox } from "../../src/sandbox.js"
 
 export const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-executor-")))
 
-export const layer = Sandbox.layer.pipe(
+export const layer = Executor.layer.pipe(
   Layer.provide(BunServices.layer),
   Layer.provide(
     ConfigProvider.layer(
       ConfigProvider.fromUnknown({
-        EXECUTOR_ENVIRONMENT_ID: Hand.ID.create(),
+        EXECUTOR_ENVIRONMENT_ID: Machine.ID.create(),
         EXECUTOR_WORKSPACE: workspace,
         EXECUTOR_SETUP_DIRECTORY: await mkdtemp(join(tmpdir(), "ren-setup-")),
         ...(process.env.SHELL && { SHELL: process.env.SHELL }),

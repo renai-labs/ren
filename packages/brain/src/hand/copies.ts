@@ -14,7 +14,7 @@ export interface File {
   readonly bytes: Uint8Array
 }
 
-// oxlint-disable-next-line ren/no-comments -- The environment downloads an archive itself, so its bytes never pass through the brain. The archive and inline forms fill a staging folder that moves into place, so a folder that exists is complete.
+// oxlint-disable-next-line ren/no-comments -- The hand downloads an archive itself, so its bytes never pass through the brain. The archive and inline forms fill a staging folder that moves into place, so a folder that exists is complete.
 export type Copy =
   | { readonly type: "archive"; readonly unpack: Omit<HandApi.UnpackInput, "path"> }
   | { readonly type: "inline"; readonly files: ReadonlyArray<File> }
@@ -96,8 +96,8 @@ export const make = (connections: HandConnections.Interface, sessionId: Session.
     ensure: <I extends Item>(items: ReadonlyArray<I>) =>
       connections.connect(sessionId).pipe(
         Effect.flatMap((connection) => {
-          if (connection.hello.environmentId !== copied.destination || connection.generation !== copied.generation) {
-            copied.destination = connection.hello.environmentId
+          if (connection.hello.machineId !== copied.destination || connection.generation !== copied.generation) {
+            copied.destination = connection.hello.machineId
             copied.generation = connection.generation
             copied.paths.clear()
           }

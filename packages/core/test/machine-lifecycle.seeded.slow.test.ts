@@ -56,9 +56,9 @@ const faulty = () => {
       return {
         ...provider,
         status: (binding) => (faults.status ? unknown : provider.status(binding)),
-        lastSample: Option.map(
-          provider.lastSample,
-          (lastSample) => (binding: Schema.Json) => (faults.status ? unknown : lastSample(binding)),
+        samples: Option.map(
+          provider.samples,
+          (samples) => (binding: Schema.Json) => (faults.status ? unknown : samples(binding)),
         ),
         list: Effect.suspend(() =>
           faults.partialList ? Effect.map(provider.list, (all) => all.slice(1)) : provider.list,

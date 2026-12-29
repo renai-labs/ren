@@ -1,6 +1,5 @@
 import type { Auth } from "@ren/schema/auth"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { MachineProvider } from "@ren/schema/machine-provider"
 import { Primitive } from "@ren/schema/primitive"
@@ -67,7 +66,7 @@ export const environment_template = pgTable(
 export const environment = pgTable(
   "environment",
   {
-    id: text().$type<Hand.ID>().primaryKey(),
+    id: text().$type<Machine.ID>().primaryKey(),
     environment_template_id: text()
       .$type<MachineTemplate.ID>()
       .notNull()
@@ -123,7 +122,7 @@ export const session_environment = pgTable(
       .notNull()
       .references(() => environment_template.id, { onDelete: "cascade" }),
     environment_id: text()
-      .$type<Hand.ID>()
+      .$type<Machine.ID>()
       .references(() => environment.id, { onDelete: "set null" }),
     generation: integer().default(1).notNull(),
     // oxlint-disable-next-line ren/no-comments -- The template version of the hand the chat's brain applied. The chat gets a machine of this version only.

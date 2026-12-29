@@ -1,4 +1,4 @@
-export * as SandboxEgress from "./sandbox-egress.js"
+export * as MachineEgress from "./machine-egress.js"
 
 import { Auth } from "@ren/schema/auth"
 import type { Workload } from "@ren/schema/workload"
@@ -8,7 +8,7 @@ import { EgressControl } from "./egress-control.js"
 import { Envelope } from "./envelope.js"
 import { MachineProvider } from "./machine-provider.js"
 
-export class ForwardUnavailable extends Schema.TaggedError<ForwardUnavailable>()("SandboxEgress.ForwardUnavailable", {
+export class ForwardUnavailable extends Schema.TaggedError<ForwardUnavailable>()("MachineEgress.ForwardUnavailable", {
   message: Schema.String,
 }) {}
 
@@ -26,7 +26,7 @@ export interface Interface {
   readonly enabled: boolean
 }
 
-export class Service extends Context.Service<Service, Interface>()("@ren/core/SandboxEgress") {}
+export class Service extends Context.Service<Service, Interface>()("@ren/core/MachineEgress") {}
 
 export const layerNone = Layer.succeed(
   Service,
@@ -72,14 +72,14 @@ export const layer = Layer.effect(
         ),
         Effect.orDie,
       )
-    const retire = Effect.fn("SandboxEgress.retire")(function* (workload: Pick<Workload.Info, "kind" | "id">) {
+    const retire = Effect.fn("MachineEgress.retire")(function* (workload: Pick<Workload.Info, "kind" | "id">) {
       const revoked = yield* callers.revoke({ kind: workload.kind, id: workload.id })
       yield* Effect.forEach(revoked.logins, (login) => control.invalidate({ login }), { discard: true })
     })
     return Service.of({
       enabled: true,
       retire,
-      trafficFor: Effect.fn("SandboxEgress.trafficFor")(function* (machine, machineCan) {
+      trafficFor: Effect.fn("MachineEgress.trafficFor")(function* (machine, machineCan) {
         if (!machineCan.egress) return MachineProvider.noEgressTraffic
         const kept = yield* callers.placement(machine)
         const placement = Option.isSome(kept)

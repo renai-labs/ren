@@ -24,7 +24,7 @@ const actions = [
   "ren-down",
   "short-token",
   "restart-brain",
-  "cut-environment",
+  "cut-hand",
   "cut-user",
   "issuer-503",
   "provider-503",
@@ -39,18 +39,18 @@ interface Sent {
 describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and network faults (U2, U3)", () => {
   const lane: {
     stack?: Stack.Instance
-    environment?: Stack.Hand
+    hand?: Stack.Hand
     session?: Awaited<ReturnType<Stack.Instance["session"]>>
   } = {}
 
   const current = () => {
-    if (!lane.stack || !lane.environment) throw new Error("the stack did not start")
-    return { stack: lane.stack, environment: lane.environment }
+    if (!lane.stack || !lane.hand) throw new Error("the stack did not start")
+    return { stack: lane.stack, hand: lane.hand }
   }
 
   beforeAll(async () => {
     lane.stack = await Stack.start()
-    lane.environment = await lane.stack.environment("lifecycle-chaos")
+    lane.hand = await lane.stack.hand("lifecycle-chaos")
   }, 180_000)
 
   afterAll(() => lane.stack?.dispose())
@@ -59,11 +59,11 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
     `seed %i: ${length} faults end every turn, keep each message once and each effect at most once`,
     async (seed) => {
       const stack = current().stack
-      const environment = current().environment
+      const hand = current().hand
       const random = Wait.random("lifecycle", seed)
       const access = () => stack.access(Stack.freshKey("lifecycle"), Date.now() + 4 * 60_000)
       stack.ren.refresh(() => ({ type: "grant", access: access() }))
-      const session = await stack.session({ models: access(), environment })
+      const session = await stack.session({ models: access(), hand })
       lane.session = session
       const rules: Array<FaultProxy.Rule> = []
       const healing: Array<Promise<void>> = []
@@ -92,28 +92,28 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
         "send-text": () => send([ModelProvider.text("plain")], undefined),
         queue: () => send([ModelProvider.text("queued")], undefined, "queue"),
         "freeze-executor": async () => {
-          await environment.instance.freeze()
-          later(random.integer(2_000, 12_000), () => environment.instance.thaw())
+          await hand.instance.freeze()
+          later(random.integer(2_000, 12_000), () => hand.instance.thaw())
         },
-        "kill-executor": () => environment.instance.restart(),
+        "kill-executor": () => hand.instance.restart(),
         "replace-executor": async () => {
-          await environment.instance.replace()
-          environment.retarget()
-          environment.publish(environment.generation() + 1)
+          await hand.instance.replace()
+          hand.retarget()
+          hand.publish(hand.generation() + 1)
         },
         "black-hole-executor": async () => {
-          environment.proxy.partition(true)
-          later(random.integer(2_000, 10_000), () => environment.proxy.partition(false))
+          hand.proxy.partition(true)
+          later(random.integer(2_000, 10_000), () => hand.proxy.partition(false))
         },
         "ren-down": async () => {
           stack.renProxy.partition(true)
           later(random.integer(2_000, 10_000), () => stack.renProxy.partition(false))
         },
         "short-token": async () => {
-          environment.publish(environment.generation(), 20_000)
+          hand.publish(hand.generation(), 20_000)
         },
         "restart-brain": () => stack.restartBrain(),
-        "cut-environment": async () => void environment.proxy.cutAll(),
+        "cut-hand": async () => void hand.proxy.cutAll(),
         "cut-user": async () => void stack.brainProxy.cutAll(),
         "issuer-503": async () =>
           void rules.push(
@@ -136,16 +136,16 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
       }, Promise.resolve([]))
       for (const rule of rules) rule.cancel()
       await Promise.all(healing)
-      await environment.instance.thaw()
-      environment.proxy.partition(false)
+      await hand.instance.thaw()
+      hand.proxy.partition(false)
       stack.renProxy.partition(false)
-      environment.publish(environment.generation(), 3_600_000)
+      hand.publish(hand.generation(), 3_600_000)
       await session.closed(240_000)
       const read = await session.messages()
       const accepted = sent.filter((entry) => entry.accepted)
       expect(accepted.map((entry) => SessionDriver.occurrences(read, entry.messageId))).toEqual(accepted.map(() => 1))
       const counts = await Promise.all(
-        sent.flatMap((entry) => (entry.marker ? [Ledger.count(environment.instance, entry.marker)] : [])),
+        sent.flatMap((entry) => (entry.marker ? [Ledger.count(hand.instance, entry.marker)] : [])),
       )
       expect(counts.filter((count) => count > 1)).toEqual([])
     },
@@ -155,7 +155,7 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
   test("after the seeded faults the session runs a new tool call once", async () => {
     const session = lane.session
     if (!session) throw new Error("no seeded sequence ran")
-    const environment = current().environment
+    const hand = current().hand
     const recovered = Ledger.marker("recovered")
     // ast-grep-ignore: no-test-sleep -- a brain asks Ren again at most 30 seconds after Ren last failed
     await Bun.sleep(31_000)
@@ -165,6 +165,6 @@ describe.skipIf(Platform.wrangler !== undefined)("seeded process, lifecycle and 
     )
     await turn.script.called(2, 60_000)
     await session.settled(60_000)
-    expect(await Ledger.count(environment.instance, recovered)).toBe(1)
+    expect(await Ledger.count(hand.instance, recovered)).toBe(1)
   }, 300_000)
 })

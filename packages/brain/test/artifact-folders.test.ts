@@ -1,7 +1,7 @@
 import { expect, setDefaultTimeout } from "bun:test"
 import { TestGitHub } from "./lib/github.js"
 import { TestHand, testEffect } from "@ren/executor/testing"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Effect, Option } from "effect"
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -11,12 +11,12 @@ import { FakeRen } from "./lib/ren.js"
 
 setDefaultTimeout(60_000)
 
-const environmentId = Hand.ID.create()
-const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
-const it = testEffect(TestHand.layer({ environmentId, workspace }))
+const machineId = Machine.ID.create()
+const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
+const it = testEffect(TestHand.layer({ machineId, workspace }))
 
 it.live(
-  "a chat publishes a folder with binary files from its environment and reads it back byte for byte, and the executor unpacks the brain's own archive of inline files",
+  "a chat publishes a folder with binary files from its hand and reads it back byte for byte, and the executor unpacks the brain's own archive of inline files",
   () =>
     Effect.gen(function* () {
       const ren = yield* Effect.acquireRelease(
@@ -26,7 +26,7 @@ it.live(
       const github = yield* TestGitHub.make({ repo: `docs-${crypto.randomUUID().slice(0, 8)}` })
       const chat = yield* Effect.flatMap(TestHand.url, (url) =>
         ReferenceChat.open(
-          { url, environmentId, directoryOf: (sessionId) => join(workspace, sessionId) },
+          { url, machineId, directoryOf: (sessionId) => join(workspace, sessionId) },
           github,
           {},
           undefined,

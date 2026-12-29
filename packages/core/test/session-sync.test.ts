@@ -513,7 +513,7 @@ describe("SessionSync", () => {
   it.live("a chat is saved when the result of a background command has a zero byte or half an emoji", () =>
     Effect.gen(function* () {
       const sync = yield* SessionSync.Service
-      const { host, rootId } = yield* tree()
+      const { caller, rootId } = yield* tree()
       const result = JSON.stringify({ text: "zero \u0000 and half \ud83d", metadata: { source: "background" } })
       const message = SyncFixture.message(rootId, "msg_1", 1, { type: "synthetic", data: result })
       const queued = {
@@ -525,16 +525,18 @@ describe("SessionSync", () => {
         enqueued_seq: 2,
         time_created: SyncFixture.now,
       }
-      const upload = yield* sync.startUpload(host, rootId, { harness: "opencode", parentId: null })
-      yield* sync.uploadMessages(host, rootId, upload, [message])
-      yield* sync.commit(host, rootId, upload, {
+      const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+      yield* sync.uploadMessages(caller, rootId, upload, [message])
+      yield* sync.commit(caller, rootId, upload, {
         session: SyncFixture.session(rootId),
         seq: 2,
         ids: [message.id],
         inbox: [queued],
       })
-      expect((yield* sync.restore(host, rootId)).flatMap((chat) => chat.inbox.map((row) => row.id))).toEqual(["msg_2"])
-      expect((yield* pages(host, rootId)).map((row) => row.id)).toEqual(["msg_1"])
+      expect((yield* sync.restore(caller, rootId)).flatMap((chat) => chat.inbox.map((row) => row.id))).toEqual([
+        "msg_2",
+      ])
+      expect((yield* pages(caller, rootId)).map((row) => row.id)).toEqual(["msg_1"])
     }),
   )
 

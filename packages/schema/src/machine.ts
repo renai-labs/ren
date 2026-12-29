@@ -1,7 +1,17 @@
 export * as Machine from "./machine.js"
 
 import { Schema } from "effect"
+import { Brain } from "./brain.js"
+import { Identifier } from "./identifier.js"
 import { MachineTemplate } from "./machine-template.js"
+
+export const ID = Identifier.make("env", "Machine.ID")
+export type ID = typeof ID.Type
+
+export const ofBrain = (brainId: Brain.ID) => ID.make(`env_${Identifier.suffix(brainId)}`)
+
+// oxlint-disable-next-line ren/no-comments -- The brain that runs on this machine too: the opposite of ofBrain.
+export const brainOf = (machineId: ID) => Brain.ID.make(`brn_${Identifier.suffix(machineId)}`)
 
 export const Phase = Schema.Literals([
   "creating",

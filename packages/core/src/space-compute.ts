@@ -83,7 +83,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const database = yield* Database.Service
-    const environments = yield* Hands.Service
+    const hands = yield* Hands.Service
     const brainProviders = yield* BrainProvider.Registry
     const deploymentProvider = Option.getOrNull(
       Option.map(BrainProvider.defaultOf(brainProviders), (provider) => provider.info.id),
@@ -112,7 +112,7 @@ export const layer = Layer.effect(
           config: template.imageConfig ?? template.config,
           system: template.system,
         },
-        workspace: environments.workspaceOf(template.provider),
+        workspace: hands.workspaceOf(template.provider),
       }
     })
 
@@ -201,7 +201,7 @@ export const layer = Layer.effect(
               ...(options.machine === "new" && { hand_placement: decided.hand.placement }),
             })
             .where(eq(brains.id, brainId))
-          yield* environments.apply(transaction, brainId, decided.hand)
+          yield* hands.apply(transaction, brainId, decided.hand)
           return decided
         }),
       )

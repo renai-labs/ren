@@ -244,7 +244,7 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.Vers
   system: null,
 })
 
-export const environmentTemplate = Effect.fnUntraced(function* (
+export const machineTemplate = Effect.fnUntraced(function* (
   organizationId: Auth.OrganizationID,
   options: {
     readonly id?: MachineTemplate.ID

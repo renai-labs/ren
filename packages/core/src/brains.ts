@@ -163,7 +163,7 @@ export const StartRun = DurableRunner.make("StartRun", {
 })
 
 // oxlint-disable-next-line ren/no-comments -- One note for every replace that stopped a chat, forced or planned (a template change at a wake): what the model lost, not why.
-const replacedSandbox = {
+const replacedMachine = {
   description: "Ren replaced the sandbox",
   source: "brain",
   text:
@@ -183,7 +183,7 @@ export const layer = Layer.effect(
     const models = yield* Models.Service
     const credentialEnv = yield* CredentialEnv.Service
     const settings = yield* Settings.Service
-    const environments = yield* Hands.Service
+    const hands = yield* Hands.Service
     const compute = yield* SpaceCompute.Service
     const drives = yield* Drives.Service
     const brainHost = yield* BrainHost.Service
@@ -307,12 +307,12 @@ export const layer = Layer.effect(
       const hand = (yield* compute.appliedOrApply(placement.brainId)).hand
       const colocated =
         hand.placement === "colocated"
-          ? yield* environments.findDirectory(subject, yield* appliedOf(placement.brainId, hand))
+          ? yield* hands.findDirectory(subject, yield* appliedOf(placement.brainId, hand))
           : Option.none()
       const binding =
         hand.placement === "remote"
           ? Option.some(
-              yield* environments
+              yield* hands
                 .bind({ ...subject, spaceId: placement.spaceId }, hand.version)
                 .pipe(Effect.mapError((error) => new BrainRejectedError({ message: error.message }))),
             )
@@ -338,7 +338,7 @@ export const layer = Layer.effect(
         Effect.catchTag("SyncUnavailableError", (cause) => Effect.fail(new BrainHost.BrainUnavailable({ cause }))),
         Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(placement.brainId)),
         Effect.tapErrorTag("BrainRejectedError", () =>
-          Option.exists(binding, (found) => found.isNew) ? environments.unbind(subject) : Effect.void,
+          Option.exists(binding, (found) => found.isNew) ? hands.unbind(subject) : Effect.void,
         ),
       )
     })
@@ -389,11 +389,11 @@ export const layer = Layer.effect(
               send({
                 sessionId: each.sessionId,
                 messageId: each.messageId,
-                prompt: { text: replacedSandbox.text },
+                prompt: { text: replacedMachine.text },
                 // oxlint-disable-next-line ren/no-comments -- A steer is delivered before queued messages, so the model reads that its files may be gone before it acts on a message that waited.
                 delivery: "steer",
                 sender: { userId: each.createdBy },
-                synthetic: { description: replacedSandbox.description, source: replacedSandbox.source },
+                synthetic: { description: replacedMachine.description, source: replacedMachine.source },
               }),
             ),
             Effect.catchTag(["SessionNotStartedError", "BrainRejectedError"], (error) =>
@@ -416,7 +416,7 @@ export const layer = Layer.effect(
       )
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A chat that a lost sandbox stopped continues at once, with no person or call needed: the note starts the replace and tells the model what it lost. A repeated loss fails the chats instead, and marks none. A pull from the new machine sends what is still marked, also after a Ren restart.
+    // oxlint-disable-next-line ren/no-comments -- A chat that a lost machine stopped continues at once, with no person or call needed: the note starts the replace and tells the model what it lost. A repeated loss fails the chats instead, and marks none. A pull from the new machine sends what is still marked, also after a Ren restart.
     yield* brainHost.onInterrupted((interrupted) =>
       interrupted.repeated ? Effect.void : continueMarked(interrupted.brainId),
     )
@@ -583,10 +583,8 @@ export const layer = Layer.effect(
           .where(eq(Database.Schema.brain.id, caller.brainId))
           .pipe(Effect.orDie)
         yield* brainHost.observe(caller.brainId, request.sessions)
-        // oxlint-disable-next-line ren/no-comments -- A chat in a turn, or whose files or diff a person asked for, keeps its place on its hand. A pull alone does not.
-        yield* environments.renew(
-          request.sessions.flatMap((session) => (session.busy || session.touched ? [session.id] : [])),
-        )
+        // oxlint-disable-next-line ren/no-comments -- A chat in a turn, or whose files or diff a person asked for, keeps its reservation on its hand. A pull alone does not.
+        yield* hands.renew(request.sessions.flatMap((session) => (session.busy || session.touched ? [session.id] : [])))
         const roots = request.roots ?? []
         const kept =
           roots.length === 0
@@ -608,7 +606,7 @@ export const layer = Layer.effect(
         // oxlint-disable-next-line ren/no-comments -- Every answer comes from the hand the brain applied at its start or wake, never from a newer space setting: tools, folders and drives change together at the next wake.
         const applied = yield* compute.appliedOrApply(caller.brainId)
         const tools = yield* appliedOf(caller.brainId, applied.hand)
-        const capabilities = yield* environments.capabilities(
+        const capabilities = yield* hands.capabilities(
           caller.organizationId,
           pulled.chats.map((chat) => chat.id),
           tools,
@@ -622,7 +620,7 @@ export const layer = Layer.effect(
         const directories = new Map(
           yield* Effect.forEach(hasHand ? pulled.chats : [], (chat) =>
             Effect.map(
-              environments.findDirectory({ sessionId: chat.id, organizationId: caller.organizationId }, tools),
+              hands.findDirectory({ sessionId: chat.id, organizationId: caller.organizationId }, tools),
               (directory) => [chat.id, directory] as const,
             ),
           ),
@@ -672,7 +670,7 @@ export const layer = Layer.effect(
       ) {
         const subject = yield* inBrain(caller, sessionId)
         const tools = yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand)
-        return yield* environments.access(subject, tools, options).pipe(
+        return yield* hands.access(subject, tools, options).pipe(
           Effect.catchTags({
             "Hands.NotFound": (error) => Effect.fail(new HandNotFoundError({ message: error.message })),
             "Hands.Unavailable": (error) => Effect.fail(new HandUnavailableError({ message: error.message })),
@@ -682,14 +680,14 @@ export const layer = Layer.effect(
       }),
       directoryOf: Effect.fn("Brains.directoryOf")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
         const subject = yield* inBrain(caller, sessionId)
-        return yield* environments.findDirectory(
+        return yield* hands.findDirectory(
           subject,
           yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand),
         )
       }),
       renewHand: Effect.fn("Brains.renewHand")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
-        // oxlint-disable-next-line ren/no-comments -- A brain calls it at the end of each turn: the turn keeps the chat's place on its hand.
-        yield* environments.renew([(yield* inBrain(caller, sessionId)).sessionId])
+        // oxlint-disable-next-line ren/no-comments -- A brain calls it at the end of each turn: the turn keeps the chat's reservation on its hand.
+        yield* hands.renew([(yield* inBrain(caller, sessionId)).sessionId])
       }),
     })
   }),

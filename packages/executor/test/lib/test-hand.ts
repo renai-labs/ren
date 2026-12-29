@@ -5,11 +5,11 @@ import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import type { Brain } from "@ren/schema/brain"
 import type { Hand } from "@ren/schema/hand"
+import type { Machine } from "@ren/schema/machine"
 import { ConfigProvider, DateTime, Effect, Layer, Redacted, Schema, Struct } from "effect"
 import { HttpRouter, HttpServer } from "effect/http"
 import { join } from "node:path"
 import { Executor } from "../../src/executor.js"
-import { Sandbox } from "../../src/sandbox.js"
 import { Server } from "../../src/server.js"
 
 export const keys = await Effect.runPromise(Signature.generate("test"))
@@ -41,24 +41,24 @@ export const rooted = (root: string) =>
         mkdir: (path) => executor.mkdir(under(path)),
       })
     }),
-  ).pipe(Layer.provide(Sandbox.layer))
+  ).pipe(Layer.provide(Executor.layer))
 
 export const layer = (options: {
-  readonly environmentId: Hand.ID
+  readonly machineId: Machine.ID
   readonly workspace: string
-  readonly executor?: typeof Sandbox.layer
+  readonly executor?: typeof Executor.layer
   readonly publicKeys?: readonly [Signature.PublicKey, ...ReadonlyArray<Signature.PublicKey>]
   readonly generation?: number
 }) =>
   HttpRouter.serve(Server.layer, { disableListenLog: true, disableLogger: true }).pipe(
     Layer.provide(HttpServer.layerServices),
     Layer.provide(Server.withoutHttpSpans),
-    Layer.provide(options.executor ?? Sandbox.layer),
+    Layer.provide(options.executor ?? Executor.layer),
     Layer.provide(BunServices.layer),
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          EXECUTOR_ENVIRONMENT_ID: options.environmentId,
+          EXECUTOR_ENVIRONMENT_ID: options.machineId,
           EXECUTOR_WORKSPACE: options.workspace,
           EXECUTOR_SETUP_DIRECTORY: `${options.workspace}.setup`,
           ENVIRONMENT_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(options.publicKeys ?? [keys.publicKey]),
@@ -73,7 +73,7 @@ export const url = Effect.map(HttpServer.HttpServer, (server) => HttpServer.form
 
 export const access = Effect.fnUntraced(function* (options: {
   readonly url: string
-  readonly environmentId: Hand.ID
+  readonly machineId: Machine.ID
   readonly directory: string
   readonly brain: Brain.ID
   readonly lifetimeMs?: number
@@ -87,7 +87,7 @@ export const access = Effect.fnUntraced(function* (options: {
     url: new URL(options.url),
     token: Redacted.make(
       yield* HandToken.sign(keys.privateKey, {
-        environment: options.environmentId,
+        machine: options.machineId,
         brain: options.brain,
         generation: options.generation ?? 1,
         exp: Math.floor(DateTime.toEpochMillis(expiresAt) / 1000),

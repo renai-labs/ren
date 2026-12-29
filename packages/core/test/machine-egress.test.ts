@@ -8,7 +8,7 @@ import { CredentialCallers } from "../src/credential-callers.js"
 import { EgressControl } from "../src/egress-control.js"
 import { Envelope } from "../src/envelope.js"
 import { MachineProvider } from "../src/machine-provider.js"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { Signer } from "../src/signer.js"
 import { testEffect } from "./lib/effect.js"
 import { Seed } from "./lib/seed.js"
@@ -42,7 +42,7 @@ const config = (envelope: boolean) =>
   )
 
 const layer = (options: { readonly envelope: boolean }) =>
-  SandboxEgress.layer.pipe(
+  MachineEgress.layer.pipe(
     Layer.provideMerge(CredentialCallers.layer),
     Layer.provideMerge(Layer.mergeAll(Signer.layerLocal, Envelope.layerLocal, EgressControl.layerHttp)),
     Layer.provideMerge(Testing.layer),
@@ -52,7 +52,7 @@ const layer = (options: { readonly envelope: boolean }) =>
 
 const it = testEffect(layer({ envelope: true }))
 
-describe("SandboxEgress", () => {
+describe("MachineEgress", () => {
   it.live("Ren does not start with an egress but no ENVELOPE_KEYS, so no brain waits forever in creating", () =>
     Effect.gen(function* () {
       const built = yield* Effect.promise(() =>
@@ -65,19 +65,19 @@ describe("SandboxEgress", () => {
 
   it.live("retire revokes the brain's proxy login at once and tells the egress to close its connections", () =>
     Effect.gen(function* () {
-      const sandboxEgress = yield* SandboxEgress.Service
+      const machineEgress = yield* MachineEgress.Service
       const callers = yield* CredentialCallers.Service
       const owner = yield* Seed.owner()
       const brainId = Brain.ID.create()
       yield* Seed.session({ ...owner, brainId })
-      const traffic = yield* sandboxEgress.trafficFor(
+      const traffic = yield* machineEgress.trafficFor(
         { workload: { kind: "brain", id: brainId, generation: 1 }, organizationId: owner.organizationId },
         { egress: true, forward: true },
       )
       const proxy = MachineProvider.proxyOf(traffic)
       if (Option.isNone(proxy)) return yield* Effect.die(new Error("expected a proxy"))
       invalidations.length = 0
-      yield* sandboxEgress.retire({ kind: "brain", id: brainId })
+      yield* machineEgress.retire({ kind: "brain", id: brainId })
       expect(
         yield* callers.verify({ kind: "ProxyLogin", username: proxy.value.username, password: proxy.value.password }),
       ).toEqual({ ok: false, reason: "generation_retired" })
@@ -95,14 +95,14 @@ describe("SandboxEgress", () => {
         yield* Seed.session({ ...owner, brainId })
         const egressWith = (config: Readonly<Record<string, string>>) =>
           Layer.build(
-            Layer.fresh(SandboxEgress.layer).pipe(
+            Layer.fresh(MachineEgress.layer).pipe(
               Layer.provide(
                 ConfigProvider.layer(
                   ConfigProvider.fromUnknown({ EGRESS_PROXY_ADDRESS: "egress.example.com:1080", ...config }),
                 ),
               ),
             ),
-          ).pipe(Effect.map((context) => Context.get(context, SandboxEgress.Service)))
+          ).pipe(Effect.map((context) => Context.get(context, MachineEgress.Service)))
         const forwardUrl = "https://egress.ren.test"
         const split = yield* egressWith({ EGRESS_MODE: "split", EGRESS_FORWARD_URL: forwardUrl })
         const proxy = yield* egressWith({ EGRESS_MODE: "proxy", EGRESS_FORWARD_URL: forwardUrl })
@@ -122,7 +122,7 @@ describe("SandboxEgress", () => {
         const switched = yield* proxy.trafficFor(machine(1), can)
         expect(entryOf(switched).username).toBe(entryOf(first).username)
         expect((yield* Effect.flip(withoutUrl.trafficFor(machine(1), can)))._tag).toBe(
-          "SandboxEgress.ForwardUnavailable",
+          "MachineEgress.ForwardUnavailable",
         )
 
         expect((yield* proxy.trafficFor(machine(2), can))._tag).toBe("All")

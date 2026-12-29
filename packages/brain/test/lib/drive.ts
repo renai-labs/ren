@@ -2,7 +2,7 @@ export * as TestDrive from "./drive.js"
 
 import { TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import { Context, Effect, Layer } from "effect"
 import { FetchHttpClient } from "effect/http"
@@ -14,11 +14,11 @@ import { HandConnections } from "../../src/hand/connections.js"
 import { DriveFiles } from "../../src/reference/drive-files.js"
 import { TestAccess } from "./access.js"
 
-const environmentId = Hand.ID.create()
+const machineId = Machine.ID.create()
 
-export const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-environment-")))
+export const workspace = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-")))
 
-export const layer = TestHand.layer({ environmentId, workspace })
+export const layer = TestHand.layer({ machineId, workspace })
 
 export const pdf = (bytes: number) =>
   new Uint8Array([...new TextEncoder().encode("%PDF-1.7\n"), ...new Uint8Array(bytes)])
@@ -37,7 +37,7 @@ export const driveOf = Effect.fnUntraced(function* (files: Readonly<Record<strin
   const access = yield* Effect.flatMap(TestHand.url, (url) =>
     TestHand.access({
       url,
-      environmentId,
+      machineId,
       brain: Brain.ofSession(sessionId),
       directory: join(workspace, sessionId),
       generation: 1,

@@ -61,7 +61,7 @@ const machines = Layer.mergeAll(
     Effect.map(
       TestProvider.make({
         id: "built",
-        build: {
+        images: {
           start: (config) => Effect.succeed({ _tag: "Building", id: config.label }),
           status: (id) => Effect.succeed({ _tag: "Building", id }),
         },

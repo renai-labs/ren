@@ -5,7 +5,7 @@ import { HandToken } from "@ren/hand-api/hand-token"
 import { HandClient } from "@ren/hand-api/hand-client"
 import { Image, TestHand } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Auth } from "@ren/schema/auth"
 import { Space } from "@ren/schema/space"
 import { Effect, Layer, Option } from "effect"
@@ -18,25 +18,25 @@ const hasDocker = Bun.spawnSync(["docker", "info"], { stdout: "ignore", stderr: 
 
 const it = testEffect(Layer.mergeAll(BunServices.layer, FetchHttpClient.layer))
 
-describe.skipIf(!hasDocker)("the Docker environment provider", () => {
+describe.skipIf(!hasDocker)("the Docker machine provider", () => {
   it.live(
-    "makes one container for an environment's generation however often it is asked, a new one for the next generation, serves Ren's executor there, and destroys it",
+    "makes one container for a machine's generation however often it is asked, a new one for the next generation, serves Ren's executor there, and destroys it",
     () =>
       Effect.gen(function* () {
         const provider = yield* Docker.provider
         const image = yield* Effect.promise(Image.build)
         const config = yield* provider.check({ image, memoryMiB: 512 })
-        const environmentId = Hand.ID.create()
+        const machineId = Machine.ID.create()
         const input = {
           labels: {
             kind: "hand" as const,
-            id: environmentId,
+            id: machineId,
             generation: 1,
             organizationId: Auth.OrganizationID.create(),
             spaceId: Space.ID.create(),
           },
           config,
-          variables: ExecutorVariables.make(environmentId, [TestHand.keys.publicKey]),
+          variables: ExecutorVariables.make(machineId, [TestHand.keys.publicKey]),
           image: Option.none(),
           network: MachineProvider.unrestricted,
         }
@@ -49,21 +49,21 @@ describe.skipIf(!hasDocker)("the Docker environment provider", () => {
         const replaced = yield* provider.create({ ...input, labels: { ...input.labels, generation: 2 } })
         yield* Effect.addFinalizer(() => provider.destroy(replaced.binding).pipe(Effect.ignore))
         expect(replaced.binding).not.toEqual(binding)
-        const url = new URL((yield* provider.connect(binding, MachineProvider.unrestricted)).url)
+        const url = new URL((yield* provider.resume(binding, MachineProvider.unrestricted)).url)
         const token = yield* HandToken.sign(TestHand.keys.privateKey, {
-          environment: environmentId,
+          machine: machineId,
           brain: Brain.ID.create(),
           exp: Math.floor(Date.now() / 1000) + 60,
         })
         const client = yield* HandClient.make({ url, token: Effect.succeed(token) })
         const hello = yield* client["executor.hello"]()
-        expect(hello.environmentId).toBe(environmentId)
+        expect(hello.machineId).toBe(machineId)
         const written = new TextEncoder().encode("written by the executor")
         yield* client["files.write"]({ path: "session/note.txt", bytes: written })
         expect((yield* client["files.read"]({ path: "session/note.txt" })).bytes).toEqual(written)
         yield* provider.destroy(binding)
         yield* provider.destroy(binding)
-        expect((yield* provider.connect(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
+        expect((yield* provider.resume(binding, MachineProvider.unrestricted).pipe(Effect.flip))._tag).toBe(
           "MachineProvider.Gone",
         )
       }),

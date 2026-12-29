@@ -2,7 +2,7 @@ export * as HandApi from "./hand-api.js"
 
 import { Credential } from "@ren/schema/credential"
 import { Drive } from "@ren/schema/drive"
-import { Hand } from "@ren/schema/hand"
+import { Machine } from "@ren/schema/machine"
 import { Identifier } from "@ren/schema/identifier"
 import { Packages } from "@ren/schema/packages"
 import { Primitive } from "@ren/schema/primitive"
@@ -40,7 +40,7 @@ export interface Hello extends Schema.Schema.Type<typeof Hello> {}
 export const Hello = Schema.Struct({
   protocol: Schema.Int,
   version: Schema.String,
-  environmentId: Hand.ID,
+  machineId: Machine.ID,
   os: Schema.String,
   arch: Schema.String,
   shells: Schema.optionalKey(
@@ -51,7 +51,9 @@ export const Hello = Schema.Struct({
   mount: Schema.optionalKey(
     Schema.Boolean.annotate({ description: "Whether this machine has rclone and a usable /dev/fuse." }),
   ),
-}).annotate({ identifier: "Executor.Hello" })
+})
+  .pipe(Schema.encodeKeys({ machineId: "environmentId" }))
+  .annotate({ identifier: "Executor.Hello" })
 
 export interface SpawnInput extends Schema.Schema.Type<typeof SpawnInput> {}
 export const SpawnInput = Schema.Struct({

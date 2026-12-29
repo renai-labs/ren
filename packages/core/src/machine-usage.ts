@@ -1,4 +1,4 @@
-export * as SandboxUsage from "./sandbox-usage.js"
+export * as MachineUsage from "./machine-usage.js"
 
 import { HandProvider } from "./hand-provider.js"
 import { Database } from "@ren/db/database"
@@ -15,12 +15,13 @@ export interface Interface {
   readonly sweep: Effect.Effect<void, MachineProvider.Failed | Usage.Unavailable>
 }
 
-export class Service extends Context.Service<Service, Interface>()("@ren/core/SandboxUsage") {}
+export class Service extends Context.Service<Service, Interface>()("@ren/core/MachineUsage") {}
 
 const every = Duration.minutes(5)
 
 const overlap = Duration.minutes(10)
 
+// oxlint-disable-next-line ren/no-comments -- The name and the key of a run are stored, and servers of two versions run together during a deploy, so both keep the old word.
 const SweepRun = DurableRunner.make("SandboxUsage", {
   payload: { slot: Schema.String },
   idempotencyKey: (payload) => `sandbox-usage:${payload.slot}`,
@@ -55,7 +56,7 @@ export const layer = Layer.effect(
         onNone: () => kept,
         onSome: (row) => DateTime.max(DateTime.subtractDuration(DateTime.fromDateUnsafe(row.time), overlap), kept),
       })
-      const spans = yield* provider.metered(Option.some(since))
+      const spans = yield* provider.usage(Option.some(since))
       yield* Effect.forEach(
         Array.chunksOf(spans, 500),
         (batch) =>
@@ -87,7 +88,7 @@ export const layer = Layer.effect(
     const sweep = Effect.forEach(providers, sweepOf, { discard: true }).pipe(
       sweeping.withPermitsIfAvailable(1),
       Effect.asVoid,
-      Effect.withSpan("SandboxUsage.sweep"),
+      Effect.withSpan("MachineUsage.sweep"),
     )
 
     yield* DurableRunner.register(SweepRun, (payload) =>

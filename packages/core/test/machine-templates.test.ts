@@ -1,6 +1,6 @@
 import { HandProvider } from "../src/hand-provider.js"
 import { HttpClient } from "effect/http"
-import { SandboxEgress } from "../src/sandbox-egress.js"
+import { MachineEgress } from "../src/machine-egress.js"
 import { MachineNetwork } from "../src/machine-network.js"
 import { Bundles } from "../src/bundles.js"
 import { describe, expect } from "bun:test"
@@ -46,7 +46,7 @@ const built = await Effect.runPromise(
     id: "built",
     canLimitHosts: true,
     systemImage: "ren-brain:sys2",
-    build: {
+    images: {
       start: (config) =>
         Queue.offer(started, config.label).pipe(
           Effect.andThen(() => {
@@ -81,7 +81,7 @@ const it = testEffect(
     builds,
     Hands.layer.pipe(
       Layer.provide(DurableRunner.layerMemory),
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone]),
+      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone]),
       Layer.provide(Bundles.layer),
       Layer.provide([Signer.layerLocal, Layer.succeed(HttpClient.HttpClient, TestProvider.executors([probe, built]))]),
     ),
@@ -138,7 +138,7 @@ const input = {
 } satisfies MachineTemplate.CreateInput
 
 describe("MachineTemplates", () => {
-  it.live("an admin makes an org environment template; the provider checks the config and keeps its own form", () =>
+  it.live("an admin makes an org machine template; the provider checks the config and keeps its own form", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
       const setup = yield* team()
@@ -174,7 +174,7 @@ describe("MachineTemplates", () => {
     }),
   )
 
-  it.live("every member sees the org's environment templates; only admins change them; another org sees none", () =>
+  it.live("every member sees the org's machine templates; only admins change them; another org sees none", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
       const setup = yield* team()
@@ -240,7 +240,7 @@ describe("MachineTemplates", () => {
         const remote = { placement: "remote", environmentTemplateId: made.id } as const
         const updated = yield* spaces.update(setup.ada, setup.space.id, { brain, hand: remote })
         expect([updated.brain, updated.hand]).toEqual([brain, remote])
-        const other = yield* Seed.environmentTemplate(setup.organizationId, { provider: "other" })
+        const other = yield* Seed.machineTemplate(setup.organizationId, { provider: "other" })
         const refused = (change: Parameters<typeof spaces.update>[2]) =>
           spaces.update(setup.ada, setup.space.id, change).pipe(Effect.flip)
         expect(yield* refused({ brain: { provider, environmentTemplateId: other } })).toMatchObject({
@@ -305,13 +305,13 @@ describe("MachineTemplates", () => {
     Effect.gen(function* () {
       const database = yield* Database.Service
       const templates = yield* MachineTemplates.Service
-      const environments = yield* Hands.Service
+      const hands = yield* Hands.Service
       const setup = yield* team()
       const old = yield* templates.create(setup.admin, input)
       const next = yield* templates.create(setup.admin, { ...input, name: "Next" })
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      yield* environments.bind(session, Seed.version(old.id))
-      const applied = yield* environments.access(session, { _tag: "Remote" })
+      yield* hands.bind(session, Seed.version(old.id))
+      const applied = yield* hands.access(session, { _tag: "Remote" })
       yield* database.db
         .update(Database.Schema.space)
         .set({ hand_placement: "remote", environment_template_id: next.id })
@@ -320,34 +320,34 @@ describe("MachineTemplates", () => {
         _tag: "Primitive.Conflict",
         message: "Spaces use this environment template: Team. Pick another brain or hand for them first.",
       })
-      expect((yield* environments.access(session, { _tag: "Remote" })).url.href).toBe(applied.url.href)
+      expect((yield* hands.access(session, { _tag: "Remote" })).url.href).toBe(applied.url.href)
     }),
   )
 
-  it.live("archiving hides an unused environment template and destroys its unbound machines", () =>
+  it.live("archiving hides an unused machine template and destroys its unbound machines", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
-      const environments = yield* Hands.Service
+      const hands = yield* Hands.Service
       const setup = yield* team()
       const made = yield* templates.create(setup.admin, input)
       const session = yield* Seed.subject(setup.organizationId, setup.space.id)
-      yield* environments.bind(session, Seed.version(made.id))
-      yield* environments.access(session, { _tag: "Remote" })
-      const environmentId = (yield* Ref.get(probe.provisions)).at(-1)
-      yield* environments.unbind(session)
+      yield* hands.bind(session, Seed.version(made.id))
+      yield* hands.access(session, { _tag: "Remote" })
+      const machineId = (yield* Ref.get(probe.provisions)).at(-1)
+      yield* hands.unbind(session)
       const archived = yield* templates.archive(setup.admin, made.id)
       expect(archived.archivedAt).not.toBeNull()
       expect(yield* templates.archive(setup.admin, made.id)).toEqual(archived)
       expect((yield* templates.get(setup.admin, made.id).pipe(Effect.flip))._tag).toBe("Primitive.NotFound")
-      expect((yield* environments.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
-      expect((yield* Ref.get(probe.destroyed)).at(-1)).toBe(environmentId)
+      expect((yield* hands.access(session, { _tag: "Remote" }).pipe(Effect.flip))._tag).toBe("Hands.NotFound")
+      expect((yield* Ref.get(probe.destroyed)).at(-1)).toBe(machineId)
     }),
   )
 
   it.live("archival waits for a concurrent hand binding and then refuses the applied template", () =>
     Effect.gen(function* () {
       const templates = yield* MachineTemplates.Service
-      const environments = yield* Hands.Service
+      const hands = yield* Hands.Service
       const sql = yield* SqlClient.SqlClient
       const setup = yield* team()
       const made = yield* templates.create(setup.admin, input)
@@ -363,7 +363,7 @@ describe("MachineTemplates", () => {
         )
         .pipe(Effect.forkChild)
       yield* Deferred.await(locked)
-      const binding = yield* environments.bind(session, Seed.version(made.id)).pipe(Effect.forkChild)
+      const binding = yield* hands.bind(session, Seed.version(made.id)).pipe(Effect.forkChild)
       const waiting = (count: number) =>
         sql<{ readonly waiting: number }>`
         select count(*)::int as waiting from pg_stat_activity

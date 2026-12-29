@@ -47,7 +47,7 @@ export const refreshBefore = Duration.minutes(5)
 
 export const retryRenAfter = Duration.seconds(30)
 
-const isSameEnvironment = (held: Hand.Access, fresh: Hand.Access) =>
+const isSameHand = (held: Hand.Access, fresh: Hand.Access) =>
   fresh.url.href === held.url.href && fresh.generation === held.generation && fresh.directory === held.directory
 
 export interface Connection {
@@ -83,16 +83,16 @@ interface Entry {
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
-    const environmentAccess = yield* HandAccess.Service
+    const handAccess = yield* HandAccess.Service
     const http = yield* HttpClient.HttpClient
     const liveEntries = new Map<Session.ID, SynchronizedRef.SynchronizedRef<Hand.Access>>()
     const renDown = new Map<Session.ID, { readonly untilMs: number; readonly error: Unavailable }>()
-    // oxlint-disable-next-line ren/no-comments -- Sessions whose environment gave no answer; their next access asks Ren to check the machine.
+    // oxlint-disable-next-line ren/no-comments -- Sessions whose hand gave no answer; their next access asks Ren to check the machine.
     const unanswered = new Set<Session.ID>()
     const openAccess = Effect.fn("HandConnections.openAccess")(function* (sessionId: Session.ID) {
       const down = renDown.get(sessionId)
       if (down && (yield* Clock.currentTimeMillis) < down.untilMs) return yield* down.error
-      return yield* environmentAccess.open(sessionId, { unreachable: unanswered.has(sessionId) }).pipe(
+      return yield* handAccess.open(sessionId, { unreachable: unanswered.has(sessionId) }).pipe(
         Effect.mapError((error) =>
           error._tag === "HandAccess.NotFound"
             ? new Unavailable({
@@ -153,7 +153,7 @@ export const layer = Layer.effect(
                 return latest
               return yield* openAccess(sessionId).pipe(
                 Effect.flatMap((fresh) =>
-                  isSameEnvironment(latest, fresh) ? Effect.succeed(fresh) : invalidateSelf.pipe(Effect.as(latest)),
+                  isSameHand(latest, fresh) ? Effect.succeed(fresh) : invalidateSelf.pipe(Effect.as(latest)),
                 ),
                 Effect.catch((error) =>
                   error.reason === "no_access"
@@ -252,11 +252,11 @@ export const layer = Layer.effect(
       }),
       release: Effect.fn("HandConnections.release")(function* (sessionId: Session.ID) {
         yield* RcMap.invalidate(connections, sessionId)
-        yield* environmentAccess
-          .release(sessionId)
+        yield* handAccess
+          .renew(sessionId)
           .pipe(
             Effect.catch((error) =>
-              Effect.logWarning(`Could not release the environment seat of session ${sessionId}: ${error.message}`),
+              Effect.logWarning(`Could not renew the reservation of session ${sessionId}: ${error.message}`),
             ),
           )
       }),

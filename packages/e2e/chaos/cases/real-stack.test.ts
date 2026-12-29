@@ -103,7 +103,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     beforeAll(async () => {
       lane.stack = await RealStack.start({
-        environments: [{ label: "full" }, { label: "second" }],
+        hands: [{ label: "full" }, { label: "second" }],
         tokenLifetime: "20 seconds",
       })
     }, 600_000)
@@ -139,7 +139,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
 
     test("the full output of a session's long command is only in its own container", async () => {
       const one = await stack().session()
-      const two = await stack().session({ environment: stack().sandbox("second") })
+      const two = await stack().session({ hand: stack().sandbox("second") })
       const savedOne = savedTo(await one.tool("shell", { command: "seq 1 30000" }))
       const savedTwo = savedTo(await two.tool("shell", { command: "seq 1 40000" }))
       const has = async (label: string, file: string) =>
@@ -152,8 +152,8 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       ]).toEqual([true, false, true, false])
     }, 600_000)
 
-    test("a session with no environment has no file or shell tools", async () => {
-      const none = await stack().session({ environment: false })
+    test("a session with no hand has no file or shell tools", async () => {
+      const none = await stack().session({ hand: false })
       const onNone = stack().provider.script([ModelProvider.text("ok")])
       await none.send(`work ${onNone.marker}`)
       const tools = (await onNone.called(1, 60_000)).tools
@@ -220,7 +220,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(await session.tool("shell", { command: "echo thawed" })).toBe("thawed\n")
     }, 600_000)
 
-    // oxlint-disable-next-line ren/no-comments -- A turn's end gives its environment seat back to Ren (brain/src/harness/opencode/plugin.ts), so the cached token serves the rest of the turn, not the next turn.
+    // oxlint-disable-next-line ren/no-comments -- A turn's end gives its reservation back to Ren (brain/src/harness/opencode/plugin.ts), so the cached token serves the rest of the turn, not the next turn.
     test("a command works while the server is down for the rest of its turn", async () => {
       const session = await stack().session()
       const turn = await session.turn([
@@ -248,7 +248,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(stack().issued() - before).toBeGreaterThanOrEqual(1)
     }, 600_000)
 
-    test("a brain that crashes during a command: the command stops within the orphan time, and a start without the environment keeps it", async () => {
+    test("a brain that crashes during a command: the command stops within the orphan time, and a start without the hand keeps it", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.turn([ModelProvider.tool("shell", { command: "echo $$ > crash.pid; exec sleep 120" })])
@@ -257,7 +257,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       await stack().restartBrain()
       await stops(pid, 45_000)
       expect(Date.now() - crashedAt).toBeLessThan(35_000)
-      await session.start({ withoutEnvironment: true })
+      await session.start({ withoutHand: true })
       expect(await session.tool("shell", { command: "cat kept.txt; pwd" })).toBe(
         `kept\n/workspace/${session.sessionId}\n`,
       )
@@ -269,7 +269,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       const brain = Brain.ofSession(session.sessionId)
       const before = await ExecutorDriver.connect(
         full().container.url(),
-        await ExecutorAdapter.token(full().container.environmentId, brain),
+        await ExecutorAdapter.token(full().container.machineId, brain),
       )
       const old = await before.ok(before.client["process.spawn"]({ command: "sleep", arguments: ["120"] }))
       await before.dispose()
@@ -279,7 +279,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
       expect(await session.tool("shell", { command: "ls -a; echo listed" })).toBe(".\n..\nlisted\n")
       const after = await ExecutorDriver.connect(
         full().container.url(),
-        await ExecutorAdapter.token(full().container.environmentId, brain),
+        await ExecutorAdapter.token(full().container.machineId, brain),
       )
       expect((await after.output(old.id, 10_000)).error).toBe("ProcessNotFoundError")
       await after.dispose()
@@ -323,7 +323,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
           return joined.userId
         }),
       )
-      const session = await real.session({ environment: false })
+      const session = await real.session({ hand: false })
       const create = async (title: string, sender: typeof member) => {
         const code = `return await tools.ren.task_create(${JSON.stringify({ spaceId: real.owner.spaceId, title })})`
         const turn = await session.turn([ModelProvider.tool("execute", { code }), ModelProvider.text("ok")], "work", {
@@ -451,7 +451,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     }, 600_000)
 
     test("a session whose brain lost its storage continues on its next message from the copy in Postgres", async () => {
-      const session = await stack().session({ environment: false })
+      const session = await stack().session({ hand: false })
       await session.turn([ModelProvider.text("first")])
       await session.settled()
       const before = await session.synced()
@@ -465,7 +465,7 @@ describe.skipIf(Platform.wrangler !== undefined || Platform.docker !== undefined
     }, 600_000)
 
     // oxlint-disable-next-line ren/no-comments -- OpenCode's import API takes only a directory, so a restored session has no workspace yet (the TODO in the brain's OpenCode harness).
-    test.todo("P5-08 a session with an environment whose brain lost its storage restores, and its next tool call runs in the same container folder", async () => {
+    test.todo("P5-08 a session with a hand whose brain lost its storage restores, and its next tool call runs in the same container folder", async () => {
       const session = await stack().session()
       expect(await session.tool("shell", { command: "echo kept > kept.txt" })).toBe("(no output, exit code 0)")
       await session.synced()

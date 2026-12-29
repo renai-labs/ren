@@ -7,7 +7,7 @@ import { asc } from "drizzle-orm"
 import { ConfigProvider, DateTime, Duration, Effect, Fiber, Latch, Layer, Option } from "effect"
 import { HttpClient, HttpClientResponse, UrlParams } from "effect/http"
 import { DurableRunner } from "../src/durable-runner.js"
-import { SandboxUsage } from "../src/sandbox-usage.js"
+import { MachineUsage } from "../src/machine-usage.js"
 import { E2BSandbox } from "../src/machine-provider/e2b.js"
 import { Usage } from "../src/usage.js"
 import { testEffect } from "./lib/effect.js"
@@ -86,7 +86,7 @@ const e2b = Layer.succeed(
 )
 
 const it = testEffect(
-  SandboxUsage.layer.pipe(
+  MachineUsage.layer.pipe(
     Layer.provideMerge(Usage.layer),
     Layer.provide(
       Layer.merge(BrainProvider.layer([E2BSandbox.provider]), HandProvider.layer([E2BSandbox.provider])).pipe(
@@ -118,7 +118,7 @@ const stored = Effect.flatMap(Database.Service, (database) =>
 
 it.live("records each run of this Ren's brains that E2B measured, one time, at the rates in its config", () =>
   Effect.gen(function* () {
-    const usage = yield* SandboxUsage.Service
+    const usage = yield* MachineUsage.Service
     yield* usage.sweep
     yield* usage.sweep
     const shared = {
@@ -164,7 +164,7 @@ it.live(
   "the next sweep reads again from 10 minutes before the newest stored run, so a run that E2B lists late is recorded",
   () =>
     Effect.gen(function* () {
-      const usage = yield* SandboxUsage.Service
+      const usage = yield* MachineUsage.Service
       yield* usage.sweep
       listed.push(
         run("e-late", "paused", `${day}T07:12:00Z`, { sandbox_metadata: tags, execution: tenMinutes }),
@@ -177,7 +177,7 @@ it.live(
 
 it.live("a run that ended before the kept usage days is not recorded, also when no run is stored", () =>
   Effect.gen(function* () {
-    const usage = yield* SandboxUsage.Service
+    const usage = yield* MachineUsage.Service
     listed.splice(
       0,
       listed.length,
@@ -195,7 +195,7 @@ it.live("a run that ended before the kept usage days is not recorded, also when 
 
 it.live("records a remote hand's runs as the hand's workload, with no brain", () =>
   Effect.gen(function* () {
-    const usage = yield* SandboxUsage.Service
+    const usage = yield* MachineUsage.Service
     listed.push(
       run("e-hand", "paused", `${day}T07:15:00Z`, {
         sandbox_metadata: { ...tags, brain: "env_01M5VZPQGNDCJ83K6SSKJMWH91", generation: "2", kind: "hand" },
@@ -210,7 +210,7 @@ it.live("records a remote hand's runs as the hand's workload, with no brain", ()
 
 it.live("a sweep that starts while another reads E2B does nothing", () =>
   Effect.gen(function* () {
-    const usage = yield* SandboxUsage.Service
+    const usage = yield* MachineUsage.Service
     yield* answer.close
     yield* asked.close
     const reading = yield* Effect.forkChild(usage.sweep)

@@ -84,7 +84,7 @@ export type BuildState =
   | { readonly _tag: "Ready"; readonly image: string }
   | { readonly _tag: "Failed"; readonly reason: string }
 
-interface Build<Config> {
+interface Images<Config> {
   // oxlint-disable-next-line ren/no-comments -- Starts the image of a template's config. A config built before is Ready at once.
   readonly start: (input: BuildInput<Config>) => Effect.Effect<BuildState, Failed>
   // oxlint-disable-next-line ren/no-comments -- The state of a build that start gave. Failed, the error, means the provider did not answer; Ren asks again.
@@ -106,7 +106,7 @@ export type Lost = Workload.Info
 
 export type Listed = Workload.Info & { readonly binding: Schema.Json }
 
-export interface Metered {
+export interface Usage {
   readonly id: string
   readonly sandboxId: string
   readonly workload: Workload.Info
@@ -152,24 +152,24 @@ interface Definition<Config, Binding> {
   readonly create: (
     input: CreateInput<Config>,
   ) => Effect.Effect<{ readonly binding: Binding; readonly url: string }, Failed | Capacity>
-  readonly connect: (
+  readonly resume: (
     binding: Binding,
     network: Network,
   ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
   readonly destroy: (binding: Binding) => Effect.Effect<void, Failed>
   // oxlint-disable-next-line ren/no-comments -- Sends a running machine its new host list. A provider with it can keep a machine to a list of hosts (a template's `limited` networking).
   readonly updateNetwork?: (binding: Binding, network: Network) => Effect.Effect<void, Gone | Failed>
-  readonly build?: Build<Config>
+  readonly images?: Images<Config>
   // oxlint-disable-next-line ren/no-comments -- The steps that bring a machine made from one config to another in place, or none when only a new machine can.
   readonly stepsBetween?: (from: Config, to: Config) => Option.Option<ReadonlyArray<Step>>
   readonly keepAlive?: (binding: Binding, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
   readonly status?: (binding: Binding) => Effect.Effect<Status, Failed>
-  readonly lastSample?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
+  readonly samples?: (binding: Binding) => Effect.Effect<Option.Option<Sample>, Failed>
   // oxlint-disable-next-line ren/no-comments -- The brain's own machine as its tools' hand. A provider with it can run a brain and its tools on one machine.
   readonly hand?: (binding: Binding) => Hand
   readonly list?: Effect.Effect<ReadonlyArray<Lost & { readonly binding: Binding }>, Failed>
   readonly lost?: Stream.Stream<Lost>
-  readonly metered?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Metered>, Failed>
+  readonly usage?: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
 }
 
 export interface Provider {
@@ -182,21 +182,21 @@ export interface Provider {
   readonly workspace: Option.Option<string>
   readonly check: (config: unknown) => Effect.Effect<Schema.Json, InvalidConfig>
   readonly create: (input: CreateInput<Schema.Json>) => Effect.Effect<Created, Failed | Capacity>
-  readonly connect: (
+  readonly resume: (
     binding: Schema.Json,
     network: Network,
   ) => Effect.Effect<{ readonly url: string }, Gone | Failed | Capacity>
   readonly destroy: (binding: Schema.Json) => Effect.Effect<void, Failed>
   readonly updateNetwork: Option.Option<(binding: Schema.Json, network: Network) => Effect.Effect<void, Gone | Failed>>
-  readonly build: Option.Option<Build<Schema.Json>>
+  readonly images: Option.Option<Images<Schema.Json>>
   readonly stepsBetween: (from: Schema.Json, to: Schema.Json) => Option.Option<ReadonlyArray<Step>>
   readonly keepAlive: (binding: Schema.Json, duration: Duration.Duration) => Effect.Effect<void, Gone | Failed>
   readonly status: (binding: Schema.Json) => Effect.Effect<Status, Failed>
-  readonly lastSample: Option.Option<(binding: Schema.Json) => Effect.Effect<Option.Option<Sample>, Failed>>
+  readonly samples: Option.Option<(binding: Schema.Json) => Effect.Effect<Option.Option<Sample>, Failed>>
   readonly hand: Option.Option<(binding: Schema.Json) => Effect.Effect<Hand, Failed>>
   readonly list: Effect.Effect<ReadonlyArray<Listed>, Failed>
   readonly lost: Stream.Stream<Lost>
-  readonly metered: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Metered>, Failed>
+  readonly usage: (since: Option.Option<DateTime.Utc>) => Effect.Effect<ReadonlyArray<Usage>, Failed>
 }
 
 export interface Registry {
@@ -255,8 +255,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
           Effect.map(encode(created.binding), (encoded) => ({ binding: encoded, url: created.url })),
         ),
       ),
-    connect: (value, network) =>
-      storedBinding(value).pipe(Effect.flatMap((found) => definition.connect(found, network))),
+    resume: (value, network) => storedBinding(value).pipe(Effect.flatMap((found) => definition.resume(found, network))),
     destroy: (value) => storedBinding(value).pipe(Effect.flatMap(definition.destroy)),
     updateNetwork: Option.map(
       Option.fromUndefinedOr(definition.updateNetwork),
@@ -270,10 +269,10 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
         (found) => found.steps(found.from, found.to),
       )
     },
-    build: Option.map(Option.fromUndefinedOr(definition.build), (build) => ({
+    images: Option.map(Option.fromUndefinedOr(definition.images), (images) => ({
       start: (input: BuildInput<Schema.Json>) =>
-        storedConfig(input.config).pipe(Effect.flatMap((decoded) => build.start({ ...input, config: decoded }))),
-      status: build.status,
+        storedConfig(input.config).pipe(Effect.flatMap((decoded) => images.start({ ...input, config: decoded }))),
+      status: images.status,
     })),
     keepAlive: (value, duration) =>
       Option.match(Option.fromUndefinedOr(definition.keepAlive), {
@@ -285,9 +284,9 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
         onNone: () => Effect.fail(new Failed({ message: `${definition.id} reports no status` })),
         onSome: (status) => storedBinding(value).pipe(Effect.flatMap(status)),
       }),
-    lastSample: Option.map(
-      Option.fromUndefinedOr(definition.lastSample),
-      (lastSample) => (value: Schema.Json) => storedBinding(value).pipe(Effect.flatMap(lastSample)),
+    samples: Option.map(
+      Option.fromUndefinedOr(definition.samples),
+      (samples) => (value: Schema.Json) => storedBinding(value).pipe(Effect.flatMap(samples)),
     ),
     hand: Option.map(
       Option.fromUndefinedOr(definition.hand),
@@ -303,7 +302,7 @@ export const make = <Config, Binding>(definition: Definition<Config, Binding>): 
         ),
     }),
     lost: definition.lost ?? Stream.empty,
-    metered: definition.metered ?? (() => Effect.succeed([])),
+    usage: definition.usage ?? (() => Effect.succeed([])),
   }
 }
 
@@ -374,7 +373,7 @@ export const destroyStray = Effect.fnUntraced(function* (
     (each) =>
       each.provider
         .destroy(each.binding)
-        .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of a sandbox of ${each.id} failed`, error))),
+        .pipe(Effect.catch((error) => Effect.logWarning(`Cleanup of a machine of ${each.id} failed`, error))),
     { discard: true },
   )
 })

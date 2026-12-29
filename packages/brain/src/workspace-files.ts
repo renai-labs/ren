@@ -42,7 +42,7 @@ export const layerLocal = (directory: string) =>
     }),
   )
 
-export const layerEnvironment = (connections: HandConnections.Interface, sessionId: Session.ID) =>
+export const layerHand = (connections: HandConnections.Interface, sessionId: Session.ID) =>
   Layer.effect(
     Service,
     Effect.gen(function* () {

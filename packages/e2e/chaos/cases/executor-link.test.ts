@@ -15,7 +15,7 @@ const proxy = await FaultProxy.make(executor.url())
 
 const driver = await ExecutorDriver.connect(
   proxy.url,
-  await ExecutorAdapter.token(executor.environmentId, Brain.ID.create()),
+  await ExecutorAdapter.token(executor.machineId, Brain.ID.create()),
 )
 
 const lane = { executor, proxy, driver }

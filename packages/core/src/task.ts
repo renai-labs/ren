@@ -1222,7 +1222,7 @@ export const layer = Layer.effect(
       }),
     })
 
-    // oxlint-disable-next-line ren/no-comments -- A brain that lost its sandbox twice within half an hour fails its busy chats; for a task run that ends the run, so a person is asked as after an error.
+    // oxlint-disable-next-line ren/no-comments -- A brain that lost its machine twice within half an hour fails its busy chats; for a task run that ends the run, so a person is asked as after an error.
     yield* runner.onInterrupted((interrupted) =>
       interrupted.repeated ? Effect.forEach(interrupted.sessionIds, service.runEnded, { discard: true }) : Effect.void,
     )

@@ -3,7 +3,7 @@ import { BrainProvider } from "@ren/core/brain-provider"
 import { InferenceBackend } from "@ren/core/inference-backend"
 import { ModelLists } from "@ren/core/model-lists"
 import { ProviderSettings } from "@ren/core/provider-settings"
-import { SandboxEgress } from "@ren/core/sandbox-egress"
+import { MachineEgress } from "@ren/core/machine-egress"
 import { MachineNetwork } from "@ren/core/machine-network"
 import { Bundles } from "@ren/core/bundles"
 import { BrainClient } from "@ren/core/brain-client"
@@ -169,7 +169,7 @@ export const services = Layer.mergeAll(
       Layer.provide(Access.layer),
     ),
     Hands.layer.pipe(
-      Layer.provide([SandboxEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
+      Layer.provide([MachineEgress.layerNone, MachineNetwork.layerNone, Bundles.layer, DurableRunner.layerMemory]),
     ),
     BrainProvider.layer([]),
   ]),
