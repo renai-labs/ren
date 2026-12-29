@@ -50,7 +50,7 @@ jobs:
         working-directory: self-host
         run: |
           set -euo pipefail
-          bun run --cwd ../packages/cell image:self-host "$REN_IMAGES/ren-machine"
+          bun run --cwd ../packages/brain image:self-host "$REN_IMAGES/ren-machine"
           docker tag "$REN_IMAGES/ren-machine:latest" "$REN_IMAGES/ren-machine:$REN_VERSION"
           VITE_REN_VERSION="$GITHUB_SHA" bun run --cwd ../packages/app build
           # Compose requires these variables even to build; the values are unused.

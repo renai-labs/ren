@@ -1,5 +1,5 @@
 import { PgClient } from "@effect/sql-pg"
-import { Shared, StubModel } from "@ren/cell/testing"
+import { Shared, StubModel } from "@ren/brain/testing"
 import { Access } from "@ren/core/access"
 import { AppRegistry } from "@ren/core/app/registry"
 import { Billing } from "@ren/core/billing"

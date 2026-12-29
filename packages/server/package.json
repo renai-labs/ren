@@ -46,7 +46,6 @@
   },
   "devDependencies": {
     "@ren/brain": "workspace:*",
-    "@ren/cell": "workspace:*",
     "@ren/hand-api": "workspace:*",
     "@ren/executor": "workspace:*",
     "@types/bun": "catalog:",

@@ -26,12 +26,6 @@ const chatImports = [
   platformImports,
   { group: only(["schema", "protocol", "client"]), message: "Chat depends on schema, protocol and client only." },
 ]
-const cellImports = {
-  regex: "^@ren/(core|db|server)(/|$)",
-  group: ["@ren/protocol/**", "!@ren/protocol/chat", "!@ren/protocol/errors"],
-  message:
-    "The cell bundle runs in workerd. It depends only on schema, the Host API, the Environment API, brain and the Chat API.",
-}
 const packageBoundaries: ReadonlyArray<{
   readonly files: ReadonlyArray<string>
   readonly regex?: string
@@ -62,14 +56,24 @@ const packageBoundaries: ReadonlyArray<{
   },
   {
     files: ["packages/brain/**"],
-    group: only(["schema", "hand-api", "executor"]),
+    group: [
+      ...only(["schema", "telemetry", "host-api", "hand-api", "opencode-transcript", "executor", "protocol"]),
+      "@ren/protocol/**",
+      "!@ren/protocol/chat",
+      "!@ren/protocol/errors",
+    ],
     message:
-      "Brain code runs on every host. It depends only on schema and the Environment API; tests may start an executor.",
+      "The brain depends only on schema, telemetry, the Host API, the Hand API, opencode-transcript and the Chat API; tests may start an executor.",
   },
   {
     files: ["packages/brain/src/**"],
-    regex: "^(@ren/executor(/|$)|cloudflare:)",
-    message: "Brain code runs on every host. It never imports a host's APIs or the executor.",
+    regex: "^@ren/executor(/|$)",
+    message: "A brain runs no executor. It reaches its hands through the Hand API.",
+  },
+  {
+    files: ["packages/brain/src/harness/**"],
+    regex: "^(@ren/protocol(/|$)|cloudflare:)",
+    message: "A harness knows neither Ren's API for clients nor Cloudflare. The brain passes it storage and requests.",
   },
   {
     files: ["packages/executor/**"],
@@ -97,18 +101,6 @@ const packageBoundaries: ReadonlyArray<{
     regex: "^@ren/opencode-transcript(/|$)",
     message:
       "Core never knows about a harness's packages. Take a harness's code through a registry such as TranscriptCodec.",
-  },
-  { files: ["packages/cell/**"], ...cellImports },
-  {
-    files: ["packages/cell/src/*.ts"],
-    regex: "^@ren/executor(/|$)",
-    message: "The cell host runs no executor. It reaches environments through the Environment API.",
-  },
-  {
-    files: ["packages/cell/src/harness/**"],
-    regex: "^(@ren/(protocol|executor)(/|$)|cloudflare:)",
-    message:
-      "A harness never uses Durable Object APIs; the host passes it storage and requests. The cell depends only on schema, the Host API, the Environment API and brain.",
   },
   {
     files: ["packages/server/src/handlers/**"],

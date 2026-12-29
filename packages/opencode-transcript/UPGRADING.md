@@ -16,7 +16,7 @@
 
 The storage audit compares the real SQLite columns with the synced columns and explicitly documented omissions. The populated-table audit is a tripwire for the exercised workload, not a complete inventory of every feature OpenCode can persist.
 
-`cell/test/fixtures/databases` contains full SQLite schema, migration records and rows from a quiescent scripted chat. The Durable Object test loads each snapshot before opening the installed OpenCode, then checks that messages remain readable and unchanged through a write. At a version bump this exercises in-place migrations; the transcript fixtures separately exercise importing into a fresh database.
+`brain/test/fixtures/databases` contains full SQLite schema, migration records and rows from a quiescent scripted chat. The Durable Object test loads each snapshot before opening the installed OpenCode, then checks that messages remain readable and unchanged through a write. At a version bump this exercises in-place migrations; the transcript fixtures separately exercise importing into a fresh database.
 
 `bun run check` and `check:all` reject duplicate versions of shared Effect and OpenCode packages.
 

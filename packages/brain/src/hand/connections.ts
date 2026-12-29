@@ -176,12 +176,12 @@ export const layer = Layer.effect(
               ? new Unavailable({
                   sessionId,
                   reason: "token_refused",
-                  message: `The environment at ${access.url} refused the access token from Ren`,
+                  message: `The environment at ${access.url.href} refused the access token from Ren`,
                 })
               : new Unavailable({
                   sessionId,
                   reason: "unreachable",
-                  message: `The environment at ${access.url} does not answer: ${cause.message}`,
+                  message: `The environment at ${access.url.href} does not answer: ${cause.message}`,
                 })
           const hello = yield* client["executor.hello"]().pipe(
             Effect.retry({
