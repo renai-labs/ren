@@ -171,6 +171,46 @@ test("every state of a brain, a hand and a chat's hand has the same row in the n
   )
 })
 
+test("a machine belongs to exactly one brain or hand, including across spaces", async () => {
+  await Migration.before("machine", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* sql`update environment set phase = 'ready', binding = '{"instance":"first"}', generation = 3 where id = 'env_shared'`
+      yield* run
+      const before = yield* same(sql)
+      const conflicts = yield* Effect.forEach(
+        [
+          sql`insert into brain (id, organization_id, space_id, scope) values ('brn_shared', 'org_2', 'spc_other', 'session') on conflict do nothing`,
+          sql`insert into environment (id, environment_template_id, space_id, target) values ('env_ready', 'tpl_1', 'spc_own', ${target("tpl_1")})`,
+        ],
+        (insert) => insert.pipe(Effect.result),
+      )
+      expect(conflicts.map((result) => result._tag)).toEqual(["Failure", "Failure"])
+      expect(yield* same(sql)).toEqual(before)
+    }),
+  )
+}, 20_000)
+
+test("the copy rolls back if existing machines cannot be represented separately", async () => {
+  await Migration.before("machine", (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* sql`insert into brain (id, organization_id, space_id, scope) values ('brn_shared', 'org_2', 'spc_other', 'session')`
+      expect((yield* Effect.exit(run))._tag).toBe("Failure")
+      expect(
+        yield* sql`select to_regclass('machine') is null as rolled_back,
+        (select space_id from brain where id = 'brn_shared') as brain,
+        (select space_id from environment where id = 'env_shared') as hand`,
+      ).toEqual([{ rolled_back: true, brain: "spc_other", hand: "spc_remote" }])
+      yield* sql`delete from brain where id = 'brn_shared'`
+      yield* run
+      yield* same(sql)
+    }),
+  )
+}, 20_000)
+
 test("a write of a server that knows only the old tables is in the new ones too", async () => {
   await Migration.before("machine", (run) =>
     Effect.gen(function* () {

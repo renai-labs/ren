@@ -188,8 +188,7 @@ BEGIN
   END IF;
   IF TG_OP = 'INSERT' THEN
     INSERT INTO machine (id, kind, organization_id, space_id, old_id)
-    VALUES ('mch_' || substr(NEW.id, 5), 'brain', NEW.organization_id, NEW.space_id, 'env_' || substr(NEW.id, 5))
-    ON CONFLICT (id) DO NOTHING;
+    VALUES ('mch_' || substr(NEW.id, 5), 'brain', NEW.organization_id, NEW.space_id, 'env_' || substr(NEW.id, 5));
     UPDATE brain SET machine_id = 'mch_' || substr(NEW.id, 5) WHERE id = NEW.id;
   END IF;
   UPDATE machine SET
@@ -203,7 +202,9 @@ BEGIN
     last_progress_at = NEW.last_progress_at, unanswered_since = NEW.unanswered_since,
     failures = NEW.failures, failure = NEW.failure, retry_at = NEW.retry_at, retries = NEW.retries,
     lost_at = NEW.lost_at, created_at = NEW.created_at
-  WHERE id = 'mch_' || substr(NEW.id, 5);
+  WHERE id = 'mch_' || substr(NEW.id, 5) AND kind = 'brain'
+    AND organization_id = NEW.organization_id AND space_id = NEW.space_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Brain machine does not belong to this space'; END IF;
   RETURN NULL;
 END $$;
 --> statement-breakpoint
@@ -222,8 +223,7 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     INSERT INTO machine (id, kind, organization_id, space_id, template_id, old_id)
     SELECT 'mch_' || substr(NEW.id, 5), 'hand', t.organization_id, NEW.space_id, t.id, NEW.id
-    FROM machine_template t WHERE t.id = NEW.environment_template_id
-    ON CONFLICT (id) DO NOTHING;
+    FROM machine_template t WHERE t.id = NEW.environment_template_id;
   END IF;
   UPDATE machine SET
     provider = (SELECT t.provider FROM machine_template t WHERE t.id = NEW.environment_template_id),
@@ -237,7 +237,9 @@ BEGIN
     last_progress_at = NEW.last_progress_at, unanswered_since = NEW.unanswered_since,
     failures = NEW.failures, failure = NEW.failure, retry_at = NEW.retry_at, retries = NEW.retries,
     created_at = NEW.created_at
-  WHERE id = 'mch_' || substr(NEW.id, 5);
+  WHERE id = 'mch_' || substr(NEW.id, 5) AND kind = 'hand'
+    AND template_id = NEW.environment_template_id AND space_id IS NOT DISTINCT FROM NEW.space_id;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Hand machine does not belong to this space'; END IF;
   RETURN NULL;
 END $$;
 --> statement-breakpoint

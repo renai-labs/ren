@@ -7,16 +7,19 @@ import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
 import { and, eq, sql } from "drizzle-orm"
 import { Context, Effect, Layer } from "effect"
+import { Primitive } from "./primitive.js"
 
 export interface Interface {
   readonly assign: (placement: {
     readonly organizationId: Auth.OrganizationID
     readonly spaceId: Space.ID
     readonly sessionId: Session.ID
-  }) => Effect.Effect<Brain.ID>
+  }) => Effect.Effect<Brain.ID, Primitive.Conflict>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/BrainRegistry") {}
+
+const unavailable = "This session ID is unavailable."
 
 export const layer = Layer.effect(
   Service,
@@ -30,11 +33,16 @@ export const layer = Layer.effect(
             const space = (yield* transaction
               .select({ scope: Database.Schema.space.brain_scope })
               .from(Database.Schema.space)
-              .where(eq(Database.Schema.space.id, placement.spaceId))).at(0)
+              .where(
+                and(
+                  eq(Database.Schema.space.id, placement.spaceId),
+                  eq(Database.Schema.space.organization_id, placement.organizationId),
+                ),
+              )).at(0)
             if (!space) return yield* Effect.die(new Error(`Space ${placement.spaceId} does not exist`))
             if (space.scope === "session") {
               const id = Brain.ofSession(placement.sessionId)
-              yield* transaction
+              const made = yield* transaction
                 .insert(Database.Schema.brain)
                 .values({
                   id,
@@ -43,6 +51,23 @@ export const layer = Layer.effect(
                   scope: "session",
                 })
                 .onConflictDoNothing()
+                .returning({ id: Database.Schema.brain.id })
+                .pipe(Effect.catch(Primitive.uniqueConflict("machine_pkey", unavailable)))
+              if (made.length === 0) {
+                const brain = Database.Schema.brain
+                const existing = yield* transaction
+                  .select({ id: brain.id })
+                  .from(brain)
+                  .where(
+                    and(
+                      eq(brain.id, id),
+                      eq(brain.scope, "session"),
+                      eq(brain.space_id, placement.spaceId),
+                      eq(brain.organization_id, placement.organizationId),
+                    ),
+                  )
+                if (existing.length === 0) return yield* new Primitive.Conflict({ message: unavailable })
+              }
               return id
             }
             yield* transaction
