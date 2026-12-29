@@ -1,21 +1,22 @@
 # @ren/executor
 
-The executor: a small server on an environment's machine. A brain calls it to run processes and change files, so a session's tools run on the environment and not where the brain runs. It serves the `EnvironmentApi` from `@ren/hand-api/hand-api`, an Effect RPC group, at `POST /v1/rpc` (NDJSON).
+The executor: a small server on a hand. A brain calls it to run processes and change files, so a session's tools run on the hand and not in the brain. It serves the `HandApi` from `@ren/hand-api/hand-api`, an Effect RPC group, at `POST /v1/rpc` (NDJSON).
 
 ## What belongs here
 
-- `src/executor.ts`: `Executor`, the contract for the processes and files of one environment: `Interface` and `Service`.
-- `src/sandbox.ts`: `Sandbox`, the `Executor` that runs processes on the machine the executor is on, with Effect's `ChildProcessSpawner`. Each process belongs to the brain that started it and runs in a scope of its own. A running process that its brain has not named for 30 seconds (a heartbeat, a read, a write or a kill) is killed with its group, even while a reader's connection still looks open: a frozen brain can hold a connection open for minutes. A client sends `process.heartbeat` at least every 5 seconds.
-- `src/sandbox/files.ts`: `SandboxFiles`, the file operations of the `Sandbox`, with `node:fs`.
-- `src/sandbox/output-log.ts`: `OutputLog`, the output of one process: the kept chunks, the readers and their cursors, and the exit.
-- `src/server.ts`: the RPC server. A gate on the route checks the environment token before the RPC server reads the body, and the `Authentication` middleware gives the caller's brain to the handlers.
-- `Dockerfile`: the image Ren's Docker environment provider runs: the bundled `main.ts` on port 4100 (`HandApi.port`), with `ripgrep`, as the `bun` user in a `/workspace` that user owns. `@ren/executor/testing` builds it (`Image.build`).
-- `src/main.ts`: the program. It provides `Sandbox.layer` and the platform services (`BunServices.layer`), which include the `ChildProcessSpawner`.
+- `src/executor.ts`: `Executor`, everything that a hand can do for a brain: `Interface`, `Service` and `layer`.
+- `src/processes.ts`: `Processes`, the processes of the hand, with Effect's `ChildProcessSpawner`. Each process belongs to the brain that started it and runs in a scope of its own. A running process that its brain has not named for 30 seconds (a heartbeat, a read, a write or a kill) is killed with its group, even while a reader's connection still looks open: a frozen brain can hold a connection open for minutes. A client sends `process.heartbeat` at least every 5 seconds.
+- `src/files.ts`: `Files`, the file operations, with `node:fs`.
+- `src/archive.ts`, `src/drives.ts`, `src/setup.ts`: `Archive` packs and unpacks folders, `Drives` mounts a space's drive, and `Setup` runs what the apps of a space install.
+- `src/output-log.ts`: `OutputLog`, the output of one process: the kept chunks, the readers and their cursors, and the exit.
+- `src/server.ts`: the RPC server. A gate on the route checks the hand token before the RPC server reads the body, and the `Authentication` middleware gives the caller's brain to the handlers.
+- `Dockerfile`: the image Ren's Docker machine provider runs: the bundled `main.ts` on port 4100 (`HandApi.port`), with `ripgrep`, as the `bun` user in a `/workspace` that user owns. `@ren/executor/testing` builds it (`Image.build`).
+- `src/main.ts`: the program. It provides `Executor.layer` and the platform services (`BunServices.layer`), which include the `ChildProcessSpawner`.
 
 ## Notes
 
-- Ren signs environment tokens; the executor only verifies them with `ENVIRONMENT_PUBLIC_KEYS`. It holds no secrets.
-- `Sandbox.layer` needs a `ChildProcessSpawner`; the composition root (`main.ts`, the tests) provides it. File operations stay on `node:fs` for `lstat` and typed `readdir`.
+- Ren signs hand tokens; the executor only verifies them with `ENVIRONMENT_PUBLIC_KEYS`. It holds no secrets.
+- `Executor.layer` needs a `ChildProcessSpawner`; the composition root (`main.ts`, the tests) provides it. File operations stay on `node:fs` for `lstat` and typed `readdir`.
 - `hello` lists the machine's shells (`shells`, by absolute path, its default first).
 - A process's output is a log, like OpenCode's terminals (`pty.ts`):
   - Each `stdout` and `stderr` event carries its `offset`, the byte position at which it starts. stdout and stderr share one count.
@@ -35,9 +36,9 @@ The executor: a small server on an environment's machine. A brain calls it to ru
 
 | Variable                  | Meaning                                                     |
 | ------------------------- | ----------------------------------------------------------- |
-| `EXECUTOR_ENVIRONMENT_ID` | The environment this executor is. Tokens must name it.      |
+| `EXECUTOR_ENVIRONMENT_ID` | The machine this executor is on. Tokens must name it.       |
 | `EXECUTOR_WORKSPACE`      | The directory relative paths resolve against. Default: cwd. |
-| `ENVIRONMENT_PUBLIC_KEYS` | Ren's public keys, from `bun run keys` in `hand-api`.       |
+| `ENVIRONMENT_PUBLIC_KEYS` | Ren's public keys.                                          |
 | `PORT`                    | Default 4100.                                               |
 
 ## Dependencies
