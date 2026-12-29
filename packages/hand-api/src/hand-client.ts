@@ -75,7 +75,7 @@ const layer = (options: Options) => {
       const token = yield* (typeof options.token === "function" ? options.token(call.rpc._tag) : options.token).pipe(
         Effect.mapError((cause) => new TokenUnavailable(cause)),
       )
-      return yield* call.next(call.request).pipe(
+      const request = call.next(call.request).pipe(
         Effect.provideService(Bearer, Redacted.make(token)),
         Effect.catch((error) =>
           Effect.gen(function* () {
@@ -95,29 +95,24 @@ const layer = (options: Options) => {
           }),
         ),
       )
-    })
-    const answered: Effect.Effect<
-      Effect.Success<typeof send>,
-      Effect.Error<typeof send> | RpcClientError.RpcClientError
-    > = Option.match(limit(call.rpc._tag), {
-      onNone: () => send,
-      onSome: (duration) =>
-        send.pipe(
-          Effect.timeoutOrElse({
-            duration,
-            orElse: () =>
-              Effect.fail(
-                new RpcClientError.RpcClientError({
-                  reason: new RpcClientError.RpcClientDefect({
-                    message: `The device did not answer within ${Duration.format(duration)}`,
-                    cause: undefined,
-                  }),
+      const duration = limit(call.rpc._tag)
+      if (Option.isNone(duration)) return yield* request
+      return yield* request.pipe(
+        Effect.timeoutOrElse({
+          duration: duration.value,
+          orElse: () =>
+            Effect.fail(
+              new RpcClientError.RpcClientError({
+                reason: new RpcClientError.RpcClientDefect({
+                  message: `The device did not answer within ${Duration.format(duration.value)}`,
+                  cause: undefined,
                 }),
-              ),
-          }),
-        ),
+              }),
+            ),
+        }),
+      )
     })
-    return answered.pipe(
+    return send.pipe(
       Effect.retry({ times: 1, while: (error): boolean => Boolean(options.onRefused) && error instanceof Refused }),
       Effect.tapError((error) => (isNoAnswer(error) && options.onNoAnswer) || Effect.void),
     )

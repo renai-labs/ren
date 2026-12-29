@@ -353,13 +353,16 @@ it.effect(
     }),
 )
 
-it.effect("stopping a command after a replacement still kills it on the old sandbox", () =>
+it.effect("after replacement the old device reaps the process without another use of the retired token", () =>
   Effect.gen(function* () {
     const subject = yield* replaceable
-    const scope = yield* Scope.make()
+    const scope = yield* Scope.fork(yield* Effect.scope)
     const old = yield* subject.hand.spawner.spawn(ChildProcess.make("cat", [])).pipe(Scope.provide(scope))
     yield* subject.replace
+    const refused = yield* Effect.flip(old.kill({ killSignal: "SIGKILL" }))
+    expect(refused.cause).toMatchObject({ code: "replaced" })
     yield* Scope.close(scope, Exit.void)
+    yield* TestClock.adjust(Duration.seconds(31))
     expect(yield* Processes.exits(old.pid)).toBe(true)
   }),
 )
