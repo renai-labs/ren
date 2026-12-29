@@ -65,7 +65,7 @@ describe("InfraSpecs", () => {
         spec: {
           org: { settings: { ...empty, instructions: "Be brief.", timezone: "Asia/Kolkata" } },
           memory: { "memory.md": "" },
-          environments: {},
+          machines: {},
           spaces: {
             home: {
               name: "Home",
@@ -261,7 +261,7 @@ describe("InfraSpecs", () => {
       const input = {
         ...(yield* InfraFixture.pulled(o.admin)),
         spec: spec(
-          { home: { name: "Home", brainScope: "session", brain: { environment: "Python" } } },
+          { home: { name: "Home", brainScope: "session", brain: { machine: "Python" } } },
           {},
           {},
           {
@@ -274,7 +274,7 @@ describe("InfraSpecs", () => {
 
       expect(plan.problems).toEqual([])
       expect(InfraFixture.withoutValues(plan.changes)).toEqual([
-        change("create", "environment", "environments/Python"),
+        change("create", "machine", "machines/Python"),
         change("update", "space", "spaces/home", { fields: ["brainScope", "brain"] }),
       ])
       yield* infra.apply(o.admin, { ...input, digest: plan.digest })
@@ -286,7 +286,7 @@ describe("InfraSpecs", () => {
       })
       expect(home.brain.environmentTemplateId).not.toBeNull()
       const pulled = yield* infra.pull(o.admin, {})
-      expect(pulled.spec.spaces["home"]).toMatchObject({ brainScope: "session", brain: { environment: "Python" } })
+      expect(pulled.spec.spaces["home"]).toMatchObject({ brainScope: "session", brain: { machine: "Python" } })
       expect(pulled.spec.spaces["home"]).not.toHaveProperty("hand")
       expect(yield* infra.plan(o.admin, yield* replan(pulled))).toMatchObject({ changes: [], problems: [] })
     }),

@@ -1,16 +1,18 @@
 ---
 title: Machines
 icon: Cpu
-description: Declare your organization's machines as environment templates in environments.yaml, and choose the machines each space's brain and hand run on.
+description: Declare your organization's machines in machines.yaml, and choose the machines each space's brain and hand run on.
 ---
 
-`environments.yaml` declares your organization's [machines](/docs/machines/), and each space's `space.yaml` picks the ones it runs on. The CLI and its messages call a machine an environment template.
+`machines.yaml` declares your organization's [machines](/docs/machines/), and each space's `space.yaml` picks the ones it runs on. The CLI's `ren environment template` commands manage the same machines.
+
+This file used to be `environments.yaml`, with `sessionsPerEnvironment` in it and `environment` in `space.yaml`. Those names no longer work. If your folder has them, run `ren upgrade`, then `ren infra pull` into an empty folder, and work from there.
 
 ## Declare a machine
 
 The key is the machine's name. Under it, say which provider runs the machine and how to configure it:
 
-```yaml title="environments.yaml"
+```yaml title="machines.yaml"
 Node build:
   description: Node 22 with the GitHub CLI.
   provider: e2b
@@ -24,12 +26,12 @@ Node build:
       - corepack enable
 ```
 
-| Field                    | Default        | What it sets                                                               |
-| ------------------------ | -------------- | -------------------------------------------------------------------------- |
-| `provider`               | Required       | Where the machine runs                                                     |
-| `config`                 | Required       | The provider's settings, such as size, packages and build commands         |
-| `sessionsPerEnvironment` | `8`            | How many chats run on one machine before Ren starts another, from 1 to 100 |
-| `networking`             | `unrestricted` | The hosts the machine can reach. See [Network access](#network-access).    |
+| Field             | Default        | What it sets                                                               |
+| ----------------- | -------------- | -------------------------------------------------------------------------- |
+| `provider`        | Required       | Where the machine runs                                                     |
+| `config`          | Required       | The provider's settings, such as size, packages and build commands         |
+| `chatsPerMachine` | `8`            | How many chats run on one machine before Ren starts another, from 1 to 100 |
+| `networking`      | `unrestricted` | The hosts the machine can reach. See [Network access](#network-access).    |
 
 ## Provider config
 
@@ -45,7 +47,7 @@ The examples on this page use `e2b`.
 
 A machine can reach any host unless you limit it. A limited machine needs all three of these fields:
 
-```yaml title="environments.yaml"
+```yaml title="machines.yaml"
 Node build:
   provider: e2b
   config:
@@ -78,7 +80,7 @@ A space has a brain, which runs the agent, and a hand, which runs its file and s
 name: Engineering
 hand:
   placement: remote
-  environment: Node build
+  machine: Node build
 ```
 
 To run the brain on it too, name the machine and its provider. `ren environment provider brains` lists the providers that can run brains.
@@ -87,7 +89,7 @@ To run the brain on it too, name the machine and its provider. `ren environment 
 name: Engineering
 brain:
   provider: e2b
-  environment: Node build
+  machine: Node build
 ```
 
 [Spaces → Runtime](/docs/developers/iac/spaces/#runtime) covers the other runtime keys, and when a change takes effect.
@@ -98,7 +100,7 @@ A provider such as `e2b` has to build an image for each new machine, and again w
 
 <Steps>
 
-1. Add the machine to `environments.yaml` and run `ren infra apply`. Leave `space.yaml` unchanged.
+1. Add the machine to `machines.yaml` and run `ren infra apply`. Leave `space.yaml` unchanged.
 2. Run `ren environment template list` until the machine's `buildStatus` is `ready`.
 3. Name the machine in `space.yaml` and run `ren infra apply` again.
 
@@ -108,7 +110,7 @@ If a build fails, `ren environment template get` shows its log in `buildError`. 
 
 ## Remove a machine
 
-Deleting a machine from `environments.yaml` archives it, along with its running machines and their files. Move every space off it first. To see which spaces still use it:
+Deleting a machine from `machines.yaml` archives it, along with its running machines and their files. Move every space off it first. To see which spaces still use it:
 
 ```sh
 ren environment template affected-spaces tpl_01JX4M2T9V8K3N6P5Q7R2S4W1Y

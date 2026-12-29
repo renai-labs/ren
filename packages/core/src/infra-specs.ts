@@ -19,7 +19,7 @@ import { BrainProvider } from "./brain-provider.js"
 import { HandProvider } from "./hand-provider.js"
 import { InfraApps } from "./infra-specs/apps.js"
 import { InfraChannels } from "./infra-specs/channels.js"
-import { InfraEnvironments } from "./infra-specs/machines.js"
+import { InfraMachines } from "./infra-specs/machines.js"
 import { InfraMemory } from "./infra-specs/memory.js"
 import { InfraPlan } from "./infra-specs/plan.js"
 import { InfraPolicy } from "./infra-specs/policy.js"
@@ -84,12 +84,12 @@ interface Live {
   readonly channels: InfraChannels.Live
   readonly profiles: InfraProfiles.Live
   readonly memory: InfraMemory.Live
-  readonly environments: InfraEnvironments.Live
+  readonly machines: InfraMachines.Live
 }
 
 interface Runtime {
   readonly brainScope: Brain.Scope
-  readonly brain: { readonly provider: MachineProvider.ID | null; readonly environment?: string }
+  readonly brain: { readonly provider: MachineProvider.ID | null; readonly machine?: string }
   readonly hand: Infra.SpaceHand
 }
 
@@ -218,7 +218,7 @@ export const layer = Layer.effect(
       Option.map(BrainProvider.defaultOf(brainProviders), (provider) => provider.info.id),
     )
     const kinds = {
-      environments: yield* InfraEnvironments.make,
+      machines: yield* InfraMachines.make,
       apps: yield* InfraApps.make,
       schedules: yield* InfraSchedules.make,
       webhooks: yield* InfraWebhooks.make,
@@ -236,11 +236,11 @@ export const layer = Layer.effect(
 
     const runtimeOf = (runtime: Runtime) => ({
       ...(runtime.brainScope !== "space" && { brainScope: runtime.brainScope }),
-      ...((runtime.brain.provider !== deploymentProvider || runtime.brain.environment) && {
+      ...((runtime.brain.provider !== deploymentProvider || runtime.brain.machine) && {
         brain: {
           ...(runtime.brain.provider &&
             runtime.brain.provider !== deploymentProvider && { provider: runtime.brain.provider }),
-          ...(runtime.brain.environment && { environment: runtime.brain.environment }),
+          ...(runtime.brain.machine && { machine: runtime.brain.machine }),
         },
       }),
       ...(runtime.hand.placement !== "colocated" && { hand: runtime.hand }),
@@ -250,23 +250,23 @@ export const layer = Layer.effect(
       brainScope: declaration.brainScope ?? "space",
       brain: {
         provider: declaration.brain?.provider ?? deploymentProvider,
-        ...(declaration.brain?.environment && { environment: declaration.brain.environment }),
+        ...(declaration.brain?.machine && { machine: declaration.brain.machine }),
       },
       hand: declaration.hand ?? { placement: "colocated" },
     })
 
     const liveRuntime = (space: LiveSpace, live: Live): Runtime => {
-      const names = new Map<string, string>(live.environments.templates.map((template) => [template.id, template.name]))
+      const names = new Map<string, string>(live.machines.templates.map((template) => [template.id, template.name]))
       const name = (id: string) => names.get(id) ?? id
       return {
         brainScope: space.brainScope,
         brain: {
           provider: space.brain.provider,
-          ...(space.brain.environmentTemplateId && { environment: name(space.brain.environmentTemplateId) }),
+          ...(space.brain.environmentTemplateId && { machine: name(space.brain.environmentTemplateId) }),
         },
         hand:
           space.hand.placement === "remote"
-            ? { placement: "remote", environment: name(space.hand.environmentTemplateId) }
+            ? { placement: "remote", machine: name(space.hand.environmentTemplateId) }
             : space.hand,
       }
     }
@@ -349,11 +349,11 @@ export const layer = Layer.effect(
               ]),
             ])
             const memory = yield* InfraMemory.load(transaction, actor.organizationId)
-            const environments = yield* InfraEnvironments.load(
+            const machines = yield* InfraMachines.load(
               transaction,
               actor.organizationId,
               handProviders,
-              input?.spec.environments ?? {},
+              input?.spec.machines ?? {},
             )
             return {
               organization: {
@@ -398,7 +398,7 @@ export const layer = Layer.effect(
               channels,
               profiles,
               memory,
-              environments,
+              machines,
             } satisfies Live
           }),
         )
@@ -444,7 +444,7 @@ export const layer = Layer.effect(
         spec: {
           org: { settings: live.organization.settings },
           memory: kinds.memory.pull(live.memory),
-          environments: kinds.environments.pull(live.environments),
+          machines: kinds.machines.pull(live.machines),
           spaces: Object.fromEntries(
             inScope.shared.map((space) => [
               space.slug,
@@ -489,7 +489,7 @@ export const layer = Layer.effect(
       return InfraVersions.resources({
         org: pulled.spec.org,
         memory: pulled.spec.memory,
-        environments: pulled.spec.environments,
+        machines: pulled.spec.machines,
         spaces: pulled.spec.spaces,
         profiles: pulled.bindings.profiles,
         bindings: pulled.bindings.spaces,
@@ -501,7 +501,7 @@ export const layer = Layer.effect(
         {
           org: spec.org,
           memory: spec.memory,
-          environments: spec.environments,
+          machines: spec.machines,
           spaces: Object.fromEntries(
             Object.entries(spec.spaces).map(([slug, space]) => [
               slug,
@@ -624,10 +624,10 @@ export const layer = Layer.effect(
           if (id) touched.push(id)
         },
       }
-      const environments = kinds.environments.diff(
+      const machines = kinds.machines.diff(
         context,
-        live.environments,
-        spec.environments,
+        live.machines,
+        spec.machines,
         live.spaces
           .filter((space) => space.kind !== "shared" || slugOf.has(space.id))
           .map((space) => ({
@@ -662,9 +662,7 @@ export const layer = Layer.effect(
               ...(fields.includes("brain") && {
                 brain: {
                   provider: wanted.brain.provider,
-                  environmentTemplateId: wanted.brain.environment
-                    ? yield* environments.templateId(wanted.brain.environment)
-                    : null,
+                  environmentTemplateId: wanted.brain.machine ? yield* machines.templateId(wanted.brain.machine) : null,
                 },
               }),
               ...(fields.includes("hand") && {
@@ -672,7 +670,7 @@ export const layer = Layer.effect(
                   wanted.hand.placement === "remote"
                     ? {
                         placement: "remote" as const,
-                        environmentTemplateId: yield* environments.templateId(wanted.hand.environment),
+                        environmentTemplateId: yield* machines.templateId(wanted.hand.machine),
                       }
                     : wanted.hand,
               }),
@@ -680,7 +678,7 @@ export const layer = Layer.effect(
           }),
         }
       })
-      const machines = runtimes
+      const changedRuntimes = runtimes
         .filter((runtime) => runtime.fields.includes("brain") || runtime.fields.includes("hand"))
         .map((runtime) => ({
           path: `spaces/${runtime.match.slug}`,
@@ -688,50 +686,48 @@ export const layer = Layer.effect(
           brain: Option.flatMap(Option.fromNullishOr(runtime.wanted.brain.provider), brainProviders.get),
         }))
       problems.push(
-        ...machines.flatMap((machine) =>
-          machine.wanted.brain.provider && Option.isNone(machine.brain)
+        ...changedRuntimes.flatMap((changed) =>
+          changed.wanted.brain.provider && Option.isNone(changed.brain)
             ? [
                 {
-                  path: `${machine.path}/brain`,
-                  message: `This deployment has no brain provider “${machine.wanted.brain.provider}”.`,
+                  path: `${changed.path}/brain`,
+                  message: `This deployment has no brain provider “${changed.wanted.brain.provider}”.`,
                 },
               ]
             : [],
         ),
-        ...machines.flatMap((machine) => {
-          const template = machine.wanted.brain.environment
-            ? spec.environments[machine.wanted.brain.environment]
-            : undefined
-          return template && template.provider !== machine.wanted.brain.provider
+        ...changedRuntimes.flatMap((changed) => {
+          const template = changed.wanted.brain.machine ? spec.machines[changed.wanted.brain.machine] : undefined
+          return template && template.provider !== changed.wanted.brain.provider
             ? [
                 {
-                  path: `${machine.path}/brain`,
-                  message: machine.wanted.brain.provider
-                    ? `The brain needs an environment template of its provider “${machine.wanted.brain.provider}”, and “${machine.wanted.brain.environment}” is one of “${template.provider}”.`
-                    : "This deployment runs brains on Cloudflare, so a brain cannot name an environment template.",
+                  path: `${changed.path}/brain`,
+                  message: changed.wanted.brain.provider
+                    ? `The brain needs a machine of its provider “${changed.wanted.brain.provider}”, and “${changed.wanted.brain.machine}” is one of “${template.provider}”.`
+                    : "This deployment runs brains on Cloudflare, so a brain cannot name a machine.",
                 },
               ]
             : []
         }),
-        ...machines.flatMap((machine) =>
-          machine.wanted.hand.placement === "colocated" &&
-          Option.exists(machine.brain, (found) => !found.info.canColocate)
+        ...changedRuntimes.flatMap((changed) =>
+          changed.wanted.hand.placement === "colocated" &&
+          Option.exists(changed.brain, (found) => !found.info.canColocate)
             ? [
                 {
-                  path: `${machine.path}/hand`,
-                  message: `The brain provider “${machine.wanted.brain.provider}” cannot run tools on the brain’s machine. Pick a remote hand or none.`,
+                  path: `${changed.path}/hand`,
+                  message: `The brain provider “${changed.wanted.brain.provider}” cannot run tools on the brain’s machine. Pick a remote hand or none.`,
                 },
               ]
             : [],
         ),
-        ...machines.flatMap((machine) => {
-          const unready = machine.wanted.brain.environment && environments.unready(machine.wanted.brain.environment)
-          return unready ? [{ path: `${machine.path}/brain`, message: unready }] : []
+        ...changedRuntimes.flatMap((changed) => {
+          const unready = changed.wanted.brain.machine && machines.unready(changed.wanted.brain.machine)
+          return unready ? [{ path: `${changed.path}/brain`, message: unready }] : []
         }),
-        ...machines.flatMap((machine) => {
-          const hand = machine.wanted.hand
-          const unready = hand.placement === "remote" && environments.unready(hand.environment)
-          return unready ? [{ path: `${machine.path}/hand`, message: unready }] : []
+        ...changedRuntimes.flatMap((changed) => {
+          const hand = changed.wanted.hand
+          const unready = hand.placement === "remote" && machines.unready(hand.machine)
+          return unready ? [{ path: `${changed.path}/hand`, message: unready }] : []
         }),
       )
 
@@ -983,7 +979,7 @@ export const layer = Layer.effect(
         })
 
       const planned = {
-        environments,
+        machines,
         apps: kinds.apps.diff(context, live.apps),
         schedules: kinds.schedules.diff(context, live.schedules),
         webhooks: kinds.webhooks.diff(context, live.webhooks),
@@ -992,7 +988,7 @@ export const layer = Layer.effect(
         memory: kinds.memory.diff(context, live.memory, spec.memory),
       }
       problems.push(
-        ...planned.environments.problems,
+        ...planned.machines.problems,
         ...planned.apps.problems,
         ...planned.schedules.problems,
         ...planned.webhooks.problems,
@@ -1002,7 +998,7 @@ export const layer = Layer.effect(
 
       const steps = [
         ...organization,
-        ...planned.environments.steps,
+        ...planned.machines.steps,
         ...spaceSteps.toSorted(byPath),
         ...agentSteps.toSorted(byPath),
         ...membershipCreates.toSorted(byPath),
@@ -1021,7 +1017,7 @@ export const layer = Layer.effect(
         ...membershipArchives.toSorted(byPath),
         ...agentArchives.toSorted(byPath),
         ...spaceArchives.toSorted(byPath),
-        ...planned.environments.removals,
+        ...planned.machines.removals,
       ]
 
       problems.push(

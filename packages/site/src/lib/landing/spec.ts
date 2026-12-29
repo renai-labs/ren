@@ -40,7 +40,7 @@ export const FILES: { path: string; blocks: Block[] }[] = [
     ],
   },
   {
-    path: "environments.yaml",
+    path: "machines.yaml",
     blocks: [
       {
         code: `Node build:
