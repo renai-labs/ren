@@ -48,7 +48,8 @@ export interface Interface {
     input: {
       readonly session: Sync.OpenCodeSessionRow
       readonly seq: number
-      readonly ids: ReadonlyArray<string>
+      readonly ids?: ReadonlyArray<string>
+      readonly deletedIds?: ReadonlyArray<string>
       readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
       readonly revertMessageId?: string | null
     },
@@ -116,6 +117,7 @@ const open = Effect.fnUntraced(function* (
 ) {
   const row = yield* lock(transaction, caller, sessionId)
   if (row.sync_upload !== upload || !row.sync_upload_open) return yield* stale
+  return row
 })
 
 export const layer = Layer.effect(
@@ -204,7 +206,8 @@ export const layer = Layer.effect(
         input: {
           readonly session: Sync.OpenCodeSessionRow
           readonly seq: number
-          readonly ids: ReadonlyArray<string>
+          readonly ids?: ReadonlyArray<string>
+          readonly deletedIds?: ReadonlyArray<string>
           readonly inbox?: ReadonlyArray<Sync.OpenCodeInboxRow>
           readonly revertMessageId?: string | null
           readonly harnessVersion?: string
@@ -212,10 +215,12 @@ export const layer = Layer.effect(
       ) {
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            yield* open(transaction, caller, sessionId, upload)
+            const row = yield* open(transaction, caller, sessionId, upload)
             if (input.session.id !== sessionId) return yield* forbidden
+            if (input.seq < (row.sync_seq ?? 0)) return yield* stale
             yield* OpenCodeStore.writeSession(transaction, input.session)
-            yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
+            if (input.deletedIds) yield* OpenCodeStore.removeMessages(transaction, sessionId, input.deletedIds)
+            else if (input.ids) yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
             if (input.inbox) {
               if (input.inbox.some((row) => row.session_id !== sessionId)) return yield* forbidden
               yield* OpenCodeStore.keepInbox(transaction, sessionId, input.inbox)

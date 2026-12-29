@@ -463,6 +463,71 @@ describe("SessionSync", () => {
       }),
   )
 
+  it.live("a commit with the deleted messages marks only these removed, also when its list has fewer", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { caller, rootId } = yield* tree()
+      const messages = [1, 2, 3].map((seq) => SyncFixture.message(rootId, `msg_${seq}`, seq))
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 3, messages)
+      const commit = Effect.fnUntraced(function* (
+        input: { readonly ids?: ReadonlyArray<string>; readonly deletedIds?: ReadonlyArray<string> },
+        seq: number,
+      ) {
+        const upload = yield* sync.startUpload(caller, rootId, { harness: "opencode", parentId: null })
+        yield* sync.commit(caller, rootId, upload, { session: SyncFixture.session(rootId), seq, ...input })
+        return (yield* stored(rootId)).removed
+      })
+      expect(yield* commit({ deletedIds: ["msg_2"], ids: ["msg_1"] }, 4)).toEqual(["msg_2"])
+      expect(yield* commit({ deletedIds: [] }, 5)).toEqual(["msg_2"])
+      expect(yield* commit({}, 6)).toEqual(["msg_2"])
+    }),
+  )
+
+  it.live("a list of all messages from a brain whose disk is older than Ren's copy is stale and removes nothing", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const { caller, rootId } = yield* tree()
+      const messages = [1, 2].map((seq) => SyncFixture.message(rootId, `msg_${seq}`, seq))
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 9, messages)
+      expect(
+        yield* Effect.flip(SyncFixture.pass(caller, SyncFixture.session(rootId), 8, messages.slice(0, 1))),
+      ).toBeInstanceOf(StaleUploadError)
+      expect((yield* stored(rootId)).removed).toEqual([])
+      yield* sync.restore(caller, rootId)
+      yield* SyncFixture.pass(caller, SyncFixture.session(rootId), 2, messages)
+    }),
+  )
+
+  it.live("an older incremental commit cannot rewind the checkpoint or replace the queue", () =>
+    Effect.gen(function* () {
+      const sync = yield* SessionSync.Service
+      const chat = yield* tree()
+      const session = SyncFixture.session(chat.rootId)
+      const start = sync.startUpload(chat.caller, chat.rootId, { harness: "opencode", parentId: null })
+      const inbox = [
+        {
+          id: "msg_waiting",
+          session_id: chat.rootId,
+          type: "user",
+          delivery: "queue",
+          payload: JSON.stringify({ text: "keep me" }),
+          enqueued_seq: 9,
+          time_created: SyncFixture.now,
+        },
+      ]
+      yield* sync.commit(chat.caller, chat.rootId, yield* start, { session, seq: 9, ids: [], inbox })
+      const attempt = sync.commit(chat.caller, chat.rootId, yield* start, {
+        session,
+        seq: 8,
+        deletedIds: [],
+        inbox: [],
+      })
+      expect(yield* Effect.flip(attempt)).toBeInstanceOf(StaleUploadError)
+      expect((yield* sync.checkpoints(chat.caller))[0]?.syncSeq).toBe(9)
+      expect((yield* sync.restore(chat.caller, chat.rootId))[0]?.inbox).toEqual(inbox)
+    }),
+  )
+
   it.live(
     "a commit without a message marks it removed and keeps its row; restore skips it; a later upload brings it back",
     () =>

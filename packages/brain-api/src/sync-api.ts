@@ -17,6 +17,28 @@ const MessagesQuery = Schema.Struct({
   Schema.makeFilter((query) => "afterSeq" in query === "afterId" in query || "Send afterSeq and afterId together"),
 )
 
+export const Commit = Schema.Struct({
+  session: Sync.OpenCodeSessionRow,
+  seq: Schema.Int.annotate({ description: "The OpenCode checkpoint that the host read before the messages." }),
+  ids: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "Every message of the session. Without `deletedIds`, Ren marks each message that is not here removed. A brain sends it only for a session that it has completely.",
+  }),
+  deletedIds: Schema.optionalKey(Schema.Array(Schema.String)).annotate({
+    description:
+      "The messages that OpenCode deleted. With it, Ren marks only these removed and does not read `ids`. An older brain leaves it out.",
+  }),
+  revertMessageId: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
+    description: "The first message that the session’s staged revert hides, or null.",
+  }),
+  inbox: Schema.optionalKey(Schema.Array(Sync.OpenCodeInboxRow)).annotate({
+    description: "The session’s queued messages. Ren replaces the ones it has.",
+  }),
+  harnessVersion: Schema.optionalKey(Schema.String).annotate({
+    description: "The version of the harness that wrote the rows. Ren keeps the last one sent.",
+  }),
+}).check(Schema.makeFilter((commit) => "ids" in commit || "deletedIds" in commit || "Send ids or deletedIds"))
+
 const SyncGroup = HttpApiGroup.make("sync")
   .add(
     HttpApiEndpoint.post("sync.checkpoints", "/host/sync/checkpoints", {
@@ -64,29 +86,13 @@ const SyncGroup = HttpApiGroup.make("sync")
   .add(
     HttpApiEndpoint.post("sync.commit", "/host/sync/sessions/:id/uploads/:upload/commit", {
       params: UploadParams,
-      payload: Schema.Struct({
-        session: Sync.OpenCodeSessionRow,
-        seq: Schema.Int.annotate({ description: "The OpenCode checkpoint that the host read before the messages." }),
-        ids: Schema.Array(Schema.String).annotate({
-          description:
-            "The IDs of all messages that the upload sent. Ren marks the other messages of the session removed.",
-        }),
-        revertMessageId: Schema.optionalKey(Schema.NullOr(Schema.String)).annotate({
-          description: "The first message that the session’s staged revert hides, or null.",
-        }),
-        inbox: Schema.optionalKey(Schema.Array(Sync.OpenCodeInboxRow)).annotate({
-          description: "The session’s queued messages. Ren replaces the ones it has.",
-        }),
-        harnessVersion: Schema.optionalKey(Schema.String).annotate({
-          description: "The version of the harness that wrote the rows. Ren keeps the last one sent.",
-        }),
-      }),
+      payload: Commit,
       error: StaleUploadError,
     }).annotateMerge(
       OpenApi.annotations({
         identifier: "sync.commit",
         summary: "Commit an upload",
-        description: "Write the session row, delete the messages that the upload did not send, and close the upload.",
+        description: "Write the session row, mark the messages that the brain deleted removed, and close the upload.",
       }),
     ),
   )
