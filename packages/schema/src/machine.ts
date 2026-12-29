@@ -51,3 +51,8 @@ export const OldVersion = Schema.Struct({
   ...Struct.omit(Version.fields, ["machineTemplateId"]),
   environmentTemplateId: MachineTemplate.ID,
 }).annotate({ identifier: "Machine.OldVersion" })
+
+export const versionOf = (old: OldVersion): Version => ({
+  ...Struct.omit(old, ["environmentTemplateId"]),
+  machineTemplateId: old.environmentTemplateId,
+})

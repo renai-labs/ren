@@ -69,10 +69,11 @@ export const layerCloudflare = Layer.effect(
       const row = (yield* database.db
         .select({
           organizationId: Database.Schema.brain.organization_id,
-          generation: Database.Schema.brain.generation,
+          generation: Database.Schema.machine.generation,
           keyIds: Database.Schema.brain.key_ids,
         })
         .from(Database.Schema.brain)
+        .innerJoin(Database.Schema.machine, eq(Database.Schema.machine.id, Database.Schema.brain.machine_id))
         .where(eq(Database.Schema.brain.id, brainId))
         .pipe(Effect.orDie)).at(0)
       if (!row) return yield* Effect.die(new Error(`Brain ${brainId} does not exist`))

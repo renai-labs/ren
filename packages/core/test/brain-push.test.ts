@@ -127,7 +127,7 @@ describe("ren_notify_brains (HR10, HR23)", () => {
       const owner = yield* Seed.owner()
       const templateId = yield* Seed.machineTemplate(owner.organizationId)
       yield* listener.collect
-      const templates = Database.Schema.environment_template
+      const templates = Database.Schema.machine_template
       yield* database.db.update(templates).set({ name: "Renamed" }).where(eq(templates.id, templateId))
       expect(yield* listener.collect).toEqual([])
       yield* database.db

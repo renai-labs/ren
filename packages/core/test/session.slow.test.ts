@@ -132,13 +132,13 @@ describe("Session", () => {
           message: { id: SessionMessage.ID.create(), text: `plan ${script.marker}` },
         })
         yield* Effect.promise(() => script.called())
-        const brain = Database.Schema.brain
-        yield* database.db.update(brain).set({ phase: "resuming" }).where(eq(brain.space_id, team.id))
+        const machine = Database.Schema.machine
+        yield* database.db.update(machine).set({ phase: "resuming" }).where(eq(machine.space_id, team.id))
         yield* sessions.prepare(ada, team.id)
         const phase = database.db
-          .select({ phase: brain.phase })
-          .from(brain)
-          .where(eq(brain.space_id, team.id))
+          .select({ phase: machine.phase })
+          .from(machine)
+          .where(eq(machine.space_id, team.id))
           .pipe(Effect.map((rows) => rows.at(0)?.phase))
         expect(
           yield* phase.pipe(
@@ -161,16 +161,10 @@ describe("Session", () => {
         const ada = yield* Configured.member(organizationId)
         const team = yield* spaces.create(ada, { name: "Team" })
         const brainId = Brain.ID.create()
-        yield* database.db.insert(Database.Schema.brain).values({
-          id: brainId,
-          organization_id: organizationId,
-          space_id: team.id,
-          scope: "space",
-          phase: "failed",
-          failures: 3,
-          failure: "the template is broken",
-          run_epoch: 1,
-        })
+        yield* Seed.brain(
+          { organizationId, spaceId: team.id, brainId, scope: "space" },
+          { phase: "failed", failures: 3, failure: "the template is broken", run_epoch: 1 },
+        )
         const script = Configured.stub.script()
         const id = Session.ID.create()
         yield* sessions.create(ada, {

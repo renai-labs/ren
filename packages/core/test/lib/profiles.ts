@@ -194,17 +194,8 @@ export const catalog = Effect.fnUntraced(function* (
     .where(and(eq(Database.Schema.brain.space_id, spaceId), eq(Database.Schema.brain.scope, "space")))).at(0)
   const brainId = existing?.id ?? Brain.ID.create()
   yield* existing
-    ? database.db
-        .update(Database.Schema.brain)
-        .set({ egress: options.egress ?? true })
-        .where(eq(Database.Schema.brain.id, brainId))
-    : database.db.insert(Database.Schema.brain).values({
-        id: brainId,
-        organization_id: organizationId,
-        space_id: spaceId,
-        scope: "space",
-        egress: options.egress ?? true,
-      })
+    ? Seed.updateMachine(brainId, { egress: options.egress ?? true })
+    : Seed.brain({ organizationId, spaceId, brainId, scope: "space" }, { egress: options.egress ?? true })
   const scope = yield* Credentials.scopeOf(database.db, { kind: "brain", id: brainId, generation: 1 })
   if (Option.isNone(scope)) return yield* Effect.die(new Error("expected a brain scope"))
   const resolved = yield* resolve.forScope(scope.value)

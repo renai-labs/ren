@@ -2,13 +2,14 @@ export * as Seed from "./seed.js"
 
 import { MachineProvider } from "../../src/machine-provider.js"
 import { Database } from "@ren/db/database"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Agent } from "@ren/schema/agent"
 import { App } from "@ren/schema/app"
 import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Credential } from "@ren/schema/credential"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import type { Machine } from "@ren/schema/machine"
+import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
 import type { Skill } from "@ren/schema/skill"
 import { Space } from "@ren/schema/space"
@@ -142,6 +143,45 @@ export const agent = Effect.fnUntraced(function* (
   return id
 })
 
+type MachineValues = Partial<typeof Database.Schema.machine.$inferInsert>
+
+export const updateMachine = Effect.fnUntraced(function* (brainId: Brain.ID, values: MachineValues) {
+  const database = yield* Database.Service
+  yield* database.db
+    .update(Database.Schema.machine)
+    .set(values)
+    .where(eq(Database.Schema.machine.id, Machine.ofBrain(brainId)))
+})
+
+export const brain = Effect.fnUntraced(function* (
+  owner: {
+    readonly organizationId: Auth.OrganizationID
+    readonly spaceId: Space.ID
+    readonly brainId: Brain.ID
+    readonly scope: Brain.Scope
+  },
+  machine: MachineValues = {},
+) {
+  const database = yield* Database.Service
+  const machineId = Machine.ofBrain(owner.brainId)
+  const of = { organization_id: owner.organizationId, space_id: owner.spaceId }
+  const made = yield* database.db
+    .insert(Database.Schema.brain)
+    .values({ id: owner.brainId, scope: owner.scope, ...of })
+    .onConflictDoNothing()
+    .returning({ id: Database.Schema.brain.id })
+  if (made.length === 0) return
+  yield* database.db
+    .insert(Database.Schema.machine)
+    .values({ id: machineId, kind: "brain", old_id: HandToken.oldId(machineId), ...of })
+    .onConflictDoNothing()
+  yield* database.db
+    .update(Database.Schema.brain)
+    .set({ machine_id: machineId })
+    .where(eq(Database.Schema.brain.id, owner.brainId))
+  if (Object.keys(machine).length > 0) yield* updateMachine(owner.brainId, machine)
+})
+
 export const session = Effect.fnUntraced(function* (
   owner: {
     readonly organizationId: Auth.OrganizationID
@@ -164,15 +204,7 @@ export const session = Effect.fnUntraced(function* (
       ),
     )
   if (isMember.length === 0) yield* member(owner.organizationId, owner.createdBy, "owner")
-  yield* database.db
-    .insert(Database.Schema.brain)
-    .values({
-      id: brainId,
-      organization_id: owner.organizationId,
-      space_id: owner.spaceId,
-      scope: owner.brainId ? "space" : "session",
-    })
-    .onConflictDoNothing()
+  yield* brain({ ...owner, brainId, scope: owner.brainId ? "space" : "session" })
   yield* database.db.insert(Database.Schema.agent_session).values({
     id,
     brain_id: brainId,
@@ -244,6 +276,28 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldV
   system: null,
 })
 
+// oxlint-disable-next-line ren/no-comments -- A machine of the template for the chats of a space, as a server from before the machine table made it.
+export const hand = Effect.fnUntraced(function* (spaceId: Space.ID, templateId: MachineTemplate.ID) {
+  const database = yield* Database.Service
+  const id = Machine.ID.create()
+  const template = (yield* database.db
+    .select()
+    .from(Database.Schema.machine_template)
+    .where(eq(Database.Schema.machine_template.id, templateId))).at(0)
+  if (!template) return yield* Effect.die(new Error(`Machine template ${templateId} does not exist`))
+  yield* database.db.insert(Database.Schema.machine).values({
+    id,
+    kind: "hand",
+    provider: template.provider,
+    organization_id: template.organization_id,
+    space_id: spaceId,
+    template_id: templateId,
+    old_id: HandToken.oldId(id),
+    target: Machine.versionOf(version(templateId)),
+  })
+  return id
+})
+
 export const machineTemplate = Effect.fnUntraced(function* (
   organizationId: Auth.OrganizationID,
   options: {
@@ -254,13 +308,13 @@ export const machineTemplate = Effect.fnUntraced(function* (
 ) {
   const database = yield* Database.Service
   const id = options.id ?? MachineTemplate.ID.create()
-  yield* database.db.insert(Database.Schema.environment_template).values({
+  yield* database.db.insert(Database.Schema.machine_template).values({
     id,
     organization_id: organizationId,
     name: "Sandbox",
     provider: MachineProvider.ID.make(options.provider ?? "test"),
     config: { label: "seeded" },
-    sessions_per_environment: options.sessionsPerEnvironment ?? 8,
+    sessions_per_machine: options.sessionsPerEnvironment ?? 8,
   })
   return id
 })
