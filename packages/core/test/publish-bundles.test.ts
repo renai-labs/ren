@@ -93,6 +93,7 @@ test("rollback uses the original revision and frozen bundles, then a newer relea
   const read = (document: object, mode: "forward" | "server" | "legacy", run: number) =>
     Effect.runSync(PublishBundles.release(JSON.stringify(document), mode, run))
   const first = read(before, "forward", 1)
+  expect(() => Effect.runSync(PublishBundles.transition(first.stored, "forward", 1))).toThrow()
   const saved = Effect.runSync(PublishBundles.transition(first.stored, "forward", 1, 7))
   const pending = { ...before, ...saved }
   expect(Effect.runSync(PublishBundles.transition(read(pending, "forward", 2).stored, "forward", 2, 8))).toEqual({})
@@ -100,7 +101,9 @@ test("rollback uses the original revision and frozen bundles, then a newer relea
   const upgraded = { ...pending, parts, partsRun: 2 }
   const rollback = read(upgraded, "legacy", 3)
   expect(rollback.stored.legacyServer?.revision).toBe(7)
-  const rolled = { ...upgraded, ...Effect.runSync(PublishBundles.transition(rollback.stored, "legacy", 3)) }
+  expect(() => Effect.runSync(PublishBundles.transition(rollback.stored, "legacy", 3))).toThrow()
+  expect(() => Effect.runSync(PublishBundles.transition(rollback.stored, "legacy", 3, 8))).toThrow()
+  const rolled = { ...upgraded, ...Effect.runSync(PublishBundles.transition(rollback.stored, "legacy", 3, 7)) }
   expect(Schema.decodeUnknownSync(OldManifest)(JSON.stringify(rolled)).bundles).toEqual(old)
   expect(rolled.parts).toEqual(parts)
   expect(rolled.devicePrograms).toEqual(before.devicePrograms)
