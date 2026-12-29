@@ -9,6 +9,7 @@ import { FetchHttpClient } from "effect/http"
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity"
 import { ChatAtoms } from "../src/atoms.js"
 import { ChatState } from "../src/chat-state.js"
+import { Selections } from "../src/selections.js"
 import { TimelineRow } from "../src/timeline-row.js"
 
 setDefaultTimeout(60_000)
@@ -39,6 +40,8 @@ const setupWith = (intercept?: (path: string, next: () => Promise<Response>) => 
       ),
     )
     const atoms = ChatAtoms.make({
+      selections: Selections.make({ get: () => undefined, set: () => undefined }, "user_1"),
+      assign: () => Effect.void,
       runtime: Atom.runtime(http),
       access: () =>
         Effect.sync(() => ({

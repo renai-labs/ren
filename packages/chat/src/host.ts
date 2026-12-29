@@ -8,6 +8,7 @@ import { FetchHttpClient, HttpClient } from "effect/http"
 import { Atom } from "effect/reactivity"
 import { ChatAtoms } from "./atoms.js"
 import { Outbox } from "./outbox.js"
+import { Selections } from "./selections.js"
 
 export interface Storage {
   readonly get: (key: string) => string | undefined
@@ -96,6 +97,13 @@ export const make = (options: Options) => {
     restart: (sessionID: Session.ID) =>
       ren.pipe(
         Effect.flatMap((client) => client.chat.retry({ id: sessionID })),
+        Effect.asVoid,
+        Effect.provide(server),
+      ),
+    selections: Selections.make(options.storage, options.userId),
+    assign: (sessionID, agentId) =>
+      ren.pipe(
+        Effect.flatMap((client) => client.session.assign({ id: sessionID, agentId })),
         Effect.asVoid,
         Effect.provide(server),
       ),

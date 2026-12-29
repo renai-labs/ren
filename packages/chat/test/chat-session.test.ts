@@ -2,6 +2,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Agent } from "@ren/schema/agent"
 import { SessionCatalog } from "@ren/schema/session/catalog"
 import { SessionMessage } from "@ren/schema/session/message"
 import { Shell } from "@ren/schema/shell"
@@ -13,6 +14,8 @@ import { ChatSession } from "../src/chat-session.js"
 import { ChatState } from "../src/chat-state.js"
 import { Family } from "../src/family.js"
 import { Outbox } from "../src/outbox.js"
+import { Selection } from "../src/selection.js"
+import { Selections } from "../src/selections.js"
 import { ChatTest } from "./lib/chat.js"
 import { Fixture } from "./lib/fixture.js"
 
@@ -1342,3 +1345,82 @@ describe("timeline model", () => {
       expect(pages).toHaveLength(1)
     }).pipe(Effect.runPromise))
 })
+
+const expert = { id: Agent.ID.make("agt_expert"), name: "expert" }
+const other = { id: "stub-other", providerID: "stub" }
+
+const selecting = (assign: (brain: Brain) => Effect.Effect<void, unknown>) =>
+  Effect.gen(function* () {
+    const vars = Shared.vars(stub.url)
+    const config = JSON.stringify({ ...JSON.parse(vars.OPENCODE_CONFIG), agents: { expert: { mode: "primary" } } })
+    const brain = yield* BrainTest.make({ vars: { OPENCODE_CONFIG: config } })
+    yield* brain.start({ model: { endpointId: "stub", modelId: "stub-model" } })
+    const selections = Selections.make({ get: () => undefined, set: () => undefined }, "user_1")
+    const picked: Selection.Entry = {
+      choices: {},
+      pick: { agent: expert.name, choice: { model: other, effort: "chosen" } },
+    }
+    selections.update(brain.id, () => picked)
+    const chat = yield* ChatSession.make({
+      sessionID: brain.id,
+      access,
+      selection: { update: (change) => selections.update(brain.id, change), assign: () => assign(brain) },
+    }).pipe(Effect.provide(http(brain)))
+    yield* chat.open(brain.id)
+    yield* ChatTest.until(chat.status, (status) => status === "connected")
+    return { brain, chat, picked, entry: () => selections.get(brain.id) }
+  })
+
+const switchToExpert = (brain: Brain) =>
+  Effect.promise(() =>
+    brain.harness(
+      new Request(`http://opencode/api/session/${brain.id}/agent`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ agent: expert.name }),
+      }),
+    ),
+  ).pipe(Effect.asVoid)
+
+test("a message switches the chat's agent, then its model, and the pick goes once the brain runs both", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const made = yield* selecting(switchToExpert)
+      const script = stub.script()
+      yield* made.chat.prompt({ text: script.marker, agent: expert, model: other })
+      expect((yield* Effect.promise(() => script.called())).body.model).toBe("stub-other")
+      const done = yield* ChatTest.until(made.chat.state, settled(made.brain.id))
+      const switches = ChatState.messages(done, made.brain.id).filter((message) => message.type.endsWith("-switched"))
+      expect(switches.map((message) => message.type)).toEqual(["agent-switched", "model-switched"])
+      expect(done.info[made.brain.id]).toMatchObject({ agent: "expert", model: other })
+      expect(made.entry().pick).toBeUndefined()
+    }),
+  ))
+
+test("a queued message switches nothing and keeps the pick", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const made = yield* selecting(() => Effect.die(new Error("a queued message switches no agent")))
+      const running = stub.script({ hold: true })
+      yield* made.chat.prompt({ text: running.marker })
+      yield* Effect.promise(() => running.called())
+      const queued = stub.script()
+      yield* made.chat.prompt({ text: queued.marker, delivery: "queue", agent: expert, model: other })
+      running.release()
+      expect((yield* Effect.promise(() => queued.called())).body.model).toBe("stub-model")
+      expect(made.entry()).toEqual(made.picked)
+    }),
+  ))
+
+test("a message whose agent Ren refuses is not sent, and the pick stays for the next one", () =>
+  ChatTest.live(
+    Effect.gen(function* () {
+      const made = yield* selecting(() => Effect.fail(new Error("Agent not found.")))
+      const refused = yield* made.chat.prompt({ text: "Hello", agent: expert, model: other }).pipe(Effect.flip)
+      expect(refused).toMatchObject({ _tag: "ChatSession.AgentRefused", message: "Agent not found." })
+      const current = yield* SubscriptionRef.get(made.chat.state)
+      expect(ChatState.messages(current, made.brain.id)).toEqual([])
+      expect(made.entry().pick).toBe(made.picked.pick)
+      expect(made.entry().awaiting).toBeUndefined()
+    }),
+  ))

@@ -1,6 +1,7 @@
 export * as ChatAtoms from "./atoms.js"
 
 import type { FileSystem } from "@ren/schema/file-system"
+import type { Agent } from "@ren/schema/agent"
 import type { Session } from "@ren/schema/session"
 import type { SessionMessage } from "@ren/schema/session/message"
 import type { SessionVcs } from "@ren/schema/session/vcs"
@@ -13,6 +14,7 @@ import { ChatSession } from "./chat-session.js"
 import { ChatState } from "./chat-state.js"
 import { Family } from "./family.js"
 import { Projection } from "./projection.js"
+import type { Selections } from "./selections.js"
 import { ShellOutput } from "./shell-output.js"
 import type { TimelineDetail } from "./timeline-detail.js"
 
@@ -65,6 +67,8 @@ export interface Options<R, ER> {
     query: { readonly limit: number },
   ) => Effect.Effect<SessionMessage.Page, unknown, R>
   readonly outbox?: (sessionID: Session.ID) => NonNullable<ChatSession.Options["outbox"]>
+  readonly selections: Selections.Store
+  readonly assign: (sessionID: Session.ID, agentId: Agent.ID | null) => Effect.Effect<void, unknown, R>
   readonly cache?: (sessionID: Session.ID) => ChatCache.Cache
   readonly sender?: SessionMessage.Sender
   readonly lifecycle?: (listener: (event: Lifecycle) => void) => () => void
@@ -118,6 +122,10 @@ export const make = <R, ER>(options: Options<R, ER>) => {
             ...(options.sender && { sender: options.sender }),
             ...(handed && { handoff: handed }),
             ...(options.outbox && { outbox: options.outbox(sessionID) }),
+            selection: {
+              update: (change) => options.selections.update(sessionID, change),
+              assign: (agentId) => options.assign(sessionID, agentId).pipe(Effect.provide(context)),
+            },
             ...(options.cache && { cache: options.cache(sessionID) }),
             ...(options.connection && { connection: options.connection }),
           })
@@ -355,6 +363,7 @@ export const make = <R, ER>(options: Options<R, ER>) => {
   )
 
   return {
+    selections: options.selections,
     handoff,
     session,
     state,

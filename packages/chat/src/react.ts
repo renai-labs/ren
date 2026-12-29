@@ -25,6 +25,7 @@ import { ChatState } from "./chat-state.js"
 import { Family } from "./family.js"
 import { ChatHost } from "./host.js"
 import { Mentions } from "./mentions.js"
+import type { Selection } from "./selection.js"
 import { SessionTitle } from "./session-title.js"
 import type { TimelineDetail } from "./timeline-detail.js"
 import type { TimelineRow } from "./timeline-row.js"
@@ -211,6 +212,15 @@ export const useShellRunning = (root: Session.ID, shellID: Shell.ID) =>
 export const useShellOutput = (view: ChatAtoms.ShellView) => useAtomValue(useAtoms().shellOutput(view))
 
 export const useModels = (sessionID: Session.ID) => useAtomValue(useAtoms().models(sessionID))
+
+export const useSelection = (scope: string) => {
+  const selections = useAtoms().selections
+  return {
+    entry: useSyncExternalStore(selections.subscribe, () => selections.get(scope)),
+    read: () => selections.get(scope),
+    update: (change: (entry: Selection.Entry) => Selection.Entry) => selections.update(scope, change),
+  }
+}
 
 export const useAgents = (sessionID: Session.ID) => useAtomValue(useAtoms().agents(sessionID))
 
