@@ -2,6 +2,7 @@ export * as MachineLifecycle from "./machine-lifecycle.js"
 
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import type { Auth } from "@ren/schema/auth"
+import type { Hand } from "@ren/schema/hand"
 import type { MachineTemplate } from "@ren/schema/machine-template"
 import type { Machine } from "@ren/schema/machine"
 import type { Space } from "@ren/schema/space"
@@ -69,6 +70,7 @@ export interface Row<Id extends string> {
   readonly id: Id
   readonly organization_id: Auth.OrganizationID
   readonly space_id: Space.ID
+  readonly old_id: Hand.ID | null
   readonly provider: string | null
   readonly binding: Schema.Json | null
   // oxlint-disable-next-line ren/no-comments -- The image the machine runs, and the template config it was built from when it is a template's image.
@@ -640,7 +642,14 @@ export const make = <Id extends string, R extends Row<Id>, Target, E, SetupError
     yield* provider.destroy(row.binding)
     yield* update(
       row,
-      { generation: row.generation + 1, binding: null, url: null, keep_alive_until: null, phase: "creating" },
+      {
+        generation: row.generation + 1,
+        old_id: null,
+        binding: null,
+        url: null,
+        keep_alive_until: null,
+        phase: "creating",
+      },
       row,
     )
   })

@@ -3,7 +3,6 @@ import { BrainProviders } from "./lib/brain-providers.js"
 import { Database } from "@ren/db/database"
 import { Testing } from "@ren/db/testing"
 import { BrainToken } from "@ren/brain-api/brain-token"
-import { HandToken } from "@ren/hand-api/hand-token"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
@@ -352,9 +351,10 @@ describe("Egress.resolve", () => {
         hosts: ["api.stripe.com"],
         value: { type: "key", value: Redacted.make("sk_live_real") },
       })
-      const machineId = yield* Seed.hand(found.space.id, yield* Seed.machineTemplate(found.organizationId))
-      // oxlint-disable-next-line ren/no-comments -- The login of a machine from before the machine table names its old id; a later one has only the new id.
-      yield* Effect.forEach([HandToken.oldId(machineId), machineId], (id) =>
+      const template = yield* Seed.machineTemplate(found.organizationId)
+      const oldId = Hand.ID.create()
+      yield* Seed.hand(found.space.id, template, { old_id: oldId })
+      yield* Effect.forEach([oldId, yield* Seed.hand(found.space.id, template)], (id) =>
         Effect.gen(function* () {
           const hand = yield* callers.issue(
             { workload: { kind: "hand", id, generation: 1 }, organizationId: found.organizationId },

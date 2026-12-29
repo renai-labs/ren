@@ -105,7 +105,7 @@ const handsOf = Effect.fnUntraced(function* (environmentTemplateId: MachineTempl
   const database = yield* Database.Service
   return yield* database.db
     .select({
-      machineId: Database.Schema.machine.old_id,
+      machineId: Database.Schema.machine.id,
       sessions: sql<number>`(select count(*)::int from ${Database.Schema.session_hand} where ${Database.Schema.session_hand.machine_id} = ${Database.Schema.machine.id})`,
     })
     .from(Database.Schema.machine)
@@ -116,7 +116,7 @@ const bindingOf = Effect.fnUntraced(function* (session: { readonly sessionId: Se
   const database = yield* Database.Service
   const found = (yield* database.db
     .select({
-      machineId: Database.Schema.machine.old_id,
+      machineId: Database.Schema.machine.id,
       reservedUntil: Database.Schema.session_hand.reserved_until,
     })
     .from(Database.Schema.session_hand)
@@ -305,7 +305,7 @@ describe("Hands", () => {
     }),
   )
 
-  it.live("a bind during unbind leaves both servers with the same hand", () =>
+  it.live("a bind waiting for an unbind gives the chat its hand again", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
       const subject = yield* handsWith()
@@ -338,11 +338,8 @@ describe("Hands", () => {
         ],
         { concurrency: 4 },
       ).pipe(Effect.timeout("3 seconds"))
-      expect(
-        yield* sql`select h.template_id, o.environment_template_id from session_hand h
-        left join session_environment o using (session_id) where h.session_id = ${session.sessionId}`,
-      ).toEqual([
-        { template_id: version.environmentTemplateId, environment_template_id: version.environmentTemplateId },
+      expect(yield* sql`select template_id from session_hand where session_id = ${session.sessionId}`).toEqual([
+        { template_id: version.environmentTemplateId },
       ])
     }),
   )
@@ -366,43 +363,53 @@ describe("Hands", () => {
     }),
   )
 
-  it.live(
-    "a hand machine from before the machine table keeps working, with its old id in its token and its labels",
-    () =>
-      Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient
-        const subject = yield* handsWith()
-        const organizationId = yield* Seed.organization()
-        const template = yield* Seed.machineTemplate(organizationId)
-        const session = yield* subjectIn(organizationId)
-        const oldId = Hand.ID.create()
-        const target = JSON.stringify(Seed.version(template))
-        // oxlint-disable-next-line ren/no-comments -- The rows as the server that made this machine wrote them.
-        yield* sql`insert into environment (id, environment_template_id, space_id, target, binding, url, phase, generation, keep_alive_until)
-        values (${oldId}, ${template}, ${session.spaceId}, ${target}, ${JSON.stringify({ machineId: oldId })}, 'http://old-hand.test', 'ready', 3, now() + interval '1 hour')`
-        yield* sql`insert into session_environment (session_id, space_id, environment_template_id, environment_id, target, reserved_until)
-        values (${session.sessionId}, ${session.spaceId}, ${template}, ${oldId}, ${target}, now() + interval '3 days')`
-        const access = yield* subject.hands.access(session, { _tag: "Remote" })
-        expect([access.url.href, access.generation]).toEqual(["http://old-hand.test/", 3])
-        expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))).toEqual(
-          Option.some(
-            expect.objectContaining({
-              typ: "environment",
-              environment: oldId,
-              generation: 3,
-              brain: Brain.ofSession(session.sessionId),
-            }),
-          ),
-        )
-        expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
-        yield* Ref.set(subject.probe.gone, new Set([oldId]))
-        yield* sql`update environment set keep_alive_until = null where id = ${oldId}`
-        const next = yield* subject.hands.access(session, { _tag: "Remote" })
-        expect([next.generation, yield* Ref.get(subject.probe.provisions)]).toEqual([4, [oldId]])
-        expect(yield* sql`select generation, phase from environment where id = ${oldId}`).toEqual([
-          { generation: 4, phase: "ready" },
-        ])
-      }),
+  it.live("a hand machine from before the machine table keeps its old id in its token until it is replaced", () =>
+    Effect.gen(function* () {
+      const database = yield* Database.Service
+      const subject = yield* handsWith()
+      const organizationId = yield* Seed.organization()
+      const template = yield* Seed.machineTemplate(organizationId)
+      const session = yield* subjectIn(organizationId)
+      const oldId = Hand.ID.create()
+      const machineId = yield* Seed.hand(session.spaceId, template, {
+        old_id: oldId,
+        binding: { machineId: Machine.ofHand(oldId) },
+        url: "http://old-hand.test",
+        phase: "ready",
+        generation: 3,
+        keep_alive_until: new Date(Date.now() + 60 * 60_000),
+      })
+      yield* subject.hands.bind(session, Seed.version(template))
+      yield* database.db
+        .update(Database.Schema.session_hand)
+        .set({ machine_id: machineId, reserved_until: new Date(Date.now() + 60 * 60_000) })
+        .where(eq(Database.Schema.session_hand.session_id, session.sessionId))
+      const access = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect([access.url.href, access.generation]).toEqual(["http://old-hand.test/", 3])
+      expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))).toEqual(
+        Option.some(
+          expect.objectContaining({
+            typ: "environment",
+            environment: oldId,
+            generation: 3,
+            iat: expect.any(Number),
+            brainGeneration: 1,
+            brain: Brain.ofSession(session.sessionId),
+          }),
+        ),
+      )
+      expect(yield* Ref.get(subject.probe.provisions)).toEqual([])
+      yield* Ref.set(subject.probe.gone, new Set([machineId]))
+      yield* database.db
+        .update(Database.Schema.machine)
+        .set({ keep_alive_until: null })
+        .where(eq(Database.Schema.machine.id, machineId))
+      const next = yield* subject.hands.access(session, { _tag: "Remote" })
+      expect([next.generation, yield* Ref.get(subject.probe.provisions)]).toEqual([4, [machineId]])
+      expect(yield* HandToken.verify([keys[0].publicKey], Redacted.value(next.token))).toEqual(
+        Option.some(expect.objectContaining({ typ: "hand", machine: machineId, generation: 4, brainGeneration: 1 })),
+      )
+    }),
   )
 
   it.live("a session keeps its machine template, and another organization's machine template is not found", () =>
@@ -444,7 +451,7 @@ describe("Hands", () => {
         expect(again.url.href).toBe(access.url.href)
         const claims = yield* HandToken.verify([keys[0].publicKey], Redacted.value(access.token))
         expect(Option.map(claims, (found) => [found.kid, HandToken.machineOf(found), found.brain])).toEqual(
-          Option.some(["new", ...provisions.map(Machine.ofHand), Brain.ofSession(session.sessionId)]),
+          Option.some(["new", ...provisions, Brain.ofSession(session.sessionId)]),
         )
         expect(DateTime.toEpochMillis(access.expiresAt) - before).toBeGreaterThan(14 * 60_000)
         expect(DateTime.toEpochMillis(access.expiresAt) - after).toBeLessThanOrEqual(15 * 60_000)
@@ -559,7 +566,7 @@ describe("Hands", () => {
         .where(eq(Database.Schema.machine.id, machineId))
       yield* Ref.set(subject.probe.keptAlive, [])
       yield* subject.hands.keepAwake([session.sessionId], new Date())
-      expect(yield* Ref.get(subject.probe.keptAlive)).toEqual([HandToken.oldId(machineId)])
+      expect(yield* Ref.get(subject.probe.keptAlive)).toEqual([machineId])
     }),
   )
 
@@ -609,7 +616,7 @@ describe("Hands", () => {
       yield* database.db
         .update(Database.Schema.machine)
         .set({ generation: 2, binding: null })
-        .where(eq(Database.Schema.machine.old_id, lost))
+        .where(eq(Database.Schema.machine.id, lost))
       yield* subject.hands.cleanup
       expect(yield* Ref.get(subject.probe.destroyed)).toEqual([lost])
     }),
@@ -748,11 +755,11 @@ describe("Hands", () => {
         yield* database.db
           .update(Database.Schema.machine)
           .set({ keep_alive_until: null })
-          .where(inArray(Database.Schema.machine.old_id, machines.slice(0, 2)))
+          .where(inArray(Database.Schema.machine.id, machines.slice(0, 2)))
         yield* subject.hands.cleanup
         expect({
           destroyed: yield* Ref.get(subject.probe.destroyed),
-          kept: (yield* handsOf(template)).flatMap((row) => (row.machineId ? [row.machineId] : [])).toSorted(),
+          kept: (yield* handsOf(template)).map((row) => row.machineId).toSorted(),
           unbound: (yield* bindingOf(sessions[0])).machineId,
         }).toEqual({ destroyed: machines.slice(0, 1), kept: machines.slice(1).toSorted(), unbound: null })
       }),
@@ -909,7 +916,7 @@ describe("Hands", () => {
         expect(row).toMatchObject([
           { kind: "brain", space_id: second.spaceId, phase: "creating", binding: null, url: null, run_epoch: 0 },
         ])
-        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([HandToken.oldId(machineId)])
+        expect(yield* Ref.get(subject.probe.destroyed)).toEqual([machineId])
       }),
   )
 

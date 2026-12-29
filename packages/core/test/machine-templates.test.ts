@@ -382,7 +382,7 @@ describe("MachineTemplates", () => {
       const release = yield* Deferred.make<void>()
       const holder = yield* sql
         .withTransaction(
-          sql`lock table session_environment in share mode`.pipe(
+          sql`lock table session_hand in share mode`.pipe(
             Effect.andThen(Deferred.succeed(locked, undefined)),
             Effect.andThen(Deferred.await(release)),
           ),

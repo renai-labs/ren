@@ -2,7 +2,6 @@ export * as Seed from "./seed.js"
 
 import { MachineProvider } from "../../src/machine-provider.js"
 import { Database } from "@ren/db/database"
-import { HandToken } from "@ren/hand-api/hand-token"
 import { Agent } from "@ren/schema/agent"
 import { App } from "@ren/schema/app"
 import { Auth } from "@ren/schema/auth"
@@ -173,7 +172,7 @@ export const brain = Effect.fnUntraced(function* (
   if (made.length === 0) return
   yield* database.db
     .insert(Database.Schema.machine)
-    .values({ id: machineId, kind: "brain", old_id: HandToken.oldId(machineId), ...of })
+    .values({ id: machineId, kind: "brain", ...of })
     .onConflictDoNothing()
   yield* database.db
     .update(Database.Schema.brain)
@@ -276,10 +275,14 @@ export const version = (environmentTemplateId: MachineTemplate.ID): Machine.OldV
   system: null,
 })
 
-// oxlint-disable-next-line ren/no-comments -- A machine of the template for the chats of a space, as a server from before the machine table made it.
-export const hand = Effect.fnUntraced(function* (spaceId: Space.ID, templateId: MachineTemplate.ID) {
+// oxlint-disable-next-line ren/no-comments -- A machine of the template for the chats of a space.
+export const hand = Effect.fnUntraced(function* (
+  spaceId: Space.ID,
+  templateId: MachineTemplate.ID,
+  values: Pick<MachineValues, "old_id" | "binding" | "url" | "phase" | "generation" | "keep_alive_until"> = {},
+) {
   const database = yield* Database.Service
-  const id = Machine.ID.create()
+  const id = values.old_id ? Machine.ofHand(values.old_id) : Machine.ID.create()
   const template = (yield* database.db
     .select()
     .from(Database.Schema.machine_template)
@@ -292,8 +295,8 @@ export const hand = Effect.fnUntraced(function* (spaceId: Space.ID, templateId: 
     organization_id: template.organization_id,
     space_id: spaceId,
     template_id: templateId,
-    old_id: HandToken.oldId(id),
     target: Machine.versionOf(version(templateId)),
+    ...values,
   })
   return id
 })
