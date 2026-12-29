@@ -121,12 +121,16 @@ export const open = Effect.fnUntraced(function* (
         sender: { userId: "user_1" },
       })
       .pipe(Effect.andThen(client.experimental.session.wait({ sessionID })), Effect.orDie)
-  const pull = (layers: SessionSettings.Layers, update: Omit<HarnessConfig.Update, "settings"> = {}) =>
+  const pull = (
+    layers: SessionSettings.Layers,
+    update: Omit<HarnessConfig.Update, "settings"> = {},
+    agent: string | null = null,
+  ) =>
     Effect.gen(function* () {
-      yield* settings.save(layers, [{ id: sessionId, agent: null, archived: false }])
+      yield* settings.save(layers, [{ id: sessionId, agent, archived: false }])
       yield* harness.configure({
         ...update,
-        settings: { layers: yield* settings.layers, chats: [{ id: sessionId, agent: null, archived: false }] },
+        settings: { layers: yield* settings.layers, chats: [{ id: sessionId, agent, archived: false }] },
       })
       yield* Shared.appsSettled(harness)
     })

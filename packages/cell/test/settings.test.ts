@@ -472,6 +472,38 @@ describe("settings in the cell", () => {
       expect(queued.calls[0]?.system).toContain("Next config.")
     }),
   )
+  it.live("an agent chosen during a step takes the next step, and the step that runs keeps its own agent's rules", () =>
+    Effect.gen(function* () {
+      const layers = TestSettings.layers({
+        agents: [
+          TestSettings.agent("ren", { instructions: "Answer as Ren." }, { isSubagent: false }),
+          TestSettings.agent("expert", { instructions: "Answer as the expert." }, { isSubagent: false }),
+          TestSettings.agent("explore"),
+        ],
+      })
+      const opened = yield* open(layers)
+      const child = stub.script({ reply: "explored" })
+      const parent = stub.script({
+        hold: true,
+        tools: [{ name: "subagent", input: { agent: "explore", description: "Look", prompt: `${child.marker} look` } }],
+      })
+      yield* Effect.addFinalizer(() => Effect.sync(parent.release))
+      yield* opened.client.session
+        .prompt({ sessionID: opened.sessionID, text: `${parent.marker} go` })
+        .pipe(Effect.orDie)
+      yield* Effect.promise(() => parent.called())
+      yield* opened.pull(layers, {}, "expert")
+      parent.release()
+      yield* opened.client.experimental.session.wait({ sessionID: opened.sessionID }).pipe(Effect.orDie)
+      expect(parent.calls[0]?.system).toContain("Answer as Ren.")
+      expect(child.calls).toHaveLength(1)
+      expect(parent.calls[1]?.system).toContain("Answer as the expert.")
+      const visible = (yield* opened.server.agents(opened.sessionId).pipe(Effect.orDie)).filter(
+        (agent) => !agent.hidden,
+      )
+      expect(visible.map((agent) => String(agent.id)).toSorted()).toEqual(["expert", "explore"])
+    }),
+  )
   it.live("a pull during a turn applies its instructions, model and app catalog at once", () =>
     Effect.gen(function* () {
       const opened = yield* open(TestSettings.layers({ ren: { instructions: "Before the update." } }))

@@ -105,10 +105,16 @@ const mediaTypes: Readonly<Partial<Record<string, ModelTypes.Type>>> = {
 
 export type Chat = BrainSettings.Chat
 
+type ChatAgent = Chat["resolved"]["primary"]
+
+const agentsOf = (chat: Chat): ReadonlyArray<ChatAgent> => [chat.resolved.primary, ...chat.resolved.subagents]
+
 interface Instance {
   readonly reload: Effect.Effect<void>
   readonly session: Plugin.Context["session"]
   readonly installed: Ref.Ref<Option.Option<Chat>>
+  // oxlint-disable-next-line ren/no-comments -- The agents of the main agents a chat left. The step that runs at a switch still acts as one of them, and OpenCode denies every tool of an agent it does not know. They stay, hidden, until the chat’s turn ends.
+  readonly left: Ref.Ref<ReadonlyArray<ChatAgent>>
   readonly attach: (
     files: ReadonlyArray<Session.DriveFile>,
   ) => Effect.Effect<ReadonlyArray<DriveFiles.Attached>, Harness.Rejected>
@@ -295,6 +301,8 @@ export const chats = Effect.fnUntraced(function* (saved: ReadonlyMap<string, Cha
           const instance = (yield* Ref.get(instances)).get(sessionId)
           if (!next || !instance) return
           const previous = Option.getOrUndefined(yield* Ref.getAndSet(instance.installed, Option.some(next)))
+          if (previous && previous.resolved.primary.name !== next.resolved.primary.name)
+            yield* Ref.update(instance.left, (left) => [...left, ...agentsOf(previous)])
           if (!Equal.equals(previous?.resolved, next.resolved)) yield* instance.reload
           const sessionID = SessionID.make(sessionId)
           const info = Option.getOrUndefined(yield* instance.session.get({ sessionID }).pipe(Effect.option))
@@ -555,20 +563,29 @@ export const make = (
         })
         if (Option.isSome(settings)) {
           const shared = settings.value
+          const left = yield* Ref.make<ReadonlyArray<ChatAgent>>([])
+          const known = (chat: Chat) =>
+            new Map([...Ref.getUnsafe(left), ...agentsOf(chat)].map((agent) => [agent.name, agent]))
           const agentOf = (name: string | undefined) =>
             Option.flatMap(Ref.getUnsafe(installed), (chat) =>
-              Option.fromUndefinedOr(
-                !name || name === chat.resolved.primary.name
-                  ? chat.resolved.primary
-                  : chat.resolved.subagents.find((agent) => agent.name === name),
-              ),
+              Option.fromUndefinedOr(name ? known(chat).get(name) : chat.resolved.primary),
             )
+          turns.ended.push((sessionID) =>
+            sessionID === sessionId
+              ? Effect.flatMap(Ref.getAndSet(left, []), (agents) =>
+                  agents.length > 0 ? context.agent.reload() : Effect.void,
+                )
+              : Effect.void,
+          )
           yield* context.agent.transform((editor) => {
-            const resolved = Option.getOrUndefined(Ref.getUnsafe(installed))?.resolved
-            if (!resolved) return
+            const chat = Option.getOrUndefined(Ref.getUnsafe(installed))
+            if (!chat) return
+            const resolved = chat.resolved
+            const current = new Set(agentsOf(chat))
             for (const agent of editor.list()) if (!agent.hidden) editor.remove(agent.id)
-            for (const agent of [resolved.primary, ...resolved.subagents])
+            for (const agent of known(chat).values())
               editor.update(agent.name, (info) => {
+                info.hidden = !current.has(agent)
                 info.mode = agent === resolved.primary ? "primary" : "subagent"
                 info.model = modelRef(agent.model)
                 info.steps = agent.steps
@@ -746,6 +763,7 @@ export const make = (
             reload: Effect.all([context.agent.reload(), references.refresh, tool.reload()], { discard: true }),
             session: context.session,
             installed,
+            left,
             attach: (files) =>
               onSpaceDrive((client) => DriveFiles.attach(client, spaceDrive, files)).pipe(
                 Effect.mapError((error) => new Harness.Rejected({ message: error.message })),
