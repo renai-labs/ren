@@ -99,10 +99,15 @@ CREATE TRIGGER ren_hand_to_session_environment_insert BEFORE INSERT ON session_h
   FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION ren_hand_to_session_environment();
 --> statement-breakpoint
 -- A transaction calls these before it writes a row of machine or session_hand that exists. They lock the old row first. NO KEY, because a foreign key check takes the new row first: with FOR UPDATE, a chat that gets a hand deadlocks with a write of that hand.
+-- A call can resume in this function body after the old tables have been dropped. Check only after locking
+-- brain or agent_session: even an empty result takes ROW SHARE until commit. The drop takes ACCESS EXCLUSIVE
+-- on both before dropping either old table, so it cannot pass between the check and the old row lock.
 CREATE FUNCTION ren_lock_machine(machine text) RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM 1 FROM brain b WHERE b.id = 'brn_' || substr(ren_lock_machine.machine, 5) FOR NO KEY UPDATE;
-  PERFORM 1 FROM environment e WHERE e.id = 'env_' || substr(ren_lock_machine.machine, 5) FOR NO KEY UPDATE;
+  IF to_regclass('environment') IS NOT NULL THEN
+    PERFORM 1 FROM environment e WHERE e.id = 'env_' || substr(ren_lock_machine.machine, 5) FOR NO KEY UPDATE;
+  END IF;
   PERFORM 1 FROM machine m WHERE m.id = ren_lock_machine.machine FOR NO KEY UPDATE;
 END $$;
 --> statement-breakpoint
@@ -112,10 +117,14 @@ BEGIN
   -- Shutdown and renewal can visit rows in any order. Never wait for the second row while holding the first.
   IF cardinality(sessions) > 1 THEN
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) ORDER BY s.id FOR NO KEY UPDATE NOWAIT;
-    PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) ORDER BY o.session_id FOR NO KEY UPDATE NOWAIT;
+    IF to_regclass('session_environment') IS NOT NULL THEN
+      PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) ORDER BY o.session_id FOR NO KEY UPDATE NOWAIT;
+    END IF;
   ELSE
     PERFORM 1 FROM agent_session s WHERE s.id = ANY (sessions) FOR NO KEY UPDATE;
-    PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) FOR NO KEY UPDATE;
+    IF to_regclass('session_environment') IS NOT NULL THEN
+      PERFORM 1 FROM session_environment o WHERE o.session_id = ANY (sessions) FOR NO KEY UPDATE;
+    END IF;
   END IF;
   PERFORM 1 FROM session_hand h WHERE h.session_id = ANY (sessions) AND h.state = 'current' ORDER BY h.session_id FOR NO KEY UPDATE;
 END $$;
