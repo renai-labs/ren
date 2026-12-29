@@ -64,6 +64,9 @@ export const timing = {
   silentCount: Duration.minutes(10),
 }
 
+// oxlint-disable-next-line ren/no-comments -- Only a machine that a person connects is offline, and it has no managed lifecycle.
+export type Phase = Exclude<Machine.Phase, "offline">
+
 // oxlint-disable-next-line ren/no-comments -- The columns of a managed machine's row. Each kind of machine keeps them in its own table under these names.
 export interface Row<Id extends string> {
   readonly id: Id
@@ -78,7 +81,7 @@ export interface Row<Id extends string> {
   readonly url: string | null
   readonly generation: number
   readonly run_epoch: number
-  readonly phase: Machine.Phase
+  readonly phase: Phase
   readonly failures: number
   readonly failure: string | null
   readonly keep_alive_until: Date | null
@@ -169,7 +172,7 @@ const reasonOf = (sample: MachineProvider.Sample | undefined) => {
   return "unknown" as const
 }
 
-const startKinds: Readonly<Partial<Record<Machine.Phase, string>>> = {
+const startKinds: Readonly<Partial<Record<Phase, string>>> = {
   creating: "new",
   booting: "new",
   replacing: "replace",
@@ -270,7 +273,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
   })
 
   // oxlint-disable-next-line ren/no-comments -- True when this failure was the last one allowed, so the machine is now `failed`.
-  const fail = Effect.fnUntraced(function* (row: R, reason: string, next: Machine.Phase) {
+  const fail = Effect.fnUntraced(function* (row: R, reason: string, next: Phase) {
     const failures = row.failures + 1
     yield* Effect.logWarning(`${noun} ${row.id} failed (${failures}/${timing.failures}): ${reason}`)
     if (failures < timing.failures) {
@@ -621,7 +624,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
     failed: () => Effect.succeed(true),
     stopped: () => Effect.succeed(true),
     capacity: (row) => update(row.id, { phase: row.binding ? "resuming" : "creating" }).pipe(Effect.as(false)),
-  } satisfies Record<Machine.Phase, (row: R) => Effect.Effect<boolean, unknown>>
+  } satisfies Record<Phase, (row: R) => Effect.Effect<boolean, unknown>>
 
   // oxlint-disable-next-line ren/no-comments -- True when the run is done: the machine is ready or failed, or its row was deleted meanwhile.
   const step = Effect.fn(`${name}.step`)(function* (id: Id) {
@@ -685,7 +688,7 @@ export const make = <Id extends string, R extends Row<Id>, Target, E>(definition
       return { _tag: "Failed", reason: row.failure ?? `The ${noun.toLowerCase()} failed` } as const
     if (row.phase === "failed") yield* restart(row, row.retries + 1)
     yield* ensure(id)
-    const shown: Partial<Record<Machine.Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
+    const shown: Partial<Record<Phase, string>> = { ready: "resuming", capacity: "waiting for capacity" }
     return { _tag: "Starting", phase: shown[row.phase] ?? row.phase } as const
   })
 

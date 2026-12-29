@@ -1,32 +1,79 @@
 export * as HandToken from "./hand-token.js"
 
 import { Brain } from "@ren/schema/brain"
+import { Hand } from "@ren/schema/hand"
 import { Machine } from "@ren/schema/machine"
 import { Schema, Struct } from "effect"
 import { Signature } from "@ren/schema/signature"
 
 export interface Claims extends Schema.Schema.Type<typeof Claims> {}
 export const Claims = Schema.Struct({
-  typ: Schema.Literal("environment"),
+  typ: Schema.Literal("hand"),
   kid: Schema.NonEmptyString,
   machine: Machine.ID,
+  generation: Schema.Int,
   brain: Brain.ID,
-  generation: Schema.optionalKey(Schema.Int).annotate({
-    description:
-      "The generation of the machine the token is for. An executor that knows its generation refuses a token for another one, so a machine that a shutdown or a replace retired takes no calls from tokens Ren signs later.",
-  }),
+  brainGeneration: Schema.Int,
+  iat: Schema.Int,
   exp: Schema.Int,
-})
-  .pipe(Schema.encodeKeys({ machine: "environment" }))
-  .annotate({ identifier: "HandToken.Claims" })
+}).annotate({ identifier: "HandToken.Claims" })
 
-export const payload = (claims: Omit<Claims, "typ" | "kid">) => ({
-  ...Struct.omit(claims, ["machine"]),
-  environment: claims.machine,
+export interface OldClaims extends Schema.Schema.Type<typeof OldClaims> {}
+export const OldClaims = Schema.Struct({
+  typ: Schema.Literal("environment"),
+  kid: Schema.NonEmptyString,
+  environment: Schema.String.check(Schema.isStartingWith("env_")),
+  generation: Schema.optionalKey(Schema.Int),
+  brain: Brain.ID,
+  brainGeneration: Schema.optionalKey(Schema.Int),
+  iat: Schema.optionalKey(Schema.Int),
+  exp: Schema.Int,
+}).annotate({ identifier: "HandToken.OldClaims" })
+
+export const Accepted = Schema.Union([Claims, OldClaims])
+export type Accepted = typeof Accepted.Type
+
+export interface UpdateClaims extends Schema.Schema.Type<typeof UpdateClaims> {}
+export const UpdateClaims = Schema.Struct({
+  typ: Schema.Literal("executor-update"),
+  kid: Schema.NonEmptyString,
+  machine: Machine.ID,
+  generation: Schema.Int,
+  exp: Schema.Int,
+}).annotate({ identifier: "HandToken.UpdateClaims" })
+
+export interface RefuseClaims extends Schema.Schema.Type<typeof RefuseClaims> {}
+export const RefuseClaims = Schema.Struct({
+  ...UpdateClaims.fields,
+  typ: Schema.Literal("executor-refuse"),
+}).annotate({ identifier: "HandToken.RefuseClaims" })
+
+export const lifetimeSeconds = {
+  hand: 15 * 60,
+  update: 5 * 60,
+  refuse: 5 * 60,
+} as const
+
+export const oldId = (machine: Machine.ID) => Hand.ID.make(`env_${machine.slice("mch_".length)}`)
+
+export const machineOf = (claims: Accepted) =>
+  claims.typ === "hand" ? claims.machine : Machine.ofHand(Hand.ID.make(claims.environment))
+
+interface Subject extends Omit<OldClaims, "typ" | "kid" | "environment"> {
+  readonly machine: Machine.ID
+}
+
+// oxlint-disable-next-line ren/no-comments -- Ren signs the old form, which every executor reads. An executor from before the new form refuses it.
+export const payload = (subject: Subject) => ({
+  ...Struct.omit(subject, ["machine"]),
+  environment: oldId(subject.machine),
   typ: "environment",
 })
 
-export const sign = (key: Signature.PrivateKey, claims: Omit<Claims, "typ" | "kid">) =>
-  Signature.sign(key, payload(claims))
+export const sign = (key: Signature.PrivateKey, subject: Subject) => Signature.sign(key, payload(subject))
 
-export const verify = (keys: ReadonlyArray<Signature.PublicKey>, token: string) => Signature.verify(keys, Claims, token)
+export const verify = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
+  Signature.verify(keys, Accepted, token)
+
+export const verifyRefuse = (keys: ReadonlyArray<Signature.PublicKey>, token: string) =>
+  Signature.verify(keys, RefuseClaims, token)

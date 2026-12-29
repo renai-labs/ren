@@ -58,11 +58,12 @@ export const layer = (options: {
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromUnknown({
-          EXECUTOR_ENVIRONMENT_ID: options.machineId,
+          EXECUTOR_MACHINE_ID: options.machineId,
+          HOME: `${options.workspace}.home`,
           EXECUTOR_WORKSPACE: options.workspace,
           EXECUTOR_SETUP_DIRECTORY: `${options.workspace}.setup`,
-          ENVIRONMENT_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(options.publicKeys ?? [keys.publicKey]),
-          ...(options.generation !== undefined && { EXECUTOR_ENVIRONMENT_GENERATION: String(options.generation) }),
+          HAND_PUBLIC_KEYS: Schema.encodeSync(Signature.PublicKeys)(options.publicKeys ?? [keys.publicKey]),
+          ...(options.generation !== undefined && { EXECUTOR_MACHINE_GENERATION: String(options.generation) }),
         }),
       ),
     ),

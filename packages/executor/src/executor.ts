@@ -3,17 +3,18 @@ export * as Executor from "./executor.js"
 import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { Forwarder } from "@ren/hand-api/forwarder"
 import { HandApi } from "@ren/hand-api/hand-api"
+import { HandToken } from "@ren/hand-api/hand-token"
 import type { Signal } from "@ren/hand-api/signal"
 import type { Brain } from "@ren/schema/brain"
-import { Machine } from "@ren/schema/machine"
 import { Config, Context, Duration, Effect, Layer, Option, Schedule, type Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { constants } from "node:fs"
 import { access, realpath } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import manifest from "../package.json"
 import { Archive } from "./archive.js"
+import { Brains } from "./brains.js"
 import { Drives } from "./drives.js"
 import { Files } from "./files.js"
 import { Processes } from "./processes.js"
@@ -21,6 +22,10 @@ import { Setup } from "./setup.js"
 
 export interface Interface {
   readonly hello: HandApi.Hello
+  readonly accepts: (claims: HandToken.Accepted) => Effect.Effect<boolean>
+  // oxlint-disable-next-line ren/no-comments -- Each call of a brain runs in this, so that a refusal of the brain can stop it.
+  readonly running: <A, E, R>(brain: Brain.ID, call: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>
+  readonly refuse: (input: HandApi.RefuseInput) => Effect.Effect<void, HandApi.FileSystemError>
   readonly spawn: (
     brain: Brain.ID,
     input: HandApi.SpawnInput,
@@ -90,7 +95,8 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const config = yield* Config.all({
-      machineId: Config.schema(Machine.ID, ExecutorVariables.machineId),
+      machineId: ExecutorVariables.config.machineId,
+      home: Config.String("HOME").pipe(Config.withDefault(homedir())),
       workspaceDirectory: Config.String("EXECUTOR_WORKSPACE").pipe(Config.withDefault(process.cwd())),
       shell: Config.option(Config.String("SHELL")),
       hidden: Config.String(ExecutorVariables.hidden).pipe(Config.withDefault("")),
@@ -134,6 +140,7 @@ export const layer = Layer.effect(
         ),
     )
     const processes = yield* Processes.make({ workspace, variables: visible, writeDecryptList })
+    const brains = yield* Brains.make(join(config.home, ".ren", "brains.json"))
 
     if (Option.isSome(config.forwarderFolder))
       yield* Forwarder.relayEvents(config.forwarderFolder.value).pipe(
@@ -146,6 +153,7 @@ export const layer = Layer.effect(
       hello: {
         protocol: HandApi.protocol,
         version: manifest.version,
+        environmentId: HandToken.oldId(config.machineId),
         machineId: config.machineId,
         os: process.platform,
         arch: process.arch,
@@ -153,6 +161,9 @@ export const layer = Layer.effect(
         mount: yield* Drives.canMount,
       },
       ...processes,
+      accepts: brains.accepts,
+      running: brains.running,
+      refuse: (input) => Effect.ensuring(brains.refuse(input), processes.stop(input.brain)),
       ...Files.make(workspace),
       unpack: Archive.unpack(workspace),
       pack: Archive.pack(workspace),

@@ -50,7 +50,7 @@ export const brain = pgTable(
     url: text(),
     generation: integer().notNull().default(1),
     run_epoch: integer().notNull().default(0),
-    phase: text().$type<Machine.Phase>().notNull().default("creating"),
+    phase: text().$type<Exclude<Machine.Phase, "offline">>().notNull().default("creating"),
     failures: integer().notNull().default(0),
     failure: text(),
     keep_alive_until: timestamp(),

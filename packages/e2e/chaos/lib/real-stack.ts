@@ -8,6 +8,7 @@ import { PgClient } from "@effect/sql-pg"
 import { OpenCode } from "@opencode/client"
 import { Ren } from "@ren/client/chat"
 import { BrainToken } from "@ren/brain-api/brain-token"
+import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Shared, TestToken, Wrangler } from "@ren/brain/testing"
 import { BrainClient } from "@ren/core/brain-client"
@@ -70,7 +71,7 @@ const encodedKey = (key: Signature.PrivateKey) => ({
 })
 
 // oxlint-disable-next-line ren/no-comments -- The version a chat of the space targets (SpaceCompute): a container is that chat's machine only with the same version and space.
-const targetOf = (environmentTemplateId: MachineTemplate.ID): Machine.Version => ({
+const targetOf = (environmentTemplateId: MachineTemplate.ID): Machine.OldVersion => ({
   environmentTemplateId,
   image: null,
   config: { environmentTemplateId },
@@ -198,7 +199,7 @@ export const start = async (options: {
           Effect.andThen(
             service.db.insert(Database.Schema.environment).values(
               sandboxes.map((sandbox) => ({
-                id: sandbox.container.machineId,
+                id: HandToken.oldId(sandbox.container.machineId),
                 environment_template_id: sandbox.environmentTemplateId,
                 space_id: owner.spaceId,
                 target: targetOf(sandbox.environmentTemplateId),
@@ -323,7 +324,7 @@ export const start = async (options: {
     const machineId = Machine.ID.create()
     await entry.container.replace(machineId)
     await direct`DELETE FROM environment WHERE environment_template_id = ${entry.environmentTemplateId} AND binding IS NULL`
-    await direct`INSERT INTO environment (id, environment_template_id, space_id, target) VALUES (${machineId}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(targetOf(entry.environmentTemplateId))})`
+    await direct`INSERT INTO environment (id, environment_template_id, space_id, target) VALUES (${HandToken.oldId(machineId)}, ${entry.environmentTemplateId}, ${owner.spaceId}, ${JSON.stringify(targetOf(entry.environmentTemplateId))})`
   }
   const remote = (sessionId: Session.ID) =>
     databaseRuntime.runPromise(

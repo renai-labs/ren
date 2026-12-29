@@ -13,7 +13,7 @@ import { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { ChannelInstall } from "@ren/schema/channel-install"
 import { MachineTemplate } from "@ren/schema/machine-template"
-import { Machine } from "@ren/schema/machine"
+import { Hand } from "@ren/schema/hand"
 import { Session } from "@ren/schema/session"
 import { Space } from "@ren/schema/space"
 import { Signature } from "@ren/schema/signature"
@@ -409,7 +409,7 @@ describe("BrainHost pull", () => {
         generation: 1,
       }
       const template = yield* Seed.machineTemplate(subject.owner.organizationId)
-      const machineId = Machine.ID.create()
+      const machineId = Hand.ID.create()
       yield* database.db.insert(Database.Schema.environment).values({
         id: machineId,
         environment_template_id: template,

@@ -66,18 +66,18 @@ const models = Layer.succeed(
 const remote = await realpath(await mkdtemp(join(tmpdir(), "ren-hand-remote-")))
 
 interface Machine {
-  readonly serve: (machineId: Machine.ID) => Promise<string>
+  readonly serve: (machineId: Hand.ID) => Promise<string>
   readonly dispose: () => Promise<void>
 }
 
 const machine = (publicKeys?: readonly [Signature.PublicKey, ...Array<Signature.PublicKey>]): Machine => {
-  const served = new Map<Machine.ID, { readonly url: Promise<string>; readonly dispose: () => Promise<void> }>()
+  const served = new Map<Hand.ID, { readonly url: Promise<string>; readonly dispose: () => Promise<void> }>()
   return {
     serve: (machineId) => {
       const found = served.get(machineId)
       if (found) return found.url
       const runtime = ManagedRuntime.make(
-        TestHand.layer({ machineId, workspace: remote, ...(publicKeys && { publicKeys }) }),
+        TestHand.layer({ machineId: Machine.ofHand(machineId), workspace: remote, ...(publicKeys && { publicKeys }) }),
       )
       const url = runtime.runPromise(TestHand.url)
       served.set(machineId, { url, dispose: () => runtime.dispose() })
@@ -95,7 +95,7 @@ interface CoreConfig {
 }
 
 const database = ManagedRuntime.make(Testing.layer)
-const placed = new Map<Machine.ID, Machine>()
+const placed = new Map<Hand.ID, Machine>()
 const disposed = new Set<Machine>()
 const issued: Array<string> = []
 const port = await Effect.runPromise(Host.freePort)

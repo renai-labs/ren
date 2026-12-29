@@ -60,7 +60,7 @@ export const defaultHand: Hand = { placement: "colocated" }
 
 export const AppliedHand = Schema.Union([
   Schema.Struct({ placement: Schema.Literal("colocated") }),
-  Schema.Struct({ placement: Schema.Literal("remote"), version: Machine.Version }),
+  Schema.Struct({ placement: Schema.Literal("remote"), version: Machine.OldVersion }),
   Schema.Struct({ placement: Schema.Literal("none") }),
 ]).annotate({
   identifier: "Space.AppliedHand",

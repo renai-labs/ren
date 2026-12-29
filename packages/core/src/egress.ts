@@ -4,7 +4,7 @@ import { Database } from "@ren/db/database"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import { Credential } from "@ren/schema/credential"
-import { Machine } from "@ren/schema/machine"
+import { Hand } from "@ren/schema/hand"
 import { Models } from "@ren/schema/models"
 import { Workload } from "@ren/schema/workload"
 import { eq } from "drizzle-orm"
@@ -97,7 +97,7 @@ export const layer = Layer.effect(
           : yield* database.db
               .select({ hosts: Database.Schema.environment.network_hosts })
               .from(Database.Schema.environment)
-              .where(eq(Database.Schema.environment.id, Machine.ID.make(workload.id)))
+              .where(eq(Database.Schema.environment.id, Hand.ID.make(workload.id)))
               .pipe(Effect.orDie)
       return Option.fromNullishOr(rows.at(0)?.hosts)
     })
