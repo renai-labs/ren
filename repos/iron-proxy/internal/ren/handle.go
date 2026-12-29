@@ -39,6 +39,15 @@ func Deny(reason, label string) *http.Response {
 	}
 }
 
+// UpstreamFailed is the answer when the target gave none: 502, and in
+// x-ren-sent whether the target may have the request (fork change 19).
+func UpstreamFailed(sent bool) *http.Response {
+	resp := Deny("upstream_failed", "")
+	resp.StatusCode, resp.Status = http.StatusBadGateway, "502 Bad Gateway"
+	resp.Header.Set("X-Ren-Sent", strconv.FormatBool(sent))
+	return resp
+}
+
 // Applied is what Handle did to a request: the upstream of a route op, and
 // the values it put in, so the response can be masked (README §6.3 rule 11).
 type Applied struct {

@@ -61,6 +61,8 @@ type Proxy struct {
 	passthroughHosts map[string]struct{}
 	// Ren: fork change 15.
 	forwardServer *http.Server
+	// Ren: fork change 19. Tests shorten it.
+	forwardIdle time.Duration
 
 	// shutdownCtx is canceled by Shutdown to unblock in-flight TCP-passthrough
 	// connections that would otherwise sit on blocking Reads.
@@ -144,6 +146,7 @@ func New(opts Options) *Proxy {
 		logger:               opts.Logger,
 		ren:                  opts.Ren,
 		passthroughHosts:     make(map[string]struct{}, len(opts.PassthroughHosts)),
+		forwardIdle:          10 * time.Minute,
 		shutdownCtx:          shutdownCtx,
 		shutdownCancel:       shutdownCancel,
 	}
@@ -740,10 +743,14 @@ func (p *Proxy) handleHTTP(w http.ResponseWriter, r *http.Request, tunnelInfo *t
 
 // Ren: a broken upstream body aborts the response (fork change 14).
 func abortOnBodyBreak(r *http.Request, err error, result *transform.PipelineResult) {
+	// Ren: a write to a client that takes no bytes fails without a body error (fork change 19).
+	if entry, ok := r.Context().Value(forwardedKey{}).(*forwarded); ok && endedByEntry(context.Cause(entry.upstream)) {
+		err = context.Cause(entry.upstream)
+	}
 	if err == nil {
 		return
 	}
-	if errors.Is(r.Context().Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+	if !endedByEntry(err) && (errors.Is(r.Context().Err(), context.Canceled) || errors.Is(err, context.Canceled)) {
 		result.ClientCanceled = true
 		return
 	}
@@ -1094,6 +1101,10 @@ func buildTransport(resolver *net.Resolver, guard *dnsguard.Guard, responseHeade
 }
 
 func (p *Proxy) doUpstream(req *http.Request) (*http.Response, error) {
+	// Ren: fork change 19.
+	if entry, ok := req.Context().Value(forwardedKey{}).(*forwarded); ok {
+		return entry.roundTrip(p.transport, req)
+	}
 	return p.transport.RoundTrip(req)
 }
 
@@ -1102,7 +1113,8 @@ func (p *Proxy) doUpstream(req *http.Request) (*http.Response, error) {
 // errors.Is on err catches transforms that report context.Canceled without
 // observing r.Context() directly.
 func markIfClientCancel(r *http.Request, err error, result *transform.PipelineResult) bool {
-	if !errors.Is(r.Context().Err(), context.Canceled) && !errors.Is(err, context.Canceled) {
+	// Ren: the read deadline of an ended request cancels r's context too (fork change 19).
+	if endedByEntry(err) || (!errors.Is(r.Context().Err(), context.Canceled) && !errors.Is(err, context.Canceled)) {
 		return false
 	}
 	result.Action = transform.ActionContinue
