@@ -24,17 +24,19 @@ const copyOf = Effect.fnUntraced(function* (folders: ReadonlyArray<string>) {
   return copy
 })
 
-// oxlint-disable-next-line ren/no-comments -- Runs `body` on an own database with every migration before `name`. `body` gets the effect that runs `name` too.
+// oxlint-disable-next-line ren/no-comments -- A deploy can include several migrations in one transaction. Pass the first and last to test that transaction.
 export const before = <A, E>(
-  name: string,
+  name: string | readonly [string, string],
   body: (run: Effect.Effect<void>) => Effect.Effect<A, E, SqlClient.SqlClient | Database.Service>,
 ) =>
   Effect.gen(function* () {
     const base = new URL(yield* databaseUrl)
     const folders = (yield* Effect.promise(() => readdir(migrations))).toSorted()
-    const at = folders.findIndex((folder) => folder.endsWith(`_${name}`))
+    const at = folders.findIndex((folder) => folder.endsWith(`_${typeof name === "string" ? name : name[0]}`))
+    const last = typeof name === "string" ? at : folders.findIndex((folder) => folder.endsWith(`_${name[1]}`))
+    if (at < 0 || last < at) return yield* Effect.die(new Error(`Unknown migration range: ${String(name)}`))
     const earlier = yield* copyOf(folders.slice(0, at))
-    const upTo = yield* copyOf(folders.slice(0, at + 1))
+    const upTo = yield* copyOf(folders.slice(0, last + 1))
     const admin = yield* SqlClient.SqlClient
     const database = `ren_test_migration_${crypto.randomUUID().replaceAll("-", "")}`
     yield* Effect.acquireRelease(admin.unsafe(`CREATE DATABASE "${database}" TEMPLATE template0`), () =>

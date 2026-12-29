@@ -527,6 +527,8 @@ export const layer = Layer.effect(
               : Effect.succeed(false),
         }),
         Effect.catchTags({
+          "Primitive.Conflict": (error) =>
+            Effect.succeed(Option.some<Outcome>({ status: "failed", error: error.message })),
           "SessionRunner.NotFound": (error) =>
             Effect.succeed(Option.some<Outcome>({ status: "failed", error: error.message })),
           "SessionRunner.AgentNotFound": (error) =>
