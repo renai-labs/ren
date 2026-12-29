@@ -61,7 +61,7 @@
       "ignoreDependencies": ["@ren/server"]
     },
     "packages/site": {
-      "entry": ["src/layouts/legal.astro", "test/**/*.test.ts", "script/**/*.ts"],
+      "entry": ["src/layouts/legal.astro", "test/**/*.test.{ts,tsx}", "script/**/*.ts"],
       "ignore": ["public/**"],
       "ignoreDependencies": ["react-dom", "@types/react-dom"]
     },
