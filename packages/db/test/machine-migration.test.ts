@@ -224,6 +224,95 @@ test("inconsistent chat ownership stops the migration before the copy and can be
   )
 }, 20_000)
 
+test("the copy refuses a hand assigned to another space but skips an assignment without a chat", async () => {
+  await Migration.before(expand, (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* sql`delete from agent_session where id = 'ses_shared_1'`
+      yield* chat(sql, "ses_shared_1", "spc_other", "brn_other")
+      const check = (yield* Effect.promise(() =>
+        Bun.file(new URL("../script/check-machine-owners.sql", import.meta.url)).text(),
+      ))
+        .split(/;$/mu)
+        .find((statement) => statement.includes("SELECT"))
+      if (!check) return yield* Effect.die(new Error("Missing preflight query"))
+      expect(yield* sql.unsafe(check)).toEqual([
+        { mismatched_chat_owners: 0n, conflicting_machines: 0n, mismatched_hand_owners: 1n, orphaned_assignments: 1n },
+      ])
+      expect((yield* Effect.exit(run))._tag).toBe("Failure")
+      expect(
+        yield* sql`select count(*)::int as preserved from session_environment where session_id in ('ses_shared_1','ses_gone')`,
+      ).toEqual([{ preserved: 2 }])
+      yield* sql`delete from agent_session where id = 'ses_shared_1'`
+      yield* sql`update session_environment set environment_id = 'env_nospace', environment_template_id = 'tpl_archived', target = ${target("tpl_archived")} where session_id = 'ses_shared_2'`
+      yield* run
+      expect(yield* sql`select session_id, machine_id from session_hand where session_id like 'ses_shared%'`).toEqual([
+        { session_id: "ses_shared_2", machine_id: "mch_nospace" },
+      ])
+      expect(
+        yield* sql`select count(*)::int as preserved from session_environment where session_id in ('ses_shared_1','ses_gone')`,
+      ).toEqual([{ preserved: 2 }])
+    }),
+  )
+}, 20_000)
+
+test("a chat created after retention cannot inherit the previous chat's hand", async () => {
+  await Migration.before(expand, (run) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient
+      yield* seed(sql)
+      yield* run
+      yield* sql`delete from agent_session where id = 'ses_shared_1'`
+      yield* sql
+        .withTransaction(chat(sql, "ses_shared_1", "spc_own", "brn_null").pipe(Effect.andThen(Effect.fail("cancel"))))
+        .pipe(Effect.flip)
+      expect(yield* sql`select environment_id from session_environment where session_id = 'ses_shared_1'`).toEqual([
+        { environment_id: "env_shared" },
+      ])
+      yield* chat(sql, "ses_shared_1", "spc_own", "brn_null")
+      const visible = yield* sql`select count(*)::int as total from session_environment h
+        join agent_session s on s.id = h.session_id join space p on p.id = h.space_id
+        where h.session_id = 'ses_shared_1' and p.organization_id = s.organization_id`
+      yield* sql`update session_environment set reserved_until = now() where session_id = 'ses_shared_1'`
+      const copied = yield* sql`select count(*)::int as total from session_hand where session_id = 'ses_shared_1'`
+      expect({ visible, copied }).toEqual({ visible: [{ total: 0 }], copied: [{ total: 0 }] })
+      const late = yield* sql`insert into session_environment(session_id, space_id, environment_template_id, target)
+        values ('ses_shared_1', 'spc_remote', 'tpl_1', ${target("tpl_1")})`.pipe(Effect.result)
+      expect(late._tag).toBe("Failure")
+      yield* Effect.all(
+        [
+          sql`insert into session_environment(session_id, space_id, environment_template_id, target)
+          values ('ses_shared_1', 'spc_own', 'tpl_1', ${target("tpl_1")})`,
+          sql`insert into agent_session select * from agent_session where id = 'ses_shared_1' on conflict do nothing`,
+        ],
+        { concurrency: 2 },
+      )
+      const wrong =
+        yield* sql`update session_environment set environment_id = 'env_shared' where session_id = 'ses_shared_1'`.pipe(
+          Effect.result,
+        )
+      expect(wrong._tag).toBe("Failure")
+      const foreign =
+        yield* sql`update session_environment set environment_template_id = 'tpl_2' where session_id = 'ses_shared_1'`.pipe(
+          Effect.result,
+        )
+      expect(foreign._tag).toBe("Failure")
+      yield* Effect.all(
+        [
+          sql`insert into agent_session select * from agent_session where id = 'ses_shared_1' on conflict do nothing`,
+          sql`update session_environment set reserved_until = now() where session_id = 'ses_shared_1'`,
+        ],
+        { concurrency: 2 },
+      )
+      expect(
+        yield* sql`select count(*)::int as assigned from session_environment where session_id = 'ses_shared_1' and reserved_until is not null`,
+      ).toEqual([{ assigned: 1 }])
+      yield* same(sql)
+    }),
+  )
+}, 20_000)
+
 test("a machine belongs to exactly one brain or hand, including across spaces", async () => {
   await Migration.before("machine", (run) =>
     Effect.gen(function* () {
