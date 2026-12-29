@@ -9,7 +9,7 @@ import {
 } from "@aws-sdk/client-s3"
 import { BunRuntime } from "@effect/platform-bun"
 import { Bundle } from "@ren/schema/bundle"
-import { Effect, Equal, Option, Schema } from "effect"
+import { Config, Effect, Equal, Option, Schema } from "effect"
 import { join } from "node:path"
 import { Bundles } from "../src/bundles.js"
 
@@ -19,7 +19,10 @@ class Unpublished extends Schema.TaggedError<Unpublished>()("PublishBundles.Unpu
 
 const Document = Schema.fromJsonString(Schema.JsonObject)
 
+const Run = Schema.Int.check(Schema.isGreaterThan(0))
+
 const Stored = Schema.Struct({
+  partsRun: Schema.optionalKey(Run),
   parts: Schema.optionalKey(Schema.Array(Bundle.Info)),
   bundles: Schema.optionalKey(Schema.Array(Bundle.Info)),
 })
@@ -40,6 +43,7 @@ const writes = 5
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
 
 export const publish = Effect.fn("PublishBundles.publish")(function* (out: string) {
+  const run = yield* Config.schema(Run, "GITHUB_RUN_NUMBER")
   const storage = yield* Bundles.storage
   if (Option.isNone(storage)) return yield* new Unpublished({ message: "BUNDLE_BUCKET is not set" })
   const bucket = storage.value.bucket
@@ -74,6 +78,10 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
   const first = yield* read
   const initial = yield* Schema.decodeUnknownEffect(Document)(first.text)
   const stored = yield* Schema.decodeUnknownEffect(Stored)(initial)
+  if (stored.partsRun !== undefined && stored.partsRun > run)
+    return yield* new Unpublished({ message: "A newer deploy already published machine downloads" })
+  if (stored.partsRun === run && !Equal.equals(Bundle.versionsOf(stored.parts ?? []), Bundle.versionsOf(built)))
+    return yield* new Unpublished({ message: "This deploy already published different machine downloads" })
   const known = [...(stored.parts ?? []), ...(stored.bundles ?? [])]
   const parts = yield* Effect.forEach(built, (part) =>
     Effect.tryPromise({
@@ -112,8 +120,12 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
   for (let attempt = 0; attempt < writes; attempt++) {
     const found = attempt === 0 ? first : yield* read
     const document = attempt === 0 ? initial : yield* Schema.decodeUnknownEffect(Document)(found.text)
-    if (attempt > 0 && Equal.equals(document.parts, parts)) return parts
-    if (!Equal.equals(document.parts, initial.parts) || !Equal.equals(document.bundles, initial.bundles))
+    if (document.partsRun === run && Equal.equals(document.parts, parts)) return parts
+    if (
+      document.partsRun !== initial.partsRun ||
+      !Equal.equals(document.parts, initial.parts) ||
+      !Equal.equals(document.bundles, initial.bundles)
+    )
       return yield* new Unpublished({ message: "Another deploy changed the machine downloads" })
     const written = yield* Effect.tryPromise({
       try: () =>
@@ -121,7 +133,7 @@ export const publish = Effect.fn("PublishBundles.publish")(function* (out: strin
           new PutObjectCommand({
             Bucket: bucket,
             Key,
-            Body: `${JSON.stringify({ ...document, parts }, null, 2)}\n`,
+            Body: `${JSON.stringify({ ...document, parts, partsRun: run }, null, 2)}\n`,
             ...(found.tag ? { IfMatch: found.tag } : { IfNoneMatch: "*" }),
           }),
         ),
