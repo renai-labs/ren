@@ -1,5 +1,8 @@
 import { describe, expect, setDefaultTimeout } from "bun:test"
 import { Database } from "@ren/db/database"
+import { Brain } from "@ren/schema/brain"
+import { Hand } from "@ren/schema/hand"
+import { Identifier } from "@ren/schema/identifier"
 import { eq } from "drizzle-orm"
 import { Effect } from "effect"
 import { Session } from "../src/session.js"
@@ -14,6 +17,46 @@ setDefaultTimeout(60_000)
 const it = testEffect(Configured.runnerLayer)
 
 describe("SessionRunner", () => {
+  it.live("assigning a chat never takes a machine or a brain from another space", () =>
+    Effect.gen(function* () {
+      const sessions = yield* SessionRunner.Service
+      const database = yield* Database.Service
+      const first = yield* Seed.owner()
+      const second = yield* Seed.owner()
+      yield* database.db
+        .update(Database.Schema.space)
+        .set({ brain_scope: "session" })
+        .where(eq(Database.Schema.space.id, second.spaceId))
+      const template = yield* Seed.machineTemplate(first.organizationId)
+      const hand = Hand.ID.create()
+      yield* database.db.insert(Database.Schema.environment).values({
+        id: hand,
+        space_id: first.spaceId,
+        environment_template_id: template,
+        target: Seed.version(template),
+        generation: 3,
+        phase: "ready",
+        binding: { instance: "first" },
+      })
+      const other = Brain.ID.create()
+      yield* database.db.insert(Database.Schema.brain).values({
+        id: other,
+        organization_id: first.organizationId,
+        space_id: first.spaceId,
+        scope: "session",
+      })
+      yield* Effect.forEach([hand, other], (id) =>
+        Effect.gen(function* () {
+          const sessionId = Session.ID.make(`ses_${Identifier.suffix(id)}`)
+          expect(
+            yield* sessions.create(second, { sessionId, harness: "opencode", interactive: true }).pipe(Effect.flip),
+          ).toBeInstanceOf(SessionRunner.AlreadyExists)
+          expect(yield* sessions.get(sessionId).pipe(Effect.flip)).toBeInstanceOf(SessionRunner.NotFound)
+        }),
+      )
+    }),
+  )
+
   it.live("create with the ID of a session that exists fails with AlreadyExists and keeps the session", () =>
     Effect.gen(function* () {
       const sessions = yield* SessionRunner.Service
