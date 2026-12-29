@@ -173,6 +173,36 @@ describe("Hands", () => {
     }),
   )
 
+  it.live("a lock failure outside the hand and template locks keeps the database error", () =>
+    Effect.gen(function* () {
+      const client = yield* SqlClient.SqlClient
+      const database = yield* Database.Service
+      const session = yield* subjectIn(yield* Seed.organization())
+      const held = yield* Deferred.make<void>()
+      const finish = yield* Deferred.make<void>()
+      const holding = yield* client
+        .withTransaction(
+          client`select 1 from agent_session where id = ${session.sessionId} for update`.pipe(
+            Effect.andThen(Deferred.succeed(held, undefined)),
+            Effect.andThen(Deferred.await(finish)),
+          ),
+        )
+        .pipe(Effect.forkChild)
+      yield* Deferred.await(held)
+      const attempts = yield* Ref.make(0)
+      const result = yield* MachineRows.writeHands(database, (transaction) =>
+        Ref.update(attempts, (n) => n + 1).pipe(
+          Effect.andThen(
+            transaction.execute(sql`select 1 from agent_session where id = ${session.sessionId} for update nowait`),
+          ),
+        ),
+      ).pipe(Effect.exit, Effect.ensuring(Deferred.succeed(finish, undefined)))
+      yield* Fiber.join(holding)
+      expect(Exit.hasDies(result)).toBe(true)
+      expect(yield* Ref.get(attempts)).toBe(1)
+    }),
+  )
+
   it.live("a cancelled batch stops after rolling back the contested locks", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient
