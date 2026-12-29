@@ -11,7 +11,7 @@ const it = testEffect(BunServices.layer)
 
 const sha256Of = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex")
 
-const part = (kind: Bundle.Kind, version: string, content: string) => ({
+const part = <Kind extends Bundle.Kind>(kind: Kind, version: string, content: string) => ({
   kind,
   version: version.padEnd(16, "0"),
   sha256: sha256Of(content),
@@ -67,10 +67,10 @@ const old = [
   part("executor", "e1", "executor"),
 ]
 
-const check = (config: Readonly<Record<string, string>>) =>
-  PublishBundles.check("forward").pipe(
+const check = (config: Readonly<Record<string, string>>, mode: "forward" | "legacy" | "server" = "forward", run = 1) =>
+  PublishBundles.check(mode, 7).pipe(
     Effect.scoped,
-    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: "1" }))),
+    Effect.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({ ...config, GITHUB_RUN_NUMBER: String(run) }))),
   )
 
 test("only an absent manifest at bootstrap can start without a machine release", () => {
@@ -86,6 +86,38 @@ test("only an absent manifest at bootstrap can start without a machine release",
   expect(read(JSON.stringify({ bundles: old }), "server")).toBe("Failure")
   expect(read(JSON.stringify({ bundles: old }), "forward")).toBe("Success")
   expect(read(JSON.stringify({ parts: Bundle.kinds.map((kind) => part(kind, "a0", kind)) }), "server")).toBe("Success")
+})
+
+test("rollback uses the original revision and frozen bundles, then a newer release can go forward", () => {
+  const before = { bundles: old, devicePrograms: ["another job"] }
+  const read = (document: object, mode: "forward" | "server" | "legacy", run: number) =>
+    Effect.runSync(PublishBundles.release(JSON.stringify(document), mode, run))
+  const first = read(before, "forward", 1)
+  const saved = Effect.runSync(PublishBundles.transition(first.stored, "forward", 1, 7))
+  const pending = { ...before, ...saved }
+  expect(Effect.runSync(PublishBundles.transition(read(pending, "forward", 2).stored, "forward", 2, 8))).toEqual({})
+  const parts = Bundle.kinds.map((kind) => part(kind, "a0", kind))
+  const upgraded = { ...pending, parts, partsRun: 2 }
+  const rollback = read(upgraded, "legacy", 3)
+  expect(rollback.stored.legacyServer?.revision).toBe(7)
+  const rolled = { ...upgraded, ...Effect.runSync(PublishBundles.transition(rollback.stored, "legacy", 3)) }
+  expect(Schema.decodeUnknownSync(OldManifest)(JSON.stringify(rolled)).bundles).toEqual(old)
+  expect(rolled.parts).toEqual(parts)
+  expect(rolled.devicePrograms).toEqual(before.devicePrograms)
+  expect(read(rolled, "legacy", 3).stored.legacyServer?.revision).toBe(7)
+  expect(() => read(rolled, "forward", 2)).toThrow()
+  expect(() => read(rolled, "forward", 3)).toThrow()
+  expect(() => read(rolled, "server", 4)).toThrow()
+  expect(read(rolled, "forward", 4).stored.parts).toEqual(parts)
+  const resumed = { ...rolled, partsRun: 4 }
+  expect(read(resumed, "server", 5).stored.parts).toEqual(parts)
+  expect(() => read(resumed, "legacy", 3)).toThrow()
+  expect(() => read(resumed, "legacy", 4)).toThrow()
+  expect(() =>
+    read({ ...resumed, bundles: [part("dependencies", "d2", "other"), ...old.slice(1)] }, "legacy", 5),
+  ).toThrow()
+  expect(() => read(before, "legacy", 5)).toThrow()
+  expect(() => read({ parts }, "legacy", 5)).toThrow()
 })
 
 it.live("the server can roll out to an empty bucket before the first publish", () =>
@@ -126,30 +158,41 @@ it.live("a missing or corrupt legacy archive that the new version does not use b
   }),
 )
 
-it.live(
-  "the first publish of `parts` leaves the old list, and each archive that it names, for a server from before",
-  () =>
-    Effect.gen(function* () {
-      const bucket = yield* TestBundles.bucket
-      yield* bucket.put(Bundle.keyOf(part("dependencies", "d1", "old deps")), "old deps")
-      yield* bucket.put(Bundle.keyOf(part("brain", "b1", "old brain")), "old brain")
-      yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
-      yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
-      yield* check(bucket.config)
-      const starter = part("starter", "a1", "starter")
-      const out = yield* built([
-        [starter, "starter"],
-        [part("executor", "e1", "executor built again"), "executor built again"],
-      ])
-      const parts = yield* publish(out, bucket.config)
-      expect(parts.find((info) => info.kind === "executor")).toEqual(old[2])
-      expect(yield* currentIn(bucket)).toEqual({ bundles: old, parts, partsRun: 1 })
-      expect(Schema.decodeUnknownSync(OldManifest)(yield* bucket.text(Bundle.manifestKey)).bundles).toEqual(
-        Schema.decodeUnknownSync(OldManifest)(JSON.stringify({ bundles: old })).bundles,
-      )
-      expect(yield* bucket.text(Bundle.keyOf(starter))).toBe("starter")
-      expect(yield* bucket.text(Bundle.keyOf(part("executor", "e1", "executor")))).toBe("executor")
-    }),
+it.live("a rollback uses the verified previous server and leaves both releases intact for a forward deploy", () =>
+  Effect.gen(function* () {
+    const bucket = yield* TestBundles.bucket
+    yield* bucket.put(Bundle.keyOf(part("dependencies", "d1", "old deps")), "old deps")
+    yield* bucket.put(Bundle.keyOf(part("brain", "b1", "old brain")), "old brain")
+    yield* bucket.put(Bundle.keyOf(part("executor", "e1", "executor")), "executor")
+    yield* bucket.put(Bundle.manifestKey, JSON.stringify({ bundles: old }))
+    yield* check(bucket.config)
+    const starter = part("starter", "a1", "starter")
+    const out = yield* built([
+      [starter, "starter"],
+      [part("executor", "e1", "executor built again"), "executor built again"],
+    ])
+    const parts = yield* publish(out, bucket.config)
+    expect(parts.find((info) => info.kind === "executor")).toEqual(old[2])
+    expect(yield* currentIn(bucket)).toMatchObject({
+      bundles: old,
+      parts,
+      partsRun: 1,
+      legacyServer: { revision: 7 },
+    })
+    expect(yield* check(bucket.config, "legacy", 2)).toBe(7)
+    expect(yield* check(bucket.config, "legacy", 2)).toBe(7)
+    expect((yield* publish(out, bucket.config, 1).pipe(Effect.result))._tag).toBe("Failure")
+    expect(yield* currentIn(bucket)).toMatchObject({ bundles: old, parts, partsRun: 1, legacyRun: 2 })
+    expect(Schema.decodeUnknownSync(OldManifest)(yield* bucket.text(Bundle.manifestKey)).bundles).toEqual(
+      Schema.decodeUnknownSync(OldManifest)(JSON.stringify({ bundles: old })).bundles,
+    )
+    expect(yield* bucket.text(Bundle.keyOf(starter))).toBe("starter")
+    expect(yield* bucket.text(Bundle.keyOf(part("executor", "e1", "executor")))).toBe("executor")
+    yield* check(bucket.config, "forward", 3)
+    yield* publish(out, bucket.config, 3)
+    yield* check(bucket.config, "server", 4)
+    expect(yield* currentIn(bucket)).toMatchObject({ bundles: old, parts, partsRun: 3, legacyRun: 2 })
+  }),
 )
 
 it.live("a revert keeps the original archive and the checksum of links signed before the change", () =>
