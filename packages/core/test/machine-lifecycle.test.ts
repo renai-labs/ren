@@ -170,6 +170,7 @@ const kindWith = (options: {
       replace: (row) =>
         update(row, {
           generation: row.generation + 1,
+          old_id: null,
           binding: null,
           url: null,
           keep_alive_until: null,
@@ -235,6 +236,7 @@ const kindWith = (options: {
       const id = Hand.ID.create()
       rows.set(id, {
         id,
+        old_id: null,
         organization_id: Auth.OrganizationID.create(),
         space_id: Space.ID.create(),
         provider: null,

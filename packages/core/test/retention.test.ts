@@ -50,13 +50,12 @@ describe("Retention", () => {
       const owner = yield* Seed.owner()
       const id = yield* Seed.session(owner)
       const template = yield* Seed.machineTemplate(owner.organizationId)
-      yield* sql`insert into session_environment(session_id, space_id, environment_template_id, target)
-        values (${id}, ${owner.spaceId}, ${template}, ${JSON.stringify(Seed.version(template))})`
+      yield* sql`insert into session_hand(id, session_id, template_id, target)
+        values ('shd_first', ${id}, ${template}, ${JSON.stringify({ machineTemplateId: template })})`
       yield* sql`update agent_session set created_at = ${daysAgo(31)} where id = ${id}`
       yield* retention.run
       expect(yield* sql`select id from agent_session where id = ${id}`).toEqual([])
       yield* Seed.session(owner, { sessionId: id })
-      expect(yield* sql`select session_id from session_environment where session_id = ${id}`).toEqual([])
       expect(yield* sql`select session_id from session_hand where session_id = ${id}`).toEqual([])
     }),
   )

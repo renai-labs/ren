@@ -39,7 +39,7 @@ const refused = Effect.fnUntraced(function* () {
     },
     {
       name: "another token type",
-      authorization: `Bearer ${yield* Signature.sign(TestHand.keys.privateKey, { ...HandToken.payload(claims), typ: "host" })}`,
+      authorization: `Bearer ${yield* Signature.sign(TestHand.keys.privateKey, { ...HandToken.oldPayload(claims), typ: "host" })}`,
     },
     {
       name: "a token for another machine",

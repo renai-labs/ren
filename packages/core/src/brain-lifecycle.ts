@@ -138,20 +138,16 @@ export const layer = Layer.effect(
       values: Partial<MachineLifecycle.Row<Brain.ID>>,
       only?: Partial<Pick<Row, "phase" | "generation">>,
     ) =>
-      database
-        .transaction((transaction) =>
-          MachineRows.update(
-            transaction,
-            Machine.ofBrain(row.id),
-            Struct.omit(values, ["id", "organization_id", "space_id"]),
-            and(
-              MachineRows.isOf("brain", row),
-              only?.phase ? eq(table.phase, only.phase) : undefined,
-              only?.generation ? eq(table.generation, only.generation) : undefined,
-            ),
-          ),
-        )
-        .pipe(Effect.orDie)
+      MachineRows.update(
+        database.db,
+        Machine.ofBrain(row.id),
+        Struct.omit(values, ["id", "organization_id", "space_id"]),
+        and(
+          MachineRows.isOf("brain", row),
+          only?.phase ? eq(table.phase, only.phase) : undefined,
+          only?.generation ? eq(table.generation, only.generation) : undefined,
+        ),
+      ).pipe(Effect.orDie)
 
     const pulled = Effect.fnUntraced(function* (brainId: Brain.ID) {
       yield* database.db
@@ -219,7 +215,6 @@ export const layer = Layer.effect(
       const interrupted = yield* database
         .transaction((transaction) =>
           Effect.gen(function* () {
-            yield* MachineRows.lock(transaction, machineId)
             const found = (yield* transaction
               .select({ lostAt: table.lost_at })
               .from(table)
@@ -230,7 +225,8 @@ export const layer = Layer.effect(
                   eq(table.generation, generation),
                   notInArray(table.phase, ["creating", "replacing"]),
                 ),
-              )).at(0)
+              )
+              .for("update")).at(0)
             if (!found) return Option.none<Interrupted>()
             yield* MachineRows.update(transaction, machineId, { phase: "replacing", lost_at: at })
             const repeated = Option.exists(
@@ -361,6 +357,7 @@ export const layer = Layer.effect(
                 Machine.ofBrain(row.id),
                 {
                   generation: sql`${table.generation} + 1`,
+                  old_id: null,
                   provider: null,
                   binding: null,
                   url: null,
@@ -426,16 +423,16 @@ export const layer = Layer.effect(
           created: database
             .transaction((transaction) =>
               Effect.gen(function* () {
+                yield* transaction
+                  .update(brains)
+                  .set({ key_ids: client.publicKeys.map((key) => key.id) })
+                  .where(eq(brains.id, row.id))
                 yield* MachineRows.update(
                   transaction,
                   Machine.ofBrain(row.id),
                   { bundles: Option.match(bundles, { onNone: () => null, onSome: Bundle.versionsOf }) },
                   MachineRows.isOf("brain", row),
                 )
-                yield* transaction
-                  .update(brains)
-                  .set({ key_ids: client.publicKeys.map((key) => key.id) })
-                  .where(eq(brains.id, row.id))
               }),
             )
             .pipe(Effect.orDie),
@@ -519,16 +516,12 @@ export const layer = Layer.effect(
         )
         if (Option.isNone(restarted))
           return Option.some(`the brain did not answer with version ${tree} within ${Duration.format(bootWithin)}`)
-        yield* database
-          .transaction((transaction) =>
-            MachineRows.update(
-              transaction,
-              Machine.ofBrain(row.id),
-              { bundles: Bundle.versionsOf(bundles) },
-              MachineRows.isOf("brain", row),
-            ),
-          )
-          .pipe(Effect.orDie)
+        yield* MachineRows.update(
+          database.db,
+          Machine.ofBrain(row.id),
+          { bundles: Bundle.versionsOf(bundles) },
+          MachineRows.isOf("brain", row),
+        ).pipe(Effect.orDie)
         return Option.none()
       }),
       // oxlint-disable-next-line ren/no-comments -- A brain answers only while it also reaches Ren. One that answers Ren but has not pulled within pullWithin counts as silent, so it is replaced after `silent` like one that does not answer. An older brain leaves pulledAt out.
@@ -737,16 +730,12 @@ export const layer = Layer.effect(
           .pipe(Observability.Trace.brainRun, Effect.annotateSpans("ren.brain.id", payload.brainId)),
       ).pipe(
         Effect.andThen(
-          database
-            .transaction((transaction) =>
-              MachineRows.update(
-                transaction,
-                Machine.ofBrain(payload.brainId),
-                { run_epoch: payload.epoch + 1 },
-                and(eq(table.kind, "brain"), eq(table.run_epoch, payload.epoch)),
-              ),
-            )
-            .pipe(Effect.orDie, Effect.asVoid),
+          MachineRows.update(
+            database.db,
+            Machine.ofBrain(payload.brainId),
+            { run_epoch: payload.epoch + 1 },
+            and(eq(table.kind, "brain"), eq(table.run_epoch, payload.epoch)),
+          ).pipe(Effect.orDie, Effect.asVoid),
         ),
       ),
     )
@@ -815,12 +804,17 @@ export const layer = Layer.effect(
           .transaction((transaction) =>
             Effect.gen(function* () {
               const machineId = Machine.ofBrain(brainId)
-              yield* MachineRows.lock(transaction, machineId)
-              const found = Option.map(yield* MachineRows.ofBrain(transaction, brainId), rowOf)
-              if (Option.isNone(found)) return found
-              const row = found.value
+              const found = (yield* transaction
+                .select({ brain: brains, machine: table })
+                .from(brains)
+                .innerJoin(table, MachineRows.ownedByBrain)
+                .where(eq(brains.id, brainId))
+                .for("update")).at(0)
+              if (!found) return Option.none<Row>()
+              const row = rowOf(found)
               yield* MachineRows.update(transaction, machineId, {
                 generation: row.generation + 1,
+                old_id: null,
                 binding: null,
                 url: null,
                 keep_alive_until: null,
@@ -867,6 +861,7 @@ export const layer = Layer.effect(
         return Option.some<Hands.Hand>({
           brainId,
           generation: row.generation,
+          hasOldId: Boolean(row.old_id),
           url: own.url,
           workspace: own.workspace,
           egress: row.egress,

@@ -22,7 +22,6 @@ import { WorkflowEngine } from "effect/workflow"
 import { Access } from "./access.js"
 import { Actor } from "./actor.js"
 import { MachineProvider } from "./machine-provider.js"
-import { MachineRows } from "./machine-rows.js"
 import { Primitive } from "./primitive.js"
 import { DurableRunner } from "./durable-runner.js"
 
@@ -295,20 +294,13 @@ export const layer = Layer.effect(
             (machine) =>
               found.destroy(machine.binding).pipe(
                 Effect.andThen(
-                  database
-                    .transaction((transaction) =>
-                      MachineRows.lock(transaction, machine.id).pipe(
-                        Effect.andThen(
-                          transaction
-                            .delete(machines)
-                            .where(
-                              and(
-                                eq(machines.id, machine.id),
-                                eq(machines.kind, "hand"),
-                                eq(machines.template_id, machineTemplateId),
-                              ),
-                            ),
-                        ),
+                  database.db
+                    .delete(machines)
+                    .where(
+                      and(
+                        eq(machines.id, machine.id),
+                        eq(machines.kind, "hand"),
+                        eq(machines.template_id, machineTemplateId),
                       ),
                     )
                     .pipe(Effect.orDie),

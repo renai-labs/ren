@@ -7,7 +7,7 @@ import type { Hand } from "@ren/schema/hand"
 import type { Machine } from "@ren/schema/machine"
 import type { Session } from "@ren/schema/session"
 import type { Space } from "@ren/schema/space"
-import { and, eq, or, type SQL, sql } from "drizzle-orm"
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm"
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core"
 import { EffectDrizzleQueryError } from "drizzle-orm/effect-core"
 import { Cause, Effect, Option, Schedule, Schema } from "effect"
@@ -23,7 +23,7 @@ export class Contended extends Schema.TaggedError<Contended>()("MachineRows.Cont
 
 export type Values = Omit<
   PgUpdateSetSource<typeof table>,
-  "id" | "kind" | "old_id" | "phase_since" | "template_id" | "image_template"
+  "id" | "kind" | "phase_since" | "template_id" | "image_template"
 > &
   Pick<typeof table.$inferInsert, "image_template">
 
@@ -42,14 +42,15 @@ export const ofBrain = Effect.fnUntraced(function* (client: Pick<Database.Transa
   return Option.fromNullishOr(rows.at(0))
 })
 
-export const lock = (transaction: Database.Transaction, machineId: Machine.ID) =>
-  transaction.execute(sql`select ren_lock_machine(${machineId})`)
-
-export const lockHands = (
-  transaction: Database.Transaction,
-  sessionIds: ReadonlyArray<Session.ID>,
-  options: { readonly noWait: boolean },
-) => transaction.execute(sql`select ren_lock_session_hands(${sql.param([...sessionIds])}::text[], ${options.noWait})`)
+export const lockHands = (transaction: Database.Transaction, sessionIds: ReadonlyArray<Session.ID>) => {
+  const chats = Database.Schema.agent_session
+  return transaction
+    .select({ id: chats.id })
+    .from(chats)
+    .where(inArray(chats.id, [...sessionIds]))
+    .orderBy(chats.id)
+    .for("no key update", sessionIds.length > 1 ? { noWait: true } : {})
+}
 
 export const writeHands = <A, E>(
   database: Database.Interface,
@@ -62,7 +63,7 @@ export const writeHands = <A, E>(
       (error) => {
         if (
           !(error instanceof EffectDrizzleQueryError) ||
-          !(error.query.includes("ren_lock_session_hands(") || error.query.endsWith("for share nowait")) ||
+          !(error.query.endsWith("for no key update nowait") || error.query.endsWith("for share nowait")) ||
           !Cause.isCause(error.cause)
         )
           return Effect.die(error)
@@ -88,13 +89,12 @@ export const isOf = (
 ) => and(eq(table.kind, kind), eq(table.organization_id, row.organization_id), eq(table.space_id, row.space_id))
 
 export const update = Effect.fnUntraced(function* (
-  transaction: Database.Transaction,
+  client: Pick<Database.Transaction, "update">,
   machineId: Machine.ID,
   values: Values,
   where?: SQL,
 ) {
-  yield* lock(transaction, machineId)
-  const updated = yield* transaction
+  const updated = yield* client
     .update(table)
     .set({
       ...values,
