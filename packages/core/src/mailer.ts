@@ -1,6 +1,6 @@
 export * as Mailer from "./mailer.js"
 
-import { Hand } from "@ren/util/environment"
+import { Environment } from "@ren/util/environment"
 import { Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect"
 import { HttpClient, HttpClientRequest } from "effect/http"
 
@@ -30,7 +30,7 @@ export const layer = Layer.effect(
     )
     const logsEmails = yield* Config.Boolean("SELF_HOST_LOG_EMAILS").pipe(Config.withDefault(false))
     if (Option.isNone(token)) {
-      if (!logsEmails && !(yield* Hand.local)) {
+      if (!logsEmails && !(yield* Environment.local)) {
         return yield* Effect.die(
           new Error("POSTMARK_SERVER_TOKEN is required outside development/test, unless SELF_HOST_LOG_EMAILS=true"),
         )
