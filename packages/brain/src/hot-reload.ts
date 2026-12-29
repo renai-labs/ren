@@ -13,7 +13,7 @@ import { ChatSettings } from "./chat-settings.js"
 import { CredentialEnv } from "./credential-env.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { MemoryStore } from "./memory-store.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { RenAddress } from "./ren-address.js"
@@ -38,7 +38,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const info = yield* Brain.Info
     const activity = yield* Brain.Activity
-    const hostToken = yield* HostToken.Service
+    const brainToken = yield* CurrentToken.Service
     const apps = yield* AppStore.Service
     const channels = yield* ChannelStore.Service
     const memory = yield* MemoryStore.Service
@@ -57,7 +57,7 @@ export const layer = Layer.effect(
         tick: Effect.void,
         ensureChat: () => Effect.succeed(true),
       })
-    const host = yield* HostToken.client(url).pipe(
+    const ren = yield* CurrentToken.client(url).pipe(
       Effect.provide(RenAddress.http.pipe(Layer.provide(FetchHttpClient.layer))),
     )
     const pulls = yield* Semaphore.make(1)
@@ -73,8 +73,8 @@ export const layer = Layer.effect(
 
     const pull = Effect.gen(function* () {
       if (yield* fence.isRetired) return
-      const token = yield* hostToken.current
-      if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid host token; it skips a pull")
+      const token = yield* brainToken.current
+      if (Option.isNone(token)) return yield* Effect.logWarning("The brain has no valid token; it skips a pull")
       const inFlight = yield* Ref.get(activity.inFlight)
       const held = yield* Effect.scoped(
         Effect.gen(function* () {
@@ -94,7 +94,7 @@ export const layer = Layer.effect(
         return [named, new Set([...all].filter((id) => !named.has(id)))]
       })
       const received = yield* Ref.get(receivedFingerprint)
-      const reply = yield* host.pull
+      const reply = yield* ren.pull
         .pull({
           payload: {
             version: info.version,
@@ -111,7 +111,7 @@ export const layer = Layer.effect(
             ...(Option.isSome(received) && { appsFingerprint: received.value }),
           },
         })
-        .pipe(HostToken.withToken(token.value), Effect.timeout(HostToken.renAnswersWithin))
+        .pipe(CurrentToken.withToken(token.value), Effect.timeout(CurrentToken.renAnswersWithin))
       yield* Ref.set(activity.pulledAt, Option.some(yield* DateTime.now))
       // oxlint-disable-next-line ren/no-comments -- Each store compares its part with what it has, and the harness gets only the parts that changed.
       const appsChanged = reply.apps

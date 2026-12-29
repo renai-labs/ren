@@ -7,20 +7,20 @@ import { KeyValueStore } from "effect/persistence"
 import { BrainStorage } from "./brain-storage.js"
 
 const accessKey = "ren:models"
-const hostTokenKey = "ren:host-token"
+const brainTokenKey = "ren:host-token"
 
 export interface Interface {
   readonly read: Effect.Effect<Option.Option<Models.Access>>
-  readonly readHostToken: Effect.Effect<Option.Option<string>>
-  readonly write: (access: Models.Access, hostToken: string | undefined) => Effect.Effect<void>
+  readonly readBrainToken: Effect.Effect<Option.Option<string>>
+  readonly write: (access: Models.Access, brainToken: string | undefined) => Effect.Effect<void>
   readonly writeIfUnchanged: (
     sent: string,
     access: Models.Access,
-    hostToken: string | undefined,
+    brainToken: string | undefined,
   ) => Effect.Effect<boolean>
-  readonly writeHostTokenIfUnchanged: (sent: string, hostToken: string) => Effect.Effect<boolean>
-  readonly keepHostToken: (hostToken: string) => Effect.Effect<void>
-  readonly removeHostTokenIfUnchanged: (sent: string) => Effect.Effect<void>
+  readonly writeBrainTokenIfUnchanged: (sent: string, brainToken: string) => Effect.Effect<boolean>
+  readonly keepBrainToken: (brainToken: string) => Effect.Effect<void>
+  readonly removeBrainTokenIfUnchanged: (sent: string) => Effect.Effect<void>
   readonly remove: Effect.Effect<void>
 }
 
@@ -32,7 +32,7 @@ export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
     const storage = yield* BrainStorage.Service
-    const keys = [accessKey, hostTokenKey]
+    const keys = [accessKey, brainTokenKey]
     const get = (key: string) => Effect.promise(() => storage.get(key))
     const remove = (key: string) => Effect.promise(() => storage.delete(key)).pipe(Effect.asVoid)
     const stored = Effect.filter(keys, (key) => Effect.map(get(key), Boolean))
@@ -45,59 +45,61 @@ export const layer = Layer.effect(
       keys: stored,
     })
     const access = KeyValueStore.toSchemaStore(store, Models.Access)
-    const storedHostToken = yield* SynchronizedRef.make(
-      yield* store.get(hostTokenKey).pipe(Effect.map(Option.fromNullishOr), Effect.orDie),
+    const storedBrainToken = yield* SynchronizedRef.make(
+      yield* store.get(brainTokenKey).pipe(Effect.map(Option.fromNullishOr), Effect.orDie),
     )
-    const put = (next: Models.Access, hostToken: string | undefined) =>
+    const put = (next: Models.Access, brainToken: string | undefined) =>
       access
         .set(accessKey, next)
         .pipe(
-          Effect.andThen(hostToken ? store.set(hostTokenKey, hostToken) : store.remove(hostTokenKey)),
+          Effect.andThen(brainToken ? store.set(brainTokenKey, brainToken) : store.remove(brainTokenKey)),
           Effect.orDie,
-          Effect.as(Option.fromNullishOr(hostToken)),
+          Effect.as(Option.fromNullishOr(brainToken)),
         )
     return Service.of({
       read: access.get(accessKey).pipe(Effect.orDie, Effect.withSpan("ModelStore.read")),
-      readHostToken: SynchronizedRef.get(storedHostToken).pipe(Effect.withSpan("ModelStore.readHostToken")),
-      write: Effect.fn("ModelStore.write")(function* (next: Models.Access, hostToken: string | undefined) {
-        yield* SynchronizedRef.updateEffect(storedHostToken, () => put(next, hostToken))
+      readBrainToken: SynchronizedRef.get(storedBrainToken).pipe(Effect.withSpan("ModelStore.readBrainToken")),
+      write: Effect.fn("ModelStore.write")(function* (next: Models.Access, brainToken: string | undefined) {
+        yield* SynchronizedRef.updateEffect(storedBrainToken, () => put(next, brainToken))
       }),
       writeIfUnchanged: Effect.fn("ModelStore.writeIfUnchanged")(function* (
         sent: string,
         next: Models.Access,
-        hostToken: string | undefined,
+        brainToken: string | undefined,
       ) {
-        return yield* SynchronizedRef.modifyEffect(storedHostToken, (stored) =>
+        return yield* SynchronizedRef.modifyEffect(storedBrainToken, (stored) =>
           Option.contains(stored, sent)
-            ? put(next, hostToken).pipe(Effect.map((saved) => [true, saved] as const))
+            ? put(next, brainToken).pipe(Effect.map((saved) => [true, saved] as const))
             : Effect.succeed([false, stored] as const),
         )
       }),
-      writeHostTokenIfUnchanged: Effect.fn("ModelStore.writeHostTokenIfUnchanged")(function* (
+      writeBrainTokenIfUnchanged: Effect.fn("ModelStore.writeBrainTokenIfUnchanged")(function* (
         sent: string,
-        hostToken: string,
+        brainToken: string,
       ) {
-        return yield* SynchronizedRef.modifyEffect(storedHostToken, (stored) =>
+        return yield* SynchronizedRef.modifyEffect(storedBrainToken, (stored) =>
           Option.contains(stored, sent)
-            ? store.set(hostTokenKey, hostToken).pipe(Effect.orDie, Effect.as([true, Option.some(hostToken)] as const))
+            ? store
+                .set(brainTokenKey, brainToken)
+                .pipe(Effect.orDie, Effect.as([true, Option.some(brainToken)] as const))
             : Effect.succeed([false, stored] as const),
         )
       }),
-      keepHostToken: Effect.fn("ModelStore.keepHostToken")(function* (hostToken: string) {
-        yield* SynchronizedRef.updateEffect(storedHostToken, (stored) =>
-          Option.exists(stored, (current) => expiry(current) >= expiry(hostToken))
+      keepBrainToken: Effect.fn("ModelStore.keepBrainToken")(function* (brainToken: string) {
+        yield* SynchronizedRef.updateEffect(storedBrainToken, (stored) =>
+          Option.exists(stored, (current) => expiry(current) >= expiry(brainToken))
             ? Effect.succeed(stored)
-            : store.set(hostTokenKey, hostToken).pipe(Effect.orDie, Effect.as(Option.some(hostToken))),
+            : store.set(brainTokenKey, brainToken).pipe(Effect.orDie, Effect.as(Option.some(brainToken))),
         )
       }),
-      removeHostTokenIfUnchanged: Effect.fn("ModelStore.removeHostTokenIfUnchanged")(function* (sent: string) {
-        yield* SynchronizedRef.updateEffect(storedHostToken, (stored) =>
+      removeBrainTokenIfUnchanged: Effect.fn("ModelStore.removeBrainTokenIfUnchanged")(function* (sent: string) {
+        yield* SynchronizedRef.updateEffect(storedBrainToken, (stored) =>
           Option.contains(stored, sent)
-            ? store.remove(hostTokenKey).pipe(Effect.orDie, Effect.as(Option.none()))
+            ? store.remove(brainTokenKey).pipe(Effect.orDie, Effect.as(Option.none()))
             : Effect.succeed(stored),
         )
       }),
-      remove: SynchronizedRef.updateEffect(storedHostToken, () =>
+      remove: SynchronizedRef.updateEffect(storedBrainToken, () =>
         store.clear.pipe(Effect.orDie, Effect.as(Option.none())),
       ).pipe(Effect.withSpan("ModelStore.remove")),
     })

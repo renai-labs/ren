@@ -1,4 +1,4 @@
-export * as RenHostApiTest from "./ren-api.js"
+export * as RenApiTest from "./ren-api.js"
 
 import {
   ArtifactConflictError,
@@ -6,7 +6,7 @@ import {
   ArtifactInvalidError,
   ArtifactNotFoundError,
 } from "@ren/brain-api/errors"
-import { CurrentHost, RenHostApi } from "@ren/brain-api/ren-api"
+import { CallingBrain, RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Effect, Layer, Option } from "effect"
 import { HttpApiBuilder } from "effect/http-api"
@@ -18,31 +18,31 @@ export type Around = <A, E, R>(endpoint: string, effect: Effect.Effect<A, E, R>)
 
 const handlers = (around: Around) =>
   Layer.mergeAll(
-    HttpApiBuilder.group(RenHostApi, "models", (group) =>
+    HttpApiBuilder.group(RenApi, "models", (group) =>
       Effect.map(Brains.Service, (brain) =>
         group.handle("models.refresh", () =>
-          around("models.refresh", Effect.flatMap(CurrentHost, brain.refreshModels)),
+          around("models.refresh", Effect.flatMap(CallingBrain, brain.refreshModels)),
         ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "environments", (group) =>
+    HttpApiBuilder.group(RenApi, "hands", (group) =>
       Effect.map(Brains.Service, (brain) =>
         group
-          .handle("environments.access", (request) =>
+          .handle("hands.access", (request) =>
             around(
-              "environments.access",
-              Effect.flatMap(CurrentHost, (host) => brain.accessEnvironment(host, request.params.id)),
+              "hands.access",
+              Effect.flatMap(CallingBrain, (caller) => brain.accessHand(caller, request.params.id)),
             ),
           )
-          .handle("environments.release", (request) =>
+          .handle("hands.renew", (request) =>
             around(
-              "environments.release",
-              Effect.flatMap(CurrentHost, (host) => brain.releaseEnvironment(host, request.params.id)),
+              "hands.renew",
+              Effect.flatMap(CallingBrain, (caller) => brain.renewHand(caller, request.params.id)),
             ),
           ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "artifacts", (group) =>
+    HttpApiBuilder.group(RenApi, "artifacts", (group) =>
       Effect.map(Effect.serviceOption(Artifacts.Service), (found) => {
         const artifacts = Option.getOrElse(found, (): Artifacts.Interface => {
           const none = Effect.die(new Error("This test serves no artifacts"))
@@ -62,7 +62,7 @@ const handlers = (around: Around) =>
         const failed = (error: { readonly message: string }) => new ArtifactFailedError({ message: error.message })
         return group
           .handle("artifacts.upload", (request) =>
-            Effect.flatMap(CurrentHost, (host) => artifacts.upload(host, request.params.id)).pipe(
+            Effect.flatMap(CallingBrain, (caller) => artifacts.upload(caller, request.params.id)).pipe(
               Effect.catchTags({
                 "Primitive.NotFound": (error) => Effect.fail(new ArtifactNotFoundError({ message: error.message })),
                 "Primitive.Conflict": (error) => Effect.fail(new ArtifactConflictError({ message: error.message })),
@@ -71,7 +71,7 @@ const handlers = (around: Around) =>
             ),
           )
           .handle("artifacts.download", (request) =>
-            Effect.flatMap(CurrentHost, (host) => artifacts.download(host, request.params.id)).pipe(
+            Effect.flatMap(CallingBrain, (caller) => artifacts.download(caller, request.params.id)).pipe(
               Effect.mapError((error) =>
                 error._tag === "Primitive.NotFound"
                   ? new ArtifactNotFoundError({ message: error.message })
@@ -80,12 +80,12 @@ const handlers = (around: Around) =>
             ),
           )
           .handle("artifacts.status", (request) =>
-            Effect.flatMap(CurrentHost, (host) =>
-              artifacts.status(host, request.params.id, request.params.deploymentId),
+            Effect.flatMap(CallingBrain, (caller) =>
+              artifacts.status(caller, request.params.id, request.params.deploymentId),
             ).pipe(Effect.mapError((error) => new ArtifactNotFoundError({ message: error.message }))),
           )
           .handle("artifacts.deploy", (request) =>
-            Effect.flatMap(CurrentHost, (host) => artifacts.deploy(host, request.params.id, request.payload)).pipe(
+            Effect.flatMap(CallingBrain, (caller) => artifacts.deploy(caller, request.params.id, request.payload)).pipe(
               Effect.catchTags({
                 "Primitive.NotFound": (error) => Effect.fail(new ArtifactNotFoundError({ message: error.message })),
                 "Primitive.Conflict": (error) => Effect.fail(new ArtifactConflictError({ message: error.message })),
@@ -94,12 +94,12 @@ const handlers = (around: Around) =>
             ),
           )
           .handle("artifacts.read", (request) =>
-            Effect.flatMap(CurrentHost, (host) => artifacts.read(host, request.params.id)).pipe(
+            Effect.flatMap(CallingBrain, (caller) => artifacts.read(caller, request.params.id)).pipe(
               Effect.mapError((error) => new ArtifactNotFoundError({ message: error.message })),
             ),
           )
           .handle("artifacts.stop", (request) =>
-            Effect.flatMap(CurrentHost, (host) => artifacts.stop(host, request.params.id, request.query)).pipe(
+            Effect.flatMap(CallingBrain, (caller) => artifacts.stop(caller, request.params.id, request.query)).pipe(
               Effect.catchTags({
                 "Primitive.NotFound": (error) => Effect.fail(new ArtifactNotFoundError({ message: error.message })),
                 "Primitive.Conflict": (error) => Effect.fail(new ArtifactConflictError({ message: error.message })),
@@ -109,17 +109,19 @@ const handlers = (around: Around) =>
           )
       }),
     ),
-    HttpApiBuilder.group(RenHostApi, "host", (group) =>
+    HttpApiBuilder.group(RenApi, "token", (group) =>
       Effect.map(Brains.Service, (brain) =>
-        group.handle("host.refresh", () => around("host.refresh", Effect.flatMap(CurrentHost, brain.refreshHostToken))),
+        group.handle("token.refresh", () =>
+          around("token.refresh", Effect.flatMap(CallingBrain, brain.refreshBrainToken)),
+        ),
       ),
     ),
-    HttpApiBuilder.group(RenHostApi, "pull", (group) =>
+    HttpApiBuilder.group(RenApi, "pull", (group) =>
       Effect.map(Brains.Service, (brain) =>
         group.handle("pull", (request) =>
           around(
             "pull",
-            Effect.flatMap(CurrentHost, (host) => brain.pull(host, request.payload)),
+            Effect.flatMap(CallingBrain, (caller) => brain.pull(caller, request.payload)),
           ),
         ),
       ),
@@ -143,36 +145,36 @@ const remembering = HttpApiBuilder.group(SyncApi, "sync", (group) =>
   Effect.map(Effect.all({ sync: SessionSync.Service, brains: Brains.Service }), (services) =>
     group
       .handle("sync.checkpoints", () =>
-        Effect.map(Effect.flatMap(CurrentHost, services.sync.checkpoints), (sessions) => ({ sessions })),
+        Effect.map(Effect.flatMap(CallingBrain, services.sync.checkpoints), (sessions) => ({ sessions })),
       )
       .handle("sync.startUpload", (request) =>
-        Effect.flatMap(CurrentHost, (host) => services.sync.startUpload(host, request.params.id, request.payload)).pipe(
-          Effect.map((upload) => ({ upload })),
-        ),
+        Effect.flatMap(CallingBrain, (caller) =>
+          services.sync.startUpload(caller, request.params.id, request.payload),
+        ).pipe(Effect.map((upload) => ({ upload }))),
       )
       .handle("sync.uploadMessages", (request) =>
-        Effect.flatMap(CurrentHost, (host) =>
-          services.sync.uploadMessages(host, request.params.id, request.params.upload, request.payload.messages),
+        Effect.flatMap(CallingBrain, (caller) =>
+          services.sync.uploadMessages(caller, request.params.id, request.params.upload, request.payload.messages),
         ),
       )
       .handle("sync.commit", (request) =>
-        Effect.flatMap(CurrentHost, (host) =>
-          services.sync.commit(host, request.params.id, request.params.upload, request.payload),
+        Effect.flatMap(CallingBrain, (caller) =>
+          services.sync.commit(caller, request.params.id, request.params.upload, request.payload),
         ),
       )
       .handle("sync.restore", (request) =>
         Effect.gen(function* () {
-          const host = yield* CurrentHost
+          const caller = yield* CallingBrain
           return {
-            chats: yield* services.sync.restore(host, request.payload.sessionId, (chat) =>
-              services.brains.directoryOf(host, chat),
+            chats: yield* services.sync.restore(caller, request.payload.sessionId, (chat) =>
+              services.brains.directoryOf(caller, chat),
             ),
           }
         }),
       )
       .handle("sync.messages", (request) =>
-        Effect.flatMap(CurrentHost, (host) =>
-          services.sync.messages(host, request.params.id, {
+        Effect.flatMap(CallingBrain, (caller) =>
+          services.sync.messages(caller, request.params.id, {
             limit: request.query.limit,
             ...("afterSeq" in request.query &&
               "afterId" in request.query && { after: { seq: request.query.afterSeq, id: request.query.afterId } }),
@@ -184,12 +186,12 @@ const remembering = HttpApiBuilder.group(SyncApi, "sync", (group) =>
 
 export const layer = (around: Around = (_endpoint, effect) => effect) =>
   Layer.mergeAll(
-    HttpApiBuilder.layer(RenHostApi).pipe(Layer.provide(handlers(around))),
+    HttpApiBuilder.layer(RenApi).pipe(Layer.provide(handlers(around))),
     HttpApiBuilder.layer(SyncApi).pipe(Layer.provide(forgetful)),
-  ).pipe(Layer.provide(Brains.hostAuthentication))
+  ).pipe(Layer.provide(Brains.brainAuthentication))
 
 export const layerSynced = (around: Around = (_endpoint, effect) => effect) =>
   Layer.mergeAll(
-    HttpApiBuilder.layer(RenHostApi).pipe(Layer.provide(handlers(around))),
+    HttpApiBuilder.layer(RenApi).pipe(Layer.provide(handlers(around))),
     HttpApiBuilder.layer(SyncApi).pipe(Layer.provide(remembering), Layer.provide(SessionSync.layer)),
-  ).pipe(Layer.provide(Brains.hostAuthentication))
+  ).pipe(Layer.provide(Brains.brainAuthentication))

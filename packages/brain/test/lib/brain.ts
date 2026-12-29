@@ -39,7 +39,7 @@ import { OpenCodeHarness } from "../../src/harness/opencode/harness.js"
 import { OpenCodeServer } from "../../src/harness/opencode/server.js"
 import { OpenCodeEvents } from "../../src/harness/opencode/events.js"
 import { Fence } from "../../src/fence.js"
-import { HostToken } from "../../src/host-token.js"
+import { CurrentToken } from "../../src/current-token.js"
 import { HotReload } from "../../src/hot-reload.js"
 import { ModelCatalog } from "../../src/model-catalog.js"
 import { ModelRefresh } from "../../src/model-refresh.js"
@@ -87,7 +87,7 @@ export const make = Effect.fnUntraced(function* (
   const services = yield* Layer.build(
     Layer.mergeAll(
       ModelRefresh.layer(issuer.url).pipe(
-        Layer.provideMerge(HostToken.layer(issuer.url)),
+        Layer.provideMerge(CurrentToken.layer(issuer.url)),
         Layer.provideMerge(Fence.layer),
         Layer.provide(FetchHttpClient.layer),
       ),
@@ -134,8 +134,8 @@ export const make = Effect.fnUntraced(function* (
       ModelCatalog.layer,
     ).pipe(Layer.provideMerge(ModelsTest.storage())),
   )
-  const record = Effect.fnUntraced(function* (access: Models.Access, hostToken?: string) {
-    yield* Context.get(services, ModelStore.Service).write(access, hostToken)
+  const record = Effect.fnUntraced(function* (access: Models.Access, brainToken?: string) {
+    yield* Context.get(services, ModelStore.Service).write(access, brainToken)
     yield* Context.get(services, ModelCatalog.Service).save(Models.catalog(access))
   })
   yield* record(Shared.access(undefined, Shared.stub().url))
@@ -258,9 +258,9 @@ export const make = Effect.fnUntraced(function* (
       ),
     ),
   )
-  const install = (access: Models.Access, hostToken?: string) =>
+  const install = (access: Models.Access, brainToken?: string) =>
     Effect.gen(function* () {
-      yield* record(access, hostToken)
+      yield* record(access, brainToken)
       const opened = Context.get(brain, Harness.Service)
       if ((yield* opened.state).isOpen)
         yield* Effect.scoped(Effect.flatMap(opened.get, (instance) => instance.configure({ models: access.endpoints })))
@@ -269,8 +269,8 @@ export const make = Effect.fnUntraced(function* (
     id,
     directory,
     issuer,
-    configureModels: (apiKeys?: Readonly<Record<string, Models.ApiKey>>, hostToken?: string) =>
-      install(Shared.access(apiKeys, Shared.stub().url), hostToken),
+    configureModels: (apiKeys?: Readonly<Record<string, Models.ApiKey>>, brainToken?: string) =>
+      install(Shared.access(apiKeys, Shared.stub().url), brainToken),
     install,
     removeModels: install({ endpoints: [] }),
     configure: (update: HarnessConfig.Update) =>

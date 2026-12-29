@@ -1,5 +1,5 @@
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test"
-import { hostTokenHeader } from "@ren/brain-api/brain-api"
+import { brainTokenHeader } from "@ren/brain-api/brain-api"
 import { Brain } from "@ren/schema/brain"
 import { BunBrain } from "./lib/bun-brain.js"
 import { FakeRen } from "./lib/ren.js"
@@ -13,7 +13,7 @@ afterEach(async () => {
   await Promise.all(cleanup.splice(0).map((each) => each()))
 })
 
-test("a server token that names another Ren address moves the brain's calls there, also after a restart", async () => {
+test("a Ren token that names another Ren address moves the brain's calls there, also after a restart", async () => {
   const first = FakeRen.start()
   const second = FakeRen.start()
   first.models(Shared.access())
@@ -28,7 +28,7 @@ test("a server token that names another Ren address moves the brain's calls ther
         authorization: TestToken.basic(
           await TestToken.sign({ scope: "server", brain, gen: 1, exp: TestToken.exp(), ...(ren && { ren }) }),
         ),
-        [hostTokenHeader]: await FakeRen.hostToken(brain),
+        [brainTokenHeader]: await FakeRen.brainToken(brain),
       },
     })
   expect((await wake(second.url)).status).toBe(204)

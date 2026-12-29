@@ -53,7 +53,7 @@ describe("Retention", () => {
         const old = yield* Seed.session(owner)
         const recent = yield* Seed.session(owner)
         const child = Session.ID.create()
-        const host = SyncFixture.host(owner.organizationId, old)
+        const host = SyncFixture.caller(owner.organizationId, old)
         yield* SyncFixture.pass(host, SyncFixture.session(old, { time_updated: daysAgo(31).getTime() }), 2, [
           SyncFixture.message(old, "msg_old", 1),
         ])
@@ -64,7 +64,7 @@ describe("Retention", () => {
           [],
         )
         yield* SyncFixture.pass(
-          SyncFixture.host(owner.organizationId, recent),
+          SyncFixture.caller(owner.organizationId, recent),
           SyncFixture.session(recent, { time_updated: daysAgo(29).getTime() }),
           3,
           [

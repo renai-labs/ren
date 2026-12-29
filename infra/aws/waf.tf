@@ -109,7 +109,7 @@ resource "aws_wafv2_web_acl" "load_balancer" {
 
         # Every brain reaches Ren from the egress's one address, so a per-address limit would cap all
         # brains together. Its requests carry the brain's own token; the limit skips them: model
-        # requests, the host API (/host/), the host MCP (/mcp), and requests that the
+        # requests, the Ren API (/host/), the MCP servers for brains (/mcp), and requests that the
         # rate-limit-exempt rule labels.
         scope_down_statement {
           not_statement {

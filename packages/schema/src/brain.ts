@@ -16,5 +16,7 @@ export type Scope = typeof Scope.Type
 export interface ModelGrant extends Schema.Schema.Type<typeof ModelGrant> {}
 export const ModelGrant = Schema.Struct({
   access: Models.Access,
-  hostToken: Schema.optionalKey(Schema.Redacted(Schema.NonEmptyString)),
-}).annotate({ identifier: "Brain.ModelGrant" })
+  brainToken: Schema.optionalKey(Schema.Redacted(Schema.NonEmptyString)),
+})
+  .pipe(Schema.encodeKeys({ brainToken: "hostToken" }))
+  .annotate({ identifier: "Brain.ModelGrant" })

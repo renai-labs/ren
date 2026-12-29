@@ -3,11 +3,12 @@ export * as Brains from "./brains.js"
 import { Observability } from "@ren/schema/observability"
 import { Database } from "@ren/db/database"
 import type { StartBody, Synced } from "@ren/brain-api/brain-api"
+import type { BrainToken } from "@ren/brain-api/brain-token"
 import {
   BrainRejectedError,
-  EnvironmentNotFoundError,
-  EnvironmentStartingError,
-  EnvironmentUnavailableError,
+  HandNotFoundError,
+  HandStartingError,
+  HandUnavailableError,
   ForbiddenError,
   GenerationRetiredError,
   ModelsNotConfiguredError,
@@ -16,10 +17,9 @@ import {
   SyncUnavailableError,
   UnauthorizedError,
 } from "@ren/brain-api/errors"
-import type { Host } from "@ren/brain-api/host"
 import {
-  CurrentHost,
-  HostAuthentication,
+  CallingBrain,
+  BrainAuthentication,
   type PullApps,
   type PullReply,
   type PullRequest,
@@ -52,9 +52,9 @@ import { SpaceCompute } from "./space-compute.js"
 
 export {
   BrainRejectedError,
-  EnvironmentNotFoundError,
-  EnvironmentStartingError,
-  EnvironmentUnavailableError,
+  HandNotFoundError,
+  HandStartingError,
+  HandUnavailableError,
   ForbiddenError,
   ModelsUnavailableError,
   SessionNotStartedError,
@@ -81,26 +81,20 @@ export interface Interface {
   readonly prepare: (spaceId: Space.ID) => Effect.Effect<void>
   readonly flush: (sessionId: Session.ID) => Effect.Effect<Synced, BrainHost.BrainUnavailable | BrainRejectedError>
   readonly retry: (sessionId: Session.ID) => Effect.Effect<void>
-  readonly authenticateHost: (
-    hostToken: Redacted.Redacted,
-  ) => Effect.Effect<CurrentHost["Service"], UnauthorizedError | ForbiddenError | GenerationRetiredError>
-  readonly pull: (host: CurrentHost["Service"], request: PullRequest) => Effect.Effect<PullReply, ForbiddenError>
-  readonly refreshModels: (host: CurrentHost["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
-  readonly refreshHostToken: (host: CurrentHost["Service"]) => Effect.Effect<Host.Refreshed>
-  readonly accessEnvironment: (
-    host: CurrentHost["Service"],
+  readonly authenticateBrain: (
+    brainToken: Redacted.Redacted,
+  ) => Effect.Effect<CallingBrain["Service"], UnauthorizedError | ForbiddenError | GenerationRetiredError>
+  readonly pull: (caller: CallingBrain["Service"], request: PullRequest) => Effect.Effect<PullReply, ForbiddenError>
+  readonly refreshModels: (caller: CallingBrain["Service"]) => Effect.Effect<Brain.ModelGrant, ModelsUnavailableError>
+  readonly refreshBrainToken: (caller: CallingBrain["Service"]) => Effect.Effect<BrainToken.Refreshed>
+  readonly accessHand: (
+    caller: CallingBrain["Service"],
     sessionId: Session.ID,
     options?: { readonly unreachable?: boolean },
-  ) => Effect.Effect<
-    Hand.Access,
-    EnvironmentNotFoundError | EnvironmentUnavailableError | EnvironmentStartingError | ForbiddenError
-  >
-  readonly releaseEnvironment: (
-    host: CurrentHost["Service"],
-    sessionId: Session.ID,
-  ) => Effect.Effect<void, ForbiddenError>
+  ) => Effect.Effect<Hand.Access, HandNotFoundError | HandUnavailableError | HandStartingError | ForbiddenError>
+  readonly renewHand: (caller: CallingBrain["Service"], sessionId: Session.ID) => Effect.Effect<void, ForbiddenError>
   readonly directoryOf: (
-    host: CurrentHost["Service"],
+    caller: CallingBrain["Service"],
     sessionId: Session.ID,
   ) => Effect.Effect<Option.Option<Hand.Directory>, ForbiddenError>
 }
@@ -148,7 +142,7 @@ const call = <A, E>(
           error.reason.response.status === 413
         )
           return Effect.fail(
-            new BrainRejectedError({ message: "The host rejected the request because its body is too large" }),
+            new BrainRejectedError({ message: "The brain rejected the request because its body is too large" }),
           )
         return Cause.isTimeoutError(error) || (HttpClientError.isHttpClientError(error) && unavailable(error))
           ? Effect.fail(new BrainHost.BrainUnavailable({ cause: error }))
@@ -237,20 +231,20 @@ export const layer = Layer.effect(
       if (row?.phase === "stopped") yield* brainHost.retry(brainId)
     })
 
-    const inBrain = Effect.fnUntraced(function* (host: CurrentHost["Service"], sessionId: Session.ID) {
+    const inBrain = Effect.fnUntraced(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
       const found = yield* database.db
         .select({ id: Database.Schema.agent_session.id })
         .from(Database.Schema.agent_session)
         .where(
           and(
             eq(Database.Schema.agent_session.id, sessionId),
-            eq(Database.Schema.agent_session.brain_id, host.brainId),
+            eq(Database.Schema.agent_session.brain_id, caller.brainId),
           ),
         )
         .pipe(Effect.orDie)
       if (found.length === 0)
-        return yield* new ForbiddenError({ message: `Session ${sessionId} is not on brain ${host.brainId}` })
-      return { sessionId, organizationId: host.organizationId }
+        return yield* new ForbiddenError({ message: `Session ${sessionId} is not on brain ${caller.brainId}` })
+      return { sessionId, organizationId: caller.organizationId }
     })
 
     const validatePrompt = Effect.fn("Brains.validatePrompt")(function* (prompt: Session.Prompt) {
@@ -491,7 +485,7 @@ export const layer = Layer.effect(
       ) {
         yield* Effect.annotateCurrentSpan("ren.session.id", sessionId)
         const session = yield* brainOf(sessionId)
-        // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: the host checks the sandbox before Ren answers.
+        // oxlint-disable-next-line ren/no-comments -- The app could not reach the brain's URL: Ren checks the machine before Ren answers.
         if (options.unreachable) yield* brainHost.unavailable(session.brainId)
         const state = yield* brainHost.access(session.brainId)
         if (state._tag === "Starting") return { status: "starting", phase: state.phase } satisfies Session.ClientAccess
@@ -534,10 +528,10 @@ export const layer = Layer.effect(
           Effect.tapErrorTag("BrainUnavailable", () => brainHost.unavailable(session.brainId)),
         )
       }),
-      authenticateHost: Effect.fn("Brains.authenticateHost")(function* (hostToken: Redacted.Redacted) {
-        const claims = yield* client.verify(Redacted.value(hostToken))
+      authenticateBrain: Effect.fn("Brains.authenticateBrain")(function* (brainToken: Redacted.Redacted) {
+        const claims = yield* client.verify(Redacted.value(brainToken))
         if (Option.isNone(claims) || claims.value.scope !== "host")
-          return yield* new UnauthorizedError({ message: "The host token is not valid" })
+          return yield* new UnauthorizedError({ message: "The brain token is not valid" })
         const brain = (yield* database.db
           .select({
             organizationId: Database.Schema.brain.organization_id,
@@ -548,7 +542,7 @@ export const layer = Layer.effect(
           .where(eq(Database.Schema.brain.id, claims.value.brain))
           .pipe(Effect.orDie)).at(0)
         if (!brain || brain.organizationId !== claims.value.org)
-          return yield* new ForbiddenError({ message: "The host token names no brain of its organization" })
+          return yield* new ForbiddenError({ message: "The brain token names no brain of its organization" })
         if (brain.generation !== claims.value.gen)
           return yield* new GenerationRetiredError({
             message: `Generation ${claims.value.gen} of brain ${claims.value.brain} is retired`,
@@ -560,11 +554,11 @@ export const layer = Layer.effect(
           generation: claims.value.gen,
         }
       }),
-      pull: Effect.fn("Brains.pull")(function* (host: CurrentHost["Service"], request: PullRequest) {
+      pull: Effect.fn("Brains.pull")(function* (caller: CallingBrain["Service"], request: PullRequest) {
         const scope = yield* Credentials.scopeOf(database.db, {
           kind: "brain",
-          id: host.brainId,
-          generation: host.generation,
+          id: caller.brainId,
+          generation: caller.generation,
         }).pipe(Effect.orDie)
         const apps = Option.isNone(scope)
           ? Option.none<PullApps>()
@@ -577,7 +571,7 @@ export const layer = Layer.effect(
               ),
             )
         const pulled = yield* settings
-          .pull(host.brainId, request.chatsNeeded)
+          .pull(caller.brainId, request.chatsNeeded)
           .pipe(
             Effect.catchTag("Settings.NotFound", (error) =>
               Effect.fail(new ForbiddenError({ message: error.message })),
@@ -586,9 +580,9 @@ export const layer = Layer.effect(
         yield* database.db
           .update(Database.Schema.brain)
           .set({ key_ids: [...request.keyIds] })
-          .where(eq(Database.Schema.brain.id, host.brainId))
+          .where(eq(Database.Schema.brain.id, caller.brainId))
           .pipe(Effect.orDie)
-        yield* brainHost.observe(host.brainId, request.sessions)
+        yield* brainHost.observe(caller.brainId, request.sessions)
         // oxlint-disable-next-line ren/no-comments -- A chat in a turn, or whose files or diff a person asked for, keeps its place on its hand. A pull alone does not.
         yield* environments.renew(
           request.sessions.flatMap((session) => (session.busy || session.touched ? [session.id] : [])),
@@ -603,8 +597,8 @@ export const layer = Layer.effect(
                 .where(inArray(Database.Schema.agent_session.id, [...roots]))
                 .pipe(Effect.orDie)
         const registered = yield* Effect.all({
-          providers: models.providers(host.organizationId),
-          closed: models.closed(host.organizationId),
+          providers: models.providers(caller.organizationId),
+          closed: models.closed(caller.organizationId),
         }).pipe(
           Effect.tapError((error) =>
             Effect.logWarning("Provider registration is unavailable for a pull; the brain keeps its providers", error),
@@ -612,21 +606,23 @@ export const layer = Layer.effect(
           Effect.option,
         )
         // oxlint-disable-next-line ren/no-comments -- Every answer comes from the hand the brain applied at its start or wake, never from a newer space setting: tools, folders and drives change together at the next wake.
-        const applied = yield* compute.appliedOrApply(host.brainId)
-        const tools = yield* appliedOf(host.brainId, applied.hand)
+        const applied = yield* compute.appliedOrApply(caller.brainId)
+        const tools = yield* appliedOf(caller.brainId, applied.hand)
         const capabilities = yield* environments.capabilities(
-          host.organizationId,
+          caller.organizationId,
           pulled.chats.map((chat) => chat.id),
           tools,
         )
         const channels = yield* database
-          .transaction((transaction) => ChannelInstallQueries.servers(transaction, host.organizationId, host.spaceId))
+          .transaction((transaction) =>
+            ChannelInstallQueries.servers(transaction, caller.organizationId, caller.spaceId),
+          )
           .pipe(Effect.orDie)
         const hasHand = applied.hand.placement !== "none"
         const directories = new Map(
           yield* Effect.forEach(hasHand ? pulled.chats : [], (chat) =>
             Effect.map(
-              environments.findDirectory({ sessionId: chat.id, organizationId: host.organizationId }, tools),
+              environments.findDirectory({ sessionId: chat.id, organizationId: caller.organizationId }, tools),
               (directory) => [chat.id, directory] as const,
             ),
           ),
@@ -640,7 +636,7 @@ export const layer = Layer.effect(
           }),
           channels,
           layers: pulled.layers,
-          memory: yield* Memory.roots(database.db, host).pipe(Effect.orDie),
+          memory: yield* Memory.roots(database.db, caller).pipe(Effect.orDie),
           computeRevision: applied.revision,
           chats: pulled.chats.map((chat) => {
             const capability = capabilities.get(chat.id)
@@ -649,75 +645,72 @@ export const layer = Layer.effect(
             return Object.assign(
               found,
               directory && { directory },
-              capability && { drives: drives.availability(host, capability) },
+              capability && { drives: drives.availability(caller, capability) },
             )
           }),
           deleted: roots.filter((id) => !kept.some((row) => row.id === id)),
           ...(yield* credentialEnv.of(
-            { kind: "brain", id: host.brainId, generation: host.generation },
+            { kind: "brain", id: caller.brainId, generation: caller.generation },
             Option.match(apps, { onNone: () => [], onSome: (catalog) => catalog.catalog.mcps }),
           )),
         } satisfies PullReply
       }),
-      refreshModels: Effect.fn("Brains.refreshModels")(function* (host: CurrentHost["Service"]) {
-        const access = yield* models.brainAccess(host.brainId, host.organizationId, host.spaceId).pipe(
+      refreshModels: Effect.fn("Brains.refreshModels")(function* (caller: CallingBrain["Service"]) {
+        const access = yield* models.brainAccess(caller.brainId, caller.organizationId, caller.spaceId).pipe(
           Effect.tapError((error) => Effect.logWarning("Model access refresh failed", error)),
           Effect.mapError(() => new ModelsUnavailableError({ message: "Model access is unavailable" })),
         )
-        return { access, hostToken: Redacted.make(yield* client.hostToken(host)) } satisfies Brain.ModelGrant
+        return { access, brainToken: Redacted.make(yield* client.brainToken(caller)) } satisfies Brain.ModelGrant
       }),
-      refreshHostToken: Effect.fn("Brains.refreshHostToken")(function* (host: CurrentHost["Service"]) {
-        return { hostToken: Redacted.make(yield* client.hostToken(host)) }
+      refreshBrainToken: Effect.fn("Brains.refreshBrainToken")(function* (caller: CallingBrain["Service"]) {
+        return { brainToken: Redacted.make(yield* client.brainToken(caller)) }
       }),
-      accessEnvironment: Effect.fn("Brains.accessEnvironment")(function* (
-        host: CurrentHost["Service"],
+      accessHand: Effect.fn("Brains.accessHand")(function* (
+        caller: CallingBrain["Service"],
         sessionId: Session.ID,
         options: { readonly unreachable?: boolean } = {},
       ) {
-        const subject = yield* inBrain(host, sessionId)
-        const tools = yield* appliedOf(host.brainId, (yield* compute.appliedOrApply(host.brainId)).hand)
+        const subject = yield* inBrain(caller, sessionId)
+        const tools = yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand)
         return yield* environments.access(subject, tools, options).pipe(
           Effect.catchTags({
-            "Hands.NotFound": (error) => Effect.fail(new EnvironmentNotFoundError({ message: error.message })),
-            "Hands.Unavailable": (error) => Effect.fail(new EnvironmentUnavailableError({ message: error.message })),
-            "Hands.Starting": (error) => Effect.fail(new EnvironmentStartingError({ message: error.message })),
+            "Hands.NotFound": (error) => Effect.fail(new HandNotFoundError({ message: error.message })),
+            "Hands.Unavailable": (error) => Effect.fail(new HandUnavailableError({ message: error.message })),
+            "Hands.Starting": (error) => Effect.fail(new HandStartingError({ message: error.message })),
           }),
         )
       }),
-      directoryOf: Effect.fn("Brains.directoryOf")(function* (host: CurrentHost["Service"], sessionId: Session.ID) {
-        const subject = yield* inBrain(host, sessionId)
+      directoryOf: Effect.fn("Brains.directoryOf")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
+        const subject = yield* inBrain(caller, sessionId)
         return yield* environments.findDirectory(
           subject,
-          yield* appliedOf(host.brainId, (yield* compute.appliedOrApply(host.brainId)).hand),
+          yield* appliedOf(caller.brainId, (yield* compute.appliedOrApply(caller.brainId)).hand),
         )
       }),
-      releaseEnvironment: Effect.fn("Brains.releaseEnvironment")(function* (
-        host: CurrentHost["Service"],
-        sessionId: Session.ID,
-      ) {
+      renewHand: Effect.fn("Brains.renewHand")(function* (caller: CallingBrain["Service"], sessionId: Session.ID) {
         // oxlint-disable-next-line ren/no-comments -- A brain calls it at the end of each turn: the turn keeps the chat's place on its hand.
-        yield* environments.renew([(yield* inBrain(host, sessionId)).sessionId])
+        yield* environments.renew([(yield* inBrain(caller, sessionId)).sessionId])
       }),
     })
   }),
 ).pipe(Layer.provide([Access.layer, AppResolve.layer, SpaceCompute.layer]))
 
-export const hostAuthentication = Layer.effect(
-  HostAuthentication,
+export const brainAuthentication = Layer.effect(
+  BrainAuthentication,
   Effect.gen(function* () {
     const brain = yield* Service
-    return HostAuthentication.of({
-      bearer: Effect.fn("Brains.hostAuthentication")(function* (httpEffect, options) {
-        const host = yield* brain.authenticateHost(options.credential)
-        const caller = {
-          "ren.brain.id": host.brainId,
-          "ren.organization.id": host.organizationId,
-          "ren.space.id": host.spaceId,
+    return BrainAuthentication.of({
+      bearer: Effect.fn("Brains.brainAuthentication")(function* (httpEffect, options) {
+        const caller = yield* brain.authenticateBrain(options.credential)
+        const attributes = {
+          "ren.brain.id": caller.brainId,
+          "ren.organization.id": caller.organizationId,
+          "ren.space.id": caller.spaceId,
         }
         return yield* httpEffect.pipe(
-          Effect.provideService(CurrentHost, host),
-          Effect.annotateLogs(caller),
-          Effect.annotateSpans(caller),
+          Effect.provideService(CallingBrain, caller),
+          Effect.annotateLogs(attributes),
+          Effect.annotateSpans(attributes),
         )
       }),
     })

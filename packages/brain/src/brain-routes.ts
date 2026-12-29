@@ -1,6 +1,6 @@
 export * as BrainRoutes from "./brain-routes.js"
 
-import { BrainApi, hostTokenHeader } from "@ren/brain-api/brain-api"
+import { BrainApi, brainTokenHeader } from "@ren/brain-api/brain-api"
 import { BrainRejectedError, ModelsNotConfiguredError, SyncUnavailableError } from "@ren/brain-api/errors"
 import { DateTime, Duration, Effect, Layer, Option, type Scope } from "effect"
 import { HttpEffect, HttpRouter, HttpServer, HttpServerRequest } from "effect/http"
@@ -9,7 +9,7 @@ import { Brain } from "./brain.js"
 import { CodeUpdate } from "./code-update.js"
 import { Fence } from "./fence.js"
 import { Harness } from "./harness/harness.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { HotReload } from "./hot-reload.js"
 import { ModelCatalog } from "./model-catalog.js"
 import { ModelRefresh } from "./model-refresh.js"
@@ -24,7 +24,7 @@ type Services =
   | ModelStore.Service
   | ModelCatalog.Service
   | ModelRefresh.Service
-  | HostToken.Service
+  | CurrentToken.Service
   | Sync.Service
   | HotReload.Service
   | Restore.Service
@@ -35,13 +35,13 @@ const prefix = "/ren"
 
 export const owns = (pathname: string) => pathname === prefix || pathname.startsWith(`${prefix}/`)
 
-// oxlint-disable-next-line ren/no-comments -- A brain without a valid host token or without a model list pulls and reads the models at once, then answers.
+// oxlint-disable-next-line ren/no-comments -- A brain without a valid brain token or without a model list pulls and reads the models at once, then answers.
 const check = Effect.gen(function* () {
   const models = yield* ModelCatalog.Service
   const info = yield* Brain.Info
-  const hostToken = yield* HostToken.Service
-  if (info.vars.REN_URL && !(yield* hostToken.isValid))
-    return Option.some(new ModelsNotConfiguredError({ message: "The brain’s host token is missing or expired" }))
+  const brainToken = yield* CurrentToken.Service
+  if (info.vars.REN_URL && !(yield* brainToken.isValid))
+    return Option.some(new ModelsNotConfiguredError({ message: "The brain’s token is missing or expired" }))
   const catalog = yield* models.current
   if (Option.isNone(catalog) || catalog.value.endpoints.length === 0)
     return Option.some(new ModelsNotConfiguredError({ message: "The brain has no model list: Ren sent none" }))
@@ -81,19 +81,19 @@ const admitted = Effect.gen(function* () {
 // oxlint-disable-next-line ren/no-comments -- Ren gives a shutdown 60 seconds per brain; the brain keeps 5 of them to answer.
 const stopWithin = Duration.seconds(55)
 
-const keepHostToken = Effect.gen(function* () {
+const keepBrainToken = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest
-  const token = request.headers[hostTokenHeader]
+  const token = request.headers[brainTokenHeader]
   if (!token) return
   const store = yield* ModelStore.Service
-  yield* store.keepHostToken(token)
+  yield* store.keepBrainToken(token)
 })
 
 export const handlers = HttpApiBuilder.group(BrainApi, "brain", (group) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<Services>()
     const handle = <A, E>(effect: Effect.Effect<A, E, Services | Scope.Scope>) =>
-      keepHostToken.pipe(Effect.andThen(effect), Effect.scoped, Effect.provide(context))
+      keepBrainToken.pipe(Effect.andThen(effect), Effect.scoped, Effect.provide(context))
     return group
       .handle("brain.start", (request) =>
         handle(

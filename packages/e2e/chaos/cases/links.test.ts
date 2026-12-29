@@ -76,10 +76,10 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       const session = await stack.session()
       const key = Stack.freshKey("lost-reply")
       const fault = stack.brainProxy.inject({ operation: "POST /ren/wake" }, { type: "drop-response" })
-      const hostToken = await FakeRen.hostToken(session.brainId, 7300)
-      expect(await failed(session.configureModels(stack.access(key), hostToken))).toBe(true)
+      const brainToken = await FakeRen.brainToken(session.brainId, 7300)
+      expect(await failed(session.configureModels(stack.access(key), brainToken))).toBe(true)
       fault.expectApplied()
-      expect((await session.configureModels(stack.access(key), hostToken)).status).toBe(204)
+      expect((await session.configureModels(stack.access(key), brainToken)).status).toBe(204)
       // oxlint-disable-next-line ren/no-comments -- A wake does not replace a model key that has not expired; the brain keeps answering with its own.
       const turn = await session.turn([ModelProvider.text("configured")])
       expect((await turn.script.called(1)).key).toBeString()
@@ -153,8 +153,8 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       expect(used.filter((used) => used !== key && used !== later)).toEqual([])
     })
 
-    // oxlint-disable-next-line ren/no-comments -- Ren's next call to the brain carries a new host token (core/src/brain-client.ts) and Brains.call retries a ModelsNotConfiguredError; the wake with a fresh token stands in for that call.
-    test("a rotating grant whose reply is lost is not retried in a loop; after a restart, Ren's next call with a new host token repairs the brain", async () => {
+    // oxlint-disable-next-line ren/no-comments -- Ren's next call to the brain carries a new brain token (core/src/brain-client.ts) and Brains.call retries a ModelsNotConfiguredError; the wake with a fresh token stands in for that call.
+    test("a rotating grant whose reply is lost is not retried in a loop; after a restart, Ren's next call with a new brain token repairs the brain", async () => {
       const stack = current().stack
       stack.ren.rotate(true)
       stack.ren.refresh(() => ({ type: "grant", access: stack.access(Stack.freshKey("rotated"), inWindow()) }))
@@ -175,7 +175,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
       await stack.restartBrain()
       expect((await session.send("refused")).status).toBe(409)
       stack.ren.rotate(false)
-      const fresh = await FakeRen.hostToken(session.brainId, 9000)
+      const fresh = await FakeRen.brainToken(session.brainId, 9000)
       expect((await session.configureModels(stack.access(key, inWindow()), fresh)).status).toBe(204)
       const keys = [await keyOfTurn("after the repair"), await keyOfTurn("again")]
       expect([first, ...keys].every((each) => each !== undefined)).toBe(true)
@@ -201,7 +201,7 @@ describe.skipIf(Platform.wrangler !== undefined)("a fault on one link", () => {
   test("an environment outage and an issuer outage together end the tool cleanly and keep credentials intact", async () => {
     const lanes = current()
     const session = await attached()
-    const host = await FakeRen.hostToken(session.brainId, 7300)
+    const host = await FakeRen.brainToken(session.brainId, 7300)
     expect((await session.configureModels(lanes.stack.access(Stack.freshKey("both"), inWindow()), host)).status).toBe(
       204,
     )

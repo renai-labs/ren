@@ -1,6 +1,6 @@
 export * as SyncFixture from "./sync-fixture.js"
 
-import type { CurrentHost } from "@ren/brain-api/ren-api"
+import type { CallingBrain } from "@ren/brain-api/ren-api"
 import type { Auth } from "@ren/schema/auth"
 import { Brain } from "@ren/schema/brain"
 import type { Sync } from "@ren/schema/sync"
@@ -11,7 +11,7 @@ import { SessionSync } from "../../src/session-sync.js"
 
 export const now = 1_760_000_000_000
 
-export const host = (organizationId: Auth.OrganizationID, rootId: Session.ID): CurrentHost["Service"] => ({
+export const caller = (organizationId: Auth.OrganizationID, rootId: Session.ID): CallingBrain["Service"] => ({
   brainId: Brain.ofSession(rootId),
   organizationId,
   spaceId: Space.ID.create(),
@@ -66,13 +66,13 @@ export const message = (
 })
 
 export const pass = Effect.fnUntraced(function* (
-  host: CurrentHost["Service"],
+  caller: CallingBrain["Service"],
   row: Sync.OpenCodeSessionRow,
   seq: number,
   messages: ReadonlyArray<Sync.OpenCodeMessageRow>,
 ) {
   const sync = yield* SessionSync.Service
-  const upload = yield* sync.startUpload(host, row.id, { harness: "opencode", parentId: row.parent_id })
-  yield* sync.uploadMessages(host, row.id, upload, messages)
-  yield* sync.commit(host, row.id, upload, { session: row, seq, ids: messages.map((message) => message.id) })
+  const upload = yield* sync.startUpload(caller, row.id, { harness: "opencode", parentId: row.parent_id })
+  yield* sync.uploadMessages(caller, row.id, upload, messages)
+  yield* sync.commit(caller, row.id, upload, { session: row, seq, ids: messages.map((message) => message.id) })
 })

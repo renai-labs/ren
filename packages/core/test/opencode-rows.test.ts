@@ -11,7 +11,7 @@ const it = testEffect(SessionSync.layer.pipe(Layer.provideMerge(Testing.layer)))
 const tree = Effect.fnUntraced(function* () {
   const owner = yield* Seed.owner()
   const rootId = yield* Seed.session(owner)
-  return { rootId, host: SyncFixture.host(owner.organizationId, rootId) }
+  return { rootId, host: SyncFixture.caller(owner.organizationId, rootId) }
 })
 
 describe("OpenCode rows in Postgres", () => {

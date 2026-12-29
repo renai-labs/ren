@@ -9,7 +9,7 @@ import { Clock, Effect, Layer } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpRouter } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
 import { Routes } from "../src/routes.js"
-import { environment, hostToken, services, sign } from "./lib/app.js"
+import { environment, brainToken, services, sign } from "./lib/app.js"
 
 const it = testEffect(
   HttpRouter.serve(Routes.layer, { disableListenLog: true, disableLogger: true }).pipe(
@@ -29,7 +29,7 @@ const root = Effect.fnUntraced(function* () {
   return {
     owner,
     rootId,
-    client: yield* client(yield* hostToken(Brain.ofSession(rootId), owner.organizationId)),
+    client: yield* client(yield* brainToken(Brain.ofSession(rootId), owner.organizationId)),
   }
 })
 
@@ -74,7 +74,7 @@ describe("SyncApi", () => {
     }),
   )
 
-  it.live("the scope comes from the host token, so a host cannot read or write another root", () =>
+  it.live("the scope comes from the brain token, so a brain cannot read or write another root", () =>
     Effect.gen(function* () {
       const host = yield* root()
       const other = yield* Seed.session(host.owner)

@@ -476,7 +476,7 @@ describe("OpenCodeSync", () => {
   )
 
   it.live(
-    "a host token that expires during a pass stops the pass. The next step with a new token gives an equal result",
+    "a brain token that expires during a pass stops the pass. The next step with a new token gives an equal result",
     () =>
       Effect.gen(function* () {
         const host = yield* OpenCodeSyncTest.setup()

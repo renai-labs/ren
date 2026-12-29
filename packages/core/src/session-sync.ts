@@ -1,7 +1,7 @@
 export * as SessionSync from "./session-sync.js"
 
 import { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
-import type { CurrentHost } from "@ren/brain-api/ren-api"
+import type { CallingBrain } from "@ren/brain-api/ren-api"
 import { Sync } from "@ren/schema/sync"
 import { Database } from "@ren/db/database"
 import { Session } from "@ren/schema/session"
@@ -11,7 +11,7 @@ import { OpenCodeStore } from "./session/opencode-store.js"
 
 export { ForbiddenError, StaleUploadError } from "@ren/brain-api/errors"
 
-export type Host = CurrentHost["Service"]
+export type Caller = CallingBrain["Service"]
 
 export type Cursor = OpenCodeStore.Cursor
 
@@ -27,20 +27,20 @@ export interface Page {
 }
 
 export interface Interface {
-  readonly checkpoints: (host: Host) => Effect.Effect<ReadonlyArray<Checkpoint>>
+  readonly checkpoints: (caller: Caller) => Effect.Effect<ReadonlyArray<Checkpoint>>
   readonly startUpload: (
-    host: Host,
+    caller: Caller,
     sessionId: Session.ID,
     input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
   ) => Effect.Effect<number, ForbiddenError>
   readonly uploadMessages: (
-    host: Host,
+    caller: Caller,
     sessionId: Session.ID,
     upload: number,
     messages: ReadonlyArray<Sync.OpenCodeMessageRow>,
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
   readonly commit: (
-    host: Host,
+    caller: Caller,
     sessionId: Session.ID,
     upload: number,
     input: {
@@ -52,12 +52,12 @@ export interface Interface {
     },
   ) => Effect.Effect<void, ForbiddenError | StaleUploadError>
   readonly restore: (
-    host: Host,
+    caller: Caller,
     sessionId: Session.ID,
     directoryOf?: (chat: Session.ID) => Effect.Effect<Option.Option<string>, ForbiddenError>,
   ) => Effect.Effect<ReadonlyArray<Sync.RestoredChat>, ForbiddenError>
   readonly messages: (
-    host: Host,
+    caller: Caller,
     sessionId: Session.ID,
     input: { readonly after?: Cursor | undefined; readonly limit: number },
   ) => Effect.Effect<Page, ForbiddenError>
@@ -65,41 +65,41 @@ export interface Interface {
 
 export class Service extends Context.Service<Service, Interface>()("@ren/core/SessionSync") {}
 
-const forbidden = new ForbiddenError({ message: "The session is not on the brain of the host token" })
+const forbidden = new ForbiddenError({ message: "The session is not on the brain of the brain token" })
 
 // oxlint-disable-next-line ren/no-comments -- Half the body limit: the reply carries each row's JSON text inside JSON, so escapes make it larger than the rows.
 const restorePageBytes = Sync.maxBodyBytes / 2
 
 const stale = new StaleUploadError({ message: "The upload is not the current open upload of the session" })
 
-const inScope = (host: Host) =>
+const inScope = (caller: Caller) =>
   and(
-    eq(Database.Schema.agent_session.brain_id, host.brainId),
-    eq(Database.Schema.agent_session.organization_id, host.organizationId),
+    eq(Database.Schema.agent_session.brain_id, caller.brainId),
+    eq(Database.Schema.agent_session.organization_id, caller.organizationId),
   )
 
-// oxlint-disable-next-line ren/no-comments -- Host authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload.
-const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transaction, host: Host) {
+// oxlint-disable-next-line ren/no-comments -- Caller authentication precedes this transaction. Hold the generation's row until the write commits, so retirement cannot race a late old-generation upload.
+const lockGeneration = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller) {
   const current = yield* transaction
     .select({ id: Database.Schema.brain.id })
     .from(Database.Schema.brain)
     .where(
       and(
-        eq(Database.Schema.brain.id, host.brainId),
-        eq(Database.Schema.brain.organization_id, host.organizationId),
-        eq(Database.Schema.brain.generation, host.generation),
+        eq(Database.Schema.brain.id, caller.brainId),
+        eq(Database.Schema.brain.organization_id, caller.organizationId),
+        eq(Database.Schema.brain.generation, caller.generation),
       ),
     )
     .for("share")
   if (current.length === 0) return yield* forbidden
 })
 
-const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, host: Host, sessionId: Session.ID) {
-  yield* lockGeneration(transaction, host)
+const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, caller: Caller, sessionId: Session.ID) {
+  yield* lockGeneration(transaction, caller)
   const row = (yield* transaction
     .select()
     .from(Database.Schema.agent_session)
-    .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(host)))
+    .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(caller)))
     .for("update")).at(0)
   if (!row) return yield* forbidden
   return row
@@ -107,11 +107,11 @@ const lock = Effect.fnUntraced(function* (transaction: Database.Transaction, hos
 
 const open = Effect.fnUntraced(function* (
   transaction: Database.Transaction,
-  host: Host,
+  caller: Caller,
   sessionId: Session.ID,
   upload: number,
 ) {
-  const row = yield* lock(transaction, host, sessionId)
+  const row = yield* lock(transaction, caller, sessionId)
   if (row.sync_upload !== upload || !row.sync_upload_open) return yield* stale
 })
 
@@ -121,7 +121,7 @@ export const layer = Layer.effect(
     const database = yield* Database.Service
 
     return Service.of({
-      checkpoints: Effect.fn("SessionSync.checkpoints")(function* (host: Host) {
+      checkpoints: Effect.fn("SessionSync.checkpoints")(function* (caller: Caller) {
         return yield* database.transaction((transaction) =>
           transaction
             .select({
@@ -131,18 +131,18 @@ export const layer = Layer.effect(
             })
             .from(Database.Schema.agent_session)
             .leftJoin(OpenCodeStore.chat, OpenCodeStore.join)
-            .where(inScope(host))
+            .where(inScope(caller))
             .orderBy(asc(Database.Schema.agent_session.created_at), asc(Database.Schema.agent_session.id)),
         )
       }),
       startUpload: Effect.fn("SessionSync.startUpload")(function* (
-        host: Host,
+        caller: Caller,
         sessionId: Session.ID,
         input: { readonly harness: Session.Harness; readonly parentId: Session.ID | null },
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            yield* lockGeneration(transaction, host)
+            yield* lockGeneration(transaction, caller)
             const existing = yield* transaction
               .select({ id: Database.Schema.agent_session.id })
               .from(Database.Schema.agent_session)
@@ -153,7 +153,7 @@ export const layer = Layer.effect(
               const parent = (yield* transaction
                 .select()
                 .from(Database.Schema.agent_session)
-                .where(and(eq(Database.Schema.agent_session.id, input.parentId), inScope(host)))).at(0)
+                .where(and(eq(Database.Schema.agent_session.id, input.parentId), inScope(caller)))).at(0)
               if (!parent) return yield* forbidden
               yield* transaction
                 .insert(Database.Schema.agent_session)
@@ -173,7 +173,7 @@ export const layer = Layer.effect(
             const opened = (yield* transaction
               .update(Database.Schema.agent_session)
               .set({ sync_upload: sql`${Database.Schema.agent_session.sync_upload} + 1`, sync_upload_open: true })
-              .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(host)))
+              .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(caller)))
               .returning({ upload: Database.Schema.agent_session.sync_upload })).at(0)
             if (!opened) return yield* forbidden
             return opened.upload
@@ -181,21 +181,21 @@ export const layer = Layer.effect(
         )
       }),
       uploadMessages: Effect.fn("SessionSync.uploadMessages")(function* (
-        host: Host,
+        caller: Caller,
         sessionId: Session.ID,
         upload: number,
         messages: ReadonlyArray<Sync.OpenCodeMessageRow>,
       ) {
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            yield* open(transaction, host, sessionId, upload)
+            yield* open(transaction, caller, sessionId, upload)
             if (messages.some((message) => message.session_id !== sessionId)) return yield* forbidden
             yield* OpenCodeStore.writeMessages(transaction, messages)
           }),
         )
       }),
       commit: Effect.fn("SessionSync.commit")(function* (
-        host: Host,
+        caller: Caller,
         sessionId: Session.ID,
         upload: number,
         input: {
@@ -209,7 +209,7 @@ export const layer = Layer.effect(
       ) {
         yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            yield* open(transaction, host, sessionId, upload)
+            yield* open(transaction, caller, sessionId, upload)
             if (input.session.id !== sessionId) return yield* forbidden
             yield* OpenCodeStore.writeSession(transaction, input.session)
             yield* OpenCodeStore.keepMessages(transaction, sessionId, input.ids)
@@ -231,18 +231,18 @@ export const layer = Layer.effect(
         )
       }),
       restore: Effect.fn("SessionSync.restore")(function* (
-        host: Host,
+        caller: Caller,
         sessionId: Session.ID,
         directoryOf: (chat: Session.ID) => Effect.Effect<Option.Option<string>, ForbiddenError> = () =>
           Effect.succeedNone,
       ) {
         return yield* database.transaction((transaction) =>
           Effect.gen(function* () {
-            const chat = yield* lock(transaction, host, sessionId)
+            const chat = yield* lock(transaction, caller, sessionId)
             const tree = yield* transaction
               .update(Database.Schema.agent_session)
               .set({ sync_seq: null, sync_upload_open: false })
-              .where(and(eq(Database.Schema.agent_session.root_id, chat.root_id), inScope(host)))
+              .where(and(eq(Database.Schema.agent_session.root_id, chat.root_id), inScope(caller)))
               .returning({
                 id: Database.Schema.agent_session.id,
                 parentId: Database.Schema.agent_session.parent_id,
@@ -300,7 +300,7 @@ export const layer = Layer.effect(
         )
       }),
       messages: Effect.fn("SessionSync.messages")(function* (
-        host: Host,
+        caller: Caller,
         sessionId: Session.ID,
         input: { readonly after?: Cursor | undefined; readonly limit: number },
       ) {
@@ -309,7 +309,7 @@ export const layer = Layer.effect(
             const visible = yield* transaction
               .select({ id: Database.Schema.agent_session.id })
               .from(Database.Schema.agent_session)
-              .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(host)))
+              .where(and(eq(Database.Schema.agent_session.id, sessionId), inScope(caller)))
             if (visible.length === 0) return yield* forbidden
             const page = yield* OpenCodeStore.messages(transaction, sessionId, {
               after: input.after,

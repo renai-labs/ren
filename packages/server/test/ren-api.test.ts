@@ -11,7 +11,7 @@ import { eq } from "drizzle-orm"
 import { Clock, Effect, Layer, Option, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse, HttpRouter } from "effect/http"
 import { Routes } from "../src/routes.js"
-import { brainKey, environment, hostToken, makeApp, services, sign } from "./lib/app.js"
+import { brainKey, environment, brainToken, makeApp, services, sign } from "./lib/app.js"
 
 const it = testEffect(
   HttpRouter.serve(Routes.layer, { disableListenLog: true, disableLogger: true }).pipe(
@@ -30,7 +30,7 @@ const post = Effect.fnUntraced(function* (path: string, token: string) {
   return { status: response.status, tag: Schema.decodeUnknownOption(Schema.Struct({ _tag: Schema.String }))(body) }
 })
 
-describe("Ren Host API: host token checks", () => {
+describe("Ren API: brain token checks", () => {
   it.live(
     "a token with a bad signature gives 401, another brain's session gives 403, and an old generation gives 403 GenerationRetired",
     () =>
@@ -49,8 +49,8 @@ describe("Ren Host API: host token checks", () => {
               stranger.privateKey,
             ),
           ],
-          [`/host/sessions/${other}/environment/access`, yield* hostToken(brainId, owner.organizationId)],
-          ["/host/token/refresh", yield* hostToken(brainId, owner.organizationId, { gen: 2 })],
+          [`/host/sessions/${other}/environment/access`, yield* brainToken(brainId, owner.organizationId)],
+          ["/host/token/refresh", yield* brainToken(brainId, owner.organizationId, { gen: 2 })],
         ] as const
         const answers = yield* Effect.forEach(cases, (entry) => post(entry[0], entry[1]))
         expect(answers.map((answer) => [answer.status, Option.getOrUndefined(answer.tag)?._tag])).toEqual([
@@ -61,13 +61,13 @@ describe("Ren Host API: host token checks", () => {
       }),
   )
 
-  it.live("a valid host token gets a fresh host token and model access for its brain", () =>
+  it.live("a valid brain token gets a fresh brain token and model access for its brain", () =>
     Effect.gen(function* () {
       const owner = yield* Seed.owner()
       const sessionId = yield* Seed.session(owner)
       const brainId = Brain.ofSession(sessionId)
       const http = yield* HttpClient.HttpClient
-      const token = yield* hostToken(brainId, owner.organizationId)
+      const token = yield* brainToken(brainId, owner.organizationId)
       const refreshed = yield* http
         .execute(HttpClientRequest.post("/host/token/refresh").pipe(HttpClientRequest.bearerToken(token)))
         .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Schema.Struct({ hostToken: Schema.String }))))
@@ -82,13 +82,13 @@ describe("Ren Host API: host token checks", () => {
   )
 
   it.live(
-    "an artifact's archive goes to its upload URL rather than through the host API, and a deploy is accepted before Ren checks the archive",
+    "an artifact's archive goes to its upload URL rather than through the Ren API, and a deploy is accepted before Ren checks the archive",
     () =>
       Effect.gen(function* () {
         const owner = yield* Seed.owner()
         const sessionId = yield* Seed.session(owner)
         const http = yield* HttpClient.HttpClient
-        const token = yield* hostToken(Brain.ofSession(sessionId), owner.organizationId)
+        const token = yield* brainToken(Brain.ofSession(sessionId), owner.organizationId)
         const id = `art_${crypto.randomUUID().replaceAll("-", "")}`
         const started = yield* http
           .execute(HttpClientRequest.post(`/host/artifacts/${id}/uploads`).pipe(HttpClientRequest.bearerToken(token)))
@@ -129,7 +129,7 @@ describe("Ren Host API: host token checks", () => {
       const sessionId = yield* Seed.session(owner)
       const answer = yield* post(
         `/host/sessions/${sessionId}/environment/access`,
-        yield* hostToken(Brain.ofSession(sessionId), owner.organizationId),
+        yield* brainToken(Brain.ofSession(sessionId), owner.organizationId),
       )
       expect([answer.status, Option.getOrUndefined(answer.tag)?._tag]).toEqual([404, "EnvironmentNotFoundError"])
     }),
@@ -144,7 +144,7 @@ describe("Ren Host API: host token checks", () => {
       const database = yield* Database.Service
       yield* http.execute(
         HttpClientRequest.post("/host/pull").pipe(
-          HttpClientRequest.bearerToken(yield* hostToken(brainId, owner.organizationId)),
+          HttpClientRequest.bearerToken(yield* brainToken(brainId, owner.organizationId)),
           HttpClientRequest.bodyText(
             JSON.stringify({
               version: "test",
@@ -164,15 +164,15 @@ describe("Ren Host API: host token checks", () => {
   )
 })
 
-describe("Ren Host API logs", () => {
-  test("no host token is in the server's log", async () => {
+describe("Ren API logs", () => {
+  test("no brain token is in the server's log", async () => {
     const logs: Array<string> = []
     const logged = makeApp(undefined, { logs })
     const now = Math.floor(Date.now() / 1000)
     const tokens = await Effect.runPromise(
       Effect.all([
-        hostToken(Brain.ID.create(), Auth.OrganizationID.create()),
-        hostToken(Brain.ID.create(), Auth.OrganizationID.create(), { exp: now - 120 }),
+        brainToken(Brain.ID.create(), Auth.OrganizationID.create()),
+        brainToken(Brain.ID.create(), Auth.OrganizationID.create(), { exp: now - 120 }),
       ]),
     )
     await Promise.all(

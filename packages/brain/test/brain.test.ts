@@ -19,12 +19,12 @@ const idle = TestBrain.idle
 const brain = () => TestBrain.make(shared)
 
 describe("brain contract", () => {
-  test("answers 401 without a token, to a malformed token and to a host token, with OpenCode's body", async () => {
+  test("answers 401 without a token, to a malformed token and to a brain token, with OpenCode's body", async () => {
     const opened = await brain()
     const headers = [
       {},
       { authorization: TestToken.basic("not-a-token") },
-      { authorization: TestToken.basic(await FakeRen.hostToken(opened.brainId)) },
+      { authorization: TestToken.basic(await FakeRen.brainToken(opened.brainId)) },
     ]
     const responses = await Promise.all(
       headers.map((header) =>
@@ -45,7 +45,7 @@ describe("brain contract", () => {
     expect(await opened.state()).toEqual(idle)
   })
 
-  test("client tokens reach only the Chat API, with CORS; server tokens reach every path", async () => {
+  test("client tokens reach only the Chat API, with CORS; Ren tokens reach every path", async () => {
     const opened = await brain()
     const client = TestToken.basic(opened.client)
     const paths = [

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Provider } from "@opencode/schema/provider"
 import { SessionID } from "@opencode/schema/session-id"
-import { hostTokenHeader, type StartBody } from "@ren/brain-api/brain-api"
+import { brainTokenHeader, type StartBody } from "@ren/brain-api/brain-api"
 import { BrainRejectedError, ModelsNotConfiguredError, SessionNotStartedError } from "@ren/brain-api/errors"
 import { testEffect } from "@ren/executor/testing"
 import type { Models } from "@ren/schema/models"
@@ -701,17 +701,17 @@ it.live(
   () =>
     Effect.gen(function* () {
       const brain = yield* BrainTest.Service
-      const token = (minutes: number) => Effect.promise(() => FakeRen.hostToken(TestToken.brain, minutes * 60))
+      const token = (minutes: number) => Effect.promise(() => FakeRen.brainToken(TestToken.brain, minutes * 60))
       const configured = yield* token(90)
       const earlier = yield* token(70)
       const later = yield* token(180)
-      const state = (hostToken: string) => brain.fetch("/ren/state", { headers: { [hostTokenHeader]: hostToken } })
+      const state = (brainToken: string) => brain.fetch("/ren/state", { headers: { [brainTokenHeader]: brainToken } })
       yield* brain.start()
       yield* brain.configureModels({ stub: Shared.apiKey("expiring", Date.now() + 60_000) }, configured)
       expect((yield* state(earlier)).status).toBe(200)
-      expect(yield* brain.store.readHostToken).toEqual(Option.some(configured))
+      expect(yield* brain.store.readBrainToken).toEqual(Option.some(configured))
       expect((yield* state(later)).status).toBe(200)
-      expect(yield* brain.store.readHostToken).toEqual(Option.some(later))
+      expect(yield* brain.store.readBrainToken).toEqual(Option.some(later))
       yield* brain.send(`renew ${Shared.stub().script().marker}`)
       yield* brain.issuer.reply(
         yield* brain.issuer.next,
@@ -724,16 +724,16 @@ it.live(
     }),
 )
 
-it.live("a push to a brain whose host token expired gives it Ren's new token and starts its pull (HR17)", () =>
+it.live("a push to a brain whose brain token expired gives it Ren's new token and starts its pull (HR17)", () =>
   Effect.gen(function* () {
     const brain = yield* BrainTest.Service
-    const expired = yield* Effect.promise(() => FakeRen.hostToken(TestToken.brain, -60))
-    const fresh = yield* Effect.promise(() => FakeRen.hostToken(TestToken.brain))
+    const expired = yield* Effect.promise(() => FakeRen.brainToken(TestToken.brain, -60))
+    const fresh = yield* Effect.promise(() => FakeRen.brainToken(TestToken.brain))
     yield* brain.configureModels({ stub: Shared.apiKey("key", Date.now() + 3_600_000) }, expired)
     const before = yield* brain.pulls
-    const pushed = yield* brain.fetch("/ren/pull", { method: "POST", headers: { [hostTokenHeader]: fresh } })
+    const pushed = yield* brain.fetch("/ren/pull", { method: "POST", headers: { [brainTokenHeader]: fresh } })
     expect(pushed.status).toBe(202)
-    expect(yield* brain.store.readHostToken).toEqual(Option.some(fresh))
+    expect(yield* brain.store.readBrainToken).toEqual(Option.some(fresh))
     expect(yield* brain.pulls).toBe(before + 1)
   }),
 )
@@ -744,7 +744,7 @@ it.live("a key with 1 hour left is in the 3 hour refresh window, so the brain re
     yield* brain.start()
     yield* brain.configureModels(
       { stub: Shared.apiKey("sk-window", Date.now() + 3_600_000) },
-      yield* Effect.promise(() => FakeRen.hostToken(TestToken.brain)),
+      yield* Effect.promise(() => FakeRen.brainToken(TestToken.brain)),
     )
     const script = Shared.stub().script()
     yield* brain.send(`window ${script.marker}`)

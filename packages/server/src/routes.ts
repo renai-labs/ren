@@ -1,6 +1,6 @@
 export * as Routes from "./routes.js"
 
-import { RenHostApi } from "@ren/brain-api/ren-api"
+import { RenApi } from "@ren/brain-api/ren-api"
 import { SyncApi } from "@ren/brain-api/sync-api"
 import { Sync } from "@ren/schema/sync"
 import { Access } from "@ren/core/access"
@@ -107,12 +107,12 @@ import { LimitsHandler } from "./handlers/api/limits.js"
 import { RenInferenceHandler } from "./handlers/api/ren-inference.js"
 import { ScheduleHandler, ScheduleRunHandler } from "./handlers/api/schedule.js"
 import { WebhookHandler, WebhookRequestHandler } from "./handlers/api/webhook.js"
-import { HostHandsHandler } from "./handlers/ren-host/hand.js"
+import { BrainHandsHandler } from "./handlers/ren-api/hand.js"
 import { ArtifactHandler } from "./handlers/api/artifact.js"
-import { HostArtifactsHandler } from "./handlers/ren-host/artifacts.js"
-import { HostModelsHandler } from "./handlers/ren-host/models.js"
-import { HostPullHandler } from "./handlers/ren-host/pull.js"
-import { HostTokenHandler } from "./handlers/ren-host/token.js"
+import { BrainArtifactsHandler } from "./handlers/ren-api/artifacts.js"
+import { BrainModelsHandler } from "./handlers/ren-api/models.js"
+import { BrainPullHandler } from "./handlers/ren-api/pull.js"
+import { BrainTokenHandler } from "./handlers/ren-api/token.js"
 import { SessionHandler } from "./handlers/api/session.js"
 import { OrganizationInviteLinkHandler, OrganizationJoinLinkHandler } from "./handlers/api/organization-invite-link.js"
 import { SpaceHandler } from "./handlers/api/space.js"
@@ -325,9 +325,15 @@ export const layer = Layer.mergeAll(
         CredentialRequirements.layer,
       ]),
     ),
-    HttpApiBuilder.layer(RenHostApi).pipe(
-      Layer.provide([HostPullHandler, HostModelsHandler, HostHandsHandler, HostArtifactsHandler, HostTokenHandler]),
-      Layer.provide(Brains.hostAuthentication),
+    HttpApiBuilder.layer(RenApi).pipe(
+      Layer.provide([
+        BrainPullHandler,
+        BrainModelsHandler,
+        BrainHandsHandler,
+        BrainArtifactsHandler,
+        BrainTokenHandler,
+      ]),
+      Layer.provide(Brains.brainAuthentication),
       Layer.provide(Artifacts.layer),
     ),
     HttpApiBuilder.layer(UsageIngestApi).pipe(
@@ -355,7 +361,7 @@ export const layer = Layer.mergeAll(
   HttpApiBuilder.layer(SyncApi).pipe(
     Layer.provide(SyncHandler),
     Layer.provide([
-      Brains.hostAuthentication,
+      Brains.brainAuthentication,
       // oxlint-disable-next-line ren/no-comments -- At most two of the largest uploads at once, so many brains that sync large messages together do not run the server out of memory.
       bodyLimit(Sync.maxBodyBytes, { inFlightBytes: 2 * Sync.maxBodyBytes }),
       SessionSync.layer,

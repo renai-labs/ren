@@ -1,4 +1,4 @@
-export * as HostAccess from "./host-access.js"
+export * as RenClient from "./ren-client.js"
 
 import { HandAccess } from "./hand/access.js"
 import { HandConnections } from "./hand/connections.js"
@@ -7,11 +7,11 @@ import { Duration, Effect, Layer, Option, Schedule } from "effect"
 import { FetchHttpClient, HttpClientError } from "effect/http"
 import { Brain } from "./brain.js"
 import { CredentialEnv } from "./credential-env.js"
-import { HostToken } from "./host-token.js"
+import { CurrentToken } from "./current-token.js"
 import { ModelStore } from "./model-store.js"
 import { RenAddress } from "./ren-address.js"
 
-// oxlint-disable-next-line ren/no-comments -- Ren answers EnvironmentStartingError while the chat's hand starts; a new remote hand takes about 2 minutes (E2B gives its executor 2 minutes, `handBootWithin`). The brain asks again every 2 seconds, also after a lost connection during that wait.
+// oxlint-disable-next-line ren/no-comments -- Ren answers HandStartingError while the chat's hand starts; a new remote hand takes about 2 minutes (E2B gives its executor 2 minutes, `handBootWithin`). The brain asks again every 2 seconds, also after a lost connection during that wait.
 export const handStartsWithin = Duration.minutes(3)
 
 // oxlint-disable-next-line ren/no-comments -- A connection lost on the way, such as a kept-alive one that the other side closed. The access asks again once at once, so one lost connection is not a Ren that does not answer.
@@ -21,26 +21,26 @@ export const layer = Layer.effect(
   HandAccess.Service,
   Effect.gen(function* () {
     const info = yield* Brain.Info
-    const hostToken = yield* HostToken.Service
+    const brainToken = yield* CurrentToken.Service
     const store = yield* ModelStore.Service
-    if (!info.vars.REN_URL) return yield* Effect.die(new Error("HostAccess needs REN_URL"))
-    const host = yield* HostToken.client(info.vars.REN_URL).pipe(Effect.provide(RenAddress.http))
-    const withHostToken = Effect.fnUntraced(function* (sessionId: Session.ID) {
+    if (!info.vars.REN_URL) return yield* Effect.die(new Error("RenClient needs REN_URL"))
+    const ren = yield* CurrentToken.client(info.vars.REN_URL).pipe(Effect.provide(RenAddress.http))
+    const withBrainToken = Effect.fnUntraced(function* (sessionId: Session.ID) {
       const unavailable = (message: string) => new HandAccess.Unavailable({ sessionId, message })
-      const token = yield* hostToken.current
-      if (Option.isNone(token)) return yield* unavailable("the brain has no valid host token")
+      const token = yield* brainToken.current
+      if (Option.isNone(token)) return yield* unavailable("the brain has no valid token")
       return { token: token.value, unavailable }
     })
     return HandAccess.Service.of({
-      open: Effect.fn("HostAccess.open")(function* (sessionId, options) {
-        const presented = yield* withHostToken(sessionId)
+      open: Effect.fn("RenClient.open")(function* (sessionId, options) {
+        const presented = yield* withBrainToken(sessionId)
         const wait = { starting: false }
-        return yield* host.environments["environments.access"]({
+        return yield* ren.hands["hands.access"]({
           params: { id: sessionId },
           query: { ...(options.unreachable && { unreachable: "true" as const }) },
         }).pipe(
-          HostToken.withToken(presented.token),
-          Effect.timeout(HostToken.renAnswersWithin),
+          CurrentToken.withToken(presented.token),
+          Effect.timeout(CurrentToken.renAnswersWithin),
           Effect.retry({ times: 1, while: isLost }),
           Effect.tapError((error) =>
             Effect.sync(() => {
@@ -60,8 +60,10 @@ export const layer = Layer.effect(
           ),
           Effect.catchTag("ForbiddenError", (error) =>
             store
-              .removeHostTokenIfUnchanged(presented.token)
-              .pipe(Effect.andThen(Effect.fail(presented.unavailable(`Ren refused the host token: ${error.message}`)))),
+              .removeBrainTokenIfUnchanged(presented.token)
+              .pipe(
+                Effect.andThen(Effect.fail(presented.unavailable(`Ren refused the brain token: ${error.message}`))),
+              ),
           ),
           Effect.catchTag("EnvironmentUnavailableError", (error) => Effect.fail(presented.unavailable(error.message))),
           Effect.catchIf(
@@ -70,11 +72,11 @@ export const layer = Layer.effect(
           ),
         )
       }),
-      release: Effect.fn("HostAccess.release")(function* (sessionId) {
-        const presented = yield* withHostToken(sessionId)
-        return yield* host.environments["environments.release"]({ params: { id: sessionId } }).pipe(
-          HostToken.withToken(presented.token),
-          Effect.timeout(HostToken.renAnswersWithin),
+      release: Effect.fn("RenClient.release")(function* (sessionId) {
+        const presented = yield* withBrainToken(sessionId)
+        return yield* ren.hands["hands.renew"]({ params: { id: sessionId } }).pipe(
+          CurrentToken.withToken(presented.token),
+          Effect.timeout(CurrentToken.renAnswersWithin),
           Effect.mapError((error) => presented.unavailable(error.message)),
         )
       }),

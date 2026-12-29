@@ -108,7 +108,7 @@ describe("SessionRunner", () => {
         const sessions = yield* SessionRunner.Service
         const owner = yield* Seed.owner()
         const rootId = yield* Seed.session(owner)
-        const host = SyncFixture.host(owner.organizationId, rootId)
+        const host = SyncFixture.caller(owner.organizationId, rootId)
         const childId = Session.ID.create()
         expect(yield* sessions.get(rootId)).toMatchObject({
           id: rootId,

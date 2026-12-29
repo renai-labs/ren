@@ -32,7 +32,7 @@ import type { Models } from "../../src/models.js"
 import { LocalSandbox } from "../../src/machine-provider/local.js"
 import { Settings } from "../../src/settings.js"
 import { TestDrives } from "./drives.js"
-import { RenHostApiTest } from "./ren-api.js"
+import { RenApiTest } from "./ren-api.js"
 import { Seed } from "./seed.js"
 import { Signer } from "../../src/signer.js"
 import { CredentialEnv } from "../../src/credential-env.js"
@@ -218,15 +218,15 @@ const listen = (
       }),
   )
 
-// oxlint-disable-next-line ren/no-comments -- The Ren Host API of the BrainHost in context, on port. A test stops it to take Ren down for the brains while it still calls BrainHost itself.
-export const serve = (port: number, around?: RenHostApiTest.Around) =>
+// oxlint-disable-next-line ren/no-comments -- The Ren API of the BrainHost in context, on port. A test stops it to take Ren down for the brains while it still calls BrainHost itself.
+export const serve = (port: number, around?: RenApiTest.Around) =>
   Layer.effectDiscard(
     Effect.gen(function* () {
       const context = yield* Effect.context<Brains.Service>()
       yield* listen(
         port,
         HttpRouter.toWebHandler(
-          RenHostApiTest.layer(around).pipe(
+          RenApiTest.layer(around).pipe(
             Layer.provide(Layer.succeedContext(context)),
             Layer.provide(HttpServer.layerServices),
           ),
@@ -246,7 +246,7 @@ const serveSynced = (port: number) =>
       yield* listen(
         port,
         HttpRouter.toWebHandler(
-          RenHostApiTest.layerSynced().pipe(
+          RenApiTest.layerSynced().pipe(
             Layer.provide(Layer.succeedContext(context)),
             Layer.provide(HttpServer.layerServices),
           ),
@@ -275,13 +275,13 @@ const root = Effect.acquireRelease(
   (path) => Effect.promise(() => rm(path, { recursive: true, force: true })),
 )
 
-// oxlint-disable-next-line ren/no-comments -- services are built on the stack, and the Ren Host API answers with them, as a service that sends to brains, such as Artifacts.
+// oxlint-disable-next-line ren/no-comments -- services are built on the stack, and the Ren API answers with them, as a service that sends to brains, such as Artifacts.
 export const layerServing = <E, R, A, AE, AR>(
   config: Record<string, string>,
   models: Layer.Layer<Models.Service>,
   environments: Layer.Layer<Hands.Service, E, R>,
   services: Layer.Layer<A, AE, AR>,
-  around?: RenHostApiTest.Around,
+  around?: RenApiTest.Around,
   options: { readonly synced?: boolean } = {},
 ) =>
   Layer.unwrap(
@@ -301,7 +301,7 @@ export const layerWith = <E, R>(
   config: Record<string, string>,
   models: Layer.Layer<Models.Service>,
   environments: Layer.Layer<Hands.Service, E, R>,
-  around?: RenHostApiTest.Around,
+  around?: RenApiTest.Around,
   options: { readonly synced?: boolean } = {},
 ) => layerServing(config, models, environments, Layer.empty, around, options)
 
