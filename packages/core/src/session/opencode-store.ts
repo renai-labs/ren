@@ -102,6 +102,23 @@ export const keepMessages = Effect.fnUntraced(function* (
     )
 })
 
+export const removeMessages = Effect.fnUntraced(function* (
+  transaction: Database.Transaction,
+  sessionId: Session.ID,
+  ids: ReadonlyArray<string>,
+) {
+  yield* transaction
+    .update(Database.Schema.opencode_message)
+    .set({ removed_at: sql`now()` })
+    .where(
+      and(
+        eq(Database.Schema.opencode_message.session_id, sessionId),
+        isNull(Database.Schema.opencode_message.removed_at),
+        sql`${Database.Schema.opencode_message.id} = any(${sql.param(ids)}::text[])`,
+      ),
+    )
+})
+
 // oxlint-disable-next-line ren/no-comments -- The brain notes a chat whose workspace files were lost with a synthetic message; Ren keeps its time for the app's notice.
 export const filesResetAt = Effect.fnUntraced(function* (transaction: Database.Transaction, sessionId: Session.ID) {
   const delivered = yield* transaction
