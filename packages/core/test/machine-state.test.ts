@@ -51,15 +51,20 @@ const limits = MachineState.limitsMs
 const ends = (state: MachineState.State) =>
   !state.stopping && ["ready", "stopped", "failed", "offline"].includes(state.phase)
 
+const elapsed = (since: number | null, now: number, limit: number) => {
+  if (since === null) return null
+  return since === now ? 0 : -limit
+}
+
 const normalize = (state: MachineState.State, now: number): MachineState.State => ({
   ...state,
   generation: 1,
   phaseSince: state.phaseSince === now ? 0 : -1,
-  stoppingSince: state.stoppingSince === null ? null : state.stoppingSince === now ? 0 : -limits.stop,
+  stoppingSince: elapsed(state.stoppingSince, now, limits.stop),
   keepAliveUntil: state.phase === "ready" && (state.keepAliveUntil ?? 0) > now ? limits.idle : null,
-  unansweredSince: state.unansweredSince === null ? null : state.unansweredSince === now ? 0 : -limits.silent,
+  unansweredSince: elapsed(state.unansweredSince, now, limits.silent),
   offlineSince: state.offlineSince === null ? null : 0,
-  retryAt: state.retryAt === null ? null : state.retryAt <= now ? 0 : limits.retries[0],
+  retryAt: state.retryAt === null ? null : Number(state.retryAt > now) * limits.retries[0],
   lostAt: state.lostAt === null || now - state.lostAt >= limits.relapse ? null : 0,
   retries: Math.min(state.retries, limits.retries.length),
 })
@@ -70,6 +75,22 @@ const starters: Array<MachineState.State> = [
   { ...initial, life: "OnDemand", phase: "ready" },
   { ...initial, life: "Connected", kind: "hand", phase: "offline", offlineSince: 0 },
 ]
+
+const checkDeadlines = (state: MachineState.State) => {
+  let current = state
+  let at = 0
+  while (!ends(current) || (current.unansweredSince !== null && current.phase === "ready")) {
+    const deadline = MachineState.limitOf(current)
+    if (deadline === null || at > 43_200_000) throw new Error(`No recovery from ${JSON.stringify(state)}`)
+    at = Math.max(at + 1, deadline)
+    const result =
+      current.phase === "replacing"
+        ? MachineState.enterReplacing(current, at, { movesWork: false })
+        : MachineState.next(current, { _tag: "TimeLimitReached", generation: current.generation, at })
+    if (Bun.deepEquals(result.state, current)) throw new Error(`Stuck at ${JSON.stringify(current)}`)
+    current = result.state
+  }
+}
 
 test.each(starters)("$life $kind: replay, generation fences and bounded recovery across reachable states", (first) => {
   const states = new Map([[JSON.stringify(first), first]])
@@ -110,19 +131,7 @@ test.each(starters)("$life $kind: replay, generation fences and bounded recovery
       expect(result.state.generation).toBe(2)
       add(state, result, 1)
     }
-    let current = state
-    let at = 0
-    while (!ends(current) || (current.unansweredSince !== null && current.phase === "ready")) {
-      const deadline = MachineState.limitOf(current)
-      if (deadline === null || at > 43_200_000) throw new Error(`No recovery from ${JSON.stringify(state)}`)
-      at = Math.max(at + 1, deadline)
-      const result =
-        current.phase === "replacing"
-          ? MachineState.enterReplacing(current, at, { movesWork: false })
-          : MachineState.next(current, { _tag: "TimeLimitReached", generation: current.generation, at })
-      if (Bun.deepEquals(result.state, current)) throw new Error(`Stuck at ${JSON.stringify(current)}`)
-      current = result.state
-    }
+    checkDeadlines(state)
     if (state.phase === "failed" && !state.stopping) {
       expect(state.failure).toBeTruthy()
       expect(state.retryAt).not.toBeNull()
