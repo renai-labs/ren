@@ -79,6 +79,16 @@ const lockedIn = async (folder: string) =>
 
 type Cpu = "x64" | "arm64"
 
+const buildEnv = {
+  PATH: Bun.env.PATH,
+  HOME: Bun.env.HOME,
+  TMPDIR: Bun.env.TMPDIR,
+  BUN_INSTALL_CACHE_DIR: Bun.env.BUN_INSTALL_CACHE_DIR,
+  GOMAXPROCS: Bun.env.GOMAXPROCS,
+  GOMODCACHE: Bun.env.GOMODCACHE,
+  GOCACHE: Bun.env.GOCACHE,
+}
+
 export const installDependencies = async (repository: string, files: ReadonlyArray<string>, out: string, cpu: Cpu) => {
   const dependencies = join(out, "dependencies")
   const claude = join(out, "claude")
@@ -93,7 +103,10 @@ export const installDependencies = async (repository: string, files: ReadonlyArr
       Bun.write(join(dependencies, file), Bun.file(join(repository, file))),
     ),
   ])
-  await Bun.$`bun install --omit dev --ignore-scripts --os linux --cpu ${cpu} --libc glibc`.cwd(dependencies).quiet()
+  await Bun.$`bun install --omit dev --ignore-scripts --os linux --cpu ${cpu} --libc glibc`
+    .cwd(dependencies)
+    .env(buildEnv)
+    .quiet()
   const known = new Set(await lockedIn(repository))
   const unknown = (await lockedIn(dependencies)).filter((version) => !known.has(version))
   if (unknown.length > 0) throw new Error(`Not the versions of the repository's bun.lock: ${unknown.join(", ")}`)
@@ -141,7 +154,7 @@ export const versionOf = async (tree: string) => {
 const buildForwarder = (repository: string, out: string, cpu: Cpu) =>
   Bun.$`bun script/go.ts build -trimpath -buildvcs=false -o ${out} ./cmd/iron-proxy`
     .cwd(join(repository, "repos", "iron-proxy"))
-    .env({ ...Bun.env, GOOS: "linux", GOARCH: cpu === "x64" ? "amd64" : cpu, CGO_ENABLED: "0" })
+    .env({ ...buildEnv, GOOS: "linux", GOARCH: cpu === "x64" ? "amd64" : cpu, CGO_ENABLED: "0" })
     .quiet()
 
 export const buildStarter = async (repository: string, tree: string, cpu: Cpu) => {

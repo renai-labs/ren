@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { Bundle } from "@ren/schema/bundle"
+import { Schema } from "effect"
 import { BundleBuild } from "../machine/bundle.js"
 
 const out = await mkdtemp(join(tmpdir(), "ren-bundle-test-"))
@@ -12,7 +13,8 @@ const versions = new Map<Bundle.Kind, string>()
 const filesOf = (kind: Bundle.Kind) => listed.get(kind) ?? []
 
 beforeAll(async () => {
-  const manifest = await BundleBuild.build(BundleBuild.root, out)
+  const result = await Bun.$`bun machine/bundle.ts ${out}`.env({ ...Bun.env, GOFLAGS: "-mod=vendor" }).text()
+  const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(Bundle.Manifest))(result)
   for (const part of manifest.parts) {
     versions.set(part.kind, part.version)
     // oxlint-disable-next-line no-await-in-loop -- one big archive at a time
