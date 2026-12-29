@@ -132,6 +132,7 @@ export const make = (
       )
       const position = yield* Ref.make(0)
       const lastContactAtMs = yield* Ref.make(yield* Clock.currentTimeMillis)
+      const commandScope = yield* Effect.scope
       const receive = Effect.fnUntraced(function* (event: HandApi.ProcessEvent) {
         yield* Ref.set(lastContactAtMs, yield* Clock.currentTimeMillis)
         if (event.type === "ping") return
@@ -189,14 +190,13 @@ export const make = (
         }),
         Effect.onExit((exit) =>
           Effect.gen(function* () {
-            if (
-              !(yield* Deferred.isDone(exitReported)) &&
-              Exit.isFailure(exit) &&
-              !Cause.hasInterruptsOnly(exit.cause)
-            ) {
+            if (Exit.isFailure(exit) && commandScope.state._tag === "Closed" && Cause.hasInterruptsOnly(exit.cause)) {
+              yield* Deferred.interrupt(exitResult)
+            } else if (Exit.isFailure(exit) && !(yield* Deferred.isDone(exitReported))) {
               const error = Cause.squash(exit.cause)
               const failure = HandConnections.failureOf(error)
               let lost = HandError.failed("lineDropped", "The connection to the device was lost.")
+              if (failure?.code === "clockWrong") lost = HandError.failed("lineDropped", failure.what)
               if (failure?.code === "replaced") lost = failure
               if (error instanceof HandApi.ProcessNotFoundError)
                 lost = error.contactLost
@@ -207,7 +207,6 @@ export const make = (
             }
             yield* Queue.end(stdoutChunks)
             yield* Queue.end(stderrChunks)
-            if (Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)) yield* Deferred.interrupt(exitResult)
           }),
         ),
         Effect.forkScoped,

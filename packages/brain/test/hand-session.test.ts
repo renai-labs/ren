@@ -6,7 +6,21 @@ import { TestHand, Processes, Relay, testEffect } from "@ren/executor/testing"
 import { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Session } from "@ren/schema/session"
-import { Clock, Context, DateTime, Deferred, Duration, Effect, Exit, Fiber, Layer, Ref, Scope, Stream } from "effect"
+import {
+  Cause,
+  Clock,
+  Context,
+  DateTime,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Ref,
+  Scope,
+  Stream,
+} from "effect"
 import { FetchHttpClient, HttpClient } from "effect/http"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
@@ -132,6 +146,59 @@ it.live("loses no output and keeps the exit code when the connection drops mid-c
 const disconnected = "The connection to the device was lost. The command may have run. Check before you run it again."
 const restartedMessage =
   "The device's worker restarted. The command was stopped. The command may have run. Check before you run it again."
+
+it.live("an older worker interrupting its output gives a check error without cancelling the caller", () =>
+  Effect.gen(function* () {
+    const executor = Layer.effect(
+      Executor.Service,
+      Effect.map(Executor.Service, (local) =>
+        Executor.Service.of({
+          ...local,
+          output: (brain, id, cursor) =>
+            local
+              .output(brain, id, cursor)
+              .pipe(Effect.map((events) => Stream.concat(Stream.take(events, 1), Stream.fromEffect(Effect.interrupt)))),
+        }),
+      ),
+    ).pipe(Layer.provide(Executor.layer))
+    const url = yield* Probe.start({ machineId, workspace, executor })
+    const handle = yield* HandSpawner.make(yield* connectTo(url), killed).spawn(
+      ChildProcess.make("sh", ["-c", "echo ready; exec cat"]),
+    )
+    expect(yield* firstLine(handle.stdout)).toContain("ready")
+    expect((yield* Effect.flip(handle.exitCode)).cause).toMatchObject({ kind: "check", message: disconnected })
+    expect(yield* text(handle.stderr)).toContain(disconnected)
+  }),
+)
+
+it.live("a device clock error while reconnecting output warns that the command may have run", () =>
+  Effect.gen(function* () {
+    const clock = yield* TestClock.make()
+    const issuedAt = yield* Clock.currentTimeMillis
+    yield* clock.setTime(issuedAt + 70_000)
+    const url = yield* Probe.start({ machineId, workspace }).pipe(Effect.provideService(Clock.Clock, clock))
+    const relay = yield* Relay.make(Relay.portOf(url))
+    const access = yield* TestHand.access({
+      url: relay.url,
+      machineId,
+      directory: workspace,
+      brain: Brain.ofSession(sessionId),
+      issuedAt,
+      lifetimeMs: 90_000,
+    })
+    const hands = yield* handsWith(TestAccess.fixed(new Map([[sessionId, access]])))
+    const handle = yield* HandSpawner.make(yield* hands.connect(sessionId), killed).spawn(
+      ChildProcess.make("sh", ["-c", "echo ready; exec cat"]),
+    )
+    yield* firstLine(handle.stdout)
+    yield* clock.setTime(issuedAt + 91_000)
+    yield* relay.cut
+    const failed = yield* Effect.flip(handle.exitCode)
+    expect(failed.cause).toMatchObject({ kind: "check" })
+    expect(failed.message).toContain("The device clock is wrong.")
+    expect(yield* text(handle.stderr)).toContain("The command may have run.")
+  }),
+)
 
 it.live("says the hand lost the command when a restarted executor no longer knows it", () =>
   Effect.gen(function* () {
@@ -268,10 +335,16 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const subject = yield* replaceable
-      const old = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo old; exit 6"]))
+      const finish = join(workspace, crypto.randomUUID())
+      const old = yield* subject.hand.spawner.spawn(
+        ChildProcess.make("sh", ["-c", 'mkfifo "$1" && echo ready && cat "$1"; exit 6', "sh", finish]),
+      )
+      expect(yield* firstLine(old.stdout)).toBe("ready\n")
       yield* subject.replace
       const next = yield* subject.hand.spawner.spawn(ChildProcess.make("sh", ["-c", "echo new"]))
       expect(yield* text(next.stdout)).toBe("new\n")
+      expect(yield* old.isRunning).toBe(true)
+      yield* Effect.promise(() => writeFile(finish, "old\n"))
       expect(yield* text(old.stdout)).toBe("old\n")
       expect(Number(yield* old.exitCode)).toBe(6)
       yield* subject.stopReplacement
@@ -440,6 +513,9 @@ it.live("stops with SIGKILL a command that ignores SIGTERM when its scope closes
     yield* firstLine(handle.stdout)
     yield* Scope.close(scope, Exit.void)
     expect(yield* Processes.exits(handle.pid)).toBe(true)
+    const exit = yield* Effect.exit(handle.exitCode)
+    expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true)
+    expect(yield* text(handle.stderr)).toBe("")
   }),
 )
 
