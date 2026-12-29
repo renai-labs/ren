@@ -1,4 +1,4 @@
-# Ren's code bundles for brains and hands (packages/cell/machine/bundle.ts). The deploy uploads them to
+# Ren's code bundles for brains and hands (packages/brain/machine/bundle.ts). The deploy uploads them to
 # bundles/ in the artifacts bucket and moves bundles/current.json; the server reads current.json and
 # signs the links that machines download the archives from.
 resource "aws_iam_role_policy" "server_task_bundles" {

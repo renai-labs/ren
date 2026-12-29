@@ -41,7 +41,7 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       # The base is the last successful deploy, so a failed or cancelled run never drops a change.
-      # The brain template decides for itself (cell/e2b/stage.ts).
+      # The brain template decides for itself (brain/e2b/stage.ts).
       - name: Find changed parts
         id: diff
         env:
@@ -56,10 +56,10 @@ jobs:
             exit 0
           fi
           echo "Last successful deploy: $base"
-          # The bundles are the brain's and the executor's code that machines download (cell/machine/bundle.ts).
+          # The bundles are the brain's and the executor's code that machines download (brain/machine/bundle.ts).
           for part in server app site bundles; do
             packages="@ren/$part"
-            if [ "$part" = bundles ]; then packages="@ren/cell @ren/executor"; fi
+            if [ "$part" = bundles ]; then packages="@ren/brain @ren/executor"; fi
             # shellcheck disable=SC2086
             affected=$(bun turbo query affected --packages $packages --base "$base" --head "$GITHUB_SHA" | jq '.data.affectedPackages.length > 0')
             echo "$part=$affected" | tee -a "$GITHUB_OUTPUT"
@@ -105,11 +105,11 @@ jobs:
           E2B_TEMPLATE_SEED: ${{ runner.temp }}/bundles
         run: |
           set -euo pipefail
-          bun packages/cell/machine/bundle.ts "$E2B_TEMPLATE_SEED" >/dev/null
+          bun packages/brain/machine/bundle.ts "$E2B_TEMPLATE_SEED" >/dev/null
           E2B_API_KEY=$(aws secretsmanager get-secret-value --secret-id "$DEPLOY/deploy" --query SecretString --output text | jq -r .E2B_API_KEY)
           echo "::add-mask::$E2B_API_KEY"
           export E2B_API_KEY
-          bun run --cwd packages/cell template:e2b | tee template.log
+          bun run --cwd packages/brain template:e2b | tee template.log
           tag=$(sed -n -e 's/^E2B_TEMPLATE=\([^ ]*\).*/\1/p' -e 's/^\([^ ]*:[0-9a-f]*\) exists.*/\1/p' template.log | tail -1)
           test -n "$tag"
           echo "tag=$tag" >>"$GITHUB_OUTPUT"
@@ -203,7 +203,7 @@ jobs:
         uses: ./.github/actions/setup-bun
 
       - name: Build the bundles
-        run: bun packages/cell/machine/bundle.ts "$RUNNER_TEMP/bundles" >/dev/null
+        run: bun packages/brain/machine/bundle.ts "$RUNNER_TEMP/bundles" >/dev/null
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0

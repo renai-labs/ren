@@ -21,7 +21,6 @@
     "@ren/brain": "workspace:*",
     "@ren/hand-api": "workspace:*",
     "@ren/host-api": "workspace:*",
-    "@ren/cell": "workspace:*",
     "@ren/client": "workspace:*",
     "@ren/core": "workspace:*",
     "@ren/db": "workspace:*",

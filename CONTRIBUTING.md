@@ -44,7 +44,7 @@ To run Ren the way a self-hoster does, use `./install.sh --build` in [`self-host
 - `packages/protocol`: the public API definitions
 - `packages/server`: the HTTP server
 - `packages/client`: generated TypeScript clients
-- `packages/cell`: the brain, which runs a chat's agent
+- `packages/brain`: the brain, which runs a chat's agent
 - `packages/executor`: runs the agent's tools on its machine
 - `packages/app`: the web app
 - `packages/mobile`: the iOS and Android app

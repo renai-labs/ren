@@ -4,6 +4,6 @@ message: "`new Date()` reads the wall clock, which `TestClock` cannot move. Read
 severity: error
 files:
   - "packages/core/src/**"
-  - "packages/cell/src/**"
+  - "packages/brain/src/**"
 rule:
   pattern: new Date()

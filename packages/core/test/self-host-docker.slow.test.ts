@@ -19,7 +19,7 @@ const owner = `ren-test-${crypto.randomUUID().slice(0, 8)}`
 // oxlint-disable-next-line ren/no-comments -- The real start.sh with a stub brain that answers with its REN_BRAIN_ID.
 const image = Effect.promise(async () => {
   const context = await mkdtemp(join(tmpdir(), "ren-self-host-docker-"))
-  await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../../cell/machine/start.sh")))
+  await Bun.write(join(context, "start.sh"), Bun.file(join(import.meta.dir, "../../brain/machine/start.sh")))
   await Bun.write(
     join(context, "start.js"),
     `Bun.serve({ hostname: "0.0.0.0", port: Number(process.env.BRAIN_PORT), fetch: () => new Response(process.env.REN_BRAIN_ID) })\n`,

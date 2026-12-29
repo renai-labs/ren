@@ -15,7 +15,7 @@
   "include": ["src"],
   "references": [
     {
-      "path": "../cell/tsconfig.worker.json"
+      "path": "../brain/tsconfig.src.json"
     },
     {
       "path": "../db/tsconfig.src.json"
