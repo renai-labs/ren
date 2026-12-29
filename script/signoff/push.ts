@@ -151,6 +151,8 @@ await Promise.all(
     const missing = tests.filter((test) => test.run === undefined).map((test) => test.name)
     const partial = tests.filter((test) => test.run !== undefined && test.partial).map((test) => test.name)
     const passed = tests.reduce((total, test) => total + (test.run?.tests ?? 0), 0)
+    const baseline = await Signoff.baseline()
+    const versions = Signoff.versions(find(found, root, "test:versions"), baseline)
     const statuses = [
       ...blocking.map((name) => {
         const run = find(found, root, name)
@@ -163,6 +165,16 @@ await Promise.all(
               : `${run.passed ? "Passed" : "Failed"} in ${duration(run.durationMs)} on ${machine}`,
         }
       }),
+      ...(versions && baseline
+        ? [
+            {
+              context: "signoff/versions",
+              baseline,
+              passed: versions.passed,
+              description: `Compared with ${baseline.slice(0, 9)}: ${versions.passed ? "passed" : "failed"} in ${duration(versions.durationMs)} on ${machine}`,
+            },
+          ]
+        : []),
       {
         context: "signoff/test",
         passed: failed.length === 0 && missing.length === 0,

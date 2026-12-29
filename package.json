@@ -20,6 +20,7 @@
     "check": "bun script/memory.ts queue --mib=2048 --units=3 -- bun run script/check.ts",
     "generate": "bun run script/generate.ts",
     "test:opencode": "bun turbo test:opencode --concurrency=1 --continue",
+    "test:versions": "bun script/signoff/record.ts bun script/memory.ts queue --mib=2048 -- bun run script/test-versions.ts",
     "opencode:bump": "bun run script/opencode-bump.ts",
     "opencode:record": "bun run --cwd packages/brain opencode:record && bun fmt packages/opencode-transcript/test/fixtures packages/brain/test/fixtures/databases",
     "memory": "bun script/memory.ts",
