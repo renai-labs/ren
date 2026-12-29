@@ -32,6 +32,7 @@ egress ──mTLS server.<name>.internal:4443──▶ server        server ─�
 | `app-function.js`    | The CloudFront function that sends each path to the site, the app or a file             |
 | `drives.tf`          | Drives bucket, CORS for the app's uploads, the server's access, the `drive-access` role |
 | `deploy.tf`          | The role the deploy workflow assumes with GitHub OIDC                                   |
+| `bundles.tf`         | Server access to machine downloads and conditional writes in the artifacts bucket       |
 | `bastion.tf`         | SSM bastion for database queries, its role and security group, one database rule        |
 | `iam-readonly.tf`    | User `ren-readonly`: read-only inspection, a bastion port forward, database login       |
 
@@ -50,6 +51,16 @@ terraform init -backend-config="bucket=<state bucket>" -backend-config="key=<key
 aws s3 cp s3://<state bucket>/<prefix>/terraform.tfvars .
 terraform plan -out=plan && terraform apply plan
 ```
+
+## Protect machine downloads before deployment
+
+1. An administrator must pause deployments and drain any running releases. Restrict the deployment environment to `main` and require review of the commit and workflow on retries. Reject historical runs, including retries of individual jobs. They execute their original workflow and can still change ECS or other resources with the same environment role.
+2. Apply `bundles.tf` and `deploy.tf` by hand **before** enabling the new workflow. If the artifacts bucket already has a policy outside Terraform, merge its statements and import it first. Confirm the bucket denies unconditional writes under `bundles/` and the role can list with the exact prefix `bundles/current.json`. Leave these policies in place across application reverts.
+3. Enable the updated workflow and deploy the current commit of `main`. Before rollout it verifies all archives in both `parts` and the legacy `bundles` list. A missing manifest is allowed on a clean install. If a referenced archive is missing, restore its original bytes with a conditional create. If its checksum differs, stop and investigate before retrying. A new service with zero desired tasks needs a running task after the initial image push; set the desired count and retry.
+
+Writers create archives with a single `PutObject` and `If-None-Match: *`. Multipart initiation and unconditional copies are denied. Create `bundles/current.json` the same way, then update it with `If-Match` and its exact ETag. On a conflict, read again and preserve the other jobs' fields. The machine publisher owns `parts` and `partsRun` together. Other jobs must preserve both and the legacy `bundles` list. The bucket enforces the request conditions; it cannot inspect release numbers inside JSON.
+
+To roll back, revert the code on `main` and use a **new** deploy run. Keep the protected workflow, publisher and Terraform policies. The new run number advances `partsRun` even when it selects earlier versions. Keep the same workflow identity: renaming or replacing the workflow can reset its counter and requires an administrator to coordinate the transition. A rerun keeps its number and can only repeat the same versions.
 
 ## Secrets
 
