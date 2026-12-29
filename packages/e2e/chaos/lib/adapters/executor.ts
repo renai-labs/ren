@@ -1,13 +1,15 @@
 export * as ExecutorAdapter from "./executor.js"
 
 import { HandApi } from "@ren/hand-api/hand-api"
+import { ExecutorVariables } from "@ren/hand-api/executor-variables"
 import { HandToken } from "@ren/hand-api/hand-token"
 import { Signature } from "@ren/schema/signature"
 import { Image, TestHand } from "@ren/executor/testing"
+import { EgressHarness } from "@ren/server/testing"
 import type { Brain } from "@ren/schema/brain"
 import { Machine } from "@ren/schema/machine"
 import { Effect, Schema } from "effect"
-import { mkdir, mkdtemp, realpath } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
 import { Process } from "../process.js"
@@ -15,14 +17,22 @@ import { Wait } from "../wait.js"
 
 export const publicKeys = Schema.encodeSync(Signature.PublicKeys)([TestHand.keys.publicKey])
 
-export const token = (machine: Machine.ID, brain: Brain.ID, lifetimeMs = 600_000) =>
-  Effect.runPromise(
-    HandToken.sign(TestHand.keys.privateKey, {
-      machine,
-      brain,
-      exp: Math.floor((Date.now() + lifetimeMs) / 1000),
-    }),
+export const token = (machine: Machine.ID, brain: Brain.ID, lifetimeMs = 600_000, generation = 1) => {
+  const now = Date.now()
+  return Effect.runPromise(
+    Signature.sign(
+      TestHand.keys.privateKey,
+      HandToken.payload({
+        machine,
+        brain,
+        generation,
+        brainGeneration: 1,
+        iat: Math.floor(now / 1000),
+        exp: Math.floor((now + lifetimeMs) / 1000),
+      }),
+    ),
   )
+}
 
 export const access = (options: Parameters<typeof TestHand.access>[0]) => Effect.runPromise(TestHand.access(options))
 
@@ -52,6 +62,7 @@ export interface Instance {
 }
 
 export interface Container extends Instance {
+  readonly generation: number
   readonly asRoot: (command: ReadonlyArray<string>) => Promise<Observation>
   readonly memoryBytes: () => Promise<number>
 }
@@ -71,22 +82,16 @@ const ready = (url: string, alive: () => boolean, ms = 30_000) =>
     return response?.status === 401 ? true : undefined
   })
 
-const freePort = async () => {
-  const socket = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() })
-  const free = socket.port ?? 0
-  await socket.stop(true)
-  return free
-}
-
 export const localProcess = async (options: {
   readonly label: string
   readonly machineId?: Machine.ID
+  readonly entry?: string
 }): Promise<Instance> => {
   const machineId = options.machineId ?? Machine.ID.create()
   const workspace = await realpath(await mkdtemp(path.join(os.tmpdir(), "ren-chaos-workspace-")))
   await mkdir(logs, { recursive: true })
   const state: { port: number; starts: number; child: ReturnType<typeof Bun.spawn> | undefined } = {
-    port: await freePort(),
+    port: EgressHarness.freePort(),
     starts: 0,
     child: undefined,
   }
@@ -100,15 +105,14 @@ export const localProcess = async (options: {
   const start = async () => {
     state.starts += 1
     const log = Bun.file(path.join(logs, `executor-${options.label}-${state.starts}.log`))
-    const child = Bun.spawn(["bun", mainPath], {
+    const child = Bun.spawn(["bun", options.entry ?? mainPath], {
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         HOME: workspace,
         TMPDIR: os.tmpdir(),
         PORT: String(state.port),
-        EXECUTOR_ENVIRONMENT_ID: machineId,
+        ...ExecutorVariables.make(machineId, [TestHand.keys.publicKey]),
         EXECUTOR_WORKSPACE: workspace,
-        ENVIRONMENT_PUBLIC_KEYS: publicKeys,
       },
       stdin: "ignore",
       stdout: log,
@@ -124,8 +128,16 @@ export const localProcess = async (options: {
       Bun.spawnSync(["kill", `-${name}`, String(member)], { stderr: "ignore" })
     return Promise.resolve()
   }
-  const forget = Process.onInterrupt(halt)
-  await start()
+  const dispose = async () => {
+    await halt()
+    await rm(workspace, { recursive: true, force: true })
+  }
+  const forget = Process.onInterrupt(dispose)
+  await start().catch(async (error: unknown) => {
+    forget()
+    await dispose()
+    throw error
+  })
   return {
     url: () => `http://127.0.0.1:${state.port}`,
     machineId,
@@ -136,14 +148,14 @@ export const localProcess = async (options: {
     },
     replace: async () => {
       await halt()
-      state.port = await freePort()
+      state.port = EgressHarness.freePort()
       await start()
     },
     freeze: () => signal("STOP"),
     thaw: () => signal("CONT"),
     dispose: async () => {
       forget()
-      await halt()
+      await dispose()
     },
     observe: (command) => run(command, workspace),
   }
@@ -160,7 +172,7 @@ export const dockerContainer = async (options: {
   readonly machineId?: Machine.ID
 }): Promise<Container> => {
   const tag = await Image.build()
-  const state = { container: "", url: "", machineId: options.machineId ?? Machine.ID.create() }
+  const state = { container: "", url: "", machineId: options.machineId ?? Machine.ID.create(), generation: 1 }
   const published = async () => {
     const hostPort = await Wait.until(`docker to publish the executor port for ${options.label}`, 10_000, async () => {
       const output = await run(["docker", "port", state.container, `${HandApi.port}/tcp`])
@@ -180,6 +192,8 @@ export const dockerContainer = async (options: {
     state.container = await docker([
       "run",
       "--detach",
+      "--name",
+      `ren-chaos-executor-${crypto.randomUUID()}`,
       "--init",
       "--label",
       `ren.chaos=${options.label}`,
@@ -193,10 +207,9 @@ export const dockerContainer = async (options: {
       "256",
       "--tmpfs",
       `/workspace:rw,size=${64 * 1024 * 1024},mode=1777`,
-      "--env",
-      `EXECUTOR_ENVIRONMENT_ID=${state.machineId}`,
-      "--env",
-      `ENVIRONMENT_PUBLIC_KEYS=${publicKeys}`,
+      ...Object.entries(
+        ExecutorVariables.make(state.machineId, [TestHand.keys.publicKey], { generation: state.generation }),
+      ).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
       tag,
     ])
     await published()
@@ -206,11 +219,18 @@ export const dockerContainer = async (options: {
     state.container = ""
   }
   const forget = Process.onInterrupt(remove)
-  await start()
+  await start().catch(async (error: unknown) => {
+    forget()
+    await remove()
+    throw error
+  })
   return {
     url: () => state.url,
     get machineId() {
       return state.machineId
+    },
+    get generation() {
+      return state.generation
     },
     workspace: "/workspace",
     restart: async () => {
@@ -219,6 +239,7 @@ export const dockerContainer = async (options: {
     },
     replace: async (machineId) => {
       await remove()
+      state.generation = machineId && machineId !== state.machineId ? 1 : state.generation + 1
       if (machineId) state.machineId = machineId
       await start()
     },
